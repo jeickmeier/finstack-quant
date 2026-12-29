@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-05: Leverage-driven hazard and issuer PIK exercise
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Current behavior observed in the source below. The accepted contract requires Rust and caller reconciliation.
-- Validation status: Independent scalar formula and boundary examples evaluated. Production, host, market and issuer-policy qualification were not run.
+- Implementation status: Checked, uncapped leverage maps and the Merton bond's checked hazard feature are implemented. The broader issuer policy remains separately tracked.
+- Validation status: Fixed independent scalar examples and bond election regressions cover the mapped hazard. They do not qualify the election policy as a market or behavioral model.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -172,9 +172,11 @@
 
 ## Observed behavior
 
-- Leverage maps cap all outputs at `1e6`; the power map floors negative
-  leverage, and a NaN can escape. The post-PIK division is unchecked.
-  Tabular state exposes its first knot as a reference pair. The revolver
+- Leverage maps reject invalid leverage and evaluate the complete
+  parametric product without an intensity cap. An unrepresentable result
+  fails. Post-PIK lookup checks finite nonnegative debt and positive
+  finite assets before division. The bond identifies that ratio as an
+  instrument-debt proxy, not issuer-wide leverage. The revolver
   floors absolute survival and reconstructs the source clock using default
   context. CIR conversion validates its inputs and returns an unchecked
   product. The revolver applies separate spread, recovery and CIR floors.

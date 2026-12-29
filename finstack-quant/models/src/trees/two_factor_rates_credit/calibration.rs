@@ -1,12 +1,18 @@
 //! Calibration of the two-factor lattice: Ho-Lee theta fitting, hazard floors,
 //! correlation feasibility and variance-retention diagnostics.
 
-use super::super::tree_framework::LevelDiscounts;
-use super::tree::{FactorGrid, FactorRow, node_terms_table};
+use super::tree::{FactorRow, NodeTerms, node_terms_table};
 use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::{Error, Result};
 
 use super::*;
+
+// The marginal regression tolerance is 1e-8 cash per 100 cash of exposure.
+const DISCOUNT_FIT_BP: f64 = 1e-6;
+const SURVIVAL_FIT_BP: f64 = 1e-6;
+const BRENT_MAX_UPDATES: usize = 100;
+const BRENT_RELATIVE_COORDINATE_TOLERANCE: f64 = 1e-12;
 
 impl RatesCreditTree {
     /// Scan one calibrated factor's lattice for conditional-variance loss.
@@ -56,93 +62,88 @@ impl RatesCreditTree {
         raw.max(0.0)
     }
 
-    /// Validate explicit conditional calibration targets and return `(dt, T)`.
-    pub(super) fn validate_calibration_targets(
-        &self,
-        targets: &RatesCreditCalibrationTargets,
-    ) -> Result<(f64, f64)> {
+    fn validate_calibration_targets(&self, targets: &RatesCreditCalibrationTargets) -> Result<f64> {
         let steps = self.config.steps;
         if steps == 0 {
             return Err(Error::Validation(
                 "rates-credit tree calibration requires at least one step".to_string(),
             ));
         }
-        let expected_len = steps + 1;
-        for (name, len) in [
-            ("times", targets.times.len()),
-            ("discount_factors", targets.discount_factors.len()),
+        let expected_len = steps
+            .checked_add(1)
+            .filter(|n| n.checked_mul(*n).is_some())
+            .ok_or_else(|| Error::Validation("rates-credit tree step count overflows".into()))?;
+        for (name, len, expected) in [
+            ("times", targets.times.len(), expected_len),
             (
-                "survival_probabilities",
-                targets.survival_probabilities.len(),
+                "discount_factors",
+                targets.discount_factors.len(),
+                expected_len,
+            ),
+            (
+                "integrated_hazards",
+                targets.integrated_hazards.len(),
+                steps,
             ),
         ] {
-            if len != expected_len {
+            if len != expected {
                 return Err(Error::Validation(format!(
-                    "rates-credit calibration {name} must contain steps + 1 = \
-                     {expected_len} values, got {len}"
+                    "rates-credit calibration {name} must contain {expected} values, got {len}"
                 )));
             }
         }
 
         let origin = targets.times[0];
-        if !origin.is_finite() || origin.abs() > 1e-12 {
+        if origin != 0.0 {
             return Err(Error::Validation(format!(
                 "rates-credit calibration times must start at 0.0, got {origin}"
             )));
         }
-        let dt = targets.times[1] - origin;
+        let horizon = targets.times[steps];
+        let dt = horizon / steps as f64;
         if !dt.is_finite() || dt <= 0.0 {
             return Err(Error::Validation(format!(
-                "rates-credit calibration requires a positive finite first time step, got {dt}"
+                "rates-credit calibration requires a positive finite time step, got {dt}"
             )));
         }
-        let spacing_tolerance = 1e-12_f64.max(dt.abs() * 1e-10);
         for (step, pair) in targets.times.windows(2).enumerate() {
-            let actual_dt = pair[1] - pair[0];
-            if !pair[1].is_finite()
-                || actual_dt <= 0.0
-                || (actual_dt - dt).abs() > spacing_tolerance
+            let expected = horizon * ((step + 1) as f64 / steps as f64);
+            let tolerance = (8.0 * f64::EPSILON * expected).max(dt * 1e-10);
+            if !pair[1].is_finite() || pair[1] <= pair[0] || (pair[1] - expected).abs() > tolerance
             {
                 return Err(Error::Validation(format!(
                     "rates-credit calibration requires an evenly spaced, strictly increasing \
-                     time grid; interval {step} has width {actual_dt}, expected {dt}"
+                     time grid; coordinate {} is {}, expected {expected}",
+                    step + 1,
+                    pair[1]
                 )));
             }
         }
 
-        for (name, values) in [
-            ("discount_factors", targets.discount_factors.as_slice()),
-            (
-                "survival_probabilities",
-                targets.survival_probabilities.as_slice(),
-            ),
-        ] {
-            if (values[0] - 1.0).abs() > 1e-12 {
+        if targets.discount_factors[0].to_bits() != 1.0_f64.to_bits() {
+            return Err(Error::Validation(
+                "rates-credit discount factors must start at 1.0".into(),
+            ));
+        }
+        for (step, &value) in targets.discount_factors.iter().enumerate() {
+            if !value.is_finite() || value <= 0.0 {
                 return Err(Error::Validation(format!(
-                    "conditional {name} must start at 1.0, got {}",
-                    values[0]
-                )));
-            }
-            if let Some((index, value)) = values
-                .iter()
-                .copied()
-                .enumerate()
-                .find(|(_, value)| !value.is_finite() || *value <= 0.0)
-            {
-                return Err(Error::Validation(format!(
-                    "rates-credit calibration {name}[{index}] must be positive and finite, \
-                     got {value}"
+                    "rates-credit discount_factors[{step}] must be positive and finite, got {value}"
                 )));
             }
         }
-        for (step, pair) in targets.survival_probabilities.windows(2).enumerate() {
-            if pair[1] > pair[0] + 1e-12 || pair[1] > 1.0 + 1e-12 {
-                return Err(Error::Validation(format!(
-                    "conditional survival probabilities must be non-increasing and at most \
-                     1.0; interval {step} moves from {} to {}",
-                    pair[0], pair[1]
-                )));
+        let mut cumulative_hazard = NeumaierAccumulator::default();
+        for (step, &hazard) in targets.integrated_hazards.iter().enumerate() {
+            if !hazard.is_finite() || hazard < 0.0 {
+                return Err(fit_error(
+                    "hazard",
+                    step,
+                    "target must be finite and nonnegative",
+                ));
             }
+            cumulative_hazard
+                .add(hazard)
+                .map_err(|err| fit_error("hazard", step, err))?;
         }
         if !targets.recovery_rate.is_finite() || !(0.0..=1.0).contains(&targets.recovery_rate) {
             return Err(Error::Validation(format!(
@@ -186,72 +187,54 @@ impl RatesCreditTree {
             }
         }
 
-        Ok((dt, targets.times[steps]))
+        cumulative_hazard
+            .get_total()
+            .map_err(|err| fit_error("hazard", steps - 1, err))?;
+        Ok(dt)
     }
 
     /// Calibrate both factors to explicit conditional targets using
     /// Arrow-Debreu forward induction.
     ///
     /// The rate factor matches `discount_factors`, and the hazard factor
-    /// matches `survival_probabilities`. Calibration commits atomically: when
-    /// validation or fitting fails, any earlier successful calibration on this
-    /// instance remains unchanged.
+    /// matches `integrated_hazards`. Local and cumulative factor fits are
+    /// checked by replay before publication. On failure any earlier successful
+    /// calibration on this instance remains unchanged.
     ///
     /// # Arguments
     ///
-    /// * `targets` - evenly spaced coordinates and conditional discount,
-    ///   survival, and recovery inputs measured from the valuation origin
+    /// * `targets` - evenly spaced year coordinates, valuation-origin-relative
+    ///   discount factors, one integrated hazard per interval, and fractional
+    ///   principal recovery used by the product.
     ///
     /// # Errors
     ///
     /// Returns [`Error::Validation`] when the grid, targets, recovery, or model
-    /// configuration is invalid, or when the requested correlation is not
-    /// attainable on the calibrated lattice.
+    /// configuration is invalid, a fitted marginal cannot reprice its targets,
+    /// or the requested correlation is not attainable on the lattice.
     pub fn calibrate(&mut self, targets: &RatesCreditCalibrationTargets) -> Result<()> {
-        let (dt, _) = self.validate_calibration_targets(targets)?;
-        let steps = self.config.steps;
+        let dt = self.validate_calibration_targets(targets)?;
 
         // A failed recalibration must not leave mixed old/new factors.
         let mut candidate = Self::new(self.config.clone());
         candidate.recovery_rate = targets.recovery_rate;
         candidate.calibration_times = targets.times.clone();
 
-        candidate.rate_ref = Self::initial_instantaneous(targets.discount_factors[1], dt);
-        candidate.hazard_ref = Self::initial_instantaneous(targets.survival_probabilities[1], dt);
-
-        let rate_vol = candidate.config.rate_vol;
-        let rate_kappa = candidate.config.rate_mean_reversion;
-        let rate_ref = candidate.rate_ref;
-        let rate_scale = Self::prob_scale(rate_kappa, rate_vol, dt);
-        candidate.rate_prob_scale = rate_scale;
-        let (calibrated_rates, _) = candidate.calibrate_factor_ho_lee(
-            FactorGrid {
-                steps,
-                dt,
-                sigma: rate_vol,
-                floor_at_zero: false,
-            },
-            &targets.discount_factors,
-            |r| Self::up_prob_from_scale(r, rate_ref, rate_scale),
-        )?;
-        candidate.calibrated_rates = calibrated_rates;
-
-        let hazard_vol = candidate.config.hazard_vol;
-        let hazard_kappa = candidate.config.hazard_mean_reversion;
-        let hazard_ref = candidate.hazard_ref;
-        let hazard_scale = Self::prob_scale(hazard_kappa, hazard_vol, dt);
-        candidate.hazard_prob_scale = hazard_scale;
-        let (calibrated_hazards, saturation) = candidate.calibrate_factor_ho_lee(
-            FactorGrid {
-                steps,
-                dt,
-                sigma: hazard_vol,
-                floor_at_zero: true,
-            },
-            &targets.survival_probabilities,
-            |h| Self::up_prob_from_scale(h, hazard_ref, hazard_scale),
-        )?;
-        candidate.calibrated_hazards = calibrated_hazards;
+        let log_discounts: Vec<_> = targets.discount_factors.iter().map(|d| d.ln()).collect();
+        candidate.rate_ref = -log_discounts[1] / dt;
+        candidate.hazard_ref = targets.integrated_hazards[0] / dt;
+        candidate.rate_prob_scale =
+            Self::prob_scale(self.config.rate_mean_reversion, self.config.rate_vol, dt);
+        candidate.hazard_prob_scale = Self::prob_scale(
+            self.config.hazard_mean_reversion,
+            self.config.hazard_vol,
+            dt,
+        );
+        candidate.calibrated_rates = candidate.fit_rates(&log_discounts, dt)?;
+        candidate.calibrated_hazards = candidate.fit_hazards(&targets.integrated_hazards, dt)?;
+        let (fit, saturation) =
+            candidate.replay_marginals(&log_discounts, &targets.integrated_hazards, dt)?;
+        candidate.fit = Some(Box::new(fit));
         candidate.hazard_floor_saturation = saturation;
 
         candidate.validate_correlation_feasibility()?;
@@ -420,12 +403,6 @@ impl RatesCreditTree {
         Some(((a_lo - p_r * p_h) / denom, (a_hi - p_r * p_h) / denom))
     }
 
-    /// Initial instantaneous factor implied by the first target interval:
-    /// `−ln(target(Δt))/Δt`.
-    pub(super) fn initial_instantaneous(target_dt: f64, dt: f64) -> f64 {
-        -target_dt.ln() / dt
-    }
-
     /// Precomputed probability slope `-kappa * sqrt(dt) / (2 * sigma)`.
     #[inline]
     pub(super) fn prob_scale(kappa: f64, sigma: f64, dt: f64) -> f64 {
@@ -446,219 +423,506 @@ impl RatesCreditTree {
         }
     }
 
-    /// Model discount factor `Σ_j q[j] * exp(-(row_j + theta) * dt)` of a row
-    /// shifted by `theta`. A floored row counts a node at or below zero as an
-    /// undiscounted one.
-    #[inline]
-    fn shifted_row_df(
-        state_prices: &[f64],
-        row: FactorRow,
-        theta: f64,
-        mut dfs: LevelDiscounts,
-        floor_at_zero: bool,
-    ) -> f64 {
-        let base = row.base + theta;
-        let mut sum = 0.0;
-        for (j, &q) in state_prices.iter().enumerate() {
-            let level = base + j as f64 * row.shift;
-            sum += if floor_at_zero && level <= 0.0 {
-                q
-            } else {
-                q * dfs.at(level)
+    fn fit_rates(&self, targets: &[f64], dt: f64) -> Result<Vec<FactorRow>> {
+        let shift = node_shift(self.config.rate_vol, dt, "discount")?;
+        let mut rows = Vec::with_capacity(targets.len());
+        let mut weights = MarginalWeights::new(targets.len(), shift);
+        let mut log_discount = NeumaierAccumulator::default();
+        for (step, &target) in targets.iter().skip(1).enumerate() {
+            let zero_anchor = FactorRow {
+                anchor: 0.0,
+                anchor_node: 0,
+                shift,
+                nodes: step + 1,
             };
+            let log_base = weights.log_average(zero_anchor, |rate| -rate * dt);
+            let row = FactorRow {
+                anchor: (log_base + (log_discount.get_total()? - target)) / dt,
+                ..zero_anchor
+            };
+            log_discount.add(weights.advance(row, dt, step, false, |rate| {
+                self.rate_node_terms(step, rate, dt)
+            })?)?;
+            rows.push(row);
         }
-        sum
+        append_terminal(&mut rows, false)?;
+        Ok(rows)
     }
 
-    /// Ho-Lee style calibration for a single factor.
-    pub(super) fn calibrate_factor_ho_lee(
+    fn fit_hazards(&self, targets: &[f64], dt: f64) -> Result<Vec<FactorRow>> {
+        let shift = node_shift(self.config.hazard_vol, dt, "hazard")?;
+        let mut rows = Vec::with_capacity(targets.len() + 1);
+        let mut weights = MarginalWeights::new(targets.len() + 1, shift);
+        for (step, &target) in targets.iter().enumerate() {
+            let mut row = FactorRow {
+                anchor: 0.0,
+                anchor_node: step,
+                shift,
+                nodes: step + 1,
+            };
+            row.anchor = solve_hazard_top(&weights, row, dt, target, step, BRENT_MAX_UPDATES)?;
+            weights.advance(row, dt, step, true, |hazard| {
+                self.hazard_node_terms(step, hazard, dt)
+            })?;
+            rows.push(row);
+        }
+        append_terminal(&mut rows, true)?;
+        Ok(rows)
+    }
+
+    fn replay_marginals(
         &self,
-        grid: FactorGrid,
-        targets: &[f64],
-        up_prob_fn: impl Fn(f64) -> f64,
-    ) -> Result<(Vec<FactorRow>, HazardFloorSaturation)> {
-        let FactorGrid {
-            steps,
-            dt,
-            sigma,
-            floor_at_zero,
-        } = grid;
-        let mut rates = Vec::with_capacity(steps + 1);
-        let sqrt_dt = dt.sqrt();
-        let one_move = sigma * sqrt_dt;
-        let node_shift = 2.0 * one_move;
-        let level_dfs = LevelDiscounts::new(node_shift, dt);
-
-        // Initial rate: r0 = -ln(target(dt)) / dt.
-        let r0 = Self::initial_instantaneous(targets[1], dt);
-        let initial = if floor_at_zero {
-            Self::effective_hazard(r0)
-        } else {
-            r0
-        };
-        rates.push(FactorRow {
-            base: initial,
-            shift: node_shift,
-            nodes: 1,
-        });
-
-        let mut curr_q = vec![0.0_f64; steps + 1];
-        let mut next_q = vec![0.0_f64; steps + 1];
-        curr_q[0] = 1.0;
+        discounts: &[f64],
+        hazards: &[f64],
+        dt: f64,
+    ) -> Result<(RatesCreditFit, HazardFloorSaturation)> {
+        let mut discount_weights =
+            MarginalWeights::new(discounts.len(), self.calibrated_rates[0].shift);
+        let mut survival_weights =
+            MarginalWeights::new(discounts.len(), self.calibrated_hazards[0].shift);
+        let mut discount_log = NeumaierAccumulator::default();
+        let mut survival_log_error = NeumaierAccumulator::default();
+        let mut largest_local_discount = (0.0, 0);
+        let mut largest_discount = (0.0, 1);
+        let mut largest_local_hazard = (0.0, 0);
+        let mut largest_survival = (0.0, 1);
         let mut saturation = HazardFloorSaturation::default();
 
-        for step in 0..steps {
-            let next_nodes = step + 2;
-            next_q[..next_nodes].fill(0.0);
-            let current_row = rates[step];
-            let next_rates_base = FactorRow {
-                base: current_row.value_unchecked(0) - one_move,
-                shift: node_shift,
-                nodes: next_nodes,
-            };
+        for (step, &target_hazard) in hazards.iter().enumerate() {
+            let rate_row = self.calibrated_rates[step];
+            let local_discount_log =
+                discount_weights.advance(rate_row, dt, step, false, |rate| {
+                    self.rate_node_terms(step, rate, dt)
+                })?;
+            discount_log.add(local_discount_log)?;
+            let target_local_log = discounts[step + 1] - discounts[step];
+            check_residual(
+                "local discount",
+                step,
+                relative_bp(local_discount_log - target_local_log),
+                DISCOUNT_FIT_BP,
+                &mut largest_local_discount,
+            )?;
+            check_residual(
+                "cumulative discount",
+                step + 1,
+                relative_bp(discount_log.get_total()? - discounts[step + 1]),
+                DISCOUNT_FIT_BP,
+                &mut largest_discount,
+            )?;
 
-            let mut dfs = level_dfs;
-            for i in 0..current_row.nodes {
-                let current_rate = current_row.value_unchecked(i);
-                let q = curr_q[i];
-                let df = if floor_at_zero && current_rate <= 0.0 {
-                    1.0
-                } else {
-                    dfs.at(current_rate)
-                };
-                let p_up = up_prob_fn(current_rate);
-                let q_df = q * df;
-                next_q[i + 1] += q_df * p_up;
-                next_q[i] += q_df * (1.0 - p_up);
+            let hazard_row = self.calibrated_hazards[step];
+            let fitted_hazard = local_hazard(&survival_weights, hazard_row, dt, step)?;
+            check_residual(
+                "local hazard",
+                step,
+                hazard_error_bp(fitted_hazard, target_hazard),
+                SURVIVAL_FIT_BP,
+                &mut largest_local_hazard,
+            )?;
+            saturation.zero_loss_steps += usize::from(target_hazard == 0.0);
+            let (at_floor, below_floor) = survival_weights.floor_mass(hazard_row);
+            if at_floor > saturation.max_mass_at_floor {
+                saturation.max_mass_at_floor = at_floor;
+                saturation.worst_step = step;
             }
-
-            let next_slice = &next_q[..next_nodes];
-            let next_target_index = step + 2;
-            let theta = if next_target_index <= steps {
-                let p_target = targets[next_target_index];
-                if !floor_at_zero {
-                    let p_model_base =
-                        Self::shifted_row_df(next_slice, next_rates_base, 0.0, level_dfs, false);
-                    if p_model_base > 0.0 && p_target > 0.0 {
-                        -(p_target / p_model_base).ln() / dt
-                    } else {
-                        0.0
-                    }
-                } else {
-                    Self::solve_floored_theta(
-                        next_slice,
-                        next_rates_base,
-                        dt,
-                        p_target,
-                        step + 1,
-                        &mut saturation,
-                    )
-                }
-            } else {
-                0.0
-            };
-
-            let next_rates = FactorRow {
-                base: next_rates_base.base + theta,
-                ..next_rates_base
-            };
-            if floor_at_zero {
-                Self::record_floor_saturation(next_rates, next_slice, step + 1, &mut saturation);
-            }
-            rates.push(next_rates);
-            std::mem::swap(&mut curr_q, &mut next_q);
+            saturation.max_mass_below_floor = saturation.max_mass_below_floor.max(below_floor);
+            survival_weights.advance(hazard_row, dt, step, true, |hazard| {
+                self.hazard_node_terms(step, hazard, dt)
+            })?;
+            // Accumulate differences rather than subtracting two rounded tail logs.
+            survival_log_error.add(target_hazard - fitted_hazard)?;
+            check_residual(
+                "cumulative survival",
+                step + 1,
+                relative_bp(survival_log_error.get_total()?),
+                SURVIVAL_FIT_BP,
+                &mut largest_survival,
+            )?;
         }
 
-        Ok((rates, saturation))
+        Ok((
+            RatesCreditFit {
+                local_discount_error_bp: largest_local_discount.0,
+                local_discount_step: largest_local_discount.1,
+                discount_error_bp: largest_discount.0,
+                discount_step: largest_discount.1,
+                local_hazard_error_bp: largest_local_hazard.0,
+                local_hazard_step: largest_local_hazard.1,
+                survival_error_bp: largest_survival.0,
+                survival_step: largest_survival.1,
+            },
+            saturation,
+        ))
+    }
+}
+
+fn fit_error(factor: &str, step: usize, reason: impl std::fmt::Display) -> Error {
+    Error::Validation(format!(
+        "rates-credit {factor} fit at step {step}: {reason}"
+    ))
+}
+
+fn relative_bp(log_ratio: f64) -> f64 {
+    log_ratio.exp_m1().abs() * 10_000.0
+}
+
+fn hazard_error_bp(actual: f64, target: f64) -> f64 {
+    if target > 0.0 {
+        ((actual - target) / target).abs() * 10_000.0
+    } else if actual == 0.0 {
+        0.0
+    } else {
+        f64::INFINITY
+    }
+}
+
+fn check_residual(
+    factor: &str,
+    step: usize,
+    error: f64,
+    tolerance: f64,
+    largest: &mut (f64, usize),
+) -> Result<()> {
+    if !error.is_finite() || error > tolerance {
+        return Err(fit_error(
+            factor,
+            step,
+            format_args!(
+                "replay error {error:.6e} relative bp exceeds {tolerance:.6e} relative bp"
+            ),
+        ));
+    }
+    if error > largest.0 {
+        *largest = (error, step);
+    }
+    Ok(())
+}
+
+fn node_shift(sigma: f64, dt: f64, factor: &str) -> Result<f64> {
+    let shift = 2.0 * (sigma * dt.sqrt());
+    if !shift.is_finite() || (sigma > 0.0 && shift == 0.0) {
+        return Err(fit_error(factor, 0, "node spacing is not representable"));
+    }
+    Ok(shift)
+}
+
+fn append_terminal(rows: &mut Vec<FactorRow>, hazard: bool) -> Result<()> {
+    let step = rows.len();
+    let last = rows[step - 1];
+    let terminal = FactorRow {
+        anchor: last.anchor + if hazard { 0.5 } else { -0.5 } * last.shift,
+        anchor_node: if hazard { step } else { 0 },
+        nodes: step + 1,
+        ..last
+    };
+    if !terminal.value_unchecked(0).is_finite() || !terminal.value_unchecked(step).is_finite() {
+        return Err(fit_error(
+            if hazard { "hazard" } else { "discount" },
+            step,
+            "terminal levels are not finite",
+        ));
+    }
+    rows.push(terminal);
+    Ok(())
+}
+
+fn log_add(a: f64, b: f64) -> f64 {
+    if a == f64::NEG_INFINITY {
+        b
+    } else if b == f64::NEG_INFINITY {
+        a
+    } else {
+        let hi = a.max(b);
+        hi + (a.min(b) - hi).exp().ln_1p()
+    }
+}
+
+struct MarginalWeights {
+    current: Vec<f64>,
+    next: Vec<f64>,
+    exponents: Vec<f64>,
+    up_probs: Vec<f64>,
+    log_mass: f64,
+}
+
+impl MarginalWeights {
+    fn new(max_nodes: usize, shift: f64) -> Self {
+        let width = if shift == 0.0 { 1 } else { max_nodes };
+        Self {
+            current: vec![0.0],
+            next: Vec::with_capacity(width),
+            exponents: Vec::with_capacity(width),
+            up_probs: Vec::with_capacity(width),
+            log_mass: 0.0,
+        }
     }
 
-    /// Solve the per-step hazard shift `θ` against the target survival
-    /// probability under the non-negative transform.
-    pub(super) fn solve_floored_theta(
-        state_prices: &[f64],
-        base: FactorRow,
-        dt: f64,
-        target: f64,
-        step: usize,
-        saturation: &mut HazardFloorSaturation,
-    ) -> f64 {
-        let total_mass: f64 = state_prices.iter().sum();
-        if target.is_nan() || target <= 0.0 || total_mass <= 0.0 {
-            return 0.0;
-        }
-
-        let max_base = base.value_unchecked(base.nodes - 1);
-        let theta_all_floored = -max_base;
-        if target >= total_mass {
-            saturation.unreachable_steps += 1;
-            saturation.worst_step = step;
-            saturation.max_mass_at_floor = 1.0_f64.max(saturation.max_mass_at_floor);
-            return theta_all_floored;
-        }
-
-        let level_dfs = LevelDiscounts::new(base.shift, dt);
-
-        // Fast path: check closed-form unfloored Ho-Lee theta. When the lowest
-        // node remains non-negative, the zero floor is inactive everywhere and
-        // the closed-form solution is exact (zero Brent iterations).
-        let p_model_base = Self::shifted_row_df(state_prices, base, 0.0, level_dfs, false);
-        let theta_unfloored = if p_model_base.is_finite() && p_model_base > 0.0 {
-            let candidate = -(target / p_model_base).ln() / dt;
-            if candidate.is_finite() {
-                if base.base + candidate >= 0.0 {
-                    return candidate;
-                }
-                Some(candidate)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        let survival_at =
-            |theta: f64| Self::shifted_row_df(state_prices, base, theta, level_dfs, true);
-
-        // Flooring raises node hazards and lowers survival, so `theta_unfloored`
-        // is already an upper bound (survival <= target) when above `lo`.
-        let lo = theta_all_floored;
-        let mut hi = theta_unfloored
-            .filter(|&c| c > lo)
-            .unwrap_or_else(|| theta_all_floored.max(0.0) + 1.0);
-        let mut guard = 0;
-        while survival_at(hi) > target && guard < 200 {
-            hi = lo + (hi - lo).max(1.0) * 2.0;
-            guard += 1;
-        }
-        BrentSolver::new(1e-12, 100)
-            .and_then(|solver| {
-                solver.solve_in_bracket(|theta| Ok(survival_at(theta) - target), lo, hi)
+    fn log_average(&self, row: FactorRow, log_factor: impl Fn(f64) -> f64) -> f64 {
+        self.current
+            .iter()
+            .enumerate()
+            .filter(|&(_, &log_weight)| log_weight.is_finite())
+            .map(|(node, &log_weight)| {
+                (log_weight - self.log_mass) + log_factor(row.value_unchecked(node))
             })
-            .unwrap_or(0.5 * (lo + hi))
+            .fold(f64::NEG_INFINITY, log_add)
     }
 
-    /// Record how much state-price mass sits on the zero hazard floor at a
-    /// calibrated step.
-    pub(super) fn record_floor_saturation(
-        rates: FactorRow,
-        state_prices: &[f64],
+    fn floor_mass(&self, row: FactorRow) -> (f64, f64) {
+        let mut log_at = f64::NEG_INFINITY;
+        let mut log_below = f64::NEG_INFINITY;
+        for (node, &weight) in self.current.iter().enumerate() {
+            let hazard = row.value_unchecked(node);
+            if hazard <= 0.0 {
+                log_at = log_add(log_at, weight);
+                if hazard < 0.0 {
+                    log_below = log_add(log_below, weight);
+                }
+            }
+        }
+        (
+            (log_at - self.log_mass).exp(),
+            (log_below - self.log_mass).exp(),
+        )
+    }
+
+    // Propagate scaled log weights so tiny survival and state-price tails do
+    // not vanish before the next fit. A held coordinate has one marginal
+    // state even though the joint rollback retains its existing topology.
+    fn advance(
+        &mut self,
+        row: FactorRow,
+        dt: f64,
         step: usize,
-        saturation: &mut HazardFloorSaturation,
-    ) {
-        let total: f64 = state_prices.iter().sum();
-        if total <= 0.0 {
-            return;
+        hazard: bool,
+        terms: impl Fn(f64) -> NodeTerms,
+    ) -> Result<f64> {
+        let factor = if hazard { "hazard" } else { "discount" };
+        let mut scale = f64::NEG_INFINITY;
+        self.exponents.clear();
+        self.up_probs.clear();
+        for (node, &weight) in self.current.iter().enumerate() {
+            let level = row.value_unchecked(node);
+            let terms = terms(level);
+            let exponent = if hazard {
+                -terms.level * dt
+            } else {
+                terms.decay_to_next.ln()
+            };
+            if !level.is_finite()
+                || !exponent.is_finite()
+                || !(0.0..=1.0).contains(&terms.up_prob)
+                || (hazard && terms.level > 0.0 && exponent == 0.0)
+            {
+                return Err(fit_error(
+                    factor,
+                    step,
+                    format_args!("node {node} has unrepresentable departing terms"),
+                ));
+            }
+            if row.shift == 0.0 {
+                return Ok(exponent);
+            }
+            if weight.is_finite() {
+                scale = scale.max(exponent);
+            }
+            self.exponents.push(exponent);
+            self.up_probs.push(terms.up_prob);
         }
-        let floored: f64 = rates
-            .values()
-            .zip(state_prices.iter())
-            .filter(|(rate, _)| *rate <= 0.0)
-            .map(|(_, q)| *q)
-            .sum();
-        let share = (floored / total).clamp(0.0, 1.0);
-        if share > saturation.max_mass_at_floor {
-            saturation.max_mass_at_floor = share;
-            saturation.worst_step = step;
+
+        self.next.clear();
+        self.next.resize(row.nodes + 1, f64::NEG_INFINITY);
+        for (node, &weight) in self.current.iter().enumerate() {
+            if weight == f64::NEG_INFINITY {
+                continue;
+            }
+            let w = (weight - self.log_mass) + (self.exponents[node] - scale);
+            if !w.is_finite() {
+                return Err(fit_error(
+                    factor,
+                    step,
+                    "state-price weight is not representable in log scale",
+                ));
+            }
+            let up = self.up_probs[node];
+            if up < 1.0 {
+                let down_weight = w + (-up).ln_1p();
+                if !down_weight.is_finite() {
+                    return Err(fit_error(
+                        factor,
+                        step,
+                        "down branch weight is not representable in log scale",
+                    ));
+                }
+                self.next[node] = log_add(self.next[node], down_weight);
+            }
+            if up > 0.0 {
+                let up_weight = w + up.ln();
+                if !up_weight.is_finite() {
+                    return Err(fit_error(
+                        factor,
+                        step,
+                        "up branch weight is not representable in log scale",
+                    ));
+                }
+                self.next[node + 1] = up_weight;
+            }
         }
+        let log_mass = self.next.iter().copied().fold(f64::NEG_INFINITY, log_add);
+        let log_factor = scale + log_mass;
+        if !log_factor.is_finite() {
+            return Err(fit_error(factor, step, "marginal mass is not finite"));
+        }
+        std::mem::swap(&mut self.current, &mut self.next);
+        self.log_mass = log_mass;
+        Ok(log_factor)
+    }
+}
+
+fn local_hazard(weights: &MarginalWeights, row: FactorRow, dt: f64, step: usize) -> Result<f64> {
+    let integrated = |raw| RatesCreditTree::effective_hazard(raw) * dt;
+    let max_hazard = integrated(row.anchor);
+    if !max_hazard.is_finite() {
+        return Err(fit_error(
+            "hazard",
+            step,
+            "node integrated hazard overflowed",
+        ));
+    }
+    if row.nodes == 1 || row.shift == 0.0 || row.anchor == 0.0 {
+        return Ok(max_hazard);
+    }
+    let log_loss = if row.anchor <= row.shift {
+        weights.current[row.anchor_node] - weights.log_mass + (-(-max_hazard).exp_m1()).ln()
+    } else {
+        weights.log_average(row, |raw| (-(-integrated(raw)).exp_m1()).ln())
+    };
+    let hazard = if log_loss <= -std::f64::consts::LN_2 {
+        -(-log_loss.exp()).ln_1p()
+    } else {
+        -weights.log_average(row, |raw| -integrated(raw))
+    };
+    if !hazard.is_finite() || hazard < 0.0 {
+        return Err(fit_error(
+            "hazard",
+            step,
+            "local integrated hazard is not finite and nonnegative",
+        ));
+    }
+    Ok(hazard)
+}
+
+fn solve_hazard_top(
+    weights: &MarginalWeights,
+    row: FactorRow,
+    dt: f64,
+    target: f64,
+    step: usize,
+    max_updates: usize,
+) -> Result<f64> {
+    if target == 0.0 {
+        return Ok(0.0);
+    }
+    let average = target / dt;
+    if !average.is_finite() || average <= 0.0 {
+        return Err(fit_error(
+            "hazard",
+            step,
+            "positive target intensity is not representable",
+        ));
+    }
+    if row.shift == 0.0 || row.nodes == 1 {
+        return Ok(average);
+    }
+    let distance = -row.value_unchecked(0);
+    if !distance.is_finite() {
+        return Err(fit_error("hazard", step, "node distances are not finite"));
+    }
+    let with_top = |anchor| FactorRow { anchor, ..row };
+    let mut upper = None;
+    let log_top_weight = weights.current[row.anchor_node] - weights.log_mass;
+    let log_loss_to_top = (-(-target).exp_m1()).ln() - log_top_weight;
+    if log_loss_to_top < 0.0 {
+        let top_only = -(-log_loss_to_top.exp()).ln_1p() / dt;
+        if top_only >= average && top_only < distance {
+            let fitted = local_hazard(weights, with_top(top_only), dt, step)?;
+            if top_only <= row.shift && hazard_error_bp(fitted, target) <= SURVIVAL_FIT_BP {
+                return Ok(top_only);
+            }
+            if fitted > target {
+                upper = Some(top_only);
+            }
+        }
+    }
+    let upper = if let Some(top) = upper {
+        top
+    } else {
+        let floor_boundary = local_hazard(weights, with_top(distance), dt, step)?;
+        if floor_boundary <= target {
+            // Above this boundary every node is active, so a uniform shift
+            // increases the modeled integrated hazard by exactly shift * dt.
+            let top = distance + (target - floor_boundary) / dt;
+            if !top.is_finite() {
+                return Err(fit_error(
+                    "hazard",
+                    step,
+                    "unfloored top intensity is not finite",
+                ));
+            }
+            return Ok(top);
+        }
+        // Every node is at most A at the lower bound and at least A at
+        // A+d_max. Here the checked floor boundary gives a tighter upper bound.
+        distance
+    };
+    let lower_value = local_hazard(weights, with_top(average), dt, step)?;
+    if lower_value >= target {
+        if hazard_error_bp(lower_value, target) <= SURVIVAL_FIT_BP {
+            return Ok(average);
+        }
+        return Err(fit_error(
+            "hazard",
+            step,
+            "lower bracket exceeds the target",
+        ));
+    }
+    let objective = |top| Ok(local_hazard(weights, with_top(top), dt, step)? - target);
+    // Do not impose an absolute intensity tolerance large enough to erase
+    // positive near-zero targets. The replay still checks the returned root.
+    let tolerance = (average * BRENT_RELATIVE_COORDINATE_TOLERANCE).max(f64::from_bits(1));
+    BrentSolver::new(tolerance, max_updates)?
+        .solve_in_bracket(objective, average, upper)
+        .map_err(|err| fit_error("hazard", step, err))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_hazard_solver_returns_iteration_failure() {
+        // Two fair moves give 1/4, 1/2, 1/4 incoming weights. The target
+        // is an interior root with two active nodes, not an analytic case.
+        let weights = MarginalWeights {
+            current: vec![
+                -std::f64::consts::LN_2 * 2.0,
+                -std::f64::consts::LN_2,
+                -std::f64::consts::LN_2 * 2.0,
+            ],
+            next: Vec::new(),
+            exponents: Vec::new(),
+            up_probs: Vec::new(),
+            log_mass: 0.0,
+        };
+        let row = FactorRow {
+            anchor: 0.0,
+            anchor_node: 2,
+            shift: 0.2,
+            nodes: 3,
+        };
+        let error = solve_hazard_top(&weights, row, 1.0, 0.15, 2, 1)
+            .expect_err("one Brent update cannot fit the interior root");
+        assert!(error.to_string().contains("max iterations"), "{error}");
     }
 }

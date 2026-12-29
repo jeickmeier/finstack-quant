@@ -78,7 +78,7 @@ fn two_steps_match_a_hand_calculation() {
     tree.calibrate(&RatesCreditCalibrationTargets {
         times: vec![0.0, 1.0, 2.0],
         discount_factors: vec![1.0, 0.95, 0.9025],
-        survival_probabilities: vec![1.0, 0.9, 0.8],
+        integrated_hazards: vec![0.105_360_515_657_826_3, 0.117_783_035_656_383_46],
         recovery_rate: 0.0,
     })
     .expect("calibrate");
@@ -101,16 +101,6 @@ fn two_steps_match_a_hand_calculation() {
 /// Survival is `exp(-0.7)` and the life is `(1 - exp(-0.7)) / 0.1`.
 #[test]
 fn a_flat_hazard_without_options_matches_the_closed_form() {
-    let survival_probabilities: Vec<f64> = vec![
-        1.0,
-        0.904_837_418_035_959_6,
-        0.818_730_753_077_981_8,
-        0.740_818_220_681_717_9,
-        0.670_320_046_035_639_3,
-        0.606_530_659_712_633_4,
-        0.548_811_636_094_026_4,
-        0.496_585_303_791_409_5,
-    ];
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
         steps: 7,
         ..Default::default()
@@ -118,7 +108,7 @@ fn a_flat_hazard_without_options_matches_the_closed_form() {
     tree.calibrate(&RatesCreditCalibrationTargets {
         times: vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
         discount_factors: vec![1.0; 8],
-        survival_probabilities,
+        integrated_hazards: vec![0.1; 7],
         recovery_rate: 0.0,
     })
     .expect("calibrate");
@@ -152,12 +142,12 @@ fn correlated_factors_match_an_independent_forward_sweep() {
         include_str!("../../src/trees/two_factor_rates_credit/calibration_inputs.json"),
     )
     .expect("reference markets");
-    let (times, discount_factors, survival_probabilities, recovery_rate) =
+    let (times, discount_factors, integrated_hazards, recovery_rate) =
         markets.remove("sloped_5y_20").expect("specified market");
     tree.calibrate(&RatesCreditCalibrationTargets {
         times,
         discount_factors,
-        survival_probabilities,
+        integrated_hazards,
         recovery_rate,
     })
     .expect("calibrate");

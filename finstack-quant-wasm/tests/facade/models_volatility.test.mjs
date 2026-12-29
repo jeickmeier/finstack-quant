@@ -37,6 +37,24 @@ test('volatility engines are exposed only under models.volatility', () => {
   }
 });
 
+test('SABR exact CEV wings and calculation error kind agree with Rust', () => {
+  const { SabrParameters, SabrSmile } = facade.models.volatility;
+  const model = new SabrParameters(0.03, 0.5, 0.65, -0.25);
+  const displaced = new SabrParameters(0.25, 1, 4503599627370496, 0, 18014398509481984);
+  const smile = new SabrSmile(displaced, 1, 4.930380657631324e-32, 'shifted_black_lognormal');
+  // Independent 100-digit Decimal exact CEV distance and midpoint time term.
+  for (const [actual, expected] of [
+    [model.impliedVol(0.015, 0.001, 4, 'normal'), 0.005034101000346911],
+    [model.impliedVol(0.015, 0.001, 4, 'black_lognormal'), 1.0093553626405432],
+    [smile.impliedVol(2), 0.30728551129968007],
+  ]) {
+    assert.ok(Math.abs(actual - expected) <= 5e-14 * expected, `${actual} vs ${expected}`);
+  }
+  assert.throws(() => displaced.impliedVol(1, 2, 1, 'black_lognormal'), { kind: 'validation' });
+  const zeroBracket = new SabrParameters(2, 1, 0, 0);
+  assert.throws(() => zeroBracket.impliedVol(0.02, 0.02, 6, 'normal'), { kind: 'computation' });
+});
+
 test('models.volatility evaluates core data artifacts', () => {
   const cube = new facade.core.VolCube(
     'USD-SWAPTION',
@@ -227,7 +245,7 @@ test('clamped cube preserves small quotes and invalid model domains', () => {
   );
   assert.throws(
     () => facade.models.volatility.getCubeVolClamped(invalid, 1, 5, -0.01, 'lognormal'),
-    /positive effective forward/
+    /effective forward must be positive/
   );
   low.free();
   invalid.free();

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Generate QuantLib-pinned golden fixtures for finstack-quant-core volatility models.
 
-Regenerate with:
+Regenerate from the repository root with:
 
-    uv run --with QuantLib --with mpmath python gen_vol_golden.py
+    PYTHONPATH=. uv run --with QuantLib --with mpmath python \
+        finstack-quant/models/tests/golden/data/gen_vol_golden.py
 
 Output: vol_models_quantlib.json (same directory).
 
@@ -18,10 +19,8 @@ Conventions
 - BSM expected prices are spot-based and DISCOUNTED: computed via QuantLib
   blackFormula on the forward F = S*exp((r-q)T) with discount exp(-rT),
   which is algebraically identical to the Black-Scholes-Merton spot formula.
-- SABR: QuantLib `sabrVolatility(strike, forward, T, alpha, beta, nu, rho,
-  volatilityType)` implements Hagan et al. (2002). Lognormal uses
-  ShiftedLognormal (shift 0); normal uses VolatilityType.Normal. Shifted SABR
-  uses `shiftedSabrVolatility`.
+- SABR: independently calculate the selected exact CEV distance and Hagan
+  midpoint time correction using 80-digit Decimal arithmetic.
 - SABR normal vol at beta = 0 is NOT taken from QuantLib. QuantLib's
   `sabrVolatility(..., Normal)` has no beta = 0 special case: it evaluates the
   general-beta expansion with zeta = (nu/alpha)*sqrt(F*K)*ln(F/K), whereas
@@ -51,6 +50,8 @@ from pathlib import Path
 
 import mpmath as mp
 import QuantLib as ql
+
+from scripts.golden.academic.sabr_smile_reference import SABR_CEV_REFERENCE, sabr_float
 
 mp.mp.dps = 50
 
@@ -148,8 +149,7 @@ for f, k, sn, t, label in BACHELIER_CASES:
         expected={"call": call, "put": put, "tolerance_rel": CLOSED_FORM_TOL},
     )
 
-# SABR — Hagan lognormal (Black) vol via ql.sabrVolatility
-# QuantLib argument order: (strike, forward, expiryTime, alpha, beta, nu, rho)
+# SABR — exact CEV lognormal (Black) vol with Hagan midpoint correction
 SABR_GRIDS = [
     # (forward, alpha, beta, rho, nu, t, strikes, label)
     (0.03, 0.20, 0.0, -0.30, 0.40, 2.0, [0.02, 0.028, 0.03, 0.032, 0.05], "beta0"),
@@ -160,7 +160,7 @@ SABR_GRIDS = [
 ]
 for f, alpha, beta, rho, nu, t, strikes, label in SABR_GRIDS:
     for k in strikes:
-        vol = ql.sabrVolatility(k, f, t, alpha, beta, nu, rho)
+        vol = sabr_float((alpha, beta, nu, rho), f, k, t)
         case(
             "sabr_lognormal",
             f"{label}_k{k:g}",
@@ -172,6 +172,7 @@ for f, alpha, beta, rho, nu, t, strikes, label in SABR_GRIDS:
             rho=rho,
             nu=nu,
             expected={"vol": vol, "tolerance_rel": 1e-10},
+            reference=SABR_CEV_REFERENCE,
         )
 
 # Shifted SABR (negative forward) — lognormal vol on (F+shift, K+shift)
@@ -181,7 +182,7 @@ SHIFTED_CASES = [
     (-0.002, 0.005, 0.03, 0.025, 0.5, -0.20, 0.35, 5.0, "neg_fwd_pos_k_long"),
 ]
 for f, k, shift, alpha, beta, rho, nu, t, label in SHIFTED_CASES:
-    vol = ql.shiftedSabrVolatility(k, f, t, alpha, beta, nu, rho, shift)
+    vol = sabr_float((alpha, beta, nu, rho), f, k, t, shift=shift)
     case(
         "sabr_lognormal",
         f"shifted_{label}",
@@ -194,14 +195,14 @@ for f, k, shift, alpha, beta, rho, nu, t, label in SHIFTED_CASES:
         nu=nu,
         shift=shift,
         expected={"vol": vol, "tolerance_rel": 1e-10},
+        reference=SABR_CEV_REFERENCE,
     )
 
 # SABR — Hagan normal (Bachelier) vol.
 #
-# beta > 0: ql.sabrVolatility(..., ql.Normal).
+# beta > 0: exact CEV distance with Hagan midpoint correction.
 # beta = 0: Hagan's exact normal-SABR result (2002, eq. B.70a), evaluated with
 # mpmath. QuantLib is deliberately not used there; see the module docstring.
-SABR_NORMAL_QL_REFERENCE = "QuantLib sabrVolatility(..., Normal)"
 SABR_NORMAL_BETA0_REFERENCE = (
     "mpmath 50-digit evaluation of Hagan (2002) eq. B.70a, "
     "zeta = (nu/alpha)*(F - K); same formula as OpenGamma Strata "
@@ -243,8 +244,8 @@ for f, k, alpha, beta, rho, nu, t, label in SABR_NORMAL_CASES:
         vol = sabr_normal_beta0(f, k, t, alpha, nu, rho)
         reference = SABR_NORMAL_BETA0_REFERENCE
     else:
-        vol = ql.sabrVolatility(k, f, t, alpha, beta, nu, rho, ql.Normal)
-        reference = SABR_NORMAL_QL_REFERENCE
+        vol = sabr_float((alpha, beta, nu, rho), f, k, t, normal=True)
+        reference = SABR_CEV_REFERENCE
     case(
         "sabr_normal",
         label,
@@ -420,6 +421,7 @@ suite = {
                     "parameterisation); QuantLib has no analytic SVI."
                 ),
                 "sabr_normal_beta0_reference": ("sabr_normal cases with beta = 0 only: " + SABR_NORMAL_BETA0_REFERENCE),
+                "sabr_reference": SABR_CEV_REFERENCE,
             },
         },
         "generated": {
@@ -436,7 +438,7 @@ suite = {
                 "time": "year fractions passed directly; Heston dates chosen so Act/365F year fraction is exactly T",
                 "black76_bachelier_prices": "undiscounted (unit annuity, QuantLib discount=1.0); discount_factor recorded separately for Black-76",
                 "bsm_prices": "discounted spot-based prices via blackFormula(forward=S*exp((r-q)T), discount=exp(-rT))",
-                "sabr": "QuantLib sabrVolatility(strike, forward, T, alpha, beta, nu, rho[, type]); Hagan et al. (2002). Normal vol at beta = 0 is the exact Hagan B.70a form via mpmath, not QuantLib (see reference_source.extra.sabr_normal_beta0_reference)",
+                "sabr": f"{SABR_CEV_REFERENCE}. Normal beta-zero remains independently pinned to Hagan B.70a via mpmath.",
                 "heston": "AnalyticHestonEngine, Gatheral formulation (little Heston trap), adaptive Gauss-Lobatto relTol 1e-12",
                 "rough_heston": "expected values are classical Heston prices; Rust prices at Hurst H=0.499 (classical limit)",
             }

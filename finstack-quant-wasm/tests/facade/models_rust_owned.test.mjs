@@ -324,10 +324,10 @@ test('SabrSmile single-strike vol and arbitrage verdict come from Rust', () => {
   const params = new models.volatility.SabrParameters(0.2, 0.5, 0.3, -0.2);
   const smile = new models.volatility.SabrSmile(params, 100, 1, 'black_lognormal');
   const strikes = [80, 90, 100, 110, 120];
-  // QuantLib 1.43 sabrVolatility, lognormal convention.
+  // Independent Decimal exact-CEV and Hagan midpoint quotes, Black convention.
   const expected = [
-    0.0386082006628543, 0.028022824503182803, 0.020138083333333334, 0.02257531941328063,
-    0.028559206443759436,
+    0.03861786331105466, 0.028023864660766815, 0.020138083333333334, 0.02257592210561366,
+    0.028563920145348875,
   ];
   const generated = smile.generateSmile(strikes);
   assert.equal(generated.length, expected.length);

@@ -42,7 +42,7 @@ impl CreditFactor {
     /// * `config` - Lattice settings; [`Self::Spread`] turns the hazard volatility
     ///   into the spread's.
     /// * `targets` - Curve targets of the lattice; [`Self::Spread`] replaces the
-    ///   survival targets and sets the recovery to zero.
+    ///   integrated-hazard targets and sets the recovery to zero.
     ///
     /// # Returns
     ///
@@ -62,13 +62,9 @@ impl CreditFactor {
         // start.
         let horizon = targets.times.last().copied().unwrap_or(0.0);
         let raised = config.hazard_vol * (config.steps as f64 * horizon).sqrt();
-        for (target, time) in targets
-            .survival_probabilities
-            .iter_mut()
-            .zip(&targets.times)
-        {
-            *target = (-raised * time).exp();
-        }
+        targets
+            .integrated_hazards
+            .fill(raised * (horizon / config.steps as f64));
         raised
     }
 }
@@ -212,8 +208,8 @@ pub(crate) fn daily_grid_layout(
 ///
 /// * `discount` - Risk-free discount curve used to produce conditional
 ///   `DF(origin, date)` targets.
-/// * `hazard` - Issuer hazard curve used to produce conditional survival
-///   targets and the recovery-rate assumption.
+/// * `hazard` - Issuer hazard curve used to produce local integrated hazards
+///   and the recovery-rate assumption.
 /// * `origin` - Valuation or settlement date represented by model time zero.
 /// * `horizon_date` - Final adjusted bond payment date represented by the last
 ///   grid node.
@@ -243,19 +239,19 @@ pub(crate) fn build_daily_bond_rates_credit_targets(
     )
 }
 
-/// Build conditional discount and survival targets on a uniform model grid.
+/// Build conditional discounts and local integrated hazards on a uniform grid.
 ///
 /// Each grid coordinate is mapped to the same fractional calendar position
-/// between `origin` and `horizon_date`. Values between whole dates are
-/// log-linearly interpolated. This keeps the two curves on one calendar axis
-/// while allowing each curve to apply its own base date and day count.
+/// between `origin` and `horizon_date`. Within a day, discount factors are
+/// log-linearly interpolated and the day's integrated hazard is allocated
+/// proportionally. Whole-day hazard spans integrate on the native curve.
 ///
 /// # Arguments
 ///
 /// * `discount` - Risk-free discount curve used to produce conditional
 ///   `DF(origin, date)` targets.
-/// * `hazard` - Issuer hazard curve used to produce conditional survival
-///   targets and the recovery-rate assumption.
+/// * `hazard` - Issuer hazard curve used to produce local integrated hazards
+///   and the recovery-rate assumption.
 /// * `origin` - Valuation or settlement date represented by model time zero.
 /// * `horizon_date` - Calendar date represented by the final lattice step.
 /// * `horizon` - Positive model year fraction from `origin` to
@@ -291,92 +287,94 @@ pub(crate) fn build_rates_credit_targets(
         )));
     }
 
-    let mut dates = Vec::with_capacity(2 * (steps + 1));
-    let mut brackets = Vec::with_capacity(steps + 1);
-    for step in 0..=steps {
-        let position = step as f64 * span_days as f64 / steps as f64;
-        let lower_days = position.floor() as i64;
-        let upper_days = position.ceil() as i64;
-        let lower = origin + Duration::days(lower_days);
-        let upper = origin + Duration::days(upper_days);
-        let weight = position - lower_days as f64;
-        let lower_index = dates.len();
-        dates.push(lower);
-        let upper_index = if upper == lower {
-            lower_index
-        } else {
-            let idx = dates.len();
-            dates.push(upper);
-            idx
-        };
-        brackets.push((lower_index, upper_index, weight));
-    }
+    let nodes = steps
+        .checked_add(1)
+        .ok_or_else(|| Error::Validation("rates-credit grid step count overflow".to_string()))?;
+    let mut discount_factors = Vec::with_capacity(nodes);
+    let mut integrated_hazards = Vec::with_capacity(steps);
+    let mut previous = (origin, 0, 0.0);
+    let mut lower_df = discount.df_between_dates(origin, origin)?;
+    validate_positive_target("discount factor", lower_df)?;
+    let mut upper_df = None;
+    discount_factors.push(1.0);
 
-    let mut discount_factors = Vec::with_capacity(steps + 1);
-    let mut survival_probabilities = Vec::with_capacity(steps + 1);
-    let mut cached_lower: Option<(Date, f64, f64)> = None;
-    let mut cached_upper: Option<(Date, f64, f64)> = None;
-    let mut cached_daily_hazard: Option<(Date, Date, f64)> = None;
-    for &(lower_index, upper_index, weight) in &brackets {
-        let lower_date = dates[lower_index];
-        let (lower_df, lower_hazard) = if let Some((d, df, h)) = cached_lower
-            && d == lower_date
-        {
-            (df, h)
-        } else if let Some((d, df, h)) = cached_upper
-            && d == lower_date
-        {
-            (df, h)
-        } else {
-            let df = discount.df_between_dates(origin, lower_date)?;
-            validate_positive_target("discount factor", df)?;
-            let h = hazard.integrated_hazard_between_dates(origin, lower_date)?;
-            (df, h)
-        };
-        cached_lower = Some((lower_date, lower_df, lower_hazard));
-
-        if upper_index == lower_index {
-            discount_factors.push(lower_df);
-            survival_probabilities.push((-lower_hazard).exp());
-        } else {
-            let upper_date = dates[upper_index];
-            let upper_df = if let Some((d, df, _)) = cached_upper
-                && d == upper_date
-            {
-                df
-            } else {
-                let df = discount.df_between_dates(origin, upper_date)?;
-                validate_positive_target("discount factor", df)?;
-                df
+    for step in 1..=steps {
+        // Integer division keeps actual calendar dates exactly on their nodes.
+        let position = step as u128 * span_days as u128;
+        let denominator = steps as u128;
+        let lower = origin + Duration::days((position / denominator) as i64);
+        let fraction = (position % denominator) as usize;
+        let (prev_date, prev_fraction, prev_daily_hazard) = previous;
+        if lower != prev_date {
+            lower_df = match upper_df.take() {
+                Some((date, df)) if date == lower => df,
+                _ => discount.df_between_dates(origin, lower)?,
             };
-            let daily_hazard = if let Some((l, u, h)) = cached_daily_hazard
-                && l == lower_date
-                && u == upper_date
-            {
-                h
-            } else {
-                let h = hazard.integrated_hazard_between_dates(lower_date, upper_date)?;
-                cached_daily_hazard = Some((lower_date, upper_date, h));
-                h
-            };
-            cached_upper = Some((upper_date, upper_df, lower_hazard + daily_hazard));
-            discount_factors.push(log_interpolate(lower_df, upper_df, weight));
-            survival_probabilities.push((-(lower_hazard + weight * daily_hazard)).exp());
+            validate_positive_target("discount factor", lower_df)?;
         }
-    }
+        let daily_hazard = if fraction == 0 {
+            0.0
+        } else if lower == prev_date && prev_fraction > 0 {
+            prev_daily_hazard
+        } else {
+            hazard.integrated_hazard_between_dates(lower, lower + Duration::DAY)?
+        };
+        let portion = |count: usize, daily| count as f64 / steps as f64 * daily;
+        let integrated = if lower == prev_date {
+            portion(fraction - prev_fraction, daily_hazard)
+        } else {
+            let (first_whole_day, start_tail) = if prev_fraction == 0 {
+                (prev_date, 0.0)
+            } else {
+                (
+                    prev_date + Duration::DAY,
+                    portion(steps - prev_fraction, prev_daily_hazard),
+                )
+            };
+            let whole_days = if first_whole_day == lower {
+                0.0
+            } else {
+                hazard.integrated_hazard_between_dates(first_whole_day, lower)?
+            };
+            start_tail + whole_days + portion(fraction, daily_hazard)
+        };
+        if !integrated.is_finite()
+            || integrated < 0.0
+            || (integrated == 0.0
+                && (daily_hazard > 0.0 || prev_fraction > 0 && prev_daily_hazard > 0.0))
+        {
+            return Err(Error::Validation(format!(
+                "rates-credit hazard target for interval {} is not representable",
+                step - 1
+            )));
+        }
+        integrated_hazards.push(integrated);
+        previous = (lower, fraction, daily_hazard);
 
-    // Pin the origin exactly. Besides being the financial definition of a
-    // conditional target, this avoids harmless floating-point noise from a
-    // curve implementation leaking into the calibration validator.
-    discount_factors[0] = 1.0;
-    survival_probabilities[0] = 1.0;
+        let df = if fraction == 0 {
+            lower_df
+        } else {
+            let upper = lower + Duration::DAY;
+            let above = if let Some((_, df)) = upper_df {
+                df
+            } else {
+                let df = discount.df_between_dates(origin, upper)?;
+                validate_positive_target("discount factor", df)?;
+                upper_df = Some((upper, df));
+                df
+            };
+            log_interpolate(lower_df, above, fraction as f64 / steps as f64)
+        };
+        validate_positive_target("discount factor", df)?;
+        discount_factors.push(df);
+    }
 
     Ok(RatesCreditCalibrationTargets {
         times: (0..=steps)
-            .map(|step| step as f64 * horizon / steps as f64)
+            .map(|step| horizon * (step as f64 / steps as f64))
             .collect(),
         discount_factors,
-        survival_probabilities,
+        integrated_hazards,
         recovery_rate: hazard.recovery_rate(),
     })
 }
@@ -427,10 +425,11 @@ mod tests {
             build_rates_credit_targets(&discount, &hazard, origin, end, 1.0, 4).expect("targets");
 
         assert_eq!(targets.discount_factors[0], 1.0);
-        assert_eq!(targets.survival_probabilities[0], 1.0);
         // One ACT/365F year at 4% continuous and 3% constant intensity.
         assert!((targets.discount_factors[4] - 0.960_789_439_152_323_2).abs() < 1e-12);
-        assert!((targets.survival_probabilities[4] - 0.970_445_533_548_508_2).abs() < 1e-12);
+        for integrated in targets.integrated_hazards {
+            assert!((integrated - 0.0075).abs() < 1e-12);
+        }
         assert_eq!(targets.recovery_rate, 0.4);
     }
 
@@ -464,6 +463,30 @@ mod tests {
         // ceil(4 / 3) = two steps per day, hence six intervals.
         assert_eq!(subdaily.times.len(), 7);
         assert!((subdaily.times[2] - 0.002_739_726_027_397_26).abs() < 1.0e-15);
+        for integrated in subdaily.integrated_hazards {
+            // Half an ACT/365F day at 3% continuous intensity.
+            assert!((integrated - 0.000_041_095_890_410_958_904).abs() < 1e-18);
+        }
+    }
+
+    #[test]
+    fn prepares_local_targets_after_the_unconditional_survival_has_underflowed() {
+        use finstack_quant_core::dates::DayCount;
+        let base = date!(2025 - 01 - 01);
+        let origin = date!(2026 - 01 - 01);
+        let end = date!(2027 - 01 - 01);
+        let discount =
+            DiscountCurve::flat("USD-OIS", base, 0.02, DayCount::Act365F).expect("discount curve");
+        let hazard = HazardCurve::builder("ACME-HZD")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.4)
+            .knots([(1.0, 1000.0), (2.0, 0.02)])
+            .build()
+            .expect("hazard curve");
+        let targets = build_rates_credit_targets(&discount, &hazard, origin, end, 1.0, 1)
+            .expect("conditional targets");
+        assert_eq!(targets.integrated_hazards, vec![0.02]);
     }
 
     #[test]

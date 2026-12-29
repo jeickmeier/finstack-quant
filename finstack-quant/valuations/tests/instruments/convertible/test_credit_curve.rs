@@ -95,13 +95,13 @@ fn test_credit_spread_effect_larger_for_otm() {
     let risk_free = create_standard_convertible();
     let defaultable = create_convertible_with_credit();
 
-    // Independent 200-step CRR reference, USD per bond. The stock jumps to
+    // Independent 1,826-step daily CRR reference, USD per bond. The stock jumps to
     // zero on default. Both cases use the same linear discount factors,
     // ACT/365F semiannual coupons, 25% volatility and 2% dividend yield.
     // The 200 bp hazard reduces the OTM price by about 7.8%, the ITM by 2%.
     for (spot, expected_base, expected_credit) in [
-        (50.0, 1_123.084_190_060_667_7, 1_035.288_752_124_123_7),
-        (150.0, 1_664.721_514_319_726_8, 1_631.061_547_693_583_9),
+        (50.0, 1_123.106_477_215_840_2, 1_035.332_833_572_594),
+        (150.0, 1_664.728_740_678_750_2, 1_631.081_169_053_119),
     ] {
         let market = create_market_context_with_params(
             spot,

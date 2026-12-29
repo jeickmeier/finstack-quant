@@ -330,7 +330,7 @@ fn captured_convertible_lattices_retain_cash_and_exercise_values() {
     let request = CaptureRequest {
         paths: None,
         tree: Some(TreeWindow {
-            start_step: 49,
+            start_step: 1825,
             levels: 2,
             ..Default::default()
         }),
@@ -344,22 +344,22 @@ fn captured_convertible_lattices_retain_cash_and_exercise_values() {
         let (actual, capture) = with_capture(Some(&request), price).expect("capture price");
         assert_eq!(actual, expected);
         let tree = capture.expect("capture").tree.expect("two retained levels");
-        assert_eq!(tree.total_steps, 50);
-        assert_eq!(tree.nodes.len(), 101);
-        assert_eq!(tree.edges.len(), 100);
+        assert_eq!(tree.total_steps, 1826);
+        assert_eq!(tree.nodes.len(), 3653);
+        assert_eq!(tree.edges.len(), 3652);
         assert!(tree.truncated);
         assert!((tree.root_value.expect("root mark") - actual.amount()).abs() < 1e-9);
         assert!(tree.nodes.iter().all(|n| n.value.is_some()
             && n.raw_value.is_some()
             && n.cash_value.is_some()
             && n.spot.is_some()));
-        assert!(tree.nodes.iter().any(|n| n.step == 50
+        assert!(tree.nodes.iter().any(|n| n.step == 1826
             && n.decision.as_deref() == Some("convert")
             && n.conversion_value.is_some()));
         assert!(
             tree.nodes
                 .iter()
-                .any(|n| n.step == 50 && n.decision.as_deref() == Some("maturity"))
+                .any(|n| n.step == 1826 && n.decision.as_deref() == Some("maturity"))
         );
     }
 }
@@ -379,29 +379,29 @@ fn capture_convertible_hold_reconciles_risky_cash_and_recovery() {
     let request = CaptureRequest {
         paths: None,
         tree: Some(TreeWindow {
-            start_step: 49,
+            start_step: 1825,
             levels: 2,
             ..TreeWindow::default()
         }),
     };
     // Independent one-period CRR benchmarks from the lowest node at step
-    // 49. The last 37 ACT/365F days carry USD 1,000 and a 184-day coupon.
+    // 1825. The last ACT/365F day carries USD 1,000 and a 184-day coupon.
     // TF discounts cash at a 3.6% spread. The defaultable model uses
     // 6% survival hazard and continuous 40% recovery of principal.
     for (model, risky_df, recovery, continuation, probabilities) in [
         (
             ConvertibleModel::DefaultableEquity,
-            0.992_876_786_394_077_1,
-            Some(2.424_201_438_226_216_3),
-            1_020.326_923_270_181_4,
-            [0.487_162_002_235_322_6, 0.512_837_997_764_677_4],
+            0.999_806_795_467_556_8,
+            Some(0.065_747_072_523_143_8),
+            1_025.073_152_179_262_2,
+            [0.497_981_785_308_57, 0.502_018_214_691_43],
         ),
         (
             ConvertibleModel::TsiveriotisFernandes,
-            0.995_295_273_954_042_4,
+            0.999_872_538_349_740_8,
             None,
-            1_020.382_168_530_418_2,
-            [0.525_659_643_936_677_3, 0.474_340_356_063_322_7],
+            1_025.074_805_069_789,
+            [0.504_263_046_364_239, 0.495_736_953_635_761_05],
         ),
     ] {
         let price = || price_convertible_bond_with_model(&bond, &market, as_of, model);
@@ -412,12 +412,12 @@ fn capture_convertible_hold_reconciles_risky_cash_and_recovery() {
         let hold = tree
             .nodes
             .iter()
-            .find(|node| node.step == 49 && node.index == 0)
+            .find(|node| node.step == 1825 && node.index == 0)
             .expect("debt continuation");
         assert_eq!(hold.decision.as_deref(), Some("hold"));
         assert_eq!(hold.cashflow, Some(0.0));
-        assert!((hold.discount_factor.unwrap() - 0.998_934_055_486_733_3).abs() < 1e-14);
-        assert!((hold.survival_probability.unwrap() - 0.993_936_267_304_747_4).abs() < 1e-14);
+        assert!((hold.discount_factor.unwrap() - 0.999_971_160_778_659).abs() < 1e-14);
+        assert!((hold.survival_probability.unwrap() - 0.999_835_629_948_593_5).abs() < 1e-14);
         assert!((hold.cash_discount_factor.unwrap() - risky_df).abs() < 1e-14);
         if let Some(expected) = recovery {
             assert!((hold.recovery.unwrap() - expected).abs() < 1e-9);
@@ -430,13 +430,13 @@ fn capture_convertible_hold_reconciles_risky_cash_and_recovery() {
             let edge = tree
                 .edges
                 .iter()
-                .find(|edge| edge.step == 49 && edge.parent == 0 && edge.child == index)
+                .find(|edge| edge.step == 1825 && edge.parent == 0 && edge.child == index)
                 .expect("terminal transition");
             assert!((edge.probability - expected_probability).abs() < 1e-12);
             let child = tree
                 .nodes
                 .iter()
-                .find(|node| node.step == 50 && node.index == index)
+                .find(|node| node.step == 1826 && node.index == index)
                 .expect("terminal state");
             assert!((child.value.unwrap() - 1_025.205_479_452_054_8).abs() < 1e-9);
             assert!((child.cash_value.unwrap() - 1_025.205_479_452_054_8).abs() < 1e-9);
@@ -527,10 +527,10 @@ fn theta_rolls_the_discount_curve() {
         calculate_convertible_greeks(&bond, &market, GreekBumps::default(), as_of).expect("greeks");
     assert!(greeks.theta.is_finite(), "theta must be finite");
 
-    // Independent NumPy CRR lattice, 80 steps with Euler-Maclaurin
-    // correction, 2% dividends and linear discount factors. One-day
-    // conditioned USD prices are 1,562.3637721201085 and 1,562.4556983379505.
-    let expected_theta = 0.091_926_217_842_001_28;
+    // Independent NumPy CRR, daily nodes and Euler-Maclaurin correction,
+    // 2% dividends and linear discount factors. Conditioning the curve
+    // for a one-day roll gives 1,562.589186247201 and 1,562.699024269009.
+    let expected_theta = 0.109_838_021_807_945_55;
 
     assert!(
         (greeks.theta - expected_theta).abs() < 1e-10,
@@ -891,14 +891,14 @@ fn put_at_maturity_floors_terminal_payoff() {
         .expect("puttable bond prices")
         .amount();
 
-    // Independent 200-step CRR integration at the quoted 25% volatility.
+    // Independent daily CRR integration at the quoted 25% volatility.
     // The payoff includes the 105% terminal floor only in the second case.
     assert!(
-        (pv_plain - 1_198.180_444_076_193_7).abs() < 1e-9,
+        (pv_plain - 1_198.180_444_115_665_8).abs() < 1e-9,
         "{pv_plain}"
     );
     assert!(
-        (pv_puttable - 1_245.876_391_662_011).abs() < 1e-9,
+        (pv_puttable - 1_245.876_391_686_426_4).abs() < 1e-9,
         "{pv_puttable}"
     );
 }
@@ -965,8 +965,7 @@ fn registry_greeks_match_single_greeks_run() {
     }
 }
 
-/// `model_config.tree_steps` sets the lattice size for every convertible
-/// pricing path; unset it is the 200-step default.
+/// `model_config.tree_steps` sets the minimum lattice size; unset it is 200.
 #[test]
 fn tree_steps_come_from_model_config() {
     use finstack_quant_valuations_core::instruments::Instrument;
@@ -987,17 +986,17 @@ fn tree_steps_come_from_model_config() {
     .amount();
     assert_eq!(default_pv.to_bits(), explicit_200.to_bits());
 
-    let coarse = with_tree_steps(&bond, 25);
-    let coarse_pv = price_convertible_bond(&coarse, &market, as_of)
-        .expect("25-step tree prices")
+    let refined = with_tree_steps(&bond, 2_000);
+    let refined_pv = price_convertible_bond(&refined, &market, as_of)
+        .expect("refined tree prices")
         .amount();
-    assert_ne!(coarse_pv.to_bits(), default_pv.to_bits());
+    assert_ne!(refined_pv.to_bits(), default_pv.to_bits());
     // The registry pricer (Instrument::value) reads the same override.
-    let registry_pv = coarse
+    let registry_pv = refined
         .value(&market, as_of)
         .expect("registry value")
         .amount();
-    assert_eq!(registry_pv.to_bits(), coarse_pv.to_bits());
+    assert_eq!(registry_pv.to_bits(), refined_pv.to_bits());
 
     assert!(price_convertible_bond(&with_tree_steps(&bond, 0), &market, as_of,).is_err());
 }
@@ -1250,7 +1249,6 @@ fn convertible_exercise_cuts_off_future_coupons_and_principal() {
     bond.conversion.policy = ConversionPolicy::MandatoryOn(before);
     let market = lagged_coupon_market(before, 150.0);
     // Ten shares delivered today, before the first coupon period completes.
-    // On the longer bond the next day's coupon rounds to the exercise step.
     for model in [
         ConvertibleModel::DefaultableEquity,
         ConvertibleModel::TsiveriotisFernandes,
@@ -1284,7 +1282,7 @@ fn tf_coarse_grid_keeps_the_coupon_after_an_earlier_put_and_with_conversion() {
     use crate::bond::{CallPut, CallPutSchedule};
     use time::macros::date;
 
-    // Both dates round to step 18 on the ten-day grid.
+    // The two dates would share a node on the requested 73-step grid.
     let put = date!(2025 - 06 - 30);
     let mut bond = with_tree_steps(&lagged_coupon_bond(), 73);
     bond.maturity = date!(2027 - 01 - 01);
@@ -1318,23 +1316,77 @@ fn tf_coarse_grid_keeps_the_coupon_after_an_earlier_put_and_with_conversion() {
 }
 
 #[test]
-fn convertible_rejects_a_coupon_that_cannot_follow_an_earlier_exercise() {
+fn convertible_rejects_exact_event_grid_over_budget() {
     use super::{ConvertibleModel, price_convertible_bond_with_model};
     use time::macros::date;
 
-    // The only step before maturity is the valuation date itself.
+    // The adjacent exercise and maturity require 181 steps and 16,653 nodes.
     let mut bond = with_tree_steps(&lagged_coupon_bond(), 1);
     bond.maturity = date!(2025 - 07 - 01);
     bond.conversion.policy = ConversionPolicy::MandatoryOn(date!(2025 - 06 - 30));
+    bond.instrument_pricing_overrides
+        .model_config
+        .tree_node_budget = Some(16_652);
     let market = lagged_coupon_market(bond.issue_date, 150.0);
     for model in [
         ConvertibleModel::DefaultableEquity,
         ConvertibleModel::TsiveriotisFernandes,
     ] {
         let error = price_convertible_bond_with_model(&bond, &market, bond.issue_date, model)
-            .expect_err("both dates rounded to maturity");
-        assert!(error.to_string().contains("increase tree_steps"), "{error}");
+            .expect_err("the exact grid is over budget");
+        assert!(error.to_string().contains("requires 181 steps"), "{error}");
     }
+}
+
+#[test]
+fn convertible_exact_put_on_a_sloped_curve_matches_dated_pv_and_dv01() {
+    use crate::bond::{CallPut, CallPutSchedule};
+    use finstack_quant_core::math::interp::InterpStyle;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use time::macros::date;
+
+    let mut bond = with_tree_steps(&lagged_coupon_bond(), 731);
+    bond.credit_curve_id = None;
+    bond.recovery_rate = None;
+    bond.maturity = date!(2027 - 01 - 01);
+    bond.conversion.policy = ConversionPolicy::MandatoryOn(date!(2025 - 07 - 01));
+    let put = date!(2025 - 06 - 30);
+    bond.call_put = Some(CallPutSchedule {
+        calls: vec![],
+        puts: vec![CallPut {
+            start: put,
+            end: put,
+            price_pct_of_par: 105.0,
+            make_whole: None,
+        }],
+    });
+    bond.metric_pricing_overrides = bond.metric_pricing_overrides.with_rate_bump_bp(1.0);
+    let market = lifecycle_market(bond.issue_date, 50.0)
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(bond.issue_date)
+                .day_count(DayCount::Act360)
+                .knots([(0.0, 1.0), (0.5, 0.95), (1.0, 0.91), (3.0, 0.8)])
+                .interp(InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("discount curve"),
+        )
+        .expect("market");
+    let result = bond
+        .price_with_metrics(
+            &market,
+            bond.issue_date,
+            &[MetricId::Dv01],
+            Default::default(),
+        )
+        .expect("exact put on the half-day lattice");
+    // The put dominates in every state. QuantLib 30/360 June 30 accrued is
+    // USD 24.861111111111; discount USD 1,074.861111111111 by the 180/360
+    // pillar. Reference DV01 uses symmetric +/-1 bp continuous zero shifts.
+    assert!((result.value.amount() - 1_021.118_055_555_555_6).abs() < 1e-8);
+    assert!((result.measures["dv01"] + 0.051_055_902_799_051_07).abs() < 1e-8);
 }
 
 #[test]
@@ -1678,13 +1730,14 @@ fn convertible_reports_cash_paid_or_due_on_the_mandatory_date() {
 
 #[test]
 fn convertible_tree_stays_finite_when_only_the_share_price_move_overflows() {
-    // The top node moves by exp(716), beyond f64, but from a USD 1e-5 share
-    // price it stays near 1e306. Zero rates: the debt is worth USD 1,050 and
-    // ten shares can add at most their USD 1e-4 price today.
+    // On the exact 730-step grid the top node moves by about exp(717),
+    // beyond f64, but the USD 1e-5 spot and its conversion value stay finite.
+    // Zero rates: the debt is worth USD 1,050, and ten shares can add at most
+    // their USD 1e-4 price today.
     let bond = with_tree_steps(&lifecycle_bond(), 570);
     let market = lifecycle_market(bond.issue_date, 1e-5).insert_price(
         "AAPL-VOL",
-        MarketScalar::unitless(30.0).expect("valid scalar"),
+        MarketScalar::unitless(26.55).expect("valid scalar"),
     );
     let value = price_convertible_bond(&bond, &market, bond.issue_date)
         .expect("finite tree")
@@ -2764,12 +2817,13 @@ fn convertible_valuator_rejects_non_positive_step_survival() {
 
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let mut bond = with_tree_steps(&create_test_bond(), 4);
+    bond.cashflow_spec = crate::bond::CashflowSpec::default();
     bond.credit_curve_id = Some("HUGE-HZD".into());
     bond.recovery_rate = Some(0.4);
     let hazard = HazardCurve::builder("HUGE-HZD")
         .base_date(issue)
         .day_count(DayCount::Act365F)
-        .knots([(1.0, 5_000.0), (10.0, 5_000.0)])
+        .knots([(1.0, 365_000.0), (10.0, 365_000.0)])
         .recovery_rate(0.4)
         .build()
         .expect("hazard curve");
@@ -2781,8 +2835,7 @@ fn convertible_valuator_rejects_non_positive_step_survival() {
         Err(err) => err,
     };
     assert!(
-        err.to_string()
-            .contains("positive finite survival probability"),
+        err.to_string().contains("survival=0"),
         "unexpected error: {err}"
     );
 }

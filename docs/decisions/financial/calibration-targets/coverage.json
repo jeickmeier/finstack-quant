@@ -281,7 +281,7 @@
         "CALIBRATION-TARGETS-012"
       ],
       "reason": "SVI slice solve, fixed-strike variance fill, density scan and final quote validation.",
-      "sha256": "6b5996a29446411f9a8a083539b6d4f1b77cc313fa17750db254cb3fd836f26c"
+      "sha256": "e59bca86169502f8d63a453ecc1fd241922beae1f62ab0e7a83fb38aa861bec1"
     },
     {
       "path": "finstack-quant/calibration/src/targets/swaption/target.rs",
@@ -314,7 +314,7 @@
         "CALIBRATION-TARGETS-011"
       ],
       "reason": "Equity SABR slice selection, controls, total-variance materialization and artifact acceptance.",
-      "sha256": "abfc7596129d0c63e4217969b7e7a529553dc07cee5baeeab8ea8946d48c14c6"
+      "sha256": "5008ae1251e7d5a499e7cdaa22ac232f32c9faa7f4a238ead798bad207734f80"
     },
     {
       "path": "finstack-quant/calibration/src/targets/xccy_basis.rs",

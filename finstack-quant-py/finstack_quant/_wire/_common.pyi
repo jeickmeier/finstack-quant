@@ -411,7 +411,8 @@ class CreditGrades(TypedDict):
     """
     mean_recovery: float
     """
-    Mean recovery rate at default.
+    Barrier mean recovery on the model's debt basis, independent of
+    the recovery of a priced obligation.
     """
 
 class AssetDynamicsCreditGrades(TypedDict):
@@ -13959,8 +13960,8 @@ class EndogenousHazardSpecDict(TypedDict):
     Specification for endogenous (leverage-dependent) hazard rate.
 
     Models the relationship between a firm's leverage and its instantaneous
-    hazard rate, enabling a feedback loop where PIK accrual increases the
-    notional (and hence leverage), which drives the hazard rate higher.
+    hazard rate, allowing PIK accretion to change the hazard through the
+    updated debt balance.
     Deserialization validates the parameters and rejects incomplete or
     inconsistent tabular calibrations before they can be evaluated.
     """
@@ -15900,11 +15901,11 @@ class ModelConfig(TypedDict):
     """
     tree_node_budget: NotRequired[int | None]
     """
-    Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+    Maximum node evaluations per dated equity, commodity or convertible tree. The owner default is 10,000,000.
     """
     tree_steps: NotRequired[int | None]
     """
-    Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
+    Tree step count; dated equity, commodity and convertible lattices treat this as the minimum target for exact event alignment.
     """
     vol_surface_extrapolation: NotRequired[VolSurfaceExtrapolation]
     """

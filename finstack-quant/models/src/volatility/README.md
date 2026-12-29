@@ -122,26 +122,20 @@ sets the backbone for each quote type.
 
 Accessors: `shift()`, `is_shifted()`, `validate()`.
 
-### `SabrParameters` (Hagan expansion, [`sabr/expansion.rs`](sabr/expansion.rs))
+### `SabrParameters` (exact CEV expansion, [`sabr/expansion.rs`](sabr/expansion.rs))
 
-Hagan et al. (2002) expansion **with the Obloj (2008) correction applied** to
-the z/χ(z) ratio: geometric-mean moneyness replaces the difference-of-powers
-form, cutting the error from O(ε²) to O(ε³) for intermediate β.
+The Normal and Black quotes use the same exact signed CEV distance
+`D = ∫ₖᶠ u⁻ᵝ du` on the positive effective levels, the skew factor `z/χ(z)`
+at `z = νD/α`, and the Hagan midpoint time correction for the selected quote
+type. Displaced quotes preserve the original forward–strike gap. Normal at
+β = 0 instead uses `D = F − K`, even across zero and with a displacement.
+The expansion uses the supplied β without snapping near either endpoint.
 
-Residual accuracy limits after the correction. No error size is published
-because no reproducible benchmark (revision, command, inputs, comparator, error
-units) defines one:
-
-- `T > 10Y`: material residual error remains.
-- `ν > 1.0`: extreme vol-of-vol.
-- Strikes 3+ standard deviations from ATM.
-
-The expansion uses the supplied β without rounding near either endpoint.
-Near ATM the χ(z) ratio blends between a Taylor series and the exact form via a
-Hermite smoothstep, which keeps Greeks continuous. `implied_vol`
-validates inputs up front (positive expiry, positive effective forward and
-strike after any shift except for Normal quotes with β = 0) and returns `Result<f64>`. `implied_vol_lognormal` and
-`implied_vol_normal` evaluate one convention explicitly.
+`implied_vol` validates input levels, strictly positive expiry, and quote type.
+It returns a computation error if the time bracket is not resolved as positive
+or the quote is out of range. `implied_vol_lognormal` and `implied_vol_normal`
+select Black and Normal respectively. A valid result is an asymptotic quote,
+not an arbitrage, approximation-accuracy, or exact premium-conversion guarantee.
 
 ### `SabrCalibrator`
 
@@ -221,7 +215,7 @@ Use `LocalVolSurface::calibrate` for simulation.
 |-------|----------|------------|---------|
 | Black-Scholes / Black-76 | Closed form, exact Greeks | No smile | Vanillas, quick marks |
 | Bachelier | Handles negative rates natively | No smile | Negative-rate swaptions and caps |
-| SABR | Market-standard smile fit, fast to evaluate | Expansion degrades past ~10Y and for ν > 1 | Rates and FX smile interpolation |
+| SABR | Market-standard smile fit, fast to evaluate | Asymptotic accuracy depends on expiry, vol-of-vol, and strike | Rates and FX smile interpolation |
 | Heston (core + `closed_form::heston_price`) | Rich smile dynamics, semi-analytical | Five parameters to calibrate | Equity exotics, surface fitting |
 | Local volatility (core) | Exact fit to the market surface | Unrealistic forward smile dynamics | Barrier pricing, local hedging |
 
@@ -314,11 +308,11 @@ mise run rust-lint
 mise run rust-bench
 ```
 
-The SABR tests are [`sabr/tests.rs`](sabr/tests.rs) plus `#[cfg(test)]`
-blocks in [`sabr/parameters.rs`](sabr/parameters.rs). They cover parameter validation,
-SABR ATM vol recovery, smile monotonicity, calibration round-trips, shifted
-SABR on negative rates, arbitrage detection and repair, χ(z) series/exact
-blending continuity, extreme ρ, the β ∈ {0, 0.5, 1} branches.
+The SABR tests cover [parameter and quote behavior](sabr/tests.rs), the
+[prepared quote and its sensitivities](tests/sabr_expansion.rs), and
+[calibration and quote replay](sabr/calibration/tests.rs). They include
+independent wing references, ATM, the exact β and ν limits, extreme ρ,
+displacement, and checks for quote-domain and arithmetic errors.
 
 The [option contract tests](../../tests/models/option_contract.rs) check a normal
 tail premium, explicit implied volatility bounds and ATM quote conversion.
@@ -354,7 +348,7 @@ tail premium, explicit implied volatility bounds and ATM quote conversion.
 - Hagan, P. S., Kumar, D., Lesniewski, A. S. & Woodward, D. E. (2002).
   "Managing Smile Risk." *Wilmott Magazine*, Sep, 84-108.
 - Obloj, J. (2008). "Fine-tune your smile: Correction to Hagan et al."
-  arXiv:0708.0998v2. (Applied.)
+  arXiv:0708.0998v2.
 - Heston, S. L. (1993). "A Closed-Form Solution for Options with Stochastic
   Volatility with Applications to Bond and Currency Options." *Review of
   Financial Studies*, 6(2), 327-343.

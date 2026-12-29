@@ -371,14 +371,9 @@ impl ToggleAmounts {
                         "missing Merton toggle hazard map".into(),
                     )
                 })?;
-                let leverage = debt / assets;
-                finstack_quant_core::validation::validate_f64_finite(
-                    leverage,
-                    "Merton toggle leverage",
-                )?;
                 feature(
                     CreditStateVariable::HazardRate,
-                    map.hazard_at_leverage(leverage),
+                    map.hazard_after_pik_accrual(debt, assets)?,
                     "annual intensity mapped from accreted bond debt / firm assets proxy",
                 )
             }

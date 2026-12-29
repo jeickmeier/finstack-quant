@@ -242,40 +242,62 @@ Single-expiry raw SVI w(k)=a+b[ρ(k−m)+√((k−m)²+s²)], k=ln(K/F); ≥5 fi
 
 ### Choice and rationale
 
-Fit unweighted total-variance residuals by one-start LM, then validate basic parameter/moment bounds. Butterfly diagnosis exists separately and is not required by the fitter.
+Fit unweighted total-variance residuals by one-start LM. Only return a slice
+that passes parameter validation, annual-volatility quote replay and the
+mandatory sampled density check.
 
 ### Algorithm
 
-Validation requires b≥0,s>0,|ρ|<1, finite parameters, minimum variance a+bs√(1−ρ²)≥−1e−14 and Lee slope b(1+|ρ|)≤2+1e−12. IV=√(w/T), requiring finite k,T>0,w≥0. Density g=(1−kw′/(2w))²−(w′²/4)(1/w+1/4)+w″/2; w≤0 returns −∞. Uniform requested-grid scan reports worst g<−tol; invalid scan with n<2 or nonincreasing limits returns None. Fit transforms b=exp(x),ρ=tanh(x),s=exp(x), leaves a,m free. Seed a=nearest-ATM variance,b=.1,ρ=m=0,s=.1. After LM, validate parameters and reject approximate quote error above.005, calculated as RMSE(w)/(2√mean(w)) (or RMSE(w) near zero).
+Raw validation admits finite parameters with nonnegative minimum variance,
+a left Lee slope at most two and a right slope strictly below two.
+IV is `sqrt(w/T)`. The local density
+uses `g=(1-kw'/(2w))²-(w'²/4)(1/w+1/4)+w''/2`. Nonpositive or
+nonfinite `w` does not produce a finite density value. In the current fit
+coordinates, `b` and `s` use `exp`, `rho` uses `tanh`, and `a` and `m`
+are unconstrained until validation. The seed uses the nearest-ATM variance,
+`b=s=.1` and `rho=m=0`.
 
 ### Selection and controls
 
-Default LM tolerance1e−12 and300 iterations; alternate solver accepted explicitly. No multistart or hard butterfly/calendar constraints. Returned iteration count is solver count. Acceptance does not inspect termination reason separately from parameter/RMSE checks.
+The default LM tolerance is `1e-12` with 300 iterations; the dated adapter
+provides its solver settings. The fit checks every quote against the explicit
+absolute annual-volatility cap. The density grid includes every observed
+log-moneyness and any additional requested evaluation strikes, plus 201
+equally spaced points with one log unit of padding at each end. Reject an
+incomplete scan or any sample with `g < -1e-10`.
 
 ### Conventions
 
-Raw w is total variance, not annual variance; s is width in log-moneyness. Observed approximate “vol RMSE” omits √T in denominator, so it estimates standard-deviation error rather than annualized-vol error.
+Raw w is total variance, not annual variance; s is width in log-moneyness.
+The calibration objective and the annual decimal-volatility acceptance cap
+have different units.
 
 ### Limitations, failure and fallback
 
-Minimum-variance and Lee bounds are not sufficient for butterfly freedom. Calibration can return an interior butterfly violation because g is not called. Fixed .005 acceptance depends on maturity in annual-vol terms. Grid scan can report no violation for an invalid/too-small scan.
+Minimum-variance and Lee bounds are not sufficient for butterfly freedom.
+Fit acceptance covers only the sampled coordinates; it does not certify
+continuous tails, points between samples or calendar spreads. Explicit
+caller-owned scan geometry and the broader optimizer contract above remain
+separate reconciliation work.
 
 ### Alternatives and tradeoffs
 
-Constrained SSVI or arbitrage-penalized multistart are unimplemented alternatives. Existing analytic density scan is diagnostic, not surface calibration.
+Constrained SSVI or arbitrage-penalized multistart are unimplemented alternatives.
 
 ### Implementation and validation evidence
 
 [svi.rs](../../../../finstack-quant/models/src/volatility/svi.rs). Synthetic fit recovery/noisy-fit rejection tests establish objective behavior; `durrleman_g_matches_finite_difference_density` checks the derivative formula. [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/models/vol_models_quantlib_tests.rs) uses50-digit mpmath formula values, not independently calibrated market parameters. References: [SVI](../../../REFERENCES.md#gatheral-2004-svi), [SVI arbitrage](../../../REFERENCES.md#gatheral-jacquier-2014-svi).
 
-The equity target fits each expiry, separately scans a fixed density grid
-when enabled, and replays the original quotes on the published strike
-grid. Its current materializer converts raw SVI to annual sigma before
-squaring back to total variance. The host fit returns only parameters.
+The equity target shares the fit gate and replays the original quotes on the
+published strike grid. Its current materializer converts raw SVI to annual
+sigma before squaring back to total variance. The host fit returns parameters,
+not a scan certificate. An independently specified rejected smile with
+`F=100`, `T=1` and `(a,b,rho,m,s)=(.015,.24,-.6,-.1,.08)` has
+`g(-.3)=-.10423954389629727` despite passing the annual quote cap.
 See the [equity target](../../../../finstack-quant/calibration/src/targets/svi.rs),
 [fitted-slice reports](../../../../finstack-quant/calibration/src/report.rs),
-[Python binding](../../../../finstack-quant-py/src/bindings/models/volatility.rs)
-and [WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility.rs).
+[Python stubs](../../../../finstack-quant-py/finstack_quant/models/volatility/__init__.pyi)
+and [WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility/implied_svi.rs).
 
 ## Follow-up tracking
 

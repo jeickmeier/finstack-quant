@@ -250,33 +250,52 @@ paths remain open.
 
 ### Choice and domain
 
-[calibration.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/calibration.rs) fits rate and hazard marginals separately to conditional discount factors and survival probabilities. [mod.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/mod.rs) defaults to 100 steps and zero volatility, mean reversion and correlation. Inputs have N+1 equally spaced times starting at zero, finite positive factors starting at one, nonincreasing survival≤1, and recovery in [0,1]. Volatilities are absolute normal rate/intensity units per sqrt(year); κ is annual and bounded to [0,0.15]. Negative rates are allowed; effective hazard is max(raw hazard,0).
+[calibration.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/calibration.rs)
+fits separate rate and hazard marginals to conditional discount factors and
+interval integrated hazards. The grid has `N+1` equally spaced times
+starting at zero. Local hazard inputs are finite and nonnegative even when
+cumulative survival rounds to one or zero. Volatilities use absolute normal
+rate or intensity units per square root year. Negative rates are allowed;
+effective hazard is `max(raw hazard, 0)`.
 
 ### Algorithm and controls
 
-Set each root to −ln(target[1])/dt. Rows are affine base+node·2σ√dt; next base starts one σ√dt below the current base. Reversion changes up probability to clamp(1/2−κ(x−x_ref)√dt/(2 max(σ,1e−12)),0,1), with x_ref fixed at the first-period rate/intensity. Calibration and pricing use the same probabilities on raw factor levels. Discount rate state prices by exp(−r dt), hazard state prices by exp(−max(h,0)dt).
-
-For the next row's target maturity, unfloored drift has the analytical log-ratio solution; invalid/nonpositive model sums fall back to zero shift. Floored hazard drift solves ΣQ exp(−max(base+θ,0)dt)=target. Its lower bracket floors every node; if target≥incoming mass, return that all-floored shift and increment `unreachable_steps` (even equality is counted). Otherwise expand the upper bracket up to 200 times and use Brent. **Solver failure returns the bracket midpoint**, without a reported root error or final repricing gate. Build a candidate and publish only after correlation feasibility succeeds, but these internal numerical fallbacks remain successful calibration paths.
+Use the existing affine row geometry and branch probabilities for both
+calibration and pricing. Solve the unfloored discount row in log space.
+For hazard, an exact zero target selects an all-floored row without solving.
+Positive targets use an analytic row when available, or a bounded Brent
+solve with at most 100 updates. Maintain state-price scale in log space,
+and distinguish a small positive local loss from exact zero. Invalid
+objectives, bracket or solver failures and failed replay return errors.
+Replay stored rows against local and cumulative discount and survival targets
+at `1e-6` relative bp; exact-flat hazard rows require zero modeled loss.
+Publish only after replay and correlation admission succeed. On failure
+the previous calibration is unchanged.
 
 ### Diagnostics, alternatives
 
-Floor diagnostics report state-price-weighted mass at zero and worst step. Variance retention reports min 4p(1−p), clamp count/share and worst step over all pricing rows, without probability-mass weighting. A κ cap alone cannot control κT; long horizons can have deterministic tail moves. Additive dynamics plus a nonlinear hazard floor are an observed approximation. Strict failure/fit gates, acceptance limits for floor mass/variance loss, and positive-intensity alternatives such as CIR/lognormal lattices are not implemented here. Terminal rows are extrapolated with zero new shift.
+Floor diagnostics report state-price-weighted mass at zero and the worst
+step. Raw variance retention and probability-clamp diagnostics are unchanged.
+A κ cap alone cannot control κT; long horizons can have deterministic tail
+moves. Replay qualifies the marginals, not accuracy of correlated or callable
+credit prices. Separate acceptance limits for floor mass and variance loss
+remain open.
 
-The shared product adapter currently divides unconditional
-survivals to prepare relative targets. The joint bond path uses
-valuation-relative dates. Term-loan preparation uses settlement,
-but its payoff grid independently computes discount timing from
-unrebased factors. The bond vega regression exercises a saturated
-down-volatility bump. That observed stencil requires qualification
-under the proposed support and variance limits.
-[Shared rates-credit target preparation](../../../../finstack-quant/valuations/core/src/instruments/pricing/rates_credit.rs),
+The shared product adapter reads dated integrated-hazard intervals directly,
+not ratios of unconditional survival factors. The joint bond path uses
+valuation-relative dates; the term-loan origin is settlement.
+[Shared rates-credit target preparation](../../../../finstack-quant/valuations/fixed-income/src/rates_credit.rs),
 [joint bond preparation](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs),
 [term-loan payoff preparation](../../../../finstack-quant/valuations/fixed-income/src/term_loan/pricing/tree_engine.rs),
 [bond vega](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/vega.rs)
 
 ### Evidence
 
-[tests.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs) includes `calibration_quality_survival_matching` (forward survival reconstruction to 1e−6), `calibration_quality_zcb_repricing`, `hazard_floor_saturation_reports_binding_floor`, `variance_retention_is_bounded_by_one_minus_kappa_t_squared`, and `long_horizon_clamping_is_reported_not_silent`. They establish selected invariants and expose distortion, not independent callable-credit accuracy. [Brent](../../../REFERENCES.md#brent-1973) covers the root method; the midpoint fallback, κ limit and floored marginal construction lack a dedicated adoption reference.
+[Model tests](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs)
+cover exact-flat versus tiny positive hazard, local survival after cumulative
+underflow and atomic rejection on failed discount replay. The bounded solver
+test also checks failure on an exhausted update budget. These qualify the
+fit and failure gates, not independent callable-credit accuracy.
 
 ## Follow-up tracking
 

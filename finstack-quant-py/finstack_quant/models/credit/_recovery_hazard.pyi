@@ -590,16 +590,17 @@ class EndogenousHazardSpec(_FactoryOnly):
         Parameters
         ----------
         leverage : float
-            Leverage ratio (positive, finite).
+            Finite non-negative debt-to-assets ratio; may exceed one.
 
         Returns
         -------
         float
             Annualized hazard rate as a decimal.
 
-        Notes
-        -----
-        This method does not raise; out-of-domain or non-finite inputs yield ``NaN`` or ``inf`` rather than an exception.
+        Raises
+        ------
+        ValueError
+            If leverage is invalid or a positive parametric hazard cannot be represented.
         """
         ...
 
@@ -614,18 +615,20 @@ class EndogenousHazardSpec(_FactoryOnly):
         Parameters
         ----------
         accreted_notional : float
-            PIK-accreted notional outstanding.
+            Finite non-negative balance after PIK accrual, in the same currency as ``asset_value``.
         asset_value : float
-            Firm asset value used in the leverage mapping.
+            Finite positive firm assets. When the balance covers only part of
+            issuer debt, the ratio is an instrument leverage proxy.
 
         Returns
         -------
         float
             Updated annualized hazard rate as a decimal.
 
-        Notes
-        -----
-        This method does not raise; out-of-domain or non-finite inputs yield ``NaN`` or ``inf`` rather than an exception.
+        Raises
+        ------
+        ValueError
+            If either amount is invalid or the leverage or hazard is unrepresentable.
         """
         ...
 

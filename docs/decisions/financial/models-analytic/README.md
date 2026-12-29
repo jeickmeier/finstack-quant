@@ -2,11 +2,17 @@
 
 **Decision status:** MODELS-ANALYTIC-01 through 28 Accepted.
 
-**Implementation scope:** All **58 assigned Rust source files** in models `closed_form`, `fourier`, `rates` and `volatility`: **47 algorithm-bearing**, **9 support**, **2 test-only**, **0 generated**. Runtime implementations, material domain/default/dispatch decisions and interleaved test-helper boundaries were inspected. The exact one-file-one-entry ledger is [coverage.json](coverage.json).
+**Implementation scope:** The [coverage ledger](coverage.json) records
+**64 Rust source files** in models `closed_form`, `fourier`, `rates` and
+`volatility`: **50 algorithm-bearing**, **10 support**, **4 test-only**.
+It includes the reviewed exact-CEV expansion and prepared calibration sources.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-**Validation:** Evidence inspected/located, **not executed**. No pricing code, tests or fixtures changed; explicit adoption status is identified above. Source inspection establishes behavior, not financial approval or a universal numerical certification. External provenance is described as recorded by existing fixtures; original vendor runs were not repeated. Numerical dependencies outside this manifest (core solvers, OU stepping, regression, RNG and curve storage) are referenced as dependency contracts and belong to their owning slices.
+**Validation:** The individual records distinguish source inspection from
+executed tests and independent numerical references. The initial inventory
+did not rerun the vendor fixtures. Numerical dependencies outside this
+manifest belong to their owning slices.
 
 The **28 detailed records** below separate formulas, inverse solvers, calibration objectives, interpolation, integration, risk units, exercise and fallbacks. Multiple rows reference a record only where they share the same coherent model contract. Product-level selection in [ADR 0027](../valuations-equity-and-composition/0027-vanilla-option-model-selection.md), [ADR 0028](../valuations-bonds/0028-callable-bond-model-selection.md) and [ADR 0029](../valuations-rates/0029-rate-option-exercise-and-volatility.md) does not approve these kernel controls. Embedded HW defaults are in [pricer_defaults.v1.json](../../../../finstack-quant/models/data/defaults/pricer_defaults.v1.json).
 

@@ -143,7 +143,7 @@ fn deterministic_rates_credit_scalar_pass_matches_one_step_frp() {
     tree.calibrate(&RatesCreditCalibrationTargets {
         times: vec![0.0, 1.0],
         discount_factors: vec![1.0, discount],
-        survival_probabilities: vec![1.0, survival],
+        integrated_hazards: vec![0.1],
         recovery_rate: 0.4,
     })
     .expect("calibration");
@@ -225,7 +225,7 @@ fn capture_terminal_bond_rights_preserves_redemption_and_coupon() -> finstack_qu
     joint.calibrate(&RatesCreditCalibrationTargets {
         times: vec![0.0, 0.5, 1.0],
         discount_factors: vec![1.0, 0.98, 0.96],
-        survival_probabilities: vec![1.0, 0.99, 0.98],
+        integrated_hazards: vec![0.010_050_335_853_501_442, 0.010_152_371_464_018_007],
         recovery_rate: 0.4,
     })?;
     let request = CaptureRequest {

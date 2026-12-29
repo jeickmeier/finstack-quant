@@ -204,14 +204,14 @@ pub(super) fn select_sabr_start(
 pub(super) fn compute_sabr_jacobian(
     strikes: &[super::super::expansion::PreparedSabrStrike],
     weights: &[f64],
-    beta: f64,
+    template: &SabrParameters,
     coordinates: &[f64],
     output: &mut [f64],
 ) -> finstack_quant_core::Result<()> {
     let alpha = coordinates[0].exp();
     let nu = unconstrained_to_bounded(coordinates[1], 0.001, 2.0);
     let rho = unconstrained_to_bounded(coordinates[2], -0.99, 0.99);
-    let parameters = SabrParameters::new(alpha, beta, nu, rho)?;
+    let parameters = template.with_fit_coordinates(alpha, nu, rho)?;
     let chain = [
         alpha,
         (nu - 0.001) * (2.0 - nu) / (2.0 - 0.001),

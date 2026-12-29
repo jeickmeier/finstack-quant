@@ -232,7 +232,8 @@ class AssetDynamics(_FactoryOnly):
             Log-barrier volatility ``lambda`` (lognormal standard deviation of
             the default barrier).
         mean_recovery : float
-            Mean recovery rate at default, as a decimal in ``[0, 1]``.
+            Barrier mean recovery on the model's debt basis as a decimal in
+            ``[0, 1]``, independent of recovery on a priced obligation.
 
         Returns
         -------
@@ -241,7 +242,8 @@ class AssetDynamics(_FactoryOnly):
 
         Notes
         -----
-        This method does not raise; it returns a fixed instance.
+        This factory does not raise for numeric arguments. Numerical ranges
+        are checked when the dynamics are attached to a model.
 
         Examples
         --------
@@ -807,7 +809,8 @@ class MertonModel:
         ------
         ValueError
             If inputs are non-finite or out of range or the barrier and dynamics
-            are incompatible.
+            are incompatible. With positive CreditGrades barrier uncertainty,
+            the shifted log asset-to-barrier distance must be finite and non-negative.
 
         Sources
         -------
@@ -876,7 +879,7 @@ class MertonModel:
         """
         Calibrate asset volatility to match a quoted CDS par spread.
 
-        The objective is :meth:`cds_par_spread`, a full ISDA-style par spread
+        The objective is :meth:`cds_par_spread`, a time-only CDS par spread proxy
         built from the model's survival curve, not the zero-coupon
         approximation of :meth:`implied_spread`. Because the par spread is not
         monotonic in asset volatility, the objective is scanned across
@@ -1036,24 +1039,25 @@ class MertonModel:
         """
         Build a CreditGrades-style model calibrated from equity inputs.
 
-        Inverts the structural mapping from observable equity value and volatility
-        to implied firm asset value and asset volatility, with barrier uncertainty
-        and mean recovery governing the default boundary.
+        Uses current equity value plus the default barrier for firm asset
+        value. Scales equity volatility by equity divided by firm asset value.
 
         Parameters
         ----------
         equity_value : float
             Market equity value (positive, finite).
         equity_vol : float
-            Equity volatility as a decimal.
+            Finite positive annualized equity volatility as a decimal.
         total_debt : float
-            Total debt face used as the reference barrier scale.
+            Finite positive total debt face on the same monetary basis as equity.
         risk_free_rate : float
-            Continuously compounded risk-free rate as a decimal.
+            Continuously compounded risk-free rate as a decimal; not used by the driftless PD law.
         barrier_uncertainty : float
-            Barrier uncertainty parameter (CreditGrades ``alpha`` scale).
+            Finite non-negative log-barrier standard deviation. Positive
+            dispersion introduces an origin default mass.
         mean_recovery : float
-            Expected recovery rate as a decimal in ``[0, 1]``.
+            Barrier mean recovery in ``(0, 1]``. The barrier is total debt
+            times this fraction; priced obligations specify recovery separately.
 
         Returns
         -------
@@ -1064,6 +1068,8 @@ class MertonModel:
         ------
         ValueError
             If inputs are non-finite or violate model constraints.
+        RuntimeError
+            If the resulting asset volatility is unrepresentable.
 
         Sources
         -------
@@ -1383,18 +1389,17 @@ class MertonModel:
 
     def default_probability(self, horizon: float) -> float:
         """
-        Return risk-neutral default probability over ``horizon`` years.
+        Return cumulative default probability over ``horizon`` years.
 
-        This is the pricing (Q-measure) probability and materially overstates
-        the real-world default rate whenever the market price of asset risk is
-        positive. Use :meth:`default_probability_with_drift` for
-        expected-loss, capital, or rating analytics.
+        Uses the pricing (Q-measure) law or the native driftless CreditGrades
+        approximation. Neither is an empirical default frequency.
 
         Parameters
         ----------
         horizon : float
-            Horizon in years (positive, finite). A non-positive horizon
-            returns ``0.0``.
+            Finite elapsed model years. CreditGrades requires a non-negative
+            horizon and retains its origin default probability at zero. Other
+            dynamics return ``0.0`` for a non-positive horizon.
 
         Returns
         -------
@@ -1404,8 +1409,9 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If a horizon is non-finite, a Gaussian variate is undefined, the log drift is
-            unrepresentable or the active jump mixture exceeds one million terms.
+            If a horizon is non-finite (or negative for CreditGrades), a Gaussian variate
+            is undefined, the log drift is unrepresentable or the active jump mixture
+            exceeds one million terms.
         RuntimeError
             If the structural model cannot resolve a finite probability.
 
@@ -1420,9 +1426,10 @@ class MertonModel:
 
     def default_probabilities(self, horizons: list[float]) -> LabeledSeries:
         """
-        Risk-neutral cumulative default probabilities over several horizons.
+        Cumulative default probabilities over several horizons.
 
-        Each horizon follows the same Rust rule, so a non-positive horizon gives ``0.0``.
+        Each horizon follows :meth:`default_probability`, including the
+        origin rule for CreditGrades.
 
         Parameters
         ----------
@@ -1438,7 +1445,8 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If a horizon is non-finite, a Gaussian variate is undefined or the log drift is unrepresentable.
+            If a horizon is non-finite (or negative for CreditGrades), a
+            Gaussian variate is undefined or the log drift is unrepresentable.
         RuntimeError
             If the structural model cannot resolve a finite probability.
         """
@@ -1494,8 +1502,8 @@ class MertonModel:
         This is the continuously compounded spread of a risky discount bond
         whose recovery is a fixed fraction of face value paid at maturity. It
         is neither the Merton endogenous spread (:meth:`debt_spread`) nor a CDS
-        par spread (:meth:`cds_par_spread`); the three differ materially at
-        distressed levels.
+        par spread proxy (:meth:`cds_par_spread`). CreditGrades retains its
+        native cumulative default probability, including any origin mass.
 
         Parameters
         ----------
@@ -1503,7 +1511,8 @@ class MertonModel:
             Bond maturity in years; must be finite and positive.
         recovery : float
             Assumed recovery rate as a decimal in ``[0, 1]`` (not basis
-            points), treated as paid at maturity.
+            points), paid at maturity and independent of the CreditGrades
+            barrier mean recovery.
 
         Returns
         -------
@@ -1513,7 +1522,10 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If ``horizon`` or ``recovery`` are invalid.
+            If ``horizon`` or ``recovery`` are invalid, the price factor
+            is non-positive, or the spread cannot be represented.
+        RuntimeError
+            If the CreditGrades probability tails cannot be resolved.
 
         Sources
         -------
@@ -1532,10 +1544,10 @@ class MertonModel:
         """
         Return the Merton (1974) endogenous credit spread on the firm's debt.
 
-        Recovery is endogenous: debt holders receive ``min(V_T, B)``, so the
-        recovery rate is the firm's own terminal asset value rather than an
-        assumed constant. This is typically well below
-        :meth:`implied_spread` at a 40% exogenous recovery.
+        Recovery is endogenous: debt holders receive ``min(V_T, B)``. The
+        spread uses this capped payoff relative to risk-free face value,
+        retaining the complementary put loss near par. This is typically
+        well below :meth:`implied_spread` at a 40% exogenous recovery.
 
         Parameters
         ----------
@@ -1550,8 +1562,11 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If ``horizon`` is not positive, the barrier type is not terminal,
-            or the implied debt value is non-positive.
+            If ``horizon`` is not finite and positive, the barrier type is
+            not terminal, or the model cannot represent terminal coordinates,
+            a positive price factor or a finite spread.
+        RuntimeError
+            If the terminal loss or mixture cannot be resolved.
 
         Examples
         --------
@@ -1566,20 +1581,20 @@ class MertonModel:
 
     def cds_par_spread(self, maturity: float, recovery: float) -> float:
         """
-        Return the ISDA-style CDS par spread implied by the model.
+        Return the time-only CDS par spread proxy implied by the model.
 
         The model's survival probabilities are exported to a hazard curve on
         the quarterly premium grid and both CDS legs are priced against it,
-        including accrual on default and discounting. Prefer this over
-        :meth:`implied_spread` whenever the target is a quoted CDS level.
+        including accrual on default and discounting. This calculation does
+        not use a contractual CDS schedule or replace a CDS instrument pricer.
 
         Parameters
         ----------
         maturity : float
             CDS maturity in years; must be finite and positive.
         recovery : float
-            Recovery rate as a decimal in ``[0, 1]``. Under CreditGrades
-            dynamics it must equal the model's own ``mean_recovery``.
+            Recovery rate as a decimal in ``[0, 1]``, independent of the
+            CreditGrades barrier mean recovery.
 
         Returns
         -------
@@ -1590,9 +1605,11 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If ``maturity`` is not positive, if ``recovery`` is out of range or
-            contradicts the model's ``mean_recovery``, or if the implied
-            survival curve cannot be bootstrapped.
+            If ``maturity`` is not finite and positive, if ``recovery`` is out
+            of range, if CreditGrades has origin default mass, or if the
+            implied survival curve cannot be bootstrapped.
+        RuntimeError
+            If a required CreditGrades survival tail cannot be resolved.
 
         Examples
         --------
@@ -1641,8 +1658,9 @@ class MertonModel:
         """
         Bootstrap a piecewise-constant hazard curve from structural default probabilities.
 
-        The curve carries risk-neutral hazard rates, since it is built from
-        :meth:`default_probability`.
+        Uses the risk-neutral survival law, or the native driftless law for
+        CreditGrades. The unconditional curve cannot carry a default atom at
+        the origin.
 
         Parameters
         ----------
@@ -1651,12 +1669,11 @@ class MertonModel:
         base_date : datetime.date
             Valuation date the curve's year fractions are measured from.
         tenors : list[float]
-            Tenor grid in years (non-empty, strictly positive, distinct). Need
-            not be sorted.
+            Non-empty grid of positive, finite, distinct tenors in years.
+            CreditGrades requires increasing input order; other laws sort the tenors.
         recovery : float
-            Recovery rate assumption as a decimal in ``[0, 1]``. Under
-            CreditGrades dynamics it must equal the model's own
-            ``mean_recovery``, since that value already sets the barrier.
+            Obligation recovery as a decimal in ``[0, 1]``, independent of
+            the CreditGrades barrier mean recovery.
         day_count : DayCount | str
             Day-count convention the curve uses to turn dates into year
             fractions, e.g. ``"act_365f"``. Pass the convention of the discount
@@ -1671,10 +1688,11 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If ``tenors`` is empty, contains non-positive or duplicate values,
-            if ``recovery`` is out of range or contradicts ``mean_recovery``,
-            if ``day_count`` is not a recognized convention, if survival
-            reaches zero at some tenor, or if the bootstrap otherwise fails.
+            If the tenors or day-count convention are invalid, recovery is out
+            of range, CreditGrades has origin default mass, or the required
+            survival curve is inadmissible.
+        RuntimeError
+            If a required CreditGrades survival tail cannot be resolved.
         """
         ...
 

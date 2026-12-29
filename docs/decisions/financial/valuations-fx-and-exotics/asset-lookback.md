@@ -111,7 +111,12 @@ formulas or continuous and discrete GBM simulation.
 
 For fixed call the terminal payoff is `Q max(max_observed-K,0)`; fixed put uses `Q max(K-min_observed,0)`. Floating call is `Q max(S_T-min_observed,0)` and floating put `Q max(max_observed-S_T,0)`. A fixed-strike terminal observation enters the extremum only when expiry is monitored; floating payoff always uses terminal spot. After expiry require an explicit terminal fixing, and retain the realized claim.
 
-Analytical pricing combines recorded extremum with current spot (`max` or `min`) and calls the four dedicated Conze/Goldman-style lookback kernels at effective rate `-ln DF/t`, dividend yield, and volatility at strike or current spot for floating strike. Missing continuous-history extremum defaults to current spot; nonfinite/invalid output is checked before constructing money.
+Analytical pricing treats recorded history as strictly prior. It advances
+that extremum with the eligible current spot before calling the checked
+dispatch for the four continuous payoff forms. The pricing inputs use
+effective rate `-ln DF/t`, dividend yield, and volatility at strike or
+current spot for floating strike. Missing continuous-history extremum
+defaults to current spot.
 
 MC builds uniform continuous steps or a required-date discrete grid, uses a date-derived GBM drift schedule, seeds the payoff with the supplied historical extremum (otherwise ±infinity), and simulates fixed/floating lookback payoffs. Continuous monitoring enables the shared payoff's Brownian-bridge extremum treatment with `σ`; discrete paths inspect only observation nodes. Discount at expiry. Generic finite differences provide delta/gamma/vega/vanna/volga; rho uses discount-only parallel curve repricing; DV01 uses combined parallel curve repricing, with key-rate variants.
 
@@ -135,7 +140,9 @@ The analytic formulas avoid time-grid bias in their domain; discrete MC represen
 - [finstack-quant/valuations/exotics/src/exotics/lookback_option/pricer.rs](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/pricer.rs)
 - [finstack-quant/valuations/exotics/src/exotics/lookback_option/types.rs](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/types.rs)
 
-- [finstack-quant/valuations/exotics/tests/lookback_option/seasoning.rs](../../../../finstack-quant/valuations/exotics/tests/lookback_option/seasoning.rs): Recorded-extremum monotonicity and spot-clamping identities; invariant evidence rather than an independent full formula grid.
+- [Seasoning tests](../../../../finstack-quant/valuations/exotics/tests/lookback_option/seasoning.rs)
+  check recorded-extremum monotonicity and advancement with a new current
+  observation. They do not qualify the full formula grid.
 
 Canonical reference index. [Conze Viswanathan](../../../REFERENCES.md#conze-viswanathan-1991), [Goldman Sosin Gatto](../../../REFERENCES.md#goldman-sosin-gatto-1979), [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo).
 

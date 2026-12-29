@@ -261,7 +261,7 @@ impl ConvertibleSpotLadder {
 /// Answers how price, delta, parity, conversion premium and regime move with the
 /// stock, with the bond floor to read them against, and what a delta hedge set at
 /// the market share price earns on each move (`pnl`, `hedge_pnl`, `hedged_pnl`).
-/// Prices on the lattice `model` selects, at `model_config.tree_steps` steps. Each
+/// Prices on the lattice `model` selects with at least `model_config.tree_steps` steps. Each
 /// row runs the lattice three times, so the cost is linear in the rows; when the
 /// market share price is not among `spots` it is valued once more for the hedge.
 ///
@@ -602,23 +602,23 @@ mod tests {
         // Independent 200-step NumPy CRR grid for five years, with
         // smoothing at the conversion threshold and a 1% spot bump.
         let pv = price_convertible_bond(&bond, &market, AS_OF).expect("pv");
-        assert!((row.price - 1_158_422.941_132_429).abs() < 1e-6, "{row:?}");
-        assert!((pv.amount() - 1_158_422.941_132_429).abs() < 1e-6, "{pv:?}");
+        assert!((row.price - 1_158_423.005_214_733).abs() < 1e-6, "{row:?}");
+        assert!((pv.amount() - 1_158_423.005_214_733).abs() < 1e-6, "{pv:?}");
         assert!(
-            (row.delta.expect("delta") - 7_352.859_652_006).abs() < 1e-6,
+            (row.delta.expect("delta") - 7_352.861_289_727).abs() < 1e-6,
             "{row:?}"
         );
         assert!(
-            (greeks.delta - 7_352.859_652_006).abs() < 1e-6,
+            (greeks.delta - 7_352.861_289_727).abs() < 1e-6,
             "{greeks:?}"
         );
         assert_eq!(row.parity, 1.0);
         assert_eq!(bond.parity(&market).expect("parity"), 1.0);
         let premium = bond
-            .conversion_premium(&market, 1_158_422.941_132_429)
+            .conversion_premium(&market, 1_158_423.005_214_733)
             .expect("premium");
-        assert!((row.conversion_premium.expect("premium") - 0.158_422_941_132_429).abs() < 1e-12);
-        assert!((premium - 0.158_422_941_132_429).abs() < 1e-12);
+        assert!((row.conversion_premium.expect("premium") - 0.158_423_005_214_733).abs() < 1e-12);
+        assert!((premium - 0.158_423_005_214_733).abs() < 1e-12);
         assert!((row.bond_floor - 818_730.753_077_982).abs() < 1e-6);
     }
 

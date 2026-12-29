@@ -77,7 +77,11 @@ pub fn convert_atm_volatility(
 ///
 /// Throws a JavaScript exception if lengths differ, fewer than five quotes are
 /// supplied, an input is outside its domain, the optimizer fails to converge,
-/// the fit violates the SVI no-arbitrage conditions, or any fitted Black volatility misses its quote by more than `maxVolError`.
+/// the fit violates the SVI shape constraints, or any fitted Black volatility
+/// misses its quote by more than `maxVolError`. Also throws if the finite
+/// Durrleman scan is incomplete or finds a factor below -1e-10. The scan
+/// covers the quoted log-moneyness range plus one log unit per wing and is
+/// not a certificate for the entire smile.
 /// @param strikes - Positive strikes (at least five).
 /// @param vols - Black implied vols (decimal) aligned one-for-one with `strikes`.
 /// @param forward - Positive forward at `expiry`.

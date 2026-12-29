@@ -235,7 +235,7 @@ mod tests {
                 result
                     .expect_err("tree budget exceeded")
                     .to_string()
-                    .contains("within 100 node evaluations")
+                    .contains("exceeding 100 node evaluations")
             );
         }
         for greek in [
@@ -253,7 +253,7 @@ mod tests {
                 .option_greeks(&market, as_of, &request)
                 .expect_err("Greek tree budget exceeded");
             assert!(
-                error.to_string().contains("within 100 node evaluations"),
+                error.to_string().contains("exceeding 100 node evaluations"),
                 "{error}"
             );
         }
@@ -276,7 +276,7 @@ mod tests {
                 .npv_raw(&market, as_of)
                 .expect_err("default tree budget")
                 .to_string()
-                .contains("within 10000000 node evaluations")
+                .contains("exceeding 10000000 node evaluations")
         );
         option
             .instrument_pricing_overrides

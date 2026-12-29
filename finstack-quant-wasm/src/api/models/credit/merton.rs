@@ -156,7 +156,7 @@ impl JsAssetDynamics {
 
     /// CreditGrades dynamics with an uncertain default barrier (Finger et al. 2002).
     /// @param barrierUncertainty - Lognormal dispersion of the default barrier (dimensionless, typically about 0.3).
-    /// @param meanRecovery - Mean global recovery rate as a fraction from 0 through 1.
+    /// @param meanRecovery - Barrier mean recovery on the model's debt basis as a fraction from 0 through 1, independent of obligation recovery.
     /// @returns The CreditGrades dynamics.
     ///
     /// # Errors
@@ -239,7 +239,8 @@ impl JsMertonModel {
     /// Throws a `TypeError` if an argument is not a number, and a `validation`
     /// error if `assetValue`, `assetVol` or `debtBarrier` is not positive and
     /// finite, the rates are non-finite, or the barrier and dynamics are invalid
-    /// or incompatible.
+    /// or incompatible. With positive CreditGrades barrier uncertainty, the
+    /// shifted log asset-to-barrier distance must be finite and non-negative.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "assetValue", unchecked_param_type = "number")]
@@ -314,7 +315,7 @@ impl JsMertonModel {
 
     /// Calibrate asset volatility to a target CDS par spread.
     ///
-    /// The objective is a full ISDA-style par spread built from the model's
+    /// The objective is a time-only CDS par spread proxy built from the model's
     /// survival curve. A quote that no volatility in `[0.01, 2.0]` reproduces,
     /// or one consistent with several volatilities, is rejected rather than
     /// resolved arbitrarily.
@@ -418,16 +419,17 @@ impl JsMertonModel {
 
     /// CreditGrades model calibrated from equity observables.
     /// @param equityValue - Current market value of equity in the firm's monetary units.
-    /// @param equityVol - Annualized equity-return volatility as a decimal.
-    /// @param totalDebt - Total debt face value in the firm's monetary units.
-    /// @param riskFreeRate - Continuously compounded risk-free rate as a decimal.
-    /// @param barrierUncertainty - Lognormal dispersion of the CreditGrades default barrier.
-    /// @param meanRecovery - Mean recovery rate at default as a fraction from 0 through 1.
+    /// @param equityVol - Finite positive annualized equity-return volatility as a decimal.
+    /// @param totalDebt - Finite positive debt face value in the same monetary units as equity.
+    /// @param riskFreeRate - Continuously compounded risk-free rate as a decimal; not used by the driftless PD law.
+    /// @param barrierUncertainty - Finite non-negative log-barrier standard deviation. Positive dispersion gives origin default mass.
+    /// @param meanRecovery - Barrier mean recovery in `(0, 1]`; not the recovery on a priced obligation.
     /// @returns The CreditGrades model.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if an input is out of range.
+    /// Throws a `validation` error if an input is out of range or a
+    /// `computation` error if the resulting asset volatility is unrepresentable.
     #[wasm_bindgen(js_name = creditGrades)]
     pub fn credit_grades(
         #[wasm_bindgen(js_name = "equityValue", unchecked_param_type = "number")]
@@ -498,14 +500,13 @@ impl JsMertonModel {
             .map_err(to_js_err)
     }
 
-    /// Risk-neutral cumulative default probability over a horizon.
-    /// @param horizon - Forward-looking horizon in years; a non-positive horizon returns 0.
+    /// Cumulative default probability under the pricing law or the native driftless CreditGrades approximation.
+    /// @param horizon - Elapsed model years. CreditGrades requires a non-negative horizon and retains its origin default probability at zero. Other laws return zero for a non-positive horizon.
     /// @returns Default probability in `[0, 1]`.
     ///
     /// # Errors
     ///
-    /// Throws a `TypeError` if `horizon` is not a number. A non-finite horizon or undefined variate raises
-    /// a validation error, as does an active jump mixture exceeding one million terms.
+    /// Throws a `TypeError` if `horizon` is not a number. A non-finite horizon, a negative CreditGrades horizon, an undefined variate, or an active jump mixture exceeding one million terms raises a validation error.
     /// Numerically unresolved structural probabilities raise a computation error.
     #[wasm_bindgen(js_name = defaultProbability)]
     pub fn default_probability(
@@ -517,16 +518,16 @@ impl JsMertonModel {
             .map_err(to_js_err)
     }
 
-    /// Risk-neutral default probabilities over a grid of horizons.
+    /// Cumulative default probabilities over a grid of horizons.
     ///
     /// Python returns the same values as a pandas Series labelled by horizon.
-    /// @param horizons - Horizons in years, as a `number[]` or `Float64Array`.
+    /// @param horizons - Horizons in years as a `number[]` or `Float64Array`, each following the `defaultProbability` horizon and origin rules.
     /// @returns One default probability per horizon, in input order.
     ///
     /// # Errors
     ///
     /// Throws a `TypeError` if `horizons` is not an array of numbers. A non-finite horizon or undefined variate raises
-    /// a validation error. Numerically unresolved structural probabilities raise a computation error.
+    /// a validation error, as does a negative CreditGrades horizon. Numerically unresolved structural probabilities raise a computation error.
     #[wasm_bindgen(js_name = defaultProbabilities)]
     pub fn default_probabilities(
         &self,
@@ -564,15 +565,18 @@ impl JsMertonModel {
             .map_err(to_js_err)
     }
 
-    /// Zero-coupon credit spread given an exogenous recovery paid at maturity.
+    /// Zero-coupon credit spread given exogenous recovery paid at maturity.
+    /// CreditGrades uses its native cumulative default probability, including any origin mass.
     /// @param horizon - Maturity in years; positive and finite.
-    /// @param recovery - Recovery rate at default as a fraction of par from 0 through 1.
+    /// @param recovery - Obligation recovery as a fraction of par from 0 through 1, independent of CreditGrades barrier mean recovery.
     /// @returns Credit spread per year, as a decimal.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `horizon` is not positive and finite or
-    /// `recovery` is outside `[0, 1]`.
+    /// Throws a `validation` error if `horizon` is not positive and finite,
+    /// `recovery` is outside `[0, 1]`, the price factor is non-positive, or
+    /// the spread is unrepresentable. CreditGrades can raise a computation
+    /// error for unresolved probability tails.
     #[wasm_bindgen(js_name = impliedSpread)]
     pub fn implied_spread(
         &self,
@@ -584,15 +588,17 @@ impl JsMertonModel {
             .map_err(to_js_err)
     }
 
-    /// Merton (1974) endogenous debt spread, where recovery is the firm's own
-    /// terminal asset value.
-    /// @param horizon - Maturity of the firm's debt in years; positive.
+    /// Merton (1974) endogenous spread from the capped terminal asset payoff
+    /// relative to risk-free face value, retaining complementary put loss near par.
+    /// @param horizon - Maturity of the firm's debt in years; positive and finite.
     /// @returns Debt spread per year, as a decimal.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `horizon` is not positive, the barrier is
-    /// not terminal, or the implied debt value is not positive.
+    /// Throws a `validation` error if `horizon` is not finite and positive, the
+    /// barrier is not terminal, or terminal coordinates, a positive price factor,
+    /// or a finite spread cannot be represented. Throws a computation error if
+    /// the terminal loss or mixture cannot be resolved.
     #[wasm_bindgen(js_name = debtSpread)]
     pub fn debt_spread(
         &self,
@@ -603,16 +609,17 @@ impl JsMertonModel {
             .map_err(to_js_err)
     }
 
-    /// ISDA-style CDS par spread implied by the model's survival curve.
+    /// Time-only CDS par spread proxy implied by the model's survival curve, not a contractual CDS valuation.
     /// @param maturity - CDS maturity in years; positive and finite.
-    /// @param recovery - Recovery rate at default as a fraction of par from 0 through 1.
+    /// @param recovery - Obligation recovery as a fraction of par from 0 through 1, independent of CreditGrades barrier mean recovery.
     /// @returns CDS par spread per year, as a decimal.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if `maturity` is not positive, `recovery`
-    /// is outside `[0, 1]` or contradicts the CreditGrades `mean_recovery`, or
-    /// the implied survival curve cannot be bootstrapped.
+    /// is outside `[0, 1]`, CreditGrades has origin default mass, or the
+    /// implied survival curve cannot be bootstrapped. Unresolved CreditGrades
+    /// survival tails can raise a computation error.
     #[wasm_bindgen(js_name = cdsParSpread)]
     pub fn cds_par_spread(
         &self,
@@ -651,16 +658,17 @@ impl JsMertonModel {
     /// probabilities.
     /// @param id - Identifier assigned to the hazard curve.
     /// @param baseDate - Valuation date in ISO-8601 form, such as `"2025-01-15"`.
-    /// @param tenors - Tenor grid in years as a `number[]` or `Float64Array`; non-empty, positive and distinct.
-    /// @param recovery - Recovery rate as a fraction from 0 through 1; must equal the model's `mean_recovery` under CreditGrades dynamics.
+    /// @param tenors - Non-empty grid of positive finite distinct tenors in years as a `number[]` or `Float64Array`. CreditGrades requires increasing input order; other laws sort the tenors.
+    /// @param recovery - Obligation recovery as a fraction from 0 through 1, independent of CreditGrades barrier mean recovery.
     /// @param dayCount - Day-count convention the curve uses for year fractions, such as `"act_365f"` or `"act_360"`.
     /// @returns The bootstrapped `core.HazardCurve` handle.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if the date or day count does not parse,
-    /// `tenors` is empty or non-positive, `recovery` is out of range, or the
-    /// implied survival curve is not monotone.
+    /// a tenor or recovery is invalid, CreditGrades has origin default mass,
+    /// or the implied survival curve is inadmissible. Unresolved CreditGrades
+    /// survival tails can raise a computation error.
     #[wasm_bindgen(js_name = toHazardCurve)]
     pub fn to_hazard_curve(
         &self,

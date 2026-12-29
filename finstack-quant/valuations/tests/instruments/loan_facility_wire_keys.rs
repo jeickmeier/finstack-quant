@@ -19,9 +19,8 @@
 //! Each retired spelling is rejected by `deny_unknown_fields`. Prices are checked
 //! against fixed USD regression pins alongside an
 //! exact canonical wire replay. `tl_makewhole` is evaluated separately on the
-//! tree path (where make-whole call optionality bites), and `cb_*` use
-//! continuous-time Black-Scholes / converged CN-PDE benchmarks rather than
-//! 200-step lattice smoothing quirks.
+//! tree path (where make-whole call optionality bites). Convertible references
+//! distinguish voluntary conversion from the node-spot trigger approximation.
 
 use super::pricing_cases::{
     FACILITY, PvReference, SENIOR_NOTE, price_case, pricing_case_inputs, pricing_cases,
@@ -49,13 +48,23 @@ fn revolving_steps() -> Vec<(Value, Value)> {
     ]
 }
 
+fn convertible_trigger(threshold_pct: f64) -> Vec<(Value, Value)> {
+    use serde_json::json;
+    vec![
+        (json!(["instrument", "spec", "call_put"]), Value::Null),
+        (
+            json!(["instrument", "spec", "conversion"]),
+            json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": {"upon_event": {"price_trigger": {"threshold_pct": threshold_pct, "observation_days": 20, "required_days_above": 20}}}, "price": 1.0, "ratio": null}),
+        ),
+    ]
+}
+
 // 48-digit Decimal DCF with QuantLib 1.43 dates (`loan_reference.py`). ACT/360 quarters,
 // weekends-only modified following, USD-OIS log-linear payment factors. Initial
 // funding or June 3 draw, stepped margins at reset, drawn/undrawn fee periods
 // split at draws and steps.
-// Convertible USD benchmarks use exact Black-Scholes (for voluntary conversion with
-// r = q = 0) and converged 800x800 barrier-aligned Crank-Nicolson PDE (`convertible_reference.py`),
-// with explicit 200-step lattice discretization tolerances (`UsdTol`).
+// Voluntary conversion uses Black-Scholes at zero rates and dividends, with the
+// lattice discretization tolerance stated for each case.
 // The office has five annual USD 100k rents and a 5.5% exit cap, discounted at 8%.
 fn checks() -> Vec<Check> {
     use serde_json::json;
@@ -205,30 +214,17 @@ fn checks() -> Vec<Check> {
         (
             "cb_trigger",
             "convertible_bond",
-            vec![
-                (s("call_put"), Value::Null),
-                (
-                    s("conversion"),
-                    json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": {"upon_event": {"price_trigger": {"threshold_pct": 130.0, "observation_days": 20, "required_days_above": 20}}}, "price": 1.0, "ratio": null}),
-                ),
-            ],
-            // Converged 800x800 CN-PDE instantaneous-barrier benchmark (`convertible_reference.py`)
-            // with 1.50 USD discretization tolerance for the 200-step CRR barrier grid.
-            PvReference::UsdTol(1_080.980_926_061_582, 1.50),
+            convertible_trigger(130.0),
+            // Independent 275-step daily CRR rollback with B2 within eligible
+            // nodes, zero rates, and exact July 1 and January 1 coupon dates.
+            PvReference::Usd(1_079.189_832_069_951),
         ),
         (
             "cb_trigger_lo",
             "convertible_bond",
-            vec![
-                (s("call_put"), Value::Null),
-                (
-                    s("conversion"),
-                    json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": {"upon_event": {"price_trigger": {"threshold_pct": 110.0, "observation_days": 20, "required_days_above": 20}}}, "price": 1.0, "ratio": null}),
-                ),
-            ],
-            // Converged 800x800 CN-PDE instantaneous-barrier benchmark (`convertible_reference.py`)
-            // with 1.00 USD discretization tolerance for the 200-step CRR barrier grid.
-            PvReference::UsdTol(1_110.766_089_110_395, 1.00),
+            convertible_trigger(110.0),
+            // Same independent dated rollback with a 110% spot trigger.
+            PvReference::Usd(1_109.643_366_489_766),
         ),
         (
             "cb_cp100",
@@ -240,8 +236,8 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": "voluntary", "price": 1.0, "ratio": null}),
                 ),
             ],
-            // Exact Black-Scholes closed-form benchmark (`convertible_reference.py`)
-            // with 0.05 USD discretization tolerance for the 200-step CRR grid.
+            // Black-Scholes plus the two scheduled coupons, with
+            // USD 0.05 discretization tolerance for the 275-step CRR grid.
             PvReference::UsdTol(1_119.169_542_482_098, 0.05),
         ),
         (
@@ -258,8 +254,8 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": "voluntary", "price": 1.0, "ratio": null}),
                 ),
             ],
-            // Exact Black-Scholes closed-form benchmark (`convertible_reference.py`)
-            // with 0.05 USD discretization tolerance for the 200-step CRR grid.
+            // Black-Scholes with USD 0.05 discretization tolerance for the
+            // 200-step CRR grid; no cash coupons require extra nodes.
             PvReference::UsdTol(1_069.169_542_482_098, 0.05),
         ),
         ("sc_base", "structured_credit", vec![], SENIOR_NOTE),
@@ -278,6 +274,34 @@ fn migrated_inputs_reprice_to_reference() {
     let cases = pricing_cases();
     for (name, ty, extra, expected) in checks() {
         expected.check(name, price_case(&cases, ty, &extra));
+    }
+}
+
+#[test]
+fn refined_convertible_spot_triggers_match_continuous_barrier_budgets() {
+    use serde_json::json;
+
+    // Keep the independent 800x800 Crank-Nicolson references and USD error
+    // budgets. Resolve the 275-day horizon at one tenth of a day per step.
+    let cases = pricing_cases();
+    for (threshold_pct, name, expected) in [
+        (
+            130.0,
+            "cb_trigger_continuous",
+            PvReference::UsdTol(1_080.980_926_061_582, 1.50),
+        ),
+        (
+            110.0,
+            "cb_trigger_lo_continuous",
+            PvReference::UsdTol(1_110.766_089_110_395, 1.00),
+        ),
+    ] {
+        let mut extra = convertible_trigger(threshold_pct);
+        extra.push((
+            json!(["instrument", "spec", "instrument_pricing_overrides"]),
+            json!({"model_config": {"tree_steps": 2750}}),
+        ));
+        expected.check(name, price_case(&cases, "convertible_bond", &extra));
     }
 }
 

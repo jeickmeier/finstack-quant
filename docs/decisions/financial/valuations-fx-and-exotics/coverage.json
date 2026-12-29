@@ -547,7 +547,7 @@
         "VALUATIONS-FX-AND-EXOTICS-ASSET-LOOKBACK"
       ],
       "reason": "Implements Lookback extrema, continuous formulas and monitored GBM paths, including ordered calculation branches, numerical parameters and failure/fallback behavior.",
-      "sha256": "2688eadb22911bcdced71c7187a4970b662537314243bd3cc85c5087eab08cfa"
+      "sha256": "a862b18047371cd574544da1c53cb98c193fce23eeb8da97be29ae7e3cb21b94"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/exotics/lookback_option/types.rs",

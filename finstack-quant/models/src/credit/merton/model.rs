@@ -107,15 +107,10 @@ impl MertonModel {
     /// * `barrier_type` - Default monitoring rule. Defaults to a terminal barrier.
     /// * `dynamics` - Asset-return process. Defaults to geometric Brownian motion.
     ///
-    /// # `V <= B` (in-default state)
-    ///
-    /// `asset_value <= debt_barrier` is intentionally accepted: it represents
-    /// a firm at or through its default point (distressed names). Pricing
-    /// then degenerates consistently — first-passage paths default
-    /// immediately, terminal-barrier default probabilities approach 1, and
-    /// the CreditGrades survival formula returns PD = 1 in the
-    /// zero-variance limit. Callers wanting a strictly solvent firm should
-    /// validate `asset_value > debt_barrier` themselves.
+    /// A terminal law can start at or below its barrier. Flat first passage
+    /// counts an initial touch or breach as a default. With positive
+    /// CreditGrades log-barrier uncertainty `λ`, the relevant condition is
+    /// `ln(asset_value / debt_barrier) + λ² >= 0`.
     ///
     /// # Dynamics and barrier compatibility
     ///
@@ -136,7 +131,8 @@ impl MertonModel {
     /// or `debt_barrier` are non-positive, and [`Error::Validation`] if
     /// `dynamics` carries an out-of-domain parameter (a negative jump
     /// intensity or barrier uncertainty, or a `mean_recovery` outside
-    /// `[0, 1]`) or is paired with an incompatible `barrier_type`.
+    /// `[0, 1]`), is paired with an incompatible `barrier_type`, or gives
+    /// a negative or unrepresentable CreditGrades shifted log distance.
     pub fn new(
         asset_value: f64,
         asset_vol: f64,
@@ -210,7 +206,7 @@ impl MertonModel {
             }
             _ => {}
         }
-        Ok(Self {
+        let model = Self {
             asset_value,
             asset_vol,
             debt_barrier,
@@ -218,7 +214,16 @@ impl MertonModel {
             payout_rate,
             barrier_type,
             dynamics,
-        })
+        };
+        if let AssetDynamics::CreditGrades {
+            barrier_uncertainty,
+            ..
+        } = dynamics
+            && barrier_uncertainty > 0.0
+        {
+            model.credit_grades_log_distance(barrier_uncertainty)?;
+        }
+        Ok(model)
     }
 
     /// Current asset value V_0.

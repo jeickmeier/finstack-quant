@@ -29,7 +29,7 @@ use finstack_quant_core::validation::{
 };
 
 use super::bachelier::{bachelier_unit_greeks, bachelier_unit_price};
-use super::black::{black_unit_greeks, black_unit_price};
+use super::black::{black_unit_greeks, black_unit_price, scaled_gamma_vega, shifted_log_moneyness};
 use super::vanilla::checked_closed_form_value;
 use crate::types::OptionType;
 
@@ -398,14 +398,32 @@ pub fn black_shifted_greeks(
         return Ok(None);
     }
     let sd = vol * expiry.sqrt();
-    let d1 = super::black::shifted_log_moneyness(forward, strike, shift) / sd + 0.5 * sd;
+    let d1 = shifted_black_d1(forward, strike, shift, sd);
     let sign = match option_type {
         OptionType::Call => 1.0,
         OptionType::Put => -1.0,
     };
     let delta = sign * finstack_quant_core::math::special_functions::norm_cdf(sign * d1)?;
-    let (gamma, vega) = super::black::scaled_gamma_vega(forward + shift, d1, sd, expiry);
+    let (gamma, vega) = scaled_gamma_vega(forward + shift, d1, sd, expiry);
     ForwardGreeks::checked(delta, gamma, vega, "shifted Black").map(Some)
+}
+
+fn shifted_black_d1(forward: f64, strike: f64, shift: f64, sd: f64) -> f64 {
+    shifted_log_moneyness(forward, strike, shift) / sd + 0.5 * sd
+}
+
+/// Shifted Black vega for weighting already validated positive-volatility,
+/// positive-expiry observations. Zero vega in a wing need not invalidate a fit.
+pub(crate) fn black_shifted_unit_vega(
+    forward: f64,
+    strike: f64,
+    vol: f64,
+    expiry: f64,
+    shift: f64,
+) -> f64 {
+    let sd = vol * expiry.sqrt();
+    let d1 = shifted_black_d1(forward, strike, shift, sd);
+    scaled_gamma_vega(forward + shift, d1, sd, expiry).1
 }
 
 #[cfg(test)]

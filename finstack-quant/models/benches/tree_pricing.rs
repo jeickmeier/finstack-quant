@@ -168,7 +168,13 @@ fn rates_credit_targets(steps: usize) -> RatesCreditCalibrationTargets {
     RatesCreditCalibrationTargets {
         times: rows.iter().map(|r| r[0]).collect(),
         discount_factors: rows.iter().map(|r| r[1]).collect(),
-        survival_probabilities: rows.iter().map(|r| r[2]).collect(),
+        integrated_hazards: rows
+            .windows(2)
+            .map(|pair| {
+                haz.integrated_hazard(pair[0][0], pair[1][0])
+                    .expect("local intensity")
+            })
+            .collect(),
         recovery_rate: 0.40,
     }
 }
@@ -418,7 +424,7 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
         t1.calibrate(&targets).expect("2F calibrate");
         let mut t2 = RatesCreditTree::new(config.clone());
         t2.calibrate(&targets).expect("2F calibrate repeat");
-        assert_eq!(t1.hazard_floor_saturation().unreachable_steps, 0);
+        assert_eq!(t1.hazard_floor_saturation().zero_loss_steps, 0);
         assert_eq!(t1.rate_variance_retention().clamped_nodes, 0);
         assert_eq!(t1.time_grid().expect("time grid").len(), 51);
         let rf_zcb = t1
@@ -429,9 +435,8 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             "2F risk-free ZCB mismatch: {rf_zcb} vs {}",
             FIVE_YEAR_DF
         );
-        // Independent survival at year five and across intermediate steps
-        // from the 2.5%, 3% piecewise hazard schedule and floored Ho-Lee induction.
-        assert!((targets.survival_probabilities[50] - 0.869_358_235_398_805_9).abs() < 1e-12);
+        // Independent intermediate survival from the piecewise hazard schedule
+        // and floored Ho-Lee induction.
         let root = t1.state_at(0, 0, 0).expect("joint root");
         assert!((root.survival_to_next - 0.997_503_122_397_460_1).abs() < 1e-10);
         assert!((root.discount_to_next - 0.996_805_114_543_032_9).abs() < 1e-10);

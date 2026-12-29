@@ -84,17 +84,14 @@ def test_bermudan_exercise_after_dividend_uses_ex_dividend_spot() -> None:
         exercise_dates=["2025-07-02"],
         discrete_dividends=[["2025-07-01", 3]],
     )
-    controls = {"tree_steps": 201}
+    controls = {"tree_steps": 201, "tree_node_budget": 67_161}
     spec["instrument_pricing_overrides"] = {"model_config": controls}
     market = MarketContext.from_json(json.dumps(f["market"]))
     assert price_instrument(f["instrument"], market, f["as_of"], "black76", []).value.amount == pytest.approx(
         6.846724486800689, abs=1e-9
     )
-    controls["tree_node_budget"] = 67160
-    with pytest.raises(RuntimeError, match="distinct contractual dates collapse"):
-        price_instrument(f["instrument"], market, f["as_of"], "black76", [])
-    controls["tree_node_budget"] = 20502
-    with pytest.raises(RuntimeError, match="node evaluations"):
+    controls["tree_node_budget"] = 67_160
+    with pytest.raises(RuntimeError, match=r"requires 365 steps.+exceeding 67160 node evaluations"):
         price_instrument(f["instrument"], market, f["as_of"], "black76", [])
 
 

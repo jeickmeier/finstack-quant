@@ -1,47 +1,34 @@
+use std::f64::consts::LN_2;
+
 use finstack_quant_core::math::special_functions::{ln_gamma, log_norm_cdf, norm_cdf};
 use finstack_quant_core::math::stable_positive_log_ratio;
 use finstack_quant_core::{Error, Result};
 
 use super::{AssetDynamics, MertonBarrierType, MertonModel};
 
-/// Approximate CreditGrades survival probability (Finger et al. 2002).
-///
-/// `barrier_uncertainty` is the log-barrier volatility `λ` — the standard
-/// deviation of the natural log of the default barrier, *not* a generic
-/// uncertainty scalar. It enters the time-scaled variance as
-/// `a_t² = σ²t + λ²` and shifts the effective leverage by `exp(λ²)`.
-///
-/// The CreditGrades asset process is **driftless** by construction, so
-/// `risk_free_rate` and `payout_rate` play no part here.
-///
-/// `barrier_uncertainty` is guaranteed non-negative by
-/// [`AssetDynamics::validate`], which every construction path runs.
-fn credit_grades_default_probability(
-    asset_value: f64,
-    asset_vol: f64,
-    debt_barrier: f64,
-    barrier_uncertainty: f64,
-    horizon: f64,
-) -> Result<f64> {
-    if horizon <= 0.0 {
-        return Ok(0.0);
-    }
+pub(super) const LOG_DENSITY_AT_ZERO: f64 = -0.918_938_533_204_672_7;
 
-    // `lambda` is the log-barrier volatility (lognormal barrier std dev).
-    let lambda = barrier_uncertainty;
-    let a_t = (asset_vol.mul_add(asset_vol, lambda * lambda / horizon) * horizon).sqrt();
-    if a_t <= 0.0 {
-        return Ok(if asset_value <= debt_barrier {
-            1.0
-        } else {
-            0.0
-        });
+// log(exp(a) + exp(b)), including the case where either term is zero.
+pub(super) fn log_sum_probabilities(a: f64, b: f64) -> f64 {
+    let larger = a.max(b);
+    let smaller = a.min(b);
+    if smaller == f64::NEG_INFINITY {
+        return larger;
     }
+    larger + (smaller - larger).exp().ln_1p()
+}
 
-    let d = (asset_value / debt_barrier) * (lambda * lambda).exp();
-    let ln_d = d.ln();
-    let survival = norm_cdf(-0.5 * a_t + ln_d / a_t)? - d * norm_cdf(-0.5 * a_t - ln_d / a_t)?;
-    checked_probability(1.0 - survival)
+// log Φ(-z) + z²/2 for non-negative z. Laplace's continued fraction for
+// the Mills ratio keeps the quadratic and the far-tail correction separate.
+pub(super) fn scaled_log_normal_tail(z: f64) -> Result<f64> {
+    if z < 8.0 {
+        return Ok((0.5 * z).mul_add(z, log_norm_cdf(-z)?));
+    }
+    let mut tail = 0.0;
+    for order in (1..=18).rev() {
+        tail = f64::from(order) / (z + tail);
+    }
+    Ok(LOG_DENSITY_AT_ZERO - (z + tail).ln())
 }
 
 fn checked_probability(value: f64) -> Result<f64> {
@@ -172,6 +159,74 @@ impl MertonModel {
 
     pub(super) fn log_moneyness(&self) -> Result<f64> {
         stable_positive_log_ratio(self.asset_value, self.debt_barrier)
+    }
+
+    pub(super) fn credit_grades_log_distance(&self, barrier_uncertainty: f64) -> Result<f64> {
+        let distance = barrier_uncertainty.mul_add(barrier_uncertainty, self.log_moneyness()?);
+        if !distance.is_finite() || distance < 0.0 {
+            return Err(Error::Validation(
+                "CreditGrades shifted log asset-to-barrier distance must be finite and non-negative"
+                    .into(),
+            ));
+        }
+        Ok(distance)
+    }
+
+    // Finger et al. (2002), evaluated in the model's native driftless law.
+    // Retain both log tails because the scalar probability can round to 0 or 1.
+    pub(super) fn credit_grades_log_tails(
+        &self,
+        horizon: f64,
+        barrier_uncertainty: f64,
+    ) -> Result<(f64, f64)> {
+        if !horizon.is_finite() || horizon < 0.0 {
+            return Err(Error::Validation(
+                "CreditGrades horizon must be finite and non-negative".into(),
+            ));
+        }
+        if barrier_uncertainty == 0.0 && self.asset_value <= self.debt_barrier {
+            return Ok((0.0, f64::NEG_INFINITY));
+        }
+        let distance = self.credit_grades_log_distance(barrier_uncertainty)?;
+        if distance == 0.0 {
+            return Ok((0.0, f64::NEG_INFINITY));
+        }
+        let width = (self.asset_vol * horizon.sqrt()).hypot(barrier_uncertainty);
+        if !width.is_finite() {
+            return Err(Error::Internal(
+                "CreditGrades width is not representable".into(),
+            ));
+        }
+        let z = distance / width;
+        let d = z - 0.5 * width;
+        let c = z + 0.5 * width;
+        let log_gaussian = -0.5 * d * d;
+        if log_gaussian == f64::NEG_INFINITY && d > 0.0 {
+            // Both default tails are too small even on a finite log scale.
+            return Ok((f64::NEG_INFINITY, 0.0));
+        }
+        // c²/2 - d²/2 = distance: absorb the reflection prefactor into
+        // the common Gaussian density before combining the two tails.
+        let scaled_reflection = scaled_log_normal_tail(c)?;
+        let log_reflection = log_gaussian + scaled_reflection;
+        let log_pd = log_sum_probabilities(log_norm_cdf(-d)?, log_reflection);
+        if log_pd <= -LN_2 {
+            return Ok((log_pd, (-log_pd.exp()).ln_1p()));
+        }
+
+        let (common, first, second) = if d < 0.0 {
+            (log_gaussian, scaled_log_normal_tail(-d)?, scaled_reflection)
+        } else {
+            (0.0, log_norm_cdf(d)?, log_reflection)
+        };
+        let difference = -(second - first).exp_m1();
+        let log_survival = common + first + difference.ln();
+        if !log_survival.is_finite() || log_survival >= 0.0 {
+            return Err(Error::Internal(
+                "CreditGrades survival log difference is unresolved".into(),
+            ));
+        }
+        Ok(((-log_survival.exp()).ln_1p(), log_survival))
     }
 
     /// Terminal-barrier default probability for a given diffusion log-drift.
@@ -335,20 +390,15 @@ impl MertonModel {
         Ok(())
     }
 
-    /// Risk-neutral default probability over the given horizon.
+    /// Cumulative default probability over the given horizon.
     ///
     /// # Measure
     ///
-    /// This is the **risk-neutral (Q-measure)** default probability: the
-    /// drift is the risk-free `r − q − σ²/2`, not the firm's real-world
-    /// asset drift. It is the right quantity for pricing and credit-spread
-    /// work ([`Self::implied_spread`], [`Self::cds_par_spread`],
-    /// [`Self::to_hazard_curve`]), but it materially **overstates** the
-    /// physical/real-world PD (EDF) whenever the market price of asset risk
-    /// is positive — often by several times for a healthy firm. For
-    /// expected-loss, capital, or rating analytics use
-    /// [`Self::default_probability_with_drift`], which substitutes the
-    /// physical asset drift.
+    /// For GBM and jump diffusion, this is the **risk-neutral (Q-measure)**
+    /// probability. It uses the risk-free rate, not the firm's expected
+    /// return under the physical measure. Use
+    /// [`Self::default_probability_with_drift`] for the model's physical
+    /// counterpart. CreditGrades uses its own driftless survival law.
     ///
     /// - **Terminal barrier, `GeometricBrownian`**: PD = N(-DD) (Merton 1974).
     /// - **Terminal barrier, `JumpDiffusion`**: the Merton (1976) Poisson
@@ -371,19 +421,22 @@ impl MertonModel {
     ///
     ///   The first-passage result is clamped to `[0, 1]` to absorb
     ///   floating-point overshoot when the drift is strongly negative.
-    /// - **`CreditGrades`**: the Finger et al. (2002) approximate survival
-    ///   function, which is driftless and therefore ignores `r` and `q`.
+    /// - **`CreditGrades`**: the driftless Finger et al. (2002) approximation
+    ///   retains its origin default mass. At zero barrier uncertainty it
+    ///   reduces to flat first passage, counting initial touch or breach.
     ///
     /// # Arguments
     ///
-    /// * `horizon` - Time horizon T in years from the valuation date; a
-    ///   non-positive finite horizon returns 0.
+    /// * `horizon` - Elapsed model years. CreditGrades requires a finite
+    ///   non-negative horizon and evaluates its native law at zero. Other
+    ///   dynamics return zero for a non-positive finite horizon.
     ///
     /// # Errors
     ///
     /// Returns an error for a non-finite horizon, an undefined Gaussian variate,
     /// an active jump mixture exceeding one million terms, or a structural
-    /// probability outside the finite numerical range.
+    /// probability outside the finite numerical range. CreditGrades also
+    /// rejects negative horizons and unresolved probability tails.
     pub fn default_probability(&self, horizon: f64) -> Result<f64> {
         if !horizon.is_finite() {
             return Err(Error::Validation(
@@ -395,27 +448,22 @@ impl MertonModel {
             ..
         } = self.dynamics
         {
-            return credit_grades_default_probability(
-                self.asset_value,
-                self.asset_vol,
-                self.debt_barrier,
-                barrier_uncertainty,
-                horizon,
-            );
+            let (log_pd, _) = self.credit_grades_log_tails(horizon, barrier_uncertainty)?;
+            return Ok(log_pd.exp());
         }
         self.pd_from_log_drift(self.log_drift(self.risk_free_rate)?, horizon)
     }
 
-    /// Risk-neutral default probabilities over a grid of horizons.
+    /// Cumulative default probabilities over a grid of horizons.
     ///
     /// Evaluates [`Self::default_probability`] at each horizon, in input
     /// order, so hosts build a PD term structure with one call.
     ///
     /// # Arguments
     ///
-    /// * `horizons` - Time horizons in years from the valuation date; a
-    ///   non-positive horizon maps to 0. An empty slice returns an empty
-    ///   vector.
+    /// * `horizons` - Elapsed model years, subject to the selected dynamics'
+    ///   horizon and origin rules in [`Self::default_probability`]. An empty
+    ///   slice returns an empty vector.
     ///
     /// # Errors
     ///

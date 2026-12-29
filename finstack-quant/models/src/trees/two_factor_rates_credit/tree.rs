@@ -55,20 +55,19 @@ use finstack_quant_core::{Error, Result};
 /// [`HullWhiteTree`]: crate::trees::hull_white_tree::HullWhiteTree
 pub const KAPPA_MAX: f64 = 0.15;
 
-/// Conditional discount and survival targets for rates-credit calibration.
+/// Conditional discount and local hazard targets for rates-credit calibration.
 ///
 /// Every target is measured from the pricing origin represented by
 /// `times[0]`. In particular, callers valuing after a curve's base date must
-/// pass conditional ratios such as `D(date) / D(as_of)` and
-/// `S(date) / S(as_of)`, rather than evaluating the curve at an elapsed time
-/// from its original base date. Making those values explicit prevents the
-/// model from silently mixing curve and valuation origins.
+/// pass discounts relative to the model origin and integrate the intensity
+/// directly over each model interval using the curve's own time convention.
+/// Do not infer local hazard from rounded cumulative survival probabilities.
 ///
 /// The current recombining additive-normal lattice requires an evenly spaced
-/// grid. `times` therefore contains `steps + 1` coordinates starting at zero,
-/// and both target arrays contain one value at every coordinate. Discount
-/// factors may exceed one when rates are negative; survival probabilities
-/// must be non-increasing and lie in `(0, 1]`.
+/// grid. `times` and `discount_factors` contain `steps + 1` values;
+/// `integrated_hazards` contains `steps` values. Discount factors may exceed
+/// one when rates are negative; integrated hazards must be finite and
+/// nonnegative.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RatesCreditCalibrationTargets {
     /// Evenly spaced year-fraction coordinates, starting at `0.0`.
@@ -76,9 +75,9 @@ pub struct RatesCreditCalibrationTargets {
     /// Conditional risk-free discount factors, with the first value equal to
     /// `1.0`.
     pub discount_factors: Vec<f64>,
-    /// Conditional survival probabilities, with the first value equal to
-    /// `1.0`.
-    pub survival_probabilities: Vec<f64>,
+    /// Integral of continuous decimal hazard over each departing interval,
+    /// in chronological order. Exactly zero means no default in the interval.
+    pub integrated_hazards: Vec<f64>,
     /// Fractional recovery of principal in `[0, 1]`.
     pub recovery_rate: f64,
 }
@@ -240,6 +239,8 @@ pub struct RatesCreditTree {
     pub(super) hazard_prob_scale: f64,
     /// Hazard floor-saturation diagnostic from the most recent `calibrate()`.
     pub(super) hazard_floor_saturation: HazardFloorSaturation,
+    /// Largest checked marginal replay errors from the most recent fit.
+    pub(super) fit: Option<Box<RatesCreditFit>>,
     /// Explicit calibration coordinates. Empty until calibration succeeds.
     pub(super) calibration_times: Vec<f64>,
     /// One-step rate terms of the nodes sampled paths usually visit.
@@ -271,10 +272,31 @@ pub struct HazardFloorSaturation {
     pub max_mass_at_floor: f64,
     /// Step index at which `max_mass_at_floor` occurred.
     pub worst_step: usize,
-    /// Number of steps where the target survival probability was
-    /// unreachable because the whole row floored. Non-zero means the
-    /// lattice could not reprice the survival curve at those steps.
-    pub unreachable_steps: usize,
+    /// Number of departing intervals whose target integrated hazard is zero.
+    pub zero_loss_steps: usize,
+    /// Largest incoming mass share at strictly negative raw hazard, in `[0, 1]`.
+    pub max_mass_below_floor: f64,
+}
+
+/// Largest marginal fit errors measured by replaying a successful calibration.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RatesCreditFit {
+    /// Largest relative one-step discount factor error in basis points.
+    pub local_discount_error_bp: f64,
+    /// Earliest departing interval with the largest local discount error.
+    pub local_discount_step: usize,
+    /// Largest relative cumulative discount factor error in basis points.
+    pub discount_error_bp: f64,
+    /// Earliest maturity step with the largest cumulative discount error.
+    pub discount_step: usize,
+    /// Largest relative positive local integrated hazard error in basis points.
+    pub local_hazard_error_bp: f64,
+    /// Earliest departing interval with the largest local hazard error.
+    pub local_hazard_step: usize,
+    /// Largest relative cumulative survival error in basis points.
+    pub survival_error_bp: f64,
+    /// Earliest maturity step with the largest cumulative survival error.
+    pub survival_step: usize,
 }
 
 /// How much of a factor's intended conditional variance survives the
@@ -449,12 +471,15 @@ impl NodeCoupon {
 
 /// One recombining additive-normal factor row.
 ///
-/// Every calibrated row is affine in its node index: `base + node * shift`.
+/// Every calibrated row is affine in its node index. Hazard rows are anchored
+/// at their top node so a tiny positive intensity survives the zero-floor
+/// subtraction; rate rows are anchored at their bottom node.
 /// Retaining that exact representation keeps factor storage linear in the
 /// number of time steps while reconstructing the same node levels on demand.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct FactorRow {
-    pub(super) base: f64,
+    pub(super) anchor: f64,
+    pub(super) anchor_node: usize,
     pub(super) shift: f64,
     pub(super) nodes: usize,
 }
@@ -468,7 +493,7 @@ impl FactorRow {
     #[inline]
     pub(super) fn value_unchecked(self, node: usize) -> f64 {
         debug_assert!(node < self.nodes);
-        self.base + node as f64 * self.shift
+        self.anchor + (node as f64 - self.anchor_node as f64) * self.shift
     }
 
     #[inline]
@@ -535,21 +560,6 @@ pub(super) fn held_node_terms(
     table.get(step, if row.shift == 0.0 { 0 } else { node })
 }
 
-/// Per-factor lattice geometry and calibration target shared by the rate and
-/// hazard passes of [`RatesCreditTree::calibrate`].
-#[derive(Debug, Clone, Copy)]
-pub(super) struct FactorGrid {
-    /// Number of time steps.
-    pub(super) steps: usize,
-    /// Step size in years.
-    pub(super) dt: f64,
-    /// Annualised absolute (normal) volatility of this factor.
-    pub(super) sigma: f64,
-    /// Whether node values are passed through the non-negative transform.
-    /// Set for the hazard factor; the rate factor allows negative rates.
-    pub(super) floor_at_zero: bool,
-}
-
 impl RatesCreditTree {
     /// Create a new rates-credit tree with the given configuration.
     ///
@@ -565,6 +575,7 @@ impl RatesCreditTree {
             rate_prob_scale: 0.0,
             hazard_prob_scale: 0.0,
             hazard_floor_saturation: HazardFloorSaturation::default(),
+            fit: None,
             calibration_times: Vec::new(),
             rate_terms: BandTable::default(),
             hazard_terms: BandTable::default(),
@@ -597,6 +608,12 @@ impl RatesCreditTree {
     /// See [`HazardFloorSaturation`] for how to read it.
     pub fn hazard_floor_saturation(&self) -> HazardFloorSaturation {
         self.hazard_floor_saturation
+    }
+
+    /// Marginal replay errors from the last successful calibration, or `None`
+    /// before the tree has been calibrated.
+    pub fn fit(&self) -> Option<RatesCreditFit> {
+        self.fit.as_deref().copied()
     }
 
     /// Rate-factor conditional-variance retention from the most recent
@@ -665,7 +682,7 @@ impl RatesCreditTree {
     ///
     /// Returns an error when the tree has not been calibrated.
     pub fn time_grid(&self) -> Result<&[f64]> {
-        if self.calibration_times.len() != self.config.steps + 1 {
+        if self.calibration_times.is_empty() {
             return Err(Error::Internal(
                 "rates-credit tree must be calibrated before reading its time grid".into(),
             ));
@@ -676,7 +693,7 @@ impl RatesCreditTree {
     /// Return the calibrated uniform step size.
     pub(super) fn calibrated_dt(&self) -> Result<f64> {
         let times = self.time_grid()?;
-        Ok(times[1] - times[0])
+        Ok(times[self.config.steps] / self.config.steps as f64)
     }
 
     /// Largest `|ρ|` this calibrated lattice can express.

@@ -388,6 +388,16 @@
       "sha256": "f4cf029b50c682e3c12c0ebd6b0988c0df569ad485be374a377eb226b23d7fcb"
     },
     {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/equity_lattice.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-FRAMEWORK-02",
+        "VALUATIONS-FRAMEWORK-03"
+      ],
+      "reason": "Exact dated exercise and cash-event placement on the least admissible uniform clock grid, with a work limit.",
+      "sha256": "9ba3cb9f47a75a88dd678baf0a0bda8cb0a8e45708709a2c23dd9301c7091f09"
+    },
+    {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/floating_reset_descriptors.rs",
       "classification": "algorithm",
       "records": [
@@ -479,13 +489,13 @@
       "sha256": "35b380dd06938772e2ffcec65130b1e81f0ab8b95eb7150a3ef0614a47140b9a"
     },
     {
-      "path": "finstack-quant/valuations/core/src/instruments/pricing/rates_credit.rs",
+      "path": "finstack-quant/valuations/fixed-income/src/rates_credit.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FRAMEWORK-05"
       ],
-      "reason": "Date-sampled rate/survival calibration targets, log interpolation and fractional-recovery-of-par weighting onto joint grid.",
-      "sha256": "e04d2ffc57b1f348b737be85c2df9ee4a9e51c41d9f2e5848443c58ed6371c15"
+      "reason": "Date-sampled conditional discount and local integrated-hazard targets, fractional-day log mapping, and interval recovery weights.",
+      "sha256": "139997946c8f3ac63c1aecd13dc0bc5e2b784aeb5fe63b5c64feed7ed09a3226"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/pricing/swap_legs.rs",
@@ -544,6 +554,17 @@
       ],
       "reason": "Three override categories, economic/numerical domains, rate-credit control resolution, metric inheritance and scenario/default selection.",
       "sha256": "59c2900285064dbff0483055dacc2af9a7773f45b715d2eacd59a7195747b3c4"
+    },
+    {
+      "path": "finstack-quant/valuations/core/src/instruments/pricing_overrides/model_config.rs",
+      "classification": "support",
+      "records": [
+        "VALUATIONS-FRAMEWORK-02",
+        "VALUATIONS-FRAMEWORK-03",
+        "VALUATIONS-FRAMEWORK-05"
+      ],
+      "reason": "Shared pricing model controls, including the requested lattice resolution and deterministic or dense node budget.",
+      "sha256": "38243df0e65ee1b0dacbeb840dbad888b2c218b2ce8fae28aa8d600d22eedc01"
     },
     {
       "path": "finstack-quant/valuations/core/src/instruments/traits/instrument.rs",

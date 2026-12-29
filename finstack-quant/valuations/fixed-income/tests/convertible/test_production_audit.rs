@@ -216,10 +216,10 @@ fn production_convertible_volatility_override_drives_price_and_greeks() {
 fn production_convertible_cross_gamma_follows_scalar_and_override_volatility() {
     let as_of = date!(2025 - 01 - 01);
     let bond = create_standard_convertible();
-    // Independent NumPy CRR calculation, 200 ACT/365F steps with
+    // Independent NumPy CRR calculation, 1,826 daily ACT/365F steps with
     // Euler-Maclaurin correction at exercise crossings. USD per 1% spot
     // and 1 vol point at 90 spot, 40% vol, 3% rate, no dividends.
-    let expected = 0.033_468_736_079_555_58;
+    let expected = 0.031_757_714_625_769_04;
     for use_override in [false, true] {
         let mut trial = bond.clone();
         if use_override {
@@ -500,7 +500,7 @@ fn production_convertible_implied_vol_uses_a_valid_lattice_bracket() {
     let as_of = date!(2025 - 01 - 01);
     // Independent NumPy CRR quotes per 100 at 5% continuous, 1826 ACT/365F
     // days, 200 steps and Euler-Maclaurin terminal kink correction.
-    for (volatility, clean) in [(0.1, 92.903_252_898_202_34), (0.8, 136.872_335_033_578_25)] {
+    for (volatility, clean) in [(0.1, 92.903_277_492_194_92), (0.8, 136.872_336_592_820_74)] {
         let mut bond = create_standard_convertible();
         bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
         let ctx = market(as_of, 0.05, 90.0, volatility);
@@ -537,7 +537,7 @@ fn production_convertible_implied_vol_preserves_selected_engine() {
     // this case discriminate between the two registered production engines.
     for (model, clean) in [
         (ModelKey::Tree, 128.071_025_108_013_66),
-        (ModelKey::TsiveriotisFernandes, 120.217_517_325_633_85),
+        (ModelKey::TsiveriotisFernandes, 120.217_522_124_348_95),
     ] {
         if model == ModelKey::TsiveriotisFernandes {
             bond.credit_curve_id = Some("CREDIT".into());
@@ -579,7 +579,7 @@ fn production_convertible_implied_vol_is_independent_of_trade_scale() {
         let ctx = market(as_of, 0.05, 90.0, 0.4);
         bond.instrument_pricing_overrides
             .market_quotes
-            .quoted_clean_price_pct = Some(113.280_207_531_280_71);
+            .quoted_clean_price_pct = Some(113.280_214_624_818_8);
         let result = bond
             .price_with_metrics(
                 &ctx,

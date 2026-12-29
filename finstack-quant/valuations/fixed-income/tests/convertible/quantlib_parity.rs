@@ -16,8 +16,10 @@
 //! Note: QuantLib uses tree-based pricing engines (Binomial or Trinomial) for
 //! convertibles to properly capture the embedded equity option and early
 //! exercise features. Numerical references below are independent NumPy CRR
-//! calculations on 200 steps with calendar-rounded discount dates, linear
-//! interpolation of the USD-OIS factors and smoothed exercise boundaries.
+//! calculations on exact ACT/365F event grids (1,827 steps for the coupon
+//! cases, 200 for the zero-coupon case). The USD-OIS factors are linear
+//! between market pillars, log-linear within each civil day, with
+//! smoothed exercise boundaries on the lattice.
 //! Values are USD per USD 1,000 bond. The 1e-8 allowance covers rollback
 //! and finite difference roundoff.
 
@@ -191,7 +193,7 @@ fn quantlib_parity_basic_convertible() {
 
     let price = price_convertible_bond(&bond, &market, base).unwrap();
     assert!(
-        (price.amount() - 1308.9592298889074).abs() < 1e-8,
+        (price.amount() - 1308.8937438491323).abs() < 1e-8,
         "{:?}",
         price.amount()
     );
@@ -305,7 +307,7 @@ fn quantlib_parity_delta_in_the_money() {
 
     let greeks = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), base).unwrap();
     assert!(
-        (greeks.delta - 7.903251159920046).abs() < 1e-8,
+        (greeks.delta - 7.91231713983575).abs() < 1e-8,
         "{:?}",
         greeks.delta
     );
@@ -335,7 +337,7 @@ fn quantlib_parity_delta_out_of_the_money() {
 
     let greeks = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), base).unwrap();
     assert!(
-        (greeks.delta - 1.7376752108648361).abs() < 1e-8,
+        (greeks.delta - 1.7389452109814556).abs() < 1e-8,
         "{:?}",
         greeks.delta
     );
@@ -361,22 +363,22 @@ fn atm_greeks_sanity() {
 
     let greeks = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), base).unwrap();
     assert!(
-        (greeks.gamma - 0.04473548019905138).abs() < 1e-8,
+        (greeks.gamma - 0.062002946315715235).abs() < 1e-8,
         "{:?}",
         greeks.gamma
     );
     assert!(
-        (greeks.vega - 7.629567382989308).abs() < 1e-8,
+        (greeks.vega - 7.627834445518715).abs() < 1e-8,
         "{:?}",
         greeks.vega
     );
     assert!(
-        (greeks.theta - 0.03772077792768869).abs() < 1e-8,
+        (greeks.theta - 0.039336138780299734).abs() < 1e-8,
         "{:?}",
         greeks.theta
     );
     assert!(
-        (greeks.rho - -0.3092338170798712).abs() < 1e-8,
+        (greeks.rho - -0.30915452007707245).abs() < 1e-8,
         "{:?}",
         greeks.rho
     );
@@ -413,14 +415,14 @@ fn quantlib_parity_callable_convertible() {
     let plain_price = price_convertible_bond(&plain_bond, &market, base).unwrap();
     let callable_price = price_convertible_bond(&callable_bond, &market, base).unwrap();
     assert!(
-        (plain_price.amount() - 1704.7078705938115).abs() < 1e-8,
+        (plain_price.amount() - 1_704.708_280_489_74).abs() < 1e-8,
         "{:?}",
         plain_price.amount()
     );
     // NumPy 2.5.5 CRR, QuantLib 1.44.1 cashflows: cap debt at the
     // dirty call before correcting the conversion crossing (records 02/17).
     assert!(
-        (callable_price.amount() - 1_582.660_031_092_485_5).abs() < 1e-8,
+        (callable_price.amount() - 1_582.649_684_113_473_8).abs() < 1e-8,
         "{:?}",
         callable_price.amount()
     );
@@ -461,12 +463,12 @@ fn quantlib_parity_puttable_convertible() {
     let plain_price = price_convertible_bond(&plain_bond, &market, base).unwrap();
     let puttable_price = price_convertible_bond(&puttable_bond, &market, base).unwrap();
     assert!(
-        (plain_price.amount() - 1066.2233577678635).abs() < 1e-8,
+        (plain_price.amount() - 1066.2484521373929).abs() < 1e-8,
         "{:?}",
         plain_price.amount()
     );
     assert!(
-        (puttable_price.amount() - 1066.2233577678635).abs() < 1e-8,
+        (puttable_price.amount() - 1066.2484521373929).abs() < 1e-8,
         "{:?}",
         puttable_price.amount()
     );
@@ -560,7 +562,7 @@ fn quantlib_parity_zero_coupon_convertible() {
 
     let price = price_convertible_bond(&zero_coupon, &market, base).unwrap();
     assert!(
-        (price.amount() - 1503.3824878196322).abs() < 1e-8,
+        (price.amount() - 1503.382498933756).abs() < 1e-8,
         "{:?}",
         price.amount()
     );
@@ -587,12 +589,12 @@ fn quantlib_parity_volatility_sensitivity() {
     let market_high_vol = create_convertible_market(base, spot, 0.40, 0.02, 0.03);
     let price_high_vol = price_convertible_bond(&bond, &market_high_vol, base).unwrap();
     assert!(
-        (price_low_vol.amount() - 1193.9224615547373).abs() < 1e-8,
+        (price_low_vol.amount() - 1193.896913517626).abs() < 1e-8,
         "{:?}",
         price_low_vol.amount()
     );
     assert!(
-        (price_high_vol.amount() - 1421.5321212142785).abs() < 1e-8,
+        (price_high_vol.amount() - 1421.44647007107).abs() < 1e-8,
         "{:?}",
         price_high_vol.amount()
     );
@@ -625,7 +627,7 @@ fn quantlib_parity_conversion_premium() {
         .unwrap();
 
     let premium = *result.measures.get("conversion_premium").unwrap();
-    assert!((premium - 0.3089592298889074).abs() < 1e-8, "{:?}", premium);
+    assert!((premium - 0.3088937438491323).abs() < 1e-8, "{:?}", premium);
 }
 
 // Test 17: Deep ITM - Bond Behaves Like Stock
@@ -652,7 +654,7 @@ fn quantlib_parity_deep_itm() {
 
     let price = price_convertible_bond(&bond, &market, base).unwrap();
     assert!(
-        (price.amount() - 2534.753451905892).abs() < 1e-8,
+        (price.amount() - 2534.858080120296).abs() < 1e-8,
         "{:?}",
         price.amount()
     );
@@ -682,7 +684,7 @@ fn quantlib_parity_deep_otm() {
 
     let price = price_convertible_bond(&bond, &market, base).unwrap();
     assert!(
-        (price.amount() - 1091.243271334253).abs() < 1e-8,
+        (price.amount() - 1091.2433787656378).abs() < 1e-8,
         "{:?}",
         price.amount()
     );
@@ -846,7 +848,7 @@ fn quantlib_parity_window_conversion() {
 
     let price = price_convertible_bond(&window_bond, &market, base).unwrap();
     assert!(
-        (price.amount() - 1633.6549328329988).abs() < 1e-8,
+        (price.amount() - 1633.6274483447592).abs() < 1e-8,
         "{:?}",
         price.amount()
     );

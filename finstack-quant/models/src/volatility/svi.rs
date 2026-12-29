@@ -376,7 +376,7 @@ impl SviParams {
     /// w″   = b·σ²/R³
     /// ```
     ///
-    /// Returns `f64::NEG_INFINITY` when `w(k) ≤ 0` (degenerate slice).
+    /// Returns `f64::NEG_INFINITY` when `w(k)` is nonpositive or nonfinite.
     ///
     /// # References
     ///
@@ -388,7 +388,7 @@ impl SviParams {
         let km = k - self.m;
         let r = km.hypot(self.sigma);
         let w = self.total_variance(k);
-        if w <= 0.0 {
+        if !w.is_finite() || w <= 0.0 {
             return f64::NEG_INFINITY;
         }
         let wp = self.b * (self.rho + km / r);
@@ -461,7 +461,10 @@ impl SviParams {
 /// Calibrate SVI parameters to market-implied volatilities at a single expiry.
 ///
 /// Uses Levenberg-Marquardt least squares minimization to fit the five SVI
-/// parameters to observed (strike, vol) pairs.
+/// parameters to observed (strike, vol) pairs. Acceptance requires native
+/// quote replay and a finite Durrleman scan at the observed log-moneyness
+/// points and a 201-point grid spanning the observed range plus one log unit
+/// per wing. This check cannot certify density between samples or in the tails.
 ///
 /// # Arguments
 ///
@@ -480,7 +483,8 @@ impl SviParams {
 /// Returns an error if:
 /// - Input arrays have different lengths
 /// - Fewer than 5 data points (5 free parameters)
-/// - Calibration fails to converge or produces poor fit
+/// - Calibration fails to converge, quote replay exceeds its tolerance, or a
+///   density sample is undefined or below the dimensionless limit `-1e-10`
 ///
 /// # Example
 ///
@@ -514,7 +518,7 @@ pub fn calibrate_svi(
 ) -> finstack_quant_core::Result<SviParams> {
     let solver =
         finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver::new(1e-12, 1e-12, 300)?;
-    calibrate_svi_with_solver(strikes, vols, forward, expiry, max_vol_error, &solver)
+    calibrate_svi_with_solver(strikes, vols, forward, expiry, max_vol_error, &solver, &[])
         .map(|(params, _)| params)
 }
 
@@ -528,6 +532,9 @@ pub fn calibrate_svi(
 /// * `expiry` - Finite, positive time to expiry in years.
 /// * `max_vol_error` - Finite nonnegative limit on each absolute model-minus-observed annual Black volatility.
 /// * `solver` - Levenberg-Marquardt settings, including stopping tolerance and iteration limit.
+/// * `additional_scan_strikes` - Additional positive cash strikes in forward
+///   units to sample for density and include in the scan range. They do not
+///   contribute to the fit objective; pass an empty slice for quote-only coverage.
 ///
 /// # Returns
 ///
@@ -536,7 +543,7 @@ pub fn calibrate_svi(
 /// # Errors
 ///
 /// Rejects invalid inputs or solver settings, failed convergence, invalid parameters,
-/// and fits exceeding the SVI slice quality threshold.
+/// and fits exceeding the SVI quote or sampled-density acceptance thresholds.
 pub fn calibrate_svi_with_solver(
     strikes: &[f64],
     vols: &[f64],
@@ -544,6 +551,7 @@ pub fn calibrate_svi_with_solver(
     expiry: f64,
     max_vol_error: f64,
     solver: &finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver,
+    additional_scan_strikes: &[f64],
 ) -> finstack_quant_core::Result<(SviParams, usize)> {
     if !max_vol_error.is_finite() || max_vol_error < 0.0 {
         return Err(finstack_quant_core::Error::Validation(
@@ -590,6 +598,7 @@ pub fn calibrate_svi_with_solver(
             "SVI optimizer strikes must have distinct finite log forward moneyness".into(),
         ));
     }
+    let density_grid = fit_density_grid(sorted_k, additional_scan_strikes, forward)?;
 
     let ws: Vec<f64> = vols.iter().map(|&v| v * v * expiry).collect();
 
@@ -689,7 +698,65 @@ pub fn calibrate_svi_with_solver(
     params.validate()?;
 
     check_fitted_quotes(&params, &ks, strikes, vols, expiry, max_vol_error)?;
+    check_fitted_density(&params, &density_grid)?;
     Ok((params, sol.stats.iterations))
+}
+
+fn fit_density_grid(
+    mut points: Vec<f64>,
+    additional_strikes: &[f64],
+    forward: f64,
+) -> finstack_quant_core::Result<Vec<f64>> {
+    const CELLS: u32 = 200;
+    for &strike in additional_strikes {
+        let k = (strike / forward).ln();
+        if !k.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SVI density scan strike {strike} has no finite log-moneyness at forward {forward}"
+            )));
+        }
+        points.push(k);
+    }
+    points.sort_by(f64::total_cmp);
+    let lo = points[0] - 1.0;
+    let hi = points[points.len() - 1] + 1.0;
+    let step = (hi - lo) / f64::from(CELLS);
+    points.extend((0..CELLS).map(|i| step.mul_add(f64::from(i), lo)));
+    points.push(hi);
+    points.sort_by(f64::total_cmp);
+    points.dedup_by(|a, b| (*a).partial_cmp(b) == Some(std::cmp::Ordering::Equal));
+    if points.len() < 2
+        || points.iter().any(|k| !k.is_finite())
+        || points.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "SVI density scan requires at least two finite, increasing log-moneyness points".into(),
+        ));
+    }
+    Ok(points)
+}
+
+fn check_fitted_density(params: &SviParams, grid: &[f64]) -> finstack_quant_core::Result<()> {
+    const TOLERANCE: f64 = 1e-10;
+    let mut worst = (0.0, f64::INFINITY);
+    for &k in grid {
+        let g = params.durrleman_g(k);
+        if !g.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SVI density scan is incomplete: Durrleman g(k) is undefined or non-finite at k={k}"
+            )));
+        }
+        if g < worst.1 {
+            worst = (k, g);
+        }
+    }
+    let (k, g) = worst;
+    if g < -TOLERANCE {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "SVI sampled negative density: Durrleman g(k)={g} at k={k} is below -{TOLERANCE}"
+        )));
+    }
+    Ok(())
 }
 
 fn check_fitted_quotes(
@@ -980,14 +1047,15 @@ mod tests {
         )
         .expect("valid solver");
         let (calibrated, iterations) =
-            calibrate_svi_with_solver(&strikes, &vols, forward, expiry, 0.005, &solver)
+            calibrate_svi_with_solver(&strikes, &vols, forward, expiry, 0.005, &solver, &[])
                 .expect("calibration should succeed");
         assert!(iterations > 1 && iterations <= 300);
         let limited =
             finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver::new(1e-12, 1e-12, 1)
                 .expect("valid solver");
         assert!(
-            calibrate_svi_with_solver(&strikes, &vols, forward, expiry, 0.005, &limited).is_err()
+            calibrate_svi_with_solver(&strikes, &vols, forward, expiry, 0.005, &limited, &[])
+                .is_err()
         );
 
         for ((&k, &mkt_vol), log_k) in strikes.iter().zip(vols.iter()).zip(log_strikes) {
@@ -999,6 +1067,55 @@ mod tests {
                 "Vol mismatch at K={k}: calibrated={cal_vol:.4}, market={mkt_vol:.4}"
             );
         }
+    }
+
+    #[test]
+    fn fitted_svi_acceptance_checks_density_after_quote_replay() {
+        // Offline 48-digit Decimal evaluation of raw SVI at the cash
+        // strikes below, F=100 and T=1. The first slice
+        // (a,b,rho,m,s)=(.015,.24,-.6,-.1,.08) has g(-.3)=-.10423954389629727.
+        let strikes = [70., 80., 85., 90., 95., 100., 105., 110., 120., 130.];
+        let steep = [
+            0.3413003847784486,
+            0.2607224399150625,
+            0.21993237968878285,
+            0.18712287052604928,
+            0.17454175278194373,
+            0.17701693800220836,
+            0.1847112505559283,
+            0.19372554771589506,
+            0.21159076750251338,
+            0.227774382272971,
+        ];
+        let error = calibrate_svi(&strikes, &steep, 100.0, 1.0, 1e-6)
+            .expect_err("quote replay alone cannot justify a negative-density fit");
+        assert!(
+            error.to_string().contains("sampled negative density"),
+            "{error}"
+        );
+
+        let mild = [
+            0.27846653300188673,
+            0.2583459473600293,
+            0.25012737623651476,
+            0.2434924508790843,
+            0.2387971226633578,
+            0.23640798644188987,
+            0.2365886887071132,
+            0.23936490100854804,
+            0.25136668546866014,
+            0.2683673334706128,
+        ];
+        let fitted = calibrate_svi(&strikes, &mild, 100.0, 1.0, 1e-6).expect("mild slice");
+        assert!((fitted.durrleman_g(0.5) - 0.3396500480137886).abs() < 1e-6);
+    }
+
+    #[test]
+    fn fitted_svi_density_gate_distinguishes_undefined_samples() {
+        let slice = SviParams::new(-1.0, 1.0, 0.0, 0.0, 1.0).expect("zero minimum is admissible");
+        let error = check_fitted_density(&slice, &[-0.5, 0.0, 0.5])
+            .expect_err("the middle sample has zero total variance");
+        assert!(error.to_string().contains("scan is incomplete"), "{error}");
     }
 
     #[test]

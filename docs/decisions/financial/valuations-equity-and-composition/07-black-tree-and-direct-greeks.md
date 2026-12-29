@@ -111,7 +111,14 @@ Live single-asset vanilla options with positive strike/spot and finite signed qu
 
 ### Selection, controls and conventions
 
-The tree defaults to 201 requested steps; `model_config.tree_steps` overrides it. [LR construction](../models-numerical/equity-binomial-construction.md) rounds positive even requests upward; the [exercise mapper](../models-numerical/dividends-and-lattice-exercise.md) tests American exercise at every step and maps Bermudan times to nearest steps, rather than inserting exact dates. These are numerical approximations, not accuracy guarantees. A finite-result check follows unit pricing. Native analytical versus selected-model finite-difference risk are separate paths; see [record 08](08-selected-risk-and-implied-vol.md).
+The tree defaults to 201 requested steps; `model_config.tree_steps` governs
+the minimum. Both Leisen–Reimer and CRR use the least uniform grid that
+places each live contractual dividend and Bermudan exercise on its exact
+clock coordinate, regardless of parity. A collapsed coordinate or a grid
+over the node-evaluation budget fails rather than shifting an event.
+American exercise remains a comparison at each node. Exact event alignment
+does not guarantee convergence of price or risk; see
+[record 08](08-selected-risk-and-implied-vol.md).
 
 Model time defaults to ACT/365F. Date-based discount factors retain the curve's convention and are converted to an effective constant rate satisfying `exp(-r*T)=D`. Rates, continuous yield and annual volatility are decimals; spot/strike are currency per underlying unit and signed quantity scales unit premiums into instrument currency. The scalar implied-volatility override precedes the expiry/strike surface lookup; valuation does not calibrate the model. [Shared input resolution](../valuations-framework/model-resolution.md) distinguishes omitted dividend-yield ID (zero yield) from an explicit missing or monetary scalar (error on the continuous-yield path).
 

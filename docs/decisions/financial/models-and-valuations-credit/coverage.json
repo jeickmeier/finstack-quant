@@ -225,7 +225,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-05"
       ],
       "reason": "Power/exponential/tabular leverage-to-hazard maps and capped results.",
-      "sha256": "281491618b127762350a7ca345f260dfacc7f10efa6c1da44a4f615b9b912aef"
+      "sha256": "bef54eb65d27c1d0640c43ba00884947d674f6bf1f92f3bbcb945c29334a8297"
     },
     {
       "path": "finstack-quant/models/src/credit/lgd/downturn.rs",
@@ -297,7 +297,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-04"
       ],
       "reason": "Equity fixed-point inversion, scanned CDS-volatility brackets, target-PD barrier and KMV default point.",
-      "sha256": "92658bf15fb5552615a94c1ed5fef8559a107c75930618ad4abd3c3fad3625b9"
+      "sha256": "30616b47a6e769b35bf67fac080ababa3d63598e7a77ead2d90d8e3d5791040f"
     },
     {
       "path": "finstack-quant/models/src/credit/merton/default_probability.rs",
@@ -306,7 +306,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-04"
       ],
       "reason": "Terminal, first-passage, jump-mixture and CreditGrades default/survival laws.",
-      "sha256": "4fadf8dda5d410af26c7173eb87a22d3336c6c2dd95063c583bf51bfa19abd9e"
+      "sha256": "5c92c8d164832ad8b69477d50f551476dea589f678a3831a05c141eabcf112e3"
     },
     {
       "path": "finstack-quant/models/src/credit/merton/dynamics.rs",
@@ -315,7 +315,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-04"
       ],
       "reason": "Barrier/dynamics specification, jump compensator and domain constraints selecting supported laws.",
-      "sha256": "8116289ebed0da4116eea394c9cdecddaa2ce3743040bc7e3c6d6c40e9943413"
+      "sha256": "fc570fa24bd6251d6d84381271437008a39706ffa321b80d15accaed729e127e"
     },
     {
       "path": "finstack-quant/models/src/credit/merton/hazard_curve.rs",
@@ -324,14 +324,14 @@
         "MODELS-AND-VALUATIONS-CREDIT-04"
       ],
       "reason": "Structural survival sampling, tenor/domain validation and piecewise-constant hazard export.",
-      "sha256": "ba1aa223bb2518de306bc45fcb7f82d64afdd61bf44c4e8d92f1c9d8eef7578d"
+      "sha256": "202af4b75721eff10cbb5b2f08337a8483276859c0c5d95899ef63e3f312b683"
     },
     {
       "path": "finstack-quant/models/src/credit/merton/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Merton implementation module declarations and exports only.",
-      "sha256": "33b9bc88e635f5b928a9acbc5c5d195dd2f440bf309a1e31a5f250017904eb43"
+      "sha256": "56c367a6b1562260e1e754ffa800f0a431271f9e0149c3f17190e63d4e94c7d7"
     },
     {
       "path": "finstack-quant/models/src/credit/merton/model.rs",
@@ -340,7 +340,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-04"
       ],
       "reason": "Validated structural model construction, distance/default delegation and implied equity setup.",
-      "sha256": "c7e6cb3cfb37a5683a838b3c496dbe445ffb8080bf84b02774b336e152e1dbf0"
+      "sha256": "05166515c966453b474cdfc1bf503de1b6eff9b40c829be92a3e665d22d13731"
     },
     {
       "path": "finstack-quant/models/src/credit/merton/report.rs",
@@ -350,7 +350,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-04"
       ],
       "reason": "Explicit model/equity report source, default master-scale grade mapping and per-measure error capture.",
-      "sha256": "ee905a9fda6f9186796315f643a101896dd187cc1d26b82b15e7701224b4cd53"
+      "sha256": "635ddaccf2170f5c0c4f2144d0cf99e911b6e0e30c8f6f91bbf935dcff874a68"
     },
     {
       "path": "finstack-quant/models/src/credit/merton/simulation.rs",
@@ -368,7 +368,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-04"
       ],
       "reason": "Default-loss implied spread, option-theoretic debt spread and approximate quarterly CDS par spread.",
-      "sha256": "e1e100a6af3c328b1c4fe8de1fe6cb8438b881c0479337d9fbe745b991408c97"
+      "sha256": "01f42ea010fb58f38bafadba15875a3bd15ff148eb465656a85d71a7830dd8d7"
     },
     {
       "path": "finstack-quant/models/src/credit/migration/error.rs",

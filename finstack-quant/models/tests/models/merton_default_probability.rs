@@ -485,6 +485,80 @@ fn credit_grades_survival_ignores_the_risk_free_rate() {
     );
 }
 
+#[test]
+fn credit_grades_retains_origin_default_mass_and_subnormal_horizon() {
+    let model = MertonModel::credit_grades(25.0, 0.50, 80.0, 0.04, 0.30, 0.40).unwrap();
+    // Credit record 04 origin example, evaluated in 65-digit Decimal with
+    // the Gaussian erf series. The 1e-320 year change is below binary64
+    // precision; the tolerance covers rounding of the Gaussian terms.
+    let expected = 0.036_151_774_919_192_28;
+    let pd = model.default_probabilities(&[0.0, 1e-320]).unwrap();
+    for actual in pd {
+        assert!((actual - expected).abs() < 1e-15);
+    }
+    assert!(model.default_probabilities(&[0.0, -1e-320]).is_err());
+}
+
+#[test]
+fn credit_grades_zero_uncertainty_includes_initial_barrier_touch() {
+    let model = MertonModel::new(
+        80.0,
+        0.5,
+        80.0,
+        0.04,
+        None,
+        Some(MertonBarrierType::FirstPassage {
+            barrier_growth_rate: 0.0,
+        }),
+        Some(AssetDynamics::CreditGrades {
+            barrier_uncertainty: 0.0,
+            mean_recovery: 0.40,
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        model.default_probabilities(&[0.0, 1.0]).unwrap(),
+        [1.0, 1.0]
+    );
+    assert!(model.implied_spread(1.0, 0.0).is_err());
+    assert!(model.cds_par_spread(1.0, 0.40).is_err());
+}
+
+#[test]
+fn credit_grades_checks_shifted_distance_and_preserves_the_scaled_reflection_tail() {
+    let at_origin = |assets, uncertainty| {
+        MertonModel::new(
+            assets,
+            0.25,
+            1.0,
+            0.04,
+            None,
+            Some(MertonBarrierType::FirstPassage {
+                barrier_growth_rate: 0.0,
+            }),
+            Some(AssetDynamics::CreditGrades {
+                barrier_uncertainty: uncertainty,
+                mean_recovery: 0.40,
+            }),
+        )
+    };
+    assert!(at_origin(0.5, 0.3).is_err());
+    // The fitted shifted distance can be positive even with V < B.
+    // Reference from the 65-digit Decimal Gaussian erf series.
+    let pd = at_origin(0.95, 0.3)
+        .unwrap()
+        .default_probability(0.0)
+        .unwrap();
+    assert!((pd - 0.913_878_157_280_369_9).abs() < 1e-15);
+    // Φ(-15) + exp(900)Φ(-45) using an independent Decimal Mills expansion.
+    // Both the isolated multiplier and the 45-sigma CDF are outside range.
+    let pd = at_origin(1.0, 30.0)
+        .unwrap()
+        .default_probability(0.0)
+        .unwrap();
+    assert!((pd - 4.899_406_726_321_506e-51).abs() < 3e-64);
+}
+
 /// Black-Cox (1976) growing-barrier regression .
 ///
 /// With V=120, B=80, sigma=0.25, r=0.06, q=0.01, g=0.03, T=5:

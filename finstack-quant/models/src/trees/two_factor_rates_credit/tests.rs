@@ -8,7 +8,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 
 // Offline decimal market data, one tuple per scenario containing ACT-year
-// coordinates, discounts, survival and recovery. The sloped cases use
+// coordinates, discounts, local integrated hazards and recovery. The sloped cases use
 // log-linear interpolation of the USD-OIS factors below and 2.5%, 3%, 3.5%
 // hazard through years 2, 5 and 10. Other pairs of continuous rates and
 // intensities are affine and conditional (3%, 2%), states (3%, 0.2%),
@@ -17,12 +17,12 @@ fn market(scenario: &str) -> RatesCreditCalibrationTargets {
     type Inputs = (Vec<f64>, Vec<f64>, Vec<f64>, f64);
     let mut cases: std::collections::HashMap<String, Inputs> =
         serde_json::from_str(include_str!("calibration_inputs.json")).expect("reference markets");
-    let (times, discount_factors, survival_probabilities, recovery_rate) =
+    let (times, discount_factors, integrated_hazards, recovery_rate) =
         cases.remove(scenario).expect("specified market");
     RatesCreditCalibrationTargets {
         times,
         discount_factors,
-        survival_probabilities,
+        integrated_hazards,
         recovery_rate,
     }
 }
@@ -64,7 +64,7 @@ fn calibrated_factors_retain_one_affine_descriptor_per_step() {
         let hazard_row = tree.calibrated_hazards[step];
         assert_eq!(rate_row.nodes, step + 1);
         assert_eq!(hazard_row.nodes, step + 1);
-        assert_eq!(tree.rate_at_node(step, 0).unwrap(), rate_row.base);
+        assert_eq!(tree.rate_at_node(step, 0).unwrap(), rate_row.anchor);
         assert!((tree.rate_at_node(step, 0).unwrap() - first).abs() < 1e-12);
         assert!((tree.rate_at_node(step, step).unwrap() - last).abs() < 1e-12);
         assert!((tree.hazard_at_node(step, step).unwrap() - hazard).abs() < 2e-11);
@@ -97,7 +97,7 @@ fn calibration_rejects_origin_and_grid_ambiguity() {
     let valid = RatesCreditCalibrationTargets {
         times: vec![0.0, 0.5, 1.0],
         discount_factors: vec![1.0, 0.98, 0.95],
-        survival_probabilities: vec![1.0, 0.99, 0.97],
+        integrated_hazards: vec![0.01, 0.02],
         recovery_rate: 0.4,
     };
 
@@ -110,8 +110,138 @@ fn calibration_rejects_origin_and_grid_ambiguity() {
     assert!(tree.calibrate(&uneven).is_err());
 
     let mut increasing_survival = valid;
-    increasing_survival.survival_probabilities[2] = 1.01;
+    increasing_survival.integrated_hazards[1] = -0.01;
     assert!(tree.calibrate(&increasing_survival).is_err());
+}
+
+#[test]
+fn calibration_distinguishes_flat_and_tiny_positive_hazard() {
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 3,
+        hazard_vol: 0.05,
+        ..Default::default()
+    });
+    tree.calibrate(&RatesCreditCalibrationTargets {
+        times: vec![0.0, 1.0, 2.0, 3.0],
+        discount_factors: vec![1.0, 1.02, 0.98, 0.97],
+        integrated_hazards: vec![0.02, 0.0, 8.673_617_379_884_035e-19],
+        recovery_rate: 0.4,
+    })
+    .expect("fit flat and tiny interval");
+
+    assert!(
+        (tree
+            .conditional_discount_factors(0, 3)
+            .expect("zero coupon")[0]
+            - 0.97)
+            .abs()
+            < 1e-12
+    );
+    assert!((tree.rate_at_node(0, 0).expect("rate") - (-0.019_802_627_296_179_713)).abs() < 1e-12);
+    for node in 0..=1 {
+        let state = tree.state_at(1, 0, node).expect("flat interval");
+        assert_eq!(state.default_to_next, 0.0);
+        assert_eq!(state.survival_to_next, 1.0);
+    }
+    // The upper node has 1/4 of the incoming survival mass. It is the only
+    // active node, so its default probability is 4*(1-exp(-2^-60)).
+    let upper = tree.state_at(2, 0, 2).expect("tiny positive interval");
+    assert_eq!(upper.survival_to_next, 1.0);
+    assert!((upper.default_to_next - 3.469_446_951_953_614e-18).abs() < 1e-29);
+    let floor = tree.hazard_floor_saturation();
+    assert_eq!(floor.zero_loss_steps, 1);
+    assert_eq!(floor.max_mass_at_floor, 1.0);
+    assert_eq!(floor.worst_step, 1);
+}
+
+#[test]
+fn calibration_preserves_local_hazard_after_cumulative_survival_underflows() {
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 3,
+        hazard_vol: 0.1,
+        ..Default::default()
+    });
+    tree.calibrate(&RatesCreditCalibrationTargets {
+        times: vec![0.0, 1.0, 2.0, 3.0],
+        discount_factors: vec![1.0; 4],
+        integrated_hazards: vec![1000.0, 0.02, 1000.0],
+        recovery_rate: 0.4,
+    })
+    .expect("tail calibration");
+
+    assert_eq!(
+        tree.state_at(0, 0, 0).expect("tail root").survival_to_next,
+        0.0
+    );
+    // The first step sends half of the surviving mass to each node. Only
+    // the upper node defaults next, with survival 2*exp(-0.02)-1.
+    let upper = tree.state_at(1, 0, 1).expect("higher hazard");
+    assert!((upper.survival_to_next - 0.960_397_346_613_510_6).abs() < 1e-12);
+    assert_eq!(
+        tree.state_at(1, 0, 0)
+            .expect("floored hazard")
+            .survival_to_next,
+        1.0
+    );
+    // The following all-active row has distances .4, .2, 0. The first two
+    // intervals give weights .25/S, .5, (2*S-1)/(4*S) with S=exp(-.02).
+    // A Decimal evaluation of the tail log-sum gives the top intensity.
+    let last = tree.state_at(2, 0, 2).expect("stochastic tail");
+    assert!((last.hazard_rate - 1_000.211_994_780_464_9).abs() < 1e-11);
+    assert_eq!(last.survival_to_next, 0.0);
+}
+
+#[test]
+fn failed_discount_replay_preserves_previous_calibration() {
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 2,
+        ..Default::default()
+    });
+    let mut targets = RatesCreditCalibrationTargets {
+        times: vec![0.0, 1.0, 2.0],
+        discount_factors: vec![1.0, 0.97, 0.94],
+        integrated_hazards: vec![0.02, 0.03],
+        recovery_rate: 0.4,
+    };
+    tree.calibrate(&targets).expect("initial calibration");
+    let initial_fit = tree.fit();
+    let initial_state = tree.state_at(1, 1, 1).expect("initial state");
+
+    // The implied second-step discount is the smallest subnormal divided
+    // by 0.7. No f64 departure factor matches it to the replay tolerance.
+    targets.discount_factors = vec![1.0, 0.7, f64::from_bits(1)];
+    targets.recovery_rate = 0.9;
+    let error = tree.calibrate(&targets).expect_err("unrepresentable fit");
+    assert!(
+        error.to_string().contains("local discount fit at step 1"),
+        "{error}"
+    );
+    assert_eq!(tree.fit(), initial_fit);
+    assert_eq!(tree.state_at(1, 1, 1).expect("old state"), initial_state);
+    assert_eq!(tree.recovery_rate(), 0.4);
+}
+
+#[test]
+fn calibration_rejects_unrepresentable_positive_hazard_instead_of_flooring() {
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 1,
+        ..Default::default()
+    });
+    let error = tree
+        .calibrate(&RatesCreditCalibrationTargets {
+            times: vec![0.0, 4.0],
+            discount_factors: vec![1.0; 2],
+            integrated_hazards: vec![f64::from_bits(1)],
+            recovery_rate: 0.4,
+        })
+        .expect_err("smallest positive f64 cannot be distributed over four years");
+    assert!(
+        error
+            .to_string()
+            .contains("positive target intensity is not representable"),
+        "{error}"
+    );
+    assert!(tree.fit().is_none());
 }
 
 #[test]
@@ -559,7 +689,7 @@ fn hazard_floor_saturation_reports_binding_floor() {
         calm_saturation.max_mass_at_floor == 0.0,
         "a small absolute hazard vol must not floor: {calm_saturation:?}"
     );
-    assert_eq!(calm_saturation.unreachable_steps, 0);
+    assert_eq!(calm_saturation.zero_loss_steps, 0);
 
     // 0.20 absolute hazard vol against a ~3% hazard is roughly a 600%
     // relative vol: the floor must bind hard and say so.
@@ -1553,7 +1683,7 @@ fn negative_departing_rate_prices_a_floorlet_and_terminal_has_no_departing_inter
     tree.calibrate(&RatesCreditCalibrationTargets {
         times: vec![0.0, 1.0, 2.0],
         discount_factors: vec![1.0, 1.010050167084168, 1.0202013400267558],
-        survival_probabilities: vec![1.0; 3],
+        integrated_hazards: vec![0.0; 2],
         recovery_rate: 0.4,
     })
     .expect("negative curve");

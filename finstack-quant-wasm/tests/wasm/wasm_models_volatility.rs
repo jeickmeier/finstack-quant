@@ -6,8 +6,6 @@ use finstack_quant_wasm::api::models::volatility::*;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::*;
 
-// Independent QuantLib 1.43 sabrVolatility lognormal quotes. Allow
-// 1e-12 for Hagan evaluation and 1e-8 for nonlinear parameter recovery.
 fn sabr(alpha: f64, beta: f64, nu: f64, rho: f64) -> JsSabrParameters {
     JsSabrParameters::new(
         JsValue::from(alpha),
@@ -71,12 +69,13 @@ fn sabr_calibrates_independent_lognormal_quotes() {
         .generate_smile(JsValue::from(strikes.clone()))
         .expect("smile");
 
+    // Independent Decimal exact-CEV and Hagan midpoint quotes.
     let quotes = vec![
-        0.460_030_575_281_605_8,
-        0.343_225_834_105_146_07,
-        0.292_300_320_750_160_6,
-        0.274_161_156_073_632_84,
-        0.271_712_496_183_353_8,
+        0.461_453_005_388_325_4,
+        0.343_277_846_421_030_26,
+        0.292_300_320_750_160_55,
+        0.274_169_959_984_454_9,
+        0.271_809_563_009_931_8,
     ];
     assert_eq!(vols.len(), quotes.len());
     for (vol, quote) in vols.iter().zip(&quotes) {

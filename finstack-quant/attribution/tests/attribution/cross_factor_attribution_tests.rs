@@ -89,19 +89,19 @@ fn convertible_surfaces_credit_vol_cross_factor() {
         ),
     )
     .unwrap();
-    // Independent 200-step CRR ledger in convertible_attribution.
-    // 150/300 bp × 25/26% vol gives four USD values 1045.69684256,
-    // 1048.84011664, 985.15514056 and 988.58117215.
+    // Independent daily CRR ledger in convertible_attribution.
+    // 150/300 bp × 25/26% vol gives four USD values 1045.73752242,
+    // 1048.87906164, 985.21814452 and 988.64122091.
     let detail = parallel
         .cross_factor_detail
         .as_ref()
         .expect("Credit and vol");
-    assert!((detail.by_pair["Credit×Vol"].amount() + 0.28275751468).abs() < 1e-8);
-    assert!((detail.total.amount() + 0.28275751468).abs() < 1e-8);
-    assert!((parallel.cross_factor_pnl.amount() + 0.28275751468).abs() < 1e-8);
-    assert!((parallel.credit_curves_pnl.amount() + 60.25894448647).abs() < 1e-8);
-    assert!((parallel.vol_pnl.amount() - 3.42603159360).abs() < 1e-8);
-    assert!((parallel.total_pnl.amount() + 57.11567040755).abs() < 1e-8);
+    assert!((detail.by_pair["Credit×Vol"].amount() + 0.28153716442).abs() < 1e-8);
+    assert!((detail.total.amount() + 0.28153716442).abs() < 1e-8);
+    assert!((parallel.cross_factor_pnl.amount() + 0.28153716442).abs() < 1e-8);
+    assert!((parallel.credit_curves_pnl.amount() + 60.23784073343).abs() < 1e-8);
+    assert!((parallel.vol_pnl.amount() - 3.42307639287).abs() < 1e-8);
+    assert!((parallel.total_pnl.amount() + 57.09630150498).abs() < 1e-8);
     assert!(parallel.residual.amount().abs() < 1e-8);
 }
 

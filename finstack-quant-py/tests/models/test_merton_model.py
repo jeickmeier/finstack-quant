@@ -85,6 +85,13 @@ def test_debt_spread_is_below_the_exogenous_recovery_spread() -> None:
     assert model.implied_spread(1.0, 0.40) == pytest.approx(0.10533509316718281, abs=1e-12)
 
 
+def test_zero_coupon_spreads_retain_near_par_loss() -> None:
+    model = MertonModel(7.538324933661922, 0.2, 1.0, 0.0)
+    # Credit record 04; independent 95-digit Decimal put and PD references.
+    assert model.debt_spread(1.0) == pytest.approx(1.466402797233999e-25, abs=1e-37)
+    assert model.implied_spread(1.0, 0.4) == pytest.approx(4.571911814496338e-24, abs=2e-36)
+
+
 def test_cds_par_spread_exceeds_the_zero_coupon_implied_spread() -> None:
     model = MertonModel(100.0, 0.25, 80.0, 0.05)
     assert model.cds_par_spread(5.0, 0.40) == pytest.approx(0.04600256428865312, abs=1e-12)
@@ -145,3 +152,19 @@ def test_credit_grades_and_accessors() -> None:
     assert cg.asset_value > 0.0
     assert cg.debt_barrier > 0.0
     assert 0.0 <= cg.default_probability(1.0) <= 1.0
+
+
+def test_credit_grades_origin_mass_prices_maturity_recovery_but_not_unconditional_cds() -> None:
+    grades = MertonModel.credit_grades(25.0, 0.50, 80.0, 0.04, 0.30, 0.40)
+    # Credit record 04 inputs; 65-digit Decimal Gaussian and maturity payoff
+    # references, with an absolute tolerance for binary64 rounding.
+    assert grades.default_probabilities([0.0, 1e-320]).to_list() == pytest.approx(
+        [0.03615177491919228, 0.03615177491919228], abs=1e-15
+    )
+    assert grades.implied_spread(1.0, 0.60) == pytest.approx(0.04083060683242615, abs=1e-15)
+    with pytest.raises(ValueError, match="origin default mass"):
+        grades.cds_par_spread(1.0, 0.60)
+    with pytest.raises(ValueError, match="origin default mass"):
+        grades.to_hazard_curve("CG", datetime.date(2026, 3, 1), [1.0], 0.60, "act_365f")
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        grades.default_probability(-1.0)

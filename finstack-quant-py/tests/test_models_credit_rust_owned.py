@@ -66,6 +66,19 @@ def test_default_probabilities_follow_the_rust_horizon_rule() -> None:
     assert series.to_list() == pytest.approx([0.16662853244597006, 0.0, 0.0], abs=1e-13)
 
 
+def test_hazard_evaluation_preserves_high_intensities_and_checks_the_post_pik_ratio() -> None:
+    # Credit record 05: authored intensity of 1e8 and a separate 50-to-60
+    # PIK accretion example with assets of 100.
+    high = EndogenousHazardSpec.tabular([0.0, 1.0, 2.0], [0.03, 1e8, 0.05])
+    assert high.hazard_at_leverage(1.0) == 1e8
+    spec = EndogenousHazardSpec.power_law(0.03, 0.5, 2.0)
+    assert spec.hazard_after_pik_accrual(60.0, 100.0) == pytest.approx(0.0432, abs=1e-16)
+    with pytest.raises(ValueError, match="asset value must be finite and positive"):
+        spec.hazard_after_pik_accrual(60.0, 0.0)
+    with pytest.raises(ValueError, match="hazard leverage must be finite and non-negative"):
+        high.hazard_at_leverage(-1.0)
+
+
 def test_toggle_label_errors_come_from_rust() -> None:
     # Labels parse through the serde names, so the error lists them.
     with pytest.raises(ValueError, match="unknown variant") as variable:

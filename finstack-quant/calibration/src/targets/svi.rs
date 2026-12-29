@@ -10,9 +10,10 @@
 //! elects whether materialization beyond the fitted expiries fails or uses
 //! the nearest slice's total variance.
 //!
-//! The delivered grid uses the global forward-aware surface checks. A separate
-//! Durrleman density scan checks each calibrated slice. Acceptance violations
-//! follow the global Warn/Error policy; input and evaluation errors propagate.
+//! The delivered grid uses the global forward-aware surface checks, whose
+//! violations follow the global Warn/Error policy. Each fitted slice must
+//! separately pass the model's mandatory density gate before materialization,
+//! including at the observed and requested strikes.
 
 use crate::CalibrationReport;
 use crate::api::schema::FittedExpiryExtrapolation;
@@ -168,6 +169,7 @@ pub(crate) fn solve(
                 expiry,
                 params.slice_vol_tolerance,
                 &solver,
+                &params.target_strikes,
             )?;
         // The optimum uses one observation per strike. Every authored
         // companion still has to agree with the fitted slice in native units.
@@ -242,7 +244,7 @@ pub(crate) fn solve(
         .iter()
         .map(|&t| forward_fn(t))
         .collect::<Result<Vec<_>>>()?;
-    let mut violations = surface_violations(
+    let violations = surface_violations(
         &surface,
         &global_config.validation,
         &target_forwards,
@@ -251,39 +253,6 @@ pub(crate) fn solve(
             .is_none_or(|inputs| inputs.has_proportional_carry()),
         &global_config.validation_mode,
     )?;
-
-    // Retain the separate 201-point Durrleman scan with one-unit wing margins.
-    if global_config.validation.check_arbitrage {
-        for (&expiry_key, svi_params) in &params_by_expiry {
-            let expiry = expiry_key.into_inner();
-            let forward = forward_fn(expiry)?;
-            let k_lo = (params.target_strikes[0] / forward).ln() - 1.0;
-            let k_hi =
-                (params.target_strikes[params.target_strikes.len() - 1] / forward).ln() + 1.0;
-            if !k_lo.is_finite() || !k_hi.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Invalid SVI density scan range".into(),
-                ));
-            }
-            let mut worst: Option<(f64, f64)> = None;
-            let step = (k_hi - k_lo) / 200.0;
-            for i in 0..201 {
-                let k = k_lo + step * f64::from(i);
-                let g = svi_params.durrleman_g(k);
-                if !g.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "SVI density evaluation failed at k={k}, T={expiry}"
-                    )));
-                }
-                if g < -1e-10 && worst.is_none_or(|(_, previous)| g < previous) {
-                    worst = Some((k, g));
-                }
-            }
-            if let Some((k, g)) = worst {
-                violations.push(format!("SVI butterfly arbitrage: Durrleman g(k)={g:.3e} < 0 at k={k:.4}, T={expiry:.4}y (negative implied density)"));
-            }
-        }
-    }
 
     let mut report = CalibrationReport::for_type_with_tolerance(
         "svi_surface",

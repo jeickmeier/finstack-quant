@@ -34,15 +34,16 @@ def _bond() -> ConvertibleBond:
     return ConvertibleBond.from_json(json.dumps(spec))
 
 
-# Independent forward convolution of 200 CRR survival-conditioned steps,
-# with a log-grid exercise kink correction at maturity and 1% share moves.
-# No dividends or calls, so the coupon leg has no share price exposure.
+# Independent NumPy forward convolution of 1,461 daily survival-conditioned
+# CRR steps, with B2 at the terminal conversion kink and 1% share moves.
+# With zero recovery, no dividends and no calls, early conversion cannot
+# improve on hold, and scheduled coupons have no share price exposure.
 @pytest.mark.parametrize(
     ("spot", "conversion", "parity", "delta", "hedge"),
     [
-        (50.0, 500_000.0, 0.5, 3375.951796330208, 0.33759517963302077),
-        (100.0, 1_000_000.0, 1.0, 7676.093498771799, 0.7676093498771799),
-        (300.0, 3_000_000.0, 3.0, 9947.840790447297, 0.9947840790447297),
+        (50.0, 500_000.0, 0.5, 3368.147253740579, 0.3368147253740579),
+        (100.0, 1_000_000.0, 1.0, 7684.464729314903, 0.7684464729314903),
+        (300.0, 3_000_000.0, 3.0, 9948.275678859558, 0.9948275678859558),
     ],
 )
 def test_each_row_is_the_metrics_at_that_share_price(

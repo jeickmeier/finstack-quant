@@ -689,8 +689,9 @@ pub fn asian_option_price(
 /// # Errors
 ///
 /// Throws a JavaScript exception if `market` does not match
-/// `OptionMarketParams`, `strikeType` is not `"fixed"` or `"floating"`, or
-/// the supplied model inputs produce a non-finite option price.
+/// `OptionMarketParams`, `strikeType` is not `"fixed"` or `"floating"`, the
+/// supplied maximum is below spot or minimum is above spot (including at
+/// expiry or zero volatility), or the inputs produce a non-finite price.
 /// @returns Discounted lookback option price in the same units as `spot`.
 #[wasm_bindgen(js_name = lookbackOptionPrice)]
 pub fn lookback_option_price(

@@ -7,7 +7,8 @@
 
 ## Scope and input domain
 
-`math/time_grid.rs`: zero-origin continuous time grids, optional required times, exercise-time snapping, and date-based step mapping. The accepted core boundary below removes the generic financial snapping helpers. It does not choose a product timestep, calendar, or numerical scheme.
+`math/time_grid.rs`: zero-origin continuous time grids and optional required
+times. Core does not choose a product timestep, calendar, or numerical scheme.
 
 ## Accepted decision: checked simulation grids and exact event knots
 

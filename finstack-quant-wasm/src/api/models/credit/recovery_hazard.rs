@@ -284,30 +284,26 @@ impl JsEndogenousHazardSpec {
     }
 
     /// Annualized hazard rate at a leverage ratio, floored at zero.
-    /// @param leverage - Debt-to-assets leverage ratio; non-negative.
+    /// @param leverage - Finite non-negative debt-to-assets leverage ratio; may exceed one.
     /// @returns Hazard rate per year, as a decimal.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` if `leverage` is not a number.
+    /// @throws TypeError - If `leverage` is not a number.
+    /// @throws Error - Throws with kind `validation` if the ratio is invalid or a positive hazard cannot be represented.
     #[wasm_bindgen(js_name = hazardAtLeverage)]
     pub fn hazard_at_leverage(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] leverage: JsValue,
     ) -> Result<f64, JsValue> {
-        Ok(self
-            .inner
-            .hazard_at_leverage(js_f64(&leverage, "leverage")?))
+        self.inner
+            .hazard_at_leverage(js_f64(&leverage, "leverage")?)
+            .map_err(to_js_err)
     }
 
     /// Hazard rate after PIK accretion, with leverage `accretedNotional / assetValue`.
-    /// @param accretedNotional - Notional outstanding after PIK accrual, in the instrument's currency.
-    /// @param assetValue - Firm asset value in the same currency; strictly positive.
+    /// @param accretedNotional - Finite non-negative notional outstanding after PIK accrual, in the instrument's currency.
+    /// @param assetValue - Finite positive firm assets in the same currency. A balance covering part of the issuer's debt gives an instrument leverage proxy.
     /// @returns Hazard rate per year, as a decimal.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` if an argument is not a number.
+    /// @throws TypeError - If an amount is not a number.
+    /// @throws Error - Throws with kind `validation` for invalid amounts or leverage or hazard outside the representable range.
     #[wasm_bindgen(js_name = hazardAfterPikAccrual)]
     pub fn hazard_after_pik_accrual(
         &self,
@@ -316,9 +312,11 @@ impl JsEndogenousHazardSpec {
         #[wasm_bindgen(js_name = "assetValue", unchecked_param_type = "number")]
         asset_value: JsValue,
     ) -> Result<f64, JsValue> {
-        Ok(self.inner.hazard_after_pik_accrual(
-            js_f64(&accreted_notional, "accretedNotional")?,
-            js_f64(&asset_value, "assetValue")?,
-        ))
+        self.inner
+            .hazard_after_pik_accrual(
+                js_f64(&accreted_notional, "accretedNotional")?,
+                js_f64(&asset_value, "assetValue")?,
+            )
+            .map_err(to_js_err)
     }
 }

@@ -35,12 +35,11 @@ fn t1() -> Date {
     Date::from_calendar_date(2025, Month::January, 2).unwrap()
 }
 
-// Independent USD controls calculated offline with a 200-step CRR
-// lattice, B2 exercise-boundary quadrature, weekend-following ACT/365F
-// coupons, zero recovery, piecewise ACT/360 CDS intensities, 3% discount
-// and 2% dividend. Marks are checked to 1e-8. Tangents use a one bp
-// central difference on the interpolated 150/300 bp curves. A cent covers
-// the difference from full CDS rebootstrap at the intermediate spreads.
+// Independent NumPy CRR controls use 1,826 daily steps at T0 and 1,825
+// at T1, B2 exercise-boundary quadrature, weekend-following ACT/365F
+// coupons, and the supplied ACT/360 CDS hazard pillars. Tangents use a
+// one bp central difference on the interpolated 150/300 bp curves.
+// A cent covers the difference from full CDS rebootstrap.
 /// OTM (bond-like) convertible referencing an issuer hazard curve — the
 /// configuration that exercises the credit factor.
 pub(super) fn convertible_with_credit() -> Arc<dyn Instrument> {
@@ -197,15 +196,15 @@ fn taylor_explains_convertible_credit_spread_move() {
     super::audit_steps::assert_sensitivity_structure(&attribution);
 
     assert!(attribution.rates_curves_pnl.amount().abs() < 1e-6);
-    assert!((attribution.total_pnl.amount() + 60.41574879772).abs() < 1e-8);
+    assert!((attribution.total_pnl.amount() + 60.39317670223).abs() < 1e-8);
     assert!(
-        (attribution.credit_curves_pnl.amount() + 63.46779408356).abs() < 0.01,
+        (attribution.credit_curves_pnl.amount() + 63.44847324050).abs() < 0.01,
         "{}",
         attribution.credit_curves_pnl
     );
-    // Independent T+1 CDS refit and spread-sensitive CRR central difference.
-    assert!((attribution.carry.amount() - 0.10104701).abs() < 1e-6);
-    assert!((attribution.residual.amount() - 2.94959708).abs() < 0.01);
+    // Carry holds the opening hazard curve fixed; credit uses the T+1 tangent.
+    assert!((attribution.carry.amount() - 0.10128426974).abs() < 1e-6);
+    assert!((attribution.residual.amount() - 2.95401226853).abs() < 0.01);
 }
 
 #[test]
@@ -247,8 +246,8 @@ fn taylor_serial_execution_policy_matches_parallel_for_convertible_credit() {
     .expect("serial Taylor attribution should succeed");
 
     for attribution in [&parallel, &serial] {
-        assert!((attribution.total_pnl.amount() + 60.41574879772).abs() < 1e-8);
-        assert!((attribution.credit_curves_pnl.amount() + 63.46779408356).abs() < 0.01);
+        assert!((attribution.total_pnl.amount() + 60.39317670223).abs() < 1e-8);
+        assert!((attribution.credit_curves_pnl.amount() + 63.44847324050).abs() < 0.01);
     }
     assert_eq!(parallel.total_pnl, serial.total_pnl);
     assert_eq!(parallel.rates_curves_pnl, serial.rates_curves_pnl);
@@ -292,20 +291,20 @@ fn metrics_based_explains_convertible_credit_spread_move() {
             .unwrap();
 
     assert!(attribution.rates_curves_pnl.amount().abs() < 1e-6);
-    assert!((attribution.total_pnl.amount() + 60.41574879772).abs() < 1e-8);
+    assert!((attribution.total_pnl.amount() + 60.39317670223).abs() < 1e-8);
     assert!(
-        (attribution.credit_curves_pnl.amount() + 63.4956180042).abs() < 0.01,
+        (attribution.credit_curves_pnl.amount() + 63.47630955138).abs() < 0.01,
         "{}",
         attribution.credit_curves_pnl
     );
     // Same independent cash ladder, using opening CS01. Flat
     // spread interpolation and the full CDS fit differ by under a cent.
-    assert!((attribution.carry.amount() - 0.10104701).abs() < 1e-6);
-    assert!((attribution.residual.amount() - 2.97752067).abs() < 0.01);
+    assert!((attribution.carry.amount() - 0.10128426974).abs() < 1e-6);
+    assert!((attribution.residual.amount() - 2.98184857942).abs() < 0.01);
     // Sanity: the convertible registers a non-zero Cs01 for this curve.
     let cs01 = *val_t0.measures.get(MetricId::Cs01.as_str()).unwrap();
     assert!(
-        (cs01 + 0.42330412003).abs() < 0.00005,
+        (cs01 + 0.42317539701).abs() < 0.00005,
         "convertible Cs01 should be non-trivial, got {cs01}"
     );
 }
@@ -315,8 +314,8 @@ fn repricing_methods_classify_issuer_hazard_curve_as_credit() {
     let instrument = convertible_with_credit();
     let opening = market(150.0);
     let closing = market(300.0);
-    assert!((instrument.value(&opening, t0()).unwrap().amount() - 1_045.69684255831).abs() < 1e-8);
-    assert!((instrument.value(&closing, t0()).unwrap().amount() - 985.15514055716).abs() < 1e-8);
+    assert!((instrument.value(&opening, t0()).unwrap().amount() - 1_045.73752241502).abs() < 1e-8);
+    assert!((instrument.value(&closing, t0()).unwrap().amount() - 985.21814451716).abs() < 1e-8);
     let config = finstack_quant_core::config::FinstackConfig::default();
     for method in [
         AttributionMethod::Parallel,
@@ -332,7 +331,7 @@ fn repricing_methods_classify_issuer_hazard_curve_as_credit() {
             )
             .unwrap();
             assert!(
-                (result.credit_curves_pnl.amount() + 60.54170200115).abs() < 1e-8,
+                (result.credit_curves_pnl.amount() + 60.51937789785).abs() < 1e-8,
                 "{method:?}: {result:?}"
             );
             assert!(result.rates_curves_pnl.amount().abs() < 1e-8);
@@ -391,13 +390,13 @@ fn metrics_spec_restores_opening_conversion_and_rounding() {
         .value(&market(150.0), t0())
         .unwrap();
     // The conversion ratio changes from 10 to 30 shares, all else unchanged.
-    assert!((opening.amount() - 1_045.69684255831).abs() < 1e-8);
+    assert!((opening.amount() - 1_045.73752241502).abs() < 1e-8);
     assert!(
-        (closing.amount() - 1_634.62691059735).abs() < 1e-8,
+        (closing.amount() - 1_634.64405545526).abs() < 1e-8,
         "{closing:?}"
     );
-    assert!((result.total_pnl.amount() - 588.93006803904).abs() < 1e-8);
-    assert!((result.model_params_pnl.amount() - 588.93006803904).abs() < 1e-8);
+    assert!((result.total_pnl.amount() - 588.90653304024).abs() < 1e-8);
+    assert!((result.model_params_pnl.amount() - 588.90653304024).abs() < 1e-8);
     assert!(result.residual.amount().abs() < 1e-8);
     assert_eq!(result.meta.rounding.output_scale(Currency::USD), 4);
 }
@@ -428,13 +427,14 @@ fn taylor_market_gamma_uses_opening_conversion_state() {
     fixed.inputs.options.model_params_t0 = None;
     let changed_result = changed.execute().unwrap().attribution;
     let fixed_result = fixed.execute().unwrap().attribution;
-    // Independently refitting the five CDS pillars at 3.5% USD gives
-    // unchanged par spreads. The 200-step CRR opening conversion has
-    // -20.954524 USD in key-rate moves and +0.327237 USD convexity.
-    // One cent allows for central-bump and tree quadrature roundoff.
+    // Independent daily CRR prices use the five CDS pillars refitted at
+    // 3.5% USD as inputs. With opening hazards frozen, a parallel
+    // one bp central bump gives -20.948152 USD of linear P&L and
+    // +0.327559 USD of convexity. One cent allows for key-rate bump
+    // discretization.
     for (result, total) in [
-        (&fixed_result, -20.58955151),
-        (&changed_result, 581.52193498),
+        (&fixed_result, -20.58286836804),
+        (&changed_result, 581.50367305558),
     ] {
         assert!(!result.result_invalid, "{:?}", result.meta.notes);
         assert!(
@@ -444,7 +444,7 @@ fn taylor_market_gamma_uses_opening_conversion_state() {
         );
         assert!(result.credit_curves_pnl.amount().abs() < 1e-8);
         assert!(
-            (result.rates_curves_pnl.amount() + 20.62728664).abs() < 0.01,
+            (result.rates_curves_pnl.amount() + 20.62059228294).abs() < 0.01,
             "{:?}",
             result.rates_curves_pnl
         );

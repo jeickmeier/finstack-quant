@@ -7,8 +7,8 @@
 //! - Event-triggered conversion
 //! - Policy impact on pricing
 //!
-//! Independent USD values use NumPy CRR rollback on 200 steps with
-//! calendar-mapped conversion dates, ACT/365F coupons and 25% volatility.
+//! Independent USD values use NumPy CRR rollback on 1,826 daily steps
+//! with exact conversion dates, ACT/365F coupons and 25% volatility.
 
 use super::fixtures::*;
 use finstack_quant_core::dates::Date;
@@ -29,7 +29,7 @@ fn test_window_conversion_policy() {
 
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1637.6783848624864).abs() < 1e-8,
+        (price.amount() - 1637.6588107872983).abs() < 1e-8,
         "{price:?}"
     );
 }
@@ -53,11 +53,11 @@ fn test_window_vs_voluntary_pricing() {
     );
 
     assert!(
-        (price_voluntary.amount() - 1664.7215143197268).abs() < 1e-8,
+        (price_voluntary.amount() - 1664.7287406787502).abs() < 1e-8,
         "{price_voluntary:?}"
     );
     assert!(
-        (price_window.amount() - 1637.6783848624864).abs() < 1e-8,
+        (price_window.amount() - 1637.6588107872983).abs() < 1e-8,
         "{price_window:?}"
     );
     let narrow = window_price(
@@ -65,7 +65,7 @@ fn test_window_vs_voluntary_pricing() {
         Date::from_calendar_date(2027, Month::July, 1).unwrap(),
     );
     assert!(
-        (narrow.amount() - 1589.6892612709694).abs() < 1e-8,
+        (narrow.amount() - 1589.6842865781657).abs() < 1e-8,
         "{narrow:?}"
     );
 }
@@ -97,7 +97,7 @@ fn test_early_conversion_window() {
 
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1572.087629342681).abs() < 1e-8,
+        (price.amount() - 1572.1095552027903).abs() < 1e-8,
         "{price:?}"
     );
 }
@@ -116,7 +116,7 @@ fn test_late_conversion_window() {
 
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1664.2872066456366).abs() < 1e-8,
+        (price.amount() - 1664.2822803839106).abs() < 1e-8,
         "{price:?}"
     );
 }
@@ -126,17 +126,17 @@ fn test_conversion_policy_with_itm_bond() {
     let market = create_market_context(); // ITM scenario
 
     for (policy, expected) in [
-        (ConversionPolicy::Voluntary, 1664.7215143197268),
+        (ConversionPolicy::Voluntary, 1664.7287406787502),
         (
             ConversionPolicy::MandatoryOn(dates::mid_date()),
-            1546.7592163550685,
+            1546.915587119976,
         ),
         (
             ConversionPolicy::Window {
                 start: dates::issue(),
                 end: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
             },
-            1664.7215143197268,
+            1664.7287406787502,
         ),
     ] {
         let bond = create_convertible_with_policy(policy);
@@ -158,17 +158,17 @@ fn test_conversion_policy_with_otm_bond() {
     );
 
     for (policy, expected) in [
-        (ConversionPolicy::Voluntary, 1123.0841900606677),
+        (ConversionPolicy::Voluntary, 1123.1064772158402),
         (
             ConversionPolicy::Window {
                 start: dates::issue(),
                 end: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
             },
-            1123.0841900606677,
+            1123.1064772158402,
         ),
         (
             ConversionPolicy::MandatoryOn(dates::mid_date()),
-            595.5558525774793,
+            595.6079761657816,
         ),
     ] {
         let bond = create_convertible_with_policy(policy);

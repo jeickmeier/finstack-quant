@@ -12,7 +12,7 @@ use super::fixtures::*;
 use finstack_quant_valuations_core::instruments::GreekBumps;
 use finstack_quant_valuations_fixed_income::convertible::calculate_convertible_greeks;
 
-// Independently tabulated with NumPy CRR on 200 steps, ACT/365F coupons,
+// Independently tabulated with daily NumPy CRR for ACT/365F coupons,
 // linear USD-OIS discount factors and a smoothed exercise boundary. The
 // quoted Greeks use 1% spot bumps, one vol point, one bp and one calendar
 // day. Absolute tolerances allow for cancellation in the differences.
@@ -27,12 +27,12 @@ fn test_standard_convertible_price_and_greeks() {
     .expect("standard convertible");
 
     for (name, value, expected) in [
-        ("price", greeks.price, 1_664.721_514_319_727),
-        ("delta", greeks.delta, 7.859_537_022_734),
-        ("gamma", greeks.gamma, 0.030_256_662_871),
-        ("vega", greeks.vega, 7.186_819_764_032),
-        ("rho", greeks.rho, -0.189_709_671_886),
-        ("theta", greeks.theta, 0.041_437_824_344),
+        ("price", greeks.price, 1_664.728_740_678_750_2),
+        ("delta", greeks.delta, 7.869_150_327_222),
+        ("gamma", greeks.gamma, 0.026_850_906_509),
+        ("vega", greeks.vega, 7.172_828_380_483),
+        ("rho", greeks.rho, -0.189_693_595_839),
+        ("theta", greeks.theta, 0.048_687_040_318),
     ] {
         assert!((value - expected).abs() < 1e-8, "{name}: {value}");
     }
@@ -44,21 +44,21 @@ fn test_delta_gamma_and_vega_across_moneyness_at_standard_resolution() {
     for (spot, delta, gamma, vega) in [
         (
             50.0,
-            1.687_099_560_751,
-            0.093_642_204_682,
-            2.713_632_264_550,
+            1.688_542_299_213,
+            0.088_089_615_150,
+            2.714_868_985_910,
         ),
         (
             100.0,
-            5.771_241_520_162,
-            0.044_984_961_923,
-            7.680_165_931_423,
+            5.778_776_851_152,
+            0.060_406_466_841,
+            7.678_342_361_802,
         ),
         (
             250.0,
-            9.278_786_894_406,
-            0.009_453_979_907,
-            3.702_257_100_643,
+            9.277_283_679_171,
+            0.007_941_357_716,
+            3.706_552_387_034,
         ),
     ] {
         let market = create_market_context_with_params(
@@ -83,11 +83,10 @@ fn test_delta_gamma_and_vega_across_moneyness_at_standard_resolution() {
     }
 }
 
-/// At-the-money gamma from a 1% spot bump converges from below as the lattice
-/// refines, so the comparison with the low-spot gamma is made at 400 steps
-/// rather than at the unconverged default grid pinned above.
+/// Qualify the relative gamma magnitudes on the daily dated grid, not
+/// convergence of finite-difference gamma in the step count.
 #[test]
-fn test_gamma_near_atm_at_converged_step_count() {
+fn test_gamma_near_atm_on_the_dated_grid() {
     let bond = with_tree_steps(&create_standard_convertible(), 400);
     let gamma_at = |spot| {
         let market = create_market_context_with_params(
@@ -119,9 +118,9 @@ fn test_greeks_with_different_bump_sizes() {
     let bond = create_standard_convertible();
     let market = create_market_context();
     for (bump, delta, gamma) in [
-        (0.001, 7.860_340_266_958, 0.029_343_744_437),
-        (0.01, 7.859_537_022_734, 0.030_256_662_871),
-        (0.05, 7.864_204_937_198, 0.026_653_424_412),
+        (0.001, 7.869_816_339_177, 0.027_346_660_702),
+        (0.01, 7.869_150_327_222, 0.026_850_906_509),
+        (0.05, 7.864_920_865_612, 0.026_502_591_301),
     ] {
         let g = calculate_convertible_greeks(
             &bond,
@@ -144,7 +143,7 @@ fn test_greeks_with_different_bump_sizes() {
             g.gamma
         );
         assert!(
-            (g.vega - 7.186_819_764_032).abs() < 1e-8,
+            (g.vega - 7.172_828_380_483).abs() < 1e-8,
             "bump={bump}, vega={}",
             g.vega
         );
@@ -161,14 +160,14 @@ fn test_zero_coupon_greeks() {
     )
     .expect("zero-coupon convertible");
     assert!(
-        (g.delta - 9.415_337_045_974).abs() < 1e-8,
+        (g.delta - 9.415_306_333_002).abs() < 1e-8,
         "delta={}",
         g.delta
     );
     assert!(
-        (g.gamma - 0.047_403_494_638).abs() < 1e-8,
+        (g.gamma - 0.047_460_224_138).abs() < 1e-8,
         "gamma={}",
         g.gamma
     );
-    assert!((g.vega - 2.827_006_185_732).abs() < 1e-8, "vega={}", g.vega);
+    assert!((g.vega - 2.827_011_847_978).abs() < 1e-8, "vega={}", g.vega);
 }

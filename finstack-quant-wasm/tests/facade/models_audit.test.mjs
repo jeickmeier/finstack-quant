@@ -242,6 +242,23 @@ test('seasoned lookbacks match independent continuous-maximum payoff values', ()
   }
 });
 
+test('lookback rejects inconsistent inclusive history before the expiry payoff', () => {
+  const market = {
+    spot: 100,
+    strike: 100,
+    rate: 0.05,
+    dividend_yield: 0.02,
+    volatility: 0.2,
+    time_to_expiry: 0,
+    option_type: 'call',
+  };
+  assert.throws(
+    () => facade.models.lookbackOptionPrice(market, 99, 'fixed'),
+    (error) =>
+      error.kind === 'validation' && /maximum .* must be at least current spot/.test(error.message)
+  );
+});
+
 test('tranche ES preserves empirical tail probability under replication', () => {
   const { PortfolioLossResult } = facade.models.correlation;
   const losses = [0, 0, 10, 20];

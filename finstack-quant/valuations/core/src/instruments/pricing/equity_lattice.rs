@@ -1,9 +1,9 @@
-//! Exact date placement (and bounded nearest-node fallback) for homogeneous equity and commodity trees.
+//! Exact date placement for uniform recombining lattices.
 use crate::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::{Error, Result};
 
-/// Prepared uniform Leisen–Reimer lattice step count and event nodes.
+/// Prepared uniform lattice step count and event nodes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlignedLattice {
     /// Total number of time steps on the lattice.
@@ -14,12 +14,8 @@ pub struct AlignedLattice {
 
 /// Select the least admissible lattice step count at or above the owner's target.
 ///
-/// Places every event exactly whenever the rational date horizon permits it
-/// within `tree_node_budget`. The horizon fixes the parity: an even base count
-/// gives an even grid, and an odd one takes an odd multiple. One branching law
-/// serves both, so the method never changes from one valuation date to the
-/// next. If exact placement exceeds the work budget, snaps event dates onto
-/// distinct nearest interior nodes of the odd target grid.
+/// Both parities are allowed. Contractual events are never moved off their
+/// clock coordinates to satisfy `tree_node_budget`.
 ///
 /// # Arguments
 ///
@@ -33,9 +29,8 @@ pub struct AlignedLattice {
 ///
 /// # Errors
 ///
-/// Returns a validation error if even the fallback odd target exceeds the work
-/// limit, distinct dates collapse on the clock or snapped grid, or a date or
-/// clock conversion is invalid.
+/// Returns a validation error if the exact grid exceeds the work limit,
+/// distinct dates collapse on the clock, or a date or clock conversion is invalid.
 pub fn aligned_lattice_nodes(
     config: &ModelConfig,
     default_steps: usize,
@@ -53,7 +48,7 @@ pub fn aligned_lattice_nodes(
         || dates.iter().any(|&date| date < as_of || date > expiry)
     {
         return Err(Error::Validation(
-            "invalid LR dates, target or node-evaluation budget".into(),
+            "invalid lattice dates, step target or node-evaluation budget".into(),
         ));
     }
     // For each admitted clock the exact date fraction is an integer multiple
@@ -122,14 +117,6 @@ pub fn aligned_lattice_nodes(
             "distinct contractual dates collapse on the selected option clock".into(),
         ));
     }
-    let work_for = |steps: usize| -> u128 {
-        let n = steps as u128;
-        if deterministic {
-            n + 1
-        } else {
-            (n + 1) * (n + 2) / 2
-        }
-    };
     let mut gcd = horizon;
     for mut event in event_ticks.iter().copied() {
         while event != 0 {
@@ -137,67 +124,21 @@ pub fn aligned_lattice_nodes(
         }
     }
     let base = usize::try_from(horizon / gcd)
-        .map_err(|_| Error::Validation("LR alignment exceeds supported step count".into()))?;
-    let mut multiple = target.div_ceil(base);
-    if !base.is_multiple_of(2) && multiple.is_multiple_of(2) {
-        multiple += 1;
-    }
-    if let Some(count) = multiple.checked_mul(base)
-        && work_for(count) <= budget as u128
-    {
-        let n = count as u128;
-        let nodes = event_ticks
-            .iter()
-            .map(|&t| (u128::from(t) * n / u128::from(horizon)) as usize)
-            .collect();
-        return Ok(AlignedLattice {
-            steps: count,
-            nodes,
-        });
-    }
-
-    // Exact alignment exceeded the budget; snap to nearest nodes on the odd LR target grid.
-    let odd_target = if target.is_multiple_of(2) {
-        target + 1
-    } else {
-        target
-    };
-    if work_for(odd_target) > budget as u128 {
+        .map_err(|_| Error::Validation("lattice alignment exceeds supported step count".into()))?;
+    let steps = target.div_ceil(base).checked_mul(base).ok_or_else(|| {
+        Error::Validation("lattice alignment exceeds supported step count".into())
+    })?;
+    let n = steps as u128;
+    if steps >= budget || (!deterministic && (n + 1) * (n + 2) / 2 > budget as u128) {
         return Err(Error::Validation(format!(
-            "no exactly aligned LR grid within {budget} node evaluations: dates {dates:?}, clock {clock:?}, target {target}"
+            "exact lattice alignment on {clock:?} requires {steps} steps for target {target}, exceeding {budget} node evaluations"
         )));
     }
-    let n = odd_target as u128;
-    let h = u128::from(horizon);
-    let nodes: Vec<usize> = dates
-        .iter()
-        .copied()
-        .zip(event_ticks.iter().copied())
-        .map(|(date, t)| {
-            if date == as_of {
-                0
-            } else if date == expiry {
-                odd_target
-            } else {
-                let raw = ((u128::from(t) * n + h / 2) / h) as usize;
-                raw.clamp(1, odd_target.saturating_sub(1))
-            }
-        })
+    let nodes = event_ticks
+        .into_iter()
+        .map(|t| (u128::from(t) * n / u128::from(horizon)) as usize)
         .collect();
-    let mut snapped_chronology: Vec<_> = dates.iter().copied().zip(nodes.iter().copied()).collect();
-    snapped_chronology.sort_by_key(|&(date, _)| date);
-    if snapped_chronology
-        .windows(2)
-        .any(|p| p[0].0 != p[1].0 && p[0].1 >= p[1].1)
-    {
-        return Err(Error::Validation(format!(
-            "distinct contractual dates collapse when snapped onto {odd_target}-step LR grid after exact alignment exceeded {budget} node evaluations: {dates:?}, clock {clock:?}"
-        )));
-    }
-    Ok(AlignedLattice {
-        steps: odd_target,
-        nodes,
-    })
+    Ok(AlignedLattice { steps, nodes })
 }
 
 #[cfg(test)]
@@ -269,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn odd_base_keeps_an_odd_grid_and_over_budget_dates_snap() {
+    fn exact_alignment_uses_the_smallest_multiple_and_never_snaps() {
         let as_of = date!(2025 - 01 - 01);
         let expiry = date!(2025 - 01 - 04);
         let event = date!(2025 - 01 - 02);
@@ -284,23 +225,24 @@ mod tests {
         assert_eq!(lr.steps, 9);
         assert_eq!(lr.nodes, vec![3]);
 
-        // Force exact even base (364 days, mid at 182) over a tight budget so fallback snaps.
-        let tight = ModelConfig {
-            tree_steps: Some(201),
-            tree_node_budget: Some(20_600),
-            ..Default::default()
+        let aligned = |budget| {
+            let cfg = ModelConfig {
+                tree_node_budget: Some(budget),
+                ..Default::default()
+            };
+            aligned_lattice_nodes(
+                &cfg,
+                201,
+                as_of,
+                date!(2025 - 12 - 31),
+                DayCount::Act365F,
+                &[date!(2025 - 07 - 02), as_of, date!(2025 - 07 - 02)],
+                false,
+            )
         };
-        let snapped = aligned_lattice_nodes(
-            &tight,
-            201,
-            date!(2025 - 01 - 01),
-            date!(2025 - 12 - 31),
-            DayCount::Act365F,
-            &[date!(2025 - 07 - 02)],
-            false,
-        )
-        .expect("snapped odd LR fallback");
-        assert_eq!(snapped.steps, 201);
-        assert_eq!(snapped.nodes, vec![101]);
+        let exact = aligned(20_706).expect("202-step lattice exactly at the work limit");
+        assert_eq!(exact.steps, 202);
+        assert_eq!(exact.nodes, vec![101, 0, 101]);
+        assert!(matches!(aligned(20_705), Err(Error::Validation(_))));
     }
 }

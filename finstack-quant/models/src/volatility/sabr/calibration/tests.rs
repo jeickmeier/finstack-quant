@@ -1,8 +1,8 @@
-//! Calibration quotes are independent 65-digit Decimal Hagan expansions
-//! (geometric-mean z with the additive B.70a limit for normal beta zero).
+//! Calibration quotes use the independent Decimal exact-CEV expansion.
 //! Fit checks compare directly with quoted annual volatilities.
 use super::super::parameters::SabrParameters;
 use super::calibrator::{SabrCalibrationOutcome, SabrCalibrator};
+use super::fit::normalized_quote_weights;
 use super::multi_start::{
     compute_sabr_jacobian, sabr_termination_is_acceptable, select_sabr_start,
 };
@@ -11,21 +11,72 @@ use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::math::solver_multi::LmSolution;
 
 #[test]
-fn sabr_requires_distinct_optimizer_coordinates_after_displacement() {
-    for (shift, strikes, quote_type) in [
-        (None, [0.01, 0.01, 0.03], VolQuoteType::BlackLognormal),
-        (
-            Some(1.0),
-            [0.0, f64::EPSILON / 4.0, 0.02],
-            VolQuoteType::ShiftedBlackLognormal,
-        ),
+fn sabr_rejects_repeated_original_strikes() {
+    for (shift, quote_type) in [
+        (None, VolQuoteType::BlackLognormal),
+        (Some(1.0), VolQuoteType::ShiftedBlackLognormal),
     ] {
         let error = SabrCalibrator::new()
             .with_shift(shift)
             .unwrap()
-            .calibrate(0.02, &strikes, &[0.2; 3], 1.0, 1.0, quote_type)
-            .expect_err("only two represented strikes identify this smile");
+            .calibrate(0.02, &[0.01, 0.01, 0.03], &[0.2; 3], 1.0, 1.0, quote_type)
+            .expect_err("two inputs represent the same strike");
         assert!(error.to_string().contains("distinct"), "{error}");
+    }
+}
+
+#[test]
+fn sabr_shifted_vega_weights_keep_the_original_strike_gap() {
+    let shift = 18_014_398_509_481_984.0;
+    let template = SabrParameters::shifted_lognormal(0.25, 0.0, 0.0, shift).unwrap();
+    let weights = normalized_quote_weights(
+        1.0,
+        &[0.0, 1.0, 2.0],
+        &[0.25; 3],
+        4.930_380_657_631_324e-32,
+        &template,
+        VolQuoteType::ShiftedBlackLognormal,
+    )
+    .unwrap();
+    // Independent 100-digit shifted Black vegas normalized by their sum.
+    // Rounded shifted levels alone would give equal weights.
+    for (weight, expected) in weights.into_iter().zip([
+        2.094_062_536_071_726_7,
+        2.688_829_520_449_687_5,
+        2.094_062_536_071_726_7,
+    ]) {
+        assert!((weight - expected).abs() <= 5e-14);
+    }
+}
+
+#[test]
+fn sabr_replays_shifted_calibration_with_colliding_rounded_levels() {
+    let shift = Some(1.0);
+    let convention = VolQuoteType::ShiftedBlackLognormal;
+    let strikes = [0.0, 5.551115123125783e-17, 0.02, 0.1, 0.4];
+    // Independent 90-digit Decimal with alpha=.05, beta=.5, nu=.4, rho=-.2.
+    let quotes = [
+        0.051345556703550156,
+        0.051345556703550156,
+        0.050104623780288564,
+        0.04923345893898144,
+        0.06763343613985331,
+    ];
+    for pinned in [false, true] {
+        let fit = SabrCalibrator::high_precision()
+            .with_atm_pinning(pinned)
+            .with_shift(shift)
+            .unwrap()
+            .calibrate(0.02, &strikes, &quotes, 1.0, 0.5, convention)
+            .unwrap();
+        assert_eq!(fit.parameters.shift(), shift);
+        for (strike, expected) in strikes.into_iter().zip(quotes) {
+            let vol = fit
+                .parameters
+                .implied_vol(0.02, strike, 1.0, convention)
+                .unwrap();
+            assert!((vol - expected).abs() <= 1e-8 * expected);
+        }
     }
 }
 
@@ -178,7 +229,7 @@ fn sabr_jacobian_matches_transformed_residuals() {
         let result = compute_sabr_jacobian(
             &strikes,
             &[0.25, 0.5, 1.0, 0.5, 0.25],
-            beta,
+            &template,
             &coordinates,
             &mut jacobian,
         );
@@ -195,7 +246,7 @@ fn sabr_jacobian_matches_transformed_residuals() {
             None => {
                 let err = result.expect_err("nonpositive Hagan expansion");
                 assert!(
-                    matches!(err,Error::Validation(ref message) if message.contains("invalid volatility")),
+                    matches!(err,Error::Internal(ref message) if message.contains("time correction")),
                     "{err}"
                 );
             }
@@ -326,11 +377,11 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
     let beta = 0.5;
     // Independent slice from alpha 0.02, nu 0.4 and rho -0.3.
     let market_vols = [
-        0.17141227430837952,
-        0.1392394669610007,
+        0.17149520525529774,
+        0.13924620708615837,
         0.11776563809474161,
-        0.10959571672948648,
-        0.11185805002773834,
+        0.10959626938874582,
+        0.11187419041115026,
     ];
     let calibrator = SabrCalibrator::new().with_tolerance(1.0e-8);
     let calibrate_free = || {

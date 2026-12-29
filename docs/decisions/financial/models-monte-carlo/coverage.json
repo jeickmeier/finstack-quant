@@ -409,7 +409,7 @@
         "MODELS-MONTE-CARLO-26"
       ],
       "reason": "Computes likelihood-ratio GBM delta and per-percentage-point vega from density scores and online statistics.",
-      "sha256": "36c674af79e33c6bf0f45abfb919ebedeceefb4b9fac019978e41facb0a1f58e"
+      "sha256": "fe7840dfae99ec72e393c61234489ee129f68cb51951166d6ac9d0a4e77c970c"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/greeks/mod.rs",

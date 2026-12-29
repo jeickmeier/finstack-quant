@@ -432,7 +432,7 @@ class SabrParameters:
 
     def implied_vol(self, forward: float, strike: float, t: float, quote_type: _SabrQuoteType) -> float:
         """
-        Normal or Black implied volatility under the Hagan-2002 expansion.
+        Normal or Black asymptotic quote with exact CEV distance and a Hagan midpoint correction.
 
         Parameters
         ----------
@@ -455,9 +455,11 @@ class SabrParameters:
         ValueError
             If an input is non-finite, ``t`` is non-positive, unshifted
             non-normal SABR receives a non-positive forward or strike, shifted
-            SABR has a non-positive effective forward or strike, or the
-            calculation produces an invalid volatility. Also raised for an unknown quote type
+            SABR lies outside the positive finite backbone domain. Also raised for an unknown quote type
             or a Black type inconsistent with model shift presence.
+        RuntimeError
+            If the time correction cannot be resolved as positive or the quote
+            cannot be represented as a strictly positive finite float.
 
         Examples
         --------
@@ -604,6 +606,8 @@ class SabrSmile:
         ------
         ValueError
             If expiry or forward/model coordinates are invalid.
+        RuntimeError
+            If the time correction or quote is not resolved as positive and finite.
         """
         ...
 
@@ -625,7 +629,9 @@ class SabrSmile:
         ------
         ValueError
             If the stored forward, ``strike``, or expiry is outside the model's
-            valid domain, or the calculation produces an invalid volatility.
+            valid domain.
+        RuntimeError
+            If the time correction or quote is not resolved as positive and finite.
         """
         ...
 
@@ -647,7 +653,9 @@ class SabrSmile:
         ------
         ValueError
             If the stored forward, any supplied strike, or expiry is outside
-            the model's valid domain, or a volatility calculation is invalid.
+            the model's valid domain.
+        RuntimeError
+            If a time correction or quote is not resolved as positive and finite.
         """
         ...
 
@@ -2800,9 +2808,12 @@ def calibrate_svi(
     ------
     ValueError
         If lengths differ, fewer than five quotes are supplied, an input is
-        outside its domain, the optimizer fails to converge, the fit violates
-        the no-arbitrage conditions, or a fitted volatility misses its quote
-        by more than ``max_vol_error``.
+        outside its domain, the optimizer fails to converge, the fit
+        violates the SVI shape constraints, a fitted volatility misses its
+        quote by more than ``max_vol_error``, or the density scan is incomplete
+        or samples a Durrleman factor below -1e-10. The scan covers the quoted
+        log-moneyness range plus one log unit per wing; it does not certify
+        the entire smile.
 
     Examples
     --------

@@ -161,7 +161,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Selects calibration replay or a one-sided synthetic zero-recovery hazard bump, affecting equity drift only on the defaultable-equity tree.",
-      "sha256": "1a38a4836450c2d1dad7f8a4a3b83acf4985e8f97ef893ad0f146949716e786f"
+      "sha256": "97a3ee00ff14d53d77129e8e273e1c42c364b0ab3b5c2f28c1c4d6e6de4f993a"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/default_risk.rs",
@@ -199,7 +199,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-03"
       ],
       "reason": "Finds the CRR-admissible volatility domain then Brent-solves the settlement dirty quote with a normalized residual check.",
-      "sha256": "4c2acf7ecc34588b779a6419082d465847b7a822677f6ea39c34fbbad5676f1c"
+      "sha256": "7598593e01eeb533fb1a75bd42125a453609add5b0d744b443761ef16d066be3"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/mod.rs",
@@ -264,7 +264,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Resolves model, volatility and schedule, discounts cash and pending deliveries, filters transferred claims and computes settlement money, floor and Greeks.",
-      "sha256": "55ba36b28b19cf55811e53fb0ca525de2f4da9476e6148aef7fdb2651ab55cab"
+      "sha256": "c377a7bacddb39571a158084497fc6701a3b6ad0c2b5a4b04ff8ec6397d5660f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/exercise_level.rs",
@@ -301,7 +301,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Sorts and deduplicates share prices, reprices PV, delta and floor on the selected model and reports hedge and regime diagnostics.",
-      "sha256": "255064568fa3b0a038041f19c3eb9d67038c2d76b0e89446eb6ad2e64c92dd6a"
+      "sha256": "b24848db1f53f8cd968c484ee4562362c83594e57ee3ae7673688895771479f8"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/tests.rs",
@@ -312,7 +312,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Lattice limits, exercise decisions, coupon and payment ordering, delivery, settlement, parity and Greek regressions for the two credit models.",
-      "sha256": "bce559829bb9cd9901c2ae42965bfb20cbd37150de5a99f7ea3e85383ae90c09"
+      "sha256": "f55c2ee504fa69caa6741862150316c8cc12e815be47126f35fc861ef7f9d876"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/tree_pricer.rs",
@@ -332,7 +332,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Orders coupon vesting and exercise, preserves contractual payment PV, prices cash exits and builds credit and recovery factors.",
-      "sha256": "78d7261919e1cda4647800a5390b63dc7e1b315f2d2686778c8b9b5b570290af"
+      "sha256": "95fa34abcaa3edc916f272e1641292bae189dd75722c3fc26ee3a56cef0f83c0"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/spec.rs",
@@ -353,7 +353,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Validates conversion, credit and delivery terms, applies dilution and replaces exercised debt with surviving cash for reporting.",
-      "sha256": "f45db307ea8c623f0e025712444e63e6b9b37d8f83cfd86ed590386f8dd8cf6b"
+      "sha256": "c2f6bb376da5e6f2ee9d8cedf331351a652aa22935e2d76800619f82aea9cee2"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/dollar_roll/carry.rs",

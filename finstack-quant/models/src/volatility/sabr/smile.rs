@@ -631,7 +631,7 @@ mod smile_tests {
             .repair_arbitrage(&strikes, 1e-8, 10.0)
             .expect("normal arbitrage repair");
         assert_eq!(repaired_normal.len(), strikes.len());
-        // Independent Decimal Hagan quotes on a clean grid.
+        // Independent Decimal exact-CEV quotes on a clean grid.
         for (actual, expected) in repaired_normal.iter().zip([
             0.010262811419813904,
             0.010115821711743345,
@@ -663,11 +663,11 @@ mod smile_tests {
         assert_eq!(repaired_shifted.len(), strikes.len());
         // Independent Decimal Hagan quotes on a clean grid.
         for (actual, expected) in repaired_shifted.iter().zip([
-            0.14396219036532876,
-            0.1266409631777671,
+            0.14398444853729161,
+            0.1266415067721842,
             0.12007518781054148,
-            0.1160538180102306,
-            0.11386386610714956,
+            0.11605381206726564,
+            0.11386632106155255,
         ]) {
             assert!((actual - expected).abs() < 1e-12);
         }
@@ -686,13 +686,13 @@ mod smile_tests {
             .repair_arbitrage(&strikes, price_abs_tol, 10.)
             .unwrap();
         assert_eq!(repaired.len(), strikes.len());
-        // Independent QuantLib Black premiums from Decimal Hagan quotes.
+        // Independent Gaussian Black premiums from Decimal exact-CEV quotes.
         let expected = [
-            20.000000002117982,
-            10.000053643852867,
-            0.8033797135794085,
-            6.185688962712099e-06,
-            4.0414662030583487e-11,
+            20.00000000213727,
+            10.000053677393424,
+            0.8033797135794103,
+            6.18908752377835e-06,
+            4.0706661558591874e-11,
         ];
         for (price, target) in smile
             .prices(&strikes, &repaired)
@@ -738,19 +738,19 @@ mod smile_tests {
         );
 
         let expected = [
-            0.08248066655949349,
-            0.07334058858539194,
-            0.06456772264615436,
-            0.05612846233488374,
-            0.04807261495451952,
-            0.04071503592486484,
+            0.08251804467784885,
+            0.07336077242639825,
+            0.06457741211709105,
+            0.056132291578132605,
+            0.04807365731458449,
+            0.04071514495309527,
             0.035231116986224324,
-            0.033884598953641654,
-            0.03639270501682179,
-            0.04036201045999459,
-            0.04462935438051661,
-            0.04883816754624218,
-            0.05288425389500467,
+            0.03388462028351146,
+            0.03639318870413444,
+            0.04036387173485661,
+            0.044633698879831,
+            0.04884620203397942,
+            0.052897243718324,
         ];
         for (price, target) in repaired.iter().zip(expected) {
             assert!((price - target).abs() < 1e-12);
@@ -770,15 +770,15 @@ mod smile_tests {
         // Observe clean prices, and exercise the inversion itself on a
         // separately priced ATM call and a target above the Black cap.
         let expected = [
-            20.000000002117982,
-            15.000000284213906,
-            10.000053643852867,
-            5.0111718680659285,
-            0.8033797135794085,
-            0.005353617796431065,
-            6.185688962712099e-06,
-            1.0714460429994688e-08,
-            4.0414662030583487e-11,
+            20.00000000213727,
+            15.000000285091616,
+            10.000053677393424,
+            5.011172236227154,
+            0.8033797135794103,
+            0.0053537206260384496,
+            6.18908752377835e-06,
+            1.0743246929089394e-08,
+            4.0706661558591874e-11,
         ];
         for (price, target) in smile
             .prices(&strikes, &repaired)

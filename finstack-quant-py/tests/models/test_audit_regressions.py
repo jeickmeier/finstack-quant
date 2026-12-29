@@ -226,7 +226,8 @@ def test_implied_vol_matches_undiscounted_black76() -> None:
 # MODB-020: the SABR typed surface binds the Rust members.
 def test_sabr_parameters_round_trip_compare_and_pickle() -> None:
     strikes = [0.02, 0.025, 0.03, 0.035, 0.04]
-    vols = [0.34949989829770506, 0.31514646887869674, 0.291710449002737, 0.27665719111487735, 0.2678902642210958]
+    # Independent Decimal exact-CEV and Hagan midpoint quotes.
+    vols = [0.3495613778561226, 0.31515073536450144, 0.291710449002737, 0.2766567847931954, 0.26789450895587147]
     smile = SabrSmile(SabrParameters(0.05, 0.5, 0.4, -0.2), 0.03, 1.0, "black_lognormal")
     assert smile.generate_smile(strikes) == pytest.approx(vols, abs=1e-13)
     fitted = (

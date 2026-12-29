@@ -264,9 +264,9 @@ fn scalar_convertible_vol_must_be_volatility_pnl() {
             ..AttributionRequest::new(&instrument, &m0, &m1, as_of, as_of, &config)
         };
         let a = attribute_pnl(&method, &request).unwrap();
-        assert!((a.total_pnl.amount() - 3.14327407892).abs() < 1e-8);
+        assert!((a.total_pnl.amount() - 3.14153922845).abs() < 1e-8);
         assert!(
-            (a.vol_pnl.amount() - 3.14327407892).abs() < 0.01,
+            (a.vol_pnl.amount() - 3.14153922845).abs() < 0.01,
             "{method:?} {:?}",
             a.vol_pnl
         );
@@ -276,21 +276,21 @@ fn scalar_convertible_vol_must_be_volatility_pnl() {
     }
 
     let both = m1.insert_price("AAPL", MarketScalar::unitless(51.0).unwrap());
-    // 50/51 USD spot × 25/26% volatility. CRR marks are 1045.69684256,
-    // 1048.84011664, 1047.83967813 and 1051.13047885 respectively.
+    // 50/51 USD spot × 25/26% volatility. Daily CRR marks are 1045.73752242,
+    // 1048.87906164, 1047.87961448 and 1051.16221669 respectively.
     let [parallel, full, vol_first, spot_first] = repricing_methods();
     for ((method, full_cross), expected_vol, expected_spot, interaction) in [
-        (parallel, 3.29080072045, 2.29036221181, -0.14752664154),
-        (full, 3.29080072045, 2.29036221181, -0.14752664154),
-        (vol_first, 3.14327407892, 2.29036221181, 0.0),
-        (spot_first, 3.29080072045, 2.14283557027, 0.0),
+        (parallel, 3.28260220880, 2.28315504570, -0.14106298035),
+        (full, 3.28260220880, 2.28315504570, -0.14106298035),
+        (vol_first, 3.14153922845, 2.28315504570, 0.0),
+        (spot_first, 3.28260220880, 2.14209206535, 0.0),
     ] {
         let request = AttributionRequest {
             full_cross_attribution: full_cross,
             ..AttributionRequest::new(&instrument, &m0, &both, as_of, as_of, &config)
         };
         let a = attribute_pnl(&method, &request).unwrap();
-        assert!((a.total_pnl.amount() - 5.43363629072).abs() < 1e-8);
+        assert!((a.total_pnl.amount() - 5.42469427415).abs() < 1e-8);
         assert!(
             (a.cross_factor_pnl.amount() - interaction).abs() < 1e-8,
             "{method:?} {:?}",

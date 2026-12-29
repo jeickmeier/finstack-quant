@@ -424,7 +424,8 @@ mod tests {
         let mut map = BTreeMap::new();
         map.insert(OrderedF64(1.0), p1);
         map.insert(OrderedF64(2.0), p2);
-        // Independent QuantLib SABR controls at F(t)=100 exp(.01t+.09t²).
+        // 80-digit Decimal exact CEV distance and Hagan midpoint correction
+        // (MODELS-ANALYTIC-13) using the forward knots F(t)=100 exp(.01t+.09t²).
         let forwards: BTreeMap<OrderedF64, f64> = [
             (OrderedF64::from(1.0), 110.51709180756477),
             (OrderedF64::from(2.0), 146.22845894342245),
@@ -441,7 +442,7 @@ mod tests {
             FittedExpiryExtrapolation::Error,
         )
         .expect("knot t=1");
-        let expected_t1 = 0.021878156996698785;
+        let expected_t1 = 0.021881028648732623;
         assert!(
             (at_t1 - expected_t1).abs() < 1e-12,
             "exact match at t=1: got {at_t1}, expected {expected_t1}"
@@ -455,7 +456,7 @@ mod tests {
             FittedExpiryExtrapolation::Error,
         )
         .expect("knot t=2");
-        let expected_t2 = 0.06891894797411799;
+        let expected_t2 = 0.06901125832640538;
         assert!(
             (at_t2 - expected_t2).abs() < 1e-12,
             "exact match at t=2: got {at_t2}, expected {expected_t2}"

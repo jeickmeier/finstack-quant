@@ -34,9 +34,9 @@
 //!   bond spread with an *exogenous* recovery paid at maturity.
 //! - [`MertonModel::debt_spread`] — Merton (1974) *endogenous* debt spread,
 //!   where recovery is the firm's own terminal asset value.
-//! - [`MertonModel::cds_par_spread`] — ISDA-style CDS par spread built from
-//!   the model's survival curve, with a premium leg, accrual on default, and
-//!   discounting.
+//! - [`MertonModel::cds_par_spread`] — time-only CDS par spread proxy based on
+//!   unconditional continuous survival, with a premium leg, accrual on default,
+//!   and discounting.
 //!
 //! # Examples
 //!

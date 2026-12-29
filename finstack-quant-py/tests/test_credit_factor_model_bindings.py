@@ -385,7 +385,7 @@ def test_proxy_covers_systematic_assignment_but_cannot_supply_attribution_detail
         ),
     )
     # Independent 200-step CRR convertible reference in test_production_attribution_carry.py.
-    assert result.credit_curves_pnl == pytest.approx(-63.4956180042, abs=0.01)
+    assert result.credit_curves_pnl == pytest.approx(-63.47630955138, abs=0.01)
     assert result.credit_factor_detail is None
     assert any("ISSUER-C" in note and "issuer_betas" in note for note in result.notes)
 

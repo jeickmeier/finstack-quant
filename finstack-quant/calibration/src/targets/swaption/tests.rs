@@ -153,8 +153,7 @@ fn date_offset_rejects_invalid_swaption_horizon() {
 
 // Jan 2 2025 expiry, T+2 USD settlement Jan 6, Jan 6 2030 maturity.
 // USD-Annual quote, ACT/365F fixed vs annual SOFR, NYSE rolls, T+2
-// payments. Discount factors 0.2^(t/30). Black rows from QuantLib
-// sabrVolatility(alpha=.02,beta=.5,nu=.3,rho=-.2), shift 0 or 2%.
+// payments. Discount factors 0.2^(t/30).
 // Normal row from beta-zero Hagan z/x(z), alpha=.005, nu=.6, rho=-.2.
 const EXPIRY: f64 = 1.0027397260273974;
 const FORWARD: f64 = 0.055114667869424656;
@@ -165,13 +164,16 @@ const NORMAL: [(f64, f64); 5] = [
     (0.060114667869424654, 0.005137830197873415),
     (0.06511466786942466, 0.005615869788898464),
 ];
+// 80-digit Decimal exact CEV distance and Hagan midpoint correction
+// (MODELS-ANALYTIC-13), alpha=.02, beta=.5, nu=.3, rho=-.2, T=366/365.
 const BLACK: [(f64, f64); 5] = [
-    (0.045114667869424654, 0.10111379068651637),
-    (0.05011466786942466, 0.09199462439642818),
-    (0.055114667869424656, 0.08574564889892893),
-    (0.060114667869424654, 0.08262890809626011),
-    (0.06511466786942466, 0.08226020561341645),
+    (0.045114667869424654, 0.10111986528569039),
+    (0.05011466786942466, 0.09199512896549122),
+    (0.055114667869424656, 0.0857456488989289),
+    (0.060114667869424654, 0.0826289171008977),
+    (0.06511466786942466, 0.08226160660173094),
 ];
+// QuantLib shifted SABR quotes at the same coordinates and parameters, with shift 2%.
 const SHIFTED: [(f64, f64); 5] = [
     (0.045114667869424654, 0.08355013026620242),
     (0.05011466786942466, 0.07763658356998969),

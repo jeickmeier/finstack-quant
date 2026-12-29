@@ -1,3 +1,4 @@
+use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::special_functions::{norm_cdf, standard_normal_inv_cdf};
 use finstack_quant_core::{Error, InputError, Result};
@@ -245,11 +246,10 @@ impl MertonModel {
     /// quoted CDS par spread.
     ///
     /// The objective is the model's [`cds_par_spread`](Self::cds_par_spread),
-    /// i.e. an ISDA-style par spread built from the model's survival curve
-    /// with a premium leg, accrual on default, and discounting — not the
-    /// zero-coupon approximation of [`implied_spread`](Self::implied_spread),
-    /// which understates a quoted spread by several percent at distressed
-    /// levels. The calibrated model has `MertonBarrierType::Terminal` with
+    /// a time-only proxy built from the model's survival curve with a premium
+    /// leg, accrual on default, and discounting. It is not contractual CDS
+    /// pricing or the zero-coupon bond spread [`Self::implied_spread`].
+    /// The calibrated model has `MertonBarrierType::Terminal` with
     /// `AssetDynamics::GeometricBrownian` and the supplied `payout_rate`.
     ///
     /// # Multiple solutions
@@ -551,7 +551,7 @@ impl MertonModel {
     /// * `equity_value` - Observed market capitalization E, strictly positive
     ///   and in the same currency as `total_debt`
     /// * `equity_vol` - Observed annualized equity volatility `sigma_E` as a
-    ///   decimal fraction; must be non-negative
+    ///   decimal fraction; must be strictly positive
     /// * `total_debt` - Face value of debt, strictly positive; the barrier is
     ///   `total_debt * mean_recovery`
     /// * `risk_free_rate` - Continuously compounded risk-free rate r as a
@@ -560,16 +560,15 @@ impl MertonModel {
     /// * `barrier_uncertainty` - Log-barrier volatility `λ` (lognormal std dev
     ///   of the default barrier; Finger et al. 2002), a non-negative decimal.
     ///   `0.30` is the value calibrated in the original paper
-    /// * `mean_recovery` - Mean recovery rate on debt at default as a decimal
-    ///   fraction in `(0, 1]`; sets both the barrier level and the asset
-    ///   value `V_0 = E + D * mean_recovery`
+    /// * `mean_recovery` - Barrier mean recovery as a decimal fraction in
+    ///   `(0, 1]`; sets the barrier level and asset value
+    ///   `V_0 = E + D * mean_recovery`, not the recovery on a priced obligation
     ///
     /// # Errors
     ///
-    /// Returns [`InputError::NonPositiveValue`] or [`InputError::NegativeValue`]
-    /// for out-of-domain equity and debt inputs, and [`Error::Validation`] if
-    /// `mean_recovery` is outside `(0, 1]` or `barrier_uncertainty` is
-    /// negative or non-finite.
+    /// Returns an error for nonfinite or nonpositive equity and debt inputs,
+    /// out-of-domain recovery or barrier uncertainty, or unrepresentable firm
+    /// assets, barrier or asset volatility.
     pub fn credit_grades(
         equity_value: f64,
         equity_vol: f64,
@@ -588,11 +587,8 @@ impl MertonModel {
                 "CreditGrades inputs must be finite".to_string(),
             ));
         }
-        if equity_value <= 0.0 || total_debt <= 0.0 {
+        if equity_value <= 0.0 || equity_vol <= 0.0 || total_debt <= 0.0 {
             return Err(InputError::NonPositiveValue.into());
-        }
-        if equity_vol < 0.0 {
-            return Err(InputError::NegativeValue.into());
         }
         if !(0.0 < mean_recovery && mean_recovery <= 1.0) {
             return Err(Error::Validation(format!(
@@ -606,12 +602,17 @@ impl MertonModel {
             )));
         }
 
-        // Asset value = equity + debt * mean_recovery
-        let v0 = equity_value + total_debt * mean_recovery;
-        // Asset vol from leverage relation
-        let sigma_v = equity_vol * equity_value / v0;
-        // Barrier = debt * mean_recovery
         let barrier = total_debt * mean_recovery;
+        let v0 = equity_value + barrier;
+        if !v0.is_finite() {
+            return Err(Error::Validation(
+                "CreditGrades asset value is not representable".into(),
+            ));
+        }
+        let sigma_v = ScaledFloat::new(equity_vol)
+            .mul_scaled(ScaledFloat::new(equity_value))
+            .div_scaled(ScaledFloat::new(v0))
+            .checked_value()?;
 
         Self::new(
             v0,

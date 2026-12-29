@@ -7,8 +7,8 @@
 //! - Basic present value calculation
 //! - Conversion ratio vs conversion price equivalence
 
-// Independent 200-step NumPy CRR references on the ACT/365F payment
-// grid with linear discount factors, 25% volatility and 2% dividend yield.
+// Independent NumPy CRR references: 1,826 daily steps with coupons and
+// 200 uniform steps without them. ACT/365F, 25% vol and 2% dividend yield.
 use super::fixtures::*;
 use finstack_quant_valuations_fixed_income::convertible::price_convertible_bond;
 
@@ -22,7 +22,7 @@ fn test_itm_convertible_price_bounds() {
         finstack_quant_core::currency::Currency::USD
     );
     assert!(
-        (price.amount() - 1664.7215143197268).abs() < 1e-8,
+        (price.amount() - 1664.7287406787502).abs() < 1e-8,
         "{price:?}"
     );
 }
@@ -37,11 +37,11 @@ fn test_conversion_ratio_vs_price_equivalence() {
 
     let price_price = price_convertible_bond(&bond_price, &market, dates::base_date()).unwrap();
     assert!(
-        (price_ratio.amount() - 1664.7215143197268).abs() < 1e-8,
+        (price_ratio.amount() - 1664.7287406787502).abs() < 1e-8,
         "{price_ratio:?}"
     );
     assert!(
-        (price_price.amount() - 1664.7215143197268).abs() < 1e-8,
+        (price_price.amount() - 1664.7287406787502).abs() < 1e-8,
         "{price_price:?}"
     );
 }
@@ -56,11 +56,11 @@ fn test_zero_coupon_convertible_pricing() {
     let coupon_bond = create_standard_convertible();
     let coupon_price = price_convertible_bond(&coupon_bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1504.3583391201419).abs() < 1e-8,
+        (price.amount() - 1504.3583229733797).abs() < 1e-8,
         "{price:?}"
     );
     assert!(
-        (coupon_price.amount() - 1664.7215143197268).abs() < 1e-8,
+        (coupon_price.amount() - 1664.7287406787502).abs() < 1e-8,
         "{coupon_price:?}"
     );
 }
@@ -76,7 +76,7 @@ fn test_deep_itm_convertible() {
 
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 2536.3922714164955).abs() < 1e-8,
+        (price.amount() - 2536.5378570827365).abs() < 1e-8,
         "{price:?}"
     );
 }
@@ -92,7 +92,7 @@ fn test_deep_otm_convertible() {
 
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1123.0841900606677).abs() < 1e-8,
+        (price.amount() - 1123.1064772158402).abs() < 1e-8,
         "{price:?}"
     );
 }

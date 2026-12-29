@@ -112,7 +112,9 @@ pub fn barrier_option_price(
 ///   decimals, annualized decimal `volatility`, `time_to_expiry` in years and
 ///   the call/put `option_type`. The
 ///   `strike` is ignored (but must be finite) for `"floating"`.
-/// * `extremum` - Observed running extremum to date, in `spot` units.
+/// * `extremum` - Running extremum including current `spot`, in the same price
+///   units. A fixed call or floating put requires a maximum at least `spot`;
+///   a fixed put or floating call requires a minimum at most `spot`.
 /// * `strike_type` - `"fixed"` or `"floating"`.
 ///
 /// # Errors
@@ -134,35 +136,48 @@ pub fn lookback_option_price(
         dividend_yield: div_yield,
         option_type,
     } = market;
-    if !matches!(strike_type, "fixed" | "floating") {
-        return Err(Error::Validation(format!(
-            "unknown strike_type '{strike_type}'; expected 'fixed' or 'floating'"
-        )));
-    }
-    validate_spot_model_inputs("lookback option", spot, rate, div_yield, vol, expiry)?;
-    finstack_quant_core::validation::validate_f64_positive(extremum, "lookback option extremum")?;
-    if strike_type == "fixed" {
-        finstack_quant_core::validation::validate_f64_positive(strike, "lookback option strike")?;
-    } else {
-        finstack_quant_core::validation::validate_f64_finite(strike, "lookback option strike")?;
-    }
-    let value = match (strike_type, option_type) {
-        ("fixed", OptionType::Call) => {
-            fixed_strike_lookback_call(spot, strike, expiry, rate, div_yield, vol, extremum)
-        }
-        ("fixed", OptionType::Put) => {
-            fixed_strike_lookback_put(spot, strike, expiry, rate, div_yield, vol, extremum)
-        }
-        ("floating", OptionType::Call) => {
-            floating_strike_lookback_call(spot, expiry, rate, div_yield, vol, extremum)
-        }
-        ("floating", OptionType::Put) => {
-            floating_strike_lookback_put(spot, expiry, rate, div_yield, vol, extremum)
-        }
+    let fixed = match strike_type {
+        "fixed" => true,
+        "floating" => false,
         _ => {
             return Err(Error::Validation(format!(
                 "unknown strike_type '{strike_type}'; expected 'fixed' or 'floating'"
             )));
+        }
+    };
+    validate_spot_model_inputs("lookback option", spot, rate, div_yield, vol, expiry)?;
+    finstack_quant_core::validation::validate_f64_positive(extremum, "lookback option extremum")?;
+    let tracks_max = matches!(
+        (fixed, option_type),
+        (true, OptionType::Call) | (false, OptionType::Put)
+    );
+    if tracks_max && extremum < spot {
+        return Err(Error::Validation(format!(
+            "lookback maximum {extremum} must be at least current spot {spot}"
+        )));
+    }
+    if !tracks_max && extremum > spot {
+        return Err(Error::Validation(format!(
+            "lookback minimum {extremum} must be at most current spot {spot}"
+        )));
+    }
+    if fixed {
+        finstack_quant_core::validation::validate_f64_positive(strike, "lookback option strike")?;
+    } else {
+        finstack_quant_core::validation::validate_f64_finite(strike, "lookback option strike")?;
+    }
+    let value = match (fixed, option_type) {
+        (true, OptionType::Call) => {
+            fixed_strike_lookback_call(spot, strike, expiry, rate, div_yield, vol, extremum)
+        }
+        (true, OptionType::Put) => {
+            fixed_strike_lookback_put(spot, strike, expiry, rate, div_yield, vol, extremum)
+        }
+        (false, OptionType::Call) => {
+            floating_strike_lookback_call(spot, expiry, rate, div_yield, vol, extremum)
+        }
+        (false, OptionType::Put) => {
+            floating_strike_lookback_put(spot, expiry, rate, div_yield, vol, extremum)
         }
     };
     checked_closed_form_value(value, "lookback option price")
@@ -455,5 +470,56 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("unknown strike_type 'adaptive'"));
+    }
+
+    #[test]
+    fn lookback_rejects_history_excluding_spot_before_pricing_limits() {
+        let spot = 100.0_f64;
+        for (style, option_type, good, bad, bound) in [
+            (
+                "fixed",
+                OptionType::Call,
+                spot.next_up(),
+                spot.next_down(),
+                "maximum",
+            ),
+            (
+                "fixed",
+                OptionType::Put,
+                spot.next_down(),
+                spot.next_up(),
+                "minimum",
+            ),
+            (
+                "floating",
+                OptionType::Call,
+                spot.next_down(),
+                spot.next_up(),
+                "minimum",
+            ),
+            (
+                "floating",
+                OptionType::Put,
+                spot.next_up(),
+                spot.next_down(),
+                "maximum",
+            ),
+        ] {
+            for (time_to_expiry, volatility) in [(0.0, 0.2), (1.0, 0.0), (1.0, 0.2)] {
+                let market = OptionMarketParams {
+                    spot,
+                    strike: 100.0,
+                    rate: 0.02,
+                    volatility,
+                    time_to_expiry,
+                    dividend_yield: 0.01,
+                    option_type,
+                };
+                let error = lookback_option_price(&market, bad, style).unwrap_err();
+                assert!(matches!(error, Error::Validation(message) if message.contains(bound)));
+                assert!(lookback_option_price(&market, good, style).is_ok());
+                assert!(lookback_option_price(&market, spot, style).is_ok());
+            }
+        }
     }
 }

@@ -152,25 +152,26 @@ def test_sabr_grid_coordinates_and_missing_shift(cube: VolCube) -> None:
 def test_swaption_smile_keeps_quote_conventions_and_tenor_order(cube: VolCube) -> None:
     figure = Figure()
     normal, black, shifted = figure.subplots(1, 3)
-    # Independent decimal Hagan expansion at the three forwards, beta 0.5, nu 0.4, rho -0.2.
+    # Independent 80-digit Decimal exact CEV distance with the Hagan midpoint
+    # correction at the three forwards, beta 0.5, nu 0.4, rho -0.2.
     # Normal values are in bp. Black values are decimal vols. Allow only binary64 rounding.
     for convention, panel, expected in (
         (
             "normal",
             normal,
             [
-                [42.80848903598252, 49.0472100577127, 60.418575831482435],
-                [46.05117518102396, 49.05025667462693, 59.110962902905534],
-                [48.572661648323454, 49.5071074490824, 58.350999016407265],
+                [42.80848903598252, 49.057540739895515, 60.509842489845646],
+                [46.051605418757966, 49.052040283650655, 59.15648961725874],
+                [48.57484974212741, 49.507345165348646, 58.37755396972489],
             ],
         ),
         (
             "lognormal",
             black,
             [
-                [0.21444019274433004, 0.19917092560366262, 0.20966983711165726],
-                [0.21491175840259283, 0.18644624299927548, 0.19265402000462076],
-                [0.21713372585105473, 0.18076907792281138, 0.1830492256865773],
+                [0.21444019274433002, 0.19921287371390642, 0.20998648777611334],
+                [0.21491376623234032, 0.1864530225204093, 0.1928023833737648],
+                [0.2171435071748475, 0.18076994589378922, 0.1831325234809983],
             ],
         ),
     ):

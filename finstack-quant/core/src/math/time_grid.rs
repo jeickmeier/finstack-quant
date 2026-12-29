@@ -57,7 +57,6 @@
 use crate::math::interp::exact_f64_eq;
 
 use crate::Result;
-use crate::dates::{Date, DayCount, DayCountContext};
 
 /// Time grid for Monte Carlo simulation.
 ///
@@ -308,44 +307,9 @@ impl TimeGrid {
     }
 }
 
-/// Map a calendar date to a step index using a day-count convention and context.
-///
-/// # Arguments
-///
-/// * `base_date` - Valuation date that defines time zero for the lattice.
-/// * `event_date` - Calendar date to map to the nearest lattice step.
-/// * `maturity_date` - Terminal lattice date that defines the full time span.
-/// * `steps` - Number of uniform lattice intervals between base and maturity.
-/// * `day_count` - Day-count convention used to convert dates to year fractions.
-/// * `ctx` - Supplemental calendar or reference-period data required by `day_count`.
-///
-/// # Errors
-///
-/// Propagates day-count errors, including missing calendars for `Bus252` and
-/// missing coupon frequencies for `ActActIsma`.
-pub fn map_date_to_step(
-    base_date: Date,
-    event_date: Date,
-    maturity_date: Date,
-    steps: usize,
-    day_count: DayCount,
-    ctx: DayCountContext<'_>,
-) -> crate::Result<usize> {
-    let ttm = day_count.year_fraction(base_date, maturity_date, ctx)?;
-    if ttm <= 0.0 || steps == 0 {
-        return Ok(0);
-    }
-    let t_event = day_count
-        .year_fraction(base_date, event_date, ctx)?
-        .clamp(0.0, ttm);
-    let step_index = ((t_event / ttm) * steps as f64).round() as usize;
-    Ok(step_index.min(steps))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use time::macros::date;
 
     #[test]
     fn test_uniform_grid() {
@@ -469,87 +433,5 @@ mod tests {
         for (pair, &dt) in grid.times().windows(2).zip(grid.dts()) {
             assert_eq!(dt, pair[1] - pair[0]);
         }
-    }
-
-    #[test]
-    fn test_map_date_to_step_clamps_and_handles_degenerate_grid() {
-        let base = date!(2024 - 01 - 01);
-        let mid = date!(2024 - 07 - 01);
-        let maturity = date!(2025 - 01 - 01);
-        let after_maturity = date!(2026 - 01 - 01);
-
-        let ctx = DayCountContext::default();
-        let mid_step =
-            map_date_to_step(base, mid, maturity, 12, DayCount::Act365F, ctx).expect("map date");
-        assert_eq!(mid_step, 6);
-        assert_eq!(
-            map_date_to_step(base, after_maturity, maturity, 12, DayCount::Act365F, ctx)
-                .expect("map date"),
-            12
-        );
-        assert_eq!(
-            map_date_to_step(base, mid, base, 12, DayCount::Act365F, ctx).expect("map date"),
-            0
-        );
-        assert_eq!(
-            map_date_to_step(base, mid, maturity, 0, DayCount::Act365F, ctx).expect("map date"),
-            0
-        );
-    }
-
-    #[test]
-    fn map_date_to_step_propagates_missing_day_count_context() {
-        let base = date!(2024 - 01 - 01);
-        let maturity = date!(2025 - 01 - 01);
-
-        assert!(
-            map_date_to_step(
-                base,
-                date!(2024 - 07 - 01),
-                maturity,
-                12,
-                DayCount::ActActIsma,
-                DayCountContext::default(),
-            )
-            .is_err()
-        );
-        assert!(
-            map_date_to_step(
-                base,
-                date!(2024 - 07 - 01),
-                maturity,
-                12,
-                DayCount::Bus252,
-                DayCountContext::default(),
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn map_date_to_step_uses_provided_day_count_context() {
-        use crate::dates::{Tenor, WEEKENDS_ONLY};
-
-        let base = date!(2024 - 01 - 01);
-        let event = date!(2024 - 07 - 01);
-        let maturity = date!(2025 - 01 - 01);
-        let isma = DayCountContext {
-            frequency: Some(Tenor::annual()),
-            coupon_period: Some((base, maturity)),
-            ..Default::default()
-        };
-        assert_eq!(
-            map_date_to_step(base, event, maturity, 12, DayCount::ActActIsma, isma)
-                .expect("ISMA context"),
-            6
-        );
-
-        let bus252 = DayCountContext {
-            calendar: Some(&WEEKENDS_ONLY),
-            ..Default::default()
-        };
-        let step = map_date_to_step(base, event, maturity, 12, DayCount::Bus252, bus252)
-            .expect("Bus252 context");
-        assert!((5..=7).contains(&step));
     }
 }

@@ -199,10 +199,11 @@ pub(crate) fn price_with_components(
     let recovery = targets.recovery_rate;
     let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
     let mut daily_recovery = finstack_quant_core::math::summation::NeumaierAccumulator::default();
-    let mut step_intensity = 0.0;
+    let mut cumulative_hazard =
+        finstack_quant_core::math::summation::NeumaierAccumulator::default();
     for step in 0..=steps {
         let spread_discount = (-spread * targets.times[step]).exp();
-        let survival = targets.survival_probabilities[step];
+        let survival = (-cumulative_hazard.get_total()?).exp();
         let cash_factor = targets.discount_factors[step] * survival * spread_discount;
         let day = step / substeps_per_day;
         let date = as_of + time::Duration::days(day as i64);
@@ -221,11 +222,9 @@ pub(crate) fn price_with_components(
                 outstanding = outstanding_path[balance_cursor].1.amount();
                 balance_cursor += 1;
             }
-            step_intensity = hazard
-                .integrated_hazard_between_dates(date, date + time::Duration::DAY)?
-                / substeps_per_day as f64;
         }
 
+        let step_intensity = targets.integrated_hazards[step];
         // Opening face on the schedule is funded only at issuance. Position
         // direction is applied to the complete claim by the portfolio owner.
         if date >= bond.issue_date && recovery > 0.0 && outstanding != 0.0 {
@@ -239,6 +238,7 @@ pub(crate) fn price_with_components(
             pv.add(recovery_pv)?;
             daily_recovery.add(recovery_pv)?;
         }
+        cumulative_hazard.add(step_intensity)?;
     }
 
     if remaining_cash.next().is_some() {

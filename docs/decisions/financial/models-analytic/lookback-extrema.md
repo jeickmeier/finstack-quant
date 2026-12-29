@@ -201,7 +201,11 @@ Accepted on **2026-11-10** after review of all 21 decisions.
 
 ## Observed scope and input domain
 
-Continuous-lookback call/put formulas with supplied historical maximum/minimum, constant carry/volatility. Dispatch validates positive spot/extremum; fixed strikes must be positive, floating strikes only finite and are unused.
+Continuous-lookback call/put formulas with supplied inclusive maximum/minimum
+and constant carry/volatility. The checked dispatch requires positive spot and
+extremum, with maximum at least spot for fixed calls and floating puts, and
+minimum at most spot for fixed puts and floating calls. Fixed strikes must be
+positive; floating strikes must be finite but are unused.
 
 ## Observed choice and rationale
 
@@ -209,7 +213,11 @@ Closed-form reflected distributions price extrema and historical intrinsic. An a
 
 ## Observed algorithm
 
-Repair max to max(history,S) and min to min(history,S). Fixed call first discounts (max−K)+, then replaces strike with max(K,max) for the future maximum premium; fixed put analogously uses min(K,min). Add vanilla-like terms and reflected CDF terms scaled by σ²/[2(r−q)]. Use log-CDF products for image terms. For |r−q|<1e−7 substitute explicit normal-density/log-ratio limit formulas. Floating call uses the analogous minimum expression; floating put is fixed-call maximum premium plus max exp(−rT)−S exp(−qT). At expiry return observed-extremum intrinsic; zero vol updates extremum with deterministic terminal forward. Floor prices at zero.
+Price from the supplied extremum without adjusting it. Fixed call first
+discounts (max−K)+, then replaces strike with max(K,max) for the future maximum
+premium; fixed put analogously uses min(K,min). Reflected distribution terms
+price the additional movement. At expiry return observed-extremum intrinsic;
+zero vol evolves the validated state along the deterministic path.
 
 ## Observed selection and controls
 
@@ -221,7 +229,9 @@ Prices are per underlying unit; history extrema share spot units. Continuous mon
 
 ## Observed limitations, failure and fallback
 
-Silently repairing inconsistent historical extrema changes supplied state. Negative raw times/volatility take deterministic branches, while checked dispatch rejects them. No discrete fixing schedule, stochastic volatility or jump-extrema law is included.
+An extremum excluding spot errors in checked dispatch before any pricing
+branch; the scalar leaves return NaN for that inconsistency. No discrete
+fixing schedule, stochastic volatility or jump-extrema law is included.
 
 ## Alternatives and tradeoffs
 
@@ -232,8 +242,10 @@ Discrete-path MC can represent actual monitoring but introduces discretization a
 [lookback.rs](../../../../finstack-quant/models/src/closed_form/lookback.rs) and [dispatch.rs](../../../../finstack-quant/models/src/closed_form/dispatch.rs). `test_r_eq_q_limiting_branch_matches_general_formula`, boundary-continuity tests, seasoned-intrinsic cases and `fixed_strike_lookback_otm_matches_monte_carlo` provide limit/invariant/numerical-comparison evidence. [lookback_commodity_regressions.rs](../../../../finstack-quant/models/tests/models/lookback_commodity_regressions.rs) is additional regression evidence. [Haug](../../../REFERENCES.md#haug-2007-option-formulas) is the formula catalogue; table-level provenance for every branch is not established.
 
 The [asset lookback pricer](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/pricer.rs)
-derives effective rates from the dated terminal discount, fills missing
-continuous history with spot and sends the four formula calls separately.
+derives effective rates from the dated terminal discount and includes today's
+eligible spot in the strictly prior extremum before calling checked dispatch.
+At inception the initial observation is spot. This update is not a repair of
+the scalar API's inclusive input.
 Its terminal handling currently resolves spot even when a fixed payoff
 can use a complete extremum. The [product type](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/types.rs)
 also uses the optional strike in volatility dependency metadata. The

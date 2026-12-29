@@ -180,7 +180,7 @@
         "MODELS-ANALYTIC-02"
       ],
       "reason": "Spot/forward d1,d2, Black prices/Greeks and deterministic moneyness branches.",
-      "sha256": "e57d40ee2bb2cb3248d2c3c434f4b19c0d8959120ada5b16a502090e23020cf6"
+      "sha256": "ab55b04dbab23b4e96db2ab7e7e74aa2ee4f4a1958d635f249a2b84c2055ecca"
     },
     {
       "path": "finstack-quant/models/src/closed_form/calculation.rs",
@@ -211,7 +211,7 @@
         "MODELS-ANALYTIC-07"
       ],
       "reason": "Public domain checks, product selectors and arithmetic/fixed-lookback default constants.",
-      "sha256": "4b342aebcf744fd72d7ec93f5cdc5f9765ebd3b323aaf094e2a41614e58d7816"
+      "sha256": "44db05a9ad4b7f964debaa9f5580469a98eee9164dec4c89052438edd68ffa27"
     },
     {
       "path": "finstack-quant/models/src/closed_form/forward.rs",
@@ -220,7 +220,7 @@
         "MODELS-ANALYTIC-02"
       ],
       "reason": "Checked Black76, normal and shifted pricing/Greek wrappers with domain and discount rules.",
-      "sha256": "97a297f222276282ec25fe2d999e5877e7c18e8bd3c1ef71e1e8beb47d1a7f52"
+      "sha256": "f69e1908d7cf7259e3b16e78434ed8e2ada92b88adb60f0099df8417d5490bdc"
     },
     {
       "path": "finstack-quant/models/src/closed_form/heston/fourier_prices.rs",
@@ -286,7 +286,7 @@
         "MODELS-ANALYTIC-06"
       ],
       "reason": "Four continuous lookback formulas, historical-extremum repair and near-zero-carry limits.",
-      "sha256": "44569150cd58a7043b1d58ae48a94760705db79423c9462cb4f7bf8be81d298c"
+      "sha256": "7830698242419efdb82b8eb5facdfd3606193b8b00160361fad9f6af6116fc08"
     },
     {
       "path": "finstack-quant/models/src/closed_form/mod.rs",
@@ -303,7 +303,7 @@
         "MODELS-ANALYTIC-09"
       ],
       "reason": "Module declarations and explicit reexports; no production selection logic.",
-      "sha256": "81bcf78a290af8f4c7bbf664cc4bd04024bccd5abacb827ccf7ae758abf55294"
+      "sha256": "328e4facbabb40efbdbf4d94b810c3bd0555dba31f7f4a3b9f34feb2d2438565"
     },
     {
       "path": "finstack-quant/models/src/closed_form/quanto.rs",
@@ -639,13 +639,49 @@
       "sha256": "20a91eccb5b360aed1f96b50158688764c18435757053dc089fe43478609472d"
     },
     {
-      "path": "finstack-quant/models/src/volatility/sabr/calibration.rs",
+      "path": "finstack-quant/models/src/volatility/sabr/calibration/calibrator.rs",
       "classification": "algorithm",
       "records": [
         "MODELS-ANALYTIC-14"
       ],
-      "reason": "Multistart transformed LM, normalized weights, fit acceptance, auto shifts and numerical ATM alpha pin; production after test helper inspected.",
-      "sha256": "114c6ac10b9bb980e0f111050dbb70c20196e5d3820b6fbe5a7ea43bff62b4a1"
+      "reason": "Transformed calibration, native quote acceptance, displacement selection, and a damped ATM pin using the common alpha derivative.",
+      "sha256": "9fa7ae6005d53f4612434a3a8a41a7a40638219314b17cd51e60de3e85b10146"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/sabr/calibration/fit.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-14"
+      ],
+      "reason": "Prepared exact-CEV observations and quote-family-specific weights and replay.",
+      "sha256": "7576a2a204daba9899b77bed22a7832aa2303447a177ada59648cc099929b6a4"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/sabr/calibration/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-ANALYTIC-14"
+      ],
+      "reason": "Calibration module declarations and numerical parameter bounds.",
+      "sha256": "4f9145365c36cf22f99a3400bb5fb68a4947045cadcab77db521995ec25dc293"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/sabr/calibration/multi_start.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-14"
+      ],
+      "reason": "Deterministic start selection, parameter transforms and the weighted Jacobian from shared physical partials.",
+      "sha256": "baf7fcbf4233d0fc2d4c10c5b344a47384c2137b165cccedf09ddb00be74b850"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/sabr/calibration/tests.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-14"
+      ],
+      "reason": "Production fit replay, physical parameter checks and rejection cases.",
+      "sha256": "f90150afa96bd4232457004fb349c7246ddf23cec1b70d9883d382437c7bae62"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/expansion.rs",
@@ -653,8 +689,18 @@
       "records": [
         "MODELS-ANALYTIC-13"
       ],
-      "reason": "Normal/lognormal SABR formulas, shifted inputs, beta snapping and stable chi/ATM branches.",
-      "sha256": "dc8b05957d428a6657d048a0fe66fb1f1bc81201eeb5c16392eee4bd235c2cbe"
+      "reason": "Signed exact CEV distance, explicit quote domains, Hagan midpoint time correction and analytic fit derivatives.",
+      "sha256": "e826923b3dbf3e7a8df3ba461641ac470d1b19406fe50c553f62d287e2ad1eca"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/tests/sabr_expansion.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-13",
+        "MODELS-ANALYTIC-14"
+      ],
+      "reason": "Checked prepared quote and gradient comparison against independent high-precision fixture values.",
+      "sha256": "dd1fce6155e73318fe64979a7b5edfde9caa695843c0427eccdff06b23f186ee"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/mod.rs",
@@ -665,7 +711,7 @@
         "MODELS-ANALYTIC-15"
       ],
       "reason": "Module declarations and explicit SABR reexports only.",
-      "sha256": "967ee150de8186dcb1e77855ace63668b2cc48dd1b0cb9e03162b2314c59269a"
+      "sha256": "6937c87fa980a12d5227a2b19b23534e668ad7b4ddb66c719b703f7492d5626c"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/parameters.rs",
@@ -675,7 +721,7 @@
         "MODELS-ANALYTIC-14"
       ],
       "reason": "Parameter/serde domain, shift policy and equity/rates convenience defaults.",
-      "sha256": "a4f3e1ac1173033b244d953de4f9a8d97d7b81cb16f7642e2007239e7c4a2254"
+      "sha256": "09c033500492c231bc111504f9ff3812dd3d0caa98572971a57934042a2725f5"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/smile.rs",
@@ -684,7 +730,7 @@
         "MODELS-ANALYTIC-15"
       ],
       "reason": "ATM-vol delta strike approximation, discrete arbitrage diagnostics, greedy price repair and IV reinversion.",
-      "sha256": "1f3c807461759cc5abeec4b4fe7a3a149a79d682548e91a6c985c6451ba06701"
+      "sha256": "8d4f06d1a38e2be8cce53597ee59211348af502beb9841b96806ce939d4ad5e0"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/tests.rs",
@@ -695,7 +741,7 @@
         "MODELS-ANALYTIC-15"
       ],
       "reason": "Test-only SABR formula, known-smile calibration, shifts, stability, delta and arbitrage evidence; no runtime algorithm.",
-      "sha256": "441b65c511196d9844cf10d401cfa8aa1221154af7485a0bf92c0ed32a9773e7"
+      "sha256": "3aa17de65c41c4cd4cdc9aa61da9dd6110b193a79dba650ebea20b9aa94e1292"
     },
     {
       "path": "finstack-quant/models/src/volatility/source.rs",
@@ -713,8 +759,8 @@
       "records": [
         "MODELS-ANALYTIC-18"
       ],
-      "reason": "Raw SVI law/derivatives, moment bounds, transformed LM and maturity-dependent fit threshold.",
-      "sha256": "d4ff4d85c8bb798302df61a6e1ca9f8dae29ee67b624a2dd502a1de4fae23a39"
+      "reason": "Raw SVI law and bounds, transformed LM, native quote replay and mandatory sampled density acceptance.",
+      "sha256": "6d5db59350c1421705afc4053d030f8772604381e3b7be729821937c7cba599a"
     },
     {
       "path": "finstack-quant/models/src/volatility/variance_replication.rs",

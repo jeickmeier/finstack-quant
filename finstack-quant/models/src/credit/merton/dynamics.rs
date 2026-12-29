@@ -31,7 +31,8 @@ pub enum AssetDynamics {
         /// dispersion of the global recovery rate, entering the survival
         /// formula as `a_t² = σ²t + λ²` and the barrier shift `exp(λ²)`.
         barrier_uncertainty: f64,
-        /// Mean recovery rate at default.
+        /// Barrier mean recovery on the model's debt basis, independent of
+        /// the recovery of a priced obligation.
         mean_recovery: f64,
     },
 }

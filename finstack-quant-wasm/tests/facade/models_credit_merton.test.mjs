@@ -104,10 +104,30 @@ test('the three spread conventions are ordered as their assumptions imply', () =
   assert.ok(parSpread > zeroCoupon);
 });
 
+test('zero-coupon spread conventions retain near-par losses', () => {
+  const nearPar = new credit.MertonModel(7.538324933661922, 0.2, 1.0, 0.0);
+  // Credit record 04; independent 95-digit Decimal put and PD references.
+  assert.ok(Math.abs(nearPar.debtSpread(1.0) - 1.466402797233999e-25) < 1e-37);
+  assert.ok(Math.abs(nearPar.impliedSpread(1.0, 0.4) - 4.571911814496338e-24) < 2e-36);
+});
+
 test('CDS calibration recovers asset volatility from an independent par quote', () => {
   const quoteBp = 460.02564288653116;
   const calibrated = credit.MertonModel.fromCdsSpread(quoteBp, 0.4, 80.0, 0.05, 5.0, 100.0, 0.0);
   assert.ok(Math.abs(calibrated.assetVol - 0.25) < 1e-6);
+});
+
+test('CreditGrades retains its origin atom and uses independent maturity recovery', () => {
+  const grades = credit.MertonModel.creditGrades(25.0, 0.5, 80.0, 0.04, 0.3, 0.4);
+  // Credit record 04 inputs; 65-digit Decimal Gaussian and maturity payoff
+  // references, with absolute tolerances for binary64 rounding.
+  for (const pd of grades.defaultProbabilities([0, 1e-320])) {
+    assert.ok(Math.abs(pd - 0.03615177491919228) < 1e-15);
+  }
+  assert.ok(Math.abs(grades.impliedSpread(1, 0.6) - 0.04083060683242615) < 1e-15);
+  const originError = (e) => e.kind === 'validation' && /origin default mass/.test(e.message);
+  assert.throws(() => grades.cdsParSpread(1, 0.6), originError);
+  assert.throws(() => grades.toHazardCurve('CG', '2026-03-01', [1], 0.6, 'act_365f'), originError);
 });
 
 test('target-pd calibration honours the payout rate', () => {
@@ -376,6 +396,7 @@ test('every endogenous-hazard factory is bound and validates (F149)', () => {
   assert.deepEqual(tabular.leverageHazardMap, {
     tabular: { leverage_points: [1.0, 2.0], hazard_points: [0.05, 0.15] },
   });
+
   assert.throws(
     () => H.tabular([], []),
     (e) => e.kind === 'validation'
@@ -385,6 +406,23 @@ test('every endogenous-hazard factory is bound and validates (F149)', () => {
       H.fromJson(
         '{"base_hazard_rate":0.05,"base_leverage":1.5,"leverage_hazard_map":{"tabular":{"leverage_points":[],"hazard_points":[]}}}'
       ),
+    (e) => e.kind === 'validation'
+  );
+});
+
+test('hazard evaluation preserves high knots and checks the post-PIK ratio', () => {
+  const H = credit.EndogenousHazardSpec;
+  // Credit record 05: high intensity and 50-to-60 PIK accretion with assets of 100.
+  const high = H.tabular([0, 1, 2], [0.03, 1e8, 0.05]);
+  assert.equal(high.hazardAtLeverage(1), 1e8);
+  const spec = H.powerLaw(0.03, 0.5, 2);
+  assert.ok(Math.abs(spec.hazardAfterPikAccrual(60, 100) - 0.0432) < 1e-16);
+  assert.throws(
+    () => spec.hazardAfterPikAccrual(60, 0),
+    (e) => e.kind === 'validation'
+  );
+  assert.throws(
+    () => high.hazardAtLeverage(-1),
     (e) => e.kind === 'validation'
   );
 });

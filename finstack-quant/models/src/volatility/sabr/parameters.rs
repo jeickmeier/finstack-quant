@@ -78,6 +78,10 @@ impl SabrParameters {
         SabrParameterData::new(self.alpha, self.beta, self.nu, self.rho, self.shift)
     }
 
+    pub(super) fn with_fit_coordinates(&self, alpha: f64, nu: f64, rho: f64) -> Result<Self> {
+        SabrParameterData::new(alpha, self.beta, nu, rho, self.shift).map(Self::from)
+    }
+
     /// Rates market standard (beta = 0.5).
     ///
     /// # Errors

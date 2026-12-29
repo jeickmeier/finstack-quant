@@ -2041,7 +2041,8 @@ export type AssetDynamics =
          */
         barrier_uncertainty: number;
         /**
-         * Mean recovery rate at default.
+         * Barrier mean recovery on the model's debt basis, independent of
+         * the recovery of a priced obligation.
          */
         mean_recovery: number;
       };
@@ -7845,11 +7846,11 @@ export interface ModelConfig {
    */
   tree_model?: ShortRateTreeModel | null;
   /**
-   * Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+   * Maximum node evaluations per dated equity, commodity or convertible tree. The owner default is 10,000,000.
    */
   tree_node_budget?: number | null;
   /**
-   * Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
+   * Tree step count; dated equity, commodity and convertible lattices treat this as the minimum target for exact event alignment.
    */
   tree_steps?: number | null;
   /**
@@ -10494,8 +10495,8 @@ export interface DynamicRecoverySpec {
  * Specification for endogenous (leverage-dependent) hazard rate.
  *
  * Models the relationship between a firm's leverage and its instantaneous
- * hazard rate, enabling a feedback loop where PIK accrual increases the
- * notional (and hence leverage), which drives the hazard rate higher.
+ * hazard rate, allowing PIK accretion to change the hazard through the
+ * updated debt balance.
  * Deserialization validates the parameters and rejects incomplete or
  * inconsistent tabular calibrations before they can be evaluated.
  */

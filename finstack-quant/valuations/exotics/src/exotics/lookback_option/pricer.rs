@@ -248,10 +248,8 @@ impl Pricer for LookbackOptionMcPricer {
     }
 }
 
-use finstack_quant_models::closed_form::{
-    fixed_strike_lookback_call, fixed_strike_lookback_put, floating_strike_lookback_call,
-    floating_strike_lookback_put,
-};
+use finstack_quant_models::closed_form::lookback_option_price;
+use finstack_quant_models::types::OptionMarketParams;
 
 /// Whether the payoff depends on the running maximum (fixed-strike call,
 /// floating-strike put) rather than the running minimum.
@@ -529,46 +527,39 @@ impl Pricer for LookbackOptionAnalyticalPricer {
             ));
         }
 
-        // Running extremum to date, including the current spot.
+        // The dated instrument holds prior history; continuous monitoring
+        // includes this eligible observation before the inclusive quote.
         let spot_extremum = if tracks_max(lookback) {
             lookback.observed_max.unwrap_or(spot).max(spot)
         } else {
             lookback.observed_min.unwrap_or(spot).min(spot)
         };
 
-        let price = match lookback.lookback_type {
+        let (strike, strike_type) = match lookback.lookback_type {
             LookbackType::FixedStrike => {
-                let strike = lookback.strike.as_ref().ok_or_else(|| {
+                let strike = lookback.strike.ok_or_else(|| {
                     PricingError::model_failure_with_context(
                         "FixedStrike lookback requires a strike",
                         PricingErrorContext::default(),
                     )
                 })?;
-                match lookback.option_type {
-                    finstack_quant_models::types::OptionType::Call => {
-                        fixed_strike_lookback_call(spot, *strike, t, r, q, sigma, spot_extremum)
-                    }
-                    finstack_quant_models::types::OptionType::Put => {
-                        fixed_strike_lookback_put(spot, *strike, t, r, q, sigma, spot_extremum)
-                    }
-                }
+                (strike, "fixed")
             }
-            LookbackType::FloatingStrike => match lookback.option_type {
-                finstack_quant_models::types::OptionType::Call => {
-                    floating_strike_lookback_call(spot, t, r, q, sigma, spot_extremum)
-                }
-                finstack_quant_models::types::OptionType::Put => {
-                    floating_strike_lookback_put(spot, t, r, q, sigma, spot_extremum)
-                }
-            },
+            LookbackType::FloatingStrike => (spot, "floating"),
         };
-
         let currency = lookback.currency;
-        // Closed-form leaves signal out-of-domain input with a NaN sentinel;
-        // convert to an error before `Money::new` panics on non-finite.
-        let price = finstack_quant_models::closed_form::checked_closed_form_value(
-            price,
-            "lookback closed-form price",
+        let price = lookback_option_price(
+            &OptionMarketParams {
+                spot,
+                strike,
+                rate: r,
+                volatility: sigma,
+                time_to_expiry: t,
+                dividend_yield: q,
+                option_type: lookback.option_type,
+            },
+            spot_extremum,
+            strike_type,
         )?;
         let pv = Money::from_model_value(price * lookback.quantity, currency).map_err(|error| {
             finstack_quant_valuations_core::pricer::PricingError::from_core(

@@ -112,9 +112,9 @@ impl MertonReportMeasure {
 /// The result of one [`merton_report`].
 ///
 /// Every per-horizon field aligns with `horizons`. A first-passage model has no
-/// endogenous debt spread and a CreditGrades model fixes its own CDS recovery, so
-/// a measure Rust rejects for the model is `None`, with its message in `errors`,
-/// and the rest of the report stands.
+/// endogenous debt spread, and CreditGrades with origin default mass has no
+/// unconditional CDS proxy. A rejected measure is `None`, with its message
+/// in `errors`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MertonReport {
