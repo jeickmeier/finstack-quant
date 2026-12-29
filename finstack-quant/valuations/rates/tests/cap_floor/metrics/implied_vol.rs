@@ -118,7 +118,7 @@ fn test_implied_vol_round_trips_pricing_vol() {
         )
         .expect("implied vol should solve");
     let implied_vol = *result
-        .measures
+        .get_measures()
         .get("implied_vol")
         .expect("implied_vol measure present");
 
@@ -272,7 +272,7 @@ fn compounded_sofr_implied_vol_round_trip_uses_contractual_coupon_and_payment() 
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("compounded implied vol");
-    let implied_vol = result.measures["implied_vol"];
+    let implied_vol = result.get_measures()["implied_vol"];
     assert!(
         (implied_vol - surface_vol).abs() < 1.0e-4,
         "shared compounded coupon/payment projection should round-trip {surface_vol}, got \
@@ -328,7 +328,7 @@ fn normal_implied_vol_round_trips_non_positive_forward() {
         .expect("normal implied vol");
 
     assert!(
-        (result.measures["implied_vol"] - surface_vol).abs() < 1.0e-6,
+        (result.get_measures()["implied_vol"] - surface_vol).abs() < 1.0e-6,
         "normal implied vol should round-trip a non-positive forward"
     );
 }
@@ -376,7 +376,7 @@ fn shifted_lognormal_implied_vol_round_trips_shifted_domain() {
         .expect("shifted implied vol");
 
     assert!(
-        (result.measures["implied_vol"] - surface_vol).abs() < 1.0e-4,
+        (result.get_measures()["implied_vol"] - surface_vol).abs() < 1.0e-4,
         "shifted-lognormal implied vol should round-trip on shifted positive rates"
     );
 }
@@ -420,7 +420,7 @@ fn same_day_caplet_does_not_synthesize_option_time() {
         )
         .expect("fixed implied vol");
 
-    assert_eq!(result.measures["implied_vol"], 0.0);
+    assert_eq!(result.get_measures()["implied_vol"], 0.0);
 }
 
 #[test]
@@ -471,7 +471,7 @@ fn auto_implied_vol_round_trips_negative_rate_normal_quote() {
         .expect("auto implied vol");
 
     assert!(
-        (result.measures["implied_vol"] - surface_vol).abs() < 1.0e-4,
+        (result.get_measures()["implied_vol"] - surface_vol).abs() < 1.0e-4,
         "Auto implied vol must invert the original normal quote"
     );
 }

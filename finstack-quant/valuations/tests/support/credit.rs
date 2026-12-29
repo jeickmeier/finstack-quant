@@ -278,12 +278,12 @@ pub(crate) fn assert_rate_bucket_reconciliation(
             pricing_options(),
         )
         .expect("parallel and bucketed rate replay");
-    let parallel = result.measures["dv01"];
+    let parallel = result.get_measures()["dv01"];
     let base = "bucketed_dv01::";
     let mut bucket_sum = 0.0;
     let mut bucket_count = 0usize;
     for (_, value) in result
-        .measures
+        .get_measures()
         .iter()
         .filter(|(id, _)| id.as_str().starts_with(base))
     {
@@ -295,7 +295,7 @@ pub(crate) fn assert_rate_bucket_reconciliation(
         bucket_count += 1;
     }
     assert!(bucket_count > 0, "rate buckets are required");
-    let reported = result.measures["bucketed_dv01"];
+    let reported = result.get_measures()["bucketed_dv01"];
     assert!(
         (bucket_sum - reported).abs() <= 1e-8 * bucket_sum.abs().max(1.0),
         "{} per-bucket sum {bucket_sum} vs scalar bucketed_dv01 {reported}",

@@ -281,7 +281,7 @@ fn test_time_roll_with_bond_carry() {
     // No intervening cash. Tolerance covers floating-point discounting.
     assert!((pv_base - 105.68995841315838).abs() < 1e-10);
     assert!((rolled.value.amount() - 105.88215057954622).abs() < 1e-10);
-    assert!((rolled.measures["theta"] - 0.005829996716286701).abs() < 1e-10);
+    assert!((rolled.get_measures()["theta"] - 0.005829996716286701).abs() < 1e-10);
     let roll = report.time_roll.expect("roll details");
     assert!(roll.failed_instruments.is_empty());
     assert_eq!(roll.instrument_carry.len(), 1);

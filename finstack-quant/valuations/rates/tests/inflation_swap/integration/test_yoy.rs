@@ -144,7 +144,7 @@ fn test_yoy_inflation01_is_finite_and_nonzero() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("Inflation01 should compute")
-        .measures
+        .get_measures()
         .get("inflation01")
         .expect("inflation01 measure");
 

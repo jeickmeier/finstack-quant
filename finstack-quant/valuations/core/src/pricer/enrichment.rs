@@ -1,6 +1,5 @@
 //! Private metric enrichment for registry-dispatched valuation results.
 
-use super::registry::attach_metric_measures;
 use super::{ModelKey, PricerRegistry, PricingError, PricingErrorContext};
 use crate::instruments::Instrument;
 use crate::instruments::lifecycle::{MetricBuildOptions, compute_metrics_dyn};
@@ -49,12 +48,6 @@ pub(super) fn enrich(
         mut base_result,
     } = request;
     let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
-    if !base_result.measures.is_empty() {
-        for (metric_id, &value) in &base_result.measures {
-            crate::metrics::registry::validate_measure(metric_id, value)
-                .map_err(|error| PricingError::from_core(error, err_ctx()))?;
-        }
-    }
     // The pricer's seed serves this request's metric evaluation only; the
     // returned result does not carry it.
     let pricer_seed = base_result.metric_seed.take();
@@ -106,7 +99,7 @@ pub(super) fn enrich(
                     model,
                     Arc::clone(&pricer_registry),
                 ),
-                pricer_measures: base_result.measures.clone(),
+                pricer_measures: base_result.get_measures().clone(),
                 pricer_seed,
             },
         )
@@ -135,7 +128,7 @@ pub(super) fn enrich(
     } else {
         compute(native(), metrics, pricer_seed)
     };
-    match batch.and_then(|measures| attach_metric_measures(&mut base_result, measures)) {
+    match batch.and_then(|measures| base_result.attach_metric_measures(measures)) {
         Ok(()) => Ok(finish(base_result)),
         Err(error) if retain => Ok(finish(withheld_batch(
             base_result,
@@ -152,12 +145,12 @@ pub(super) fn stamp_metric_conventions(
     instrument: &dyn Instrument,
     metric_registry: Option<&crate::metrics::MetricRegistry>,
 ) {
-    if result.measures.is_empty() {
+    if result.get_measures().is_empty() {
         return;
     }
     let registry = metric_registry.unwrap_or_else(|| instrument.family().metrics());
     let kind = instrument.key();
-    for key in result.measures.keys() {
+    result.stamp_conventions(|key| {
         let mut convention = registry
             .declared_convention(key, kind)
             .unwrap_or_else(|| key.convention_for(kind));
@@ -168,11 +161,11 @@ pub(super) fn stamp_metric_conventions(
         {
             // The target selects the quote unit only at pricing time.
             convention.unit = config.target.unit();
-            result.metric_conventions.insert(key.clone(), convention);
-        } else if convention.normalization.is_some() {
-            result.metric_conventions.insert(key.clone(), convention);
+            Some(convention)
+        } else {
+            convention.normalization.is_some().then_some(convention)
         }
-    }
+    });
 }
 
 pub(super) fn withheld_batch(
@@ -190,7 +183,7 @@ pub(super) fn withheld_batch(
     };
     let withheld_metrics = metrics
         .iter()
-        .filter(|id| Some(*id) != metric_id.as_ref() && !base.measures.contains_key(*id))
+        .filter(|id| Some(*id) != metric_id.as_ref() && !base.get_measures().contains_key(*id))
         .cloned()
         .collect();
     base.metric_failure = Some(Box::new(crate::results::MetricFailure {
@@ -322,7 +315,9 @@ mod tests {
             Money::new(123.0, Currency::USD).expect("money"),
         )
         .with_metric_seed(Arc::new(NativeSeed));
-        base_result.measures.insert(MetricId::ExpectedLoss, 42.0);
+        base_result
+            .set_measure(MetricId::ExpectedLoss, 42.0)
+            .expect("finite measure");
         let original_meta = serde_json::to_value(&base_result.meta).expect("metadata");
         let result = enrich(
             EnrichmentRequest {
@@ -424,7 +419,7 @@ mod tests {
         assert_eq!(result.metric(MetricId::ZSpread), Some(1.0));
         assert_eq!(result.metric(MetricId::Dv01), Some(2.0));
         assert_eq!(
-            result.measures.keys().cloned().collect::<Vec<_>>(),
+            result.get_measures().keys().cloned().collect::<Vec<_>>(),
             vec![MetricId::ZSpread, MetricId::Dv01, MetricId::ExpectedLoss]
         );
     }
@@ -469,7 +464,7 @@ mod tests {
             *probe.visits.lock().expect("visits"),
             vec![(true, false), (false, true)]
         );
-        assert_eq!(result.measures.len(), 1);
+        assert_eq!(result.get_measures().len(), 1);
         assert_eq!(result.metric(MetricId::ExpectedLoss), Some(42.0));
         let failure = result.metric_failure.expect("missing native calculator");
         assert_eq!(failure.metric_id, Some(MetricId::Gamma));
@@ -484,28 +479,9 @@ mod tests {
             as_of,
             Money::new(123.0, Currency::USD).expect("money"),
         );
-        base_result
-            .measures
-            .insert(MetricId::ExpectedLoss, f64::NAN);
-        let err = enrich(
-            EnrichmentRequest {
-                instrument: &Probe::default(),
-                instrument_owner: None,
-                model: ModelKey::Discounting,
-                market: &MarketContext::new(),
-                as_of,
-                cfg: None,
-                market_history: None,
-                metric_registry: None,
-                recalibration_provider: None,
-                pricer_registry: Arc::new(PricerRegistry::new()),
-                retain_base_on_metric_failure: false,
-                shared_market: None,
-                base_result,
-            },
-            &[],
-        )
-        .expect_err("a nonfinite model measure must fail pricing");
+        let err = base_result
+            .set_measure(MetricId::ExpectedLoss, f64::NAN)
+            .expect_err("a nonfinite model measure must fail pricing");
         assert!(err.to_string().contains("expected_loss"));
     }
 

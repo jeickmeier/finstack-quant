@@ -93,11 +93,11 @@ fn test_plain_bond_quoted_price_bucketed_dv01_nonzero() {
 
     // March 18 settlement. The quoted scalar is the analytical 30/360
     // yield derivative, while the buckets shock the discount curve.
-    assert!((result.measures["z_spread"] + 0.0024615594980830213).abs() < 1e-11);
-    assert!((result.measures["dv01"] + 8024.702762224257).abs() < 1e-6);
-    assert!((result.measures["bucketed_dv01"] + 8229.606763017364).abs() < 1e-6);
+    assert!((result.get_measures()["z_spread"] + 0.0024615594980830213).abs() < 1e-11);
+    assert!((result.get_measures()["dv01"] + 8024.702762224257).abs() < 1e-6);
+    assert!((result.get_measures()["bucketed_dv01"] + 8229.606763017364).abs() < 1e-6);
     for (tenor, expected, _) in BUCKETS {
-        let actual = result.measures[format!("bucketed_dv01::USD-OIS::{tenor}").as_str()];
+        let actual = result.get_measures()[format!("bucketed_dv01::USD-OIS::{tenor}").as_str()];
         assert!((actual - expected).abs() < 1e-6, "{tenor} {actual}");
     }
 }
@@ -121,10 +121,10 @@ fn fixed_bond_dv01_matches_full_repricing_in_every_bucket() {
         )
         .expect("no-quote bond bucketed DV01 should compute");
 
-    assert!((result.measures["dv01"] + 8037.616516574286).abs() < 1e-6);
-    assert!((result.measures["bucketed_dv01"] + 8037.616454669274).abs() < 1e-6);
+    assert!((result.get_measures()["dv01"] + 8037.616516574286).abs() < 1e-6);
+    assert!((result.get_measures()["bucketed_dv01"] + 8037.616454669274).abs() < 1e-6);
     for (tenor, _, expected) in BUCKETS {
-        let actual = result.measures[format!("bucketed_dv01::USD-OIS::{tenor}").as_str()];
+        let actual = result.get_measures()[format!("bucketed_dv01::USD-OIS::{tenor}").as_str()];
         assert!((actual - expected).abs() < 1e-6, "{tenor} {actual}");
     }
 }

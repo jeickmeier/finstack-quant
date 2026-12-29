@@ -366,7 +366,7 @@ def _market_history_text() -> str:
         {"date": "2024-01-11", "shifts": shift(-0.0005)},
         {"date": "2024-01-10", "shifts": shift(0.0020)},
     ]
-    return MarketHistory(AS_OF, 3, scenarios).to_json()
+    return MarketHistory(AS_OF, scenarios).to_json()
 
 
 HESTON_CONTRACT = {

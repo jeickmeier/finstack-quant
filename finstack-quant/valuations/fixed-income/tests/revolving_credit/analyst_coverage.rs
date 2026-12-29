@@ -100,8 +100,8 @@ fn metrics(facility: &RevolvingCredit, model: ModelKey) -> (f64, f64, f64) {
         .expect("price with metrics");
     (
         result.value.amount(),
-        result.measures[&MetricId::custom("utilization_rate")],
-        result.measures[&MetricId::custom("available_capacity")],
+        result.get_measures()[&MetricId::custom("utilization_rate")],
+        result.get_measures()[&MetricId::custom("available_capacity")],
     )
 }
 
@@ -514,8 +514,8 @@ fn capacity_metrics_read_the_stepped_commitment() {
             Default::default(),
         )
         .expect("metrics");
-    let util = result.measures[&MetricId::custom("utilization_rate")];
-    let avail = result.measures[&MetricId::custom("available_capacity")];
+    let util = result.get_measures()[&MetricId::custom("utilization_rate")];
+    let avail = result.get_measures()[&MetricId::custom("available_capacity")];
     assert!((util - 0.833_333_333_333_333_4).abs() < 1e-12, "{util}");
     assert!((avail - 1_000_000.0).abs() < 1e-6, "{avail}");
 }
@@ -787,7 +787,9 @@ fn letters_of_credit_reduce_availability_and_pay_lc_and_fronting_fees() {
             Default::default(),
         )
         .expect("metrics");
-    assert!((result.measures[&MetricId::custom("available_capacity")] - 5_000_000.0).abs() < 1e-6);
+    assert!(
+        (result.get_measures()[&MetricId::custom("available_capacity")] - 5_000_000.0).abs() < 1e-6
+    );
 }
 
 /// An LC issuance inside a period slices the accrual: the LC fee for the
@@ -986,7 +988,7 @@ fn quote_metric(facility: &RevolvingCredit, market: &MarketContext, id: MetricId
             Default::default(),
         )
         .expect("metric");
-    result.measures[&id]
+    result.get_measures()[&id]
 }
 
 /// A par quote on a fully drawn facility solves to its contractual margin
@@ -1175,11 +1177,11 @@ fn measure(facility: &RevolvingCredit, market: &MarketContext, id: MetricId) -> 
         )
         .expect("metric");
     result
-        .measures
+        .get_measures()
         .iter()
         .find(|(k, _)| k.to_string().starts_with(&id.to_string()))
         .map(|(_, v)| *v)
-        .unwrap_or_else(|| panic!("metric {id} missing from {:?}", result.measures))
+        .unwrap_or_else(|| panic!("metric {id} missing from {:?}", result.get_measures()))
 }
 
 /// A positive `leq` without any default model is rejected by the standalone
@@ -1440,7 +1442,7 @@ fn oid_effective_rate_exceeds_the_running_rate_with_an_upfront_fee() {
             .expect("metrics")
     };
     let result = run(&with_fee);
-    let eir = result.measures[&MetricId::OidEirRate];
+    let eir = result.get_measures()[&MetricId::OidEirRate];
     // 7% ACT/360 quarterly coupon: the money-weighted running rate is a
     // little above 7% on an annual basis; a 2% discount adds ~70 bp a year
     // over three years.
@@ -1452,7 +1454,7 @@ fn oid_effective_rate_exceeds_the_running_rate_with_an_upfront_fee() {
             include_fees: false,
         },
     );
-    let plain = run(&without_fees).measures[&MetricId::OidEirRate];
+    let plain = run(&without_fees).get_measures()[&MetricId::OidEirRate];
     assert!(
         plain < eir && plain > 0.069 && plain < 0.075,
         "plain {plain}"
@@ -1479,21 +1481,20 @@ fn oid_effective_rate_is_requestable_directly() {
                 Default::default(),
             )
             .expect("metrics")
-            .measures
     };
     let rate = MetricId::OidEirRate;
     let total = MetricId::OidEirAmortization;
     let direct = run(&["oid_eir_rate"]);
     let side = run(&["oid_eir_amortization"]);
-    assert_eq!(direct[&rate], side[&rate]);
-    assert_eq!(direct[&total], side[&total]);
+    assert_eq!(direct.get_measures()[&rate], side.get_measures()[&rate]);
+    assert_eq!(direct.get_measures()[&total], side.get_measures()[&total]);
     for ids in [
         ["oid_eir_rate", "oid_eir_amortization"],
         ["oid_eir_amortization", "oid_eir_rate"],
     ] {
         let both = run(&ids);
-        assert_eq!(both[&rate], direct[&rate]);
-        assert_eq!(both[&total], direct[&total]);
+        assert_eq!(both.get_measures()[&rate], direct.get_measures()[&rate]);
+        assert_eq!(both.get_measures()[&total], direct.get_measures()[&total]);
     }
 }
 
@@ -1683,7 +1684,9 @@ fn accordion_allows_draws_above_the_opening_commitment() {
         .expect("metrics");
     // 15M commitment less the 8M anchor balance once the accordion is in
     // force and before the scheduled draw.
-    assert!((result.measures[&MetricId::custom("available_capacity")] - 7_000_000.0).abs() < 1e-6);
+    assert!(
+        (result.get_measures()[&MetricId::custom("available_capacity")] - 7_000_000.0).abs() < 1e-6
+    );
 }
 
 /// A commitment step dated before the valuation date is history: the

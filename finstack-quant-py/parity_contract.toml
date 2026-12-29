@@ -3004,6 +3004,7 @@ js = "valuations.composite"
 types = { CompositeExposureReport = "CompositeExposureReport", CompositeHistoryResult = "CompositeHistoryResult", CompositeInstrument = "CompositeInstrument", CompositeLegSpec = "CompositeLegSpec", CompositeRebalanceResult = "CompositeRebalanceResult", CompositeSpec = "CompositeSpec", CompositeState = "CompositeState", RebalanceRule = "RebalanceRule", WeightingMethod = "WeightingMethod" }
 
 [parity.modules."finstack_quant.valuations.instruments"]
+# MarketHistory uses all supplied scenarios. Both hosts expose the same wire fields.
 js = "valuations.instruments"
 constructors = { CdsTrancheParams = "valuations.instruments.cdsTrancheParams", FutureOptionTerms = "valuations.instruments.futureOptionTerms", ListedFutureTerms = "valuations.instruments.listedFutureTerms" }
 literal_constructors = { MarketScenario = "Pairs the supplied date with its risk-factor shifts in the wire record.", RiskFactorShift = "Pairs the supplied risk factor with its move in the wire record." }
@@ -3750,6 +3751,7 @@ excluded = { to_issues_table = "arrow", to_position_table = "arrow" }
 renames = { collapse_to_base_by_date_kind = { js = "portfolio.collapseToBaseByDateKind", reason = "WASM results are plain objects; the Rust PortfolioCashflows::collapse_to_base_by_date_kind method is a free function taking the object" }, net_in_currency_by_date = { js = "portfolio.netInCurrencyByDate", reason = "WASM results are plain objects; the Rust PortfolioCashflows::net_in_currency_by_date method is a free function taking the object" } }
 
 [parity.members."finstack_quant.portfolio.PortfolioMetrics"]
+# Both hosts report incomplete risk batches through degraded_positions.
 excluded = { to_bucketed_table = "arrow", to_position_metrics_table = "arrow", to_position_table = "arrow" }
 renames = { get_metric = { js = "portfolio.portfolioMetricsGetMetric", reason = "WASM results are plain objects; the Rust PortfolioMetrics::get_metric method is a free function taking the object" }, get_position_metrics = { js = "portfolio.portfolioMetricsGetPositionMetrics", reason = "WASM results are plain objects; the Rust PortfolioMetrics::get_position_metrics method is a free function taking the object" }, get_total = { js = "portfolio.portfolioMetricsGetTotal", reason = "WASM results are plain objects; the Rust PortfolioMetrics::get_total method is a free function taking the object" }, metric_series = { js = "portfolio.portfolioMetricsSeries", reason = "WASM results are plain objects; the Rust PortfolioMetrics::metric_series method is a free function taking the object" }, require_total = { js = "portfolio.portfolioMetricsRequireTotal", reason = "WASM results are plain objects; the Rust PortfolioMetrics::require_total method is a free function taking the object" } }
 

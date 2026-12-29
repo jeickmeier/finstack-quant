@@ -59,7 +59,7 @@ fn test_implied_vol_metric() {
         )
         .unwrap();
 
-    let iv_metric = *result.measures.get("implied_vol").unwrap();
+    let iv_metric = *result.get_measures().get("implied_vol").unwrap();
 
     relative_eq(iv_metric, target_vol, 1e-6, "IV from metric");
 }

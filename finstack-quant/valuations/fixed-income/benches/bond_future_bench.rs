@@ -45,15 +45,22 @@ fn check_valuation(
 ) {
     check_money(&result.value, Currency::USD);
     assert!((result.value.amount() - MARK_USD).abs() < 1e-8);
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
     if metrics.contains(&MetricId::Dv01) {
-        assert!((result.measures[&MetricId::Dv01] + 421.551_001_880_471_8).abs() < 1e-8);
+        assert!((result.get_measures()[&MetricId::Dv01] + 421.551_001_880_471_8).abs() < 1e-8);
     }
     if metrics.contains(&MetricId::Theta) {
-        assert!(result.measures[&MetricId::Theta].abs() < 1e-8);
+        assert!(result.get_measures()[&MetricId::Theta].abs() < 1e-8);
     }
     if metrics.contains(&MetricId::BucketedDv01) {
-        assert!((result.measures[&MetricId::BucketedDv01] + 421.550_994_894_987_64).abs() < 1e-8);
+        assert!(
+            (result.get_measures()[&MetricId::BucketedDv01] + 421.550_994_894_987_64).abs() < 1e-8
+        );
         let expected = [
             ("3m", 20.905_845_081_850_17),
             ("6m", -1.021_999_627_968_309_4),
@@ -73,7 +80,7 @@ fn check_valuation(
         );
         for (tenor, amount) in expected {
             let key = MetricId::composite(&MetricId::BucketedDv01, &["USD-TREASURY", tenor]);
-            assert!((result.measures[&key] - amount).abs() < 1e-8, "{key}");
+            assert!((result.get_measures()[&key] - amount).abs() < 1e-8, "{key}");
         }
     }
 }

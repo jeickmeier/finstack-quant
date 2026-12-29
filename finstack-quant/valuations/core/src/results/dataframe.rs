@@ -3,7 +3,7 @@
 //! Provides row-oriented helpers to convert valuation results into
 //! flat, generic structures suitable for Polars/Pandas DataFrame
 //! construction. No metric is special-cased: every entry in
-//! [`ValuationResult::measures`] becomes a named column.
+//! [`ValuationResult::get_measures`] becomes a named column.
 
 use super::ValuationResult;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
@@ -74,7 +74,7 @@ impl ValuationResult {
     /// consumes bucketed risk in: filter on `metric`, pivot on
     /// `curve`/`bucket`.
     pub fn to_long_rows(&self) -> Vec<ValuationLongRow> {
-        self.measures
+        self.get_measures()
             .iter()
             .map(|(id, &value)| Self::measure_to_long_row(id.base(), id, value))
             .collect()
@@ -220,7 +220,7 @@ impl ValuationResult {
     /// hard-coded or renamed.
     pub fn to_row(&self) -> ValuationRow {
         let measures = self
-            .measures
+            .get_measures()
             .iter()
             .map(|(id, &v)| (id.to_string(), v))
             .collect();
@@ -286,7 +286,8 @@ mod tests {
             jan15(),
             Money::new(0.0, Currency::USD).expect("valid money fixture"),
         )
-        .with_measures(measures);
+        .with_measures(measures)
+        .expect("finite measures");
         let rows = result.to_series_rows("bucketed_cs01");
         let order: Vec<(&str, &str)> = rows
             .iter()
@@ -320,7 +321,8 @@ mod tests {
             jan15(),
             Money::new(1_042_315.67, Currency::USD).expect("valid money fixture"),
         )
-        .with_measures(measures);
+        .with_measures(measures)
+        .expect("finite measures");
 
         let row = result.to_row();
 
@@ -337,15 +339,18 @@ mod tests {
     #[test]
     fn stacked_tables_preserve_row_order_and_missing_metric_cells() {
         let pv = Money::from((1_i64, Currency::USD));
-        let first = ValuationResult::stamped("FIRST", jan15(), pv).with_measures(IndexMap::from([
-            (MetricId::Ytm, 0.05),
-            (MetricId::Dv01, 1.0),
-        ]));
-        let second =
-            ValuationResult::stamped("SECOND", jan15(), pv).with_measures(IndexMap::from([
+        let first = ValuationResult::stamped("FIRST", jan15(), pv)
+            .with_measures(IndexMap::from([
+                (MetricId::Ytm, 0.05),
+                (MetricId::Dv01, 1.0),
+            ]))
+            .expect("finite measures");
+        let second = ValuationResult::stamped("SECOND", jan15(), pv)
+            .with_measures(IndexMap::from([
                 (MetricId::Convexity, 2.0),
                 (MetricId::Dv01, 3.0),
-            ]));
+            ]))
+            .expect("finite measures");
         let table = ValuationResult::concat([&first, &second]).expect("valid result table");
 
         assert_eq!(
@@ -396,6 +401,7 @@ mod tests {
         );
         let rows = ValuationResult::stamped("L", jan15(), Money::from((1_i64, Currency::USD)))
             .with_measures(measures)
+            .expect("finite measures")
             .to_long_rows();
 
         let shape = |row: &ValuationLongRow| {
@@ -441,7 +447,8 @@ mod tests {
 
         let result =
             ValuationResult::stamped("BOND-ORDER", jan15(), Money::from((1_i64, Currency::USD)))
-                .with_measures(measures);
+                .with_measures(measures)
+                .expect("finite measures");
 
         let row = result.to_row();
         let keys: Vec<&str> = row.measures.keys().map(String::as_str).collect();
@@ -459,6 +466,7 @@ mod tests {
             Money::from((1_000_000_i64, Currency::USD)),
         )
         .with_measures(measures)
+        .expect("finite measures")
         .to_row();
 
         let json = serde_json::to_string(&row).expect("should serialize");

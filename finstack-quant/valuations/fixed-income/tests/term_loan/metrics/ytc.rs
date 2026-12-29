@@ -65,7 +65,7 @@ fn test_ytc_uses_quoted_clean_price_pct_when_present() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytc_base = *base.measures.get("ytc").unwrap();
+    let ytc_base = *base.get_measures().get("ytc").unwrap();
     assert!(
         ytc_base.is_finite() && ytc_base > 0.0,
         "Expected positive finite YTC before quoting, got {ytc_base}"
@@ -81,7 +81,7 @@ fn test_ytc_uses_quoted_clean_price_pct_when_present() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytc_quoted = *quoted.measures.get("ytc").unwrap();
+    let ytc_quoted = *quoted.get_measures().get("ytc").unwrap();
 
     assert!(
         ytc_quoted > ytc_base,

@@ -103,7 +103,7 @@ pub(crate) fn run_pricing_fixture(
                 result.value.amount()
             } else {
                 *result
-                    .measures
+                    .get_measures()
                     .get(metric.as_str())
                     .ok_or_else(|| format!("result missing metric '{metric}' for '{model}'"))?
             };
@@ -272,7 +272,7 @@ mod tests {
             let native = if key == "npv" {
                 direct.value.amount()
             } else {
-                direct.measures[key.as_str()]
+                direct.get_measures()[key.as_str()]
             };
             assert_eq!(actuals[key], native, "{} {key}", fixture.metadata.name);
         }
@@ -330,7 +330,7 @@ mod tests {
                 &["implied_vol".to_string()],
             )
             .unwrap_or_else(|err| panic!("{path}: {err}"));
-            let implied_vol = result.measures["implied_vol"];
+            let implied_vol = result.get_measures()["implied_vol"];
             assert!(
                 (implied_vol - flat_vol).abs() < SIGMA_TOLERANCE,
                 "{path}: implied vol {implied_vol} vs QuantLib input {flat_vol}"
@@ -442,7 +442,7 @@ mod tests {
             &["asw_market".to_string()],
         )
         .expect("price IBM ASW");
-        let actual = result.measures["asw_market"];
+        let actual = result.get_measures()["asw_market"];
         let expected = fixture.expected["asw_market"];
         let tolerance = fixture.tolerances["asw_market"]
             .abs
@@ -754,11 +754,15 @@ mod tests {
             .unwrap();
             assert_close_relative(result.value.amount(), fixture.expected["npv"], 2e-10);
             assert_close(
-                result.measures["z_spread"],
+                result.get_measures()["z_spread"],
                 fixture.expected["z_spread"],
                 1e-10,
             );
-            assert_close_relative(result.measures["cs01"], fixture.expected["cs01"], 2e-10);
+            assert_close_relative(
+                result.get_measures()["cs01"],
+                fixture.expected["cs01"],
+                2e-10,
+            );
         }
     }
 
@@ -809,6 +813,6 @@ mod tests {
         assert_close(discount, -3_082.607_641_989_365, 1e-6);
         assert_close(projection, 2_825.457_191_979_512_6, 1e-6);
         assert_close(combined, fixture.expected["dv01"], 1e-6);
-        assert_close(registry_result.measures["dv01"], combined, 1e-8);
+        assert_close(registry_result.get_measures()["dv01"], combined, 1e-8);
     }
 }

@@ -350,30 +350,30 @@ impl Pricer for CmsSpreadOptionPricer {
             )
         })?;
         let mut result = ValuationResult::stamped(option.id.as_str(), as_of, value);
-        result.measures.insert(
+        result.set_measure(
             MetricId::custom("long_cms_forward"),
             data.long_leg.forward_rate,
-        );
-        result.measures.insert(
+        )?;
+        result.set_measure(
             MetricId::custom("short_cms_forward"),
             data.short_leg.forward_rate,
-        );
-        result.measures.insert(
+        )?;
+        result.set_measure(
             MetricId::custom("long_cms_convexity_adjustment"),
             data.long_leg.convexity_adjustment,
-        );
-        result.measures.insert(
+        )?;
+        result.set_measure(
             MetricId::custom("short_cms_convexity_adjustment"),
             data.short_leg.convexity_adjustment,
-        );
-        result.measures.insert(
+        )?;
+        result.set_measure(
             MetricId::custom("cms_spread_forward"),
             data.long_leg.adjusted_forward_rate - data.short_leg.adjusted_forward_rate,
-        );
-        result.measures.insert(
+        )?;
+        result.set_measure(
             MetricId::custom("cms_spread_correlation"),
             option.correlation,
-        );
+        )?;
         Ok(result)
     }
 
@@ -669,7 +669,7 @@ mod tests {
             let call = pricer.price_dyn(&inst, &market, as_of).expect("call");
             inst.option_type = OptionType::Put;
             let put = pricer.price_dyn(&inst, &market, as_of).expect("put");
-            let mean = call.measures[&MetricId::custom("cms_spread_forward")];
+            let mean = call.get_measures()[&MetricId::custom("cms_spread_forward")];
             assert!((mean - 0.000_649_087_531_912_312_4).abs() < 1e-14);
             assert!(
                 (call.value.amount() - call_usd).abs() < 5e-7,

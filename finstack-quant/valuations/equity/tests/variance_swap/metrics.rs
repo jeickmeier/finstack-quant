@@ -34,7 +34,7 @@ fn test_variance_notional_returns_correct_amount() {
         )
         .unwrap();
     let notional = *result
-        .measures
+        .get_measures()
         .get(MetricId::VarianceNotional.as_str())
         .unwrap();
 
@@ -59,7 +59,7 @@ fn test_strike_vol_is_square_root_of_strike_variance() {
         )
         .unwrap();
     let strike_vol = *result
-        .measures
+        .get_measures()
         .get(MetricId::VarianceStrikeVol.as_str())
         .unwrap();
 
@@ -84,7 +84,7 @@ fn test_time_to_maturity_before_maturity_is_positive() {
         )
         .unwrap();
     let ttm = *result
-        .measures
+        .get_measures()
         .get(MetricId::VarianceTimeToMaturity.as_str())
         .unwrap();
 
@@ -109,7 +109,7 @@ fn test_time_to_maturity_at_maturity_is_zero() {
         )
         .unwrap();
     let ttm = *result
-        .measures
+        .get_measures()
         .get(MetricId::VarianceTimeToMaturity.as_str())
         .unwrap();
 
@@ -142,7 +142,7 @@ fn test_time_to_maturity_decreases_over_time() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap()
-            .measures[MetricId::VarianceTimeToMaturity.as_str()]
+            .get_measures()[MetricId::VarianceTimeToMaturity.as_str()]
         })
         .collect();
 
@@ -191,7 +191,7 @@ fn test_realized_variance_matches_series_calculation() {
         )
         .unwrap();
     let rv = *result
-        .measures
+        .get_measures()
         .get(MetricId::RealizedVariance.as_str())
         .unwrap();
 
@@ -217,7 +217,7 @@ fn test_expected_variance_before_start_uses_implied_vol() {
         )
         .unwrap();
     let ev = *result
-        .measures
+        .get_measures()
         .get(MetricId::ExpectedVariance.as_str())
         .unwrap();
 
@@ -240,11 +240,11 @@ fn test_expected_variance_blends_realized_and_forward_mid_period() {
     // Seven of thirteen weekly returns complete. Six remain, including the
     // partial move from 5020 to 5000, with payment 40 days away at 2%.
     assert!(
-        (result.measures[MetricId::ExpectedVariance.as_str()] - 0.017710672063585613).abs()
+        (result.get_measures()[MetricId::ExpectedVariance.as_str()] - 0.017710672063585613).abs()
             < EPSILON
     );
     assert!(
-        (result.measures[MetricId::VarianceVega.as_str()] - 460527.97817343625).abs()
+        (result.get_measures()[MetricId::VarianceVega.as_str()] - 460527.97817343625).abs()
             < LOOSE_EPSILON
     );
 }
@@ -298,13 +298,13 @@ fn annual_flat_quote_risk_includes_carry_and_discount_exactly_once() {
             (MetricId::Dv01, dv01),
             (MetricId::BucketedDv01, dv01),
         ] {
-            let actual = result.measures[id.as_str()];
+            let actual = result.get_measures()[id.as_str()];
             assert!(
                 (actual - target).abs() < LOOSE_EPSILON,
                 "{id:?} got {actual} vs {target}"
             );
         }
-        assert!((result.measures["bucketed_dv01::USD_OIS::1y"] - dv01).abs() < LOOSE_EPSILON);
+        assert!((result.get_measures()["bucketed_dv01::USD_OIS::1y"] - dv01).abs() < LOOSE_EPSILON);
     }
     // The curve also supplies forward carry. Both the parallel and bucket
     // reprices therefore measure direct curve risk, with no rates held fixed.
@@ -344,9 +344,11 @@ fn surface_quote_risk_reflects_the_actual_strike_grid() {
         )
         .unwrap();
     assert!((result.value.amount() - 99.8403069728576).abs() < LOOSE_EPSILON);
-    assert!((result.measures[MetricId::Vega.as_str()] - 3930.2767128801643).abs() < LOOSE_EPSILON);
     assert!(
-        (result.measures[MetricId::VarianceVega.as_str()] - 980198.6733067553).abs()
+        (result.get_measures()[MetricId::Vega.as_str()] - 3930.2767128801643).abs() < LOOSE_EPSILON
+    );
+    assert!(
+        (result.get_measures()[MetricId::VarianceVega.as_str()] - 980198.6733067553).abs()
             < LOOSE_EPSILON
     );
 }
@@ -368,7 +370,7 @@ fn test_vega_sign_matches_swap_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures[MetricId::Vega.as_str()];
+        .get_measures()[MetricId::Vega.as_str()];
     let vega_pay = pay
         .price_with_metrics(
             &ctx,
@@ -377,7 +379,7 @@ fn test_vega_sign_matches_swap_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures[MetricId::Vega.as_str()];
+        .get_measures()[MetricId::Vega.as_str()];
 
     // Assert
     assert!(vega_receive > 0.0);
@@ -404,7 +406,7 @@ fn test_vega_decreases_as_maturity_approaches() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap()
-            .measures[MetricId::Vega.as_str()]
+            .get_measures()[MetricId::Vega.as_str()]
         })
         .collect();
 
@@ -436,7 +438,7 @@ fn test_dv01_at_maturity_is_zero() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01 = *result.measures.get(MetricId::Dv01.as_str()).unwrap();
+    let dv01 = *result.get_measures().get(MetricId::Dv01.as_str()).unwrap();
 
     // Assert
     assert_eq!(dv01, 0.0);
@@ -466,7 +468,7 @@ fn test_dv01_decreases_as_maturity_approaches() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap()
-            .measures[MetricId::Dv01.as_str()]
+            .get_measures()[MetricId::Dv01.as_str()]
         })
         .collect();
 
@@ -508,35 +510,35 @@ fn test_all_metrics_pre_start() {
         .unwrap();
 
     // Assert - available pre-start metrics should be present and finite
-    assert!(result.measures.contains_key(MetricId::Vega.as_str()));
-    assert!(result.measures.contains_key(MetricId::Dv01.as_str()));
+    assert!(result.get_measures().contains_key(MetricId::Vega.as_str()));
+    assert!(result.get_measures().contains_key(MetricId::Dv01.as_str()));
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(MetricId::VarianceVega.as_str())
     );
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(MetricId::ExpectedVariance.as_str())
     );
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(MetricId::VarianceNotional.as_str())
     );
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(MetricId::VarianceStrikeVol.as_str())
     );
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(MetricId::VarianceTimeToMaturity.as_str())
     );
 
-    for (_, &value) in result.measures.iter() {
+    for (_, &value) in result.get_measures().iter() {
         assert!(value.is_finite(), "All metrics must be finite");
     }
 
@@ -583,12 +585,12 @@ fn test_all_metrics_mid_period() {
         .unwrap();
 
     // Assert - all metrics should be present, finite, and reasonable
-    for (_, &value) in result.measures.iter() {
+    for (_, &value) in result.get_measures().iter() {
         assert!(value.is_finite(), "All metrics must be finite");
     }
 
     // Realized variance should be positive mid-period
-    assert!(result.measures[MetricId::RealizedVariance.as_str()] >= 0.0);
+    assert!(result.get_measures()[MetricId::RealizedVariance.as_str()] >= 0.0);
 }
 
 #[test]
@@ -610,7 +612,8 @@ fn daily_variance_vega_uses_return_count() {
         )
         .unwrap();
     assert!(
-        (result.measures[MetricId::VarianceVega.as_str()] - 669925.029784555).abs() < LOOSE_EPSILON
+        (result.get_measures()[MetricId::VarianceVega.as_str()] - 669925.029784555).abs()
+            < LOOSE_EPSILON
     );
 }
 
@@ -672,13 +675,13 @@ fn fixed_equity_settlement_retains_discount_risk_only() {
     assert!((export.total_pv + 39513.358289215095).abs() < 1e-7);
     assert_eq!(row.settlement_source.as_ref().unwrap().id, swap.id.as_str());
     assert!(
-        (result.measures[MetricId::ExpectedVariance.as_str()] - 0.00008751687958070907).abs()
+        (result.get_measures()[MetricId::ExpectedVariance.as_str()] - 0.00008751687958070907).abs()
             < 1e-15
     );
-    assert_eq!(result.measures[MetricId::VarianceVega.as_str()], 0.);
-    assert_eq!(result.measures[MetricId::Vega.as_str()], 0.);
+    assert_eq!(result.get_measures()[MetricId::VarianceVega.as_str()], 0.);
+    assert_eq!(result.get_measures()[MetricId::Vega.as_str()], 0.);
     for key in ["dv01", "bucketed_dv01", "bucketed_dv01::USD_OIS::1y"] {
-        let actual = result.measures[key];
+        let actual = result.get_measures()[key];
         assert!(
             (actual - 3.9513358355079506).abs() < 1e-8,
             "{key} got {actual}"

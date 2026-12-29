@@ -61,7 +61,7 @@ fn test_delta_increases_with_moneyness_call() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        deltas.push(*result.measures.get("delta").unwrap());
+        deltas.push(*result.get_measures().get("delta").unwrap());
     }
 
     // Delta should decrease as strike increases (moving from ITM to OTM)
@@ -99,7 +99,7 @@ fn test_delta_behavior_put() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        deltas.push(*result.measures.get("delta").unwrap());
+        deltas.push(*result.get_measures().get("delta").unwrap());
     }
 
     // Put delta should become more negative as strike increases (moving from OTM to ITM)

@@ -19,7 +19,7 @@ fn test_rho_sign_depends_on_moneyness() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("rho")
         .copied()
         .unwrap();
@@ -34,7 +34,7 @@ fn test_rho_sign_depends_on_moneyness() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("rho")
         .copied()
         .unwrap();
@@ -70,7 +70,7 @@ fn test_rho_magnitude_scales_with_tenor() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("rho")
         .copied()
         .unwrap();
@@ -83,7 +83,7 @@ fn test_rho_magnitude_scales_with_tenor() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("rho")
         .copied()
         .unwrap();
@@ -115,7 +115,7 @@ fn test_rho_is_discount_curve_only_not_dual_curve() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let rho_metric = *result.measures.get("rho").unwrap();
+    let rho_metric = *result.get_measures().get("rho").unwrap();
     assert_reasonable(rho_metric.abs(), 1.0, 500.0, "Discount-only rho magnitude");
 
     // The wired Rho must match the discount-only central-difference reference.

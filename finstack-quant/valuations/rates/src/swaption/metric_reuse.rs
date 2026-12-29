@@ -63,15 +63,15 @@ fn physical_risk_matches_individual_measures_in_both_orders() {
             (MetricId::Vega, vega),
         ] {
             assert!(
-                (result.measures[&id] / expected - 1.).abs() < 1e-6,
+                (result.get_measures()[&id] / expected - 1.).abs() < 1e-6,
                 "{id}: actual={}, expected={expected}",
-                result.measures[&id]
+                result.get_measures()[&id]
             );
         }
         for id in &menu {
             let standalone = price(std::slice::from_ref(id));
-            assert!(result.measures[id] > 0.0);
-            assert_eq!(result.measures[id], standalone.measures[id]);
+            assert!(result.get_measures()[id] > 0.0);
+            assert_eq!(result.get_measures()[id], standalone.get_measures()[id]);
         }
         menu.reverse();
     }
@@ -114,7 +114,7 @@ fn cash_settlement_scales_price_and_greeks_by_its_own_annuity() {
             physical.value.amount()
         );
         for id in &menu {
-            assert!((cash.measures[id] / physical.measures[id] - ratio).abs() < 1e-12);
+            assert!((cash.get_measures()[id] / physical.get_measures()[id] - ratio).abs() < 1e-12);
         }
     }
 }
@@ -150,7 +150,7 @@ fn bermudan_joint_risk_matches_standalone_requests() {
                     Default::default(),
                 )
                 .unwrap()
-                .measures[&id]
+                .get_measures()[&id]
         };
         let dv01 = standalone(MetricId::Dv01);
         let delta = standalone(MetricId::Delta);
@@ -175,11 +175,11 @@ fn bermudan_joint_risk_matches_standalone_requests() {
                 .price_with_metrics(&market, as_of, &menu, Default::default())
                 .unwrap();
             assert_eq!(TREE_PRICES.get(), 3);
-            assert!((result.measures[&MetricId::Dv01] - dv01).abs() < 1e-8);
-            assert_eq!(result.measures[&MetricId::Delta], delta);
+            assert!((result.get_measures()[&MetricId::Dv01] - dv01).abs() < 1e-8);
+            assert_eq!(result.get_measures()[&MetricId::Delta], delta);
             // Unit identity between two production measures: delta per
             // unit rate over 1 bp is the DV01. Not an independent number.
-            assert!((result.measures[&MetricId::Delta] * 1e-4 - dv01).abs() < 1e-8);
+            assert!((result.get_measures()[&MetricId::Delta] * 1e-4 - dv01).abs() < 1e-8);
             assert!(
                 (result.value.amount() / reference - 1.).abs() < 0.01,
                 "sigma={sigma}, price={}, benchmark={reference}",
@@ -197,8 +197,10 @@ fn bermudan_joint_risk_matches_standalone_requests() {
             )
             .unwrap();
         assert_eq!(TREE_PRICES.get(), 5);
-        assert!((mixed.measures[&MetricId::Gamma] - gamma).abs() < gamma.abs().max(1.0) * 1e-10);
-        assert_eq!(mixed.measures[&MetricId::Delta], delta);
-        assert!((mixed.measures[&MetricId::Dv01] - dv01).abs() < 1e-8);
+        assert!(
+            (mixed.get_measures()[&MetricId::Gamma] - gamma).abs() < gamma.abs().max(1.0) * 1e-10
+        );
+        assert_eq!(mixed.get_measures()[&MetricId::Delta], delta);
+        assert!((mixed.get_measures()[&MetricId::Dv01] - dv01).abs() < 1e-8);
     }
 }

@@ -41,7 +41,7 @@ fn test_registry_prices_fx_spot() {
 
     assert_eq!(result.instrument_id, "EURUSD");
     assert_eq!(result.value.currency(), Currency::USD);
-    assert!(result.measures.is_empty(), "No metrics by default");
+    assert!(result.get_measures().is_empty(), "No metrics by default");
     approx_eq(result.value.amount(), 1_200_000.0, EPSILON, "PV");
 }
 

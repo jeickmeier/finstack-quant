@@ -238,7 +238,7 @@ fn correlation_moves(inputs: &MetricsContext<'_>) -> Vec<String> {
 }
 
 fn measured(inputs: &MetricsContext<'_>, metric: MetricId) -> bool {
-    inputs.val_t0.measures.contains_key(metric.as_str())
+    inputs.val_t0.get_measures().contains_key(metric.as_str())
 }
 
 /// The one amount every forward price moved by, or `None` when the dates moved

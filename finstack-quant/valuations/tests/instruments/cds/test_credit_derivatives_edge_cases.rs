@@ -127,7 +127,7 @@ fn test_recovery01_at_lower_boundary() {
         )
         .expect("Recovery01 should compute at low recovery boundary");
 
-    let recovery01 = result.measures[MetricId::Recovery01.as_str()];
+    let recovery01 = result.get_measures()[MetricId::Recovery01.as_str()];
 
     // Recovery01 should be finite and have expected sign
     // For a protection buyer, higher recovery = lower protection payout = lower NPV
@@ -177,7 +177,7 @@ fn test_recovery01_at_upper_boundary() {
         )
         .expect("Recovery01 should compute at high recovery boundary");
 
-    let recovery01 = result.measures[MetricId::Recovery01.as_str()];
+    let recovery01 = result.get_measures()[MetricId::Recovery01.as_str()];
 
     // Recovery01 should be finite
     assert!(
@@ -220,7 +220,7 @@ fn test_recovery01_symmetry() {
         )
         .expect("Recovery01 should compute for standard recovery");
 
-    let recovery01 = result.measures[MetricId::Recovery01.as_str()];
+    let recovery01 = result.get_measures()[MetricId::Recovery01.as_str()];
 
     // At mid-range, central differences should be used
     assert!(
@@ -268,7 +268,7 @@ fn test_expected_loss_distressed_credit() {
         )
         .expect("ExpectedLoss should compute for distressed credit");
 
-    let expected_loss = result.measures[MetricId::ExpectedLoss.as_str()];
+    let expected_loss = result.get_measures()[MetricId::ExpectedLoss.as_str()];
 
     // Expected loss should be positive and bounded by notional * LGD
     let max_loss = 7_500_000.0;
@@ -319,7 +319,7 @@ fn test_par_spread_npv_consistency() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .expect("ParSpread inputs should compute");
-    let par_spread = result.measures[&MetricId::ParSpread];
+    let par_spread = result.get_measures()[&MetricId::ParSpread];
     assert!((par_spread - cds.zero_upfront_spread(&market, base).unwrap()).abs() < 1e-9);
     cds.premium_leg.coupon_bp = Decimal::try_from(par_spread).expect("valid par_spread");
     let npv = cds.value_raw(&market, base).expect("NPV should compute");
@@ -373,7 +373,7 @@ fn test_default_payout_recovery_sensitivity() {
             )
             .expect("payout should compute");
 
-        let payout = result.measures[MetricId::DefaultPayout.as_str()];
+        let payout = result.get_measures()[MetricId::DefaultPayout.as_str()];
 
         assert!(
             (payout - expected_payout).abs() < 1e-8,

@@ -849,7 +849,6 @@ mod tests {
         let as_of = date!(2024 - 01 - 02);
         let history = MarketHistory::new(
             as_of,
-            5,
             vec![MarketScenario::new(
                 as_of,
                 vec![

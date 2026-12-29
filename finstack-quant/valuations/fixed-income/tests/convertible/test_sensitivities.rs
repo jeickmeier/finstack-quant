@@ -106,8 +106,8 @@ fn price_respects_bond_floor_and_conversion_value_boundaries() {
             )
             .expect("boundary metrics");
         let price = result.value.amount();
-        let bond_floor = result.measures["bond_floor"];
-        let conversion_value = result.measures["parity"] * bond.notional.amount();
+        let bond_floor = result.get_measures()["bond_floor"];
+        let conversion_value = result.get_measures()["parity"] * bond.notional.amount();
         assert!(
             price >= bond_floor - 1e-8,
             "spot={spot}, vol={vol}: price {price} below bond floor {bond_floor}"
@@ -182,7 +182,7 @@ fn test_convexity_in_spot() {
             PricingOptions::default(),
         )
         .expect("spot convexity");
-    let gamma = valuation.measures["gamma"];
+    let gamma = valuation.get_measures()["gamma"];
     assert!((gamma - 0.026_850_906_509).abs() < 1e-8, "{gamma}");
 }
 

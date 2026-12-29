@@ -54,7 +54,7 @@ fn test_dv01_sensitivity() {
     // Assert
     assert!(result.is_ok());
     let result = result.unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // DV01 should be finite and non-zero
     assert!(dv01.is_finite());
@@ -134,7 +134,7 @@ fn floating_dv01_reflects_forward_reprojection() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        *result.measures.get("dv01").unwrap()
+        *result.get_measures().get("dv01").unwrap()
     };
 
     let dv01_fixed = dv01_of(&fixed);

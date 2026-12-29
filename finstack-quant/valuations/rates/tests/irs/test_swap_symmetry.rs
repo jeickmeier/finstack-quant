@@ -91,8 +91,8 @@ proptest! {
         let result_pay = swap_pay.price_with_metrics(&market, base_date, &[MetricId::Dv01], finstack_quant_valuations_core::instruments::PricingOptions::default()).unwrap();
         let result_rec = swap_rec.price_with_metrics(&market, base_date, &[MetricId::Dv01], finstack_quant_valuations_core::instruments::PricingOptions::default()).unwrap();
 
-        let dv01_pay = result_pay.measures[MetricId::Dv01.as_str()];
-        let dv01_rec = result_rec.measures[MetricId::Dv01.as_str()];
+        let dv01_pay = result_pay.get_measures()[MetricId::Dv01.as_str()];
+        let dv01_rec = result_rec.get_measures()[MetricId::Dv01.as_str()];
 
         prop_assert!(dv01_pay.is_finite() && dv01_rec.is_finite());
         prop_assert_ne!(dv01_pay.is_sign_positive(), dv01_rec.is_sign_positive());
@@ -124,7 +124,7 @@ proptest! {
         let par_result = temp_swap
             .price_with_metrics(&market, base_date, &[MetricId::ParRate], finstack_quant_valuations_core::instruments::PricingOptions::default())
             .unwrap();
-        let par_rate = par_result.measures[MetricId::ParRate.as_str()];
+        let par_rate = par_result.get_measures()[MetricId::ParRate.as_str()];
 
         prop_assert!(par_rate > 0.001 && par_rate < 0.20);
 
@@ -180,7 +180,7 @@ proptest! {
         let market = create_test_market(base_date,&[(1.,0.03),(5.,0.038),(10.,0.05)], &[(1.,0.042),(5.,0.044),(10.,0.046)]);
 
         let result = swap.price_with_metrics(&market, base_date, &[MetricId::Annuity], finstack_quant_valuations_core::instruments::PricingOptions::default()).unwrap();
-        let annuity = result.measures[MetricId::Annuity.as_str()];
+        let annuity = result.get_measures()[MetricId::Annuity.as_str()];
 
         // Property: Annuity must always be positive
         prop_assert!(

@@ -171,7 +171,7 @@ fn valuation_theta(
                 .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default())),
         )
         .expect("valuation theta")
-        .measures["theta"]
+        .get_measures()["theta"]
 }
 
 fn assert_theta_parity(

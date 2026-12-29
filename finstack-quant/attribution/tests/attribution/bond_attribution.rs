@@ -365,7 +365,7 @@ fn test_metrics_based_bond_attribution_populates_carry_decomposition() {
         "{detail:?}"
     );
     assert!((detail.roll_down.as_ref().unwrap().total.amount() + 1.969949268).abs() < 1e-6);
-    assert!((val_t0.measures[MetricId::CarryTotal.as_str()] - 54.643323299).abs() < 1e-6);
+    assert!((val_t0.get_measures()[MetricId::CarryTotal.as_str()] - 54.643323299).abs() < 1e-6);
 }
 
 #[test]

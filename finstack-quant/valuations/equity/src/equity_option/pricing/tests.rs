@@ -604,13 +604,13 @@ fn horizon_holds_opening_quote_while_direct_valuation_requires_current_calibrati
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap()
-            .measures
     };
     let from_surface = price_metrics(&call);
     let from_scalar = price_metrics(&frozen_model);
     for metric in metrics {
         assert!(
-            (from_surface[&metric] - from_scalar[&metric]).abs() < 1e-7,
+            (from_surface.get_measures()[&metric] - from_scalar.get_measures()[&metric]).abs()
+                < 1e-7,
             "{metric}"
         );
     }

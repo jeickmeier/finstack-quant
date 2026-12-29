@@ -246,7 +246,7 @@ mod tests {
                 PricingOptions::default(),
             )
             .expect("risk");
-        for value in result.measures.values() {
+        for value in result.get_measures().values() {
             assert!(
                 value.abs() < 1e-8,
                 "market-default repricing remains par: {value}"
@@ -452,7 +452,7 @@ mod tests {
             )
             .expect("settled FX swap metrics must succeed");
         assert_eq!(result.value.amount(), 0.0);
-        for (id, &val) in &result.measures {
+        for (id, &val) in result.get_measures() {
             assert_eq!(val, 0.0, "settled swap metric {id:?} must be 0.0");
         }
         assert!(matches!(

@@ -91,7 +91,6 @@ fn degraded_positions_are_reported_on_portfolio_metrics() {
     assert!((subtotal.total + 197.843334652289).abs() < 1e-7);
     assert_eq!(subtotal.missing_positions[0].as_str(), "DEGRADED");
     // Non-finite skips do not cover this failure mode.
-    assert!(metrics.skipped_metrics.is_empty());
     // The partial total must be self-describing.
     assert_eq!(
         metrics

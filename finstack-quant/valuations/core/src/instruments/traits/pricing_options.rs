@@ -146,8 +146,9 @@ impl PricingOptions {
     /// * `explain` - Trace options. `ExplainOpts::enabled()` attaches one
     ///   `cashflow_pv` entry per projected cashflow (date, amount, discount
     ///   factor, curve, survival probability, present value) for discounting
-    ///   and hazard-rate valuations, capped at `max_entries`. Other models get
-    ///   a single entry stating that no per-flow decomposition exists.
+    ///   and hazard-rate valuations, capped at `max_entries`. If decomposition
+    ///   fails, the price survives with an empty trace and `unavailable_reason`
+    ///   even at a zero entry limit. Use `instrument_cashflows` to require export.
     ///   `ExplainOpts::default()` (disabled) attaches nothing.
     pub fn with_explain(mut self, explain: ExplainOpts) -> Self {
         self.explain = explain;

@@ -837,7 +837,7 @@ fn test_futures_price_and_conversion_factor_metrics_match_pricer() {
         "price_points"
     );
     assert_eq!(
-        round_trip.metric_conventions["futures_price"].denominator,
+        round_trip.get_metric_conventions()["futures_price"].denominator,
         Some(finstack_quant_valuations::metrics::MetricDenominator::ContractFace)
     );
 

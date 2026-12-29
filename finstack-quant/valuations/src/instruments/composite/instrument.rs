@@ -139,7 +139,7 @@ impl CompositeRisk {
 
 // A failed parent menu must not leak successful siblings through its report.
 fn withhold_leg_risk(result: &mut ValuationResult, metrics: &[MetricId]) {
-    result.measures.retain(|id, _| {
+    result.retain_measures(|id| {
         !requested_metric(metrics, id)
             && *id != MetricId::ThetaPeriodDays
             && *id != MetricId::CarryDecompositionDegenerate
@@ -828,7 +828,10 @@ impl CompositeInstrument {
             .metric_registry
             .as_deref()
             .unwrap_or_else(|| instrument.family().metrics());
-        let horizon = result.measures.get(&MetricId::ThetaPeriodDays).copied();
+        let horizon = result
+            .get_measures()
+            .get(&MetricId::ThetaPeriodDays)
+            .copied();
         let nested = match &result.details {
             Some(ValuationDetails::Composite(details)) => Some(details),
             _ => None,
@@ -892,13 +895,13 @@ impl CompositeInstrument {
             }
             return Ok(());
         }
-        if !result.measures.is_empty() {
+        if !result.get_measures().is_empty() {
             if path.measures.is_empty() {
-                path.measures.reserve(result.measures.len());
+                path.measures.reserve(result.get_measures().len());
             }
-            risk.bases.reserve(result.measures.len());
+            risk.bases.reserve(result.get_measures().len());
         }
-        for (id, value) in &result.measures {
+        for (id, value) in result.get_measures() {
             if *id == MetricId::ThetaPeriodDays || !requested_metric(metrics, id) {
                 continue;
             }
@@ -1095,7 +1098,7 @@ impl CompositeInstrument {
             if risk.failure.is_none() && menu.contains(&MetricId::ThetaPeriodDays) {
                 let days = priced
                     .valuation
-                    .measures
+                    .get_measures()
                     .get(&MetricId::ThetaPeriodDays)
                     .copied();
                 if let Err(error) = risk.admit_horizon(&MetricId::ThetaPeriodDays, days, 0.0) {
@@ -1104,7 +1107,7 @@ impl CompositeInstrument {
             }
             if let Some(&flag) = priced
                 .valuation
-                .measures
+                .get_measures()
                 .get(&MetricId::CarryDecompositionDegenerate)
             {
                 risk.degenerate_carry = Some(risk.degenerate_carry.unwrap_or(0.0).max(flag));
@@ -1197,15 +1200,16 @@ impl CompositeInstrument {
                         ));
                     }
                 }
+                let mut totals = IndexMap::new();
                 if paths.len() == 1 {
-                    result.measures = paths[0].measures.clone();
+                    totals = paths[0].measures.clone();
                 } else {
                     let cap = paths.first().map_or(0, |p| p.measures.len()) + paths.len();
-                    result.measures.reserve(cap);
+                    totals.reserve(cap);
                     let mut accumulators: Vec<NeumaierAccumulator> = Vec::with_capacity(cap);
                     for path in &paths {
                         for (id, &val) in &path.measures {
-                            match result.measures.entry(id.clone()) {
+                            match totals.entry(id.clone()) {
                                 indexmap::map::Entry::Occupied(entry) => {
                                     accumulators[entry.index()]
                                         .add(val)
@@ -1221,13 +1225,13 @@ impl CompositeInstrument {
                         }
                     }
                     for (idx, acc) in accumulators.into_iter().enumerate() {
-                        if let Some((id, value)) = result.measures.get_index_mut(idx) {
+                        if let Some((id, value)) = totals.get_index_mut(idx) {
                             *value = acc.get_total().map_err(|error| (id.clone(), error))?;
                         }
                     }
                 }
                 if fx01 {
-                    result.measures.insert(
+                    totals.insert(
                         MetricId::Fx01,
                         finstack_quant_models::capture::without_capture(|| {
                             self.fx01(pricing.market(), pricing.as_of())
@@ -1240,12 +1244,15 @@ impl CompositeInstrument {
                     );
                 }
                 if let Some(days) = risk.theta_days {
-                    result.measures.insert(MetricId::ThetaPeriodDays, days);
+                    totals.insert(MetricId::ThetaPeriodDays, days);
                 }
                 if let Some(flag) = risk.degenerate_carry {
+                    totals.insert(MetricId::CarryDecompositionDegenerate, flag);
+                }
+                for (id, value) in totals {
                     result
-                        .measures
-                        .insert(MetricId::CarryDecompositionDegenerate, flag);
+                        .set_measure(id.clone(), value)
+                        .map_err(|error| (id, error))?;
                 }
                 if !joint.is_empty() {
                     if let Some(config) = breakeven {
@@ -1287,7 +1294,7 @@ impl CompositeInstrument {
                             (id.unwrap_or(&joint[0]).clone(), error)
                         })?;
                     if breakeven.is_some() {
-                        result.measures.retain(|id, _| {
+                        result.retain_measures(|id| {
                             requested_metric(metrics, id)
                                 || MetricId::SIDE_OUTPUT_METRICS.contains(id)
                         });
@@ -1296,7 +1303,11 @@ impl CompositeInstrument {
                             path.measures.retain(|id, _| requested_metric(metrics, id));
                         }
                     }
-                    result.measures.extend(measures);
+                    for (id, value) in measures {
+                        result
+                            .set_measure(id.clone(), value)
+                            .map_err(|error| (id, error))?;
+                    }
                 }
                 Ok(())
             })();
@@ -1306,7 +1317,7 @@ impl CompositeInstrument {
         }
         if let Some(failure) = risk.failure {
             result.metric_failure = Some(failure);
-            result.measures.clear();
+            result.retain_measures(|_| false);
             risk.bases.clear();
             for path in &mut paths {
                 path.measures.clear();

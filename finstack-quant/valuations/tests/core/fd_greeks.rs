@@ -614,7 +614,7 @@ mod asian {
             (MetricId::Vanna, -0.1436734921, 0.036),
             (MetricId::Volga, 0.0304109529, 0.024),
         ] {
-            let value = result.measures.get(&metric).expect("requested Greek");
+            let value = result.get_measures().get(&metric).expect("requested Greek");
             assert!(
                 (value - expected).abs() < tolerance,
                 "{metric}: {value} vs {expected}"
@@ -645,8 +645,8 @@ mod asian {
                 )
                 .expect("expired Asian Greeks must not require live spot or volatility");
             assert_eq!(result.value, Money::from((1_000_i64, Currency::USD)));
-            assert_eq!(result.measures.get(&MetricId::Vanna), Some(&0.0));
-            assert_eq!(result.measures.get(&MetricId::Volga), Some(&0.0));
+            assert_eq!(result.get_measures().get(&MetricId::Vanna), Some(&0.0));
+            assert_eq!(result.get_measures().get(&MetricId::Volga), Some(&0.0));
         }
 
         option.past_fixings.pop();

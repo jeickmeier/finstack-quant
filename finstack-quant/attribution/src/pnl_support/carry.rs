@@ -109,7 +109,7 @@ pub(crate) fn total_return_carry_inputs(
                   id: MetricId|
      -> Option<f64> {
         result
-            .and_then(|r| r.measures.get(id.as_str()).copied())
+            .and_then(|r| r.get_measures().get(id.as_str()).copied())
             .filter(|v| v.is_finite())
     };
     let mut accrued_t0 = metric(t0_metrics.as_ref(), MetricId::Accrued);
@@ -227,7 +227,7 @@ fn constant_yield_return(
     let result =
         windowed.price_with_metrics(market, as_of_t0, &parts, PricingOptions::default())?;
     parts.iter().try_fold(0.0, |total, id| {
-        let part = result.measures.get(id.as_str()).ok_or_else(|| {
+        let part = result.get_measures().get(id.as_str()).ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!("the pricer reported no {id}"))
         })?;
         Ok(total + part)

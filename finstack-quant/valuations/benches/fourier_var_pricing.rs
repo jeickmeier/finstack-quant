@@ -76,7 +76,7 @@ fn make_history(as_of: Date, n: usize) -> MarketHistory {
             )
         })
         .collect();
-    MarketHistory::new(as_of, 252, scenarios)
+    MarketHistory::new(as_of, scenarios)
 }
 
 fn multi_tenor_history(as_of: Date, n: usize) -> MarketHistory {
@@ -104,7 +104,7 @@ fn multi_tenor_history(as_of: Date, n: usize) -> MarketHistory {
             MarketScenario::new(as_of, shifts)
         })
         .collect();
-    MarketHistory::new(as_of, n as u32, scenarios)
+    MarketHistory::new(as_of, scenarios)
 }
 
 fn bench_taylor_var(c: &mut Criterion) {

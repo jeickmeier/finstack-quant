@@ -8845,15 +8845,16 @@ export interface ValuationsInstrumentsNamespace {
    * `instrument_pricing_overrides` - a patch for instrument-owned market quotes
    * and model parameters. Omitted fields keep their stored values, and an
    * explicit `null` clears a nullable parameter for this pricing request.
-   * `market_history` - a `MarketHistory` object (base date, window and daily
+   * `market_history` - a `MarketHistory` object (base date and daily
    * risk-factor shifts) required by historical risk metrics such as `"hvar"` and
    * `"expected_shortfall"`. Omitted prices without history.
    * `explain` - boolean, default `false`; `true` attaches a step trace as
    * `result.explanation`. Under `"discounting"` and `"hazard_rate"` it holds one
    * `cashflow_pv` entry per projected cashflow (date, amount, discount factor,
    * curve, survival probability, present value) summing to the price, capped at
-   * 1000 entries; other models get one `computation_step` entry stating that no
-   * per-flow decomposition exists.
+   * 1000 entries. `total_entries` counts all cashflow and recovery rows before
+   * truncation. If decomposition fails, the price is preserved and the trace
+   * carries `unavailable_reason` with no rows. Use `instrumentCashflows` to require export.
    * `capture` - optional request retaining sampled pricing paths or a bounded tree window.
    * @returns Plain JavaScript `ValuationResult` (`instrument_id`, `as_of`,
    * `value`, `measures`, `meta`, `provenance`, …). `provenance` records the

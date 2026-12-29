@@ -42,7 +42,7 @@ fn test_theta_finite() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
     assert!(theta.is_finite());
 }
 
@@ -98,9 +98,9 @@ fn test_theta_sign_diagnostic() {
         finstack_quant_valuations_core::instruments::PricingOptions::default(),
     )
     .unwrap();
-    let theta = *result.measures.get("theta").unwrap();
-    assert!(result.measures["theta_carry"].is_finite());
-    assert!(result.measures["theta_roll_down"].is_finite());
+    let theta = *result.get_measures().get("theta").unwrap();
+    assert!(result.get_measures()["theta_carry"].is_finite());
+    assert!(result.get_measures()["theta_roll_down"].is_finite());
 
     assert!(
         theta > 0.0,
@@ -147,8 +147,8 @@ fn theta_receives_coupon_and_redemption_once_at_maturity() {
         .unwrap();
     // No discounting. Redemption pays $1m plus a $20,000 semiannual coupon.
     assert!((result.value.amount() - 1_020_000.0).abs() < 1e-7);
-    assert!((result.measures["theta_carry"] - 1_020_000.0).abs() < 1e-7);
-    assert!(result.measures["theta"].abs() < 1e-7);
+    assert!((result.get_measures()["theta_carry"] - 1_020_000.0).abs() < 1e-7);
+    assert!(result.get_measures()["theta"].abs() < 1e-7);
     let direct = collect_period_cash(&bond, &market, as_of, maturity, Currency::USD)
         .unwrap()
         .total
@@ -170,8 +170,8 @@ fn theta_receives_coupon_and_redemption_once_at_maturity() {
     let settled = bond
         .price_with_metrics(&market, maturity, &metrics, PricingOptions::default())
         .unwrap();
-    assert_eq!(settled.measures["theta"], 0.0);
-    assert_eq!(settled.measures["theta_carry"], 0.0);
+    assert_eq!(settled.get_measures()["theta"], 0.0);
+    assert_eq!(settled.get_measures()["theta_carry"], 0.0);
 }
 
 /// £100mm 4% semi-annual gilt issued 2024-07-31, maturing 2025-07-31: a
@@ -216,7 +216,7 @@ fn one_week_gilt_theta(as_of: finstack_quant_core::dates::Date) -> f64 {
     let (gilt, market) = ex_coupon_gilt_and_market(as_of);
     gilt.price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
         .expect("theta")
-        .measures["theta"]
+        .get_measures()["theta"]
 }
 
 #[test]

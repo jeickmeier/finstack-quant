@@ -44,17 +44,17 @@ fn test_full_metrics_suite() {
     // Verify all metrics computed successfully
     // Note: Result may contain more than 8 entries due to bucketed series composite keys
     assert!(
-        result.measures.len() >= 8,
+        result.get_measures().len() >= 8,
         "Should calculate at least the 8 requested metrics (found {})",
-        result.measures.len()
+        result.get_measures().len()
     );
 
     // Sanity checks on values
-    let fwd_pts = *result.measures.get("forward_points").unwrap();
-    let fx01 = *result.measures.get("fx01").unwrap();
-    let dv01_dom = *result.measures.get("dv01_domestic").unwrap();
-    let dv01_for = *result.measures.get("dv01_foreign").unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let fwd_pts = *result.get_measures().get("forward_points").unwrap();
+    let fx01 = *result.get_measures().get("fx01").unwrap();
+    let dv01_dom = *result.get_measures().get("dv01_domestic").unwrap();
+    let dv01_for = *result.get_measures().get("dv01_foreign").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Forward points should be positive when USD rates > EUR rates
     assert!(fwd_pts > 0.0, "Forward points should be positive");
@@ -197,7 +197,7 @@ fn test_market_default_swaps_stay_at_par_across_tenors() {
         // Model-implied rates keep each swap at par. Check each result
         // separately to catch offsetting errors across the three positions.
         approx_eq(result.value.amount(), 0.0, 1e-7, "USD swap PV");
-        approx_eq(result.measures["dv01"], 0.0, 1e-7, "USD swap DV01");
+        approx_eq(result.get_measures()["dv01"], 0.0, 1e-7, "USD swap DV01");
     }
 }
 
@@ -224,7 +224,7 @@ fn test_fx01_scales_with_fixed_contract_notional() {
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .unwrap();
-            approx_eq(result.measures["fx01"], expected, 1e-7, "USD FX01");
+            approx_eq(result.get_measures()["fx01"], expected, 1e-7, "USD FX01");
         }
     }
 }
@@ -278,10 +278,10 @@ fn test_metric_consistency() {
         )
         .unwrap();
 
-    let dv01_dom = result.measures.get("dv01_domestic").unwrap().abs();
-    let dv01_for = result.measures.get("dv01_foreign").unwrap().abs();
-    let fx01 = result.measures.get("fx01").unwrap().abs();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01_dom = result.get_measures().get("dv01_domestic").unwrap().abs();
+    let dv01_for = result.get_measures().get("dv01_foreign").unwrap().abs();
+    let fx01 = result.get_measures().get("fx01").unwrap().abs();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // All sensitivities should be non-zero and finite
     assert!(dv01_dom > 1e-10, "DV01 domestic should be non-zero");

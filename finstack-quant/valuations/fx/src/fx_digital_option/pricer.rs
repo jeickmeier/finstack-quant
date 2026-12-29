@@ -640,7 +640,7 @@ mod tests {
             )
             .expect("metric result");
         let expected = 990_022.709_467_755_9; // EUR 1m at 1%, 366 ACT/365F days
-        assert!((result.measures["delta"] - expected).abs() < 1e-8);
+        assert!((result.get_measures()["delta"] - expected).abs() < 1e-8);
     }
 
     #[test]

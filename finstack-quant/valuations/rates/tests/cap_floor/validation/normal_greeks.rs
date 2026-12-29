@@ -154,7 +154,7 @@ fn normal_floor_delta_negative() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     assert!(
         delta < 0.0,
@@ -178,7 +178,7 @@ fn normal_gamma_non_negative() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .unwrap();
 
@@ -190,7 +190,7 @@ fn normal_gamma_non_negative() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .unwrap();
 
@@ -220,7 +220,7 @@ fn normal_vega_positive() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 
@@ -273,8 +273,8 @@ fn normal_delta_and_vega_match_bachelier() {
             Default::default(),
         )
         .unwrap();
-    let delta = result.measures["delta"];
-    let vega = result.measures["vega"];
+    let delta = result.get_measures()["delta"];
+    let vega = result.get_measures()["vega"];
     assert!((delta - 140_800.724_270_582_4).abs() < 1e-6, "{delta}");
     assert!((vega - 399.574_139_316_091_6).abs() < 1e-6, "{vega}");
 }
@@ -318,7 +318,7 @@ fn normal_vega_reflects_new_year_fixing_roll() {
         .unwrap();
     // January 1 rolls to January 2 on the Federal Reserve calendar.
     // Offline one-day option vega in USD per 0.01 vol, to sub-cent precision.
-    let vega = result.measures["vega"];
+    let vega = result.get_measures()["vega"];
     assert!((vega - 24.992_496_462_970_73).abs() < 1e-6, "{vega}");
 }
 
@@ -385,7 +385,7 @@ fn normal_greeks_with_negative_forward() {
             metric
         );
         let val = result.unwrap();
-        let value = val.measures[metric.as_str()];
+        let value = val.get_measures()[metric.as_str()];
         assert!(
             value.is_finite(),
             "Normal {metric:?} should be finite with negative forward, got {value}"
@@ -409,7 +409,7 @@ fn normal_delta_increases_with_moneyness() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        *result.measures.get("delta").unwrap()
+        *result.get_measures().get("delta").unwrap()
     };
     let otm_delta = delta(0.08);
     let atm_delta = delta(0.05);

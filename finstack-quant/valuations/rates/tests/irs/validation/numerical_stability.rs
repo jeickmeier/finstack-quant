@@ -187,8 +187,8 @@ fn test_30y_swap_numerical_stability() {
         )
         .expect("30Y swap should price successfully");
 
-    let annuity = result.measures["annuity"];
-    let par_rate = result.measures["par_rate"];
+    let annuity = result.get_measures()["annuity"];
+    let par_rate = result.get_measures()["par_rate"];
 
     // Annuity for 30Y swap at 5% should be roughly 15-17 years
     assert!(
@@ -248,7 +248,7 @@ fn test_annuity_deterministic_across_runs() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        annuities.push(result.measures["annuity"]);
+        annuities.push(result.get_measures()["annuity"]);
     }
 
     // All annuities should be bit-identical
@@ -346,7 +346,7 @@ fn test_expired_swap_handling() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("Expired swap should price");
-    let annuity = result.measures["annuity"];
+    let annuity = result.get_measures()["annuity"];
     assert!(
         annuity.abs() < 1e-10,
         "Expired swap annuity should be ~0, got {}",
@@ -517,7 +517,7 @@ fn test_golden_5y_usd_swap_par_npv() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures["par_rate"];
+        .get_measures()["par_rate"];
 
     // Now create a swap at the computed par rate
     let swap_at_par = test_utils::usd_irs_swap(
@@ -577,7 +577,7 @@ fn test_golden_annuity_5y_at_5pct() {
         )
         .unwrap();
 
-    let annuity = result.measures["annuity"];
+    let annuity = result.get_measures()["annuity"];
 
     // Expected: ~4.32 years (analytical), allow 1% tolerance for day-count conventions
     assert!(
@@ -623,8 +623,8 @@ fn test_golden_dv01_approximation() {
         )
         .unwrap();
 
-    let annuity = result.measures["annuity"];
-    let dv01 = result.measures["dv01"];
+    let annuity = result.get_measures()["annuity"];
+    let dv01 = result.get_measures()["dv01"];
 
     // Offline semiannual 30/360 annuity at 5% (USNY adjusted payments).
     // The USD-per-bp approximation retains the 4.5% compounding allowance.

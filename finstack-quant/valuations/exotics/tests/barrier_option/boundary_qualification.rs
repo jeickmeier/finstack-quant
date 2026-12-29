@@ -119,12 +119,12 @@ fn price(
         .price_dyn(option, market, AS_OF)
         .map_err(|error| finstack_quant_core::Error::Validation(error.to_string()))?;
     let interval = result
-        .measures
+        .get_measures()
         .get(&MetricId::custom("mc_ci_95_low"))
         .copied()
         .zip(
             result
-                .measures
+                .get_measures()
                 .get(&MetricId::custom("mc_ci_95_high"))
                 .copied(),
         );

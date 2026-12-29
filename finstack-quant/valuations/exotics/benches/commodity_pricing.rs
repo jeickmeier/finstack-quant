@@ -371,7 +371,7 @@ fn bench_commodity_spot_option_greeks(c: &mut Criterion) {
                 for greek in &greeks {
                     assert!(
                         result
-                            .measures
+                            .get_measures()
                             .get(greek)
                             .is_some_and(|value| value.is_finite()),
                         "missing or non-finite {greek}"
@@ -393,7 +393,7 @@ fn bench_commodity_spot_option_greeks(c: &mut Criterion) {
                         "output": {
                             "value": result.value.amount(),
                             "currency": result.value.currency(),
-                            "measures": &result.measures
+                            "measures": result.get_measures()
                         }
                     })
                 });

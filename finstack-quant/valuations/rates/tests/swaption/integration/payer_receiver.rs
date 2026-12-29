@@ -129,7 +129,7 @@ fn test_delta_signs_opposite() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .copied()
         .unwrap();
@@ -142,7 +142,7 @@ fn test_delta_signs_opposite() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .copied()
         .unwrap();
@@ -169,7 +169,7 @@ fn test_vega_same_sign() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .copied()
         .unwrap();
@@ -182,7 +182,7 @@ fn test_vega_same_sign() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .copied()
         .unwrap();
@@ -217,7 +217,7 @@ fn test_gamma_same_sign() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .copied()
         .unwrap();
@@ -230,7 +230,7 @@ fn test_gamma_same_sign() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .copied()
         .unwrap();

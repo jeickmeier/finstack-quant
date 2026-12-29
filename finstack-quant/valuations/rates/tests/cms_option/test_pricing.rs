@@ -111,7 +111,7 @@ fn test_convexity_value() {
         .expect("Metric calc failed");
 
     let convexity_val = result
-        .measures
+        .get_measures()
         .get(MetricId::ConvexityAdjustmentRisk.as_str())
         .copied()
         .expect("ConvexityAdjustmentRisk metric not found");
@@ -181,13 +181,13 @@ fn test_vanna_computable() {
         .expect("Metrics calc failed");
 
     let analytical_vanna = result
-        .measures
+        .get_measures()
         .get(MetricId::Vanna.as_str())
         .copied()
         .expect("vanna");
 
     let vega = result
-        .measures
+        .get_measures()
         .get(MetricId::Vega.as_str())
         .copied()
         .expect("vega");
@@ -242,7 +242,7 @@ fn rho_matches_one_bp_discount_reference() {
         )
         .unwrap();
     let rho = result
-        .measures
+        .get_measures()
         .get(MetricId::Rho.as_str())
         .copied()
         .unwrap();
@@ -552,7 +552,7 @@ fn replication_greeks_reprice_with_the_replication_pricer() {
         (MetricId::ForwardPv01, 962.316_855_28_f64),
         (MetricId::Rho, -8.628_242_35),
     ] {
-        let actual = result.measures.get(metric.as_str()).copied().unwrap();
+        let actual = result.get_measures().get(metric.as_str()).copied().unwrap();
         assert!(
             (actual - expected).abs() <= 0.01 + 1e-6 * expected.abs(),
             "{metric:?} {actual} should equal the replication 1bp reprice {expected}"
@@ -570,7 +570,7 @@ fn vanna_of(inst: &CmsOption, market: &MarketContext, as_of: Date) -> f64 {
         )
         .expect("vanna");
     result
-        .measures
+        .get_measures()
         .get(MetricId::Vanna.as_str())
         .copied()
         .expect("vanna measure")
@@ -679,7 +679,7 @@ fn test_single_curve_cms_option_dv01_uses_discount_curve_only() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("single-curve CMS option DV01 should succeed without a ForwardCurve");
-    let dv01 = *result.measures.get("dv01").expect("dv01 measure");
+    let dv01 = *result.get_measures().get("dv01").expect("dv01 measure");
     assert!(
         dv01.is_finite() && dv01.abs() > 0.0,
         "DV01 must be finite and non-zero, got {dv01}"

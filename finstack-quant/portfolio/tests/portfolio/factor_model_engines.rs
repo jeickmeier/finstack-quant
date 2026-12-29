@@ -121,9 +121,9 @@ fn delta_based_engine_matches_bond_dv01_metric() -> Result<()> {
         finstack_quant_valuations::instruments::PricingOptions::default(),
     )?;
     assert!(
-        (metric_result.measures[MetricId::Dv01.as_str()] + 469.39863573917).abs() < 1e-8,
+        (metric_result.get_measures()[MetricId::Dv01.as_str()] + 469.39863573917).abs() < 1e-8,
         "{:?}",
-        metric_result.measures
+        metric_result.get_measures()
     );
 
     let portfolio = single_pos_portfolio(as_of, "bond-pos", Arc::new(bond), 1.0)?;
@@ -150,7 +150,7 @@ fn full_repricing_engine_matches_bond_dv01_metric() -> Result<()> {
         &[MetricId::Dv01],
         finstack_quant_valuations::instruments::PricingOptions::default(),
     )?;
-    assert!((metric_result.measures[MetricId::Dv01.as_str()] + 469.39863573917).abs() < 1e-8);
+    assert!((metric_result.get_measures()[MetricId::Dv01.as_str()] + 469.39863573917).abs() < 1e-8);
 
     let portfolio = single_pos_portfolio(as_of, "bond-pos", Arc::new(bond), 1.0)?;
     let factors = vec![rates_factor()];
@@ -427,7 +427,7 @@ fn vol_factor_delta_matches_equity_option_vega() -> Result<()> {
         &[MetricId::Vega],
         finstack_quant_valuations::instruments::PricingOptions::default(),
     )?;
-    let vega = metric.measures[MetricId::Vega.as_str()];
+    let vega = metric.get_measures()[MetricId::Vega.as_str()];
 
     // Black-Scholes, 181/365 years, S=K=100, r=3%, q=1%, sigma=20%.
     // Independent normal CDF worksheet for 100 options, USD per vol point.
@@ -489,15 +489,14 @@ fn bucketed_vega_totals_are_fx_converted_money() -> Result<()> {
     let provider = Arc::new(SimpleFxProvider::new());
     provider.set_quotes(&[(Currency::USD, Currency::EUR, 0.92)])?;
     let market = equity_vol_market(as_of)?.insert_fx(FxMatrix::new(provider, None));
-    let per_unit = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::BucketedVega],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )?
-        .measures;
+    let per_unit = option.price_with_metrics(
+        &market,
+        as_of,
+        &[MetricId::BucketedVega],
+        finstack_quant_valuations::instruments::PricingOptions::default(),
+    )?;
     let buckets: Vec<(MetricId, f64)> = per_unit
+        .get_measures()
         .iter()
         .filter(|(key, _)| key.decode_components(&MetricId::BucketedVega).is_some())
         .map(|(key, value)| (key.clone(), *value))
@@ -551,9 +550,9 @@ fn bucketed_vega_totals_are_fx_converted_money() -> Result<()> {
         ] {
             let key = MetricId::composite(&MetricId::BucketedVega, &["EQUITY-VOL", expiry, strike]);
             assert!(
-                (per_unit[&key] - unit).abs() < 1e-9,
+                (per_unit.get_measures()[&key] - unit).abs() < 1e-9,
                 "{key} {}",
-                per_unit[&key]
+                per_unit.get_measures()[&key]
             );
             assert!((metrics.require_total(key.as_str()).unwrap() - total).abs() < 1e-9);
         }

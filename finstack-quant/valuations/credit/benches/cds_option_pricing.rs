@@ -211,7 +211,7 @@ fn bench_cds_option_greeks(c: &mut Criterion) {
                         PricingOptions::default(),
                     )
                     .expect("CDS option vega")
-                    .measures
+                    .get_measures()
                     .get("vega")
                     .expect("vega measure")
             },
@@ -233,7 +233,7 @@ fn bench_cds_option_greeks(c: &mut Criterion) {
                         PricingOptions::default(),
                     )
                     .expect("CDS option theta")
-                    .measures
+                    .get_measures()
                     .get("theta")
                     .expect("theta measure")
             },

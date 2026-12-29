@@ -295,9 +295,9 @@ fn registered_linked_ois_dv01_replays_each_source_quote_once() {
     // deposit DFs (spot Jan 6). Short front stub to Jul 14 2025 then Jul 13
     // 2026, payments two business days later. Each bucket moves one deposit.
     assert!(
-        (result.measures["dv01"] - 140.26244623458763).abs() < 1e-6,
+        (result.get_measures()["dv01"] - 140.26244623458763).abs() < 1e-6,
         "{:?}",
-        result.measures
+        result.get_measures()
     );
     for (tenor, expected) in [
         ("6M", -0.9580809335883487),
@@ -312,15 +312,15 @@ fn registered_linked_ois_dv01_replays_each_source_quote_once() {
         let label = &rate_quote_bucket_labels(&source, bindings).unwrap()[index];
         let key = format!("bucketed_dv01::{source}::{label}");
         assert!(
-            (result.measures[key.as_str()] - expected).abs() < 1e-6,
+            (result.get_measures()[key.as_str()] - expected).abs() < 1e-6,
             "{id}"
         );
     }
-    assert!((result.measures["bucketed_dv01"] - 140.26244524568767).abs() < 1e-6);
+    assert!((result.get_measures()["bucketed_dv01"] - 140.26244524568767).abs() < 1e-6);
     let alias_prefix = format!("bucketed_dv01::{alias}::");
     assert!(
         !result
-            .measures
+            .get_measures()
             .keys()
             .any(|id| id.as_str().starts_with(&alias_prefix))
     );

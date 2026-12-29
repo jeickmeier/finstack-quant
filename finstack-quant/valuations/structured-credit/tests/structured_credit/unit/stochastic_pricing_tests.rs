@@ -297,7 +297,7 @@ fn price_with_metrics_returns_base_value_when_no_metrics_or_hedges() {
     assert_eq!(result.instrument_id, "ABS-STANDALONE");
     assert!((result.value.amount() - ABS_MARK).abs() < 1e-8);
     assert_eq!(result.value.currency(), Currency::USD);
-    assert!(result.measures.is_empty());
+    assert!(result.get_measures().is_empty());
     assert_eq!(result.value, expected_value);
     assert_eq!(result.as_of, closing_date());
 }

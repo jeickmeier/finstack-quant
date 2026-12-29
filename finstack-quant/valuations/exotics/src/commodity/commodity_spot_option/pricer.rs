@@ -86,7 +86,7 @@ impl Pricer for CommoditySpotOptionMcPricer {
                 finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(
                     &mut result,
                     &estimate,
-                );
+                )?;
                 result.with_details(
                     finstack_quant_valuations_core::results::ValuationDetails::MonteCarlo(details),
                 )

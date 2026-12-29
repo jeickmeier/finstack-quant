@@ -311,8 +311,7 @@
             }
           ]
         }
-      ],
-      "window_days": 2
+      ]
     }
   ],
   "properties": {
@@ -326,17 +325,10 @@
         "$ref": "#/$defs/MarketScenario"
       },
       "type": "array"
-    },
-    "window_days": {
-      "description": "Historical window size in days",
-      "format": "uint32",
-      "minimum": 0,
-      "type": "integer"
     }
   },
   "required": [
     "base_date",
-    "window_days",
     "scenarios"
   ],
   "title": "MarketHistory",

@@ -85,7 +85,7 @@ fn oas(bond: &Bond, quote: f64, model: ModelKey) -> Result<f64, PricingError> {
             &[MetricId::Oas],
             PricingOptions::default().with_model(model),
         )
-        .map(|result| result.measures["oas"])
+        .map(|result| result.get_measures()["oas"])
 }
 
 fn price_at(bond: &Bond, oas: f64, model: ModelKey) -> f64 {
@@ -236,5 +236,5 @@ fn a_bond_called_today_at_its_quoted_oas_has_no_curve_risk() {
         )
         .expect("price");
     assert_eq!(result.value.amount(), 1_000_000.0);
-    assert_eq!(result.measures["bucketed_dv01"], 0.0);
+    assert_eq!(result.get_measures()["bucketed_dv01"], 0.0);
 }

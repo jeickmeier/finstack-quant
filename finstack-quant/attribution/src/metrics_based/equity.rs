@@ -21,8 +21,8 @@ pub(super) fn apply_spot(
     //
     // Uses market_scalar_ids from MarketDependencies to identify underlying spot prices.
     let market_scalar_ids = &inputs.market_deps.market_scalar_ids;
-    let delta_opt = inputs.val_t0.measures.get(MetricId::Delta.as_str());
-    let gamma_opt = inputs.val_t0.measures.get(MetricId::Gamma.as_str());
+    let delta_opt = inputs.val_t0.get_measures().get(MetricId::Delta.as_str());
+    let gamma_opt = inputs.val_t0.get_measures().get(MetricId::Gamma.as_str());
 
     if let Some(&delta) = delta_opt {
         debug_assert!(
@@ -96,7 +96,11 @@ fn apply_fx_spot_delta(
     delta: f64,
     non_finite_detected: &mut bool,
 ) {
-    if inputs.val_t0.measures.contains_key(MetricId::Fx01.as_str()) {
+    if inputs
+        .val_t0
+        .get_measures()
+        .contains_key(MetricId::Fx01.as_str())
+    {
         attribution
             .meta
             .notes
@@ -129,7 +133,7 @@ fn apply_fx_spot_delta(
         },
         total,
     );
-    if let Some(&gamma) = inputs.val_t0.measures.get(MetricId::Gamma.as_str()) {
+    if let Some(&gamma) = inputs.val_t0.get_measures().get(MetricId::Gamma.as_str()) {
         let gamma_pnl = 0.5 * gamma * spot_shift * spot_shift;
         total += gamma_pnl;
         push_second_order_step(

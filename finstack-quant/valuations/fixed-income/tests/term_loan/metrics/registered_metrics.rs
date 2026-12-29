@@ -81,7 +81,7 @@ fn metric(loan: &TermLoan, id: MetricId, key: &str) -> f64 {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get(key)
         .unwrap()
 }
@@ -278,8 +278,8 @@ fn oas_and_eov_match_independent_callable_loan_values() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("quoted-OAS metrics");
-    let oas_decimal = *priced.measures.get("oas").unwrap();
-    let eov = *priced.measures.get("embedded_option_value").unwrap();
+    let oas_decimal = *priced.get_measures().get("oas").unwrap();
+    let eov = *priced.get_measures().get("embedded_option_value").unwrap();
     assert_eq!(oas_decimal, 0.005);
     assert!((eov - -171_514.520324).abs() < 0.01, "{eov}");
 

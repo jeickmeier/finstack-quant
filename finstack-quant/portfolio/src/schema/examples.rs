@@ -621,7 +621,7 @@ pub(super) fn portfolio_result() -> Result<Vec<Value>> {
     );
     deposit.valuation_result = Some(Arc::new(
         ValuationResult::stamped("DEP_1M", source.as_of, deposit.value_native)
-            .with_measures([(MetricId::Dv01, -8.5)].into()),
+            .with_measures([(MetricId::Dv01, -8.5)].into())?,
     ));
     let report = crate::PortfolioResult::new(source, &Default::default(), None).map_err(|e| {
         finstack_quant_core::Error::Internal(format!("example portfolio result: {e}"))

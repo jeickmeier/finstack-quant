@@ -56,13 +56,18 @@ fn check_money(value: &Money, currency: Currency) {
 
 fn check_valuation(result: &ValuationResult, currency: Currency, metrics: &[MetricId]) {
     check_money(&result.value, currency);
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
     for metric in metrics {
         let prefix = format!("{}::", metric.as_str());
         assert!(
-            result.measures.contains_key(metric)
+            result.get_measures().contains_key(metric)
                 || result
-                    .measures
+                    .get_measures()
                     .keys()
                     .any(|key| key.as_str().starts_with(&prefix)),
             "missing requested metric {metric}"
@@ -548,13 +553,13 @@ fn bench_agency_mbs_metrics(c: &mut Criterion) {
                 |result| {
                     check_valuation(result, Currency::USD, &metrics);
                     if metrics.contains(&MetricId::Oas) {
-                        assert!((-0.10..=0.20).contains(&result.measures["oas"]));
+                        assert!((-0.10..=0.20).contains(&result.get_measures()["oas"]));
                     }
                     let case = format!("agency_mbs_metrics/{label}");
                     record::capture(&case, || {
                         json!({
                             "fixture": mbs_fixture_record(&mbs, &market, as_of, &metrics),
-                            "output": { "value": result.value, "measures": result.measures },
+                            "output": { "value": result.value, "measures": result.get_measures() },
                         })
                     });
                 },
@@ -731,7 +736,7 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                 },
                 |result| {
                     check_valuation(result, Currency::USD, &metrics);
-                    assert!((-0.10..=0.20).contains(&result.measures["oas"]));
+                    assert!((-0.10..=0.20).contains(&result.get_measures()["oas"]));
                     assert_eq!(mbs.wam_months, months);
                     let model = &mbs.instrument_pricing_overrides.model_config;
                     assert_eq!(model.mc_paths, Some(paths));
@@ -758,7 +763,7 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                     record::capture(&case, || {
                         json!({
                             "fixture": mbs_fixture_record(&mbs, &market, as_of, &metrics),
-                            "output": { "value": result.value, "measures": result.measures },
+                            "output": { "value": result.value, "measures": result.get_measures() },
                         })
                     });
                 },

@@ -257,7 +257,7 @@ mod gbm_barrier {
         // Here kappa*T = 1 and I = theta*T/e. The reflection principle
         // gives the continuous down-hit probability on this exact clock.
         let expected = 0.4811646139875653;
-        let stderr = result.measures[&MetricId::custom("mc_stderr")];
+        let stderr = result.get_measures()[&MetricId::custom("mc_stderr")];
         let actual = result.value.amount();
         assert!(
             (actual - expected).abs() <= 5.0 * stderr,
@@ -304,7 +304,7 @@ mod gbm_barrier {
         // measure; this is the genuine, pricer-reported error used to size the
         // tolerance (no hand-tuned constant).
         let heston_se = *heston_result
-            .measures
+            .get_measures()
             .get(&MetricId::custom("mc_stderr"))
             .expect("Heston barrier MC publishes an mc_stderr measure");
         for key in [
@@ -315,7 +315,7 @@ mod gbm_barrier {
         ] {
             assert!(
                 heston_result
-                    .measures
+                    .get_measures()
                     .get(&MetricId::custom(key))
                     .is_some_and(|v| v.is_finite()),
                 "Heston barrier MC must publish finite {key}"

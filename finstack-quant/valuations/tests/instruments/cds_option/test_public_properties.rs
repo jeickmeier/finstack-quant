@@ -45,7 +45,7 @@ fn test_put_delta_sign_negative() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("put delta")
-            .measures
+            .get_measures()
             .get("delta")
             .expect("delta measure");
         assert!(

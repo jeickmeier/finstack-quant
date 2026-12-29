@@ -174,7 +174,7 @@ impl Pricer for AsianOptionHestonMcPricer {
         let estimate = self.price_internal(asian, market, as_of)?;
 
         let mut result = ValuationResult::stamped(asian.id(), as_of, estimate.mean);
-        attach_mc_diagnostics(&mut result, &estimate);
+        attach_mc_diagnostics(&mut result, &estimate)?;
         Ok(result)
     }
 }

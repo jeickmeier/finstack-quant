@@ -115,6 +115,26 @@ fn revolving_credit_credit_risk_export_fails_instead_of_returning_false_reconcil
                 .expect("hazard curve"),
         )
         .expect("insert market curve");
+    let priced = facility
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            finstack_quant_valuations::instruments::PricingOptions::default()
+                .with_model(ModelKey::Discounting)
+                .with_explain(finstack_quant_core::explain::ExplainOpts::enabled()),
+        )
+        .expect("the valid mark survives unavailable optional decomposition");
+    let trace = priced.explanation.expect("requested trace");
+    assert!(trace.entries.is_empty());
+    assert_eq!(trace.total_entries, None);
+    assert!(
+        trace
+            .unavailable_reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("model-specific cashflow decomposition"))
+    );
+
     let json = serde_json::to_string(&InstrumentEnvelope::new(InstrumentJson::RevolvingCredit(
         facility,
     )))
@@ -477,9 +497,28 @@ fn explained_price_carries_reconciling_trace_and_provenance() {
     assert_eq!(bumps.rate_bump_bp, 5.0);
     assert_eq!(bumps.vol_bump_decimal, 0.01);
 
+    let capped = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_explain(ExplainOpts {
+                enabled: true,
+                max_entries: Some(0),
+            }),
+        )
+        .expect("price with capped decomposition");
+    let capped = capped.explanation.expect("capped trace");
+    assert!(capped.entries.is_empty());
+    assert!(capped.is_truncated());
+    assert_eq!(capped.total_entries, Some(BOND_PVS.len()));
+    assert!(capped.unavailable_reason.is_none());
+
     let trace = explained.explanation.expect("trace");
     assert_eq!(trace.trace_type, "pricing");
     assert_eq!(trace.entries.len(), BOND_PVS.len());
+    assert_eq!(trace.total_entries, Some(BOND_PVS.len()));
+    assert!(trace.unavailable_reason.is_none());
     for (entry, (expected_date, _, expected_pv)) in trace.entries.iter().zip(BOND_PVS) {
         let TraceEntry::CashflowPV {
             date,
@@ -503,7 +542,7 @@ fn explained_price_carries_reconciling_trace_and_provenance() {
 
 #[test]
 fn trace_names_the_reason_when_no_decomposition_exists() {
-    use finstack_quant_core::explain::{ExplainOpts, TraceEntry};
+    use finstack_quant_core::explain::ExplainOpts;
     use finstack_quant_valuations::instruments::PricingOptions;
     use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
 
@@ -544,16 +583,21 @@ fn trace_names_the_reason_when_no_decomposition_exists() {
             &[],
             PricingOptions::default()
                 .with_model(ModelKey::Tree)
-                .with_explain(ExplainOpts::enabled()),
+                .with_explain(ExplainOpts {
+                    enabled: true,
+                    max_entries: Some(0),
+                }),
         )
         .expect("tree price");
     let trace = priced.explanation.expect("explain attaches a trace");
-
-    assert!(matches!(
-        trace.entries.as_slice(),
-        [TraceEntry::ComputationStep { name, description, .. }]
-            if name == "cashflow_trace_unavailable" && description.contains("tree")
-    ));
+    assert!(trace.entries.is_empty());
+    let wire = serde_json::to_value(trace).expect("trace");
+    assert!(
+        wire["unavailable_reason"]
+            .as_str()
+            .is_some_and(|s| s.contains("tree")),
+        "{wire}"
+    );
 }
 
 #[test]

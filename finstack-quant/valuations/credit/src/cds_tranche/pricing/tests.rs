@@ -507,7 +507,7 @@ fn direct_dv01_does_not_bypass_custom_model_dispatch() {
     assert!(
         (custom_result.metric(MetricId::Dv01).expect("dv01") - expected_dv01).abs() < 1e-4,
         "unexpected custom dv01: {:?}",
-        custom_result.measures
+        custom_result.get_measures()
     );
     assert!(
         (custom_result
@@ -517,7 +517,7 @@ fn direct_dv01_does_not_bypass_custom_model_dispatch() {
             .abs()
             < 1e-4,
         "unexpected custom bucketed_dv01: {:?}",
-        custom_result.measures
+        custom_result.get_measures()
     );
     assert_eq!(
         calls.load(Ordering::Relaxed),
@@ -3611,7 +3611,7 @@ mod single_name_defaults {
     }
 
     fn assert_measure(result: &ValuationResult, key: &str, expected: f64, tolerance: f64) {
-        let actual = result.measures[key];
+        let actual = result.get_measures()[key];
         assert!((actual - expected).abs() < tolerance, "{key}: {actual}");
     }
 
@@ -3694,7 +3694,7 @@ mod single_name_defaults {
                 recovered: 0.03,
             });
         let result = metrics(&buyer, &market);
-        assert!(!result.measures.contains_key("jump_to_default::ALPHA"));
+        assert!(!result.get_measures().contains_key("jump_to_default::ALPHA"));
         assert_measure(&result, "default_payout::BETA", 2_000_000.0, 1e-6);
         // 2,000,000 less the 362,538.49 already expected from BETA.
         assert_measure(&result, "jump_to_default::BETA", 1_637_461.506_156, 0.01);
@@ -3733,8 +3733,8 @@ mod single_name_defaults {
                 recovered: 0.032,
             });
         let result = metrics(&wiped, &market);
-        assert_eq!(result.measures["jump_to_default"], 0.0);
-        assert_eq!(result.measures["default_payout"], 0.0);
+        assert_eq!(result.get_measures()["jump_to_default"], 0.0);
+        assert_eq!(result.get_measures()["default_payout"], 0.0);
 
         // 124 of 125 names lost 0.372 of the pool in full recovery; the 100%
         // tranche has one name left. Its default pays 48,000 and, with no

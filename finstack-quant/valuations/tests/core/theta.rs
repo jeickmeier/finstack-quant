@@ -57,7 +57,7 @@ fn one_week_theta(
             Default::default(),
         )
         .expect("theta")
-        .measures["theta"]
+        .get_measures()["theta"]
 }
 
 #[test]
@@ -180,10 +180,10 @@ fn dated_curve_carry_plus_funding_matches_theta_on_sloped_curve() {
     // The deposit has no repo funding. Offline USD carry and theta
     // over February's 29 days on the log-linear ACT/365F curve, using
     // a USD 102,250 maturity payment on July 1.
-    assert_eq!(result.measures["funding_cost"], 0.0);
+    assert_eq!(result.get_measures()["funding_cost"], 0.0);
     for key in ["carry_total", "theta"] {
         assert!(
-            (result.measures[key] - 239.417_455_396_169).abs() < 1e-8,
+            (result.get_measures()[key] - 239.417_455_396_169).abs() < 1e-8,
             "{key}"
         );
     }

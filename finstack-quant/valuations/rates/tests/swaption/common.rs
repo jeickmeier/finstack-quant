@@ -203,7 +203,7 @@ pub fn equivalent_vanilla_irs_par_rate(
         PricingOptions::default(),
     )
     .expect("underlying IRS par rate")
-    .measures["par_rate"]
+    .get_measures()["par_rate"]
 }
 
 /// Standard test dates

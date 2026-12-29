@@ -377,7 +377,7 @@ proptest! {
         let market = create_flat_market(as_of, 0.05, vol);
 
         let result = swaption.price_with_metrics(&market, as_of, &[MetricId::Delta], finstack_quant_valuations_core::instruments::PricingOptions::default()).unwrap();
-        let delta = *result.measures.get("delta").unwrap();
+        let delta = *result.get_measures().get("delta").unwrap();
 
         // Payer delta should be positive and bounded
         prop_assert!(delta >= 0.0, "Payer delta should be non-negative: {}", delta);

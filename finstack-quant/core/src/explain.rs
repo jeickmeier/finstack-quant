@@ -85,6 +85,16 @@ pub struct ExplanationTrace {
     /// Sequence of trace entries
     pub entries: Vec<TraceEntry>,
 
+    /// Number of reconciled pricing rows before truncation. Absent for
+    /// unavailable decompositions and traces without a cashflow ledger.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_entries: Option<usize>,
+
+    /// Present when optional pricing decomposition failed. The price remains
+    /// valid, but there are no reconciled rows. Independent of the entry cap.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
+
     /// Whether the trace was truncated due to size limits
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncated: Option<bool>,
@@ -96,6 +106,8 @@ impl ExplanationTrace {
         Self {
             trace_type: trace_type.into(),
             entries: Vec::new(),
+            total_entries: None,
+            unavailable_reason: None,
             truncated: None,
         }
     }

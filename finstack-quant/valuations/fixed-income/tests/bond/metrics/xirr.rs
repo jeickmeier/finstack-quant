@@ -84,7 +84,7 @@ fn metric(bond: &Bond, as_of: Date, id: MetricId) -> f64 {
         PricingOptions::default(),
     )
     .expect("metric")
-    .measures[&id]
+    .get_measures()[&id]
 }
 
 fn assert_rate(actual: f64, expected: f64) {

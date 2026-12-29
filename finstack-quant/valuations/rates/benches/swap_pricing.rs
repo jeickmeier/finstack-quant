@@ -645,10 +645,15 @@ fn assert_usd(value: &Money) {
 
 fn assert_metrics(result: &ValuationResult, requested: &[MetricId]) {
     assert_usd(&result.value);
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
     for metric in requested {
         assert!(
-            result.measures.contains_key(metric),
+            result.get_measures().contains_key(metric),
             "missing metric {metric}"
         );
     }
@@ -805,7 +810,7 @@ fn bench_ois_standard_metrics(c: &mut Criterion) {
                         &market,
                         as_of,
                         &OIS_METRICS,
-                        || json!({"value": result.value, "metrics": result.measures}),
+                        || json!({"value": result.value, "metrics": result.get_measures()}),
                     );
                 },
             );
@@ -876,7 +881,7 @@ fn bench_ois_controls_metrics(c: &mut Criterion) {
                         &market,
                         as_of,
                         &OIS_METRICS,
-                        || json!({"value": result.value, "metrics": result.measures}),
+                        || json!({"value": result.value, "metrics": result.get_measures()}),
                     );
                 },
             );

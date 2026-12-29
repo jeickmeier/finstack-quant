@@ -31,8 +31,8 @@ fn test_dv01_vs_rho_relationship() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
-    let rho = *result.measures.get("rho").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
+    let rho = *result.get_measures().get("rho").unwrap();
 
     // Both should be finite.
     assert!(dv01.is_finite(), "DV01 should be finite");
@@ -63,7 +63,7 @@ fn test_atm_payer_dv01_magnitude() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // DV01 should be finite and reasonable for ATM swaption
     assert!(dv01.is_finite(), "DV01 should be finite");
@@ -98,7 +98,7 @@ fn test_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .copied()
         .unwrap();
@@ -111,7 +111,7 @@ fn test_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .copied()
         .unwrap();
@@ -145,7 +145,7 @@ fn test_dv01_increases_with_tenor() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .copied()
         .unwrap();
@@ -158,7 +158,7 @@ fn test_dv01_increases_with_tenor() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .copied()
         .unwrap();
@@ -198,7 +198,7 @@ fn test_single_curve_swaption_dv01_uses_discount_curve_only() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("single-curve swaption DV01 should succeed without a ForwardCurve");
-    let dv01 = *result.measures.get("dv01").expect("dv01 measure");
+    let dv01 = *result.get_measures().get("dv01").expect("dv01 measure");
     assert!(
         dv01.is_finite() && dv01.abs() > 0.0,
         "DV01 must be finite and non-zero, got {dv01}"

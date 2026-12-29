@@ -18,7 +18,7 @@ pub(super) fn apply(
     // METRIC DEFINITION:
     // - Vega: Dollar value of 1 percentage point volatility change ($ / vol point)
     // - Formula: Vega × Δσ (where Δσ is in percentage points, e.g., 1.0 for 1% vol change)
-    if let Some(vega) = inputs.val_t0.measures.get(MetricId::Vega.as_str()) {
+    if let Some(vega) = inputs.val_t0.get_measures().get(MetricId::Vega.as_str()) {
         // Vega × vol change (in percentage points). Preserves prior behavior:
         // vol PnL is only recorded when the instrument has a vol surface AND
         // the surface shift measurement succeeded (both conditions captured
@@ -40,7 +40,7 @@ pub(super) fn apply(
                 inputs.money(vol_amount, "vol P&L", attribution, non_finite_detected);
 
             // 5b. Volatility convexity (Volga - second-order)
-            if let Some(volga) = inputs.val_t0.measures.get(MetricId::Volga.as_str()) {
+            if let Some(volga) = inputs.val_t0.get_measures().get(MetricId::Volga.as_str()) {
                 // Volga term: ½ × Volga × (Δσ)²
                 let volga_pnl = 0.5 * volga * vol_shift * vol_shift;
                 push_second_order_step(

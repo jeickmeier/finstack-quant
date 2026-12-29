@@ -861,9 +861,9 @@ mod tests {
             )
             .expect("zero-vol FD Greeks should not fail");
         let greeks = OptionGreeks {
-            vega: res.measures.get(&MetricId::Vega).copied(),
-            vanna: res.measures.get(&MetricId::Vanna).copied(),
-            volga: res.measures.get(&MetricId::Volga).copied(),
+            vega: res.get_measures().get(&MetricId::Vega).copied(),
+            vanna: res.get_measures().get(&MetricId::Vanna).copied(),
+            volga: res.get_measures().get(&MetricId::Volga).copied(),
             ..OptionGreeks::default()
         };
         assert!(greeks.vega.is_some_and(f64::is_finite));

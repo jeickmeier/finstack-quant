@@ -226,12 +226,14 @@ class CoverageRules:
     @property
     def ccc_bucket(self) -> dict[str, Any] | None:
         """
-        ``CccBucketRule`` serde dict.
+        CCC collateral limit and treatment of the excess.
 
         Returns
         -------
         dict[str, Any] | None
-            ``None`` when the bucket is disabled.
+            ``threshold_pct`` is in percentage points of performing par (7.5 means
+            7.5%). ``carry_at_market_value`` selects market value for the excess
+            when true and excludes it when false. ``None`` disables the bucket.
 
         Raises
         ------

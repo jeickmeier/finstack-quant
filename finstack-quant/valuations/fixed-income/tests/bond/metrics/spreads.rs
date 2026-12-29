@@ -52,7 +52,7 @@ fn test_z_spread_discount_bond() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let z = *result.measures.get("z_spread").unwrap();
+    let z = *result.get_measures().get("z_spread").unwrap();
     assert!((z - 0.016585069200327984).abs() < 1e-10, "{z}");
 }
 
@@ -110,7 +110,7 @@ fn test_z_spread_reports_bond_compounding_spread() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("Z-spread should solve");
-    let z = *result.measures.get("z_spread").unwrap();
+    let z = *result.get_measures().get("z_spread").unwrap();
 
     assert!(
         (z - target_z).abs() < 2e-4,
@@ -158,7 +158,7 @@ fn test_i_spread_uses_quote_date_for_settlement_based_curve() {
         )
         .expect("I-spread should use settlement/quote date when the curve is quote-date based");
 
-    assert!(result.measures["i_spread"].is_finite());
+    assert!(result.get_measures()["i_spread"].is_finite());
 }
 
 #[test]
@@ -200,10 +200,10 @@ fn test_asw_market_price_adjustment_has_correct_economic_sign() {
         )
         .expect("discount bond ASW metrics should compute");
     assert!(
-        discount_result.measures["asw_market"] > discount_result.measures["asw_par"],
+        discount_result.get_measures()["asw_market"] > discount_result.get_measures()["asw_par"],
         "discount bond ASW market spread should exceed par ASW: par={}, market={}",
-        discount_result.measures["asw_par"],
-        discount_result.measures["asw_market"]
+        discount_result.get_measures()["asw_par"],
+        discount_result.get_measures()["asw_market"]
     );
 
     bond.instrument_pricing_overrides =
@@ -217,10 +217,10 @@ fn test_asw_market_price_adjustment_has_correct_economic_sign() {
         )
         .expect("premium bond ASW metrics should compute");
     assert!(
-        premium_result.measures["asw_market"] < premium_result.measures["asw_par"],
+        premium_result.get_measures()["asw_market"] < premium_result.get_measures()["asw_par"],
         "premium bond ASW market spread should be below par ASW: par={}, market={}",
-        premium_result.measures["asw_par"],
-        premium_result.measures["asw_market"]
+        premium_result.get_measures()["asw_par"],
+        premium_result.get_measures()["asw_market"]
     );
 }
 
@@ -274,7 +274,7 @@ fn test_asw_market_uses_configured_forward_curve() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("ASW with configured forward curve should compute")
-        .measures["asw_market"];
+        .get_measures()["asw_market"];
 
     bond.instrument_pricing_overrides
         .model_config
@@ -287,7 +287,7 @@ fn test_asw_market_uses_configured_forward_curve() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("discount-proxy ASW should compute")
-        .measures["asw_market"];
+        .get_measures()["asw_market"];
 
     assert!(
         (with_forward - discount_proxy).abs() > 1e-3,
@@ -383,7 +383,7 @@ fn test_oas_metric_uses_bond_tree_pricing_overrides() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("low-vol OAS should price")
-        .measures["oas"];
+        .get_measures()["oas"];
     let high = high_vol_bond
         .price_with_metrics(
             &market,
@@ -392,7 +392,7 @@ fn test_oas_metric_uses_bond_tree_pricing_overrides() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("high-vol OAS should price")
-        .measures["oas"];
+        .get_measures()["oas"];
 
     assert!(
         (low - high).abs() > 1e-6,
@@ -467,7 +467,7 @@ fn test_oas_metric_uses_tree_discount_curve_override() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("OAS with tree curve override should price")
-        .measures["oas"];
+        .get_measures()["oas"];
 
     bond.instrument_pricing_overrides
         .model_config
@@ -480,7 +480,7 @@ fn test_oas_metric_uses_tree_discount_curve_override() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("OAS without tree curve override should price")
-        .measures["oas"];
+        .get_measures()["oas"];
 
     assert!(
         (with_override - without_override).abs() > 1e-4,
@@ -541,8 +541,8 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("embedded option value should compute");
-    let oas = result.measures["oas"];
-    let actual = result.measures["embedded_option_value"];
+    let oas = result.get_measures()["oas"];
+    let actual = result.get_measures()["embedded_option_value"];
 
     // The Saturday 2028-01-01 call settles Monday 2028-01-03 at USD 1,000,000,
     // beside that day's coupon (no accrued: the coupon is paid on settlement).
@@ -623,7 +623,7 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("embedded option value should compute");
-    let actual = result.measures["embedded_option_value"];
+    let actual = result.get_measures()["embedded_option_value"];
 
     // With a fixed OAS the as-of option value is independent of settlement.
     bond.settlement_convention = None;
@@ -639,7 +639,7 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
     // 65 bp OAS). The Sunday 2028-01-02 call settles Monday 2028-01-03 at
     // USD 1,000,000, beside the coupon paid that day.
     let expected = -51_685.556_042_585_03;
-    assert!((same_day.measures["embedded_option_value"] - expected).abs() < 1e-6);
+    assert!((same_day.get_measures()["embedded_option_value"] - expected).abs() < 1e-6);
 
     assert!(
         (actual - expected).abs() < 1e-6,
@@ -700,11 +700,11 @@ fn embedded_option_vega_in_usd_per_vol_point_for_callable_and_straight_bonds() {
         )
         .expect("callable bond vega should compute");
     let vega = *result
-        .measures
+        .get_measures()
         .get("embedded_option_vega")
         .expect("bond vega should be registered");
 
-    assert!(!result.measures.contains_key("vega"));
+    assert!(!result.get_measures().contains_key("vega"));
     // The Saturday 2028-01-01 call settles Monday 2028-01-03 at USD 1,000,000,
     // beside that day's coupon. (a) Independent closed-form Jamshidian vega at
     // 30 bp OAS (hw_base_settle.py: -17,475.03 USD), and (b) 100-step lattice
@@ -724,7 +724,7 @@ fn embedded_option_vega_in_usd_per_vol_point_for_callable_and_straight_bonds() {
             Default::default(),
         )
         .expect("straight bond vega");
-    assert_eq!(straight_result.measures["embedded_option_vega"], 0.0);
+    assert_eq!(straight_result.get_measures()["embedded_option_vega"], 0.0);
     assert!(
         bond.price_with_metrics(
             &market,
@@ -794,8 +794,8 @@ fn test_callable_bond_oas_and_vega_use_explicit_bdt_tree_path() {
         )
         .expect("explicit BDT callable OAS and vega should compute");
 
-    let oas = result.measures["oas"];
-    let vega = result.measures["embedded_option_vega"];
+    let oas = result.get_measures()["oas"];
+    let vega = result.get_measures()["embedded_option_vega"];
     // Segregated 42-step BDT lattice reproducibility pin (bdt_settle_reference.py).
     // Jan 2 settlement dirty USD 1,030,138.888888889. The Saturday 2028-01-01
     // call settles Monday 2028-01-03 at USD 1,000,000, beside that day's coupon.
@@ -822,7 +822,7 @@ fn callable_bond_vega_reports_usd_per_point_for_both_requested_bumps() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("callable bond vega should compute")
-        .measures["embedded_option_vega"]
+        .get_measures()["embedded_option_vega"]
     }
 
     let as_of = date!(2025 - 01 - 01);
@@ -962,7 +962,7 @@ fn test_callable_bdt_oas_recovers_settlement_date_clean_price() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("OAS metric should solve from quote-date clean price");
-    let actual_oas = result.measures["oas"];
+    let actual_oas = result.get_measures()["oas"];
 
     assert!(
         (actual_oas - target_oas).abs() < 1e-6,
@@ -1134,7 +1134,10 @@ fn test_z_spread_roundtrip_coupon_exactly_on_settlement_date() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("Z-spread metric should solve");
-    let z = *res.measures.get("z_spread").expect("z_spread measure");
+    let z = *res
+        .get_measures()
+        .get("z_spread")
+        .expect("z_spread measure");
 
     // Five annual ACT/365F coupons against the annualized 6Y zero.
     let expected_z = 0.019864716129431748;
@@ -1248,7 +1251,7 @@ fn test_ytm_roundtrip_settlement_lag_two_days() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("YTM metric should solve");
-    let recovered_ytm = *res.measures.get("ytm").expect("ytm measure");
+    let recovered_ytm = *res.get_measures().get("ytm").expect("ytm measure");
 
     // Round-trip tolerance: 0.01 bp = 1e-6 in decimal.
     assert!(
@@ -1359,7 +1362,7 @@ fn test_z_spread_solver_convergence_across_spread_regimes() {
             )
             .expect("Z-spread metric should converge for realistic spreads");
         let z = *result
-            .measures
+            .get_measures()
             .get("z_spread")
             .expect("z_spread measure should be present");
 
@@ -1451,11 +1454,14 @@ fn test_z_spread_roundtrip_with_settlement_lag() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("Z-spread metric should solve");
-    let z = *res.measures.get("z_spread").expect("z_spread measure");
+    let z = *res
+        .get_measures()
+        .get("z_spread")
+        .expect("z_spread measure");
     // Jan 9 T+3 settlement includes three days of ACT/365F interest.
     let target_dirty = 972910.9589041095;
     let expected_z = 0.024045799410411628;
-    assert!((res.measures["dirty_price"] - target_dirty).abs() < 1e-8);
+    assert!((res.get_measures()["dirty_price"] - target_dirty).abs() < 1e-8);
     assert!((z - expected_z).abs() < 1e-10, "{z}");
     let dirty_inverted =
         price_from_z_spread(&bond, &market, as_of, expected_z).expect("price from spread");
@@ -1634,7 +1640,10 @@ fn test_z_spread_on_curve_model_pv_is_zero_with_settlement_lag() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("Z-spread metric should solve");
-    let z = *result.measures.get("z_spread").expect("z_spread measure");
+    let z = *result
+        .get_measures()
+        .get("z_spread")
+        .expect("z_spread measure");
 
     // Tolerance 0.01 bp: the pre-fix carry bias for ~4.5% rates over T+2 is
     // orders of magnitude larger (~0.5 bp on a 5y bond).
@@ -1712,12 +1721,12 @@ fn callable_i_spread_uses_par_rate_to_workout_and_round_trips() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("metrics");
-    let ytw = *result.measures.get("ytw").expect("ytw");
+    let ytw = *result.get_measures().get("ytw").expect("ytw");
     assert!(
         (ytw - 0.03).abs() < 1e-9,
         "workout is the call at 3%: {ytw}"
     );
-    let i_spread = *result.measures.get("i_spread").expect("i_spread");
+    let i_spread = *result.get_measures().get("i_spread").expect("i_spread");
     assert!(
         (i_spread - expected).abs() < 1e-9,
         "I-spread {i_spread} must equal YTW − par swap rate to the call {expected}"

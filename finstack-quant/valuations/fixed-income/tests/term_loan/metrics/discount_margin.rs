@@ -115,7 +115,7 @@ fn test_dm_non_callable_succeeds() {
         )
         .expect("DM should succeed for non-callable loan");
 
-    let dm = *result.measures.get("discount_margin").unwrap();
+    let dm = *result.get_measures().get("discount_margin").unwrap();
     // Without a quoted price the target is the model PV, so the curve DM
     // (spread over the loan's own discount curve) must solve to ~zero.
     assert!(
@@ -185,7 +185,7 @@ fn test_dm_callable_with_quoted_price_succeeds() {
         )
         .expect("DM should succeed when quoted_clean_price_pct is set");
 
-    let dm = *result.measures.get("discount_margin").unwrap();
+    let dm = *result.get_measures().get("discount_margin").unwrap();
     // Independent quarterly ACT/360 DCF, 5% continuous discount curve, 4.5%
     // ACT/365F index curve compounded daily on weekdays, 250 bp margin and T+2
     // settlement.
@@ -286,7 +286,7 @@ fn margins(loan: &TermLoan, metrics: &[MetricId]) -> Vec<f64> {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("margins should converge on the flat market");
-    metrics.iter().map(|id| result.measures[id]).collect()
+    metrics.iter().map(|id| result.get_measures()[id]).collect()
 }
 
 /// Independent quarterly spread inversion on the dated ACT/360 cashflows,

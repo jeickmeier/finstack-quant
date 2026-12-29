@@ -129,7 +129,7 @@ fn test_floor_dv01_signed_negative() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Signed convention (discount bump): floors lose value as discount rates rise ⇒ DV01 < 0
     assert!(dv01 < 0.0, "Floor DV01 should be negative: {}", dv01);
@@ -161,7 +161,7 @@ fn test_dv01_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -173,7 +173,7 @@ fn test_dv01_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -214,7 +214,7 @@ fn test_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -231,7 +231,7 @@ fn test_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -293,7 +293,7 @@ fn test_rfr_cap_dv01_reports_raw_model_curve_risk_without_quote_scalar() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 

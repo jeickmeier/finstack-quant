@@ -54,7 +54,7 @@ fn test_cs01_negative_for_long_bond() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let cs01 = *result.measures.get("cs01").unwrap();
+    let cs01 = *result.get_measures().get("cs01").unwrap();
     assert!(
         cs01 < 0.0,
         "Long bond CS01 should be negative (wider spreads reduce PV), got {}",
@@ -131,8 +131,11 @@ fn test_cs01_zspread_fallback_uses_settlement_anchored_basis() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let z = *result.measures.get("z_spread").expect("z_spread measure");
-    let cs01 = *result.measures.get("cs01").expect("cs01 measure");
+    let z = *result
+        .get_measures()
+        .get("z_spread")
+        .expect("z_spread measure");
+    let cs01 = *result.get_measures().get("cs01").expect("cs01 measure");
 
     // Offline annual-rate solve for the 96.5 clean quote and Jan 7
     // settlement. ACT/365F coupon dates Jan 6, 2026–2030, with the final

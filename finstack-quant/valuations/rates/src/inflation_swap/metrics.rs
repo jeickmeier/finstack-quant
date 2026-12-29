@@ -204,7 +204,7 @@ mod yoy_inflation01_tests {
             )
             .expect("price with metrics");
         let reported = *result
-            .measures
+            .get_measures()
             .get("inflation01")
             .expect("inflation01 measure");
 

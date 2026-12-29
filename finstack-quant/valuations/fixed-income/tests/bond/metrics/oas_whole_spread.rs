@@ -141,7 +141,7 @@ fn a_price_has_one_oas_whatever_the_credit_curve() {
                 config.oas_quote_compounding = compounding;
                 let bond = quoted_price(bond(callable, config), quote);
                 let solved =
-                    price(&bond, model, &market, &[MetricId::Oas]).measures[&MetricId::Oas];
+                    price(&bond, model, &market, &[MetricId::Oas]).get_measures()[&MetricId::Oas];
                 assert!(
                     (solved - expected).abs() < 1e-9,
                     "{compounding:?}, {quote}, {hazard}, {model:?}, callable {callable}: {solved}"
@@ -206,9 +206,9 @@ fn rate_risk_of_a_quoted_bond_keeps_its_default_losses() {
             .instrument_pricing_overrides
             .market_quotes
             .quoted_clean_price_pct = None;
-        let by_oas = quoted_oas(by_oas, first.measures[&MetricId::Oas]);
+        let by_oas = quoted_oas(by_oas, first.get_measures()[&MetricId::Oas]);
         for quoted in [&by_price, &by_oas] {
-            let dv01 = price(quoted, model, &market, &[MetricId::BucketedDv01]).measures
+            let dv01 = price(quoted, model, &market, &[MetricId::BucketedDv01]).get_measures()
                 [&MetricId::BucketedDv01];
             assert!((dv01 - -252.435_928_310).abs() < 1e-4, "{model:?}: {dv01}");
         }

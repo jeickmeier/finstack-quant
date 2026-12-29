@@ -188,8 +188,8 @@ def test_no_runtime_docstring_without_a_stub_source(module: str) -> None:
         ),
         (
             "MarketHistory",
-            ("base_date", "window_days", "scenarios"),
-            ("required", "calendar days", "decimal", "relative", "ValueError", "TypeError"),
+            ("base_date", "scenarios"),
+            ("entire sample", "equal weight", "decimal", "relative", "ValueError", "TypeError"),
         ),
     ],
 )

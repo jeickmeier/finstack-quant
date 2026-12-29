@@ -169,10 +169,16 @@ fn return_floor_metrics_are_sane() {
         )
         .expect("metrics computation should succeed");
 
-    let moic = *result.measures.get(MetricId::Moic.as_str()).unwrap();
-    let moic_tw = *result.measures.get(MetricId::MoicToWorst.as_str()).unwrap();
-    let xirr = *result.measures.get(MetricId::Xirr.as_str()).unwrap();
-    let xirr_tw = *result.measures.get(MetricId::XirrToWorst.as_str()).unwrap();
+    let moic = *result.get_measures().get(MetricId::Moic.as_str()).unwrap();
+    let moic_tw = *result
+        .get_measures()
+        .get(MetricId::MoicToWorst.as_str())
+        .unwrap();
+    let xirr = *result.get_measures().get(MetricId::Xirr.as_str()).unwrap();
+    let xirr_tw = *result
+        .get_measures()
+        .get(MetricId::XirrToWorst.as_str())
+        .unwrap();
 
     // ── Print values so the test doubles as a readable example ────────────────
     println!("[return_floor_example] MOIC             = {moic:.4}x");

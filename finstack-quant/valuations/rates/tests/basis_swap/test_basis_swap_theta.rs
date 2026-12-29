@@ -218,7 +218,7 @@ fn theta_is_finite() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta = res.measures[MetricId::Theta.as_str()];
+    let theta = res.get_measures()[MetricId::Theta.as_str()];
 
     assert!(theta.is_finite(), "Theta should be finite");
 }
@@ -246,7 +246,7 @@ fn theta_matches_pv_change() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta = res.measures[MetricId::Theta.as_str()];
+    let theta = res.get_measures()[MetricId::Theta.as_str()];
 
     // 1-day USD change from offline quarterly leg sums with both
     // Jan 2 fixings and log-linear discounting. No payments cross the roll.
@@ -276,7 +276,7 @@ fn theta_sign_convention() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta = res.measures[MetricId::Theta.as_str()];
+    let theta = res.get_measures()[MetricId::Theta.as_str()];
 
     // Positive 1-day carry/discounting theta (+10 bp basis spread, T+2 spot
     // forward projection, projected Jan 2 fixings held across the 1-day roll).
@@ -307,7 +307,7 @@ fn theta_decreases_near_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta_early = res_early.measures[MetricId::Theta.as_str()].abs();
+    let theta_early = res_early.get_measures()[MetricId::Theta.as_str()].abs();
 
     // Theta near maturity
     let res_late = swap
@@ -318,7 +318,7 @@ fn theta_decreases_near_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta_late = res_late.measures[MetricId::Theta.as_str()].abs();
+    let theta_late = res_late.get_measures()[MetricId::Theta.as_str()].abs();
 
     // Theta magnitude should decrease as we approach maturity
     // (less time value remaining)
@@ -351,7 +351,7 @@ fn theta_at_par() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_spread = res.measures[MetricId::BasisParSpread.as_str()];
+    let par_spread = res.get_measures()[MetricId::BasisParSpread.as_str()];
 
     // Create swap at par
     let swap_at_par = make_swap(
@@ -369,7 +369,7 @@ fn theta_at_par() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta = res_par.measures[MetricId::Theta.as_str()];
+    let theta = res_par.get_measures()[MetricId::Theta.as_str()];
 
     // Theta should be finite even for at-par swap
     assert!(theta.is_finite(), "Theta should be finite for at-par swap");
@@ -390,7 +390,7 @@ fn theta_with_long_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta = res.measures[MetricId::Theta.as_str()];
+    let theta = res.get_measures()[MetricId::Theta.as_str()];
 
     // Positive 1-day carry/discounting theta (0 bp basis spread, 3Y quarterly
     // T+2 spot forward projection, projected Jan 2 fixings held across the 1-day roll).
@@ -423,7 +423,7 @@ fn theta_consistency_across_dates() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        let theta = res.measures[MetricId::Theta.as_str()];
+        let theta = res.get_measures()[MetricId::Theta.as_str()];
         assert!(theta.is_finite(), "Theta should be finite at date {}", date);
     }
 }
@@ -467,7 +467,7 @@ fn theta_multi_year() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        let theta = res.measures[MetricId::Theta.as_str()];
+        let theta = res.get_measures()[MetricId::Theta.as_str()];
 
         assert!((theta - expected).abs() < 0.01, "{today} theta={theta}");
     }
@@ -488,7 +488,7 @@ fn theta_zero_at_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta = res.measures[MetricId::Theta.as_str()];
+    let theta = res.get_measures()[MetricId::Theta.as_str()];
 
     // At maturity, theta should be near zero (tight tolerance for $10M notional)
     assert!(

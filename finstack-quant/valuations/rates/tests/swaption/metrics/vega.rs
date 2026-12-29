@@ -19,7 +19,7 @@ fn test_vega_quantlib() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let vega_analytical = *result.measures.get("vega").unwrap();
+    let vega_analytical = *result.get_measures().get("vega").unwrap();
 
     assert!(vega_analytical.is_finite(), "Vega should be finite");
     assert!(vega_analytical > 0.0, "Long option vega should be positive");
@@ -57,7 +57,7 @@ fn test_atm_vega_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .copied()
         .unwrap();
@@ -70,7 +70,7 @@ fn test_atm_vega_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .copied()
         .unwrap();
@@ -83,7 +83,7 @@ fn test_atm_vega_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .copied()
         .unwrap();
@@ -117,7 +117,7 @@ fn test_vega_increases_with_time() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .copied()
         .unwrap();
@@ -130,7 +130,7 @@ fn test_vega_increases_with_time() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .copied()
         .unwrap();
@@ -169,7 +169,7 @@ fn test_vega_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .copied()
         .unwrap();
@@ -182,7 +182,7 @@ fn test_vega_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .copied()
         .unwrap();

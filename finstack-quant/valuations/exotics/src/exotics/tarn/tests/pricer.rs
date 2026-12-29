@@ -612,7 +612,8 @@ fn price_dyn_returns_mc_measures() {
 
     assert!((result.value.amount() - 988093.993205214).abs() < 0.083);
     assert_eq!(
-        result.measures[&finstack_quant_valuations_core::metrics::MetricId::custom("mc_num_paths")],
+        result.get_measures()
+            [&finstack_quant_valuations_core::metrics::MetricId::custom("mc_num_paths")],
         10_000.0,
     );
 }

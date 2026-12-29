@@ -33,8 +33,12 @@ fn test_price_with_metrics_real_yield() {
         result.value.amount() > 0.0,
         "TIPS present value must be positive"
     );
-    assert!(result.measures.contains_key(MetricId::RealYield.as_str()));
-    let real_yield = result.measures[MetricId::RealYield.as_str()];
+    assert!(
+        result
+            .get_measures()
+            .contains_key(MetricId::RealYield.as_str())
+    );
+    let real_yield = result.get_measures()[MetricId::RealYield.as_str()];
     assert!(real_yield.is_finite());
     assert!(real_yield > -1.0 && real_yield < 1.0); // Reasonable range
 }
@@ -57,8 +61,8 @@ fn test_price_with_metrics_dv01() {
         .unwrap();
 
     // Assert
-    assert!(result.measures.contains_key(MetricId::Dv01.as_str()));
-    let dv01 = result.measures[MetricId::Dv01.as_str()];
+    assert!(result.get_measures().contains_key(MetricId::Dv01.as_str()));
+    let dv01 = result.get_measures()[MetricId::Dv01.as_str()];
     // DV01 = PV(bumped) - PV(base); when real rates rise, PV falls, so DV01 is negative
     assert!(dv01 <= 0.0);
 }
@@ -81,8 +85,8 @@ fn test_price_with_metrics_theta() {
         .unwrap();
 
     // Assert
-    assert!(result.measures.contains_key(MetricId::Theta.as_str()));
-    let theta = result.measures[MetricId::Theta.as_str()];
+    assert!(result.get_measures().contains_key(MetricId::Theta.as_str()));
+    let theta = result.get_measures()[MetricId::Theta.as_str()];
     assert!(theta.is_finite());
 }
 
@@ -115,11 +119,11 @@ fn test_price_with_multiple_metrics() {
     // Assert - all requested metrics should be present
     for metric in &metrics {
         assert!(
-            result.measures.contains_key(metric.as_str()),
+            result.get_measures().contains_key(metric.as_str()),
             "Missing metric: {:?}",
             metric
         );
-        let value = result.measures[metric.as_str()];
+        let value = result.get_measures()[metric.as_str()];
         assert!(value.is_finite(), "Non-finite metric: {:?}", metric);
     }
 }
@@ -143,7 +147,7 @@ fn test_price_with_no_metrics() {
 
     // Assert - should still return base value, but no metrics
     assert!(result.value.amount() > 0.0);
-    assert!(result.measures.is_empty());
+    assert!(result.get_measures().is_empty());
 }
 
 #[test]
@@ -162,7 +166,7 @@ fn test_metrics_consistency_with_direct_calls() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let duration_via_framework = result.measures[MetricId::RealDuration.as_str()];
+    let duration_via_framework = result.get_measures()[MetricId::RealDuration.as_str()];
     assert!(
         duration_via_framework > 0.0,
         "expected positive duration, got {duration_via_framework}"
@@ -203,7 +207,7 @@ fn test_metrics_real_yield_consistency() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let yield_via_framework = result.measures[MetricId::RealYield.as_str()];
+    let yield_via_framework = result.get_measures()[MetricId::RealYield.as_str()];
 
     // Calculate via direct method
     let clean_price = ilb
@@ -238,7 +242,7 @@ fn test_metrics_index_ratio_consistency() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ratio_via_framework = result.measures[MetricId::IndexRatio.as_str()];
+    let ratio_via_framework = result.get_measures()[MetricId::IndexRatio.as_str()];
     assert!(
         ratio_via_framework > 0.0,
         "expected positive index ratio, got {ratio_via_framework}"
@@ -281,8 +285,8 @@ fn test_price_with_metrics_uk_gilt() {
 
     // Assert
     for metric in &metrics {
-        assert!(result.measures.contains_key(metric.as_str()));
-        let value = result.measures[metric.as_str()];
+        assert!(result.get_measures().contains_key(metric.as_str()));
+        let value = result.get_measures()[metric.as_str()];
         assert!(value.is_finite());
     }
 }
@@ -318,11 +322,11 @@ fn test_bucketed_dv01_metric() {
     // Assert
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(MetricId::BucketedDv01.as_str())
     );
     // Note: BucketedDv01 might return 0.0 or aggregate value depending on implementation
-    let bucketed = result.measures[MetricId::BucketedDv01.as_str()];
+    let bucketed = result.get_measures()[MetricId::BucketedDv01.as_str()];
     assert!(bucketed.is_finite());
 }
 
@@ -350,8 +354,8 @@ fn test_metrics_with_deflation_protection() {
 
     // Assert - all metrics should calculate successfully
     for metric in &metrics {
-        assert!(result.measures.contains_key(metric.as_str()));
-        let value = result.measures[metric.as_str()];
+        assert!(result.get_measures().contains_key(metric.as_str()));
+        let value = result.get_measures()[metric.as_str()];
         assert!(value.is_finite());
     }
 }
@@ -372,7 +376,7 @@ fn test_breakeven_inflation_metric_consistency() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let breakeven_via_framework = result.measures[MetricId::BreakevenInflation.as_str()];
+    let breakeven_via_framework = result.get_measures()[MetricId::BreakevenInflation.as_str()];
 
     // Direct calculation (using annually-compounded discount curve zero rate as nominal).
     // `BreakevenInflationCalculator` uses `disc.zero_rate(t, Compounding::Periodic(std::num::NonZeroU32::MIN))` so the direct call
@@ -513,7 +517,7 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let breakeven = result.measures[MetricId::BreakevenInflation.as_str()];
+    let breakeven = result.get_measures()[MetricId::BreakevenInflation.as_str()];
 
     // Annual Fisher breakeven for 3% nominal and 4.04% effective real.
     let expected = -0.009_996_155_324_874_967;

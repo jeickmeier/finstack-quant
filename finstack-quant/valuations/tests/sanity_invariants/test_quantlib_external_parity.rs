@@ -181,7 +181,7 @@ fn external_quantlib_parity_vanilla_bond_npv_and_dv01() {
     let result = instrument
         .price_with_metrics(&market_t0, t0, &[MetricId::Dv01], Default::default())
         .expect("production DV01");
-    let finstack_dv01 = result.measures["dv01"];
+    let finstack_dv01 = result.get_measures()["dv01"];
     let rel = ((finstack_dv01 - ql_dv01) / ql_dv01).abs();
     assert!(
         rel < BOND_DV01_REL_TOLERANCE,
@@ -329,7 +329,7 @@ fn external_quantlib_parity_vanilla_irs_npv_and_dv01() {
     let result = instrument
         .price_with_metrics(&market_t0, t0, &[MetricId::Dv01], Default::default())
         .expect("production DV01");
-    let finstack_dv01 = result.measures["dv01"];
+    let finstack_dv01 = result.get_measures()["dv01"];
     let rel = ((finstack_dv01 - ql_dv01) / ql_dv01).abs();
     assert!(
         rel < IRS_DV01_REL_TOLERANCE,

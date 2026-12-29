@@ -195,19 +195,20 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         .expect("fx priced");
     // Both quotes move under the combined FX parallel shock, leaving
     // carry unchanged. The equity shock also moves the two forwards.
-    assert!((eq_res.measures[MetricId::Dv01.as_str()] - 3.072684880284214).abs() < 1e-6);
-    assert!((fx_res.measures[MetricId::Dv01.as_str()] - 0.559019795587172).abs() < 1e-6);
+    assert!((eq_res.get_measures()[MetricId::Dv01.as_str()] - 3.072684880284214).abs() < 1e-6);
+    assert!((fx_res.get_measures()[MetricId::Dv01.as_str()] - 0.559019795587172).abs() < 1e-6);
     for result in [eq_res, fx_res] {
         assert!(
-            (result.measures[MetricId::ExpectedVariance.as_str()] - 0.0284384928768336).abs()
+            (result.get_measures()[MetricId::ExpectedVariance.as_str()] - 0.0284384928768336).abs()
                 < 1e-12
         );
         assert!((result.value.amount() + 11335.679183689299).abs() < 1e-6);
         // Black strip shifts of one absolute vol point on all strikes and
         // two remaining quarterly intervals of three, discounted at 4%.
-        assert!((result.measures[MetricId::Vega.as_str()] - 2533.556307733892).abs() < 1e-6);
+        assert!((result.get_measures()[MetricId::Vega.as_str()] - 2533.556307733892).abs() < 1e-6);
         assert!(
-            (result.measures[MetricId::VarianceVega.as_str()] - 653644.8384527887).abs() < 1e-6
+            (result.get_measures()[MetricId::VarianceVega.as_str()] - 653644.8384527887).abs()
+                < 1e-6
         );
     }
 }

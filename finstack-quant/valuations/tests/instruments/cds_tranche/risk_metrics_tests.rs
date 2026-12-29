@@ -43,7 +43,7 @@ fn registered_cs01(
                 .with_config(&config)
                 .with_recalibration_provider(provider),
         )?
-        .measures["cs01"])
+        .get_measures()["cs01"])
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn test_cs01_sell_protection_typically_positive() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let cs01 = *result.measures.get("cs01").unwrap();
+    let cs01 = *result.get_measures().get("cs01").unwrap();
 
     // Assert
     // For protection seller, higher spreads typically increase PV
@@ -103,7 +103,7 @@ fn test_cs01_buy_sell_opposite_sign() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("cs01")
         .copied()
         .unwrap();
@@ -115,7 +115,7 @@ fn test_cs01_buy_sell_opposite_sign() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("cs01")
         .copied()
         .unwrap();

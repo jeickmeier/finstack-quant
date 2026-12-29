@@ -40,13 +40,18 @@ fn check_valuation(
     metrics: &[MetricId],
 ) {
     check_money(&result.value, currency);
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
     for metric in metrics {
         let prefix = format!("{}::", metric.as_str());
         assert!(
-            result.measures.contains_key(metric)
+            result.get_measures().contains_key(metric)
                 || result
-                    .measures
+                    .get_measures()
                     .keys()
                     .any(|key| key.as_str().starts_with(&prefix)),
             "missing requested metric {metric}"
@@ -219,7 +224,7 @@ fn bench_street_coupon_slots(c: &mut Criterion) {
                 },
                 |result| {
                     check_valuation(result, Currency::USD, &[MetricId::Ytm]);
-                    assert!((result.measures[&MetricId::Ytm] - 0.05).abs() < 1e-8);
+                    assert!((result.get_measures()[&MetricId::Ytm] - 0.05).abs() < 1e-8);
                 },
             );
         });

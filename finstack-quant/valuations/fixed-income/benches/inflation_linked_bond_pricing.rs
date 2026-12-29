@@ -206,7 +206,7 @@ fn inflation_linked_bond_analytics(c: &mut Criterion) {
                 assert_eq!(result.as_of, as_of);
                 for metric in &metrics {
                     let value = result
-                        .measures
+                        .get_measures()
                         .get(metric)
                         .unwrap_or_else(|| panic!("missing TIPS metric {metric}"));
                     assert!(value.is_finite(), "non-finite TIPS metric {metric}");

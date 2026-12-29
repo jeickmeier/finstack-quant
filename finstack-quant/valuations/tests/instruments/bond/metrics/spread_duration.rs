@@ -89,16 +89,19 @@ fn priced(credit: bool) -> SpreadMetrics {
         )
         .expect("bond must emit spread_duration");
     let duration_mod = *result
-        .measures
+        .get_measures()
         .get("duration_mod")
         .expect("duration_mod measure");
     let spread_duration = *result
-        .measures
+        .get_measures()
         .get("spread_duration")
         .expect("spread_duration measure");
-    let z_spread = *result.measures.get("z_spread").expect("z_spread measure");
+    let z_spread = *result
+        .get_measures()
+        .get("z_spread")
+        .expect("z_spread measure");
     let cs01 = *result
-        .measures
+        .get_measures()
         .get(credit_risk_metric.as_str())
         .expect("credit risk measure");
     // Independently solved annual spread from the T+1 dirty price of
@@ -226,13 +229,13 @@ fn callable_bond_spread_duration_uses_quote_reproducing_workout_path() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .expect("callable spread metrics");
-    let z_spread = result.measures["z_spread"];
-    let spread_duration = result.measures["spread_duration"];
+    let z_spread = result.get_measures()["z_spread"];
+    let spread_duration = result.get_measures()["spread_duration"];
 
     // Offline annual-rate solve for the 2025-01-09 settlement. The call
     // path pays USD 50,000 in 362 days and USD 1,050,000 in 727 days.
     // The 105 clean quote includes three days' ACT/365F accrued in dirty.
-    let dirty = result.measures[&MetricId::DirtyPrice];
+    let dirty = result.get_measures()[&MetricId::DirtyPrice];
     assert!(
         (dirty - 1_050_410.958_904_109_7).abs() < 0.10,
         "dirty = {dirty}"

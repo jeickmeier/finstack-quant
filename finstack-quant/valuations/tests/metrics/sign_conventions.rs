@@ -515,7 +515,7 @@ fn test_cds_cs01_protection_buyer_positive() {
             crate::metrics::credit_support::pricing_options(),
         )
         .unwrap();
-    let cs01 = result.measures[MetricId::Cs01.as_str()];
+    let cs01 = result.get_measures()[MetricId::Cs01.as_str()];
 
     // Protection buyer benefits from spread widening, so CS01 > 0
     assert!(
@@ -553,7 +553,7 @@ fn test_cds_cs01_protection_seller_negative() {
             crate::metrics::credit_support::pricing_options(),
         )
         .unwrap();
-    let cs01 = result.measures[MetricId::Cs01.as_str()];
+    let cs01 = result.get_measures()[MetricId::Cs01.as_str()];
 
     // Protection seller is hurt by spread widening, so CS01 < 0
     assert!(
@@ -602,7 +602,7 @@ fn test_cds_cs01_opposite_signs() {
             crate::metrics::credit_support::pricing_options(),
         )
         .unwrap();
-    let cs01_buy = results_buy.measures[MetricId::Cs01.as_str()];
+    let cs01_buy = results_buy.get_measures()[MetricId::Cs01.as_str()];
 
     // Compute CS01 for sell protection
     let results_sell = cds_sell
@@ -613,7 +613,7 @@ fn test_cds_cs01_opposite_signs() {
             crate::metrics::credit_support::pricing_options(),
         )
         .unwrap();
-    let cs01_sell = results_sell.measures[MetricId::Cs01.as_str()];
+    let cs01_sell = results_sell.get_measures()[MetricId::Cs01.as_str()];
 
     // Buy and sell should have opposite signs
     assert!(

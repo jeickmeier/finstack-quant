@@ -44,13 +44,13 @@ fn assert_greeks(
     let misses: Vec<String> = expected
         .iter()
         .filter(|(id, reference, tolerance)| {
-            let error = result.measures[id] - reference;
+            let error = result.get_measures()[id] - reference;
             !error.is_finite() || error.abs() > *tolerance
         })
         .map(|(id, reference, tolerance)| {
             format!(
                 "{id}: {} against {reference}, tolerance {tolerance}",
-                result.measures[id]
+                result.get_measures()[id]
             )
         })
         .collect();

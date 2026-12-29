@@ -468,7 +468,7 @@ fn check_selective_marks(marks: &PortfolioValuation, dirty: usize, fx_refresh: b
             .valuation_result
             .as_ref()
             .expect("deposit")
-            .measures
+            .get_measures()
             .get(&MetricId::Dv01)
         {
             assert!((risk - dv01).abs() < 1e-7, "{index}: {risk}");
@@ -525,7 +525,11 @@ fn check_selective_valuation(
             "unexpected native repricing for {id}"
         );
         let full_result = expected.valuation_result.as_ref().expect("full result");
-        assert_eq!(actual_result.measures, full_result.measures, "{id}");
+        assert_eq!(
+            actual_result.get_measures(),
+            full_result.get_measures(),
+            "{id}"
+        );
     }
 }
 
@@ -777,8 +781,11 @@ fn bench_shared_lots(c: &mut Criterion) {
                         assert_eq!(value.value_base, reference.value_base);
                         assert_eq!(value.metric_scale, reference.metric_scale);
                         assert_eq!(
-                            value.valuation_result.as_ref().map(|r| &r.measures),
-                            reference.valuation_result.as_ref().map(|r| &r.measures),
+                            value.valuation_result.as_ref().map(|r| r.get_measures()),
+                            reference
+                                .valuation_result
+                                .as_ref()
+                                .map(|r| r.get_measures()),
                         );
                     }
                 },

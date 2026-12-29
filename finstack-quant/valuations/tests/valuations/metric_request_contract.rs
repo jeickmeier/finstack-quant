@@ -1,7 +1,7 @@
 //! Requested-metric contract: nothing a caller asked for may be silently absent.
 //!
 //! Every metric named in the `metrics` argument of the JSON pricing entry
-//! points must either appear in `ValuationResult::measures` or cause an error.
+//! points must either appear in `ValuationResult::get_measures` or cause an error.
 //! These tests pin both halves of that contract for the instrument/metric pairs
 //! that used to return nothing, and guard against an over-broad rejection by
 //! asserting the supported metrics on the same instruments still compute.

@@ -252,7 +252,7 @@ fn credit_risk_of_a_quoted_loan_moves_with_its_hazard_curve() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("quoted loan risk");
-        ids.each_ref().map(|id| result.measures[id])
+        ids.each_ref().map(|id| result.get_measures()[id])
     };
 
     let mut by_price = callable_credit_loan();
@@ -447,9 +447,12 @@ fn two_factor_vega_and_holder_option_value_match_reference_cash() {
             Default::default(),
         )
         .expect("joint risk request");
-    let vega = *result.measures.get("embedded_option_vega").expect("vega");
+    let vega = *result
+        .get_measures()
+        .get("embedded_option_vega")
+        .expect("vega");
     let option_value = *result
-        .measures
+        .get_measures()
         .get("embedded_option_value")
         .expect("option value");
     assert!((vega - (-12_329.02)).abs() < 1_487.0, "{vega}");
@@ -479,14 +482,14 @@ fn risk_metrics_share_the_resolved_model_inputs() {
         )
         .expect("credit-risky callable must produce risk metrics");
 
-    let cs01 = *result.measures.get("cs01").expect("cs01 measure");
+    let cs01 = *result.get_measures().get("cs01").expect("cs01 measure");
     assert!(
         cs01.is_finite() && cs01.abs() > 1e-9,
         "CS01 must be live on the rates-credit path: {cs01}"
     );
 
     let option_value = *result
-        .measures
+        .get_measures()
         .get("embedded_option_value")
         .expect("embedded option value");
     assert!(

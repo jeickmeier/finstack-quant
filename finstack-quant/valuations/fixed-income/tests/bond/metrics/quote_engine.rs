@@ -77,7 +77,7 @@ fn test_quote_engine_roundtrip_ytm_and_zspread_fixed_bond() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm_metric = *res.measures.get("ytm").unwrap();
+    let ytm_metric = *res.get_measures().get("ytm").unwrap();
 
     // YTM round-trip tolerance: 1 bp = 1e-4 is reasonable for iterative solvers
     assert!(
@@ -113,7 +113,7 @@ fn test_quote_engine_roundtrip_ytm_and_zspread_fixed_bond() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let z_metric = *res_z.measures.get("z_spread").unwrap();
+    let z_metric = *res_z.get_measures().get("z_spread").unwrap();
 
     // Z-spread round-trip tolerance: 1 bp = 1e-4 is reasonable for iterative solvers
     assert!(
@@ -191,7 +191,7 @@ fn test_quote_engine_roundtrip_dm_for_frn() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dm_metric = *res.measures.get("discount_margin").unwrap();
+    let dm_metric = *res.get_measures().get("discount_margin").unwrap();
 
     assert!(
         (dm_metric - target_dm).abs() < 5e-8,
@@ -261,7 +261,7 @@ fn test_quote_engine_roundtrip_oas_and_asw_market_fixed_bond() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let oas_metric = *res_oas.measures.get("oas").unwrap();
+    let oas_metric = *res_oas.get_measures().get("oas").unwrap();
 
     // OAS round-trip tolerance: 10 bp = 1e-3 for tree-based pricing
     assert!(
@@ -295,7 +295,7 @@ fn test_quote_engine_roundtrip_oas_and_asw_market_fixed_bond() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let asw_metric = *res_asw.measures.get("asw_market").unwrap();
+    let asw_metric = *res_asw.get_measures().get("asw_market").unwrap();
 
     // ASW round-trip tolerance: 1 bp = 1e-4 for iterative solvers
     assert!(
@@ -350,7 +350,7 @@ fn test_quote_engine_roundtrip_i_spread_fixed_bond() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ispr_metric = *res.measures.get("i_spread").unwrap();
+    let ispr_metric = *res.get_measures().get("i_spread").unwrap();
 
     // I-spread round-trip tolerance: 1 bp = 1e-4 is reasonable for iterative solvers
     assert!(

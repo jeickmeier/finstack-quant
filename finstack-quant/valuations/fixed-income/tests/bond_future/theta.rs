@@ -155,18 +155,21 @@ fn theta_matches_held_market_repricing_across_ctd_coupon() {
         result.value
     );
     assert!(
-        (result.measures["theta"] - LONG_TWO_DAY_THETA).abs() < 1e-8,
+        (result.get_measures()["theta"] - LONG_TWO_DAY_THETA).abs() < 1e-8,
         "theta={}",
-        result.measures["theta"]
+        result.get_measures()["theta"]
     );
-    assert_eq!(result.measures["theta_carry"], 0.0);
-    assert_eq!(result.measures["theta_roll_down"], result.measures["theta"]);
-    assert_eq!(result.measures["theta_period_days"], 2.0);
+    assert_eq!(result.get_measures()["theta_carry"], 0.0);
+    assert_eq!(
+        result.get_measures()["theta_roll_down"],
+        result.get_measures()["theta"]
+    );
+    assert_eq!(result.get_measures()["theta_period_days"], 2.0);
 
     let mut short = long.clone();
     short.terms.position = Position::Short;
     let short_result = theta_result(&short, &market, as_of).expect("short theta");
-    assert!((short_result.measures["theta"] + LONG_TWO_DAY_THETA).abs() < 1e-8);
+    assert!((short_result.get_measures()["theta"] + LONG_TWO_DAY_THETA).abs() < 1e-8);
 
     let error = long
         .cashflow_schedule(&market, as_of)
@@ -180,9 +183,9 @@ fn theta_holds_a_live_exchange_quote_fixed() {
     let mut future = future(Position::Long);
     future.terms.quoted_price = Some(126.0);
     let result = theta_result(&future, &market(as_of), as_of).expect("quoted theta");
-    assert_eq!(result.measures["theta"], 0.0);
-    assert_eq!(result.measures["theta_carry"], 0.0);
-    assert_eq!(result.measures["theta_period_days"], 1.0);
+    assert_eq!(result.get_measures()["theta"], 0.0);
+    assert_eq!(result.get_measures()["theta_carry"], 0.0);
+    assert_eq!(result.get_measures()["theta_period_days"], 1.0);
 }
 
 #[test]
@@ -193,7 +196,7 @@ fn observed_quote_values_and_rolls_without_pricing_the_deliverables() {
     future.terms.quoted_price = Some(126.0);
     let result = theta_result(&future, &market, as_of).expect("quoted future without curves");
     assert_eq!(result.value.amount(), 5_000.0);
-    assert_eq!(result.measures["theta"], 0.0);
+    assert_eq!(result.get_measures()["theta"], 0.0);
 
     future.terms.quoted_price = None;
     assert!(future.value(&market, as_of).is_err());
@@ -215,9 +218,9 @@ fn quoted_theta_does_not_require_irrelevant_ctd_projection_inputs() {
     let value = future.value(&market, as_of).expect("quoted future PV");
     assert_eq!(value.amount(), 5_000.0);
     let result = theta_result(&future, &market, as_of).expect("quoted future theta");
-    assert_eq!(result.measures["theta"], 0.0);
-    assert_eq!(result.measures["theta_carry"], 0.0);
-    assert_eq!(result.measures["theta_period_days"], 1.0);
+    assert_eq!(result.get_measures()["theta"], 0.0);
+    assert_eq!(result.get_measures()["theta_carry"], 0.0);
+    assert_eq!(result.get_measures()["theta_period_days"], 1.0);
 }
 
 #[test]
@@ -233,10 +236,10 @@ fn official_mark_theta_does_not_require_ctd_inputs_before_delivery() {
         (date!(2025 - 03 - 21), 0.0),
     ] {
         let result = theta_result(&future, &market, as_of).expect("official-mark theta");
-        assert_eq!(result.measures["theta"], expected);
-        assert_eq!(result.measures["theta_carry"], 0.0);
-        assert_eq!(result.measures["theta_roll_down"], expected);
-        assert_eq!(result.measures["theta_period_days"], 1.0);
+        assert_eq!(result.get_measures()["theta"], expected);
+        assert_eq!(result.get_measures()["theta_carry"], 0.0);
+        assert_eq!(result.get_measures()["theta_roll_down"], expected);
+        assert_eq!(result.get_measures()["theta_period_days"], 1.0);
     }
 
     future.terms.settlement_price = None;
@@ -258,7 +261,7 @@ fn pre_delivery_components_work_as_single_metric_requests() {
             PricingOptions::default(),
         )
         .expect("theta")
-        .measures["theta"];
+        .get_measures()["theta"];
     for (metric, expected) in [
         (MetricId::ThetaCarry, 0.0),
         (MetricId::ThetaRollDown, theta),
@@ -277,7 +280,7 @@ fn pre_delivery_components_work_as_single_metric_requests() {
                 PricingOptions::default(),
             )
             .expect("standalone pre-delivery component");
-        assert_eq!(result.measures[&metric], expected);
+        assert_eq!(result.get_measures()[&metric], expected);
     }
 }
 
@@ -308,7 +311,7 @@ fn pre_delivery_carry_embeds_ctd_financing_without_receiving_its_coupon() {
             PricingOptions::default(),
         )
         .expect("mark and carry");
-    let metrics = &result.measures;
+    let metrics = result.get_measures();
     assert!(
         (metrics["carry_total"] - LONG_TWO_DAY_THETA).abs() < 1e-8,
         "carry={}",
@@ -342,7 +345,7 @@ fn pre_delivery_carry_embeds_ctd_financing_without_receiving_its_coupon() {
             PricingOptions::default(),
         )
         .expect("short carry");
-    assert!((short.measures["carry_total"] + LONG_TWO_DAY_THETA).abs() < 1e-8);
+    assert!((short.get_measures()["carry_total"] + LONG_TWO_DAY_THETA).abs() < 1e-8);
 }
 
 #[test]
@@ -396,6 +399,6 @@ fn theta_is_zero_after_final_settlement() {
         "theta_roll_down",
         "theta_period_days",
     ] {
-        assert_eq!(result.measures[metric], 0.0);
+        assert_eq!(result.get_measures()[metric], 0.0);
     }
 }

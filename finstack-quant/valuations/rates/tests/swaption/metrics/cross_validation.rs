@@ -20,8 +20,8 @@ fn test_delta_gamma_consistency() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
-    let gamma = *result.measures.get("gamma").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
 
     // QuantLib 1.43 BlackCalculator, 2026-12-16. USD Greeks
     // with respect to decimal swap rates at 30% volatility.
@@ -55,7 +55,7 @@ fn test_metric_stability_across_maturities() {
             .unwrap();
 
         // All metrics should be finite and reasonable
-        for (name, value) in &result.measures {
+        for (name, value) in result.get_measures() {
             assert!(
                 value.is_finite(),
                 "{} should be finite for {}M expiry, got: {}",
@@ -412,7 +412,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
                 ("gamma", expected_gamma),
                 ("vega", expected_vega),
             ] {
-                let actual = result.measures.get(name).unwrap();
+                let actual = result.get_measures().get(name).unwrap();
                 assert!(
                     (actual - expected).abs() <= expected.abs().max(1.0) * 1e-10,
                     "{model:?}/{shift}/{days}/{strike}/{side:?} {name}: actual={actual}, expected={expected}"
@@ -454,7 +454,7 @@ fn live_zero_volatility_greeks_are_unavailable_and_expired_cash_risk_is_zero() {
             )
             .unwrap();
         for name in ["delta", "gamma", "vega"] {
-            assert_eq!(*expired.measures.get(name).unwrap(), 0.0);
+            assert_eq!(*expired.get_measures().get(name).unwrap(), 0.0);
         }
     }
 }

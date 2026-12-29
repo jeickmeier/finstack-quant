@@ -78,15 +78,7 @@ fn history_from_rate_shifts(as_of: Date, shifts: &[(Date, f64)]) -> MarketHistor
         .iter()
         .map(|(date, shift)| usd_ois_rate_scenario(*date, *shift))
         .collect();
-    MarketHistory::new(as_of, shifts.len() as u32, scenarios)
-}
-
-fn history_from_scenarios(
-    as_of: Date,
-    window_days: u32,
-    scenarios: Vec<MarketScenario>,
-) -> MarketHistory {
-    MarketHistory::new(as_of, window_days, scenarios)
+    MarketHistory::new(as_of, scenarios)
 }
 
 #[test]
@@ -120,7 +112,6 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
         .insert_price("DIV-A", MarketScalar::unitless(0.02).expect("valid scalar"));
     let history = MarketHistory::new(
         as_of,
-        1,
         [("SPOT-A", -0.1), ("SPOT-B", 0.2), ("UNRELATED", -0.3)]
             .into_iter()
             .map(|(ticker, shift)| {
@@ -182,7 +173,6 @@ fn taylor_quoted_equity_has_no_market_spot_sensitivity() -> Result<()> {
         .insert_price("SPOT", MarketScalar::unitless(100.0).expect("valid scalar"));
     let history = MarketHistory::new(
         as_of,
-        1,
         vec![MarketScenario::new(
             as_of,
             vec![RiskFactorShift {
@@ -219,7 +209,7 @@ fn taylor_multifactor_instrument_accepts_empty_direction() -> Result<()> {
             "UST10Y-PRICE",
             MarketScalar::unitless(100.0).expect("valid scalar"),
         );
-    let history = MarketHistory::new(as_of, 1, vec![MarketScenario::new(as_of, vec![])]);
+    let history = MarketHistory::new(as_of, vec![MarketScenario::new(as_of, vec![])]);
     let result = calculate_var_with_dispatch(
         &[&basket as &dyn Instrument],
         &market,
@@ -289,7 +279,6 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
     );
     let history = MarketHistory::new(
         as_of,
-        1,
         vec![MarketScenario::new(
             as_of,
             vec![
@@ -542,7 +531,7 @@ fn test_var_empty_history_is_rejected_for_non_empty_portfolio() -> Result<()> {
     let as_of = sample_as_of();
     let bond = standard_bond("TEST-BOND", as_of, date!(2029 - 01 - 01));
     let base_market = usd_ois_market(as_of)?;
-    let history = history_from_scenarios(as_of, 0, vec![]);
+    let history = MarketHistory::new(as_of, vec![]);
     let config = VarConfig::var_95();
 
     let error = calculate_var_with_dispatch(
@@ -651,7 +640,7 @@ fn taylor_distinguishes_rate_grids_and_clears_shifts_between_scenarios() -> Resu
         calculate_var_with_dispatch(
             &[&bond],
             &market,
-            &MarketHistory::new(as_of, scenarios.len() as u32, scenarios),
+            &MarketHistory::new(as_of, scenarios),
             as_of,
             &VarConfig::var_95().with_method(VarMethod::TaylorApproximation),
             PricingDispatch::InstrumentDefault,
@@ -723,7 +712,7 @@ fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<(
             },
         ],
     );
-    let history = MarketHistory::new(as_of, 1, vec![scenario]);
+    let history = MarketHistory::new(as_of, vec![scenario]);
     let taylor = calculate_var_with_dispatch(
         &[&usd, &eur],
         &market,

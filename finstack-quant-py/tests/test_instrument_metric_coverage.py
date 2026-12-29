@@ -64,7 +64,7 @@ def test_composite_tail_risk_uses_joint_history(metric: str, expected: float) ->
         }
         for when, long_move, short_move in shocks
     ]
-    history = MarketHistory(day, len(scenarios), scenarios)
+    history = MarketHistory(day, scenarios)
     joint = calculate_var([book], market, history, day, model=model)
     assert joint.pnl_distribution == pytest.approx([-6.2, 1.3, 7.1])
     result = price_instrument(book, market, day, model, [metric], {"market_history": history})

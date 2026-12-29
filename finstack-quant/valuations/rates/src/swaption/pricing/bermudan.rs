@@ -453,10 +453,10 @@ impl BermudanSwaptionPricer {
         );
 
         // Record whether cached model was used (1.0 = true, 0.0 = false)
-        result.measures.insert(
+        result.set_measure(
             finstack_quant_valuations_core::metrics::MetricId::custom("used_cached_model"),
             if used_cached_model { 1.0 } else { 0.0 },
-        );
+        )?;
 
         Ok(result)
     }
@@ -593,28 +593,28 @@ impl BermudanSwaptionPricer {
         let mut result = ValuationResult::stamped(swaption.id.as_str(), as_of, estimate.mean);
 
         if let Some(stderr) = estimate.stderr {
-            result.measures.insert(
+            result.set_measure(
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
                 stderr,
-            );
+            )?;
         }
-        result.measures.insert(
+        result.set_measure(
             finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_num_paths"),
             estimate.num_paths as f64,
-        );
-        result.measures.insert(
+        )?;
+        result.set_measure(
             finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_seed"),
             self.config.mc.seed as f64,
-        );
+        )?;
         if let Some((ci_low, ci_high)) = estimate.ci_95 {
-            result.measures.insert(
+            result.set_measure(
                 finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_ci95_low"),
                 ci_low.amount(),
-            );
-            result.measures.insert(
+            )?;
+            result.set_measure(
                 finstack_quant_valuations_core::metrics::MetricId::custom("lsmc_ci95_high"),
                 ci_high.amount(),
-            );
+            )?;
         }
 
         Ok(result)
@@ -1184,21 +1184,24 @@ mod lsmc_diagnostics_tests {
                     let result = pricer.price_dyn(&swaption, &market, as_of).expect("price");
                     let repeat = pricer.price_dyn(&swaption, &market, as_of).expect("repeat");
                     assert_eq!(
-                        result.measures["lsmc_num_paths"],
+                        result.get_measures()["lsmc_num_paths"],
                         if oos_lsmc { 32.0 } else { 64.0 }
                     );
                     assert_eq!(result.value, repeat.value);
-                    assert_eq!(result.measures["mc_stderr"], repeat.measures["mc_stderr"]);
                     assert_eq!(
-                        result.measures["lsmc_ci95_low"],
-                        repeat.measures["lsmc_ci95_low"]
+                        result.get_measures()["mc_stderr"],
+                        repeat.get_measures()["mc_stderr"]
                     );
                     assert_eq!(
-                        result.measures["lsmc_ci95_high"],
-                        repeat.measures["lsmc_ci95_high"]
+                        result.get_measures()["lsmc_ci95_low"],
+                        repeat.get_measures()["lsmc_ci95_low"]
                     );
-                    assert!(result.measures["lsmc_ci95_low"] <= result.value.amount());
-                    assert!(result.measures["lsmc_ci95_high"] >= result.value.amount());
+                    assert_eq!(
+                        result.get_measures()["lsmc_ci95_high"],
+                        repeat.get_measures()["lsmc_ci95_high"]
+                    );
+                    assert!(result.get_measures()["lsmc_ci95_low"] <= result.value.amount());
+                    assert!(result.get_measures()["lsmc_ci95_high"] >= result.value.amount());
                 }
             }
         }

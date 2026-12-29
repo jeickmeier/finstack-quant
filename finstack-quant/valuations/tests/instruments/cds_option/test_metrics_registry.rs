@@ -63,7 +63,7 @@ fn test_metrics_registry_all_greeks() {
 
     for metric_id in metrics {
         let value = *result
-            .measures
+            .get_measures()
             .get(metric_id.as_str())
             .unwrap_or_else(|| panic!("missing {metric_id:?}"));
         assert_finite(value, &format!("{metric_id:?}"));
@@ -98,7 +98,7 @@ fn cds_option_dv01_reports_the_discount_curves_shock_basis() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("CDS option rate risk");
-        assert_finite(result.measures[&MetricId::Dv01], "DV01");
+        assert_finite(result.get_measures()[&MetricId::Dv01], "DV01");
         let basis = option
             .family()
             .metrics()
@@ -130,7 +130,7 @@ fn cdx_parallel_ir_dv01_honors_the_market_default_and_configured_bump() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("CDX rate risk")
-            .measures[&MetricId::Dv01]
+            .get_measures()[&MetricId::Dv01]
     };
     let default = dv01(None, None);
     let market_model = Some(CdsOptionSpreadModel::CdxMarket);

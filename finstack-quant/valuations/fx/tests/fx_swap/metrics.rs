@@ -31,7 +31,7 @@ fn test_forward_points_calculation() {
         )
         .unwrap();
 
-    let forward_points = *result.measures.get("forward_points").unwrap();
+    let forward_points = *result.get_measures().get("forward_points").unwrap();
 
     // With USD rates > EUR rates, forward should be at premium (points > 0)
     // Model: far_rate = spot * df_for / df_dom
@@ -67,7 +67,7 @@ fn test_forward_points_with_contract_rates() {
         )
         .unwrap();
 
-    let forward_points = *result.measures.get("forward_points").unwrap();
+    let forward_points = *result.get_measures().get("forward_points").unwrap();
 
     // Should be exactly 0.05 when contract rates are explicit
     approx_eq(
@@ -102,7 +102,7 @@ fn test_ir01_domestic_sign() {
         )
         .unwrap();
 
-    let dv01_domestic = *result.measures.get("dv01_domestic").unwrap();
+    let dv01_domestic = *result.get_measures().get("dv01_domestic").unwrap();
 
     // Higher domestic rates reduce the fixed far quote-currency receipt more
     // than the much earlier near-date payment, so this contract loses value.
@@ -143,7 +143,7 @@ fn test_ir01_foreign_sign() {
         )
         .unwrap();
 
-    let dv01_foreign = *result.measures.get("dv01_foreign").unwrap();
+    let dv01_foreign = *result.get_measures().get("dv01_foreign").unwrap();
 
     // Higher foreign rates reduce the fixed far base-currency liability more
     // than the near-date receipt, so this contract gains value.
@@ -197,8 +197,8 @@ fn test_ir01_sensitivity_scales_with_tenor() {
         )
         .unwrap();
 
-    let dv01_1m = result_1m.measures["dv01_domestic"];
-    let dv01_1y = result_1y.measures["dv01_domestic"];
+    let dv01_1m = result_1m.get_measures()["dv01_domestic"];
+    let dv01_1y = result_1y.get_measures()["dv01_domestic"];
 
     // Offline signed PV changes from the fixed USD flows' central +/-1 bp change.
     // Linear discounts at 2, 33, and 368 ACT/365F days.
@@ -228,7 +228,7 @@ fn test_fx01_calculation() {
         )
         .unwrap();
 
-    let fx01 = *result.measures.get("fx01").unwrap();
+    let fx01 = *result.get_measures().get("fx01").unwrap();
 
     // Omitted rates re-resolve to fair outright forwards after the spot bump,
     // preserving par value. Explicit-rate exposure is tested below.
@@ -281,8 +281,8 @@ fn test_fx01_scales_with_notional() {
         )
         .unwrap();
 
-    let fx01_1m = *result_1m.measures.get("fx01").unwrap();
-    let fx01_5m = *result_5m.measures.get("fx01").unwrap();
+    let fx01_1m = *result_1m.get_measures().get("fx01").unwrap();
+    let fx01_5m = *result_5m.get_measures().get("fx01").unwrap();
 
     // Contract rates stay fixed, so FX01 is 1% of the foreign-leg PV converted
     // at spot and scales linearly with base notional.
@@ -322,7 +322,7 @@ fn test_dv01_calculation() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // DV01 for FX swap at inception with model-implied rates is very small
     // because the swap is close to fair value (PV ≈ 0)
@@ -386,15 +386,20 @@ fn test_dv01_combined_bumps_both_curves() {
             )
             .unwrap();
 
-        approx_eq(result.measures["dv01"], combined, 1e-7, "combined DV01");
         approx_eq(
-            split.measures["dv01_domestic"],
+            result.get_measures()["dv01"],
+            combined,
+            1e-7,
+            "combined DV01",
+        );
+        approx_eq(
+            split.get_measures()["dv01_domestic"],
             domestic,
             1e-7,
             "domestic DV01",
         );
         approx_eq(
-            split.measures["dv01_foreign"],
+            split.get_measures()["dv01_foreign"],
             foreign,
             1e-7,
             "foreign DV01",
@@ -426,7 +431,7 @@ fn test_dv01_zero_after_maturity() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Generic DV01 may return small non-zero values due to FD numerical precision
     assert!(
@@ -453,7 +458,7 @@ fn test_theta_calculation() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     // Theta should be finite
     assert!(theta.is_finite(), "Theta should be finite");
@@ -476,7 +481,7 @@ fn test_base_leg_pv_calculation() {
         )
         .unwrap();
 
-    let base_leg_pv = *result.measures.get("base_leg_pv").unwrap();
+    let base_leg_pv = *result.get_measures().get("base_leg_pv").unwrap();
 
     // Base-leg PV should be finite and reasonable
     assert!(base_leg_pv.is_finite(), "Base-leg PV should be finite");
@@ -512,12 +517,12 @@ fn test_multiple_metrics_together() {
         .unwrap();
 
     // All metrics should be present
-    assert!(result.measures.contains_key("forward_points"));
-    assert!(result.measures.contains_key("fx01"));
-    assert!(result.measures.contains_key("dv01_domestic"));
-    assert!(result.measures.contains_key("dv01_foreign"));
-    assert!(result.measures.contains_key("dv01"));
-    assert!(result.measures.contains_key("theta"));
+    assert!(result.get_measures().contains_key("forward_points"));
+    assert!(result.get_measures().contains_key("fx01"));
+    assert!(result.get_measures().contains_key("dv01_domestic"));
+    assert!(result.get_measures().contains_key("dv01_foreign"));
+    assert!(result.get_measures().contains_key("dv01"));
+    assert!(result.get_measures().contains_key("theta"));
 }
 
 #[test]
@@ -544,13 +549,15 @@ fn test_bucketed_dv01_per_curve() {
 
     // Verify primary discount curve series exists under the standard aggregate key
     assert!(
-        result.measures.contains_key("bucketed_dv01"),
+        result.get_measures().contains_key("bucketed_dv01"),
         "Standard BucketedDv01 scalar should be present for BC"
     );
 
     // Verify per-bucket keys exist for domestic discount curve (now always curve-qualified)
     assert!(
-        result.measures.contains_key("bucketed_dv01::USD-OIS::1y"),
+        result
+            .get_measures()
+            .contains_key("bucketed_dv01::USD-OIS::1y"),
         "Domestic discount curve bucketed series should be present under curve-qualified key"
     );
 
@@ -558,7 +565,7 @@ fn test_bucketed_dv01_per_curve() {
     let mut domestic_buckets = 0;
     let mut foreign_buckets = 0;
 
-    for key in result.measures.keys() {
+    for key in result.get_measures().keys() {
         if key.as_str().starts_with("bucketed_dv01::USD-OIS::") {
             domestic_buckets += 1;
         }
@@ -579,8 +586,13 @@ fn test_bucketed_dv01_per_curve() {
 
     // Every bucket leaves the market-default swap at par. Allow USD
     // roundoff from the two legs and central differences.
-    approx_eq(result.measures["bucketed_dv01"], 0.0, 1e-7, "total DV01");
-    for (key, value) in &result.measures {
+    approx_eq(
+        result.get_measures()["bucketed_dv01"],
+        0.0,
+        1e-7,
+        "total DV01",
+    );
+    for (key, value) in result.get_measures() {
         if key.as_str().starts_with("bucketed_dv01::") {
             approx_eq(*value, 0.0, 1e-7, key.as_str());
         }

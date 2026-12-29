@@ -131,10 +131,15 @@ fn check_value(result: &ValuationResult, expected: f64, tolerance: f64) {
         (actual - expected).abs() < tolerance,
         "PV {actual} vs {expected}"
     );
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
 }
 fn check_metric(result: &ValuationResult, name: &str, expected: f64, tolerance: f64) {
-    let actual = result.measures[name];
+    let actual = result.get_measures()[name];
     assert!(
         (actual - expected).abs() < tolerance,
         "{name}: {actual} vs {expected}"
@@ -161,7 +166,7 @@ fn check_credit_buckets(result: &ValuationResult) {
     let prefix = "bucketed_cs01::ACME-HAZARD::";
     assert_eq!(
         result
-            .measures
+            .get_measures()
             .keys()
             .filter(|id| id.as_str().starts_with(prefix))
             .count(),
@@ -417,7 +422,7 @@ fn check_discount_risk(result: &ValuationResult, expected: &DiscountRisk) {
     let prefix = "bucketed_dv01::USD-OIS::";
     assert_eq!(
         result
-            .measures
+            .get_measures()
             .keys()
             .filter(|id| id.as_str().starts_with(prefix))
             .count(),
@@ -488,7 +493,7 @@ fn bench_cds_dependency_replay(c: &mut Criterion) {
                         check_discount_risk(result, reference);
                         check_discount_risk(&standalone, reference);
                         assert_eq!(result.value, standalone.value);
-                        assert_eq!(result.measures, standalone.measures);
+                        assert_eq!(result.get_measures(), standalone.get_measures());
                     }
                 },
             );
@@ -832,7 +837,7 @@ fn bench_cds_tranche_cs01(c: &mut Criterion) {
                     &market,
                     as_of,
                     &CopulaSpec::Gaussian,
-                    || json!({"value": result.value, "metrics": result.measures}),
+                    || json!({"value": result.value, "metrics": result.get_measures()}),
                 );
             },
         );
@@ -892,7 +897,7 @@ fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
                         json!({
                             "value": cs01.value,
                             "metrics": {
-                                "cs01_result": cs01.measures,
+                                "cs01_result": cs01.get_measures(),
                                 "correlation_delta": values[0],
                                 "jump_to_default": values[1],
                                 "par_spread": values[2],

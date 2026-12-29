@@ -176,7 +176,7 @@ pub(super) fn apply(
                 curves_with_data
             ));
         }
-    } else if let Some(dv01) = inputs.val_t0.measures.get(MetricId::Dv01.as_str()) {
+    } else if let Some(dv01) = inputs.val_t0.get_measures().get(MetricId::Dv01.as_str()) {
         // Fallback: use aggregate DV01 with the preamble's average shift.
         let avg_shift = if let Some(avg_shift) = inputs.shifts.avg_rate_shift_bp {
             avg_shift
@@ -263,12 +263,12 @@ pub(super) fn apply(
         //   PV ≈ 0 but real gamma). P&L term: ½ × IrConvexity × (Δy)².
         let street_convexity = inputs
             .val_t0
-            .measures
+            .get_measures()
             .get(MetricId::Convexity.as_str())
             .filter(|&&v| !rc.is_effectively_zero(v, ZeroKind::Generic));
         let dollar_convexity = inputs
             .val_t0
-            .measures
+            .get_measures()
             .get(MetricId::IrConvexity.as_str())
             .filter(|&&v| !rc.is_effectively_zero(v, ZeroKind::Generic));
 

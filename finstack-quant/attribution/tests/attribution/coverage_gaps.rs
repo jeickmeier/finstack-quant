@@ -245,14 +245,16 @@ fn metrics_based_attributes_forward_curve_basis_move() {
         Money::new(p0, Currency::USD).expect("valid money fixture"),
         meta.clone(),
     )
-    .with_measures(measures.clone());
+    .with_measures(measures.clone())
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "BASIS-SWAP",
         as_of_t1,
         Money::new(994_125.0, Currency::USD).expect("valid money fixture"),
         meta,
     )
-    .with_measures(measures);
+    .with_measures(measures)
+    .expect("finite measures");
 
     let attribution = attribute_pnl_metrics_based(
         &instrument,

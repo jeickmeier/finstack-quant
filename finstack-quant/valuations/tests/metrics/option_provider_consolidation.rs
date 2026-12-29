@@ -61,7 +61,10 @@ fn equity_option_provider_matches_registered_metrics_and_omits_foreign_rho() {
             },
         )
         .expect("delta request should succeed");
-    assert_eq!(delta.delta, priced.measures.get(&MetricId::Delta).copied());
+    assert_eq!(
+        delta.delta,
+        priced.get_measures().get(&MetricId::Delta).copied()
+    );
     assert_eq!(delta.foreign_rho_bp, None);
 
     let foreign_rho = option
@@ -88,7 +91,10 @@ fn equity_option_provider_matches_registered_metrics_and_omits_foreign_rho() {
             },
         )
         .expect("volga request should succeed");
-    assert_eq!(volga.volga, priced.measures.get(&MetricId::Volga).copied());
+    assert_eq!(
+        volga.volga,
+        priced.get_measures().get(&MetricId::Volga).copied()
+    );
 }
 
 #[test]
@@ -121,7 +127,7 @@ fn fx_option_provider_matches_registered_foreign_rho_and_volga() {
         .expect("foreign rho request should succeed");
     assert_eq!(
         foreign_rho.foreign_rho_bp,
-        priced.measures.get(&MetricId::ForeignRho).copied()
+        priced.get_measures().get(&MetricId::ForeignRho).copied()
     );
 
     let volga = option
@@ -135,7 +141,10 @@ fn fx_option_provider_matches_registered_foreign_rho_and_volga() {
             },
         )
         .expect("volga request should succeed");
-    assert_eq!(volga.volga, priced.measures.get(&MetricId::Volga).copied());
+    assert_eq!(
+        volga.volga,
+        priced.get_measures().get(&MetricId::Volga).copied()
+    );
 }
 
 fn build_fx_market(

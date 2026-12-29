@@ -39,8 +39,8 @@ fn test_default_payout_scales_with_notional() {
         )
         .unwrap();
 
-    let payout_10mm = *result_10mm.measures.get("default_payout").unwrap();
-    let payout_20mm = *result_20mm.measures.get("default_payout").unwrap();
+    let payout_10mm = *result_10mm.get_measures().get("default_payout").unwrap();
+    let payout_20mm = *result_20mm.get_measures().get("default_payout").unwrap();
 
     // CDX NA IG original 125-name pool, 40% recovery, gross USD per name.
     assert!((payout_10mm - 48_000.0).abs() < 1e-6);
@@ -75,8 +75,8 @@ fn test_expected_loss_scales_with_notional() {
         )
         .unwrap();
 
-    let el_10mm = *result_10mm.measures.get("expected_loss").unwrap();
-    let el_20mm = *result_20mm.measures.get("expected_loss").unwrap();
+    let el_10mm = *result_10mm.get_measures().get("expected_loss").unwrap();
+    let el_20mm = *result_20mm.get_measures().get("expected_loss").unwrap();
 
     // Undiscounted USD from exponential survival over 1,826 ACT/365F
     // days at 1.5% intensity, 40% recovery, evaluated offline.
@@ -111,8 +111,8 @@ fn test_expected_loss_increases_with_maturity() {
         )
         .unwrap();
 
-    let el_3y = *result_3y.measures.get("expected_loss").unwrap();
-    let el_5y = *result_5y.measures.get("expected_loss").unwrap();
+    let el_3y = *result_3y.get_measures().get("expected_loss").unwrap();
+    let el_5y = *result_5y.get_measures().get("expected_loss").unwrap();
 
     assert!(
         el_3y < el_5y,
@@ -200,7 +200,7 @@ fn test_bucketed_dv01_calculation() {
     for (tenor, expected) in targets {
         let key = format!("bucketed_dv01::USD-OIS::{tenor}");
         assert!(
-            (result.measures[key.as_str()] - expected).abs() < 2e-5,
+            (result.get_measures()[key.as_str()] - expected).abs() < 2e-5,
             "{key}"
         );
     }
@@ -241,9 +241,9 @@ fn test_all_advanced_metrics_together() {
         )
         .unwrap();
 
-    assert!(result.measures.contains_key("jump_to_default"));
-    assert!(result.measures.contains_key("expected_loss"));
-    assert!(result.measures.contains_key("theta"));
+    assert!(result.get_measures().contains_key("jump_to_default"));
+    assert!(result.get_measures().contains_key("expected_loss"));
+    assert!(result.get_measures().contains_key("theta"));
 }
 
 #[test]
@@ -266,7 +266,7 @@ fn test_expected_loss_reasonable_magnitude() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let el = *result.measures.get("expected_loss").unwrap();
+    let el = *result.get_measures().get("expected_loss").unwrap();
 
     in_range(el, 100_000.0, 1_000_000.0, "Expected loss magnitude");
 }
@@ -299,8 +299,8 @@ fn test_expected_loss_constituents_vs_single() {
         )
         .unwrap();
 
-    let el_single = *result_single.measures.get("expected_loss").unwrap();
-    let el_const = *result_const.measures.get("expected_loss").unwrap();
+    let el_single = *result_single.get_measures().get("expected_loss").unwrap();
+    let el_const = *result_const.get_measures().get("expected_loss").unwrap();
 
     // Expected loss should be identical (<0.1%) - both modes use the same
     // hazard rates, recovery, and integration methodology
@@ -328,7 +328,7 @@ fn test_advanced_metrics_finite() {
         )
         .unwrap();
 
-    for (name, value) in &result.measures {
+    for (name, value) in result.get_measures() {
         assert!(
             value.is_finite(),
             "Advanced metric '{}' is not finite: {}",
@@ -357,7 +357,7 @@ fn test_default_payout_uses_the_constituent_count_of_the_series() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let payout = *result.measures.get("default_payout").unwrap();
+    let payout = *result.get_measures().get("default_payout").unwrap();
 
     // 10,000,000 / 97 at 40% recovery.
     let expected_97 = 61_855.670_103_092_79;
@@ -386,7 +386,7 @@ fn test_default_of_one_name_is_independent_of_index_factor() {
                 finstack_quant_valuations::instruments::PricingOptions::default(),
             )
             .unwrap();
-        ["default_payout", "jump_to_default"].map(|key| result.measures[key])
+        ["default_payout", "jump_to_default"].map(|key| result.get_measures()[key])
     };
 
     let [payout_seasoned, jump_seasoned] = measures_at_factor(0.92);

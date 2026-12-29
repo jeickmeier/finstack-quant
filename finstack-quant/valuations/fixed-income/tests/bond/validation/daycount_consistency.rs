@@ -118,8 +118,8 @@ fn test_ytm_uses_bond_daycount() {
         )
         .unwrap();
 
-    let ytm_act365 = *result_act365.measures.get("ytm").unwrap();
-    let ytm_30360 = *result_30360.measures.get("ytm").unwrap();
+    let ytm_act365 = *result_act365.get_measures().get("ytm").unwrap();
+    let ytm_30360 = *result_30360.get_measures().get("ytm").unwrap();
 
     // Both YTMs should be finite and positive
     assert!(
@@ -173,7 +173,7 @@ fn test_ytm_par_equals_coupon_for_matching_daycount() {
             )
             .unwrap();
 
-        let ytm = *result.measures.get("ytm").unwrap();
+        let ytm = *result.get_measures().get("ytm").unwrap();
 
         // At par, YTM ≈ coupon (allowing small tolerance for numerical precision)
         assert!(
@@ -214,9 +214,9 @@ fn test_duration_consistent_with_ytm() {
         )
         .unwrap();
 
-    let ytm = *result.measures.get("ytm").unwrap();
-    let mod_dur = *result.measures.get("duration_mod").unwrap();
-    let mac_dur = *result.measures.get("duration_mac").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let mod_dur = *result.get_measures().get("duration_mod").unwrap();
+    let mac_dur = *result.get_measures().get("duration_mac").unwrap();
 
     // All metrics should be finite
     assert!(ytm.is_finite(), "YTM should be finite");
@@ -265,8 +265,8 @@ fn test_accrued_interest_uses_bond_daycount() {
         )
         .unwrap();
 
-    let accrued_act365 = *result_act365.measures.get("accrued").unwrap();
-    let accrued_30360 = *result_30360.measures.get("accrued").unwrap();
+    let accrued_act365 = *result_act365.get_measures().get("accrued").unwrap();
+    let accrued_30360 = *result_30360.get_measures().get("accrued").unwrap();
 
     // Both should be positive (mid-period)
     assert!(
@@ -326,9 +326,9 @@ fn test_dirty_clean_price_consistency() {
             )
             .unwrap();
 
-        let clean = *result.measures.get("clean_price").unwrap();
-        let dirty = *result.measures.get("dirty_price").unwrap();
-        let accrued = *result.measures.get("accrued").unwrap();
+        let clean = *result.get_measures().get("clean_price").unwrap();
+        let dirty = *result.get_measures().get("dirty_price").unwrap();
+        let accrued = *result.get_measures().get("accrued").unwrap();
 
         assert!(
             (dirty - expected_dirty).abs() < 0.01,

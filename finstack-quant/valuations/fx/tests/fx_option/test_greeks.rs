@@ -498,3 +498,21 @@ fn exercised_exchange_retains_signed_delivery_risk_without_volatility() {
         }
     }
 }
+
+#[test]
+fn a_live_option_with_zero_thirty_360_time_does_not_publish_expiry_greeks() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    // January 30 and 31 coincide on this clock but are different civil
+    // dates. The live analytic bundle requires positive expiry time.
+    let as_of = date!(2025 - 01 - 30);
+    let mut call = build_call_option(as_of, date!(2025 - 01 - 31), 1.20, 1_000_000.0);
+    call.day_count = DayCount::Thirty360;
+    let market = build_market_context(as_of, MarketParams::atm());
+    let error = call
+        .price_with_metrics(&market, as_of, &[MetricId::Rho], Default::default())
+        .expect_err("zero model time cannot produce a live Greek");
+    assert!(error.to_string().contains("time"), "{error}");
+}

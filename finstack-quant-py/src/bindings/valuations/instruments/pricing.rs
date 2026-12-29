@@ -107,12 +107,8 @@ pub(crate) struct PyMarketHistory {
 impl PyMarketHistory {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MarketHistory.__init__")]
     #[new]
-    #[pyo3(text_signature = "(base_date, window_days, scenarios)")]
-    fn new(
-        base_date: &Bound<'_, PyAny>,
-        window_days: u32,
-        scenarios: &Bound<'_, PyAny>,
-    ) -> PyResult<Self> {
+    #[pyo3(text_signature = "(base_date, scenarios)")]
+    fn new(base_date: &Bound<'_, PyAny>, scenarios: &Bound<'_, PyAny>) -> PyResult<Self> {
         let base_date = crate::bindings::date_utils::py_to_date(base_date)?;
         let scenarios = scenarios
             .try_iter()?
@@ -125,7 +121,7 @@ impl PyMarketHistory {
             })
             .collect::<PyResult<Vec<MarketScenario>>>()?;
         Ok(Self {
-            inner: MarketHistory::new(base_date, window_days, scenarios),
+            inner: MarketHistory::new(base_date, scenarios),
         })
     }
 
@@ -147,9 +143,8 @@ impl PyMarketHistory {
 
     fn __repr__(&self) -> String {
         format!(
-            "MarketHistory(base_date={}, window_days={}, scenarios=<{} items>)",
+            "MarketHistory(base_date={}, scenarios=<{} items>)",
             self.inner.base_date,
-            self.inner.window_days,
             self.inner.scenarios.len()
         )
     }
@@ -169,10 +164,6 @@ crate::bindings::macros::wire_methods!(
     "MarketHistory",
     module = "finstack_quant.valuations.instruments._pricing"
 );
-
-crate::bindings::macros::py_getters!(PyMarketHistory("MarketHistory", module = "finstack_quant.valuations.instruments._pricing") |s| {
-    window_days -> u32 = s.inner.window_days;
-});
 
 impl PyMarketHistory {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {

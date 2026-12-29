@@ -1296,7 +1296,7 @@ mod dispatch_tests {
         let selected_dv01 = BondDv01Calculator
             .calculate(&mut context)
             .expect("selected-model DV01");
-        assert!((selected_dv01 - reference.measures["dv01"]).abs() < 1e-8);
+        assert!((selected_dv01 - reference.get_measures()["dv01"]).abs() < 1e-8);
         assert!((selected_dv01 - native_dv01).abs() > 1.0e-9);
         assert_eq!(
             calls.lock().unwrap().len(),
@@ -1340,8 +1340,8 @@ mod dispatch_tests {
                 Default::default(),
             )
             .expect("quote-centered risk");
-        let parallel = result.measures["dv01"];
-        let bucketed = result.measures["bucketed_dv01"];
+        let parallel = result.get_measures()["dv01"];
+        let bucketed = result.get_measures()["bucketed_dv01"];
         let tolerance = 2e-4 * parallel.abs();
         assert!(
             parallel < 0.0 && (parallel - bucketed).abs() < tolerance,
@@ -1395,6 +1395,6 @@ mod dispatch_tests {
                 Default::default(),
             )
             .expect("bucketed dv01");
-        assert!(result.measures["bucketed_dv01"].is_finite());
+        assert!(result.get_measures()["bucketed_dv01"].is_finite());
     }
 }

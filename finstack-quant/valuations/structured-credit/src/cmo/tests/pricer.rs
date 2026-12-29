@@ -791,7 +791,7 @@ mod rate_risk_rebuild_tests {
                 PricingOptions::default(),
             )
             .expect("metrics")
-            .measures["dv01"]
+            .get_measures()["dv01"]
     }
 
     #[test]

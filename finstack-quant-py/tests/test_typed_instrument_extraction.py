@@ -238,7 +238,6 @@ def test_calculate_var_typed_equal_envelope() -> None:
     ]
     history = MarketHistory(
         AS_OF,
-        3,
         [
             {"date": "2024-01-12", "shifts": shift(0.0010)},
             {"date": "2024-01-11", "shifts": shift(-0.0005)},

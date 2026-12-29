@@ -55,16 +55,19 @@ fn fixed_fra_prices_without_forward_curve() {
             PricingOptions::default(),
         )
         .unwrap();
-    assert_eq!(result.measures["forward_pv01"], 0.0);
-    assert_eq!(result.measures["pv01"], 0.0);
-    assert_finite(result.measures["gamma"], "fixed payment discount curvature");
+    assert_eq!(result.get_measures()["forward_pv01"], 0.0);
+    assert_eq!(result.get_measures()["pv01"], 0.0);
+    assert_finite(
+        result.get_measures()["gamma"],
+        "fixed payment discount curvature",
+    );
     assert_positive(
-        result.measures["dv01"],
+        result.get_measures()["dv01"],
         "discount risk on a negative payment",
     );
     approx_eq(
-        result.measures["bucketed_dv01"],
-        result.measures["dv01"],
+        result.get_measures()["bucketed_dv01"],
+        result.get_measures()["dv01"],
         1e-10,
         "only discount risk remains",
     );
@@ -87,14 +90,19 @@ fn same_day_publication_switches_both_price_and_par_rate_to_the_fixing() {
         .unwrap()
     };
     let pending = price(&market);
-    approx_eq(pending.measures["par_rate"], 0.05, 1e-14, "projected rate");
+    approx_eq(
+        pending.get_measures()["par_rate"],
+        0.05,
+        1e-14,
+        "projected rate",
+    );
     approx_eq(pending.value.amount(), 0.0, 1e-8, "at-market projection");
 
     let published = market
         .with_published_fixings(fixing, vec![fra.forward_curve_id.to_string()])
         .unwrap();
     let locked = price(&published);
-    assert_eq!(locked.measures["par_rate"], 0.055);
+    assert_eq!(locked.get_measures()["par_rate"], 0.055);
     assert_negative(
         locked.value.amount(),
         "receive fixed below the released fixing",
@@ -162,10 +170,10 @@ fn settled_fra_needs_no_market_and_has_no_par_rate() {
                 PricingOptions::default(),
             )
             .unwrap();
-        assert_eq!(risk.measures["dv01"], 0.0);
-        assert_eq!(risk.measures["pv01"], 0.0);
-        assert_eq!(risk.measures["gamma"], 0.0);
-        assert_eq!(risk.measures["forward_pv01"], 0.0);
+        assert_eq!(risk.get_measures()["dv01"], 0.0);
+        assert_eq!(risk.get_measures()["pv01"], 0.0);
+        assert_eq!(risk.get_measures()["gamma"], 0.0);
+        assert_eq!(risk.get_measures()["forward_pv01"], 0.0);
         let error = fra
             .price_with_metrics(
                 &empty,
@@ -219,7 +227,7 @@ fn test_at_market_fra_near_zero_pv() {
         )
         .unwrap();
     approx_eq(
-        result.measures["par_rate"],
+        result.get_measures()["par_rate"],
         0.05,
         1e-14,
         "contractual forward",

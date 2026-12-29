@@ -133,7 +133,7 @@ pub(crate) fn buckets(value: &PortfolioValuation) -> Vec<&str> {
         .valuation_result
         .as_ref()
         .expect("priced row")
-        .measures
+        .get_measures()
         .keys()
         .map(MetricId::as_str)
         .filter_map(|key| key.strip_prefix("bucketed_dv01::USD-OIS::"))

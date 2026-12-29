@@ -126,7 +126,7 @@ fn test_irs_dv01_magnitude() {
         .expect("pricing with metrics should succeed");
 
     let dv01 = result
-        .measures
+        .get_measures()
         .get(MetricId::Dv01.as_str())
         .expect("DV01 should be computed");
 
@@ -154,7 +154,7 @@ fn test_irs_par_rate_flat_curve() {
         )
         .expect("pricing with metrics should succeed");
 
-    let par_rate = result.measures[MetricId::ParRate.as_str()];
+    let par_rate = result.get_measures()[MetricId::ParRate.as_str()];
     assert!(
         (par_rate - 0.040_423_055_241_922_64).abs() < 1e-10,
         "{par_rate}"

@@ -277,10 +277,10 @@ fn test_usd_deposit_friday_trade_with_nyse_calendar() {
             MetricId::ParRate,
         ],
     );
-    let df_s = result.measures[&MetricId::DfStart];
-    let df_e = result.measures[&MetricId::DfEnd];
-    let yf = result.measures[&MetricId::Yf];
-    let par = result.measures[&MetricId::ParRate];
+    let df_s = result.get_measures()[&MetricId::DfStart];
+    let df_e = result.get_measures()[&MetricId::DfEnd];
+    let yf = result.get_measures()[&MetricId::Yf];
+    let par = result.get_measures()[&MetricId::ParRate];
 
     // Validate - at market rate, PV should be near zero
     assert!(

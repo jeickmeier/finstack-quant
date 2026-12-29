@@ -347,7 +347,7 @@ fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<Po
         Some(finstack_quant_valuations::results::ValuationDetails::Composite(details)) => {
             Arc::new(details.metric_bases.clone())
         }
-        _ if valuation_result.measures.is_empty() => {
+        _ if valuation_result.get_measures().is_empty() => {
             // Keep workers from contending on a single reference count.
             thread_local! {
                 static EMPTY_BASES: Arc<IndexMap<MetricId, MetricBasis>> = Arc::default();
@@ -355,7 +355,7 @@ fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<Po
             EMPTY_BASES.with(Arc::clone)
         }
         _ => Arc::new(metric_registry.metric_bases_in_market(
-            valuation_result.measures.keys(),
+            valuation_result.get_measures().keys(),
             position.instrument.as_ref(),
             input.market,
         )),

@@ -263,7 +263,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/market_history.schema.json",
-      "bytes": 10648,
+      "bytes": 10452,
       "kind": "component",
       "path": "schemas/common/1/market_history.schema.json",
       "summary": "Historical market scenarios for historical VaR and expected shortfall.",
@@ -317,7 +317,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
-      "bytes": 33540,
+      "bytes": 33334,
       "kind": "input",
       "path": "schemas/common/1/price_extras.schema.json",
       "summary": "Metric-pricing override patch, market history and step-trace flag of one price call.",
@@ -1406,7 +1406,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
-      "bytes": 195662,
+      "bytes": 196303,
       "kind": "output",
       "path": "schemas/results/1/valuation_result.schema.json",
       "summary": "PV plus requested measures, with rounding and FX policy stamps.",

@@ -58,7 +58,7 @@ fn test_metric_par_spread() {
         )
         .unwrap();
 
-    let par_spread = *result.measures.get("par_spread").unwrap();
+    let par_spread = *result.get_measures().get("par_spread").unwrap();
 
     assert_positive(par_spread, "Par spread metric");
     // Flat credit triangle at 1.5% intensity and 40% recovery gives 90 bp.
@@ -90,7 +90,7 @@ fn test_metric_protection_leg_pv() {
         )
         .unwrap();
 
-    let prot_pv = *result.measures.get("protection_leg_pv").unwrap();
+    let prot_pv = *result.get_measures().get("protection_leg_pv").unwrap();
 
     assert_positive(prot_pv, "Protection leg PV metric");
 }
@@ -114,7 +114,7 @@ fn test_metric_premium_leg_pv() {
         )
         .unwrap();
 
-    let prem_pv = *result.measures.get("premium_leg_pv").unwrap();
+    let prem_pv = *result.get_measures().get("premium_leg_pv").unwrap();
 
     assert_positive(prem_pv, "Premium leg PV metric");
 }
@@ -140,11 +140,11 @@ fn test_metric_legs_npv_consistency() {
 
     assert_spot_settlement(&idx, as_of, date!(2025 - 01 - 07));
     assert_eq!(
-        result.measures["protection_leg_pv"],
+        result.get_measures()["protection_leg_pv"],
         idx.pv_protection_leg(&ctx, as_of).unwrap().amount()
     );
     assert_eq!(
-        result.measures["premium_leg_pv"],
+        result.get_measures()["premium_leg_pv"],
         idx.pv_premium_leg(&ctx, as_of).unwrap().amount()
     );
     // Flat-curve USD reference including the opening day's rebate.
@@ -181,10 +181,10 @@ fn test_multiple_metrics_single_call() {
         )
         .unwrap();
 
-    assert!(result.measures.contains_key("par_spread"));
-    assert!(result.measures.contains_key("protection_leg_pv"));
-    assert!(result.measures.contains_key("premium_leg_pv"));
-    for (name, value) in &result.measures {
+    assert!(result.get_measures().contains_key("par_spread"));
+    assert!(result.get_measures().contains_key("protection_leg_pv"));
+    assert!(result.get_measures().contains_key("premium_leg_pv"));
+    for (name, value) in result.get_measures() {
         assert!(value.is_finite(), "Metric '{name}' is not finite: {value}");
     }
 }
@@ -208,5 +208,5 @@ fn test_metrics_constituents_mode() {
         )
         .unwrap();
 
-    assert!(result.measures.get("par_spread").is_some());
+    assert!(result.get_measures().get("par_spread").is_some());
 }

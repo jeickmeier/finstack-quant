@@ -11143,6 +11143,11 @@ export interface ExplanationTrace {
    */
   entries: TraceEntry[];
   /**
+   * Number of reconciled pricing rows before truncation. Absent for
+   * unavailable decompositions and traces without a cashflow ledger.
+   */
+  total_entries?: number | null;
+  /**
    * Whether the trace was truncated due to size limits
    */
   truncated?: boolean | null;
@@ -11150,6 +11155,11 @@ export interface ExplanationTrace {
    * Type of trace (e.g., "calibration", "pricing", "waterfall")
    */
   type: string;
+  /**
+   * Present when optional pricing decomposition failed. The price remains
+   * valid, but there are no reconciled rows. Independent of the entry cap.
+   */
+  unavailable_reason?: string | null;
   [k: string]: unknown;
 }
 /**
@@ -12377,7 +12387,7 @@ export interface MetricConvention {
  * An isolated risk calculation failed after the canonical model admitted PV.
  *
  * The failed batch publishes none of its measures. Values already supplied
- * by the base pricer remain in [`ValuationResult::measures`].
+ * by the base pricer remain in [`ValuationResult::get_measures`].
  */
 export interface MetricFailure {
   /**

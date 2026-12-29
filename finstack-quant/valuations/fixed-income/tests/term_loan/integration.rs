@@ -77,9 +77,9 @@ fn test_term_loan_yields_with_callability() {
         )
         .unwrap();
 
-    let ytm = *result.measures.get("ytm").unwrap();
-    let ytc = *result.measures.get("ytc").unwrap();
-    let ytw = *result.measures.get("ytw").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let ytc = *result.get_measures().get("ytc").unwrap();
+    let ytw = *result.get_measures().get("ytw").unwrap();
 
     // Independent ACT/360 XIRRs on the settlement value from a 100-step
     // Ho-Lee rollback with a standing 101 call. The 2027 call is worst.
@@ -109,9 +109,9 @@ fn test_term_loan_yields_to_horizons() {
         )
         .unwrap();
 
-    let ytm = *result.measures.get("ytm").unwrap();
-    let yt2y = *result.measures.get("yt2y").unwrap();
-    let yt3y = *result.measures.get("yt3y").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let yt2y = *result.get_measures().get("yt2y").unwrap();
+    let yt3y = *result.get_measures().get("yt3y").unwrap();
 
     // Independent ACT/360 cashflow IRRs from Jan 3 settlement on
     // the 5% continuous curve, redeeming at par plus two days of accrued
@@ -141,7 +141,7 @@ fn horizon_yields_use_quoted_clean_price_pct() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("quoted horizon yield");
-        *result.measures.get("yt2y").expect("yt2y")
+        *result.get_measures().get("yt2y").expect("yt2y")
     };
 
     let near_par = yield_at(99.0);
@@ -236,8 +236,8 @@ fn test_floating_rate_term_loan_yield_and_dm() {
         .expect("pricing should succeed");
 
     let pv = result.value.amount();
-    let ytm = *result.measures.get("ytm").unwrap();
-    let dm = *result.measures.get("discount_margin").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let dm = *result.get_measures().get("discount_margin").unwrap();
 
     // Sanity: PV should be positive and in the right ballpark
     assert!(

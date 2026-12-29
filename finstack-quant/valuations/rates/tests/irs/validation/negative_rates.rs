@@ -120,7 +120,7 @@ fn test_irs_dv01_negative_discount_rate() {
     assert!(result.is_ok(), "DV01 calculation should succeed");
 
     let result = result.unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
     assert!(
         dv01.is_finite(),
         "DV01 should be finite with negative rates, got {}",
@@ -134,7 +134,7 @@ fn test_irs_dv01_negative_discount_rate() {
         "DV01 should be non-zero for a live swap, got {}, PV={}, measures={:?}",
         dv01,
         result.value.amount(),
-        result.measures
+        result.get_measures()
     );
 }
 
@@ -200,7 +200,7 @@ fn test_irs_par_rate_with_negative_rates() {
     );
     assert!(result.is_ok(), "Par rate calculation should succeed");
 
-    let par_rate = *result.unwrap().measures.get("par_rate").unwrap();
+    let par_rate = *result.unwrap().get_measures().get("par_rate").unwrap();
     assert!(
         par_rate.is_finite(),
         "Par rate should be finite, got {}",
@@ -246,10 +246,11 @@ fn test_irs_deep_negative_rates() {
         "All metrics should compute with deep negative rates"
     );
 
-    let measures = result.unwrap().measures;
+    let result = result.unwrap();
+    let measures = result.get_measures();
 
     // All metrics should be finite
-    for (name, value) in &measures {
+    for (name, value) in measures {
         assert!(
             value.is_finite(),
             "Metric {} should be finite with deep negative rates, got {}",
@@ -338,7 +339,7 @@ fn test_annuity_positive_with_negative_rates() {
     );
     assert!(result.is_ok());
 
-    let annuity = *result.unwrap().measures.get("annuity").unwrap();
+    let annuity = *result.unwrap().get_measures().get("annuity").unwrap();
     assert!(
         annuity > 0.0,
         "Annuity should be positive even with negative rates, got {}",

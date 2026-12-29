@@ -106,7 +106,7 @@ fn test_bond_ytm_determinism() {
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .unwrap();
-            result.measures[MetricId::Ytm.as_str()]
+            result.get_measures()[MetricId::Ytm.as_str()]
         })
         .collect();
 
@@ -147,7 +147,7 @@ fn test_bond_duration_determinism() {
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .unwrap();
-            result.measures[MetricId::DurationMod.as_str()]
+            result.get_measures()[MetricId::DurationMod.as_str()]
         })
         .collect();
 
@@ -185,7 +185,7 @@ fn test_bond_convexity_determinism() {
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .unwrap();
-            result.measures[MetricId::Convexity.as_str()]
+            result.get_measures()[MetricId::Convexity.as_str()]
         })
         .collect();
 
@@ -223,7 +223,7 @@ fn test_bond_dv01_determinism() {
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .unwrap();
-            result.measures[MetricId::Dv01.as_str()]
+            result.get_measures()[MetricId::Dv01.as_str()]
         })
         .collect();
 
@@ -254,7 +254,7 @@ fn test_bond_accrued_determinism() {
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .unwrap();
-            result.measures[MetricId::Accrued.as_str()]
+            result.get_measures()[MetricId::Accrued.as_str()]
         })
         .collect();
 
@@ -301,7 +301,7 @@ fn test_bond_multiple_metrics_determinism() {
     for metric in &metrics {
         let values: Vec<f64> = results
             .iter()
-            .map(|r| r.measures[metric.as_str()])
+            .map(|r| r.get_measures()[metric.as_str()])
             .collect();
 
         for i in 1..values.len() {
@@ -352,7 +352,7 @@ fn pre_issue_theta_across_issue_date_excludes_the_purchase_draw() {
     let result = bond
         .price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
         .expect("pre-issue theta");
-    let (pv, theta) = (result.value.amount(), result.measures["theta"]);
+    let (pv, theta) = (result.value.amount(), result.get_measures()["theta"]);
     assert!(pv > 800.0, "pre-issue bond PV {pv} must exclude the draw");
     assert!(theta.abs() < 1.0, "one-day theta across issue {theta}");
 }

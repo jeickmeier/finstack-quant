@@ -127,7 +127,7 @@ macro_rules! check_sizing {
             )
             .expect("price with metrics");
         let bases = option.family().metrics().metric_bases_in_market(
-            result.measures.keys(),
+            result.get_measures().keys(),
             &option,
             &market,
         );
@@ -139,7 +139,10 @@ macro_rules! check_sizing {
             stringify!($ty)
         );
         // A portfolio totals theta only with the horizon it was measured over.
-        assert_eq!(result.measures.get(&MetricId::ThetaPeriodDays), Some(&1.0));
+        assert_eq!(
+            result.get_measures().get(&MetricId::ThetaPeriodDays),
+            Some(&1.0)
+        );
         for greek in [MetricId::Delta, MetricId::Vega] {
             assert_eq!(aggregation(&greek), Some(MetricAggregation::PositionOnly));
         }

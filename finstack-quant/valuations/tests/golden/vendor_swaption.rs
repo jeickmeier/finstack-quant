@@ -90,7 +90,7 @@ fn curve_490_and_normal_quote_greeks_match_independent_bootstrap() {
             .expect("analytic price and quote risk");
             approx_eq(result.value.amount(), expected["npv"], tol["npv"], "npv");
             for &name in metrics {
-                approx_eq(result.measures[name], expected[name], tol[name], name);
+                approx_eq(result.get_measures()[name], expected[name], tol[name], name);
             }
         }
     }

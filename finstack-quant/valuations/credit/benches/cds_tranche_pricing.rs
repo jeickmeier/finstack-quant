@@ -687,11 +687,11 @@ fn bench_cds_tranche_direct_dv01(c: &mut Criterion) {
                     if metrics.contains(&MetricId::BucketedDv01) {
                         check_key_rates(
                             result
-                                .measures
+                                .get_measures()
                                 .keys()
                                 .filter(|id| id.as_str().starts_with("bucketed_dv01::USD-OIS::"))
                                 .count(),
-                            |key| result.measures[key],
+                            |key| result.get_measures()[key],
                         );
                     }
                 },

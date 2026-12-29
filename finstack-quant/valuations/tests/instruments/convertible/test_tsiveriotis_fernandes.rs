@@ -57,7 +57,7 @@ fn selecting_the_model_changes_the_price_and_every_credit_dependent_metric() {
         "the two credit models must not give the same price"
     );
     for metric in ["bond_floor", "delta", "vega", "dv01", "cs01"] {
-        let (tree_value, tf_value) = (tree.measures[metric], tf.measures[metric]);
+        let (tree_value, tf_value) = (tree.get_measures()[metric], tf.get_measures()[metric]);
         assert!(tf_value.is_finite(), "{metric} under tsiveriotis_fernandes");
         assert!(
             (tree_value - tf_value).abs() > 1e-9 * tree_value.abs(),
@@ -67,9 +67,9 @@ fn selecting_the_model_changes_the_price_and_every_credit_dependent_metric() {
     // With 40% recovery the spread is 60% of the hazard, and the default
     // model also pays recovery, so the two floors differ; both stay below
     // the price.
-    assert!(tf.measures["bond_floor"] < tf.value.amount());
+    assert!(tf.get_measures()["bond_floor"] < tf.value.amount());
     // A wider spread lowers the value of the cash component.
-    assert!(tf.measures["cs01"] < 0.0);
+    assert!(tf.get_measures()["cs01"] < 0.0);
 }
 
 #[test]

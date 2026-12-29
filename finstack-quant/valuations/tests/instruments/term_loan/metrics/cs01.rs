@@ -50,11 +50,11 @@ fn cs01_follows_the_selected_pricing_model() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("credit-tree metrics");
-    let tree_cs01 = *tree.measures.get("cs01").expect("cs01");
+    let tree_cs01 = *tree.get_measures().get("cs01").expect("cs01");
     assert!(tree_cs01 < 0.0);
-    assert!(tree.measures.contains_key("cs01::USD-CREDIT"));
+    assert!(tree.get_measures().contains_key("cs01::USD-CREDIT"));
     assert!(
-        tree.measures
+        tree.get_measures()
             .keys()
             .any(|key| key.as_str().starts_with("bucketed_cs01::USD-CREDIT::"))
     );
@@ -70,7 +70,7 @@ fn cs01_follows_the_selected_pricing_model() {
             PricingOptions::default(),
         )
         .expect("discounting metrics");
-    let zspread_cs01 = *discounting.measures.get("cs01").expect("cs01");
+    let zspread_cs01 = *discounting.get_measures().get("cs01").expect("cs01");
     assert!(zspread_cs01 < 0.0);
     assert!(
         (tree_cs01 - zspread_cs01).abs() > 1.0,
@@ -111,8 +111,8 @@ fn quoted_z_spread_cs01_matches_settlement_price_bumps() {
     // discount at 4% continuous plus 499/501 bp on a quarterly basis.
     // USD per bp, retaining the previous USD 1e-5 numerical tolerance.
     let expected = -3_022.453_475_169_153_5;
-    let cs01 = result.measures[&MetricId::Cs01];
-    let bucketed = result.measures[&MetricId::BucketedCs01];
+    let cs01 = result.get_measures()[&MetricId::Cs01];
+    let bucketed = result.get_measures()[&MetricId::BucketedCs01];
     assert!((cs01 - expected).abs() < 1e-5, "{cs01} vs {expected}");
     assert!((bucketed - expected).abs() < 1e-5);
     assert!((bucketed - cs01).abs() < 1e-5);
@@ -133,7 +133,7 @@ fn quoted_z_spread_cs01_matches_settlement_price_bumps() {
         ("30y", 0.0),
     ] {
         let key = MetricId::composite(&MetricId::BucketedCs01, &[loan.id(), tenor]);
-        let actual = result.measures[&key];
+        let actual = result.get_measures()[&key];
         assert!(
             (actual - amount).abs() < 1e-5,
             "{key}: {actual} vs {amount}"
@@ -169,7 +169,7 @@ fn quoted_clean_price_changes_term_loan_cs01() {
                 PricingOptions::default(),
             )
             .expect("clean quote CS01");
-        sensitivities.push(result.measures.get("cs01").expect("CS01").abs());
+        sensitivities.push(result.get_measures().get("cs01").expect("CS01").abs());
     }
     assert!(sensitivities[0] < sensitivities[1]);
     assert!(sensitivities[1] < sensitivities[2]);

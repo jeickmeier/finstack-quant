@@ -2,7 +2,7 @@
 
 Risk and analytics measures computed on demand, separate from core NPV pricing.
 Calculators run through `Instrument::price_with_metrics` or directly against a
-`MetricRegistry`, and their outputs land in `ValuationResult::measures`.
+`MetricRegistry`, and `ValuationResult::get_measures()` returns their outputs.
 
 ## Layout
 
@@ -26,7 +26,7 @@ Everything supported is re-exported from `crate::metrics`. `risk` is public.
 
 | Item | What it is |
 |------|------------|
-| `MetricId` | Strongly typed metric name; also the key type of `ValuationResult::measures` |
+| `MetricId` | Strongly typed metric name; also the key type of `ValuationResult::get_measures()` |
 | `MetricGroup` | Ten logical groups covering every standard metric |
 | `MetricCalculator` | `fn calculate(&self, &mut MetricContext) -> Result<f64>` plus `dependencies()` / `dynamic_dependencies()` |
 | `MetricContext` | Instrument, `MarketContext`, `as_of`, base PV, and the `computed` cache |
@@ -105,8 +105,8 @@ exists. Replacing a calculator also replaces its declaration.
 `MetricRegistry::declared_convention` resolves the unit, normalization and
 denominator for a specific producer. `metric_metadata` lists contract-specific
 overrides in `by_instrument`. A generic `futures_price` has unit `unknown` until
-the contract type is known. Priced results retain the resolved conventions in
-`metric_conventions` and report the producer's unit in `metric_units()`.
+the contract type is known. Priced results expose the resolved conventions through
+`get_metric_conventions()` and report the producer's unit in `metric_units()`.
 
 The `breakeven_config.target` determines the output unit at pricing time.
 Each row lists the signed sensitivity used for one unit of movement.
@@ -151,7 +151,7 @@ will be missing whenever the caller did not request it earlier in the list.
 `store_bucketed_series` flattens every cell into `computed` under a stable composite key built
 by `MetricId::composite` (`base::bucket`); 2-D matrix metrics (such as vega by expiry x strike)
 insert `MetricId::composite(&base, &[row, col])` directly. Labels are written literally (`bucketed_dv01::USD-OIS::10y`, `pv01::USD-OIS`); only the `::` delimiter, a literal `_x` and the reserved `_empty` spelling are escaped as `_xHH`. The flattened cells
-are custom `MetricId`s, so they survive into `ValuationResult::measures`
+use custom `MetricId`s. They appear in `get_measures()`
 alongside the scalar metrics and can be read back with
 `ValuationResult::metric_series`.
 
@@ -195,7 +195,7 @@ mise run rust-bench-crate -- finstack-quant-valuations bucketed_risk
 
 ## Related
 
-- [`../results/README.md`](../results/README.md) — `ValuationResult::measures`
+- [`../results/README.md`](../results/README.md) — `ValuationResult::get_measures()`
 - [`../instruments/README.md`](../instruments/README.md) — pricing entry points
 - [`../calibration/README.md`](../calibration/README.md) — recalibration bumps
   used by CS01, key-rate DV01, and vega

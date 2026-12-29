@@ -223,7 +223,7 @@ fn h24_constant_spread_has_zero_diffusion_and_expected_loss_handles_mc_credit() 
         )
         .expect("price with metrics");
     let el = *priced
-        .measures
+        .get_measures()
         .get(&MetricId::ExpectedLoss)
         .expect("expected loss metric");
     assert!(

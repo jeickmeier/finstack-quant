@@ -3721,7 +3721,7 @@
   ],
   "ExplanationSpec": ["actual", "components", "decision", "period", "target", "update"],
   "ExplanationStep": ["component", "operation", "value"],
-  "ExplanationTrace": ["entries", "truncated", "type"],
+  "ExplanationTrace": ["entries", "total_entries", "truncated", "type", "unavailable_reason"],
   "Exposure": [
     "ccf",
     "consecutive_performing_periods",
@@ -5991,7 +5991,7 @@
   "MarketDependency": [],
   "MarketFactorKey": [],
   "MarketFreshnessPolicy": ["as_of_timestamp", "max_age_seconds", "snapshot_timestamp"],
-  "MarketHistory": ["base_date", "scenarios", "window_days"],
+  "MarketHistory": ["base_date", "scenarios"],
   "MarketMapping": [],
   "MarketQuoteOverrides": [
     "cds_quote_bp",
@@ -7066,7 +7066,6 @@
     "by_position",
     "degraded_positions",
     "inapplicable_positions",
-    "skipped_metrics",
     "subtotals",
     "unaggregated_metrics"
   ],
@@ -8552,7 +8551,6 @@
   "SimulationRun": ["diagnostics", "tranches"],
   "SimulationSpec": ["replications", "retain_draws", "seed"],
   "SkipReason": [],
-  "SkippedMetric": ["metric_id", "position_id", "value"],
   "SnapshotIssuer": ["betas", "folded", "proxy_source", "spread_duration", "tags"],
   "Snowball": [
     "attributes",

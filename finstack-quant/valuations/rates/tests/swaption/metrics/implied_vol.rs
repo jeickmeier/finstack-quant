@@ -23,7 +23,7 @@ fn check_premium(strike: f64, premium: f64, expected: f64) {
         )
         .unwrap();
     assert_approx_eq(
-        result.measures["implied_vol"],
+        result.get_measures()["implied_vol"],
         expected,
         1e-6,
         "implied volatility from USD premium",

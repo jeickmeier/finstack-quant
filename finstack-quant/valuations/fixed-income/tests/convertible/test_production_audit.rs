@@ -237,7 +237,7 @@ fn production_convertible_cross_gamma_follows_scalar_and_override_volatility() {
                 PricingOptions::default(),
             )
             .expect("cross gamma");
-        let actual = result.measures["cross_gamma_spot_vol"];
+        let actual = result.get_measures()["cross_gamma_spot_vol"];
         assert!(
             (actual - expected).abs() < 1e-8,
             "override={use_override}: {actual} vs {expected}"
@@ -409,7 +409,7 @@ fn production_convertible_seasoned_floater_uses_fixings_and_current_accrual() {
         "{} vs {expected}",
         result.value.amount()
     );
-    assert!((result.measures["accrued"] - 0.138_888_888_888_888_9).abs() < 1e-10);
+    assert!((result.get_measures()["accrued"] - 0.138_888_888_888_888_9).abs() < 1e-10);
 }
 
 #[test]
@@ -446,12 +446,12 @@ fn production_convertible_bond_floor_uses_fractional_recovery_of_principal() {
     // over 198 ACT/365F days. DV01 is USD per symmetric 1 bp rate move.
     let expected = 968.148_194_126_877_5;
     assert!((result.value.amount() - expected).abs() < 1e-8);
-    assert!((result.measures["bond_floor"] - expected).abs() < 1e-8);
+    assert!((result.get_measures()["bond_floor"] - expected).abs() < 1e-8);
     let expected_dv01 = -0.052_228_665_925_724_73;
     assert!(
-        (result.measures["dv01"] - expected_dv01).abs() < 1e-8,
+        (result.get_measures()["dv01"] - expected_dv01).abs() < 1e-8,
         "full parallel rate risk {} vs {expected_dv01}",
-        result.measures["dv01"]
+        result.get_measures()["dv01"]
     );
 }
 
@@ -515,7 +515,7 @@ fn production_convertible_implied_vol_uses_a_valid_lattice_bracket() {
                 PricingOptions::default(),
             )
             .expect("implied volatility with nonzero drift");
-        assert!((result.measures["implied_vol"] - volatility).abs() < 1e-6);
+        assert!((result.get_measures()["implied_vol"] - volatility).abs() < 1e-6);
     }
 }
 
@@ -555,9 +555,9 @@ fn production_convertible_implied_vol_preserves_selected_engine() {
             )
             .expect("selected engine inversion");
         assert!(
-            (result.measures["implied_vol"] - 0.4).abs() < 1e-6,
+            (result.get_measures()["implied_vol"] - 0.4).abs() < 1e-6,
             "inversion switched engines: {}",
-            result.measures["implied_vol"]
+            result.get_measures()["implied_vol"]
         );
     }
 }
@@ -588,6 +588,6 @@ fn production_convertible_implied_vol_is_independent_of_trade_scale() {
                 PricingOptions::default(),
             )
             .expect("scaled implied volatility");
-        assert!((result.measures["implied_vol"] - 0.4).abs() < 1e-6);
+        assert!((result.get_measures()["implied_vol"] - 0.4).abs() < 1e-6);
     }
 }

@@ -626,7 +626,7 @@ fn quantlib_parity_conversion_premium() {
         )
         .unwrap();
 
-    let premium = *result.measures.get("conversion_premium").unwrap();
+    let premium = *result.get_measures().get("conversion_premium").unwrap();
     assert!((premium - 0.3088937438491323).abs() < 1e-8, "{:?}", premium);
 }
 

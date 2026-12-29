@@ -62,7 +62,7 @@ impl PyValuationResult {
             };
             crate::errors::key_error(format!(
                 "metric '{key}' is not on this result ({} measures){hint}",
-                self.inner.measures.len()
+                self.inner.get_measures().len()
             ))
         })
     }
@@ -146,7 +146,7 @@ impl PyValuationResult {
             self.inner.instrument_id,
             self.inner.value.amount(),
             self.inner.value.currency(),
-            self.inner.measures.len()
+            self.inner.get_measures().len()
         )
     }
 }
@@ -176,7 +176,7 @@ py_py_getters!(PyValuationResult("ValuationResult", module = "finstack_quant.val
     as_of -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.as_of);
     metrics -> PyResult<Bound<'py, PyDict>> = {
         let dict = PyDict::new(py);
-        for (key, value) in &s.inner.measures {
+        for (key, value) in s.inner.get_measures() {
             dict.set_item(key.as_str(), *value)?;
         }
         Ok(dict)

@@ -197,7 +197,7 @@
     },
     "MarketHistory": {
       "additionalProperties": false,
-      "description": "Collection of historical market scenarios for VaR calculation.\n\nStores a time series of market scenarios representing historical market\nshifts over a lookback window (e.g., last 500 days).",
+      "description": "Collection of historical market scenarios for VaR calculation.\n\nStores a time series of market scenarios representing historical market\nshifts. The supplied scenarios define the sample. Each has equal weight.",
       "properties": {
         "base_date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
@@ -209,17 +209,10 @@
             "$ref": "#/$defs/MarketScenario"
           },
           "type": "array"
-        },
-        "window_days": {
-          "description": "Historical window size in days",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
         "base_date",
-        "window_days",
         "scenarios"
       ],
       "type": "object"
@@ -773,8 +766,7 @@
               }
             ]
           }
-        ],
-        "window_days": 2
+        ]
       },
       "metric_pricing_overrides": {
         "theta_period": {

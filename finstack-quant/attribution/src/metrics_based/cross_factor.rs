@@ -114,7 +114,7 @@ pub(super) fn apply(
     ];
     for (metric, label, first_move, second_move) in pairs {
         if let (Some(cross_gamma), Some(first_move), Some(second_move)) = (
-            inputs.val_t0.measures.get(metric.as_str()).copied(),
+            inputs.val_t0.get_measures().get(metric.as_str()).copied(),
             first_move,
             second_move,
         ) {

@@ -243,17 +243,17 @@ fn stochastic_json_result_contains_full_tranche_details() {
     assert_eq!(result.value, details.npv);
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(&MetricId::custom("expected_loss"))
     );
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(&MetricId::custom("tranche_npv::SR"))
     );
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(&MetricId::custom("tranche_expected_loss::EQ"))
     );
 }
@@ -287,7 +287,7 @@ fn registry_scenario_shock_reaches_stochastic_details_and_measures_once() {
     assert_eq!(base.pv_std_error, 0.0);
     assert_eq!(details.pv_std_error, 0.0);
     assert_eq!(
-        result.measures[&MetricId::custom("pv_std_error")],
+        result.get_measures()[&MetricId::custom("pv_std_error")],
         details.pv_std_error
     );
     for (id, unshocked, shocked) in [
@@ -307,7 +307,7 @@ fn registry_scenario_shock_reaches_stochastic_details_and_measures_once() {
         assert!((before.npv.amount() - unshocked).abs() < 1e-8);
         assert!((tranche.npv.amount() - shocked).abs() < 1e-8);
         let key = MetricId::custom(format!("tranche_npv::{id}"));
-        assert_eq!(result.measures[&key], tranche.npv.amount());
+        assert_eq!(result.get_measures()[&key], tranche.npv.amount());
     }
 }
 
@@ -346,7 +346,7 @@ fn registry_scenario_shock_scales_nonzero_pv_std_error_once() {
         details.pv_std_error
     );
     assert_eq!(
-        result.measures[&MetricId::custom("pv_std_error")],
+        result.get_measures()[&MetricId::custom("pv_std_error")],
         details.pv_std_error
     );
     assert!(
@@ -373,7 +373,7 @@ fn registry_scenario_shock_scales_nonzero_pv_std_error_once() {
             after.npv.amount()
         );
         let key = MetricId::custom(format!("tranche_npv::{id}"));
-        assert_eq!(result.measures[&key], after.npv.amount());
+        assert_eq!(result.get_measures()[&key], after.npv.amount());
     }
 }
 

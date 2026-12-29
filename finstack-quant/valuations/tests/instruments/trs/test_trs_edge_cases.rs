@@ -533,7 +533,7 @@ fn test_par_spread_with_tiny_annuity() {
     );
 
     let valuation = result.expect("Tiny annuity should still return par spread");
-    let par_spread = *valuation.measures.get("par_spread").unwrap();
+    let par_spread = *valuation.get_measures().get("par_spread").unwrap();
     assert!(par_spread.is_finite());
 }
 
@@ -557,7 +557,7 @@ fn test_index_delta_with_very_small_spot() {
     );
 
     let valuation = result.expect("Tiny but positive spot should still compute delta");
-    let delta = *valuation.measures.get("delta").unwrap();
+    let delta = *valuation.get_measures().get("delta").unwrap();
     assert!(delta.is_finite());
 }
 

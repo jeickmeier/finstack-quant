@@ -169,8 +169,8 @@ fn test_vega_gamma_relation() {
         )
         .unwrap();
 
-    let vega = *result.measures.get("vega").unwrap();
-    let gamma = *result.measures.get("gamma").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
 
     // Both should be positive and finite
     assert!(
@@ -233,8 +233,8 @@ fn black_delta_and_vega_match_quantlib() {
             Default::default(),
         )
         .unwrap();
-    let delta = result.measures["delta"];
-    let vega = result.measures["vega"];
+    let delta = result.get_measures()["delta"];
+    let vega = result.get_measures()["vega"];
     assert!((delta - 136_366.092_413_752_02).abs() < 1e-6, "{delta}");
     assert!((vega - 20.229_762_757_612_047).abs() < 1e-6, "{vega}");
 }
@@ -283,7 +283,7 @@ fn black_vega_reflects_new_year_fixing_roll() {
         .unwrap();
     // January 1 rolls to January 2 on the Federal Reserve calendar.
     // Offline one-day option vega in USD per 0.01 vol, to sub-cent precision.
-    let vega = result.measures["vega"];
+    let vega = result.get_measures()["vega"];
     assert!((vega - 2.410_463_271_805_151_3).abs() < 1e-6, "{vega}");
 }
 
@@ -343,11 +343,11 @@ fn test_numerical_stability_extreme_params() {
     // All values should be finite
     assert!(result.value.amount().is_finite(), "PV should be finite");
     assert!(
-        result.measures.get("delta").unwrap().is_finite(),
+        result.get_measures().get("delta").unwrap().is_finite(),
         "Delta should be finite"
     );
     assert!(
-        result.measures.get("vega").unwrap().is_finite(),
+        result.get_measures().get("vega").unwrap().is_finite(),
         "Vega should be finite"
     );
 }

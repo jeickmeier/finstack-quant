@@ -69,7 +69,7 @@ fn metric(
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("metric")
-        .measures
+        .get_measures()
         .get(id.as_str())
         .expect("metric present")
 }

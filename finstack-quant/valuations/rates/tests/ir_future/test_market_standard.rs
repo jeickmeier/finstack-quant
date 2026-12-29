@@ -45,7 +45,7 @@ fn test_pnl_attribution_rate_move() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Analytical parallel sensitivity per basis point, to the cent.
     assert!(
@@ -72,7 +72,7 @@ fn test_dv01_and_neighboring_rate_quotes() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01_analytical = *result.measures.get("dv01").unwrap();
+    let dv01_analytical = *result.get_measures().get("dv01").unwrap();
 
     // Offline ACT/360 values for the two adjacent binary representations
     // of 5.01%. The 5% DV01 is in USD/bp, compared within one cent.
@@ -276,7 +276,7 @@ fn test_theta_time_decay() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
     // The quoted term future has zero convexity and no discounting.
     // Its fixed forward window is unchanged by a one-day valuation roll.
     assert!(theta.abs() < 1e-8, "Theta {theta} USD/day");

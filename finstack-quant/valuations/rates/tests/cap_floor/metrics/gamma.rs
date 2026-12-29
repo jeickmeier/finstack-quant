@@ -129,7 +129,7 @@ fn test_floor_gamma_positive() {
         )
         .unwrap();
 
-    let gamma = *result.measures.get("gamma").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
 
     // Long floor also has positive gamma
     assert!(
@@ -167,7 +167,7 @@ fn test_atm_gamma_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .unwrap();
 
@@ -179,7 +179,7 @@ fn test_atm_gamma_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .unwrap();
 
@@ -191,7 +191,7 @@ fn test_atm_gamma_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .unwrap();
 
@@ -237,7 +237,7 @@ fn test_gamma_finite_and_reasonable() {
         )
         .unwrap();
 
-    let gamma = *result.measures.get("gamma").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
 
     assert!(gamma.is_finite(), "Gamma should be finite");
     assert!(gamma >= 0.0, "Gamma should be non-negative");

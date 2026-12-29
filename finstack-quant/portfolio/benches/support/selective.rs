@@ -68,8 +68,15 @@ pub(crate) fn bench_selective_evidence(c: &mut Criterion) {
                         assert_eq!(row.value_native, control.value_native);
                         assert_eq!(row.value_base, control.value_base);
                         assert_eq!(
-                            row.valuation_result.as_ref().expect("selective").measures,
-                            control.valuation_result.as_ref().expect("fresh").measures
+                            row.valuation_result
+                                .as_ref()
+                                .expect("selective")
+                                .get_measures(),
+                            control
+                                .valuation_result
+                                .as_ref()
+                                .expect("fresh")
+                                .get_measures()
                         );
                     }
                 },

@@ -69,11 +69,14 @@ pub fn valuation(portfolio: &Portfolio, valuation: &PortfolioValuation, menu: &[
         // FX spot. The menu is a contract, independent of registry dispatch.
         for metric in menu {
             if *metric == MetricId::Dv01 && position.instrument_id.starts_with("FXSPOT_") {
-                assert!(!result.measures.contains_key(metric));
+                assert!(!result.get_measures().contains_key(metric));
                 assert!(value.inapplicable_metrics.contains(metric));
             } else {
                 assert!(
-                    result.measures.get(metric).is_some_and(|x| x.is_finite()),
+                    result
+                        .get_measures()
+                        .get(metric)
+                        .is_some_and(|x| x.is_finite()),
                     "{}: missing or non-finite {metric}",
                     position.position_id
                 );
@@ -95,11 +98,16 @@ pub fn valuation(portfolio: &Portfolio, valuation: &PortfolioValuation, menu: &[
                 result.value
             );
             if menu.contains(&MetricId::Dv01) {
-                let actual = result.measures[&MetricId::Dv01];
+                let actual = result.get_measures()[&MetricId::Dv01];
                 assert!((actual - dv01).abs() < 1e-6, "{actual} vs {dv01}");
             }
         }
-        assert!(result.measures.values().all(|value| value.is_finite()));
+        assert!(
+            result
+                .get_measures()
+                .values()
+                .all(|value| value.is_finite())
+        );
     }
     assert!(valuation.by_entity.values().all(|value| {
         value.currency() == portfolio.base_currency && value.amount().is_finite()

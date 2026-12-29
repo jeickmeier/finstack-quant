@@ -74,7 +74,7 @@ fn weighted_average_cost(facility: &RevolvingCredit, market: &MarketContext) -> 
             PricingOptions::default(),
         )
         .expect("metrics")
-        .measures
+        .get_measures()
         .get("weighted_average_cost")
         .copied()
         .expect("weighted average cost")

@@ -381,7 +381,7 @@ mod tests {
             )
             .expect("quoted_spot Fx01 should succeed without FxMatrix");
         let fx01 = *bumped
-            .measures
+            .get_measures()
             .get(finstack_quant_valuations_core::metrics::MetricId::Fx01.as_str())
             .expect("fx01");
         let expected_fx01 = 2_805.553_685_073_578_4;

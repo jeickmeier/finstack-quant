@@ -232,17 +232,17 @@ mod tests {
                     result.value.amount()
                 );
                 assert!(
-                    (result.measures[&MetricId::Delta] - delta).abs() < 1e-6,
+                    (result.get_measures()[&MetricId::Delta] - delta).abs() < 1e-6,
                     "delta {:?}",
-                    result.measures
+                    result.get_measures()
                 );
                 assert!(
-                    (result.measures[&MetricId::Gamma] - gamma).abs() < 1e-6,
+                    (result.get_measures()[&MetricId::Gamma] - gamma).abs() < 1e-6,
                     "gamma {:?}",
-                    result.measures
+                    result.get_measures()
                 );
                 assert_eq!(
-                    result.measures[&MetricId::Vega],
+                    result.get_measures()[&MetricId::Vega],
                     0.0,
                     "fixed Heston parameters do not depend on the auxiliary vol surface"
                 );
@@ -260,9 +260,9 @@ mod tests {
             )
             .expect("native Greeks");
         // QuantLib BlackCalculator for the auxiliary flat 20% surface.
-        assert!((native.measures[&MetricId::Delta] - 0.5398278372770291).abs() < 1e-9);
-        assert!((native.measures[&MetricId::Gamma] - 0.01984762737385059).abs() < 1e-9);
-        assert!((native.measures[&MetricId::Vega] - 0.3969525474770118).abs() < 1e-9);
+        assert!((native.get_measures()[&MetricId::Delta] - 0.5398278372770291).abs() < 1e-9);
+        assert!((native.get_measures()[&MetricId::Gamma] - 0.01984762737385059).abs() < 1e-9);
+        assert!((native.get_measures()[&MetricId::Vega] - 0.3969525474770118).abs() < 1e-9);
     }
 
     #[test]
@@ -338,8 +338,8 @@ mod tests {
                 )
                 .expect("selected model Greeks");
             let pv = result.value.amount();
-            let actual_delta = result.measures[&MetricId::Delta];
-            let actual_gamma = result.measures[&MetricId::Gamma];
+            let actual_delta = result.get_measures()[&MetricId::Delta];
+            let actual_gamma = result.get_measures()[&MetricId::Gamma];
             assert!(
                 (pv - price).abs() < price_tol,
                 "{model:?} PV {pv}, delta {actual_delta}, gamma {actual_gamma}"
@@ -370,7 +370,7 @@ mod tests {
                     PricingOptions::default(),
                 )
                 .expect("Heston theta")
-                .measures[&MetricId::Theta]
+                .get_measures()[&MetricId::Theta]
         };
         let calendar = theta(&option);
         // QuantLib 1.43 AnalyticHestonEngine rolls over 1 and 7 days,

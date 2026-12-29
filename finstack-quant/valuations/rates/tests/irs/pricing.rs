@@ -458,7 +458,7 @@ fn test_irs_theta_calculation() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     // Theta should be defined
     assert!(
@@ -589,10 +589,10 @@ fn theta_receives_final_coupon_on_roll_date_and_survives_payment_lag() {
                 PricingOptions::default(),
             )
             .unwrap();
-        assert_eq!(result.measures["theta_period_days"], 1.0);
-        assert!((result.measures["theta_carry"] - 2500.0).abs() < 1e-8);
+        assert_eq!(result.get_measures()["theta_period_days"], 1.0);
+        assert!((result.get_measures()["theta_carry"] - 2500.0).abs() < 1e-8);
         assert!((result.value.amount() - opening).abs() < 1e-7);
-        assert!((result.measures["theta"] - expected_theta).abs() < 1e-7);
+        assert!((result.get_measures()["theta"] - expected_theta).abs() < 1e-7);
         let paid_date = as_of + time::Duration::days(1);
         let paid = swap
             .price_with_metrics(
@@ -607,7 +607,8 @@ fn theta_receives_final_coupon_on_roll_date_and_survives_payment_lag() {
             )
             .unwrap();
         assert_eq!(
-            paid.measures["theta"], 0.0,
+            paid.get_measures()["theta"],
+            0.0,
             "paid coupon must not be received twice"
         );
     }

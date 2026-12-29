@@ -643,7 +643,7 @@ fn assert_same_valuation(
             .as_ref()
             .expect("expected result");
         assert_eq!(actual_mark.instrument_id, expected_mark.instrument_id);
-        assert_eq!(actual_mark.measures, expected_mark.measures);
+        assert_eq!(actual_mark.get_measures(), expected_mark.get_measures());
         assert_eq!(actual_value.value_native, expected_value.value_native);
         assert_eq!(actual_value.value_base, expected_value.value_base);
         assert_eq!(
@@ -1220,8 +1220,8 @@ fn detached_or_altered_prior_rows_cannot_prove_reuse() {
             0 => row.value_base = Money::from((999_i64, Currency::USD)),
             1 => {
                 Arc::make_mut(row.valuation_result.as_mut().expect("mark"))
-                    .measures
-                    .insert(MetricId::Dv01, 100.0);
+                    .set_measure(MetricId::Dv01, 100.0)
+                    .expect("finite measure");
             }
             2 => row.risk_metrics_complete = false,
             3 => stale.as_of += time::Duration::days(1),

@@ -196,7 +196,7 @@ fn par_spread_preserves_end_of_month_on_sloped_curves() {
         .price_with_metrics(&ctx, as_of, &[MetricId::BasisParSpread], Default::default())
         .unwrap();
     swap.primary_leg.spread_bp =
-        Decimal::try_from(result.measures[MetricId::BasisParSpread.as_str()]).unwrap();
+        Decimal::try_from(result.get_measures()[MetricId::BasisParSpread.as_str()]).unwrap();
     let residual = swap.value(&ctx, as_of).unwrap().amount();
     assert!(residual.abs() < 1e-5, "par residual: {residual}");
 
@@ -248,7 +248,7 @@ fn par_spread_preserves_separate_fixing_calendar() {
     let result = swap
         .price_with_metrics(&ctx, as_of, &[MetricId::BasisParSpread], Default::default())
         .unwrap();
-    let par = result.measures[MetricId::BasisParSpread.as_str()];
+    let par = result.get_measures()[MetricId::BasisParSpread.as_str()];
     // Same accrual/payment convention gives an exact spread of 3% - 4%.
     assert!((par + 100.0).abs() < 1e-9, "par spread: {par}");
     swap.primary_leg.spread_bp = Decimal::try_from(par).unwrap();
@@ -314,7 +314,7 @@ fn par_spread_zeros_npv() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_spread_bp = res.measures[MetricId::BasisParSpread.as_str()];
+    let par_spread_bp = res.get_measures()[MetricId::BasisParSpread.as_str()];
 
     // Create new swap with par spread applied
     let swap_at_par = BasisSwap::new(
@@ -430,10 +430,10 @@ fn par_spread_and_leg_values_match_quarterly_reference() {
         )
         .unwrap();
 
-    let par_spread_bp = res.measures[MetricId::BasisParSpread.as_str()];
-    let annuity = res.measures[MetricId::AnnuityPrimary.as_str()];
-    let pv_primary = res.measures[MetricId::PvPrimary.as_str()];
-    let pv_reference = res.measures[MetricId::PvReference.as_str()];
+    let par_spread_bp = res.get_measures()[MetricId::BasisParSpread.as_str()];
+    let annuity = res.get_measures()[MetricId::AnnuityPrimary.as_str()];
+    let pv_primary = res.get_measures()[MetricId::PvPrimary.as_str()];
+    let pv_reference = res.get_measures()[MetricId::PvReference.as_str()];
     // Offline 3M and 1M forward ratios on USNY index dates, applied to
     // quarterly ACT/360 accruals, discounted at the stated log-linear OIS
     // knots. Both leg values are unsigned USD, annuity per USD and spread in bp.
@@ -499,7 +499,7 @@ fn par_spread_with_existing_spread() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_spread = res.measures[MetricId::BasisParSpread.as_str()];
+    let par_spread = res.get_measures()[MetricId::BasisParSpread.as_str()];
 
     // Par spread should be finite and represent the additional spread needed
     assert!(par_spread.is_finite());
@@ -628,7 +628,7 @@ fn par_spread_inverted_curves() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_spread = res.measures[MetricId::BasisParSpread.as_str()];
+    let par_spread = res.get_measures()[MetricId::BasisParSpread.as_str()];
 
     assert!(par_spread.is_finite());
     // With inverted curves (1M higher than 3M), par spread should be positive
@@ -691,8 +691,8 @@ fn par_spread_long_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_spread = res.measures[MetricId::BasisParSpread.as_str()];
-    let annuity = res.measures[MetricId::AnnuityPrimary.as_str()];
+    let par_spread = res.get_measures()[MetricId::BasisParSpread.as_str()];
+    let annuity = res.get_measures()[MetricId::AnnuityPrimary.as_str()];
 
     assert!(par_spread.is_finite());
     assert!(annuity > 0.0);
@@ -762,9 +762,9 @@ fn par_spread_sign_convention() {
         )
         .unwrap();
 
-    let par_spread = res.measures[MetricId::BasisParSpread.as_str()];
-    let pv_primary = res.measures[MetricId::PvPrimary.as_str()];
-    let pv_reference = res.measures[MetricId::PvReference.as_str()];
+    let par_spread = res.get_measures()[MetricId::BasisParSpread.as_str()];
+    let pv_primary = res.get_measures()[MetricId::PvPrimary.as_str()];
+    let pv_reference = res.get_measures()[MetricId::PvReference.as_str()];
 
     // If PV_primary < PV_reference, need positive spread to increase primary leg value
     // If PV_primary > PV_reference, need negative spread to decrease primary leg value
@@ -849,8 +849,8 @@ fn incremental_par_spread_sign_convention() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        let par = res.measures[MetricId::BasisParSpread.as_str()];
-        let incremental = res.measures[MetricId::IncrementalParSpread.as_str()];
+        let par = res.get_measures()[MetricId::BasisParSpread.as_str()];
+        let incremental = res.get_measures()[MetricId::IncrementalParSpread.as_str()];
         assert!((par - (-11.669719657789123)).abs() < 1e-9);
         assert!(
             (incremental - expected).abs() < tolerance,

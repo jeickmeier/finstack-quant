@@ -165,8 +165,8 @@ fn test_delta_values() {
         )
         .expect("put metrics should succeed");
 
-    let call_delta = call_result.measures[&MetricId::Delta];
-    let put_delta = put_result.measures[&MetricId::Delta];
+    let call_delta = call_result.get_measures()[&MetricId::Delta];
+    let put_delta = put_result.get_measures()[&MetricId::Delta];
     assert!(
         (call_delta - 0.586851146134765).abs() < CLOSED_FORM_TOL,
         "call delta {call_delta}"
@@ -209,8 +209,8 @@ fn test_gamma_call_equals_put() {
         )
         .expect("put metrics should succeed");
 
-    let call_gamma = call_result.measures[&MetricId::Gamma];
-    let put_gamma = put_result.measures[&MetricId::Gamma];
+    let call_gamma = call_result.get_measures()[&MetricId::Gamma];
+    let put_gamma = put_result.get_measures()[&MetricId::Gamma];
     let expected = 0.0189505787550087;
     for gamma in [call_gamma, put_gamma] {
         assert!(

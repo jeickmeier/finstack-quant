@@ -140,9 +140,9 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("Price breakeven");
-        assert!((res.measures[&MetricId::CarryTotal] - (-1.614_077_257_229)).abs() < 1e-6);
-        assert!((res.measures[&MetricId::Delta] - 61.791_142_218_895).abs() < 1e-6);
-        assert!((res.measures[&MetricId::Breakeven] - 0.026_121_498_960_3).abs() < 1e-7);
+        assert!((res.get_measures()[&MetricId::CarryTotal] - (-1.614_077_257_229)).abs() < 1e-6);
+        assert!((res.get_measures()[&MetricId::Delta] - 61.791_142_218_895).abs() < 1e-6);
+        assert!((res.get_measures()[&MetricId::Breakeven] - 0.026_121_498_960_3).abs() < 1e-7);
     }
 
     // 2. Fx -> FxForward::example (EUR/USD 1M EUR, spot 1.10, r_usd=4%, r_eur=2%)
@@ -168,9 +168,9 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("Fx breakeven");
-        assert!((res.measures[&MetricId::CarryTotal] - (-60.953_001_338_2)).abs() < 1e-4);
-        assert!((res.measures[&MetricId::Fx01] - 10_909.361_787_493).abs() < 1e-4);
-        assert!((res.measures[&MetricId::Breakeven] - 0.005_587_219_722_4).abs() < 1e-7);
+        assert!((res.get_measures()[&MetricId::CarryTotal] - (-60.953_001_338_2)).abs() < 1e-4);
+        assert!((res.get_measures()[&MetricId::Fx01] - 10_909.361_787_493).abs() < 1e-4);
+        assert!((res.get_measures()[&MetricId::Breakeven] - 0.005_587_219_722_4).abs() < 1e-7);
     }
 
     // 3. VolIndex -> VolatilityIndexFuture::example
@@ -204,8 +204,8 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("VolIndex breakeven");
-        assert!((res.measures[&MetricId::DeltaVol] - 4_651.162_790_697_675).abs() < 1e-9);
-        assert!(res.measures[&MetricId::Breakeven].abs() < 1e-12);
+        assert!((res.get_measures()[&MetricId::DeltaVol] - 4_651.162_790_697_675).abs() < 1e-9);
+        assert!(res.get_measures()[&MetricId::Breakeven].abs() < 1e-12);
     }
 
     // 4. BaseCorrelation -> 5Y 3-7% mezzanine CdsTranche
@@ -298,9 +298,9 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("BaseCorrelation breakeven");
-        assert!((res.measures[&MetricId::CarryTotal] - 1_184.307_002).abs() < 0.05);
-        assert!((res.measures[&MetricId::Correlation01] - 19_146.947_188).abs() < 0.1);
-        assert!((res.measures[&MetricId::Breakeven] - (-0.061_853_568)).abs() < 1e-5);
+        assert!((res.get_measures()[&MetricId::CarryTotal] - 1_184.307_002).abs() < 0.05);
+        assert!((res.get_measures()[&MetricId::Correlation01] - 19_146.947_188).abs() < 0.1);
+        assert!((res.get_measures()[&MetricId::Breakeven] - (-0.061_853_568)).abs() < 1e-5);
     }
 
     // 5. Wacc -> DiscountedCashFlow::example
@@ -317,8 +317,8 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("Wacc breakeven");
-        assert!((res.measures[&wacc01_id] - (-113_801.543_209_66)).abs() < 1e-2);
-        assert!(res.measures[&MetricId::Breakeven].abs() < 1e-12);
+        assert!((res.get_measures()[&wacc01_id] - (-113_801.543_209_66)).abs() < 1e-2);
+        assert!(res.get_measures()[&MetricId::Breakeven].abs() < 1e-12);
     }
 
     // 6. DiscountRate -> RealEstateAsset::example
@@ -335,9 +335,9 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("DiscountRate breakeven");
-        assert!((res.measures[&MetricId::CarryTotal] - 345.075_765_289).abs() < 1e-4);
-        assert!((res.measures[&rate01_id] - (-678.330_837_229)).abs() < 1e-4);
-        assert!((res.measures[&MetricId::Breakeven] - 0.508_713_073_8).abs() < 1e-6);
+        assert!((res.get_measures()[&MetricId::CarryTotal] - 345.075_765_289).abs() < 1e-4);
+        assert!((res.get_measures()[&rate01_id] - (-678.330_837_229)).abs() < 1e-4);
+        assert!((res.get_measures()[&MetricId::Breakeven] - 0.508_713_073_8).abs() < 1e-6);
     }
 
     // 7. Nav -> PrivateMarketsFund (ReturnOfCapital: 7M paid-in, 4M distribution in 2027)
@@ -362,9 +362,9 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("Nav breakeven");
-        assert!((res.measures[&MetricId::CarryTotal] - 405.297_263_665).abs() < 1e-4);
-        assert!((res.measures[&MetricId::Nav01] - 36_981.348_860_1).abs() < 1e-4);
-        assert!((res.measures[&MetricId::Breakeven] - (-0.010_959_504_62)).abs() < 1e-7);
+        assert!((res.get_measures()[&MetricId::CarryTotal] - 405.297_263_665).abs() < 1e-4);
+        assert!((res.get_measures()[&MetricId::Nav01] - 36_981.348_860_1).abs() < 1e-4);
+        assert!((res.get_measures()[&MetricId::Breakeven] - (-0.010_959_504_62)).abs() < 1e-7);
     }
 
     // 8. BasketMark -> 1-constituent Basket wrapping plain_bond("BASKET-BOND")
@@ -405,17 +405,17 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("BasketMark breakeven");
-        let carry = res.measures[&MetricId::CarryTotal];
+        let carry = res.get_measures()[&MetricId::CarryTotal];
         assert!(
             (carry - 1.033_764_466_867_865).abs() < 1e-8,
             "BasketMark CarryTotal mismatch: {carry}"
         );
-        let shock = res.measures[&MetricId::BasketMarkShock];
+        let shock = res.get_measures()[&MetricId::BasketMarkShock];
         assert!(
             (shock - 1.042_961_981_031_596_2).abs() < 1e-8,
             "BasketMark shock mismatch: {shock}"
         );
-        let breakeven = res.measures[&MetricId::Breakeven];
+        let breakeven = res.get_measures()[&MetricId::Breakeven];
         assert!(
             (breakeven - (-0.991_181_352_406_888_3)).abs() < 1e-7,
             "BasketMark Breakeven mismatch: {breakeven}"
@@ -444,9 +444,9 @@ fn linear_breakeven_preserves_positive_and_negative_carry() {
                 Default::default(),
             )
             .expect("signed breakeven");
-        assert!((result.measures["carry_total"] - carry).abs() < 1e-10);
-        assert!((result.measures["cs01"] - cs01).abs() < 1e-10);
-        assert!((result.measures["breakeven"] - shift).abs() < 1e-8);
+        assert!((result.get_measures()["carry_total"] - carry).abs() < 1e-10);
+        assert!((result.get_measures()["cs01"] - cs01).abs() < 1e-10);
+        assert!((result.get_measures()["breakeven"] - shift).abs() < 1e-8);
     }
 }
 
@@ -526,7 +526,7 @@ fn test_breakeven_is_independent_of_request_order() {
     let breakeven_for = |ids: &[MetricId]| -> f64 {
         bond.price_with_metrics(&market, as_of, ids, PricingOptions::default())
             .unwrap_or_else(|e| panic!("price_with_metrics failed for {ids:?}: {e}"))
-            .measures
+            .get_measures()
             .get(MetricId::Breakeven.as_str())
             .copied()
             .unwrap_or_else(|| panic!("breakeven missing for {ids:?}"))
@@ -565,7 +565,7 @@ fn test_breakeven_ytm_target_resolves_dv01_dependency_alone() {
             PricingOptions::default(),
         )
         .expect("Ytm breakeven should resolve Dv01 without being asked")
-        .measures
+        .get_measures()
         .get(MetricId::Breakeven.as_str())
         .copied()
         .expect("breakeven");
@@ -579,17 +579,17 @@ fn test_breakeven_ytm_target_resolves_dv01_dependency_alone() {
         )
         .expect("explicit run");
     let breakeven = explicit
-        .measures
+        .get_measures()
         .get(MetricId::Breakeven.as_str())
         .copied()
         .expect("breakeven");
     let dv01 = explicit
-        .measures
+        .get_measures()
         .get(MetricId::Dv01.as_str())
         .copied()
         .expect("dv01");
     let carry = explicit
-        .measures
+        .get_measures()
         .get(MetricId::CarryTotal.as_str())
         .copied()
         .expect("carry_total");
@@ -627,9 +627,9 @@ fn test_iterative_breakeven_zeroes_the_horizon_pnl() {
                 PricingOptions::default(),
             )
             .expect("breakeven");
-        assert!((result.measures[&MetricId::CarryTotal] - 2.089433474901).abs() < 1e-10);
-        assert!((result.measures[&MetricId::Cs01] - (-0.045975475327)).abs() < 1e-10);
-        assert!((result.measures[&MetricId::Breakeven] - expected_bp).abs() < 1e-8);
+        assert!((result.get_measures()[&MetricId::CarryTotal] - 2.089433474901).abs() < 1e-10);
+        assert!((result.get_measures()[&MetricId::Cs01] - (-0.045975475327)).abs() < 1e-10);
+        assert!((result.get_measures()[&MetricId::Breakeven] - expected_bp).abs() < 1e-8);
     }
 }
 
@@ -736,9 +736,9 @@ fn test_breakeven_horizon_matches_carry_horizon() {
                 PricingOptions::default(),
             )
             .expect("breakeven with explicit horizon");
-        assert!((result.measures[&MetricId::CarryTotal] - expected_carry).abs() < 1e-10);
-        assert!((result.measures[&MetricId::Cs01] - (-0.045975475327)).abs() < 1e-10);
-        assert!((result.measures[&MetricId::Breakeven] - expected_bp).abs() < 1e-8);
+        assert!((result.get_measures()[&MetricId::CarryTotal] - expected_carry).abs() < 1e-10);
+        assert!((result.get_measures()[&MetricId::Cs01] - (-0.045975475327)).abs() < 1e-10);
+        assert!((result.get_measures()[&MetricId::Breakeven] - expected_bp).abs() < 1e-8);
     }
 }
 

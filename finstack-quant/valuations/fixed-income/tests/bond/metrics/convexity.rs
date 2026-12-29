@@ -52,7 +52,7 @@ fn test_convexity_positive() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let cvx = *result.measures.get("convexity").unwrap();
+    let cvx = *result.get_measures().get("convexity").unwrap();
 
     // All vanilla bonds have positive convexity
     assert!(cvx > 0.0, "Vanilla bonds should have positive convexity");

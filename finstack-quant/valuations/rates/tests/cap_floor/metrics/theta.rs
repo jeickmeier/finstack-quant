@@ -139,7 +139,7 @@ fn test_floor_theta() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     assert!(theta.is_finite(), "Floor theta should be finite");
 }
@@ -171,7 +171,7 @@ fn test_theta_reasonable_magnitude() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     // Theta should be reasonable (not enormous relative to PV)
     assert!(
@@ -214,7 +214,7 @@ fn test_short_maturity_higher_theta() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("theta")
         .unwrap();
 
@@ -226,7 +226,7 @@ fn test_short_maturity_higher_theta() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("theta")
         .unwrap();
 
@@ -269,7 +269,7 @@ fn same_day_unpublished_fixing_caps_theta_without_historical_series() {
         )
         .expect("same-day theta must not require tomorrow's historical fixing");
 
-    assert_eq!(result.measures["theta"], 0.0);
+    assert_eq!(result.get_measures()["theta"], 0.0);
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn multi_period_cap_theta_respects_the_opening_publication_cutoff() {
     let theta = |market: &MarketContext| {
         cap.price_with_metrics(market, as_of, &[MetricId::Theta], Default::default())
             .unwrap()
-            .measures["theta"]
+            .get_measures()["theta"]
     };
     // Offline QuantLib 1.43 Black pricing on Jan 2 and Jan 3 for
     // two ACT/360 coupons, effective strike 4.25%. One-day USD carry.

@@ -31,7 +31,7 @@ fn test_near_expiry_gamma_stability() {
             )
             .unwrap();
 
-        let gamma = *result.measures.get("gamma").unwrap();
+        let gamma = *result.get_measures().get("gamma").unwrap();
 
         // Gamma must be finite and non-negative
         assert!(
@@ -65,7 +65,7 @@ fn test_gamma_increases_near_expiry_atm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let gamma_30d = *result_30d.measures.get("gamma").unwrap();
+    let gamma_30d = *result_30d.get_measures().get("gamma").unwrap();
 
     let expiry_7d = as_of + Duration::days(7);
     let call_7d = create_call(as_of, expiry_7d, 100.0);
@@ -77,7 +77,7 @@ fn test_gamma_increases_near_expiry_atm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let gamma_7d = *result_7d.measures.get("gamma").unwrap();
+    let gamma_7d = *result_7d.get_measures().get("gamma").unwrap();
 
     assert!(
         gamma_7d > gamma_30d,
@@ -105,7 +105,7 @@ fn test_near_expiry_theta_stability() {
             )
             .unwrap();
 
-        let theta = *result.measures.get("theta").unwrap();
+        let theta = *result.get_measures().get("theta").unwrap();
 
         // Theta must be finite (and typically negative for long options)
         assert!(
@@ -133,7 +133,7 @@ fn test_theta_magnitude_increases_near_expiry_atm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta_30d = *result_30d.measures.get("theta").unwrap();
+    let theta_30d = *result_30d.get_measures().get("theta").unwrap();
 
     let expiry_7d = as_of + Duration::days(7);
     let call_7d = create_call(as_of, expiry_7d, 100.0);
@@ -145,7 +145,7 @@ fn test_theta_magnitude_increases_near_expiry_atm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta_7d = *result_7d.measures.get("theta").unwrap();
+    let theta_7d = *result_7d.get_measures().get("theta").unwrap();
 
     // ATM theta should be negative (time decay)
     assert!(
@@ -182,7 +182,7 @@ fn test_near_expiry_delta_stability() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        let delta = *result.measures.get("delta").unwrap();
+        let delta = *result.get_measures().get("delta").unwrap();
 
         // The contract represents 100 shares, so the cash delta is
         // bounded by 100 and an ATM position is close to 50 shares.
@@ -214,7 +214,7 @@ fn test_delta_approaches_step_function() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let delta_itm = *result_itm.measures.get("delta").unwrap();
+    let delta_itm = *result_itm.get_measures().get("delta").unwrap();
 
     // Deep OTM call (S << K)
     let otm_call = create_call(as_of, expiry, 120.0);
@@ -226,7 +226,7 @@ fn test_delta_approaches_step_function() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let delta_otm = *result_otm.measures.get("delta").unwrap();
+    let delta_otm = *result_otm.get_measures().get("delta").unwrap();
 
     // Near expiry, ITM delta should approach 1
     assert!(
@@ -294,9 +294,9 @@ fn test_expired_option_greeks() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
-    let gamma = *result.measures.get("gamma").unwrap();
-    let vega = *result.measures.get("vega").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
 
     // All Greeks should be finite
     assert!(
@@ -339,7 +339,7 @@ fn test_vega_decreases_near_expiry() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let vega_30d = *result_30d.measures.get("vega").unwrap();
+    let vega_30d = *result_30d.get_measures().get("vega").unwrap();
 
     let expiry_7d = as_of + Duration::days(7);
     let call_7d = create_call(as_of, expiry_7d, 100.0);
@@ -351,7 +351,7 @@ fn test_vega_decreases_near_expiry() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let vega_7d = *result_7d.measures.get("vega").unwrap();
+    let vega_7d = *result_7d.get_measures().get("vega").unwrap();
 
     assert!(
         vega_30d > vega_7d,

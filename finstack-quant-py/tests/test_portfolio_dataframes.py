@@ -1314,7 +1314,6 @@ def test_portfolio_metrics_to_dataframe_is_aggregated_table() -> None:
         "total",
         "positions_degraded",
         "positions_inapplicable",
-        "values_skipped",
         "aggregation",
         "shock",
         "currency",

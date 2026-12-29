@@ -1141,7 +1141,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
             "type_name": "CalibrationResultEnvelope",
             "kind": "output",
-            "bytes": 159812
+            "bytes": 160420
           },
           {
             "path": "schemas/calibration/1/calibration_validation_report.schema.json",
@@ -4001,7 +4001,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_spec.schema.json",
             "type_name": "PortfolioOptimizationSpec",
             "kind": "input",
-            "bytes": 60418
+            "bytes": 60426
           },
           {
             "path": "schemas/portfolio/1/portfolio_primitive_exposure_report.schema.json",
@@ -4015,7 +4015,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 63455
+            "bytes": 61954
           },
           {
             "path": "schemas/portfolio/1/portfolio_spec.schema.json",
@@ -4057,7 +4057,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 100473
+            "bytes": 100174
           },
           {
             "path": "schemas/portfolio/1/reporting_basis.schema.json",
@@ -4071,7 +4071,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 149804
+            "bytes": 149505
           },
           {
             "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
@@ -4085,7 +4085,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 92095
+            "bytes": 91796
           },
           {
             "path": "schemas/portfolio/1/sector_period.schema.json",
@@ -5206,7 +5206,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/market_history.schema.json",
             "type_name": "MarketHistory",
             "kind": "component",
-            "bytes": 10648
+            "bytes": 10452
           },
           {
             "path": "schemas/common/1/metric_pricing_overrides.schema.json",
@@ -5248,7 +5248,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 33540
+            "bytes": 33334
           },
           {
             "path": "schemas/common/1/rate_index_conventions.schema.json",
@@ -6095,7 +6095,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 195662
+            "bytes": 196303
           },
           {
             "path": "schemas/results/1/var_result.schema.json",
@@ -6477,7 +6477,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
             "type_name": "CalibrationResultEnvelope",
             "kind": "output",
-            "bytes": 159812
+            "bytes": 160420
           },
           {
             "domain": "calibration",
@@ -10037,7 +10037,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_spec.schema.json",
             "type_name": "PortfolioOptimizationSpec",
             "kind": "input",
-            "bytes": 60418
+            "bytes": 60426
           },
           {
             "domain": "portfolio",
@@ -10053,7 +10053,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
             "type_name": "PortfolioResult",
             "kind": "output",
-            "bytes": 63455
+            "bytes": 61954
           },
           {
             "domain": "portfolio",
@@ -10101,7 +10101,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 100473
+            "bytes": 100174
           },
           {
             "domain": "portfolio",
@@ -10117,7 +10117,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 149804
+            "bytes": 149505
           },
           {
             "domain": "portfolio",
@@ -10133,7 +10133,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
             "type_name": "ScenarioRevalueView",
             "kind": "output",
-            "bytes": 92095
+            "bytes": 91796
           },
           {
             "domain": "portfolio",
@@ -11357,7 +11357,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/market_history.schema.json",
             "type_name": "MarketHistory",
             "kind": "component",
-            "bytes": 10648
+            "bytes": 10452
           },
           {
             "domain": "valuations",
@@ -11405,7 +11405,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 33540
+            "bytes": 33334
           },
           {
             "domain": "valuations",
@@ -12373,7 +12373,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 195662
+            "bytes": 196303
           },
           {
             "domain": "valuations",

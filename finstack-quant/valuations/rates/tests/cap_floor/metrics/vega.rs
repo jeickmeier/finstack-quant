@@ -129,7 +129,7 @@ fn test_floor_vega_positive() {
         )
         .unwrap();
 
-    let vega = *result.measures.get("vega").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
 
     // Long floor has positive vega
     assert!(vega > 0.0, "Floor vega should be positive: {}", vega);
@@ -162,7 +162,7 @@ fn test_atm_vega_higher_than_otm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 
@@ -174,7 +174,7 @@ fn test_atm_vega_higher_than_otm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 
@@ -213,7 +213,7 @@ fn test_vega_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 
@@ -225,7 +225,7 @@ fn test_vega_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 
@@ -287,7 +287,7 @@ fn test_hull_white_1f_market_and_sigma_vegas_are_distinct() {
     let sigma_vega = *atm_cap
         .price_with_metrics(&market, as_of, &[MetricId::HwSigmaVega], opts.clone())
         .unwrap()
-        .measures
+        .get_measures()
         .get("hw_sigma_vega")
         .unwrap();
     assert!(
@@ -300,7 +300,7 @@ fn test_hull_white_1f_market_and_sigma_vegas_are_distinct() {
     let low_sigma_vega = *otm_cap
         .price_with_metrics(&market, as_of, &[MetricId::HwSigmaVega], opts.clone())
         .unwrap()
-        .measures
+        .get_measures()
         .get("hw_sigma_vega")
         .unwrap();
 
@@ -312,7 +312,7 @@ fn test_hull_white_1f_market_and_sigma_vegas_are_distinct() {
     let high_sigma_vega = *otm_cap_high
         .price_with_metrics(&market, as_of, &[MetricId::HwSigmaVega], opts)
         .unwrap()
-        .measures
+        .get_measures()
         .get("hw_sigma_vega")
         .unwrap();
 
@@ -406,7 +406,7 @@ fn test_vega_reasonable_magnitude() {
         )
         .unwrap();
 
-    let vega = *result.measures.get("vega").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
 
     // Vega should be positive and reasonable (per 1% vol change for $1M 5Y cap at 30% vol)
     // Expected ~$5k-$30k for typical ATM cap; 50k is a generous upper sanity bound

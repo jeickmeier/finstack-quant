@@ -372,5 +372,5 @@ fn quoted_overnight_future_without_hw1f_computes_dv01_without_crashing() {
     let res = future
         .price_with_metrics(&market, as_of, &[MetricId::Dv01], PricingOptions::default())
         .expect("DV01 on quoted overnight future without HW1F must succeed");
-    assert!(res.measures[&MetricId::Dv01].is_finite());
+    assert!(res.get_measures()[&MetricId::Dv01].is_finite());
 }

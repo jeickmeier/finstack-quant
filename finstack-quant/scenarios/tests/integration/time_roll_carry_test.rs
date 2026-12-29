@@ -290,7 +290,7 @@ fn equity_option_carry_holds_the_opening_vol() {
             Default::default(),
         )
         .expect("theta")
-        .measures["theta"];
+        .get_measures()["theta"];
     let report = roll_1w(&mut market, as_of, Box::new(option));
     let expected = -16.32170362855163;
     assert_carry(&report, "SPX-CALL-4500", Currency::USD, expected);

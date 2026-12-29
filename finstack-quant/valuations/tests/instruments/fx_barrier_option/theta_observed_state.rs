@@ -63,7 +63,7 @@ fn theta(instrument: &dyn Instrument, market: &MarketContext, as_of: Date) -> f6
         .price_with_metrics(market, as_of, &[MetricId::Theta], PricingOptions::default())
         .expect("theta prices");
     result
-        .measures
+        .get_measures()
         .get(&MetricId::Theta)
         .copied()
         .expect("theta in measures")

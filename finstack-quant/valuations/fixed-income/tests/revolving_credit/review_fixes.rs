@@ -200,7 +200,7 @@ fn seasoned_stochastic_facility_prices_and_conserves_principal() {
             PricingOptions::default(),
         )
         .expect("theta on a stochastic facility");
-    let theta = priced.measures.get("theta").expect("theta measure");
+    let theta = priced.get_measures().get("theta").expect("theta measure");
     assert!(theta.is_finite(), "theta must be finite, got {theta}");
 }
 

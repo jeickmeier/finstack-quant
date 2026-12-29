@@ -116,6 +116,25 @@ mod tests {
     }
 
     #[test]
+    fn grid_risk_rejects_non_grid_sources_even_with_a_same_named_grid() {
+        use crate::instruments::{MarketDependencies, VolatilityDependency};
+
+        let market = MarketContext::new()
+            .insert_fx_delta_vol_surface(test_fx_delta_surface("FX-1"))
+            .insert_vol_cube(test_cube("CUBE-1"))
+            .insert_surface(test_surface("FX-1"))
+            .insert_surface(test_surface("CUBE-1"));
+        for (id, kind) in [("FX-1", "FX delta-quote surface"), ("CUBE-1", "SABR cube")] {
+            let mut deps = MarketDependencies::new();
+            deps.add_volatility_dependency(VolatilityDependency::new(id, None, None));
+            let error = deps
+                .grid_vol_surface_ids(&market)
+                .expect_err("different risk basis");
+            assert!(error.to_string().contains(kind), "{error}");
+        }
+    }
+
+    #[test]
     fn resolve_vol_source_handles_unique_missing_and_ambiguous() {
         let mut market = MarketContext::new().insert_surface(test_surface("SURF-1"));
         market.insert_fx_delta_vol_surface_mut(test_fx_delta_surface("FX-1"));

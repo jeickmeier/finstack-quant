@@ -49,8 +49,8 @@ fn test_ytw_equals_ytm_for_non_callable_bond_from_price() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
-    let ytw = *result.measures.get("ytw").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let ytw = *result.get_measures().get("ytw").unwrap();
 
     // T+1, ten semiannual 5% coupons on the contractual 30/360 grid.
     assert!((ytm - 0.0511461354313012).abs() < 1e-10, "{ytm}");
@@ -99,7 +99,7 @@ fn test_ytw_tracks_quoted_price_not_model_pv() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytw_low = *result_low.measures.get("ytw").unwrap();
+    let ytw_low = *result_low.get_measures().get("ytw").unwrap();
 
     bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(105.0);
@@ -111,7 +111,7 @@ fn test_ytw_tracks_quoted_price_not_model_pv() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytw_high = *result_high.measures.get("ytw").unwrap();
+    let ytw_high = *result_high.get_measures().get("ytw").unwrap();
 
     // Ten USD 2 coupons plus principal, one day of 30/360 accrued.
     assert!((ytw_low - 0.05147473300509575).abs() < 1e-10, "{ytw_low}");
@@ -171,7 +171,7 @@ fn test_ytw_off_cycle_call_uses_dirty_street_redemption() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytw = result.measures["ytw"];
+    let ytw = result.get_measures()["ytw"];
 
     // T+1 dirty price USD 1,050,138.888889. Four USD 25,000 coupons,
     // then USD 1,012,500 on April 1. Semiannual US 30/360 IRR.
@@ -264,8 +264,8 @@ fn test_ytw_floating_bond_matches_ytm_from_price() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
-    let ytw = *result.measures.get("ytw").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let ytw = *result.get_measures().get("ytw").unwrap();
 
     // Quarterly ACT/360 IRR of the eight projected payments, using
     // the log-linear forward discount factors and T+1 dirty quote.
@@ -347,8 +347,8 @@ fn test_ytw_amortizing_bond_matches_ytm_from_price() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
-    let ytw = *result.measures.get("ytw").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let ytw = *result.get_measures().get("ytw").unwrap();
 
     // Unbroken semiannual 30/360 periods. Par IRR stays at coupon
     // after half the principal amortizes on January 1, 2026.
@@ -397,7 +397,10 @@ fn test_ytw_characterization_example_callable() {
         )
         .expect("price_with_metrics should succeed");
 
-    let ytw = *result.measures.get("ytw").expect("ytw should be present");
+    let ytw = *result
+        .get_measures()
+        .get("ytw")
+        .expect("ytw should be present");
 
     assert!((ytw - 0.04613963391263476).abs() < 1e-9, "{ytw}");
 }

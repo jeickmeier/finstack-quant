@@ -419,7 +419,7 @@ mod production_mortgage_audit {
         // Compare years and USD per bp separately, allowing only rounding
         // in the price differences.
         assert!((dynamic.duration - 7.517_038_619_905_503).abs() < 1e-9);
-        assert!((result.measures["dv01"] - (-715.191_099_541_960_3)).abs() < 1e-7);
+        assert!((result.get_measures()["dv01"] - (-715.191_099_541_960_3)).abs() < 1e-7);
     }
 
     #[test]
@@ -446,8 +446,8 @@ mod production_mortgage_audit {
                 PricingOptions::default(),
             )
             .expect("metrics");
-        let parallel = result.measures["dv01"];
-        let bucketed = result.measures["bucketed_dv01"];
+        let parallel = result.get_measures()["dv01"];
+        let bucketed = result.get_measures()["bucketed_dv01"];
         assert!(
             (parallel - bucketed).abs() < 0.001 * parallel.abs(),
             "parallel {parallel} versus buckets {bucketed}"

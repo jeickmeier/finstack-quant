@@ -725,7 +725,10 @@ mod tests {
             )
             .expect("selected model")
             .expect("Hull-White Greek");
-            assert!((result.measures[id] - direct).abs() < tolerance, "{id}");
+            assert!(
+                (result.get_measures()[id] - direct).abs() < tolerance,
+                "{id}"
+            );
         }
     }
 }

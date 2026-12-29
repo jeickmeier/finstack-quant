@@ -356,7 +356,7 @@ mod tests {
                 )
                 .expect("standalone TBA roll component");
             assert!(
-                (result.measures[&metric] - expected).abs() < 1e-8,
+                (result.get_measures()[&metric] - expected).abs() < 1e-8,
                 "{metric}"
             );
         }
@@ -373,11 +373,11 @@ mod tests {
                 PricingOptions::default(),
             )
             .expect("TBA breakeven");
-        assert_eq!(result.measures["carry_decomposition_degenerate"], 1.0);
-        assert_eq!(result.measures["theta_period_days"], 7.0);
+        assert_eq!(result.get_measures()["carry_decomposition_degenerate"], 1.0);
+        assert_eq!(result.get_measures()["theta_period_days"], 7.0);
         // Offline ±1 bp PSA-sensitive risk and linear break-even in bp.
-        assert!((result.measures["dv01"] - (-7_477.117_350_679_822)).abs() < 1e-7);
-        assert!((result.measures["breakeven"] - 0.038_122_831_667_546_31).abs() < 1e-12);
+        assert!((result.get_measures()["dv01"] - (-7_477.117_350_679_822)).abs() < 1e-7);
+        assert!((result.get_measures()["breakeven"] - 0.038_122_831_667_546_31).abs() < 1e-12);
     }
 
     #[test]
@@ -416,7 +416,7 @@ mod tests {
                 "carry_total",
                 "carry_decomposition_degenerate",
             ] {
-                assert_eq!(settled.measures[name], 0.0, "{name}");
+                assert_eq!(settled.get_measures()[name], 0.0, "{name}");
             }
         }
     }

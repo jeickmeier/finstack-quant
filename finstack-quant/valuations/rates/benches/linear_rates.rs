@@ -570,7 +570,7 @@ fn bench_cap_floor_greeks(c: &mut Criterion) {
                 for metric in &metrics {
                     assert!(
                         result
-                            .measures
+                            .get_measures()
                             .get(metric)
                             .expect("requested cap Greek must be present")
                             .is_finite()

@@ -105,11 +105,14 @@ fn check_scalar_routing(bond: &Bond, result: &BondBreakevenLadder, risk: MetricI
                 PricingOptions::default(),
             )
             .unwrap();
-        assert_eq!(row.carry, scalar.measures[MetricId::CarryTotal.as_str()]);
-        assert_eq!(row.sensitivity, scalar.measures[risk.as_str()]);
+        assert_eq!(
+            row.carry,
+            scalar.get_measures()[MetricId::CarryTotal.as_str()]
+        );
+        assert_eq!(row.sensitivity, scalar.get_measures()[risk.as_str()]);
         assert_eq!(
             row.breakeven_bp,
-            scalar.measures[MetricId::Breakeven.as_str()]
+            scalar.get_measures()[MetricId::Breakeven.as_str()]
         );
     }
     check_linear_rows_break_even(result);

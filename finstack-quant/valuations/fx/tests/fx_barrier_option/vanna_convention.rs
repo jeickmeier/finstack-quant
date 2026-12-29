@@ -73,17 +73,17 @@ fn vanna_is_reported_per_vol_point() -> finstack_quant_core::Result<()> {
         PricingOptions::default(),
     )?;
     let vanna = result
-        .measures
+        .get_measures()
         .get(&MetricId::Vanna)
         .copied()
         .expect("Vanna in measures");
     let vega = result
-        .measures
+        .get_measures()
         .get(&MetricId::Vega)
         .copied()
         .expect("Vega in measures");
     let volga = result
-        .measures
+        .get_measures()
         .get(&MetricId::Volga)
         .copied()
         .expect("Volga in measures");

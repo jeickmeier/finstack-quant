@@ -27,11 +27,11 @@ fn test_deep_itm_stability() {
         "Deep ITM pricing should be stable"
     );
     assert!(
-        result.measures.get("delta").unwrap().is_finite(),
+        result.get_measures().get("delta").unwrap().is_finite(),
         "Deep ITM delta should be finite"
     );
     assert!(
-        result.measures.get("gamma").unwrap().is_finite(),
+        result.get_measures().get("gamma").unwrap().is_finite(),
         "Deep ITM gamma should be finite"
     );
 }
@@ -59,11 +59,11 @@ fn test_deep_otm_stability() {
         "Deep OTM pricing should be stable"
     );
     assert!(
-        result.measures.get("delta").unwrap().is_finite(),
+        result.get_measures().get("delta").unwrap().is_finite(),
         "Deep OTM delta should be finite"
     );
     assert!(
-        result.measures.get("vega").unwrap().is_finite(),
+        result.get_measures().get("vega").unwrap().is_finite(),
         "Deep OTM vega should be finite"
     );
 }
@@ -165,7 +165,7 @@ fn test_large_notional_scaling() {
         "Large notional pricing should be stable"
     );
     assert!(
-        result.measures.get("delta").unwrap().is_finite(),
+        result.get_measures().get("delta").unwrap().is_finite(),
         "Large notional delta should be finite"
     );
 }
@@ -199,7 +199,7 @@ fn test_small_notional_scaling() {
         "Small notional pricing should be stable"
     );
     assert!(
-        result.measures.get("delta").unwrap().is_finite(),
+        result.get_measures().get("delta").unwrap().is_finite(),
         "Small notional delta should be finite"
     );
 }

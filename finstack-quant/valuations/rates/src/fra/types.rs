@@ -535,7 +535,7 @@ mod tests {
             .unwrap();
         // QuantLib 1.43 dated ForwardRateAgreement.forwardRate() on ACT/360
         // with a continuously compounded 5% ACT/365F projection curve.
-        let par = result.measures["par_rate"];
+        let par = result.get_measures()["par_rate"];
         assert!((par - 0.049_620_318_653_546_214).abs() < 1e-14, "{par}");
     }
 

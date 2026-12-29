@@ -133,12 +133,12 @@ fn test_off_market_swap_all_metrics() {
         .unwrap();
 
     // Verify all metrics computed
-    assert!(result.measures.contains_key("annuity"));
-    assert!(result.measures.contains_key("dv01"));
-    assert!(result.measures.contains_key("par_rate"));
-    assert!(result.measures.contains_key("pv_fixed"));
-    assert!(result.measures.contains_key("pv_float"));
-    assert!(result.measures.contains_key("theta"));
+    assert!(result.get_measures().contains_key("annuity"));
+    assert!(result.get_measures().contains_key("dv01"));
+    assert!(result.get_measures().contains_key("par_rate"));
+    assert!(result.get_measures().contains_key("pv_fixed"));
+    assert!(result.get_measures().contains_key("pv_float"));
+    assert!(result.get_measures().contains_key("theta"));
 
     // Off-market swap should have negative NPV
     assert!(result.value.amount() < 0.0);
@@ -246,8 +246,8 @@ fn test_swap_with_large_spread() {
         )
         .unwrap();
 
-    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
-    let pv_float = *result.measures.get("pv_float").unwrap();
+    let pv_fixed = *result.get_measures().get("pv_fixed").unwrap();
+    let pv_float = *result.get_measures().get("pv_float").unwrap();
 
     // QuantLib, quarterly ACT/360 on a USD 1m swap. SOFR fixing calendar
     // (first reset January 2), two-day spot and 3M tenor, 200 bp spread.
@@ -371,8 +371,8 @@ fn test_swap_risk_attribution() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
-    let annuity = *result.measures.get("annuity").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
+    let annuity = *result.get_measures().get("annuity").unwrap();
 
     // Independent ACT/360 quarterly cashflows, payments rolled Modified Following
     // on weekends. USD 1m receiver with a 6% published first reset, 5% discount
@@ -382,5 +382,5 @@ fn test_swap_risk_attribution() {
     // The tolerance allows sub-cent rounding across the 20 coupon payments.
     assert!((annuity - 4.453_706_767_808_774).abs() < 1e-10, "{annuity}");
     assert!((dv01 + 414.982_320_823_706_7).abs() < 0.000_4, "{dv01}");
-    assert!(result.measures["bucketed_dv01"].is_finite());
+    assert!(result.get_measures()["bucketed_dv01"].is_finite());
 }

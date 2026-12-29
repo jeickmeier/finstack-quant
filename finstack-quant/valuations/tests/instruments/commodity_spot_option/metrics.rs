@@ -481,9 +481,9 @@ fn resolved_delivery_greeks_are_independent_of_selected_optional_model() {
                     PricingOptions::default(),
                 )
                 .unwrap();
-            assert!((result.measures[&MetricId::Delta] - expected_delta).abs() < 1e-10);
-            assert_eq!(result.measures[&MetricId::Gamma], 0.0);
-            assert_eq!(result.measures[&MetricId::Vega], 0.0);
+            assert!((result.get_measures()[&MetricId::Delta] - expected_delta).abs() < 1e-10);
+            assert_eq!(result.get_measures()[&MetricId::Gamma], 0.0);
+            assert_eq!(result.get_measures()[&MetricId::Vega], 0.0);
         }
     }
 }

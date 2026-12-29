@@ -481,7 +481,7 @@ mod tests {
                 &[finstack_quant_valuations_core::metrics::MetricId::Theta],
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )?;
-            Ok(values.measures["theta"])
+            Ok(values.get_measures()["theta"])
         };
         let projected_theta = theta(&market)?;
         assert!(projected_theta.abs() > 1e-8);
@@ -578,14 +578,15 @@ mod tests {
                 let expected =
                     1 + usize::from(quoted_oas.is_none() && menu.contains(&MetricId::Oas));
                 assert_eq!(OAS_SOLVES.with(std::cell::Cell::get), expected, "{menu:?}");
-                let risks = [MetricId::Dv01, MetricId::BucketedDv01].map(|id| result.measures[&id]);
+                let risks =
+                    [MetricId::Dv01, MetricId::BucketedDv01].map(|id| result.get_measures()[&id]);
                 assert!(
                     risks
                         .iter()
                         .all(|value| value.is_finite() && value.abs() > 1e-6)
                 );
                 assert_eq!(
-                    result.measures.contains_key(&MetricId::Oas),
+                    result.get_measures().contains_key(&MetricId::Oas),
                     menu.contains(&MetricId::Oas)
                 );
                 if let Some(previous) = prior {

@@ -207,9 +207,9 @@ fn test_quantlib_parity_vol_sensitivity() {
             result.value
         );
         assert!(
-            (result.measures["vega"] - vega).abs() < 0.01,
+            (result.get_measures()["vega"] - vega).abs() < 0.01,
             "{}",
-            result.measures["vega"]
+            result.get_measures()["vega"]
         );
     }
 }
@@ -479,8 +479,8 @@ fn test_quantlib_parity_delta_sign() {
         )
         .unwrap();
 
-    let cap_delta = *cap_result.measures.get("delta").unwrap();
-    let floor_delta = *floor_result.measures.get("delta").unwrap();
+    let cap_delta = *cap_result.get_measures().get("delta").unwrap();
+    let floor_delta = *floor_result.get_measures().get("delta").unwrap();
 
     // Cap benefits from higher forwards (positive delta)
     assert!(
@@ -586,8 +586,8 @@ fn test_quantlib_parity_gamma_positive() {
         )
         .unwrap();
 
-    let cap_gamma = *cap_result.measures.get("gamma").unwrap();
-    let floor_gamma = *floor_result.measures.get("gamma").unwrap();
+    let cap_gamma = *cap_result.get_measures().get("gamma").unwrap();
+    let floor_gamma = *floor_result.get_measures().get("gamma").unwrap();
 
     // Long options have positive gamma
     assert!(

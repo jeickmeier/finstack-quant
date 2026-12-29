@@ -33,7 +33,7 @@ fn test_atm_call_delta_near_fifty() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     // ATM call delta should be ~0.5-0.65 per share, * 100 contract size = ~50-65
     // Allow wider range due to discounting, time value, and dividend yield effects
@@ -61,7 +61,7 @@ fn test_call_delta_always_positive() {
             )
             .unwrap();
 
-        let delta = *result.measures.get("delta").unwrap();
+        let delta = *result.get_measures().get("delta").unwrap();
         assert!(
             delta >= 0.0,
             "Call delta should be non-negative at strike {}, got {}",
@@ -98,7 +98,7 @@ fn test_put_delta_always_negative() {
             )
             .unwrap();
 
-        let delta = *result.measures.get("delta").unwrap();
+        let delta = *result.get_measures().get("delta").unwrap();
         assert!(
             delta <= 0.0,
             "Put delta should be non-positive at strike {}, got {}",
@@ -133,7 +133,7 @@ fn test_itm_call_delta_in_contract_units() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
     // QuantLib 1.43 BlackCalculator. Delta in shares per 100-share contract.
     approx_eq(delta, 88.81596322872811, 1e-9, "ITM call delta");
 }
@@ -157,7 +157,7 @@ fn test_otm_call_delta_approaches_zero() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
     // QuantLib 1.43 BlackCalculator, 366 ACT/365F days.
     approx_eq(delta, 23.496975038245093, 1e-9, "OTM call delta");
 }
@@ -184,7 +184,7 @@ fn test_delta_increases_with_spot() {
             )
             .unwrap();
 
-        let delta = *result.measures.get("delta").unwrap();
+        let delta = *result.get_measures().get("delta").unwrap();
 
         if spot > 90.0 {
             assert!(
@@ -222,7 +222,7 @@ fn test_gamma_always_positive() {
             )
             .unwrap();
 
-        let gamma = *result.measures.get("gamma").unwrap();
+        let gamma = *result.get_measures().get("gamma").unwrap();
         assert_non_negative(gamma, &format!("Gamma at strike {}", strike));
         gamma
     });
@@ -258,7 +258,7 @@ fn test_gamma_same_for_call_and_put() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .unwrap();
 
@@ -270,7 +270,7 @@ fn test_gamma_same_for_call_and_put() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .unwrap();
 
@@ -300,7 +300,7 @@ fn test_vega_always_positive() {
             )
             .unwrap();
 
-        let vega = *result.measures.get("vega").unwrap();
+        let vega = *result.get_measures().get("vega").unwrap();
         assert_positive(vega, &format!("Vega at strike {}", strike));
         vega
     });
@@ -330,7 +330,7 @@ fn test_vega_same_for_call_and_put() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 
@@ -342,7 +342,7 @@ fn test_vega_same_for_call_and_put() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 
@@ -368,7 +368,7 @@ fn test_vega_increases_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 
@@ -380,7 +380,7 @@ fn test_vega_increases_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 
@@ -413,7 +413,7 @@ fn test_theta_negative_for_long_options() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     // Theta represents daily time decay and should be negative for long options
     assert!(
@@ -471,7 +471,7 @@ fn test_atm_theta_magnitude_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("theta")
         .unwrap();
 
@@ -483,7 +483,7 @@ fn test_atm_theta_magnitude_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("theta")
         .unwrap();
 
@@ -517,7 +517,7 @@ fn test_call_rho_positive() {
         )
         .unwrap();
 
-    let rho = *result.measures.get("rho").unwrap();
+    let rho = *result.get_measures().get("rho").unwrap();
 
     assert_positive(rho, "Call rho");
 }
@@ -541,7 +541,7 @@ fn test_put_rho_negative() {
         )
         .unwrap();
 
-    let rho = *result.measures.get("rho").unwrap();
+    let rho = *result.get_measures().get("rho").unwrap();
 
     assert!(rho < 0.0, "Put rho should be negative, got {}", rho);
 }
@@ -565,7 +565,7 @@ fn test_rho_increases_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("rho")
         .unwrap();
 
@@ -577,7 +577,7 @@ fn test_rho_increases_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("rho")
         .unwrap();
 
@@ -627,7 +627,7 @@ fn test_all_greeks_computed_together() {
         (MetricId::Theta, -1.9844368057267674),
         (MetricId::Rho, 0.5054001531262484),
     ] {
-        approx_eq(result.measures[&id], expected, 1e-8, id.as_str());
+        approx_eq(result.get_measures()[&id], expected, 1e-8, id.as_str());
     }
 }
 
@@ -685,7 +685,7 @@ fn equity_option_native_rho_is_per_bp() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("rho metric")
-            .measures
+            .get_measures()
             .get("rho")
             .expect("rho measure");
         assert_eq!(
@@ -720,7 +720,7 @@ fn delta_is_declared_per_unit_of_the_equity_underlying() {
         .unwrap();
 
     assert_eq!(
-        result.metric_conventions.get(&MetricId::Delta),
+        result.get_metric_conventions().get(&MetricId::Delta),
         Some(&MetricConvention {
             unit: MetricUnit::Currency,
             normalization: Some(MetricNormalization::PerUnit),
@@ -728,9 +728,9 @@ fn delta_is_declared_per_unit_of_the_equity_underlying() {
         })
     );
     assert_eq!(result.metric_units()["delta"], MetricUnit::Currency);
-    assert_eq!(result.metric_conventions.get(&MetricId::Gamma), None);
+    assert_eq!(result.get_metric_conventions().get(&MetricId::Gamma), None);
     assert_eq!(
-        result.metric_conventions.get(&MetricId::Vega),
+        result.get_metric_conventions().get(&MetricId::Vega),
         Some(&MetricConvention {
             unit: MetricUnit::Currency,
             normalization: Some(MetricNormalization::PerVolPoint),

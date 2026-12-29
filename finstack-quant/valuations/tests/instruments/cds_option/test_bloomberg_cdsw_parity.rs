@@ -40,7 +40,7 @@ fn check_linked_cds(fixture: &serde_json::Value, as_of: Date) {
         .expect("underlying CDS valuation");
     assert!(mark.value.amount() < 0.0);
     for key in measures {
-        assert!(mark.measures[&key] > 0.0, "{key}");
+        assert!(mark.get_measures()[&key] > 0.0, "{key}");
     }
 
     let par = cds

@@ -70,8 +70,8 @@ fn b8_cached_hw_risk_rebuilds_the_active_grid() {
             PricingOptions::default(),
         )
         .expect("cached model risk");
-    let delta = result.measures["delta"];
-    let vega = result.measures["hw_sigma_vega"];
+    let delta = result.get_measures()["delta"];
+    let vega = result.get_measures()["hw_sigma_vega"];
     assert!(
         (delta - ql_delta).abs() <= 0.03 * ql_delta,
         "cached-grid delta {delta} vs converged QuantLib FD {ql_delta}"
@@ -80,11 +80,11 @@ fn b8_cached_hw_risk_rebuilds_the_active_grid() {
         (vega - ql_vega).abs() <= 0.03 * ql_vega,
         "cached-grid vega {vega} vs converged QuantLib FD {ql_vega}"
     );
-    assert!(result.measures["theta"].is_finite());
+    assert!(result.get_measures()["theta"].is_finite());
     assert!(
-        (result.measures["expected_exercise_time"] - expected_time).abs() < 0.05,
+        (result.get_measures()["expected_exercise_time"] - expected_time).abs() < 0.05,
         "expected_exercise_time {} vs 400-step HW tree {expected_time}",
-        result.measures["expected_exercise_time"]
+        result.get_measures()["expected_exercise_time"]
     );
 }
 
@@ -291,11 +291,11 @@ fn b11_icma_bond_duration_and_convexity_use_yield_clock() {
                 PricingOptions::default(),
             )
             .expect("ICMA risk");
-        assert!((result.measures["ytm"] - ytm).abs() < 1e-10);
-        assert!((result.measures["duration_mac"] - expected_duration).abs() < 1e-9);
-        assert!((result.measures["convexity"] - expected_convexity).abs() < 1e-10);
+        assert!((result.get_measures()["ytm"] - ytm).abs() < 1e-10);
+        assert!((result.get_measures()["duration_mac"] - expected_duration).abs() < 1e-9);
+        assert!((result.get_measures()["convexity"] - expected_convexity).abs() < 1e-10);
         let spread_price = finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::price_from_z_spread(
-            &bond, &market, as_of, result.measures["z_spread"]).expect("Z-spread reprice");
+            &bond, &market, as_of, result.get_measures()["z_spread"]).expect("Z-spread reprice");
         assert!((spread_price - dirty).abs() < 1e-8);
     }
 }
@@ -486,7 +486,7 @@ fn m28_model_yield_does_not_repeat_settlement_carry() {
             PricingOptions::default(),
         )
         .expect("yield");
-    let yield_value = result.measures["ytm"];
+    let yield_value = result.get_measures()["ytm"];
     assert!(
         (yield_value - 0.051_271_096_376_024_04).abs() < 1e-9,
         "model settlement yield {yield_value} must equal annualized flat curve rate"
@@ -530,7 +530,7 @@ fn m28_coupon_date_purchase_uses_balance_after_settled_amortization() {
             PricingOptions::default(),
         )
         .expect("yield");
-    let ytm = result.measures["ytm"];
+    let ytm = result.get_measures()["ytm"];
     // ACT/365F XIRR solved offline on the USD 750k outstanding after
     // settlement. Three USD 250k principal instalments accrue 5% on
     // declining balances for 91, 92 and 92 days. A 1e-8 yield budget
@@ -626,9 +626,9 @@ fn b2_cap_auto_uses_normal_quote_metadata_and_rejects_black_mismatch() {
     // accrual, 366/365 expiry and 80 bp normal volatility. Evaluated
     // offline in USD, delta/gamma per unit forward, vega per 0.01 vol.
     assert!((normal.value.amount() - 805.252_849_762_236).abs() < 1e-7);
-    assert!((normal.measures["delta"] - 125_623.529_891_520_26).abs() < 1e-7);
-    assert!((normal.measures["gamma"] - 12_449_659.960_406_851).abs() < 1e-5);
-    assert!((normal.measures["vega"] - 998.701_489_426_609_8).abs() < 1e-7);
+    assert!((normal.get_measures()["delta"] - 125_623.529_891_520_26).abs() < 1e-7);
+    assert!((normal.get_measures()["gamma"] - 12_449_659.960_406_851).abs() < 1e-5);
+    assert!((normal.get_measures()["vega"] - 998.701_489_426_609_8).abs() < 1e-7);
     option.vol_type = CapFloorVolType::Auto;
     let auto = option
         .price_with_metrics(
@@ -641,7 +641,7 @@ fn b2_cap_auto_uses_normal_quote_metadata_and_rejects_black_mismatch() {
     assert!((auto.value.amount() - normal.value.amount()).abs() < 1e-8);
     for key in ["delta", "gamma", "vega"] {
         assert!(
-            (auto.measures[key] - normal.measures[key]).abs() < 1e-8,
+            (auto.get_measures()[key] - normal.get_measures()[key]).abs() < 1e-8,
             "{key}"
         );
     }
@@ -768,10 +768,10 @@ fn b3_shifted_swaption_prices_shifted_positive_rates() {
         .expect("shifted Greeks and inversion");
     // Offline Black derivatives under the 3% displacement, in USD
     // per unit forward and per 0.01 volatility respectively.
-    assert!((risk.measures["delta"] - 2_842_964.939_759_673_6).abs() < 1e-7);
-    assert!((risk.measures["gamma"] - 129_946_407.146_977_9).abs() < 1e-5);
-    assert!((risk.measures["vega"] - 990.621_328_138_192_7).abs() < 1e-7);
-    assert!((risk.measures["implied_vol"] - 0.3).abs() < 1e-9);
+    assert!((risk.get_measures()["delta"] - 2_842_964.939_759_673_6).abs() < 1e-7);
+    assert!((risk.get_measures()["gamma"] - 129_946_407.146_977_9).abs() < 1e-5);
+    assert!((risk.get_measures()["vega"] - 990.621_328_138_192_7).abs() < 1e-7);
+    assert!((risk.get_measures()["implied_vol"] - 0.3).abs() < 1e-9);
     assert!(option.price_black(&market, f64::NAN, as_of).is_err());
 }
 
@@ -990,8 +990,8 @@ fn m11_hw_greeks_use_the_active_parameters_and_tree_grid() {
     // rate, vega per 0.01 sigma; 1.5% discretization allowance for 70-step tree).
     let ql_delta = 23_759_783.701_993_29;
     let ql_vega = 390_525.741_051_964;
-    let delta = base.measures["delta"];
-    let vega = base.measures["hw_sigma_vega"];
+    let delta = base.get_measures()["delta"];
+    let vega = base.get_measures()["hw_sigma_vega"];
     assert!(
         (delta - ql_delta).abs() <= 0.015 * ql_delta,
         "70-step delta {delta} vs converged QuantLib FD {ql_delta}"
@@ -1038,7 +1038,7 @@ fn bermudan_hw_sigma_vega_uses_absolute_bump() {
             PricingOptions::default(),
         )
         .expect("risk")
-        .measures["hw_sigma_vega"];
+        .get_measures()["hw_sigma_vega"];
     let expected: f64 = 503_741.420_801_676_6;
     assert!(
         (reported - expected).abs() <= 0.01 * expected,

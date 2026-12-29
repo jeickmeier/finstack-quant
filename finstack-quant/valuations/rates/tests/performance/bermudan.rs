@@ -178,16 +178,21 @@ fn grid_record(times: &[f64], exercise_times: &[f64], indices: &[usize]) -> Valu
 fn output_record(result: &ValuationResult) -> Value {
     assert_eq!(result.value.currency(), Currency::USD);
     assert!(result.value.amount().is_finite());
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
     let measure_bits: BTreeMap<_, _> = result
-        .measures
+        .get_measures()
         .iter()
         .map(|(key, value)| (key.to_string(), value.to_bits()))
         .collect();
     json!({
         "value": result.value,
         "value_bits": result.value.amount().to_bits(),
-        "measures": result.measures,
+        "measures": result.get_measures(),
         "measure_bits": measure_bits,
     })
 }
@@ -343,12 +348,15 @@ fn mc_diagnostic(
     let result = pricer
         .price_dyn(swaption, &fixture.market, fixture.as_of)
         .expect("performance fixture LSMC price");
-    let stderr = result.measures["mc_stderr"];
-    let ci_low = result.measures["lsmc_ci95_low"];
-    let ci_high = result.measures["lsmc_ci95_high"];
+    let stderr = result.get_measures()["mc_stderr"];
+    let ci_low = result.get_measures()["lsmc_ci95_low"];
+    let ci_high = result.get_measures()["lsmc_ci95_high"];
     assert!(stderr >= 0.0);
-    assert_eq!(result.measures["lsmc_num_paths"], case.estimators as f64);
-    assert_eq!(result.measures["lsmc_seed"], seed as f64);
+    assert_eq!(
+        result.get_measures()["lsmc_num_paths"],
+        case.estimators as f64
+    );
+    assert_eq!(result.get_measures()["lsmc_seed"], seed as f64);
     assert!(ci_low <= result.value.amount());
     assert!(ci_high >= result.value.amount());
     let absolute_error = (result.value.amount() - QUADRATURE_USD).abs();
@@ -371,7 +379,7 @@ fn mc_diagnostic(
         "config": config_record,
         "seed": seed,
         "configured_streams": config.mc.num_paths,
-        "pricing_estimators": result.measures["lsmc_num_paths"],
+        "pricing_estimators": result.get_measures()["lsmc_num_paths"],
         "configured_physical_paths": config.mc.simulated_path_count(),
         "physical_count_source": "derived from configured streams and antithetic multiplicity; not published by this pricer",
         "base_steps": case.base_steps,

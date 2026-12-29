@@ -112,7 +112,7 @@ fn leg_metrics_use_the_released_fixing_through_the_final_payment_lag() {
         .unwrap();
     // 90 ACT/360 days of 5% continuous projection, annualized.
     let projected_rate = 0.050_313_806_162_537_51;
-    assert!((projected.measures[&MetricId::ParRate] - projected_rate).abs() < 1e-12);
+    assert!((projected.get_measures()[&MetricId::ParRate] - projected_rate).abs() < 1e-12);
     // Offline ACT/360 annuities and USD leg values, discounted 92 days
     // from reset and one day from the last unsettled valuation.
     for (as_of, annuity, fixed, floating, pv) in [
@@ -134,10 +134,10 @@ fn leg_metrics_use_the_released_fixing_through_the_final_payment_lag() {
         let result = swap
             .price_with_metrics(&after, as_of, &metrics, Default::default())
             .unwrap();
-        assert!((result.measures[&MetricId::Annuity] - annuity).abs() < 1e-12);
-        assert!((result.measures[&MetricId::ParRate] - 0.065).abs() < 1e-12);
-        assert!((result.measures[&MetricId::PvFixed] - fixed).abs() < 1e-7);
-        assert!((result.measures[&MetricId::PvFloat] - floating).abs() < 1e-7);
+        assert!((result.get_measures()[&MetricId::Annuity] - annuity).abs() < 1e-12);
+        assert!((result.get_measures()[&MetricId::ParRate] - 0.065).abs() < 1e-12);
+        assert!((result.get_measures()[&MetricId::PvFixed] - fixed).abs() < 1e-7);
+        assert!((result.get_measures()[&MetricId::PvFloat] - floating).abs() < 1e-7);
         assert!((result.value.amount() - pv).abs() < 1e-7);
     }
     let settled = swap
@@ -145,7 +145,7 @@ fn leg_metrics_use_the_released_fixing_through_the_final_payment_lag() {
         .unwrap();
     assert_eq!(settled.value.amount(), 0.0);
     for id in &metrics[1..] {
-        assert_eq!(settled.measures[id], 0.0);
+        assert_eq!(settled.get_measures()[id], 0.0);
     }
 }
 
@@ -163,9 +163,11 @@ fn par_rate_uses_the_floating_leg_in_either_request_order() {
             .expect("zero fixed coupon has a positive unit annuity");
         // Offline quarterly ACT/360 discount sums with 5% continuous
         // projection and discount. No replacement calculator in the registry.
-        assert!((result.measures[&MetricId::Annuity] - 4.453_713_316_809_76).abs() < 1e-12);
-        assert!((result.measures[&MetricId::PvFloat] - 224_104.272_098_529_04).abs() < 1e-7);
-        assert!((result.measures[&MetricId::ParRate] - 0.050_318_522_131_338_53).abs() < 1e-12);
+        assert!((result.get_measures()[&MetricId::Annuity] - 4.453_713_316_809_76).abs() < 1e-12);
+        assert!((result.get_measures()[&MetricId::PvFloat] - 224_104.272_098_529_04).abs() < 1e-7);
+        assert!(
+            (result.get_measures()[&MetricId::ParRate] - 0.050_318_522_131_338_53).abs() < 1e-12
+        );
     }
 }
 
@@ -187,7 +189,7 @@ fn test_par_rate_makes_npv_zero() {
         )
         .unwrap();
 
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     // Allow 10 bp for the conversion from continuous to quarterly rates.
     assert!(
@@ -228,7 +230,7 @@ fn test_par_rate_independent_of_fixed_rate() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -240,7 +242,7 @@ fn test_par_rate_independent_of_fixed_rate() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -271,7 +273,7 @@ fn test_par_rate_independent_of_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -283,7 +285,7 @@ fn test_par_rate_independent_of_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -312,7 +314,7 @@ fn test_par_rate_increases_with_forward_curve() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -324,7 +326,7 @@ fn test_par_rate_increases_with_forward_curve() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -356,7 +358,7 @@ fn test_par_rate_with_spread() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -368,7 +370,7 @@ fn test_par_rate_with_spread() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -395,7 +397,7 @@ fn test_par_rate_short_vs_long() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -407,7 +409,7 @@ fn test_par_rate_short_vs_long() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("par_rate")
         .unwrap();
 
@@ -434,7 +436,7 @@ fn mismatched_leg_maturities_par_rate_zeroes_actual_swap_value() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("par rate");
-    let rate = result.measures["par_rate"];
+    let rate = result.get_measures()["par_rate"];
     // One year of quarterly ACT/360 growth against five fixed years.
     let expected = 0.011_128_452_364_240_923;
     assert!((rate - expected).abs() < 1e-12);

@@ -149,7 +149,7 @@ fn street_slots_share_one_maturity_clock_across_yield_and_risk() {
         };
         let reference = menu
             .clone()
-            .map(|id| price(std::slice::from_ref(&id)).measures[&id]);
+            .map(|id| price(std::slice::from_ref(&id)).get_measures()[&id]);
         conventions::SLOT_WORK.with(|work| work.set((0, 0)));
         let result = price(&menu);
         let (indexed, lookups) = conventions::SLOT_WORK.with(std::cell::Cell::get);
@@ -164,7 +164,7 @@ fn street_slots_share_one_maturity_clock_across_yield_and_risk() {
                 .count(),
         );
         for (id, expected) in menu.iter().zip(reference) {
-            assert_eq!(result.measures[id], expected, "{id} at {as_of}");
+            assert_eq!(result.get_measures()[id], expected, "{id} at {as_of}");
         }
         menu.reverse();
     }

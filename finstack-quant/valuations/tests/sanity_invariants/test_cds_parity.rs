@@ -124,7 +124,7 @@ fn test_cds_par_spread_consistency() {
         .price_with_metrics(&market, as_of, &metrics, credit_support::pricing_options())
         .expect("pricing with metrics should succeed");
 
-    let par_spread_bp = result.measures[&MetricId::ParSpread];
+    let par_spread_bp = result.get_measures()[&MetricId::ParSpread];
     assert!((par_spread_bp - 98.900).abs() < 0.0005, "{par_spread_bp}");
 }
 
@@ -186,9 +186,9 @@ fn test_cds_cs01_vs_risky_annuity() {
         .price_with_metrics(&market, as_of, &metrics, credit_support::pricing_options())
         .expect("pricing with metrics should succeed");
 
-    let cs01 = result.measures[&MetricId::Cs01];
-    let risky_annuity = result.measures[&MetricId::RiskyAnnuity];
-    let risky_pv01 = result.measures[&MetricId::RiskyPv01];
+    let cs01 = result.get_measures()[&MetricId::Cs01];
+    let risky_annuity = result.get_measures()[&MetricId::RiskyAnnuity];
+    let risky_pv01 = result.get_measures()[&MetricId::RiskyPv01];
     // Offline flat-hazard quarterly benchmark: 5Y, 2% continuous discount,
     // 166.67 bp hazard and ACT/360 coupons. Allow 5% for the exact calendar,
     // par-curve calibration, accrual on default and finite spread shock.

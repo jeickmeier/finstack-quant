@@ -114,7 +114,7 @@ mod tests {
     }
 
     fn assert_measure(result: &ValuationResult, key: &str, expected: f64) {
-        let actual = result.measures[key];
+        let actual = result.get_measures()[key];
         assert!((actual - expected).abs() < 1e-6, "{key}: {actual}");
     }
 
@@ -159,7 +159,7 @@ mod tests {
         assert_measure(&result, "jump_to_default::BETA", 1_515_069.444_444_444_5);
         assert_measure(&result, "jump_to_default::GAMMA", 918_083.333_333_333_4);
         assert_measure(&result, "jump_to_default", 1_215_069.444_444_444_5);
-        assert!(!result.measures.contains_key("jump_to_default::GONE"));
+        assert!(!result.get_measures().contains_key("jump_to_default::GONE"));
     }
 
     #[test]
@@ -191,8 +191,8 @@ mod tests {
             (index(), index().premium_leg.end),
         ] {
             let result = metrics(&index, as_of).expect("metrics");
-            assert_eq!(result.measures["jump_to_default"], 0.0);
-            assert_eq!(result.measures["default_payout"], 0.0);
+            assert_eq!(result.get_measures()["jump_to_default"], 0.0);
+            assert_eq!(result.get_measures()["default_payout"], 0.0);
         }
     }
 

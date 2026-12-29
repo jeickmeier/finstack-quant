@@ -472,7 +472,7 @@ mod cds_invariants {
                 finstack_quant_valuations::instruments::PricingOptions::default(),
             )
             .expect("metric should compute");
-        result.measures[&metric]
+        result.get_measures()[&metric]
     }
 
     proptest! {
@@ -671,7 +671,7 @@ mod cs01_invariants {
                 &[MetricId::Cs01],
                 crate::metrics::credit_support::pricing_options(),
             ).expect("Metrics should compute");
-            let cs01 = results.measures
+            let cs01 = results.get_measures()
                 .get(&MetricId::Cs01)
                 .copied()
                 .expect("requested metric is required");
@@ -816,7 +816,7 @@ mod bucketed_cs01_invariants {
             )
             .expect("Metrics should compute");
         let parallel_cs01 = results
-            .measures
+            .get_measures()
             .get(&MetricId::Cs01)
             .copied()
             .expect("requested metric is required");
@@ -830,7 +830,7 @@ mod bucketed_cs01_invariants {
 
         // Check bucketed CS01 properties
         let series: Vec<_> = results
-            .measures
+            .get_measures()
             .iter()
             .filter(|(id, _)| id.as_str().starts_with("bucketed_cs01::TEST-CREDIT::"))
             .collect();
@@ -842,7 +842,7 @@ mod bucketed_cs01_invariants {
 
         assert_eq!(series.len(), 4, "one bucket per calibration quote");
         let series_sum: f64 = series.iter().map(|(_, value)| **value).sum();
-        let bucket_sum = results.measures[&MetricId::BucketedCs01];
+        let bucket_sum = results.get_measures()[&MetricId::BucketedCs01];
         assert!(
             (series_sum - bucket_sum).abs() <= 1e-8 * series_sum.abs().max(1.0),
             "Per-bucket CS01 sum ({series_sum}) should match scalar BucketedCs01 ({bucket_sum})"

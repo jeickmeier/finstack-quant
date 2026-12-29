@@ -340,11 +340,11 @@ fn make_whole_yields_use_reference_redemption() {
     // Act/365F days against the $1m clean purchase.
     let expected = 0.208_976_627_353_539_17;
     assert!(
-        (value.measures["ytc"] - expected).abs() < 1e-8,
+        (value.get_measures()["ytc"] - expected).abs() < 1e-8,
         "{:?}",
-        value.measures
+        value.get_measures()
     );
-    assert!(value.measures["ytw"] <= value.measures["ytc"]);
+    assert!(value.get_measures()["ytw"] <= value.get_measures()["ytc"]);
 }
 
 #[test]
@@ -368,9 +368,9 @@ fn mid_coupon_make_whole_yield_includes_accrued_exactly_once() {
     // $1.225m dirty redemption against the $1m purchase.
     let expected = 1.277_407_802_216_197_2;
     assert!(
-        (value.measures["ytc"] - expected).abs() < 1e-8,
+        (value.get_measures()["ytc"] - expected).abs() < 1e-8,
         "{:?}",
-        value.measures
+        value.get_measures()
     );
 }
 

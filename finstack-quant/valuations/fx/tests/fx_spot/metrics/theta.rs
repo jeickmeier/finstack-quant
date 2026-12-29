@@ -16,7 +16,7 @@ fn theta_for(fx: FxSpot, market: &MarketContext, as_of: Date) -> f64 {
         )
         .expect("pricing with theta should succeed");
     result
-        .measures
+        .get_measures()
         .get(MetricId::Theta.as_str())
         .copied()
         .expect("requested theta metric must be present")

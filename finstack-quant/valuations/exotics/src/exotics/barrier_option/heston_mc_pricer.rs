@@ -151,7 +151,7 @@ impl Pricer for BarrierOptionHestonMcPricer {
         let estimate = self.price_internal(barrier, market, as_of)?;
 
         let mut result = ValuationResult::stamped(barrier.id(), as_of, estimate.mean);
-        attach_mc_diagnostics(&mut result, &estimate);
+        attach_mc_diagnostics(&mut result, &estimate)?;
         Ok(result)
     }
 }

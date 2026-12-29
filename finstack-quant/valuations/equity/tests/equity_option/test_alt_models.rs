@@ -131,7 +131,8 @@ fn pde_cn1d_gamma_matches_analytic_for_short_dated_atm() {
             PricingOptions::default(),
         )
         .expect("PDE gamma");
-    let gamma_pde = result.measures[&finstack_quant_valuations_core::metrics::MetricId::Gamma];
+    let gamma_pde =
+        result.get_measures()[&finstack_quant_valuations_core::metrics::MetricId::Gamma];
     // QuantLib 1.43 BlackCalculator, USD per squared spot unit, 100 shares, ACT/365F.
     let gamma_bs = 8.96852370534855;
 

@@ -204,7 +204,7 @@ pub fn compute_greeks(option: &FxOption, market: &MarketContext, as_of: Date) ->
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("metrics should compute");
-    let measures = &result.measures;
+    let measures = result.get_measures();
     GreeksSnapshot {
         delta: *measures.get(&MetricId::Delta).expect("delta"),
         gamma: *measures.get(&MetricId::Gamma).expect("gamma"),

@@ -126,7 +126,7 @@ fn test_quantlib_parity_vega() {
         .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
         .unwrap();
 
-    let vega = *result.measures.get("vega").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
 
     assert!(vega > 0.0, "Vega should be positive");
 
@@ -158,7 +158,7 @@ fn test_quantlib_parity_delta() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     assert!(delta > 0.0, "Payer delta should be positive");
 
@@ -183,7 +183,7 @@ fn test_quantlib_parity_gamma() {
         )
         .unwrap();
 
-    let gamma = *result.measures.get("gamma").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
 
     assert!(gamma >= 0.0, "Long option gamma should be non-negative");
     assert!(gamma.is_finite(), "Gamma should be finite");
@@ -200,7 +200,7 @@ fn test_quantlib_parity_gamma() {
             PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .copied()
         .unwrap();
@@ -225,7 +225,7 @@ fn test_quantlib_parity_rho() {
         .price_with_metrics(&market, as_of, &[MetricId::Rho], PricingOptions::default())
         .unwrap();
 
-    let rho = *result.measures.get("rho").unwrap();
+    let rho = *result.get_measures().get("rho").unwrap();
 
     // QuantLib PV half-difference prepared offline with 5.01% and 4.99%
     // discount rates. The projection curve remains at 5%.
@@ -256,7 +256,7 @@ fn test_quantlib_parity_implied_vol_recovery() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     assert_approx_eq(
         implied_vol,
@@ -293,7 +293,7 @@ fn test_quantlib_parity_implied_vol_stability() {
             )
             .unwrap();
 
-        let implied_vol = *result.measures.get("implied_vol").unwrap();
+        let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
         // All strikes should recover same vol from flat surface
         assert_approx_eq(
@@ -367,7 +367,7 @@ fn test_quantlib_parity_deep_itm() {
             PricingOptions::default(),
         )
         .unwrap();
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     assert_approx_eq(delta, 4_144_702.816_724_663, PARITY_TOL, "Deep ITM delta");
 }
@@ -499,17 +499,21 @@ fn test_quantlib_parity_full_greeks_suite() {
         .unwrap();
 
     // Theta also reports its horizon in days.
-    assert_eq!(result.measures.len(), 8, "All 7 metrics + horizon stamp");
-    assert!(result.measures.contains_key("theta_period_days"));
+    assert_eq!(
+        result.get_measures().len(),
+        8,
+        "All 7 metrics + horizon stamp"
+    );
+    assert!(result.get_measures().contains_key("theta_period_days"));
 
-    for (name, value) in &result.measures {
+    for (name, value) in result.get_measures() {
         assert!(value.is_finite(), "{} should be finite", name);
     }
 
-    let delta = *result.measures.get("delta").unwrap();
-    let gamma = *result.measures.get("gamma").unwrap();
-    let vega = *result.measures.get("vega").unwrap();
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     assert!(delta > 0.0, "Payer delta should be positive");
     assert!(gamma >= 0.0, "Long option gamma should be non-negative");

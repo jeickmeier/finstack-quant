@@ -701,7 +701,7 @@ fn gbm_mc_publishes_stderr_scaling_with_paths() {
             .price_dyn(&option, &mkt, as_of)
             .expect("MC price");
         *result
-            .measures
+            .get_measures()
             .get(&MetricId::custom("mc_stderr"))
             .expect("mc_stderr measure")
     };

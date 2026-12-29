@@ -109,9 +109,9 @@ test('a model without a per-flow decomposition says so in the trace', () => {
       explain: true,
     });
     const { entries } = result.explanation;
-    assert.equal(entries.length, 1);
-    assert.equal(entries[0].kind, 'computation_step');
-    assert.equal(entries[0].name, 'cashflow_trace_unavailable');
+    assert.deepEqual(entries, []);
+    assert.match(result.explanation.unavailable_reason, /tree/i);
+    assert.equal(result.explanation.total_entries, undefined);
   } finally {
     instrument.free();
     market.free();

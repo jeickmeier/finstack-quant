@@ -379,7 +379,7 @@ fn constant_spread_at_any_level_has_zero_option_cost_on_every_path() {
             PricingOptions::default(),
         )
         .expect("metric");
-    assert_eq!(priced.measures.get("draw_option_cost"), Some(&0.0));
+    assert_eq!(priced.get_measures().get("draw_option_cost"), Some(&0.0));
 }
 
 /// On a market-anchored path that widens, draws are made at a margin below
@@ -431,7 +431,7 @@ fn widening_market_anchored_spread_gives_a_negative_option_cost() {
         )
         .expect("metric");
     let metric = priced
-        .measures
+        .get_measures()
         .get("draw_option_cost")
         .copied()
         .expect("metric present");
@@ -511,14 +511,14 @@ fn sampled_capture_preserves_schedule_and_pair_estimates() {
             }),
         )
         .expect("sampled base valuation with metrics");
-    let Some(ValuationDetails::RevolvingCredit(details)) = priced.details else {
+    let Some(ValuationDetails::RevolvingCredit(details)) = &priced.details else {
         panic!("missing stochastic estimates")
     };
     assert_eq!(priced.value, full.pv.mean);
     assert_eq!(details.pv.ci_95, full.pv.ci_95);
     assert_eq!(details.draw_option_cost.ci_95, full.draw_option_cost.ci_95);
     assert_eq!(
-        priced.measures.get("draw_option_cost"),
+        priced.get_measures().get("draw_option_cost"),
         Some(&full.draw_option_cost.mean.amount())
     );
     let paths = priced.capture.expect("capture").paths.expect("paths");

@@ -21,7 +21,7 @@ fn test_itm_delta_higher_than_atm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .copied()
         .unwrap();
@@ -34,7 +34,7 @@ fn test_itm_delta_higher_than_atm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .copied()
         .unwrap();
@@ -63,7 +63,7 @@ fn test_otm_delta_lower_than_atm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .copied()
         .unwrap();
@@ -76,7 +76,7 @@ fn test_otm_delta_lower_than_atm() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .copied()
         .unwrap();
@@ -103,7 +103,7 @@ fn test_payer_forward_delta_in_usd() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let delta_analytical = *result.measures.get("delta").unwrap();
+    let delta_analytical = *result.get_measures().get("delta").unwrap();
 
     // QuantLib 1.43 BlackCalculator, 1Y into 5Y, ACT/365F,
     // 30% volatility. USD per unit rate. Allow USD 0.01 of rollback noise.
@@ -129,7 +129,7 @@ fn test_delta_volatility_independence() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .copied()
         .unwrap();
@@ -142,7 +142,7 @@ fn test_delta_volatility_independence() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .copied()
         .unwrap();

@@ -654,7 +654,7 @@ fn fx01_matches_one_percent_spot_revaluation() {
     let result = swap
         .price_with_metrics(&market, as_of, &[MetricId::Fx01], PricingOptions::default())
         .expect("FX metrics");
-    let fx01 = *result.measures.get("fx01").expect("fx01");
+    let fx01 = *result.get_measures().get("fx01").expect("fx01");
 
     // USD change per 1% spot move, from the independently discounted
     // EUR coupon strip at 1.10 USD per EUR, without principal exchange.

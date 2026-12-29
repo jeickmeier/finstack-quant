@@ -864,7 +864,7 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
                 .expect("signed DV01")
             },
             |result| {
-                let dv01 = result.measures[MetricId::Dv01.as_str()];
+                let dv01 = result.get_measures()[MetricId::Dv01.as_str()];
                 assert!((dv01 + 0.022_493_150_935_650_703).abs() < 1e-9, "{dv01}");
                 json!({"pv":variance::usd(&result.value,224.931_508_981_571,1e-8),"dv01":dv01})
             },

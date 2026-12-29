@@ -42,7 +42,7 @@ fn test_dv01_positive_for_positive_pv_swap() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // DV01 should be non-zero and reasonable
     assert!(dv01.abs() > 10.0, "DV01 should be meaningful: {}", dv01);
@@ -86,7 +86,7 @@ fn test_dv01_scales_with_time_to_maturity() {
             )
             .unwrap();
 
-        let dv01 = result.measures.get("dv01").unwrap().abs();
+        let dv01 = result.get_measures().get("dv01").unwrap().abs();
         dv01s.push(dv01);
     }
 
@@ -159,8 +159,8 @@ fn test_dv01_scales_with_notional() {
 
     // Signed USD/bp on the Jan 2030 settlement, central one-bp change
     // in the 4% continuous discount yield, ACT/365F.
-    assert!((result1.measures["dv01"] - (-0.453_625_700_134_723_9)).abs() < 1e-7);
-    assert!((result2.measures["dv01"] - (-45.362_570_013_472_39)).abs() < 1e-5);
+    assert!((result1.get_measures()["dv01"] - (-0.453_625_700_134_723_9)).abs() < 1e-7);
+    assert!((result2.get_measures()["dv01"] - (-45.362_570_013_472_39)).abs() < 1e-5);
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn test_dv01_zero_for_matured_swap() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Matured swap should have zero DV01
     assert_eq!(dv01, 0.0, "Matured swap should have zero DV01");
@@ -233,7 +233,7 @@ fn test_dv01_reasonable_magnitude() {
         )
         .unwrap();
 
-    let dv01 = result.measures.get("dv01").unwrap().abs();
+    let dv01 = result.get_measures().get("dv01").unwrap().abs();
 
     // DV01 calculation uses zero-coupon approximation: -duration * pv_net * 0.0001
     // For at-market swaps (near-zero PV), DV01 can be very small

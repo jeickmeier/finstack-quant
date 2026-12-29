@@ -116,7 +116,8 @@ fn test_metrics_based_carry_matches_theta() {
         Money::from((1_000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-THETA",
         as_of_t1,
@@ -162,7 +163,8 @@ fn metrics_based_carry_without_horizon_stamp_rejects_multi_day_window() {
         Money::from((1000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-CARRY-NO-HORIZON",
         as_of_t1,
@@ -196,7 +198,8 @@ fn metrics_based_carry_without_horizon_stamp_rejects_multi_day_window() {
         Money::from((1000_i64, Currency::USD)),
         meta2.clone(),
     )
-    .with_measures(measures_1d);
+    .with_measures(measures_1d)
+    .expect("finite measures");
     let val_t1_1d = ValuationResult::stamped_with_meta(
         "TEST-CARRY-NO-HORIZON",
         date!(2025 - 01 - 16),
@@ -249,7 +252,8 @@ fn metrics_based_carry_matching_horizon_stamp_uses_metrics_as_is() {
         Money::from((1000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-CARRY-MATCHED-HORIZON",
         as_of_t1,
@@ -298,7 +302,8 @@ fn production_carry_adds_back_funding_to_match_gross_total_pnl() {
         Money::from((1000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-CARRY-MATCHED-HORIZON",
         as_of_t1,
@@ -349,7 +354,8 @@ fn metrics_based_carry_mismatched_horizon_rejects_even_with_coupon() {
         Money::from((1000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-CARRY-MISMATCHED-HORIZON",
         as_of_t1,
@@ -442,7 +448,8 @@ fn test_metrics_based_carry_decomposition_populates_detail_fields() {
         Money::from((100_000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-CARRY-DECOMP",
         as_of_t1,
@@ -511,7 +518,8 @@ fn test_metrics_based_rates_bucketed_dv01() {
         Money::from((100_000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-RATES",
         as_of_t1,
@@ -574,7 +582,8 @@ fn inflation_attribution_uses_only_declared_market_dependencies() {
         Money::from((100000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures);
+    .with_measures(measures)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-INFLATION",
         as_of_t1,
@@ -659,7 +668,8 @@ fn inflation_attribution_rejects_index_only_substitute_for_inflation01() {
         Money::from((100000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures);
+    .with_measures(measures)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-INFLATION-INDEX",
         as_of_t1,
@@ -844,7 +854,8 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
         base,
         Money::from((100_000_i64, Currency::USD)),
     )
-    .with_measures(measures);
+    .with_measures(measures)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped(
         instrument.id(),
         base,
@@ -1006,7 +1017,8 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
         base,
         Money::from((100_000_i64, Currency::USD)),
     )
-    .with_measures(measures.clone());
+    .with_measures(measures.clone())
+    .expect("finite measures");
     let valuation_t1 = ValuationResult::stamped(
         instrument.id(),
         base,
@@ -1063,7 +1075,8 @@ fn direct_hazard_sensitivities_are_never_an_attribution_factor() {
         MetricId::custom("bucketed_hazard01::HZ::1y"),
     ] {
         let opening = ValuationResult::stamped(inst.id(), base, value)
-            .with_measures(IndexMap::from([(sensitivity, 50.0)]));
+            .with_measures(IndexMap::from([(sensitivity, 50.0)]))
+            .expect("finite measures");
         let result =
             attribute_pnl_metrics_based(&inst, &open, &close, &opening, &closing, base, base)
                 .expect("the diagnostic is ignored, not an error");
@@ -1095,7 +1108,8 @@ fn direct_hazard_sensitivities_are_never_an_attribution_factor() {
     };
     let (usny, gblo) = (snapshot("usny"), snapshot("gblo"));
     let with_key = ValuationResult::stamped(inst.id(), base, value)
-        .with_measures(IndexMap::from([(MetricId::Hazard01, 50.0)]));
+        .with_measures(IndexMap::from([(MetricId::Hazard01, 50.0)]))
+        .expect("finite measures");
     for opening in [&closing, &with_key] {
         assert!(
             attribute_pnl_metrics_based(&inst, &usny, &gblo, opening, &closing, base, base).is_ok()
@@ -1162,7 +1176,8 @@ fn test_vanna_alone_does_not_produce_spot_vol_cross_pnl() {
         Money::from((100_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-SPOT-VOL",
         as_of_t1,
@@ -1384,7 +1399,8 @@ fn test_cross_gamma_spot_vol_uses_pct_spot_move() {
         Money::from((100_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-SPOT-VOL-CGAMMA",
         as_of_t1,
@@ -1591,7 +1607,8 @@ fn test_cross_gamma_credit_vol_pairs_bp_and_vol_points() {
         Money::from((100_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-CREDIT-VOL-CGAMMA",
         as_of_t1,
@@ -1746,7 +1763,8 @@ fn credit_rejects_unmeasurable_supplied_keyrate_curves() {
         Money::from((100_000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-CREDIT-FALLBACK",
         as_of_t1,
@@ -1887,7 +1905,8 @@ fn test_primary_spot_driver_matches_sensitivity_producer() {
         Money::from((100_000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-MULTI-SPOT",
         as_of_t1,
@@ -2012,7 +2031,8 @@ fn test_metrics_based_rates_keyrate_aware_for_steepener() {
         Money::from((100_000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-KEYRATE",
         as_of_t1,
@@ -2113,7 +2133,8 @@ fn test_rates_curve_in_both_discount_and_forward_lists_counts_once() {
         Money::from((100_000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-SINGLE-CURVE",
         as_of_t1,
@@ -2200,7 +2221,8 @@ fn test_rates_convexity_uses_dv01_weighted_average_shift() {
         Money::from((100_000_i64, Currency::USD)),
         meta.clone(),
     )
-    .with_measures(measures_t0);
+    .with_measures(measures_t0)
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "TEST-KEYRATE-CONVEXITY",
         as_of_t1,
@@ -2239,133 +2261,21 @@ fn test_rates_convexity_uses_dv01_weighted_average_shift() {
     );
 }
 
-/// W56: a NaN/Inf factor sensitivity must produce `result_invalid = true`
-/// instead of panicking inside `Money::new`.
-///
-/// Injects `f64::NAN` as the aggregate `Dv01` metric (the fallback path
-/// that reads `val_t0.measures["dv01"]` and computes `dv01 * avg_shift`)
-/// then asserts the attribution returns without panic and sets
-/// `result_invalid = true`.
 #[test]
-fn nan_factor_sensitivity_sets_result_invalid_instead_of_panicking() {
-    let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
-
-    // A TestInstrument with one discount curve so a measurable rate shift
-    // exists — that keeps us in the `dv01 * avg_shift` branch where a NaN
-    // DV01 will flow into `Money::new`.
-    let instrument: Arc<dyn Instrument> = Arc::new(
-        TestInstrument::new("NAN-DV01", Money::from((100000_i64, Currency::USD)))
-            .with_discount_curves(&["USD-OIS"]),
-    );
-
-    let market_t0 = MarketContext::new()
-        .insert(make_flat_curve("USD-OIS", as_of_t0, 0.02))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(make_flat_curve("USD-OIS", as_of_t1, 0.0201))
-        .expect("insert market curve");
-
-    // Inject NaN as the Dv01 sensitivity — simulates an overflowed or
-    // corrupt Greek value reaching the attribution engine.
-    let mut measures_t0 = IndexMap::new();
-    measures_t0.insert(MetricId::Dv01, f64::NAN);
-
-    let val_t0 = ValuationResult::stamped_with_meta(
-        "NAN-DV01",
-        as_of_t0,
-        Money::from((100000_i64, Currency::USD)),
-        meta.clone(),
-    )
-    .with_measures(measures_t0);
-    let val_t1 = ValuationResult::stamped_with_meta(
-        "NAN-DV01",
-        as_of_t1,
-        Money::from((99600_i64, Currency::USD)),
-        meta,
-    );
-
-    // Must NOT panic; must return Ok(_) with result_invalid = true.
-    let attribution = attribute_pnl_metrics_based(
-        &instrument,
-        &market_t0,
-        &market_t1,
-        &val_t0,
-        &val_t1,
-        as_of_t0,
-        as_of_t1,
-    )
-    .expect("attribution must not return Err on NaN sensitivity");
-
-    assert!(
-        attribution.result_invalid,
-        "result_invalid must be true when a NaN factor sensitivity is detected; \
-         got result_invalid = false"
-    );
-
-    // The invalid DV01 contributes zero. The USD 100,000 to 99,600
-    // mark change must remain visible in unexplained P&L.
-    assert_eq!(attribution.rates_curves_pnl.amount(), 0.0);
-    assert_eq!(attribution.residual.amount(), -400.0);
-    assert!(!attribution.residual_within_tolerance(None, None));
-}
-
-/// W56 (Inf variant): same contract with +Inf sensitivity.
-#[test]
-fn inf_factor_sensitivity_sets_result_invalid_instead_of_panicking() {
-    let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
-
-    let instrument: Arc<dyn Instrument> = Arc::new(
-        TestInstrument::new("INF-DV01", Money::from((100000_i64, Currency::USD)))
-            .with_discount_curves(&["USD-OIS"]),
-    );
-    let market_t0 = MarketContext::new()
-        .insert(make_flat_curve("USD-OIS", as_of_t0, 0.02))
-        .expect("insert market curve");
-    let market_t1 = MarketContext::new()
-        .insert(make_flat_curve("USD-OIS", as_of_t1, 0.0201))
-        .expect("insert market curve");
-
-    let mut measures_t0 = IndexMap::new();
-    measures_t0.insert(MetricId::Dv01, f64::INFINITY);
-
-    let val_t0 = ValuationResult::stamped_with_meta(
-        "INF-DV01",
-        as_of_t0,
-        Money::from((100000_i64, Currency::USD)),
-        meta.clone(),
-    )
-    .with_measures(measures_t0);
-    let val_t1 = ValuationResult::stamped_with_meta(
-        "INF-DV01",
-        as_of_t1,
-        Money::from((99600_i64, Currency::USD)),
-        meta,
-    );
-
-    let attribution = attribute_pnl_metrics_based(
-        &instrument,
-        &market_t0,
-        &market_t1,
-        &val_t0,
-        &val_t1,
-        as_of_t0,
-        as_of_t1,
-    )
-    .expect("attribution must not return Err on Inf sensitivity");
-
-    assert!(
-        attribution.result_invalid,
-        "result_invalid must be true for Inf factor sensitivity"
-    );
-    // The invalid DV01 contributes zero. The USD 100,000 to 99,600
-    // mark change must remain visible in unexplained P&L.
-    assert_eq!(attribution.rates_curves_pnl.amount(), 0.0);
-    assert_eq!(attribution.residual.amount(), -400.0);
-    assert!(!attribution.residual_within_tolerance(None, None));
+fn invalid_sensitivities_are_rejected_before_attribution() {
+    for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for metric in [MetricId::Dv01, MetricId::ThetaPeriodDays] {
+            let result = ValuationResult::stamped(
+                "INVALID",
+                time::macros::date!(2025 - 01 - 01),
+                Money::from((100_000_i64, Currency::USD)),
+            );
+            let error = result
+                .with_measures([(metric.clone(), invalid)].into())
+                .expect_err("nonfinite sensitivity");
+            assert!(error.to_string().contains(metric.as_str()));
+        }
+    }
 }
 
 #[test]
@@ -2386,7 +2296,8 @@ fn theta_with_coupon_cannot_be_scaled_to_another_horizon() {
         (MetricId::Theta, 100.0),
         (MetricId::CouponIncome, 100.0),
         (MetricId::ThetaPeriodDays, 1.0),
-    ]));
+    ]))
+    .expect("finite measures");
     let closing = ValuationResult::stamped("THETA-HORIZON", end, opening.value);
     let error = attribute_pnl_metrics_based(
         &instrument,
@@ -2409,12 +2320,13 @@ fn invalid_carry_horizon_is_not_treated_as_an_absent_stamp() {
     let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new("HORIZON", value));
     let market = MarketContext::new();
     let closing = ValuationResult::stamped("HORIZON", end, value);
-    for horizon in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        let opening =
-            ValuationResult::stamped("HORIZON", start, value).with_measures(IndexMap::from([
+    for horizon in [0.0, -1.0] {
+        let opening = ValuationResult::stamped("HORIZON", start, value)
+            .with_measures(IndexMap::from([
                 (MetricId::CarryTotal, 1.0),
                 (MetricId::ThetaPeriodDays, horizon),
-            ]));
+            ]))
+            .expect("finite measures");
         let error = attribute_pnl_metrics_based(
             &instrument,
             &market,
@@ -2464,7 +2376,8 @@ fn aggregate_vega_rejects_twist_without_reference_point() {
     let start = date!(2025 - 01 - 01);
     let opening =
         ValuationResult::stamped("VOL-TWIST", start, Money::from((1000_i64, Currency::USD)))
-            .with_measures(IndexMap::from([(MetricId::Vega, 10.0)]));
+            .with_measures(IndexMap::from([(MetricId::Vega, 10.0)]))
+            .expect("finite measures");
     let result = attribute_pnl_metrics_based(
         &instrument,
         &opening_market,

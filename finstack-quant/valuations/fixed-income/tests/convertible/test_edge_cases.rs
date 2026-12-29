@@ -39,7 +39,7 @@ fn pre_issue_theta_across_issue_date_counts_the_purchase_draw() {
         .price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
         .expect("pre-issue theta");
     let notional = bond.notional.amount();
-    let (pv, theta) = (result.value.amount(), result.measures["theta"]);
+    let (pv, theta) = (result.value.amount(), result.get_measures()["theta"]);
     assert!(
         pv < 0.8 * notional,
         "pre-issue PV {pv} must include the -{notional} draw"
@@ -503,7 +503,7 @@ fn test_theta_carry_leaves_out_issue_draw_and_coupon_on_valuation_date() {
             PricingOptions::default(),
         )
         .expect("theta carry")
-        .measures["theta_carry"]
+        .get_measures()["theta_carry"]
     };
     let coupon_date = Date::from_calendar_date(2025, Month::July, 1).expect("date");
 

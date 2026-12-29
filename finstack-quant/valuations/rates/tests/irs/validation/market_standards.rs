@@ -84,7 +84,7 @@ fn test_irs_par_rate_market_standard() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures["par_rate"];
+        .get_measures()["par_rate"];
     // Rebuild swap at par and assert PV ~ 0
     let par_swap = test_utils::usd_irs_swap(
         "SWAP_PAR_PAR",
@@ -140,7 +140,7 @@ fn test_irs_annuity_calculation() {
         )
         .unwrap();
 
-    let annuity = *result.measures.get("annuity").unwrap();
+    let annuity = *result.get_measures().get("annuity").unwrap();
 
     // Expected: ~4.28 for 5-year swap at 5%
     assert!(
@@ -195,8 +195,8 @@ fn test_irs_dv01_market_standard() {
         )
         .unwrap();
 
-    let annuity = *result.measures.get("annuity").unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let annuity = *result.get_measures().get("annuity").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // DV01 is computed via parallel bump-and-reprice (GenericParallelDv01)
     // For a Receive swap, DV01 should be negative (loses value when rates rise)
@@ -490,8 +490,8 @@ fn test_irs_leg_pvs_consistency() {
         )
         .unwrap();
 
-    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
-    let pv_float = *result.measures.get("pv_float").unwrap();
+    let pv_fixed = *result.get_measures().get("pv_fixed").unwrap();
+    let pv_float = *result.get_measures().get("pv_float").unwrap();
     let base_npv = result.value.amount();
 
     // Independent USD quarterly ACT/360 sums at 5% discount, 6% projection over quoted 3M intervals.
@@ -602,7 +602,7 @@ fn test_daycount_convention_impact_on_annuity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures["annuity"];
+        .get_measures()["annuity"];
 
     let annuity_30360 = swap_30360
         .price_with_metrics(
@@ -612,7 +612,7 @@ fn test_daycount_convention_impact_on_annuity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures["annuity"];
+        .get_measures()["annuity"];
 
     // Twenty quarterly periods, weekend-adjusted payment dates,
     // unadjusted accruals and 5% continuous ACT/360 discount.
@@ -791,10 +791,10 @@ fn test_irs_t_minus_2_fixing_calendar_isda_standard() {
         .unwrap();
 
     let pv = result.value.amount();
-    let pv_fixed = result.measures["pv_fixed"];
-    let pv_float = result.measures["pv_float"];
-    let par_rate = result.measures["par_rate"];
-    let dv01 = result.measures["dv01"];
+    let pv_fixed = result.get_measures()["pv_fixed"];
+    let pv_float = result.get_measures()["pv_float"];
+    let par_rate = result.get_measures()["par_rate"];
+    let dv01 = result.get_measures()["dv01"];
 
     // Sanity checks
     // 1. PV should be reasonable for a near-par swap
@@ -1144,7 +1144,7 @@ fn test_sofr_ois_par_rate_matches_quantlib_identity() {
         )
         .expect("metrics");
     let par_rate = result
-        .measures
+        .get_measures()
         .get(MetricId::ParRate.as_str())
         .copied()
         .expect("par rate");
@@ -1311,7 +1311,10 @@ fn test_eom_pricer_cashflow_consistency() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("EOM metrics should compute");
-    let par_rate = result.measures.get(MetricId::ParRate.as_str()).copied();
+    let par_rate = result
+        .get_measures()
+        .get(MetricId::ParRate.as_str())
+        .copied();
     assert!(
         par_rate.is_some(),
         "Par rate should be computed for EOM swap"

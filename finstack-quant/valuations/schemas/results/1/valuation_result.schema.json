@@ -1367,6 +1367,15 @@
           },
           "type": "array"
         },
+        "total_entries": {
+          "description": "Number of reconciled pricing rows before truncation. Absent for\nunavailable decompositions and traces without a cashflow ledger.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "truncated": {
           "description": "Whether the trace was truncated due to size limits",
           "type": [
@@ -1377,6 +1386,13 @@
         "type": {
           "description": "Type of trace (e.g., \"calibration\", \"pricing\", \"waterfall\")",
           "type": "string"
+        },
+        "unavailable_reason": {
+          "description": "Present when optional pricing decomposition failed. The price remains\nvalid, but there are no reconciled rows. Independent of the entry cap.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -2017,7 +2033,7 @@
     },
     "MetricFailure": {
       "additionalProperties": false,
-      "description": "An isolated risk calculation failed after the canonical model admitted PV.\n\nThe failed batch publishes none of its measures. Values already supplied\nby the base pricer remain in [`ValuationResult::measures`].",
+      "description": "An isolated risk calculation failed after the canonical model admitted PV.\n\nThe failed batch publishes none of its measures. Values already supplied\nby the base pricer remain in [`ValuationResult::get_measures`].",
       "properties": {
         "cause": {
           "$ref": "#/$defs/ErrorKind",
@@ -4534,7 +4550,7 @@
           "type": "null"
         }
       ],
-      "description": "Optional computation explanation trace.\n\nRequested with `PricingOptions::with_explain`. For discounting and\nhazard-rate valuations it holds one `cashflow_pv` entry per projected\ncashflow, reconciled to `value`; for other models it holds a single\n`computation_step` entry saying no per-flow decomposition exists."
+      "description": "Optional computation explanation trace.\n\nRequested with [`PricingOptions::with_explain`](crate::instruments::PricingOptions::with_explain).\nThe generic trace reports reconciled cashflow and recovery rows with\ntheir pre-truncation count, or an `unavailable_reason` and no rows\nwhen the optional decomposition failed. The price remains valid."
     },
     "instrument_id": {
       "description": "Unique identifier for the priced instrument.",

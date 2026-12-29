@@ -203,6 +203,7 @@ impl Pricer for StructuredCreditStochasticPricer {
         Ok(
             ValuationResult::stamped(structured_credit.id(), as_of, unshocked_npv)
                 .with_measures(measures)
+                .map_err(to_pricing_error)?
                 .with_details(ValuationDetails::StructuredCreditStochastic(stochastic)),
         )
     }

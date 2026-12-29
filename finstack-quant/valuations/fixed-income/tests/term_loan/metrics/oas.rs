@@ -110,7 +110,7 @@ pub(super) fn metrics_on(
     market: &MarketContext,
 ) -> Result<Vec<f64>, PricingError> {
     let result = loan.price_with_metrics(market, AS_OF, ids, PricingOptions::default())?;
-    Ok(ids.iter().map(|id| result.measures[id]).collect())
+    Ok(ids.iter().map(|id| result.get_measures()[id]).collect())
 }
 
 /// Metrics at a 2% default rate without recovery.

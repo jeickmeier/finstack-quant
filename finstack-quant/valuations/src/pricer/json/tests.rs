@@ -736,8 +736,12 @@ fn native_and_wire_preparation_merge_and_validate_identically() {
     )
     .expect("wire price");
     assert_eq!(native_result.value, wire_result.value);
-    assert_eq!(native_result.measures, wire_result.measures);
-    assert!(native_result.measures.contains_key("theta_period_days"));
+    assert_eq!(native_result.get_measures(), wire_result.get_measures());
+    assert!(
+        native_result
+            .get_measures()
+            .contains_key("theta_period_days")
+    );
 }
 
 #[test]
@@ -890,7 +894,7 @@ fn tree_capture_is_request_local_and_survives_metrics_and_explain() {
     )
     .expect("reuse prepared handle");
     assert_eq!(captured.value, plain.value);
-    assert_eq!(captured.measures, plain.measures);
+    assert_eq!(captured.get_measures(), plain.get_measures());
     assert!(captured.explanation.is_some());
     assert!(plain.capture.is_none());
     let typed = parsed
@@ -984,7 +988,7 @@ fn path_capture_uses_the_registered_model_and_prepared_pricing_overrides() {
     let plain = price(Default::default());
     let sampled = price(extras.into_pricing_options(Default::default()));
     assert_eq!(sampled.value, plain.value);
-    assert_eq!(sampled.measures, plain.measures);
+    assert_eq!(sampled.get_measures(), plain.get_measures());
     assert!(plain.capture.is_none());
     let restored: ValuationResult =
         serde_json::from_value(serde_json::to_value(sampled).expect("serialize price"))
@@ -1079,7 +1083,7 @@ fn json_pricing_preserves_custom_registry_for_base_and_metric_repricing() {
     .expect("custom JSON registry must drive base and nested repricing");
 
     assert_eq!(result.value.amount(), 321.0);
-    assert_eq!(result.measures.get(&metric_id), Some(&321.0));
+    assert_eq!(result.get_measures().get(&metric_id), Some(&321.0));
     assert_eq!(
         calls.load(Ordering::SeqCst),
         2,
@@ -1115,8 +1119,8 @@ fn json_pricing_accepts_registered_custom_term_loan_metrics() {
     )
     .expect("registered custom metrics must cross the JSON boundary");
 
-    assert!(result.measures.contains_key("all_in_rate"));
-    assert!(result.measures.contains_key("yt2y"));
+    assert!(result.get_measures().contains_key("all_in_rate"));
+    assert!(result.get_measures().contains_key("yt2y"));
 }
 
 #[test]
@@ -1169,7 +1173,6 @@ fn price_instrument_from_json_accepts_market_history_for_hvar() {
     let history = crate::metrics::risk::MarketHistory::new(
         finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
             .expect("date"),
-        2,
         vec![
             crate::metrics::risk::MarketScenario::new(
                 finstack_quant_core::dates::Date::from_calendar_date(
@@ -1217,10 +1220,10 @@ fn price_instrument_from_json_accepts_market_history_for_hvar() {
     )
     .expect("HVar should price when market history is supplied");
 
-    assert!(result.measures.contains_key(MetricId::HVar.as_str()));
+    assert!(result.get_measures().contains_key(MetricId::HVar.as_str()));
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(MetricId::ExpectedShortfall.as_str())
     );
 }

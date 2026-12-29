@@ -144,7 +144,7 @@ fn metric(bond: &Bond, clean_price_pct: f64, id: &MetricId) -> f64 {
             PricingOptions::default(),
         )
         .expect("metric");
-    *result.measures.get(id.as_str()).expect("measure")
+    *result.get_measures().get(id.as_str()).expect("measure")
 }
 
 fn assert_field_is_metric(bond: &Bond, set: &BondQuoteSet, field: Option<f64>, id: MetricId) {

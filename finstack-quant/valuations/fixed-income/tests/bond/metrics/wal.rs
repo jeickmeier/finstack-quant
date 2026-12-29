@@ -39,7 +39,7 @@ fn wal(bond: &Bond, market: &MarketContext, as_of: Date) -> f64 {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("wal")
         .unwrap()
 }

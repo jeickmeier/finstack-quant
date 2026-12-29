@@ -82,7 +82,9 @@ fn seasoned_discount_key_rate_is_anchored_at_valuation() {
             )
             .expect("key-rate DV01");
         assert!((result.value.amount() - 103557.3979591837).abs() < 1e-7);
-        assert!((result.measures["bucketed_dv01::USD-OIS::1y"] - (-10.3557398132)).abs() < 1e-7);
+        assert!(
+            (result.get_measures()["bucketed_dv01::USD-OIS::1y"] - (-10.3557398132)).abs() < 1e-7
+        );
     }
 }
 
@@ -108,10 +110,10 @@ fn check_registered_swap_risk(
         .price_with_metrics(market, as_of, &metrics, Default::default())
         .expect("price all registered rate sensitivities");
     let mut keys: std::collections::BTreeSet<_> =
-        result.measures.keys().map(|id| id.as_str()).collect();
+        result.get_measures().keys().map(|id| id.as_str()).collect();
     let mut check = |key: &str, expected: f64| {
         assert!(keys.remove(key), "missing {key}");
-        let actual = result.measures[key];
+        let actual = result.get_measures()[key];
         assert!(
             (actual - expected).abs() < 1e-5,
             "{key}: {actual} vs {expected} USD/bp"
@@ -360,4 +362,23 @@ fn irs_rate_risk_ns_and_nss_discount_curves_reprice_all_registered_metrics() {
             .expect("forward");
         check_registered_swap_risk(&swap, &market, as_of, expected);
     }
+}
+
+#[test]
+fn missing_projection_fails_even_with_a_valid_discount_curve() {
+    let mut swap = InterestRateSwap::example().expect("swap");
+    swap.float_leg.forward_curve_id = "ABSENT-PROJECTION".into();
+    let discount = DiscountCurve::flat(
+        swap.fixed_leg.discount_curve_id.clone(),
+        date!(2024 - 01 - 02),
+        0.03,
+        DayCount::Act365F,
+    )
+    .expect("discount");
+    let market = MarketContext::new().insert(discount).expect("market");
+    let calc = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined());
+    let error = calc
+        .collect_curves(&swap, &market)
+        .expect_err("partial rate risk");
+    assert!(error.to_string().contains("ABSENT-PROJECTION"), "{error}");
 }

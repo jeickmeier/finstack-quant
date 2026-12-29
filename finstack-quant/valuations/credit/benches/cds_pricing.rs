@@ -86,9 +86,17 @@ fn create_market() -> MarketContext {
 fn validate_metrics(result: &ValuationResult, metrics: &[MetricId]) {
     assert_eq!(result.value.currency(), Currency::USD);
     assert!(result.value.amount().is_finite());
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
     for metric in metrics {
-        assert!(result.measures.contains_key(metric), "missing {metric}");
+        assert!(
+            result.get_measures().contains_key(metric),
+            "missing {metric}"
+        );
     }
 }
 

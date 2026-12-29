@@ -85,7 +85,7 @@ fn check_buckets(bond: &Bond, market: &MarketContext, work: (usize, usize)) {
     let base = UnifiedDv01Calculator::new(Dv01CalculatorConfig::triangular_key_rate())
         .calculate(&mut context)
         .unwrap();
-    assert!((base - result.measures["bucketed_dv01"]).abs() < 1e-8);
+    assert!((base - result.get_measures()["bucketed_dv01"]).abs() < 1e-8);
     let mut curves = vec!["USD-OIS"];
     if let Some(rate) = bond.cashflow_spec.floating_rate_spec()
         && market
@@ -98,7 +98,7 @@ fn check_buckets(bond: &Bond, market: &MarketContext, work: (usize, usize)) {
         let mut has_exposure = false;
         for label in STANDARD_BUCKET_LABELS {
             let id = MetricId::composite(&MetricId::BucketedDv01, &[curve, label]);
-            let reported = result.measures[id.as_str()];
+            let reported = result.get_measures()[id.as_str()];
             let reference = context.computed[&id];
             assert!(
                 (reported - reference).abs() < 1e-8,
@@ -136,8 +136,10 @@ fn one_year_zero_concentrates_discount_risk_in_the_one_year_bucket() {
         .unwrap();
     // USD per bp from independently discounting USD 100 for exactly 365 days
     // at 3.99% and 4.01% continuous. No other key-rate weight is active.
-    assert!((result.measures["bucketed_dv01::USD-OIS::1y"] + 0.009607894407536389).abs() < 1e-8);
-    assert_eq!(result.measures["bucketed_dv01::USD-OIS::2y"], 0.0);
+    assert!(
+        (result.get_measures()["bucketed_dv01::USD-OIS::1y"] + 0.009607894407536389).abs() < 1e-8
+    );
+    assert_eq!(result.get_measures()["bucketed_dv01::USD-OIS::2y"], 0.0);
 }
 
 #[test]
@@ -286,7 +288,7 @@ fn schedule_reuse_is_independent_of_direct_risk_menu_order() {
         let first = price();
         let second = price();
         assert_eq!(first.value, second.value);
-        assert_eq!(first.measures, second.measures);
+        assert_eq!(first.get_measures(), second.get_measures());
     }
 }
 

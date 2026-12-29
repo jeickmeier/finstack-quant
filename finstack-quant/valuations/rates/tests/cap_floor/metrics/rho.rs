@@ -104,7 +104,7 @@ fn test_cap_rho_finite() {
         )
         .unwrap();
 
-    let rho = *result.measures.get("rho").unwrap();
+    let rho = *result.get_measures().get("rho").unwrap();
 
     // Rho should be finite and reasonable for $1M 5Y cap
     // Expected ~$5k-$30k for typical ATM cap; 50k is a generous upper sanity bound
@@ -168,7 +168,7 @@ fn test_floor_rho_finite() {
         )
         .unwrap();
 
-    let rho = *result.measures.get("rho").unwrap();
+    let rho = *result.get_measures().get("rho").unwrap();
 
     assert!(rho.is_finite(), "Floor rho should be finite");
 }
@@ -199,7 +199,7 @@ fn test_rho_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("rho")
         .unwrap();
 
@@ -211,7 +211,7 @@ fn test_rho_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("rho")
         .unwrap();
 

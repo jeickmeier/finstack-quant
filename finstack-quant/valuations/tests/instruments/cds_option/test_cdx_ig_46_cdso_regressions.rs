@@ -46,7 +46,11 @@ fn cdx_ig_46_par_spread_and_price_strikes_match() {
         });
         assert_eq!(spread.value, price.value, "{model:?}");
         for key in &keys {
-            assert_eq!(spread.measures[key], price.measures[key], "{model:?} {key}");
+            assert_eq!(
+                spread.get_measures()[key],
+                price.get_measures()[key],
+                "{model:?} {key}"
+            );
         }
     }
 }

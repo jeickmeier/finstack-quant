@@ -60,7 +60,7 @@ fn registry_and_direct_value_apply_the_scenario_once() {
             PricingOptions::default(),
         )
         .expect("registered valuation");
-    assert_eq!(result.measures[&MetricId::Delta], 1.0);
+    assert_eq!(result.get_measures()[&MetricId::Delta], 1.0);
     assert_eq!(base.amount(), 123.45);
     assert!((direct.amount() - 111.105).abs() < 1e-9);
     assert!((result.value.amount() - 111.105).abs() < 1e-9);

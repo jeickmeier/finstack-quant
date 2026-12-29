@@ -150,7 +150,7 @@ impl<'a> MetricsContext<'a> {
         }
         let (avg_rate_shift_bp, rate_curves_measured) = average_over(rate_shifts, Some);
         let mut rate_keyrates =
-            extract_keyrate_per_curve(&val_t0.measures, &rates_curve_ids, "bucketed_dv01")?;
+            extract_keyrate_per_curve(val_t0.get_measures(), &rates_curve_ids, "bucketed_dv01")?;
         let mut paired_rate_keyrates = finstack_quant_core::FxHashMap::default();
         for (curve_id, buckets) in rate_keyrates.drain() {
             let (_, family) = rates_curves
@@ -192,26 +192,26 @@ impl<'a> MetricsContext<'a> {
             as_of: as_of_t1,
         };
         let credit_keyrates = extract_credit_keyrates(
-            &val_t0.measures,
+            val_t0.get_measures(),
             &market_deps.curves.credit_curves,
             market_t0,
             &credit_basis,
             &finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default(),
         )?;
         let require_par_spread = val_t0
-            .measures
+            .get_measures()
             .contains_key(finstack_quant_valuations::metrics::MetricId::Cs01.as_str())
             || !credit_keyrates.is_empty()
             || val_t0
-                .measures
+                .get_measures()
                 .contains_key(finstack_quant_valuations::metrics::MetricId::SpreadGamma.as_str())
-            || val_t0.measures.contains_key(
+            || val_t0.get_measures().contains_key(
                 finstack_quant_valuations::metrics::MetricId::CrossGammaRatesCredit.as_str(),
             )
-            || val_t0.measures.contains_key(
+            || val_t0.get_measures().contains_key(
                 finstack_quant_valuations::metrics::MetricId::CrossGammaSpotCredit.as_str(),
             )
-            || val_t0.measures.contains_key(
+            || val_t0.get_measures().contains_key(
                 finstack_quant_valuations::metrics::MetricId::CrossGammaCreditVol.as_str(),
             );
         let (avg_credit_shift_bp, credit_curves_measured) =
@@ -220,7 +220,7 @@ impl<'a> MetricsContext<'a> {
         // moved with no CS01 to pair it with is reported, not attributed.
         let unmeasured_hazard_moved = credit_keyrates.is_empty()
             && !val_t0
-                .measures
+                .get_measures()
                 .contains_key(finstack_quant_valuations::metrics::MetricId::Cs01.as_str())
             && market_deps.curves.credit_curves.iter().any(|id| {
                 market_t0.get_hazard(id.as_str()).is_ok_and(|opening| {
