@@ -2837,6 +2837,20 @@
             "bytes": 1971
           },
           {
+            "path": "schemas/econ/1/release_row.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/release_row.schema.json",
+            "type_name": "ReleaseRow",
+            "kind": "output",
+            "bytes": 1496
+          },
+          {
+            "path": "schemas/econ/1/releases_as_of_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/releases_as_of_spec.schema.json",
+            "type_name": "ReleasesAsOfSpec",
+            "kind": "input",
+            "bytes": 3328
+          },
+          {
             "path": "schemas/econ/1/reversion_report.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_report.schema.json",
             "type_name": "ReversionReport",
@@ -8102,6 +8116,22 @@
             "type_name": "RegimeSpec",
             "kind": "input",
             "bytes": 1971
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/release_row.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/release_row.schema.json",
+            "type_name": "ReleaseRow",
+            "kind": "output",
+            "bytes": 1496
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/releases_as_of_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/releases_as_of_spec.schema.json",
+            "type_name": "ReleasesAsOfSpec",
+            "kind": "input",
+            "bytes": 3328
           },
           {
             "domain": "econ",

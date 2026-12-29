@@ -200,20 +200,11 @@ struct DecisionFixture {
     slot: String,
 }
 
-struct GuidanceFixture {
-    entity: String,
-    name: String,
-    period: i32,
-    available: i32,
-    model: String,
-    value: f64,
-}
-
 struct BorrowerFixture {
     calendar: Vec<FiscalPeriod>,
     decisions: Vec<DecisionFixture>,
     releases: Vec<Release>,
-    guidance: Vec<GuidanceFixture>,
+    guidance: Vec<Release>,
     scenarios: Vec<Scenario>,
     nowcast: BridgeFixture,
     max_lags: usize,
@@ -257,26 +248,11 @@ impl BorrowerFixture {
                 })
             })
             .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-        let guidance = root["guidance"]
-            .as_array()
-            .ok_or("missing guidance")?
-            .iter()
-            .map(|g| {
-                Ok(GuidanceFixture {
-                    entity: json_str(g, "entity")?,
-                    name: json_str(g, "name")?,
-                    period: json_i32(g, "period")?,
-                    available: json_i32(g, "available")?,
-                    model: json_str(g, "model")?,
-                    value: g["value"].as_f64().ok_or("missing guidance value")?,
-                })
-            })
-            .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
         Ok(Self {
             calendar: serde_json::from_value(root["calendar"].take())?,
             decisions,
             releases: serde_json::from_value(root["releases"].take())?,
-            guidance,
+            guidance: serde_json::from_value(root["guidance"].take())?,
             scenarios: serde_json::from_value(root["scenarios"].take())?,
             nowcast: BridgeFixture {
                 min_history: json_usize(&root["nowcast"], "min_history")?,
@@ -335,9 +311,8 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
             .iter()
             .find(|g| {
                 g.entity == review.issuer
-                    && g.name == september.target
+                    && g.name == "fcf_management"
                     && g.period == q4
-                    && g.model == "management"
                     && g.available == days_since_epoch(plan.available)
             })
             .ok_or("missing management guidance")?;
@@ -365,9 +340,8 @@ fn quarterly_forecast_matches_the_credit_review_inputs() -> Result<(), Box<dyn s
             .iter()
             .find(|g| {
                 g.entity == review.issuer
-                    && g.name == "fcf"
+                    && g.name == format!("fcf_{model}")
                     && g.period == q4
-                    && g.model == model
                     && g.available == day
             })
             .ok_or("missing guidance")?;

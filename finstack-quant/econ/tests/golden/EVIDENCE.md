@@ -162,18 +162,15 @@ with access to the same fixture.
 The [Juniper generator](quarterly_borrower.py) uses independent Python
 streams starting at seed 20261214. The [fixture](../../examples/quarterly_borrower.json)
 has 68 quarters of FCF for 12 issuers and staggered coverage for other
-measures. It requests 35 decisions for one focal issuer on a training
-panel with one name withheld. The [kernel tests](../forecast/kernels.rs)
-also request the withheld name and a larger borrower. The [workspace
-test](../../../tests/umbrella/credit_review.rs) checks shared filings and
-guidance against the credit review. These synthetic examples supply no
-observed measure of analyst time saved or workflow coverage.
-
-After the 23 October preliminary Q3 macro release, a separate 27 October
-review starts from the last disclosed revenue of $105m. It compounds the
-fitted Q3 and Q4 growth rates without using the 2 November macro revision
-or the 3 November filing. Both the pooled and issuer-effects models must
-match this two-step calculation to within $0.000001.
+measures. It requests 35 decisions for one focal issuer. The
+[Rust](../../examples/quarterly_borrower/replay.rs),
+[Python](../../../../finstack-quant-py/examples/scripts/quarterly_borrower.py) and
+[JavaScript](../../../../finstack-quant-wasm/examples/quarterly-borrower.mjs)
+examples replay them through the public functions, and the
+[replay tests](../forecast/replay.rs) check when each release may enter. The
+[workspace test](../../../tests/umbrella/credit_review.rs) checks shared
+filings and guidance against the credit review. These synthetic examples
+supply no observed measure of analyst time saved or workflow coverage.
 
 | Independent check | Data and acceptance rule |
 | --- | --- |
@@ -191,61 +188,85 @@ coverage to 0.475633. The predeclared bound for rate p was
 `5 × sqrt(p × (1 − p) × (1/399 + 1/250) / 120) + 1/400`.
 These checks apply to the Gaussian control only.
 
-The next two paragraphs record runs of the forecast engine that has since been
-removed. The current kernels do not reproduce them.
+### Full replay · 2026-12-29
 
-For September 2025 the dynamic model predicted Q4 FCF of $6.16m in the
-base case and $1.19m under the specified downside assumptions. Negative
-FCF occurred in 13 and 87 of the same 199 paired draws. Across 12 matched
-forward decisions the dynamic model's nominal 80% interval covered only
-6 outcomes. Mean absolute errors were $4.86m for the model, $4.70m for
-management and $7.05m for the seasonal benchmark. The short holdout does
-not establish tail calibration or justify replacing management guidance.
+The 35 decisions make 131 cash-flow targets and 1,048 attempts, 8 per target.
+Unavailable attempts stay in the record with their reason.
+
+| Model | Issued | Unavailable |
+| --- | ---: | --- |
+| Seasonal, dynamic, ARIMA | 131 each | None |
+| Management | 99 | 32 with no guidance published by the cutoff |
+| Supplied challenger | 5 | 126 with no estimate published by the cutoff |
+| Quantile | 130, of which 3 crossed | 1 with no comparable history, on 4 November 2025 |
+| Equal weights | 99 | 32 without management guidance |
+| Inverse MSE | 62 | 32 without management guidance, 37 with fewer than 8 matched decisions |
+
+Errors use the latest published outcome at 6 March 2026 and the quarter-end
+reviews that every model except the supplied challenger could forecast.
+Amounts are USD millions. Management guidance never reaches four quarters
+ahead, so that horizon has no common sample.
+
+| Mean absolute error | Current quarter | 1 ahead | 2 ahead |
+| --- | ---: | ---: | ---: |
+| Matched reviews | 24 | 22 | 14 |
+| Management | 4.82 | 4.90 | 4.87 |
+| Seasonal | 6.60 | 7.16 | 7.58 |
+| Dynamic | 3.90 | 4.68 | 4.79 |
+| ARIMA | 4.64 | 4.63 | 4.79 |
+| Quantile (median) | 5.32 | 4.18 | 4.27 |
+| Equal weights | 4.72 | 5.44 | 5.60 |
+| Inverse MSE | 4.49 | 5.42 | 5.45 |
+
+| Nominal 80% range | Quarters ahead | Covered | Below P10 | Above P90 | Mean width |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dynamic | 0 | 17/24 | 3 | 4 | 9.56 |
+| Dynamic | 1 | 12/22 | 4 | 6 | 10.50 |
+| Dynamic | 2 | 7/14 | 3 | 4 | 10.47 |
+| Quantile | 0 | 14/24 | 6 | 4 | 11.63 |
+| Quantile | 1 | 14/22 | 3 | 5 | 10.91 |
+| Quantile | 2 | 10/14 | 3 | 1 | 11.30 |
+
+Every range covered fewer outcomes than its nominal 80%, so these ranges are
+not calibrated. No model leads at every horizon, reporting depths differ and
+the samples overlap, so the replay does not justify replacing management
+guidance. Coverage of the macro bridge by available months and target lag is
+in [ECON-025](../../../../docs/decisions/financial/econ/25-bridge-nowcasts.md#synthetic-replay).
+
+For September 2025 the dynamic model predicts Q4 FCF of $6.16m in the base
+case and $1.19m under the specified downside. FCF is negative in 16 and 98 of
+the same 199 paired draws.
 
 ### Reproduction and resource measurements
 
-In the recorded run, the Econ crate passed its scoped lint check, 262 regular
-tests and all three slow tests. The latter include a single archived September
-decision that must reproduce the full replay row for row. Both R generators
-reproduced their JSON files byte for byte. The Python suite covered 45
-Econ tests and the workspace parity ledger passed 889 checks. The WASM
-suite passed 5 library, 237 integration and 1,482 Node facade checks, plus the
-declaration tests. Both modes of the
-[browser worker](../../../../finstack-quant-wasm/tests/browser/quarterly-borrower.html)
-reached the passed state. The workspace gate completed after correcting
-notebook layout and resuming at the Python test stage. It passed 18,389
-regular Rust tests, 8,258 Python tests and all 109 example notebooks.
-
-The [cross-host check](host_check.py) compares every field of 99 calls
-across 37 functions, including the [borrower example](../../../../finstack-quant-wasm/examples/quarterly-borrower.mjs).
-Require matching labels, counts, order, nulls and diagnostics. Numeric
-tolerance is `1e-10 + 1e-8 × abs(reference)`. The largest absolute difference
-on the full run was 0.015625 across all scales, including squared USD.
+Rust, Python and WASM return the same targets, attempts, nulls, reasons and
+counts. Their values differ by at most `4e-13` relative to the larger of one
+and the reference. The [cross-host check](host_check.py) compares every field
+of each WASM call with Python, with numeric tolerance
+`1e-10 + 1e-8 × abs(reference)`.
 
 ```sh
 uv run --no-sync python finstack-quant/econ/tests/golden/quarterly_borrower.py --check
 node finstack-quant-wasm/tests/facade/econ_export.mjs --full |
   uv run --no-sync python finstack-quant/econ/tests/golden/host_check.py
+cargo run -p finstack-quant-econ --example quarterly_borrower -- --full --json
+uv run --no-sync python finstack-quant-py/examples/scripts/quarterly_borrower.py --full
+node finstack-quant-wasm/examples/quarterly-borrower.mjs --full
 mise run rust-bench-crate -- finstack-quant-econ econ --filter quarterly
 ```
 
-Development measurements on Apple silicon during concurrent builds.
-Criterion used ten samples. The separate native release example used
-`/usr/bin/time -l` and includes JSON parsing and reporting. The worker
-clock starts after initialization. Each example timing is a single run.
+One full run per host on a 4-core Linux x86-64 container, all three at once,
+with development builds and 199 simulations. Times include process start,
+JSON parsing and scoring. The JavaScript run also produces the September study.
 
-| Workload | Short or single | Full replay |
-| --- | ---: | ---: |
-| Criterion, one September review vs 35 decisions | 15.64 ms | 1.000 s |
-| Native example, 15 vs 35 decisions | 0.14 s | 0.83 s |
-| Native maximum resident bytes | 16,859,136 | 52,969,472 |
-| Chromium 145 worker, development WASM | 325 ms | 1,439 ms |
-| WASM linear memory capacity in bytes | 17,563,648 | 44,826,624 |
+| Host | Elapsed | Peak process memory | JSON output |
+| --- | ---: | ---: | ---: |
+| Rust example | 1.5 s | 16 MB | 0.43 MB |
+| Python script | 1.2 s | 125 MB | 0.35 MB |
+| Node with WASM | 2.9 s | 523 MB | 0.53 MB |
 
-Separate 40 ms samples of renderer resident memory peaked at 483,136 KiB
-and 492,864 KiB respectively. Those include JavaScript and compilation
-and depend on the browser lifecycle. Linear memory is only one part of
-that process. Re-measure on the deployment host before setting service limits.
+WASM linear memory ended at 12,582,912 bytes. Re-measure on the deployment
+host before setting service limits.
 
 ## Case map
 
@@ -381,8 +402,8 @@ e7dd8c3159881e1fd26c56270bbca3426597c8bc9de4efb3d920d813250002a2  bridge.R
 e281ee922e268e85a3b8ce0d706dc45549f1e357423878ce7af651945904577e  conditional.R
 2dae55890429f30bf081a9afc41bd2373dbded8e719f52427e12d88fbdfa6692  ardl.json
 00272785dd955c00488212c996bc735750d2dcdc9d80f2a44c2ffd3dc16bb5b6  conditional.json
-2d45b063bb93bfa83fdcfa86cceab85bb6117fa131033ff2318b2afa0163fddc  quarterly_borrower.py
-c4115bf0ceb1737410a10e34286fe024e467e3fd89cb19d64f8c8ac42b7d7c48  ../../examples/quarterly_borrower.json
+2e055e4c7b6c66214fbee23eb5dad0450876147978b92c4e4fc6c5654f5a5524  quarterly_borrower.py
+ac29e7a9d9fe4535d69b78fd57d25efbc31e820c31f99fb0e203db427891c655  ../../examples/quarterly_borrower.json
 b70513253e47a04366aa9fc04657e1eb29c2c222802199bae7ce4bdd19196f36  arima.R
 2da22e875563c65612744a7f0e82446856165d62d16ee785b8a13b1e5a5160a0  did.R
 f1254c3e34b57eba90cd8275c2e3cee3546d40ebbc2b7da138f1b66716144157  did_check.R

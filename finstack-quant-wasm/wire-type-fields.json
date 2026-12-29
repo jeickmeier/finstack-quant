@@ -7785,6 +7785,8 @@
   "Release": ["available", "entity", "id", "name", "period", "period_end", "value"],
   "ReleaseContribution": ["id", "impact", "previous_id", "surprise", "weight"],
   "ReleasePolicy": [],
+  "ReleaseRow": ["available", "ids", "period", "values"],
+  "ReleasesAsOfSpec": ["cutoff", "entity", "last", "names", "releases"],
   "RenewalSpec": [
     "downtime_periods",
     "free_rent_periods",

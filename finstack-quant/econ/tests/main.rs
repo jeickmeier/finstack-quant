@@ -50,6 +50,8 @@ mod qualification;
 mod quantile;
 #[path = "causal/rd.rs"]
 mod rd;
+#[path = "forecast/replay.rs"]
+mod replay;
 #[path = "series/reversion.rs"]
 mod reversion;
 mod risk;

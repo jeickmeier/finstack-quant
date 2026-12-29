@@ -3,6 +3,7 @@
 //! Replay errors reuse the current eligible equations, target lags and month positions.
 
 use super::factor::{self, NowcastFactors};
+use super::releases::{Release, check_releases, latest_available};
 use crate::{check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
@@ -26,26 +27,6 @@ pub struct FiscalPeriod {
     pub period: i32,
     /// Final day of this quarter in days since 1970-01-01.
     pub period_end: i32,
-}
-
-/// One observed scalar, possibly revising an earlier release of the same series.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Release {
-    /// Unique source ID, stable under input reordering.
-    pub id: String,
-    /// Issuer key, or `macro` for a common economic series.
-    pub entity: String,
-    /// Series name. Keep one unit and accounting basis per name.
-    pub name: String,
-    /// Fiscal quarter being measured.
-    pub period: i32,
-    /// Final day covered, in days since 1970-01-01.
-    pub period_end: i32,
-    /// First publication day of this version, in days since 1970-01-01.
-    pub available: i32,
-    /// Observation in the declared series units, with genuine zeros retained.
-    pub value: f64,
 }
 
 /// One vintage of an indicator already mapped to a fiscal quarter by date.
@@ -365,29 +346,8 @@ pub(crate) fn validate(spec: &NowcastSpec) -> Result<()> {
             "Nowcast period_end disagrees with fiscal calendar".into(),
         ));
     }
-    let mut release_ids = BTreeSet::new();
-    let mut release_keys = BTreeSet::new();
+    check_releases(&spec.releases, &mut ends)?;
     for row in &spec.releases {
-        if row.id.trim().is_empty()
-            || row.entity.trim().is_empty()
-            || row.name.trim().is_empty()
-            || !row.value.is_finite()
-            || !release_ids.insert(&row.id)
-            || !release_keys.insert((&row.entity, &row.name, row.period, row.available))
-        {
-            return Err(Error::Validation(
-                "Invalid quarterly release, duplicate ID or ambiguous release day".into(),
-            ));
-        }
-        if let Some(&end) = ends.get(&row.period) {
-            if end != row.period_end {
-                return Err(Error::Validation(
-                    "Inconsistent quarterly period ends".into(),
-                ));
-            }
-        } else {
-            ends.insert(row.period, row.period_end);
-        }
         if row.period == spec.last && row.period_end != spec.period_end {
             return Err(Error::Validation(
                 "Nowcast period_end disagrees with quarterly releases".into(),
@@ -490,18 +450,9 @@ impl<'a> Archive<'a> {
             .map_or(i32::MIN, |n| last.saturating_sub_unsigned(n))
     }
 
-    pub(super) fn latest_available<T>(
-        rows: &[&'a T],
-        day: i32,
-        available: impl Fn(&T) -> i32,
-    ) -> Option<&'a T> {
-        let n = rows.partition_point(|row| available(row) <= day);
-        n.checked_sub(1).map(|i| rows[i])
-    }
-
     pub(super) fn outcome(&self, name: &str, period: i32, day: i32) -> Option<&'a Release> {
         let rows = self.quarterly.get(&(name, period))?;
-        Self::latest_available(rows, day, |row| row.available)
+        latest_available(rows, day, |row| row.available)
     }
 
     pub(super) fn months(
@@ -515,7 +466,7 @@ impl<'a> Archive<'a> {
             if rows.first()?.available > slot.cutoff {
                 return None;
             }
-            Self::latest_available(rows, slot.revised_through, |row| row.available)
+            latest_available(rows, slot.revised_through, |row| row.available)
         })
     }
 }

@@ -1807,6 +1807,7 @@ public = [
     "signal_study",
     "simulate_ardl",
     "spa_test",
+    "releases_as_of",
     "splice_drivers",
     "nowcast_table",
     "ardl_simulation_table",

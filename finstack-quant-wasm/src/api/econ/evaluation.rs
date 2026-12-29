@@ -95,6 +95,29 @@ pub fn conditional_var(
     to_js_value(&econ::conditional_var(&specification(&spec)?).map_err(to_js_err)?)
 }
 
+/// Select the latest release of each series and quarter visible at a cutoff.
+///
+/// A revision published on the cutoff day replaces earlier versions. Nothing is
+/// carried forward: a quarter with no visible release of any requested series
+/// has no row, and a series missing from a quarter is null in that row.
+/// @param spec - `ReleasesAsOfSpec`: unsorted dated `releases` of any entity and series, the `entity` to select, distinct series `names` in output column order, inclusive last fiscal quarter ordinal `last` and inclusive information `cutoff` in whole days since 1970-01-01.
+/// @returns One row per quarter in increasing order. `values` (in series units), source `ids` and publication days `available` follow `names`, with null where nothing was published by the cutoff.
+/// @throws Error - Throws for a blank entity, blank or repeated names, and archives with blank labels, repeated source IDs, nonfinite values, inconsistent quarter ends or two releases of one series and quarter on the same day.
+/// @example
+/// ```ts
+/// import { econ } from "finstack-quant-wasm";
+/// const first = { id: "first", entity: "macro", name: "output", period: 8101, period_end: 20269, available: 20292, value: 0.010 };
+/// const revised = { ...first, id: "revised", available: 20320, value: 0.012 };
+/// const [row] = econ.releasesAsOf({ releases: [revised, first], entity: "macro", names: ["output"], last: 8101, cutoff: 20319 });
+/// console.log(row.ids); // ["first"]
+/// ```
+#[wasm_bindgen(js_name = releasesAsOf, unchecked_return_type = "generated.econ.ReleaseRow[]")]
+pub fn releases_as_of(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ReleasesAsOfSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::releases_as_of(&specification(&spec)?).map_err(to_js_err)?)
+}
+
 /// Append one macro path's mean driver rows to the released driver rows.
 ///
 /// The result is the `drivers` input of `predictArdl` for that scenario: the

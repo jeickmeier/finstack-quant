@@ -2062,6 +2062,7 @@
       "recalibrate",
       "reconstructPca",
       "regime",
+      "releasesAsOf",
       "reversionReport",
       "reversionTable",
       "riskBacktest",
@@ -2293,6 +2294,9 @@
     "kind": "function"
   },
   "econ.ardlSimulationTable": {
+    "kind": "function"
+  },
+  "econ.releasesAsOf": {
     "kind": "function"
   },
   "econ.spliceDrivers": {

@@ -4,6 +4,7 @@
 
 mod bridge;
 mod factor;
+mod releases;
 #[cfg(test)]
 mod tests;
 
@@ -13,6 +14,7 @@ pub use bridge::nowcast;
 
 pub use bridge::{
     Aggregation, BridgeEquation, BridgeEstimate, BridgeRule, BridgeUpdate, FiscalPeriod,
-    MonthlyRelease, NowcastAttempt, NowcastFit, NowcastSpec, NowcastStatus, Release,
+    MonthlyRelease, NowcastAttempt, NowcastFit, NowcastSpec, NowcastStatus,
 };
 pub use factor::NowcastFactors;
+pub use releases::{Release, ReleaseRow, ReleasesAsOfSpec, releases_as_of};

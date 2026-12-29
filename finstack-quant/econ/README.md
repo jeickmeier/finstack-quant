@@ -392,25 +392,27 @@ fit on training rows alone. Use the saved fit for projection and reconstruction.
 At the 30 September 2025 review, what could Juniper Packaging expect for Q4
 free cash flow (FCF)? The latest filing covers Q2. A recursive model
 must forecast Q3 to reach Q4, even though the target is only one fiscal
-quarter ahead. Inspect the [Rust kernel tests](tests/forecast/kernels.rs)
-or run the
+quarter ahead. Run the [Rust](examples/quarterly_borrower.rs),
 [Python](../../finstack-quant-py/examples/scripts/quarterly_borrower.py) or
 [JavaScript](../../finstack-quant-wasm/examples/quarterly-borrower.mjs)
 example from the workspace root with matching local builds.
 
 ```sh
-mise run rust-test-integration -- finstack-quant-econ econ
+cargo run -p finstack-quant-econ --example quarterly_borrower
 uv run --no-sync python finstack-quant-py/examples/scripts/quarterly_borrower.py
 node finstack-quant-wasm/examples/quarterly-borrower.mjs
 ```
 
-The short host examples select FCF from 2023 onward and use 49
-simulations. Append `--full` to either host command for the complete
-[synthetic case](examples/quarterly_borrower.json). The
-[generator](tests/golden/quarterly_borrower.py) supplies 12 issuers,
-monthly indicators, changing peer membership and staggered releases. The
-full schedule starts in 2018 and requests 199 simulations. A shorter
-schedule can change the history available for combination weights.
+Each example forecasts FCF at every scheduled decision from 2023 onward
+with 49 simulations, and carries the issued forecasts forward as the
+history for later combination weights. An attempt that cannot be made keeps
+a null value and its reason. Pass `--full` (after `--` for Cargo) for all 35
+decisions of the [synthetic case](examples/quarterly_borrower.json) from
+2018 with 199 simulations, or `--json` in Rust and Python for the issued
+forecasts and scores. The [generator](tests/golden/quarterly_borrower.py)
+supplies 12 issuers, monthly indicators, dated guidance and staggered
+releases. A shorter schedule can change the history available for
+combination weights.
 
 Follow the workflow in the
 [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/quarterly_borrower.ipynb).
@@ -421,7 +423,7 @@ complete replay.
 
 ### Read the decision
 
-Compose the six forecasting kernels over your fiscal calendar, dated
+Compose the forecasting kernels over your fiscal calendar, dated
 releases, monthly indicators and scheduled decisions:
 
 - [`nowcast`](src/forecast/nowcast/bridge.rs) estimates pending quarterly macro
@@ -464,7 +466,7 @@ use each target row's `update` or `update_reason` to explain changes.
 
 | Question | Where to look in the kernel outputs |
 | --- | --- |
-| Which inputs were known? | Filter dated releases with `available <= cutoff < decision` before calling the kernels; inspect `nowcast` `rows` (`observed_id`, `equations` `source_ids`) and `conditional_var` `paths`. |
+| Which inputs were known? | Read them with [`releases_as_of`](src/forecast/nowcast/releases.rs) (`releasesAsOf` in JavaScript), which returns values, source IDs and publication days per quarter at a cutoff before the decision. Then inspect `nowcast` `rows` (`observed_id`, `equations` `source_ids`) and `conditional_var` `paths`. |
 | What is the issuer forecast? | Read `predict_ardl` (`periods`, `mean`) or `simulate_ardl` `steps` (`p50`), and compare with management guidance and the base path. |
 | What changes under weaker demand? | Compare `conditional_var` `paths` and resulting `predict_ardl` or `simulate_ardl` runs under `"base"` and `"downside"`. The downside case lowers output growth by two percentage points in quarters +1 and +2 and raises cost growth by one point and rates by 200 bp in +1. It has no assigned probability. |
 | How are models combined? | Inspect `combine_forecasts` (`fit.models`, `fit.weights`, `fit.mse`, `fit.decisions`, `fit.excluded`, `point`, and optional mixture quantiles). |

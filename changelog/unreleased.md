@@ -4875,6 +4875,10 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   those units; Python `FactorPnlProfile.to_pandas` is indexed by `move`, and
   `FactorPnlProfile.plot()` draws P&L against the market move (`F move (bp)`) instead of
   bump multiples.
+- **econ:** `releases_as_of` (Python `econ.releases_as_of`, WASM `econ.releasesAsOf`)
+  returns the values, source IDs and publication days of chosen series visible at one
+  cutoff, one row per quarter. The quarterly borrower examples use it to replay every
+  decision in Rust (`--example quarterly_borrower`), Python and JavaScript.
 - **econ:** `splice_drivers` (Python `econ.splice_drivers`, WASM `econ.spliceDrivers`)
   appends one `conditional_var` path's mean driver rows to the released rows, in a
   fit's driver order, giving `predict_ardl` its `drivers` for a scenario.

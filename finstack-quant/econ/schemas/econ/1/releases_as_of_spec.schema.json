@@ -1,0 +1,126 @@
+{
+  "$defs": {
+    "Release": {
+      "additionalProperties": false,
+      "description": "One observed scalar, possibly revising an earlier release of the same series.",
+      "properties": {
+        "available": {
+          "description": "First publication day of this version, in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Issuer key, or `macro` for a common economic series.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique source ID, stable under input reordering.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Series name. Keep one unit and accounting basis per name.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Fiscal quarter being measured.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period_end": {
+          "description": "Final day covered, in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "value": {
+          "description": "Observation in the declared series units, with genuine zeros retained.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "entity",
+        "name",
+        "period",
+        "period_end",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/releases_as_of_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated release archive, entity, series names, last quarter and information cutoff.",
+  "examples": [
+    {
+      "cutoff": 20320,
+      "entity": "macro",
+      "last": 8101,
+      "names": [
+        "output",
+        "cost"
+      ],
+      "releases": [
+        {
+          "available": 20292,
+          "entity": "macro",
+          "id": "output-first",
+          "name": "output",
+          "period": 8101,
+          "period_end": 20269,
+          "value": 0.01
+        },
+        {
+          "available": 20320,
+          "entity": "macro",
+          "id": "output-revised",
+          "name": "output",
+          "period": 8101,
+          "period_end": 20269,
+          "value": 0.012
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "cutoff": {
+      "description": "Inclusive information cutoff in whole days since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "entity": {
+      "description": "Entity to select, matched exactly.",
+      "type": "string"
+    },
+    "last": {
+      "description": "Inclusive last fiscal quarter ordinal.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "names": {
+      "description": "Distinct nonblank series names in output column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "releases": {
+      "description": "Unsorted releases of any entity and series. Every row is validated.",
+      "items": {
+        "$ref": "#/$defs/Release"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "releases",
+    "entity",
+    "names",
+    "last",
+    "cutoff"
+  ],
+  "title": "ReleasesAsOfSpec",
+  "type": "object"
+}

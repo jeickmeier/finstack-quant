@@ -6,8 +6,19 @@ const issuer = 'Juniper Packaging';
 const q4 = 8103; // 4 * 2025 + 3
 const september = 20361; // Whole days since 1970-01-01
 const october = 20364;
+const asOf = 20518; // 6 March 2026, when the Q4 revision was published
 const macroNames = ['output', 'cost', 'rate'];
+const providers = ['management', 'supplied'];
 const benchmarkModels = ['management', 'seasonal', 'supplied'];
+const scoredModels = [
+  'management',
+  'seasonal',
+  'dynamic',
+  'arima',
+  'quantile',
+  'equal',
+  'inverse_mse',
+];
 
 function check(condition, message) {
   if (!condition) throw new Error(message);
@@ -17,418 +28,384 @@ function close(value, expected) {
   check(Number.isFinite(value) && Math.abs(value - expected) < 1e-6, `${value} vs ${expected}`);
 }
 
-function visibleMacroRows(releases, maxPeriod, cutoff) {
-  const latest = new Map();
-  for (const r of releases) {
-    if (r.entity !== 'macro' || r.period > maxPeriod || r.available > cutoff) continue;
-    const col = macroNames.indexOf(r.name);
-    if (col < 0) continue;
-    const key = `${r.period}:${col}`;
-    const prev = latest.get(key);
-    if (
-      !prev ||
-      r.available > prev.available ||
-      (r.available === prev.available && r.id > prev.id)
-    ) {
-      latest.set(key, r);
-    }
-  }
-  const byPeriod = new Map();
-  for (const r of latest.values()) {
-    const col = macroNames.indexOf(r.name);
-    const row = byPeriod.get(r.period) ?? [null, null, null];
-    row[col] = r.value;
-    byPeriod.set(r.period, row);
-  }
-  return [...byPeriod.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .filter(([, row]) => row.every((v) => v !== null));
+// The fixture's dated releases, read only through an information cutoff.
+export function createArchive(fx, api = econ) {
+  const macro = fx.releases.filter((r) => r.entity === 'macro');
+  const filings = fx.releases.filter((r) => r.entity === issuer && r.name === 'fcf');
+  const last = fx.calendar.at(-1).period;
+  const snapshots = new Map();
+  const select = (releases, entity, names, cutoff) =>
+    api.releasesAsOf({ releases, entity, names, last, cutoff });
+  return {
+    api,
+    fx,
+    macro,
+    filings,
+    periodEnds: new Map(fx.calendar.map((c) => [c.period, c.period_end])),
+    dynamics: fx.targets.find((t) => t.name === 'fcf').dynamics,
+    // Quantile rows revisit earlier cutoffs, so read the archive once for each.
+    at(cutoff) {
+      if (!snapshots.has(cutoff)) {
+        const filed = select(filings, issuer, ['fcf'], cutoff);
+        const plans = select(
+          fx.guidance,
+          issuer,
+          providers.map((p) => `fcf_${p}`),
+          cutoff
+        );
+        snapshots.set(cutoff, {
+          macro: select(macro, 'macro', macroNames, cutoff)
+            .filter((r) => !r.values.includes(null))
+            .map((r) => [r.period, r.values]),
+          filed: new Map(filed.map((r) => [r.period, r.values[0]])),
+          filingIds: new Map(filed.map((r) => [r.period, r.ids[0]])),
+          plans: new Map(plans.map((r) => [r.period, r])),
+        });
+      }
+      return snapshots.get(cutoff);
+    },
+  };
 }
 
-function visibleEntitySeries(releases, entity, name, maxPeriod, cutoff) {
-  const latest = new Map();
-  for (const r of releases) {
-    if (r.entity !== entity || r.name !== name || r.period > maxPeriod || r.available > cutoff) {
-      continue;
-    }
-    const prev = latest.get(r.period);
-    if (
-      !prev ||
-      r.available > prev.available ||
-      (r.available === prev.available && r.id > prev.id)
-    ) {
-      latest.set(r.period, r);
-    }
-  }
-  return new Map([...latest.entries()].sort((a, b) => a[0] - b[0]));
-}
-
-function visibleGuidance(guidance, entity, name, period, cutoff, model) {
-  let latest = null;
-  for (const g of guidance) {
-    if (
-      g.entity !== entity ||
-      g.name !== name ||
-      g.period !== period ||
-      g.model !== model ||
-      g.available > cutoff
-    ) {
-      continue;
-    }
-    if (
-      !latest ||
-      g.available > latest.available ||
-      (g.available === latest.available && g.id > latest.id)
-    ) {
-      latest = g;
-    }
-  }
-  return latest;
-}
-
-function pathDrivers(macroHistory, path, end) {
-  const k = path.names.length;
-  const rows = new Map(macroHistory.filter(([p]) => p < path.first).map(([p, v]) => [p, [...v]]));
-  for (let step = 0; step <= end - path.first; step++) {
-    rows.set(path.first + step, path.mean.slice(step * k, (step + 1) * k));
-  }
-  return [...rows.entries()].sort((a, b) => a[0] - b[0]);
-}
-
-function macroFit(api, fx, dec, end) {
-  const macroHistory = visibleMacroRows(fx.releases, dec.origin - 1, dec.cutoff);
-  const lastMacro = macroHistory.at(-1)[0];
-  const pendingFirst = lastMacro + 1 <= dec.origin ? lastMacro + 1 : dec.origin;
-  const pendingEnd = fx.calendar.find((c) => c.period === dec.origin)?.period_end ?? dec.period_end;
+// Estimate the pending macro quarters, project the drivers and fit the borrower equation.
+function review(archive, day) {
+  const { api, fx } = archive;
+  const { macro: history, filed } = archive.at(day.cutoff);
+  const end = day.origin + Math.max(...day.horizons);
   const bridge = api.nowcast({
     entity: 'macro',
     targets: macroNames,
-    releases: fx.releases,
+    releases: archive.macro,
     monthly: fx.nowcast.monthly,
     rules: fx.nowcast.rules,
     calendar: fx.calendar,
-    first: pendingFirst,
-    last: dec.origin,
-    period_end: pendingEnd,
-    cutoff: dec.cutoff,
-    previous_cutoff: dec.previous_cutoff ?? null,
+    first: history.at(-1)[0] + 1,
+    last: day.origin,
+    period_end: archive.periodEnds.get(day.origin),
+    cutoff: day.cutoff,
+    previous_cutoff: day.previous_cutoff ?? null,
     min_history: fx.nowcast.min_history,
     min_errors: fx.nowcast.min_errors,
   });
-  const history = macroHistory.filter(([p]) => p < pendingFirst);
-  const hasInitial =
-    pendingFirst <= dec.origin &&
-    bridge.covariance !== null &&
-    bridge.means.every((v) => v !== null);
-  const initial = hasInitial
-    ? { mean: bridge.means.map(Number), covariance: bridge.covariance }
-    : null;
-  const varFit = api.conditionalVar({
+  check(bridge.covariance !== null, `No joint nowcast uncertainty: ${bridge.reason}`);
+  const outlook = api.conditionalVar({
     names: macroNames,
     history,
-    initial,
-    current: dec.origin,
+    initial: { mean: bridge.means, covariance: bridge.covariance },
+    current: day.origin,
     end,
     max_lags: fx.max_lags,
     scenarios: fx.scenarios,
   });
-  return { bridge, macroHistory: history, varFit };
+  const fit = api.ardl(
+    history.map(([, row]) => row),
+    history.map(([p]) => filed.get(p) ?? null),
+    history.map(([p]) => p),
+    archive.dynamics
+  );
+  return { history, filed: [...filed], outlook, fit, end };
 }
 
-function fitArdl(api, releases, macroHistory, cutoff, dynamics) {
-  const lastMacro = macroHistory.at(-1)[0];
-  const fcfMap = visibleEntitySeries(releases, issuer, 'fcf', lastMacro, cutoff);
-  const periods = macroHistory.map(([p]) => p);
-  const x = macroHistory.map(([, row]) => row);
-  const y = periods.map((p) => fcfMap.get(p)?.value ?? null);
-  const fit = api.ardl(x, y, periods, {
-    names: dynamics.names,
-    orders: dynamics.orders,
-    seasonal: dynamics.seasonal,
-    start: null,
+// Project one driver path to a point forecast and simulated percentiles.
+function project(api, { fit, filed, history, end }, path, simulation) {
+  const drivers = api.spliceDrivers({ names: macroNames, drivers: history, path, end });
+  const point = api.predictArdl(fit, { history: filed, drivers, end });
+  const { steps } = api.simulateArdl({
+    fit,
+    history: filed,
+    drivers: history,
+    path,
+    end,
+    simulation,
   });
-  const history = periods.filter((p) => fcfMap.has(p)).map((p) => [p, fcfMap.get(p).value]);
-  return { fit, history };
-}
-
-function buildActuals(releases, endMap) {
-  return releases
-    .filter((r) => r.entity === issuer && r.name === 'fcf')
-    .map((r) => ({
-      id: r.id,
-      issuer,
-      target: 'fcf',
-      period: r.period,
-      available: Math.max(r.available, endMap.get(r.period) ?? r.period_end),
-      value: r.value,
-    }));
-}
-
-function scoreBenchmarks(api, sep, fcfSeries, guidance, actuals, policy) {
-  const originEnd = sep.period_end;
-  const periodEnd = actuals.find((a) => a.period === q4)?.available ? 20453 : originEnd + 92;
-  const schedule = [
-    {
-      id: `q4-${sep.id}`,
-      issuer,
-      cohort: issuer,
-      target: 'fcf',
-      unit: 'USD',
-      origin: sep.origin,
-      origin_end: originEnd,
-      period: q4,
-      period_end: periodEnd,
-      decision: september,
-      cutoff: sep.cutoff,
-      scenario: 'base',
-      slot: sep.slot,
-    },
-  ];
-  const baseRel = fcfSeries.get(q4 - 4);
-  const mgmt = visibleGuidance(guidance, issuer, 'fcf', q4, sep.cutoff, 'management');
-  const supp = visibleGuidance(guidance, issuer, 'fcf', q4, sep.cutoff, 'supplied');
-  const points = [
-    {
-      schedule_id: schedule[0].id,
-      model: 'management',
-      issued: mgmt.available,
-      value: mgmt.value,
-    },
-    {
-      schedule_id: schedule[0].id,
-      model: 'seasonal',
-      issued: sep.cutoff,
-      value: baseRel.value,
-      base_id: baseRel.id,
-      base_period: baseRel.period,
-      steps: 4,
-    },
-    {
-      schedule_id: schedule[0].id,
-      model: 'supplied',
-      issued: supp.available,
-      value: supp.value,
-    },
-  ];
-  const res = api.evaluateForecasts({
-    as_of: 20518,
-    policy,
-    models: benchmarkModels,
-    schedule,
-    forecasts: points,
-    actuals,
-  });
-  check(res.matched === 1, 'All three benchmarks must be scored on the same outcome');
   return {
-    bias: Object.fromEntries(benchmarkModels.map((m) => [m, res.summaries[0].scores[m].bias])),
-    points: Object.fromEntries(points.map((p) => [p.model, p.value])),
+    drivers,
+    steps: new Map(point.periods.map((p, i) => [p, { mean: point.mean[i], ...steps[i] }])),
   };
 }
 
+// Regress past outcomes on what was visible at the same point of each earlier quarter.
+function directQuantile(archive, day, horizon) {
+  const { api, periodEnds } = archive;
+  const now = archive.at(day.cutoff);
+  const offset = day.cutoff - periodEnds.get(day.origin);
+  const filingLag = day.origin - [...now.filed.keys()].at(-1);
+  const macroLag = day.origin - now.macro.at(-1)[0];
+  const predictors = (origin) => {
+    const seen = archive.at(periodEnds.get(origin) + offset);
+    const filed = seen.filed.get(origin - filingLag);
+    const drivers = seen.macro.find(([p]) => p === origin - macroLag);
+    return filed === undefined || drivers === undefined ? null : [filed, ...drivers[1]];
+  };
+  const x = [];
+  const y = [];
+  for (const origin of periodEnds.keys()) {
+    const outcome = now.filed.get(origin + horizon);
+    if (origin >= day.origin || outcome === undefined) continue;
+    const row = predictors(origin);
+    if (row === null) continue;
+    x.push(row);
+    y.push(outcome);
+  }
+  const names = ['last_fcf', ...macroNames];
+  const fit = api.quantile(x, y, { names, intercept: true, quantiles: [0.1, 0.5, 0.9] });
+  const result = api.predictQuantile(fit, [predictors(day.origin)], names);
+  const [p10, p50, p90] = result.predictions.map(([value]) => value);
+  return result.crossings > 0 ? { value: p50, p50, crossed: true } : { value: p50, p10, p50, p90 };
+}
+
+// Return the forecast fields, or the reason why there is no forecast.
+function attempt(estimate) {
+  try {
+    return estimate();
+  } catch (error) {
+    return { value: null, reason: error.message };
+  }
+}
+
+function planned(plan, provider) {
+  const column = providers.indexOf(provider);
+  const value = plan?.values[column] ?? null;
+  return value === null
+    ? { value, reason: 'No guidance published by the cutoff' }
+    : { value, issued: plan.available[column] };
+}
+
+// Weight the components on earlier decisions whose outcomes are visible now.
+function combine(archive, day, item, combination, schedule, issued) {
+  const values = (id) => combination.models.map((m) => issued.get(`${id}/${m}`).value);
+  const current = values(item.id);
+  const missing = combination.models.filter((_, i) => current[i] === null);
+  if (missing.length > 0) {
+    return { value: null, reason: `No forecast from ${missing.join(', ')}` };
+  }
+  const { filed } = archive.at(day.cutoff);
+  const result = archive.api.combineForecasts({
+    combination,
+    history: schedule
+      .filter(
+        (s) =>
+          s.decision < day.decision &&
+          s.slot === item.slot &&
+          s.period - s.origin === item.period - item.origin
+      )
+      .map((s) => ({
+        decision: s.decision,
+        actual: filed.get(s.period) ?? null,
+        forecasts: values(s.id),
+      })),
+    current,
+  });
+  return result.point === null
+    ? { value: null, reason: result.fit.reason }
+    : { value: result.point };
+}
+
+// Issue every forecast at each decision, using only releases visible at its cutoff.
+// `earlier` holds the decisions that supply the combination weights. An attempt
+// without a forecast keeps a null value and its reason.
+export function replay(archive, decisions, simulation, earlier = { schedule: [], forecasts: [] }) {
+  const { api, fx } = archive;
+  const schedule = [...earlier.schedule];
+  const forecasts = [...earlier.forecasts];
+  const issued = new Map(forecasts.map((f) => [`${f.schedule_id}/${f.model}`, f]));
+  const record = (id, model, fields, day) => {
+    const row = { schedule_id: id, model, issued: day.cutoff, ...fields };
+    issued.set(`${id}/${model}`, row);
+    forecasts.push(row);
+  };
+  for (const day of decisions) {
+    const seen = archive.at(day.cutoff);
+    const last = [...seen.filed.keys()].at(-1);
+    const dynamic = attempt(() => {
+      const study = review(archive, day);
+      const { steps } = project(api, study, study.outlook.paths[0], simulation);
+      return new Map(
+        [...steps].map(([p, { mean, p10, p50, p90 }]) => [p, { value: mean, p10, p50, p90 }])
+      );
+    });
+    const univariate = attempt(() => {
+      const { forecasts: values } = api.arima([...seen.filed.values()], {
+        p: 4,
+        d: 0,
+        q: 0,
+        intercept: true,
+        select_p: true,
+        horizon: day.origin + Math.max(...day.horizons) - last,
+      });
+      return new Map(values.map((value, i) => [last + 1 + i, { value }]));
+    });
+    const at = (path, period) => (path instanceof Map ? path.get(period) : path);
+    for (const horizon of day.horizons) {
+      const period = day.origin + horizon;
+      const item = {
+        id: `${day.id}-h${horizon}`,
+        issuer,
+        cohort: issuer,
+        target: 'fcf',
+        unit: 'USD',
+        slot: day.slot,
+        scenario: 'base',
+        origin: day.origin,
+        origin_end: archive.periodEnds.get(day.origin),
+        period,
+        period_end: archive.periodEnds.get(period),
+        decision: day.decision,
+        cutoff: day.cutoff,
+      };
+      const season = [period - 4, period - 8].find((p) => seen.filed.has(p));
+      const base = (p) => ({
+        base_period: p,
+        base_id: seen.filingIds.get(p),
+        steps: period - p,
+      });
+      const attempts = {
+        ...Object.fromEntries(providers.map((p) => [p, planned(seen.plans.get(period), p)])),
+        seasonal: { value: seen.filed.get(season), ...base(season) },
+        dynamic: { ...at(dynamic, period), ...base(last) },
+        arima: { ...at(univariate, period), ...base(last) },
+        quantile: { ...attempt(() => directQuantile(archive, day, horizon)), ...base(last) },
+      };
+      for (const model of fx.models) record(item.id, model, attempts[model], day);
+      for (const { name, spec } of fx.combinations) {
+        record(item.id, name, combine(archive, day, item, spec, schedule, issued), day);
+      }
+      schedule.push(item);
+    }
+  }
+  return { schedule, forecasts };
+}
+
+// Score the named models on their common sample of published outcomes.
+export function score(archive, { schedule, forecasts }, models = scoredModels, policy = 'latest') {
+  return archive.api.evaluateForecasts({
+    as_of: asOf,
+    policy,
+    models,
+    schedule,
+    forecasts: forecasts.filter((f) => models.includes(f.model)),
+    actuals: archive.filings.map(({ id, period, available, value }) => ({
+      id,
+      issuer,
+      target: 'fcf',
+      period,
+      available,
+      value,
+    })),
+  });
+}
+
 export function runQuarterlyBorrower(spec, full = false, api = econ) {
+  const archive = createArchive(spec, api);
   const decisions = full ? spec.decisions : spec.decisions.filter((d) => d.id >= '2023-01-01');
-  const fcfTarget = spec.targets.find((t) => t.name === 'fcf');
-  const replications = full ? spec.simulation.replications : 49;
-  const endMap = new Map(spec.calendar.map((c) => [c.period, c.period_end]));
-  const actuals = buildActuals(spec.releases, endMap);
+  const simulation = full ? spec.simulation : { ...spec.simulation, replications: 49 };
+  const book = replay(archive, decisions, simulation);
+  const at = (id) =>
+    Object.fromEntries(book.forecasts.filter((f) => f.schedule_id === id).map((f) => [f.model, f]));
+  const issued = at('2025-09-30-h1');
 
-  const sep = spec.decisions.find((d) => d.id === '2025-09-30');
-  const sepEnd = sep.origin + Math.max(...sep.horizons);
-  const { macroHistory: sepMacro, varFit: sepVar } = macroFit(api, spec, sep, sepEnd);
-  const { fit: sepFit, history: sepHistory } = fitArdl(
-    api,
-    spec.releases,
-    sepMacro,
-    sep.cutoff,
-    fcfTarget.dynamics
-  );
-  const sepFcfMap = visibleEntitySeries(spec.releases, issuer, 'fcf', sep.origin, sep.cutoff);
-  const preDrivers = sepMacro.filter(([p]) => p < sepVar.paths[0].first);
-  const k = macroNames.length;
-  const varN = sepVar.paths[0].n_obs;
-  const firstInnov = preDrivers.at(-1)[0] - varN + 1;
-  const macroInnovations = Array.from({ length: varN }, (_, i) => [
-    firstInnov + i,
-    sepVar.paths[0].innovations.slice(i * k, (i + 1) * k),
-  ]);
-
-  const baseDrivers = pathDrivers(sepMacro, sepVar.paths[0], sepEnd);
-  const downDrivers = pathDrivers(sepMacro, sepVar.paths[1], sepEnd);
-  const predBase = api.predictArdl(sepFit, {
-    history: sepHistory,
-    drivers: baseDrivers,
-    end: sepEnd,
-  });
-  const predDown = api.predictArdl(sepFit, {
-    history: sepHistory,
-    drivers: downDrivers,
-    end: sepEnd,
-  });
-  const simBase = api.simulateArdl({
-    fit: sepFit,
-    history: sepHistory,
-    drivers: preDrivers,
-    path: sepVar.paths[0],
-    end: sepEnd,
-    macro_innovations: macroInnovations,
-    simulation: { ...spec.simulation, replications, retain_draws: true },
-  });
-  const simDown = api.simulateArdl({
-    fit: sepFit,
-    history: sepHistory,
-    drivers: preDrivers,
-    path: sepVar.paths[1],
-    end: sepEnd,
-    macro_innovations: null,
-    simulation: { ...spec.simulation, replications, retain_draws: true },
-  });
-
-  const q4Idx = predBase.periods.indexOf(q4);
-  const baseDynamicQ4 = predBase.mean[q4Idx];
-  const downDynamicQ4 = predDown.mean[q4Idx];
-  const baseStepQ4 = simBase.steps[q4Idx];
-  const downStepQ4 = simDown.steps[q4Idx];
-
-  const firstScores = scoreBenchmarks(api, sep, sepFcfMap, spec.guidance, actuals, 'first');
-  const latestScores = scoreBenchmarks(api, sep, sepFcfMap, spec.guidance, actuals, 'latest');
+  const benchmarks = (policy) => {
+    const result = score(
+      archive,
+      {
+        schedule: book.schedule.filter((s) => s.id === '2025-09-30-h1'),
+        forecasts: Object.values(issued),
+      },
+      benchmarkModels,
+      policy
+    );
+    check(result.matched === 1, 'All three benchmarks must be scored on the same outcome');
+    const { scores } = result.summaries[0];
+    return Object.fromEntries(benchmarkModels.map((m) => [m, scores[m].bias]));
+  };
+  const firstErrors = benchmarks('first');
+  const latestErrors = benchmarks('latest');
   for (const [i, model] of benchmarkModels.entries()) {
-    close(firstScores.bias[model], [6e6, 8e6, 2e6][i]);
-    close(latestScores.bias[model], firstScores.bias[model] + 1e6);
+    close(firstErrors[model], [6e6, 8e6, 2e6][i]);
+    close(latestErrors[model], [7e6, 9e6, 3e6][i]);
   }
 
+  // Compare the base and downside paths at the 30 September review.
+  const study = review(
+    archive,
+    spec.decisions.find((d) => d.decision === september)
+  );
+  const retained = { ...simulation, retain_draws: true };
+  const cases = study.outlook.paths.map((path) => ({
+    path,
+    ...project(api, study, path, retained),
+  }));
+  const [base, downside] = cases.map(({ steps }) => steps.get(q4));
   const combination = api.combineForecasts({
-    combination: {
-      models: ['dynamic', 'downside'],
-      method: 'equal',
-      window: 2,
-    },
-    history: [],
-    current: [baseDynamicQ4, downDynamicQ4],
-    draws: [baseStepQ4.distribution.draws, downStepQ4.distribution.draws],
+    combination: { models: ['base', 'downside'], method: 'equal', window: 2 },
+    current: [base.mean, downside.mean],
+    draws: [base.distribution.draws, downside.distribution.draws],
     probabilities: [0.1, 0.5, 0.9],
   });
+  const outlook = (scenario, step) => ({
+    horizon: 1,
+    scenario,
+    model: 'dynamic',
+    forecast: step.mean,
+    p10: step.p10,
+    p50: step.p50,
+    p90: step.p90,
+    negative_frequency: step.distribution.negative_frequency,
+  });
 
-  const fcfOutlook = [
-    {
-      horizon: 1,
-      scenario: 'base',
-      model: 'dynamic',
-      forecast: baseDynamicQ4,
-      change_from_base: 0,
-      p10: baseStepQ4.p10,
-      p50: baseStepQ4.p50,
-      p90: baseStepQ4.p90,
-      negative_frequency: baseStepQ4.distribution.negative_frequency,
-      weights: combination.fit.weights,
-    },
-    {
-      horizon: 1,
-      scenario: 'downside',
-      model: 'dynamic',
-      forecast: downDynamicQ4,
-      change_from_base: downDynamicQ4 - baseDynamicQ4,
-      p10: downStepQ4.p10,
-      p50: downStepQ4.p50,
-      p90: downStepQ4.p90,
-      negative_frequency: downStepQ4.distribution.negative_frequency,
-      weights: combination.fit.weights,
-    },
-    ...benchmarkModels.map((model) => ({
-      horizon: 1,
-      scenario: 'base',
-      model,
-      forecast: firstScores.points[model],
-      change_from_base: null,
-      p10: null,
-      p50: null,
-      p90: null,
-      negative_frequency: null,
-      weights: null,
-    })),
-  ];
-
-  const q4Updates = [];
-  for (const dec of decisions.filter((d) => d.decision >= september)) {
-    if (dec.decision === september) {
-      q4Updates.push({ decision: dec.decision, value: baseDynamicQ4, reason: null });
-      continue;
-    }
-    const { macroHistory, varFit } = macroFit(api, spec, dec, q4);
-    const { fit, history } = fitArdl(
-      api,
-      spec.releases,
-      macroHistory,
-      dec.cutoff,
-      fcfTarget.dynamics
-    );
-    const drivers = pathDrivers(macroHistory, varFit.paths[0], q4);
-    const pred = api.predictArdl(fit, { history, drivers, end: q4 });
-    q4Updates.push({
-      decision: dec.decision,
-      value: pred.mean[pred.periods.indexOf(q4)],
-      reason: null,
-    });
-  }
-
-  const sepMgmt = firstScores.points.management;
-  const oct = spec.decisions.find((d) => d.decision === october);
-  const octMgmt = visibleGuidance(spec.guidance, issuer, 'fcf', q4, oct.cutoff, 'management').value;
+  const frozen = { target: 'Juniper Packaging FCF (USD)', period: q4, decision: september };
+  const revised = at('2025-10-03-h0').management.value;
   const update = api.explainForecast({
-    target: 'Juniper Packaging FCF (USD)',
-    period: q4,
-    decision: september,
-    components: [{ model: 'management', weight: 1, forecast: sepMgmt }],
+    ...frozen,
+    components: [{ model: 'management', weight: 1, forecast: issued.management.value }],
     update: {
       decision: october,
-      components: [{ model: 'management', weight: 1, forecast: octMgmt, assumptions: octMgmt }],
+      components: [{ model: 'management', weight: 1, forecast: revised, assumptions: revised }],
     },
   });
   close(update.update.assumptions, -2_000_000);
 
-  const [firstActual, latestActual] = actuals
-    .filter((a) => a.period === q4)
+  const [first, latest] = archive.filings
+    .filter((r) => r.period === q4)
     .sort((a, b) => a.available - b.available);
-  const actualOutcome = {
-    first: firstActual.value,
-    first_day: firstActual.available,
-    latest: latestActual.value,
-    latest_day: latestActual.available,
+  const actual = {
+    first: first.value,
+    first_day: first.available,
+    latest: latest.value,
+    latest_day: latest.available,
   };
   const miss = api.explainForecast({
-    target: 'Juniper Packaging FCF (USD)',
-    period: q4,
-    decision: september,
+    ...frozen,
     components: [
-      { model: 'management', weight: 0.8, forecast: sepMgmt },
-      { model: 'supplied', weight: 0.2, forecast: firstScores.points.supplied },
+      { model: 'management', weight: 0.8, forecast: issued.management.value },
+      { model: 'supplied', weight: 0.2, forecast: issued.supplied.value },
     ],
-    actual: actualOutcome,
+    actual,
   });
   close(miss.forecast, 9_200_000);
   close(miss.error.first_error, 5_200_000);
   close(miss.error.latest_error, 6_200_000);
 
-  const realizedRows = visibleMacroRows(spec.releases, q4, 20500)
-    .filter(([p]) => p > sepHistory.at(-1)[0] && p <= q4)
-    .map(([, row]) => row);
+  const lastFiled = study.filed.at(-1)[0];
   const dynamicMiss = api.explainForecast({
-    target: 'Juniper Packaging FCF (USD)',
-    period: q4,
-    decision: september,
-    actual: actualOutcome,
+    ...frozen,
+    actual,
     components: [
       {
         model: 'dynamic',
         weight: 1,
-        forecast: baseDynamicQ4,
+        forecast: issued.dynamic.value,
         projection: {
-          fit: sepFit,
+          fit: study.fit,
           initial: {
-            last_period: sepHistory.at(-1)[0],
-            history: sepHistory.map(([, v]) => v),
-            drivers: baseDrivers.filter(([p]) => p <= q4).map(([, row]) => row),
+            last_period: lastFiled,
+            history: study.filed.map(([, v]) => v),
+            drivers: cases[0].drivers.filter(([p]) => p <= q4).map(([, row]) => row),
           },
-          realized: realizedRows,
+          realized: archive
+            .at(asOf)
+            .macro.filter(([p]) => p > lastFiled && p <= q4)
+            .map(([, row]) => row),
         },
       },
     ],
@@ -438,14 +415,27 @@ export function runQuarterlyBorrower(spec, full = false, api = econ) {
     dynamicMiss.error.latest_error
   );
 
+  const targets = new Map(book.schedule.map((s) => [s.id, s]));
   return {
     issuer,
     decisions: decisions.length,
-    paths: sepVar.paths.map(({ name, names, first, mean }) => ({ name, names, first, mean })),
-    fcf_outlook_usd: fcfOutlook,
-    q4_fcf_updates: q4Updates,
-    first_errors_usd: firstScores.bias,
-    revised_errors_usd: latestScores.bias,
+    ...book,
+    scores: score(archive, book),
+    paths: study.outlook.paths.map(({ name, names, first: start, mean }) => ({
+      name,
+      names,
+      first: start,
+      mean,
+    })),
+    fcf_outlook_usd: [outlook('base', base), outlook('downside', downside)],
+    q4_fcf_updates: book.forecasts
+      .filter((f) => {
+        const { period, decision } = targets.get(f.schedule_id);
+        return f.model === 'dynamic' && period === q4 && decision >= september;
+      })
+      .map((f) => ({ decision: targets.get(f.schedule_id).decision, value: f.value })),
+    first_errors_usd: firstErrors,
+    revised_errors_usd: latestErrors,
     combined_q4_usd: combination.point,
     guidance_change: update.update.change,
     prescribed_weights: miss,

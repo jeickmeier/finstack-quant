@@ -24,7 +24,7 @@ Rust unless a host file is given.
 | Q6 | Covered | `dependence::exact_fit_issuers_stay_excluded_when_outcome_units_change` |
 | Q7 | Covered | `var::var_stationarity_decision_has_a_margin_at_unit_roots`, `forecast::scenarios::tests::unit_root_with_innovations_withholds_the_macro_path` |
 | Q8 | Covered | `state_space::exact_observations_leave_no_density_for_a_repeat_even_after_gaps`, `state_space::tiny_independent_noise_still_gives_a_density` |
-| Q9 | Retired | Gap: no test that a late value of an unused driver leaves the borrower forecast unchanged. The full replay adds it. |
+| Q9 | Retired | `replay::late_values_of_unused_series_leave_the_forecast_unchanged` in the [replay tests](../forecast/replay.rs) |
 | Q10 | Covered | `forecast::nowcast::tests::juniper_nowcast_uncertainty_tracks_the_current_monthly_outage`, `forecast::nowcast::tests::replay_matches_the_missing_feed_and_delayed_target_lag` |
 | Q11 | Covered | `forecast::scenarios::tests::distant_guidance_preserves_the_conditioned_marginal_on_the_requested_dates` and [quarterly_borrower.test.mjs](../../../../finstack-quant-wasm/tests/facade/quarterly_borrower.test.mjs) |
 | Q12 | Covered | `evaluation::tests::crossing_tests::crossed_evidence_and_explicit_intervals_are_distinct` |

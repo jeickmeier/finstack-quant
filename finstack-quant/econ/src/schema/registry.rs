@@ -33,12 +33,12 @@ use crate::{
     PredictMigrationFit, PredictMigrationSpec, PredictMixedFit, PredictMixedSpec,
     PredictPenalizedFit, PredictPenalizedSpec, PredictSurvivalFit, PredictSurvivalSpec, Prediction,
     PredictiveFit, PredictiveSpec, ProjectionFit, QuantileFit, QuantilePrediction, QuantileSpec,
-    RdFit, RdSpec, RecalibrateFit, RecalibrateSpec, RegimeFit, RegimeSpec, ReversionReport,
-    ReversionSpec, RiskBacktest, RiskReplay, RiskReplaySpec, RiskSpec, RobustFit, RobustSpec,
-    RollingFit, RollingSpec, Sample, SampleSpec, SelectionSpec, SelectionTest, SharpeSpec,
-    SharpeTest, SignalSpec, SignalStudy, SpreadStudy, SpreadStudySpec, SurvivalFit, SurvivalSpec,
-    ThresholdFit, ThresholdSpec, VarFit, VarSpec, VarianceRatioTest, VecmFit, VecmSpec,
-    VolatilityForecast, VolatilitySpec, WaldSpec, WaldTest,
+    RdFit, RdSpec, RecalibrateFit, RecalibrateSpec, RegimeFit, RegimeSpec, ReleaseRow,
+    ReleasesAsOfSpec, ReversionReport, ReversionSpec, RiskBacktest, RiskReplay, RiskReplaySpec,
+    RiskSpec, RobustFit, RobustSpec, RollingFit, RollingSpec, Sample, SampleSpec, SelectionSpec,
+    SelectionTest, SharpeSpec, SharpeTest, SignalSpec, SignalStudy, SpreadStudy, SpreadStudySpec,
+    SurvivalFit, SurvivalSpec, ThresholdFit, ThresholdSpec, VarFit, VarSpec, VarianceRatioTest,
+    VecmFit, VecmSpec, VolatilityForecast, VolatilitySpec, WaldSpec, WaldTest,
 };
 
 macro_rules! econ_schema {
@@ -1134,6 +1134,20 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Chronological response levels, explanatory rows and autoregressive settings on a common time grid.",
         series::regime_example()
+    ),
+    econ_schema!(
+        ReleaseRow,
+        "release_row",
+        Output,
+        "Latest visible value, source ID and publication day of each requested series in one quarter.",
+        forecast::release_row()?
+    ),
+    econ_schema!(
+        ReleasesAsOfSpec,
+        "releases_as_of_spec",
+        Input,
+        "Dated release archive, entity, series names, last quarter and information cutoff.",
+        forecast::releases_as_of_spec()
     ),
     econ_schema!(
         ReversionReport,
