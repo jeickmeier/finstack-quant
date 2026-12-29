@@ -1,54 +1,1302 @@
 {
   "$defs": {
-    "ScorecardMetric": {
+    "AnalystScore": {
       "additionalProperties": false,
-      "description": "Definition of a scorecard metric.",
+      "description": "A grade entered by an analyst.",
       "properties": {
-        "description": {
-          "description": "Description",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "formula": {
-          "description": "Formula to calculate the metric (DSL syntax)",
+        "rating": {
+          "description": "Grade on the scale of the factor's group.",
           "type": "string"
         },
-        "name": {
-          "description": "Metric name",
+        "rationale": {
+          "description": "Why, never blank.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rating",
+        "rationale"
+      ],
+      "type": "object"
+    },
+    "Currency": {
+      "description": "ISO 4217 currency enumeration",
+      "oneOf": [
+        {
+          "const": "AED",
+          "description": "UAE Dirham (784)",
           "type": "string"
         },
-        "thresholds": {
-          "additionalProperties": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "format": "double",
-                "type": "number"
+        {
+          "const": "AFN",
+          "description": "Afghani (971)",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Lek (8)",
+          "type": "string"
+        },
+        {
+          "const": "AMD",
+          "description": "Armenian Dram (51)",
+          "type": "string"
+        },
+        {
+          "const": "ANG",
+          "description": "Netherlands Antillean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "AOA",
+          "description": "Kwanza (973)",
+          "type": "string"
+        },
+        {
+          "const": "ARS",
+          "description": "Argentine Peso (32)",
+          "type": "string"
+        },
+        {
+          "const": "AUD",
+          "description": "Australian Dollar (36)",
+          "type": "string"
+        },
+        {
+          "const": "AWG",
+          "description": "Aruban Florin (533)",
+          "type": "string"
+        },
+        {
+          "const": "AZN",
+          "description": "Azerbaijan Manat (944)",
+          "type": "string"
+        },
+        {
+          "const": "BAM",
+          "description": "Convertible Mark (977)",
+          "type": "string"
+        },
+        {
+          "const": "BBD",
+          "description": "Barbados Dollar (52)",
+          "type": "string"
+        },
+        {
+          "const": "BDT",
+          "description": "Taka (50)",
+          "type": "string"
+        },
+        {
+          "const": "BGN",
+          "description": "Bulgarian Lev (975)",
+          "type": "string"
+        },
+        {
+          "const": "BHD",
+          "description": "Bahraini Dinar (48)",
+          "type": "string"
+        },
+        {
+          "const": "BIF",
+          "description": "Burundi Franc (108)",
+          "type": "string"
+        },
+        {
+          "const": "BMD",
+          "description": "Bermudian Dollar (60)",
+          "type": "string"
+        },
+        {
+          "const": "BND",
+          "description": "Brunei Dollar (96)",
+          "type": "string"
+        },
+        {
+          "const": "BOB",
+          "description": "Boliviano (68)",
+          "type": "string"
+        },
+        {
+          "const": "BRL",
+          "description": "Brazilian Real (986)",
+          "type": "string"
+        },
+        {
+          "const": "BSD",
+          "description": "Bahamian Dollar (44)",
+          "type": "string"
+        },
+        {
+          "const": "BTN",
+          "description": "Ngultrum (64)",
+          "type": "string"
+        },
+        {
+          "const": "BWP",
+          "description": "Pula (72)",
+          "type": "string"
+        },
+        {
+          "const": "BYN",
+          "description": "Belarusian Ruble (933)",
+          "type": "string"
+        },
+        {
+          "const": "BZD",
+          "description": "Belize Dollar (84)",
+          "type": "string"
+        },
+        {
+          "const": "CAD",
+          "description": "Canadian Dollar (124)",
+          "type": "string"
+        },
+        {
+          "const": "CDF",
+          "description": "Congolese Franc (976)",
+          "type": "string"
+        },
+        {
+          "const": "CHF",
+          "description": "Swiss Franc (756)",
+          "type": "string"
+        },
+        {
+          "const": "CLF",
+          "description": "Unidad de Fomento (990)",
+          "type": "string"
+        },
+        {
+          "const": "CLP",
+          "description": "Chilean Peso (152)",
+          "type": "string"
+        },
+        {
+          "const": "CNY",
+          "description": "Yuan Renminbi (156)",
+          "type": "string"
+        },
+        {
+          "const": "COP",
+          "description": "Colombian Peso (170)",
+          "type": "string"
+        },
+        {
+          "const": "CRC",
+          "description": "Costa Rican Colon (188)",
+          "type": "string"
+        },
+        {
+          "const": "CUC",
+          "description": "Peso Convertible (931)",
+          "type": "string"
+        },
+        {
+          "const": "CUP",
+          "description": "Cuban Peso (192)",
+          "type": "string"
+        },
+        {
+          "const": "CVE",
+          "description": "Cabo Verde Escudo (132)",
+          "type": "string"
+        },
+        {
+          "const": "CZK",
+          "description": "Czech Koruna (203)",
+          "type": "string"
+        },
+        {
+          "const": "DJF",
+          "description": "Djibouti Franc (262)",
+          "type": "string"
+        },
+        {
+          "const": "DKK",
+          "description": "Danish Krone (208)",
+          "type": "string"
+        },
+        {
+          "const": "DOP",
+          "description": "Dominican Peso (214)",
+          "type": "string"
+        },
+        {
+          "const": "DZD",
+          "description": "Algerian Dinar (12)",
+          "type": "string"
+        },
+        {
+          "const": "EGP",
+          "description": "Egyptian Pound (818)",
+          "type": "string"
+        },
+        {
+          "const": "ERN",
+          "description": "Nakfa (232)",
+          "type": "string"
+        },
+        {
+          "const": "ETB",
+          "description": "Ethiopian Birr (230)",
+          "type": "string"
+        },
+        {
+          "const": "EUR",
+          "description": "Euro (978)",
+          "type": "string"
+        },
+        {
+          "const": "FJD",
+          "description": "Fiji Dollar (242)",
+          "type": "string"
+        },
+        {
+          "const": "FKP",
+          "description": "Falkland Islands Pound (238)",
+          "type": "string"
+        },
+        {
+          "const": "GBP",
+          "description": "Pound Sterling (826)",
+          "type": "string"
+        },
+        {
+          "const": "GEL",
+          "description": "Lari (981)",
+          "type": "string"
+        },
+        {
+          "const": "GHS",
+          "description": "Ghana Cedi (936)",
+          "type": "string"
+        },
+        {
+          "const": "GIP",
+          "description": "Gibraltar Pound (292)",
+          "type": "string"
+        },
+        {
+          "const": "GMD",
+          "description": "Dalasi (270)",
+          "type": "string"
+        },
+        {
+          "const": "GNF",
+          "description": "Guinean Franc (324)",
+          "type": "string"
+        },
+        {
+          "const": "GTQ",
+          "description": "Quetzal (320)",
+          "type": "string"
+        },
+        {
+          "const": "GYD",
+          "description": "Guyana Dollar (328)",
+          "type": "string"
+        },
+        {
+          "const": "HKD",
+          "description": "Hong Kong Dollar (344)",
+          "type": "string"
+        },
+        {
+          "const": "HNL",
+          "description": "Lempira (340)",
+          "type": "string"
+        },
+        {
+          "const": "HRK",
+          "description": "Kuna (191)",
+          "type": "string"
+        },
+        {
+          "const": "HTG",
+          "description": "Gourde (332)",
+          "type": "string"
+        },
+        {
+          "const": "HUF",
+          "description": "Forint (348)",
+          "type": "string"
+        },
+        {
+          "const": "IDR",
+          "description": "Rupiah (360)",
+          "type": "string"
+        },
+        {
+          "const": "ILS",
+          "description": "New Israeli Sheqel (376)",
+          "type": "string"
+        },
+        {
+          "const": "INR",
+          "description": "Indian Rupee (356)",
+          "type": "string"
+        },
+        {
+          "const": "IQD",
+          "description": "Iraqi Dinar (368)",
+          "type": "string"
+        },
+        {
+          "const": "IRR",
+          "description": "Iranian Rial (364)",
+          "type": "string"
+        },
+        {
+          "const": "ISK",
+          "description": "Iceland Krona (352)",
+          "type": "string"
+        },
+        {
+          "const": "JMD",
+          "description": "Jamaican Dollar (388)",
+          "type": "string"
+        },
+        {
+          "const": "JOD",
+          "description": "Jordanian Dinar (400)",
+          "type": "string"
+        },
+        {
+          "const": "JPY",
+          "description": "Yen (392)",
+          "type": "string"
+        },
+        {
+          "const": "KES",
+          "description": "Kenyan Shilling (404)",
+          "type": "string"
+        },
+        {
+          "const": "KGS",
+          "description": "Som (417)",
+          "type": "string"
+        },
+        {
+          "const": "KHR",
+          "description": "Riel (116)",
+          "type": "string"
+        },
+        {
+          "const": "KMF",
+          "description": "Comorian Franc (174)",
+          "type": "string"
+        },
+        {
+          "const": "KPW",
+          "description": "North Korean Won (408)",
+          "type": "string"
+        },
+        {
+          "const": "KRW",
+          "description": "Won (410)",
+          "type": "string"
+        },
+        {
+          "const": "KWD",
+          "description": "Kuwaiti Dinar (414)",
+          "type": "string"
+        },
+        {
+          "const": "KYD",
+          "description": "Cayman Islands Dollar (136)",
+          "type": "string"
+        },
+        {
+          "const": "KZT",
+          "description": "Tenge (398)",
+          "type": "string"
+        },
+        {
+          "const": "LAK",
+          "description": "Lao Kip (418)",
+          "type": "string"
+        },
+        {
+          "const": "LBP",
+          "description": "Lebanese Pound (422)",
+          "type": "string"
+        },
+        {
+          "const": "LKR",
+          "description": "Sri Lanka Rupee (144)",
+          "type": "string"
+        },
+        {
+          "const": "LRD",
+          "description": "Liberian Dollar (430)",
+          "type": "string"
+        },
+        {
+          "const": "LSL",
+          "description": "Loti (426)",
+          "type": "string"
+        },
+        {
+          "const": "LYD",
+          "description": "Libyan Dinar (434)",
+          "type": "string"
+        },
+        {
+          "const": "MAD",
+          "description": "Moroccan Dirham (504)",
+          "type": "string"
+        },
+        {
+          "const": "MDL",
+          "description": "Moldovan Leu (498)",
+          "type": "string"
+        },
+        {
+          "const": "MGA",
+          "description": "Malagasy Ariary (969)",
+          "type": "string"
+        },
+        {
+          "const": "MKD",
+          "description": "Denar (807)",
+          "type": "string"
+        },
+        {
+          "const": "MMK",
+          "description": "Kyat (104)",
+          "type": "string"
+        },
+        {
+          "const": "MNT",
+          "description": "Tugrik (496)",
+          "type": "string"
+        },
+        {
+          "const": "MOP",
+          "description": "Pataca (446)",
+          "type": "string"
+        },
+        {
+          "const": "MRU",
+          "description": "Ouguiya (929)",
+          "type": "string"
+        },
+        {
+          "const": "MUR",
+          "description": "Mauritius Rupee (480)",
+          "type": "string"
+        },
+        {
+          "const": "MVR",
+          "description": "Rufiyaa (462)",
+          "type": "string"
+        },
+        {
+          "const": "MWK",
+          "description": "Malawi Kwacha (454)",
+          "type": "string"
+        },
+        {
+          "const": "MXN",
+          "description": "Mexican Peso (484)",
+          "type": "string"
+        },
+        {
+          "const": "MYR",
+          "description": "Malaysian Ringgit (458)",
+          "type": "string"
+        },
+        {
+          "const": "MZN",
+          "description": "Mozambique Metical (943)",
+          "type": "string"
+        },
+        {
+          "const": "NAD",
+          "description": "Namibia Dollar (516)",
+          "type": "string"
+        },
+        {
+          "const": "NGN",
+          "description": "Naira (566)",
+          "type": "string"
+        },
+        {
+          "const": "NIO",
+          "description": "Cordoba Oro (558)",
+          "type": "string"
+        },
+        {
+          "const": "NOK",
+          "description": "Norwegian Krone (578)",
+          "type": "string"
+        },
+        {
+          "const": "NPR",
+          "description": "Nepalese Rupee (524)",
+          "type": "string"
+        },
+        {
+          "const": "NZD",
+          "description": "New Zealand Dollar (554)",
+          "type": "string"
+        },
+        {
+          "const": "OMR",
+          "description": "Rial Omani (512)",
+          "type": "string"
+        },
+        {
+          "const": "PAB",
+          "description": "Balboa (590)",
+          "type": "string"
+        },
+        {
+          "const": "PEN",
+          "description": "Sol (604)",
+          "type": "string"
+        },
+        {
+          "const": "PGK",
+          "description": "Kina (598)",
+          "type": "string"
+        },
+        {
+          "const": "PHP",
+          "description": "Philippine Peso (608)",
+          "type": "string"
+        },
+        {
+          "const": "PKR",
+          "description": "Pakistan Rupee (586)",
+          "type": "string"
+        },
+        {
+          "const": "PLN",
+          "description": "Zloty (985)",
+          "type": "string"
+        },
+        {
+          "const": "PYG",
+          "description": "Guarani (600)",
+          "type": "string"
+        },
+        {
+          "const": "QAR",
+          "description": "Qatari Rial (634)",
+          "type": "string"
+        },
+        {
+          "const": "RON",
+          "description": "Romanian Leu (946)",
+          "type": "string"
+        },
+        {
+          "const": "RSD",
+          "description": "Serbian Dinar (941)",
+          "type": "string"
+        },
+        {
+          "const": "RUB",
+          "description": "Russian Ruble (643)",
+          "type": "string"
+        },
+        {
+          "const": "RWF",
+          "description": "Rwanda Franc (646)",
+          "type": "string"
+        },
+        {
+          "const": "SAR",
+          "description": "Saudi Riyal (682)",
+          "type": "string"
+        },
+        {
+          "const": "SBD",
+          "description": "Solomon Islands Dollar (90)",
+          "type": "string"
+        },
+        {
+          "const": "SCR",
+          "description": "Seychelles Rupee (690)",
+          "type": "string"
+        },
+        {
+          "const": "SDG",
+          "description": "Sudanese Pound (938)",
+          "type": "string"
+        },
+        {
+          "const": "SEK",
+          "description": "Swedish Krona (752)",
+          "type": "string"
+        },
+        {
+          "const": "SGD",
+          "description": "Singapore Dollar (702)",
+          "type": "string"
+        },
+        {
+          "const": "SHP",
+          "description": "Saint Helena Pound (654)",
+          "type": "string"
+        },
+        {
+          "const": "SLE",
+          "description": "Leone (925)",
+          "type": "string"
+        },
+        {
+          "const": "SLL",
+          "description": "Leone (694)",
+          "type": "string"
+        },
+        {
+          "const": "SOS",
+          "description": "Somali Shilling (706)",
+          "type": "string"
+        },
+        {
+          "const": "SRD",
+          "description": "Surinam Dollar (968)",
+          "type": "string"
+        },
+        {
+          "const": "SSP",
+          "description": "South Sudanese Pound (728)",
+          "type": "string"
+        },
+        {
+          "const": "STN",
+          "description": "Dobra (930)",
+          "type": "string"
+        },
+        {
+          "const": "SYP",
+          "description": "Syrian Pound (760)",
+          "type": "string"
+        },
+        {
+          "const": "SZL",
+          "description": "Lilangeni (748)",
+          "type": "string"
+        },
+        {
+          "const": "THB",
+          "description": "Baht (764)",
+          "type": "string"
+        },
+        {
+          "const": "TJS",
+          "description": "Somoni (972)",
+          "type": "string"
+        },
+        {
+          "const": "TMT",
+          "description": "Turkmenistan New Manat (934)",
+          "type": "string"
+        },
+        {
+          "const": "TND",
+          "description": "Tunisian Dinar (788)",
+          "type": "string"
+        },
+        {
+          "const": "TOP",
+          "description": "Pa'anga (776)",
+          "type": "string"
+        },
+        {
+          "const": "TRY",
+          "description": "Turkish Lira (949)",
+          "type": "string"
+        },
+        {
+          "const": "TTD",
+          "description": "Trinidad and Tobago Dollar (780)",
+          "type": "string"
+        },
+        {
+          "const": "TWD",
+          "description": "New Taiwan Dollar (901)",
+          "type": "string"
+        },
+        {
+          "const": "TZS",
+          "description": "Tanzanian Shilling (834)",
+          "type": "string"
+        },
+        {
+          "const": "UAH",
+          "description": "Hryvnia (980)",
+          "type": "string"
+        },
+        {
+          "const": "UGX",
+          "description": "Uganda Shilling (800)",
+          "type": "string"
+        },
+        {
+          "const": "USD",
+          "description": "US Dollar (840)",
+          "type": "string"
+        },
+        {
+          "const": "UYU",
+          "description": "Peso Uruguayo (858)",
+          "type": "string"
+        },
+        {
+          "const": "UZS",
+          "description": "Uzbekistan Sum (860)",
+          "type": "string"
+        },
+        {
+          "const": "VED",
+          "description": "Bolívar Soberano (926)",
+          "type": "string"
+        },
+        {
+          "const": "VES",
+          "description": "Bolívar Soberano (928)",
+          "type": "string"
+        },
+        {
+          "const": "VND",
+          "description": "Dong (704)",
+          "type": "string"
+        },
+        {
+          "const": "VUV",
+          "description": "Vatu (548)",
+          "type": "string"
+        },
+        {
+          "const": "WST",
+          "description": "Tala (882)",
+          "type": "string"
+        },
+        {
+          "const": "XAF",
+          "description": "CFA Franc BEAC (950)",
+          "type": "string"
+        },
+        {
+          "const": "XCD",
+          "description": "East Caribbean Dollar (951)",
+          "type": "string"
+        },
+        {
+          "const": "XCG",
+          "description": "Caribbean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "XOF",
+          "description": "CFA Franc BCEAO (952)",
+          "type": "string"
+        },
+        {
+          "const": "XPF",
+          "description": "CFP Franc (953)",
+          "type": "string"
+        },
+        {
+          "const": "YER",
+          "description": "Yemeni Rial (886)",
+          "type": "string"
+        },
+        {
+          "const": "ZAR",
+          "description": "Rand (710)",
+          "type": "string"
+        },
+        {
+          "const": "ZMW",
+          "description": "Zambian Kwacha (967)",
+          "type": "string"
+        },
+        {
+          "const": "ZWG",
+          "description": "Zimbabwe Gold (924)",
+          "type": "string"
+        },
+        {
+          "const": "ZWL",
+          "description": "Zimbabwe Dollar (932)",
+          "type": "string"
+        }
+      ]
+    },
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "FactorScoring": {
+      "description": "Where a factor's grade comes from.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A formula on the statement model, graded by bands.",
+          "properties": {
+            "bands": {
+              "additionalProperties": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  {
+                    "format": "double",
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
+              "description": "Inclusive `[low, high]` range of each grade. The ranges must follow the\nscale's order and touch, so that they cover one domain. A value on a\nshared end gets the better grade, and one outside the domain has none.",
+              "type": "object"
+            },
+            "direction": {
+              "$ref": "#/$defs/MetricDirection",
+              "description": "Which end of the values is better."
+            },
+            "formula": {
+              "description": "Statement formula, such as `debt / ttm(ebitda)`.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "metric",
+              "type": "string"
+            },
+            "unit": {
+              "$ref": "#/$defs/NodeValueType",
+              "description": "Units the formula must have in the model."
+            }
           },
-          "default": {},
-          "description": "Rating thresholds: rating → [min, max]",
+          "required": [
+            "kind",
+            "formula",
+            "unit",
+            "direction",
+            "bands"
+          ],
           "type": "object"
         },
-        "weight": {
-          "default": 1.0,
-          "description": "Weight in overall score (0.0 to 1.0)",
+        {
+          "additionalProperties": false,
+          "description": "A grade the analyst enters in [`ScorecardConfig::analyst_scores`].",
+          "properties": {
+            "kind": {
+              "const": "analyst",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MetricDirection": {
+      "description": "Which end of a metric's values is better.",
+      "oneOf": [
+        {
+          "const": "higher_is_better",
+          "description": "Higher values are better, as for coverage.",
+          "type": "string"
+        },
+        {
+          "const": "lower_is_better",
+          "description": "Lower values are better, as for leverage.",
+          "type": "string"
+        }
+      ]
+    },
+    "NodeValueType": {
+      "description": "Node value type classification.\n\nDetermines whether a node represents monetary values (with a specific currency)\nor scalar values (ratios, percentages, counts, etc.).",
+      "oneOf": [
+        {
+          "description": "Monetary value with a specific currency (e.g., revenue, costs, balance sheet items)",
+          "properties": {
+            "currency": {
+              "$ref": "#/$defs/Currency",
+              "description": "Currency of the monetary value"
+            },
+            "type": {
+              "const": "monetary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "currency"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Unitless scalar value (e.g., ratios, percentages, counts)",
+          "properties": {
+            "type": {
+              "const": "scalar",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NotchAdjustment": {
+      "additionalProperties": false,
+      "description": "A dated change of the grade by whole notches.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date of the decision."
+        },
+        "name": {
+          "description": "Name of the template's [`NotchRule`].",
+          "type": "string"
+        },
+        "notches": {
+          "description": "Notches, positive to raise the grade.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "rationale": {
+          "description": "Why, never blank.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "notches",
+        "date",
+        "rationale"
+      ],
+      "type": "object"
+    },
+    "NotchRule": {
+      "additionalProperties": false,
+      "description": "One notch adjustment a [`ScorecardTemplate`] allows.",
+      "properties": {
+        "max_down": {
+          "description": "Most notches it may lower the grade.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_up": {
+          "description": "Most notches it may raise the grade.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Name, unique in the template.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "max_up",
+        "max_down"
+      ],
+      "type": "object"
+    },
+    "PeriodId": {
+      "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
+      "type": "string"
+    },
+    "RatingLevel": {
+      "additionalProperties": false,
+      "description": "One band of a scorecard scale: a label, its representative score and the\nband's lower bound.",
+      "properties": {
+        "min_score": {
+          "description": "Inclusive lower bound of the band on the 0–100 scale.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Band label, for example `AAA` or `Aaa`; outer whitespace trimmed.",
+          "type": "string"
+        },
+        "score": {
+          "description": "Representative score of the band on the inclusive 0–100 scale.",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
         "name",
-        "formula"
+        "score",
+        "min_score"
+      ],
+      "type": "object"
+    },
+    "RatingScaleEntry": {
+      "additionalProperties": false,
+      "description": "One registered scale with its identifier and provenance.",
+      "properties": {
+        "id": {
+          "description": "Scale identifier, outer-trimmed and ASCII-lowercased.",
+          "type": "string"
+        },
+        "scale": {
+          "$ref": "#/$defs/ScorecardScale",
+          "description": "The scale definition."
+        },
+        "source": {
+          "description": "Provenance of the scale's numbers (policy, owner, vintage).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "scale"
+      ],
+      "type": "object"
+    },
+    "ScorecardAggregation": {
+      "description": "How group results give the grade.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The weighted average score, classified on the template's scale.",
+          "properties": {
+            "kind": {
+              "const": "weighted",
+              "type": "string"
+            },
+            "weights": {
+              "additionalProperties": {
+                "format": "double",
+                "type": "number"
+              },
+              "description": "Weight of every group, not negative, with one above zero. Zero turns the\ngroup off.",
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "weights"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A table of two group results, such as business risk by financial risk.",
+          "properties": {
+            "columns": {
+              "description": "Group whose grade picks the column.",
+              "type": "string"
+            },
+            "grades": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "description": "Grade by row and then column. Every pair needs one.",
+              "type": "object"
+            },
+            "kind": {
+              "const": "matrix",
+              "type": "string"
+            },
+            "rows": {
+              "description": "Group whose grade picks the row.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "rows",
+            "columns",
+            "grades"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ScorecardFactor": {
+      "additionalProperties": false,
+      "description": "One factor of a [`ScorecardGroup`].",
+      "properties": {
+        "description": {
+          "description": "What the factor measures.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name, unique in the template.",
+          "type": "string"
+        },
+        "scoring": {
+          "$ref": "#/$defs/FactorScoring",
+          "description": "Where the factor's grade comes from."
+        },
+        "weight": {
+          "description": "Weight relative to the other factors of the group, not negative. Zero turns\nthe factor off; each group needs one above zero.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "weight",
+        "scoring"
+      ],
+      "type": "object"
+    },
+    "ScorecardGroup": {
+      "additionalProperties": false,
+      "description": "Factors that are scored together.",
+      "properties": {
+        "factors": {
+          "description": "Factors of the group.",
+          "items": {
+            "$ref": "#/$defs/ScorecardFactor"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "name": {
+          "description": "Name, unique in the template.",
+          "type": "string"
+        },
+        "rating_scale": {
+          "description": "Scale of the group's factors and result. Defaults to the template's\n`rating_scale`, which a weighted aggregation requires.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "factors"
+      ],
+      "type": "object"
+    },
+    "ScorecardScale": {
+      "additionalProperties": false,
+      "description": "Scorecard rating-scale definition: a named, best-to-worst list of bands\nthat covers the whole `[0, 100]` score domain.\n\nNamed `ScorecardScale` (rather than just `RatingScale`) to disambiguate\nfrom `finstack_quant_models::credit::migration::RatingScale`, which models\nthe ordered state set of a credit-migration / transition matrix.",
+      "properties": {
+        "description": {
+          "description": "Human-readable description.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ratings": {
+          "description": "Bands ordered best to worst.",
+          "items": {
+            "$ref": "#/$defs/RatingLevel"
+          },
+          "type": "array"
+        },
+        "scale_name": {
+          "description": "Scale name, for example `Internal corporate`; outer whitespace trimmed.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scale_name",
+        "ratings"
+      ],
+      "type": "object"
+    },
+    "ScorecardTemplate": {
+      "additionalProperties": false,
+      "description": "A versioned method for an internal credit score.\n\nThe result is an internal score, never an agency rating. A published agency\ngrid may be entered only by a caller who is licensed to use it.",
+      "properties": {
+        "adjustments": {
+          "description": "Notch adjustments the method allows.",
+          "items": {
+            "$ref": "#/$defs/NotchRule"
+          },
+          "type": "array"
+        },
+        "aggregation": {
+          "$ref": "#/$defs/ScorecardAggregation",
+          "description": "How the groups give a grade."
+        },
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date of the edition."
+        },
+        "edition": {
+          "description": "Edition or version.",
+          "type": "string"
+        },
+        "groups": {
+          "description": "Groups of factors.",
+          "items": {
+            "$ref": "#/$defs/ScorecardGroup"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "max_total_notches": {
+          "description": "Most notches, up or down, that all adjustments together may move the grade.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "min_evidence": {
+          "description": "Smallest share of the weight, above 0 and at most 1, that needs evidence for\nan advisory partial grade. Without it all evidence is required.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name of the method.",
+          "type": "string"
+        },
+        "rating_scale": {
+          "description": "Id of the scale of the final grade. One notch is one level of it.",
+          "type": "string"
+        },
+        "scales": {
+          "description": "Rating scales the method uses, by id.",
+          "items": {
+            "$ref": "#/$defs/RatingScaleEntry"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "source": {
+          "description": "Who published the method, or the policy it comes from.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "edition",
+        "date",
+        "scales",
+        "rating_scale",
+        "groups",
+        "aggregation"
       ],
       "type": "object"
     }
@@ -56,66 +1304,279 @@
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Configuration for credit scorecard analysis.",
+  "description": "A scorecard template applied to one borrower and period.",
   "examples": [
     {
-      "metrics": [
+      "adjustments": [
         {
-          "description": "Debt / EBITDA",
-          "formula": "leverage",
-          "name": "leverage",
-          "thresholds": {
-            "A": [
-              0.0,
-              3.5
-            ],
-            "B": [
-              3.5,
-              5.0
-            ],
-            "C": [
-              5.0,
-              100.0
-            ]
-          },
-          "weight": 1.0
+          "date": "2026-02-01",
+          "name": "liquidity",
+          "notches": -1,
+          "rationale": "The revolver matures within a year"
         }
       ],
-      "min_rating": "B",
+      "analyst_scores": {
+        "diversification": {
+          "rating": "Fair",
+          "rationale": "Two product lines"
+        },
+        "earnings_stability": {
+          "rating": "Strong",
+          "rationale": "Long contracts"
+        },
+        "market_position": {
+          "rating": "Strong",
+          "rationale": "Leading share in two regions"
+        }
+      },
+      "min_rating": "4",
       "period": "2025Q4",
-      "rating_scale": "illustrative"
+      "template": {
+        "adjustments": [
+          {
+            "max_down": 2,
+            "max_up": 0,
+            "name": "liquidity"
+          },
+          {
+            "max_down": 1,
+            "max_up": 0,
+            "name": "governance"
+          },
+          {
+            "max_down": 1,
+            "max_up": 1,
+            "name": "peer_comparison"
+          }
+        ],
+        "aggregation": {
+          "columns": "financial_risk",
+          "grades": {
+            "Fair": {
+              "Fair": "4",
+              "Strong": "2",
+              "Weak": "5"
+            },
+            "Strong": {
+              "Fair": "2",
+              "Strong": "1",
+              "Weak": "4"
+            },
+            "Weak": {
+              "Fair": "5",
+              "Strong": "4",
+              "Weak": "7"
+            }
+          },
+          "kind": "matrix",
+          "rows": "business_risk"
+        },
+        "date": "2026-12-29",
+        "edition": "1",
+        "groups": [
+          {
+            "factors": [
+              {
+                "description": "Share, pricing power and barriers to entry",
+                "name": "market_position",
+                "scoring": {
+                  "kind": "analyst"
+                },
+                "weight": 0.4
+              },
+              {
+                "description": "Spread of products, customers and regions",
+                "name": "diversification",
+                "scoring": {
+                  "kind": "analyst"
+                },
+                "weight": 0.3
+              },
+              {
+                "description": "How far earnings fall in a downturn",
+                "name": "earnings_stability",
+                "scoring": {
+                  "kind": "analyst"
+                },
+                "weight": 0.3
+              }
+            ],
+            "name": "business_risk",
+            "rating_scale": "risk_profile"
+          },
+          {
+            "factors": [
+              {
+                "description": "Debt over EBITDA of the last twelve months",
+                "name": "leverage",
+                "scoring": {
+                  "bands": {
+                    "Fair": [
+                      3.0,
+                      5.0
+                    ],
+                    "Strong": [
+                      0.0,
+                      3.0
+                    ],
+                    "Weak": [
+                      5.0,
+                      20.0
+                    ]
+                  },
+                  "direction": "lower_is_better",
+                  "formula": "leverage",
+                  "kind": "metric",
+                  "unit": {
+                    "type": "scalar"
+                  }
+                },
+                "weight": 0.6
+              },
+              {
+                "description": "EBITDA over interest of the last twelve months",
+                "name": "interest_coverage",
+                "scoring": {
+                  "bands": {
+                    "Fair": [
+                      2.5,
+                      6.0
+                    ],
+                    "Strong": [
+                      6.0,
+                      1000.0
+                    ],
+                    "Weak": [
+                      0.0,
+                      2.5
+                    ]
+                  },
+                  "direction": "higher_is_better",
+                  "formula": "dscr",
+                  "kind": "metric",
+                  "unit": {
+                    "type": "scalar"
+                  }
+                },
+                "weight": 0.4
+              }
+            ],
+            "name": "financial_risk",
+            "rating_scale": "risk_profile"
+          }
+        ],
+        "max_total_notches": 2,
+        "name": "Internal corporate scorecard",
+        "rating_scale": "internal",
+        "scales": [
+          {
+            "id": "internal",
+            "scale": {
+              "description": "1 is the strongest grade and 7 the weakest",
+              "ratings": [
+                {
+                  "min_score": 90.0,
+                  "name": "1",
+                  "score": 95.0
+                },
+                {
+                  "min_score": 75.0,
+                  "name": "2",
+                  "score": 80.0
+                },
+                {
+                  "min_score": 60.0,
+                  "name": "3",
+                  "score": 65.0
+                },
+                {
+                  "min_score": 45.0,
+                  "name": "4",
+                  "score": 50.0
+                },
+                {
+                  "min_score": 30.0,
+                  "name": "5",
+                  "score": 35.0
+                },
+                {
+                  "min_score": 15.0,
+                  "name": "6",
+                  "score": 20.0
+                },
+                {
+                  "min_score": 0.0,
+                  "name": "7",
+                  "score": 5.0
+                }
+              ],
+              "scale_name": "Internal grades"
+            },
+            "source": "finstack-quant example policy, not calibrated to defaults"
+          },
+          {
+            "id": "risk_profile",
+            "scale": {
+              "ratings": [
+                {
+                  "min_score": 70.0,
+                  "name": "Strong",
+                  "score": 85.0
+                },
+                {
+                  "min_score": 35.0,
+                  "name": "Fair",
+                  "score": 50.0
+                },
+                {
+                  "min_score": 0.0,
+                  "name": "Weak",
+                  "score": 20.0
+                }
+              ],
+              "scale_name": "Risk profile"
+            },
+            "source": "finstack-quant example policy, not calibrated to defaults"
+          }
+        ],
+        "source": "finstack-quant example policy, not calibrated to defaults"
+      }
     }
   ],
   "properties": {
-    "metrics": {
-      "default": [],
-      "description": "List of metrics to evaluate",
+    "adjustments": {
+      "description": "Notch adjustments, at most one for each rule of the template.",
       "items": {
-        "$ref": "#/$defs/ScorecardMetric"
+        "$ref": "#/$defs/NotchAdjustment"
       },
       "type": "array"
     },
+    "analyst_scores": {
+      "additionalProperties": {
+        "$ref": "#/$defs/AnalystScore"
+      },
+      "description": "Grades the analyst enters, by factor name.",
+      "type": "object"
+    },
     "min_rating": {
-      "description": "Minimum acceptable rating. A complete grade below it fails the\nscorecard but remains available for diagnostics.",
+      "description": "Lowest acceptable final grade. Only a complete result can meet it.",
       "type": [
         "string",
         "null"
       ]
     },
     "period": {
-      "description": "Period to rate, as a parseable `PeriodId` string (e.g. `\"2025Q4\"`).\n\nWhen `None`, the scorecard rates the last *actual* period in the model\nif any exists, otherwise the last model period. Metric formulas see\nonly periods up to (and including) the rated period as history.",
-      "type": [
-        "string",
-        "null"
-      ]
+      "$ref": "#/$defs/PeriodId",
+      "description": "Period to grade. Formulas read it and the periods before it."
     },
-    "rating_scale": {
-      "description": "Id of the scale in the supplied registry; lookup ignores outer\nwhitespace and ASCII case. Required: there is no default scale.",
-      "type": "string"
+    "template": {
+      "$ref": "#/$defs/ScorecardTemplate",
+      "description": "Method."
     }
   },
   "required": [
-    "rating_scale"
+    "template",
+    "period"
   ],
   "title": "ScorecardConfig",
   "type": "object"

@@ -83,7 +83,7 @@ use crate::{
     analysis::StatementValuationCut, analysis::TerminalFcffBasis, analysis::TornadoEntry,
     analysis::VarianceConfig, analysis::WaccInputs, analysis::WeightedEclResult,
     analysis::WeightedImpairedEclResult, extensions::CorkscrewConfig, extensions::CorkscrewReport,
-    extensions::ScorecardConfig, extensions::ScorecardReport,
+    extensions::ScorecardConfig, extensions::ScorecardReport, extensions::ScorecardTemplate,
     templates::cash_tax::LeveragedTaxNodes, templates::cash_tax::LeveragedTaxSpec,
     templates::real_estate::LeaseSpec, templates::real_estate::ManagementFeeSpec,
     templates::real_estate::PropertyTemplateNodes, templates::working_capital::WorkingCapitalNodes,
@@ -754,7 +754,7 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "statements_analytics",
         "scorecard_config",
         Input,
-        "Configuration for credit scorecard analysis."
+        "A scorecard template applied to one borrower and period."
     )
     .with_packager(package_schema)
     .with_examples(super::analysis::scorecard_config_examples),
@@ -763,10 +763,19 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "statements_analytics",
         "scorecard_report",
         Output,
-        "Report produced by `CreditScorecardExtension::execute`."
+        "Internal credit score with its groups, factors and adjustments."
     )
     .with_packager(package_schema)
     .with_examples(super::analysis::scorecard_report_examples),
+    finstack_quant_core::schema_artifact!(
+        ScorecardTemplate,
+        "statements_analytics",
+        "scorecard_template",
+        Input,
+        "Versioned method for an internal credit score."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::analysis::scorecard_template_examples),
     finstack_quant_core::schema_artifact!(
         ScoringDimension,
         "statements_analytics",

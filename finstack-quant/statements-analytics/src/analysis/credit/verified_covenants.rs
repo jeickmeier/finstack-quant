@@ -1,5 +1,6 @@
 //! Point-in-time covenant testing over explicitly qualified statement observations.
 
+use crate::run::verified_run;
 use finstack_quant_core::dates::{Date, Period, PeriodId};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
@@ -333,28 +334,14 @@ pub fn assess_statement_covenants(
     results: &StatementResult,
     spec: &StatementCovenantSpec,
 ) -> Result<StatementCovenantAssessment> {
-    let verified = results
-        .provenance
-        .as_ref()
-        .filter(|run| {
-            run.source_snapshot.is_some()
-                && run
-                    .valuation_date
-                    .is_some_and(|date| date >= spec.observed_through)
-                && run.observation_cutoff == ObservationCutoff::Through(spec.observed_through)
-        })
-        .ok_or_else(|| {
-            invalid("Covenant observations require a sourced statement run at the elected cutoff")
-        })?;
-    let expected = RunProvenance::for_run(
-        model,
-        verified.observation_cutoff,
-        verified.valuation_date,
-        verified.market_content_hash.clone(),
-    )?;
-    if &expected != verified || results.periods.as_ref() != Some(&model.periods) {
+    let run = verified_run(model, results)?;
+    if run
+        .valuation_date
+        .is_none_or(|date| date < spec.observed_through)
+        || run.observation_cutoff != ObservationCutoff::Through(spec.observed_through)
+    {
         return Err(invalid(
-            "Covenant statement run does not match its source model or period plan",
+            "Covenant observations require a statement run at the elected cutoff",
         ));
     }
     let source = BoundStatement { results, spec };
@@ -405,7 +392,7 @@ pub fn assess_statement_covenants(
         });
     }
     Ok(StatementCovenantAssessment {
-        provenance: verified.clone(),
+        provenance: run.clone(),
         scope: spec.scope,
         periods: rows,
     })

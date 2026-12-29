@@ -22,7 +22,6 @@ import pytest
 from finstack_quant import statements as st, statements_analytics as sa
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
-from finstack_quant.core.rating_scales import RatingScaleRegistry
 
 FIXTURES = Path(__file__).parent / "fixtures"
 INPUTS: dict[str, Any] = json.loads((FIXTURES / "statements_parity_inputs.json").read_text())
@@ -256,10 +255,8 @@ def analytics_cases() -> dict[str, Any]:
     cork_spec = cork_model.build()
     cork_result = st.Evaluator().evaluate(cork_spec)
     corkscrew = sa.CorkscrewExtension(sa.CorkscrewConfig.from_json(json.dumps(INPUTS["corkscrew_config"])))
-    scorecard = sa.CreditScorecardExtension(
-        sa.ScorecardConfig.from_json(json.dumps(INPUTS["scorecard_config"])),
-        RatingScaleRegistry.from_json(json.dumps(INPUTS["rating_scales"])),
-    )
+    scorecard = sa.CreditScorecardExtension(sa.ScorecardConfig.from_json(json.dumps(INPUTS["scorecard_config"])))
+    sourced = st.ModelBuilder.from_spec(MODEL).source_snapshot("accounts-2025").build()
 
     def evaluated(model: st.FinancialModelSpec, node: str, period: str) -> float | None:
         return st.Evaluator().evaluate(model).get(node, period)
@@ -361,7 +358,7 @@ def analytics_cases() -> dict[str, Any]:
         },
         "scorecard": {
             "config": doc(scorecard.config),
-            "report": doc(scorecard.execute(MODEL, result)),
+            "report": doc(scorecard.execute(sourced, st.Evaluator().evaluate(sourced))),
         },
         "templates": {
             "roll_forward.node_ids": rolled.node_ids(),

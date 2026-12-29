@@ -2,6 +2,23 @@
 
 ## Itemized changes
 
+### Credit: scorecards with judgement and a matrix
+
+- **Changed:** `CreditScorecardExtension(config)` runs a versioned
+  `ScorecardTemplate`: factor groups, analyst grades with a rationale, weights or
+  a two-way matrix, and dated, capped notches. `internal_scorecard_template` is
+  an example of our own. No agency grid is included.
+- **Stricter:** a scorecard needs an explicit `period` and results that came from
+  the model, which must name a `source_snapshot`. Formula units are declared and
+  checked. Bands may not leave gaps or overlap.
+- **Missing evidence** withholds the grade. `min_evidence` allows an advisory
+  grade, which never meets `min_rating`.
+- **Removed:** `ScorecardMetric`, the registry argument, and
+  `ScorecardReport.data`, `warnings`, `errors` and `to_metric_scores_table`. The
+  report has named fields, `to_groups_table` and `to_factors_table`. The status
+  is `complete`, `partial` or `incomplete`; `minimum_check` holds the
+  minimum-grade result.
+
 ### Credit: recoveries after a liability management exercise
 
 - **New:** `models.credit.lme_recovery` (WASM

@@ -11089,7 +11089,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_config.schema.json",
             "type_name": "ScorecardConfig",
             "kind": "input",
-            "bytes": 3268
+            "bytes": 42130
           },
           {
             "domain": "statements_analytics",
@@ -11097,7 +11097,15 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_report.schema.json",
             "type_name": "ScorecardReport",
             "kind": "output",
-            "bytes": 2209
+            "bytes": 32499
+          },
+          {
+            "domain": "statements_analytics",
+            "path": "schemas/statements_analytics/1/scorecard_template.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_template.schema.json",
+            "type_name": "ScorecardTemplate",
+            "kind": "input",
+            "bytes": 38161
           },
           {
             "domain": "statements_analytics",

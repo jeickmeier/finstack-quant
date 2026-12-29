@@ -5342,6 +5342,7 @@
       "goalSeek",
       "goalSeekSpec",
       "impairedEclResultTable",
+      "internalScorecardTemplate",
       "lboResultTable",
       "parameterSpecCurveParallelBp",
       "parameterSpecForecastPath",
@@ -5423,7 +5424,7 @@
     "kind": "class",
     "constructor": true,
     "statics": [],
-    "methods": ["config", "execute", "free", "ratingScale"],
+    "methods": ["config", "execute", "free"],
     "getters": []
   },
   "statements_analytics.runSensitivity": {
@@ -5592,6 +5593,9 @@
     "kind": "function"
   },
   "statements_analytics.impairedEclResultTable": {
+    "kind": "function"
+  },
+  "statements_analytics.internalScorecardTemplate": {
     "kind": "function"
   },
   "statements_analytics.weightedImpairedEclResultTable": {

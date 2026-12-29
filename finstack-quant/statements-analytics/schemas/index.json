@@ -632,21 +632,30 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_config.schema.json",
-      "bytes": 3268,
+      "bytes": 42130,
       "kind": "input",
       "path": "schemas/statements_analytics/1/scorecard_config.schema.json",
-      "summary": "Configuration for credit scorecard analysis.",
+      "summary": "A scorecard template applied to one borrower and period.",
       "title": "ScorecardConfig",
       "type_name": "ScorecardConfig"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_report.schema.json",
-      "bytes": 2209,
+      "bytes": 32499,
       "kind": "output",
       "path": "schemas/statements_analytics/1/scorecard_report.schema.json",
-      "summary": "Report produced by `CreditScorecardExtension::execute`.",
+      "summary": "Internal credit score with its groups, factors and adjustments.",
       "title": "ScorecardReport",
       "type_name": "ScorecardReport"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_template.schema.json",
+      "bytes": 38161,
+      "kind": "input",
+      "path": "schemas/statements_analytics/1/scorecard_template.schema.json",
+      "summary": "Versioned method for an internal credit score.",
+      "title": "ScorecardTemplate",
+      "type_name": "ScorecardTemplate"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scoring_dimension.schema.json",

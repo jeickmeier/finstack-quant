@@ -56,6 +56,9 @@ from finstack_quant.core.market_data import VolCube as _host_VolCube
 from finstack_quant.core.market_data import VolSurface as _host_VolSurface
 from finstack_quant.core.math import Compounding as _host_Compounding
 from finstack_quant.core.money import Money as _host_Money
+from finstack_quant.core.rating_scales import RatingLevel as _host_RatingLevel
+from finstack_quant.core.rating_scales import RatingScaleEntry as _host_RatingScaleEntry
+from finstack_quant.core.rating_scales import ScorecardScale as _host_ScorecardScale
 from finstack_quant.core.types import Attributes as _host_Attributes
 from finstack_quant.core.types import CreditRating as _host_CreditRating
 from finstack_quant.covenants import ComparisonRounding as _host_ComparisonRounding
@@ -6098,6 +6101,32 @@ Determines how a node's value is computed:
 - **Mixed**: Value OR Forecast OR Formula (precedence: Value > Forecast > Formula)
 """
 
+class NodeValueTypeMonetary(TypedDict):
+    """
+    Monetary value with a specific currency (e.g., revenue, costs, balance sheet items)
+    """
+
+    currency: Currency
+    """
+    Currency of the monetary value
+    """
+    type: Literal["monetary"]
+
+class NodeValueTypeScalar(TypedDict):
+    """
+    Unitless scalar value (e.g., ratios, percentages, counts)
+    """
+
+    type: Literal["scalar"]
+
+NodeValueType: TypeAlias = NodeValueTypeMonetary | NodeValueTypeScalar
+"""
+Node value type classification.
+
+Determines whether a node represents monetary values (with a specific currency)
+or scalar values (ratios, percentages, counts, etc.).
+"""
+
 class NonFiniteCheck(TypedDict):
     """
     Detects values that are not valid numbers: a NaN or an infinity.
@@ -7842,6 +7871,25 @@ class RateSpecFixed(TypedDict):
 
     fixed: Fixed
 
+class RatingLevelDict(TypedDict):
+    """
+    One band of a scorecard scale: a label, its representative score and the
+    band's lower bound.
+    """
+
+    min_score: float
+    """
+    Inclusive lower bound of the band on the 0–100 scale.
+    """
+    name: str
+    """
+    Band label, for example `AAA` or `Aaa`; outer whitespace trimmed.
+    """
+    score: float
+    """
+    Representative score of the band on the inclusive 0–100 scale.
+    """
+
 RealEstatePropertyType: TypeAlias = Literal[
     "office", "multifamily", "retail", "industrial", "hospitality", "mixed_use", "other"
 ]
@@ -8747,6 +8795,29 @@ SchemeSpec: TypeAlias = Literal["default", "euler", "log_euler", "milstein"]
 """
 Time-discretization scheme used to advance the process.
 """
+
+class ScorecardScaleDict(TypedDict):
+    """
+    Scorecard rating-scale definition: a named, best-to-worst list of bands
+    that covers the whole `[0, 100]` score domain.
+
+    Named `ScorecardScale` (rather than just `RatingScale`) to disambiguate
+    from `finstack_quant_models::credit::migration::RatingScale`, which models
+    the ordered state set of a credit-migration / transition matrix.
+    """
+
+    description: NotRequired[str | None]
+    """
+    Human-readable description.
+    """
+    ratings: list[RatingLevel]
+    """
+    Bands ordered best to worst.
+    """
+    scale_name: str
+    """
+    Scale name, for example `Internal corporate`; outer whitespace trimmed.
+    """
 
 SeasonalMode: TypeAlias = Literal["additive", "multiplicative"]
 """
@@ -16712,6 +16783,24 @@ class RateCalibrationExecution(TypedDict):
     step_params: Any
     """
     Discount or projection evaluator parameters, including pricing dependencies.
+    """
+
+class RatingScaleEntryDict(TypedDict):
+    """
+    One registered scorecard scale with its normalized id and the provenance of its numbers.
+    """
+
+    id: str
+    """
+    Scale identifier, outer-trimmed and ASCII-lowercased.
+    """
+    scale: ScorecardScale
+    """
+    The scale definition.
+    """
+    source: str
+    """
+    Provenance of the scale's numbers (policy, owner, vintage).
     """
 
 class Recipient(TypedDict):
@@ -32019,6 +32108,10 @@ QuantoOption: TypeAlias = _host_QuantoOption | QuantoOptionDict
 
 RangeAccrual: TypeAlias = _host_RangeAccrual | RangeAccrualDict
 
+RatingLevel: TypeAlias = _host_RatingLevel | RatingLevelDict
+
+RatingScaleEntry: TypeAlias = _host_RatingScaleEntry | RatingScaleEntryDict
+
 RealEstateAsset: TypeAlias = _host_RealEstateAsset | RealEstateAssetDict
 
 RecoveryModelSpec: TypeAlias = _host_RecoveryModelSpec | RecoveryModelSpecDict
@@ -32038,6 +32131,8 @@ SabrParameters: TypeAlias = _host_SabrParameters | SabrParametersDict
 ScalarTimeSeries: TypeAlias = _host_ScalarTimeSeries | ScalarTimeSeriesDict
 
 ScheduleParams: TypeAlias = _host_ScheduleParams | ScheduleParamsDict
+
+ScorecardScale: TypeAlias = _host_ScorecardScale | ScorecardScaleDict
 
 SimmCurvatureSensitivity: TypeAlias = _host_SimmCurvatureSensitivity | SimmCurvatureSensitivityDict
 
@@ -32596,6 +32691,7 @@ __all__ = [
     "NettingSetId",
     "NodeSelection",
     "NodeType",
+    "NodeValueType",
     "NonFiniteCheck",
     "NonFiniteF64Wire",
     "NonFiniteSentinel",
@@ -32682,6 +32778,8 @@ __all__ = [
     "RateOptionType",
     "RateQuoteBinding",
     "RateSpec",
+    "RatingLevel",
+    "RatingScaleEntry",
     "RealEstateAsset",
     "RealEstateFinancing",
     "RealEstatePropertyType",
@@ -32740,6 +32838,7 @@ __all__ = [
     "ScheduledFee",
     "SchemaVersion",
     "SchemeSpec",
+    "ScorecardScale",
     "SeasonalMode",
     "SeasonalParams",
     "SeedWire",

@@ -16,13 +16,13 @@ from types import ModuleType
 import pytest
 
 from finstack_quant import finstack_quant
-from finstack_quant.core.rating_scales import RatingLevel, RatingScaleEntry, RatingScaleRegistry, ScorecardScale
 from finstack_quant.portfolio import Position, StrategyAllocationInput
 from finstack_quant.statements_analytics import (
     CorkscrewConfig,
     CorkscrewExtension,
     CreditScorecardExtension,
     ScorecardConfig,
+    internal_scorecard_template,
 )
 from finstack_quant.valuations.instruments import Autocallable, BasisSwap, Deposit
 
@@ -84,10 +84,8 @@ def test_extensions_repr_identifies_the_active_configuration() -> None:
     """Show the configured tolerance and resolved rating scale."""
     assert "tolerance=0.01" in repr(CorkscrewExtension(CorkscrewConfig()))
 
-    scale = ScorecardScale("Internal", [RatingLevel("A", 90.0, 80.0), RatingLevel("B", 70.0, 0.0)])
-    registry = RatingScaleRegistry([RatingScaleEntry("internal", "credit policy", scale)])
-    extension = CreditScorecardExtension(ScorecardConfig("Internal"), registry)
-    assert repr(extension) == 'CreditScorecardExtension(rating_scale="internal")'
+    extension = CreditScorecardExtension(ScorecardConfig(internal_scorecard_template(), "2025Q4"))
+    assert repr(extension) == 'CreditScorecardExtension(template="Internal corporate scorecard")'
 
 
 def test_serde_repr_formats_scalar_fields() -> None:

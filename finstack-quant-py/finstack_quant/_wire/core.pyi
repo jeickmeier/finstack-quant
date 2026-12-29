@@ -11,9 +11,6 @@ from finstack_quant.core.dates import GridMode as _host_GridMode
 from finstack_quant.core.dates import Schedule as _host_Schedule
 from finstack_quant.core.market_data import VolCubeExpirySlice as _host_VolCubeExpirySlice
 from finstack_quant.core.math.stats import OlsResult as _host_OlsResult
-from finstack_quant.core.rating_scales import RatingLevel as _host_RatingLevel
-from finstack_quant.core.rating_scales import RatingScaleEntry as _host_RatingScaleEntry
-from finstack_quant.core.rating_scales import ScorecardScale as _host_ScorecardScale
 from typing import TypeAlias
 
 from finstack_quant._wire._common import (
@@ -76,10 +73,13 @@ from finstack_quant._wire._common import (
     RateCalibrationQuote as RateCalibrationQuote,
     RateCalibrationRecipe as RateCalibrationRecipe,
     RateQuoteBinding as RateQuoteBinding,
+    RatingLevel as RatingLevel,
+    RatingScaleEntry as RatingScaleEntry,
     RoundingMode as RoundingMode,
     SabrParameterData as SabrParameterData,
     ScalarTimeSeries as ScalarTimeSeries,
     SchemaVersion as SchemaVersion,
+    ScorecardScale as ScorecardScale,
     Seniority as Seniority,
     SeriesAuthority as SeriesAuthority,
     SeriesExtrapolation as SeriesExtrapolation,
@@ -191,25 +191,6 @@ class OlsResultDict(TypedDict):
     Observed minus fitted response in input row order.
     """
 
-class RatingLevelDict(TypedDict):
-    """
-    One band of a scorecard scale: a label, its representative score and the
-    band's lower bound.
-    """
-
-    min_score: float
-    """
-    Inclusive lower bound of the band on the 0–100 scale.
-    """
-    name: str
-    """
-    Band label, for example `AAA` or `Aaa`; outer whitespace trimmed.
-    """
-    score: float
-    """
-    Representative score of the band on the inclusive 0–100 scale.
-    """
-
 class RoundingPolicy(TypedDict):
     """
     Full rounding policy used at IO boundaries and normalization steps.
@@ -265,29 +246,6 @@ class ScheduleSpec(TypedDict):
     start: DateWire
     stub: StubKind
 
-class ScorecardScaleDict(TypedDict):
-    """
-    Scorecard rating-scale definition: a named, best-to-worst list of bands
-    that covers the whole `[0, 100]` score domain.
-
-    Named `ScorecardScale` (rather than just `RatingScale`) to disambiguate
-    from `finstack_quant_models::credit::migration::RatingScale`, which models
-    the ordered state set of a credit-migration / transition matrix.
-    """
-
-    description: NotRequired[str | None]
-    """
-    Human-readable description.
-    """
-    ratings: list[RatingLevel]
-    """
-    Bands ordered best to worst.
-    """
-    scale_name: str
-    """
-    Scale name, for example `Internal corporate`; outer whitespace trimmed.
-    """
-
 class VolCubeExpirySliceDict(TypedDict):
     """
     Tenor-by-strike volatility quotes at a fixed option expiry, preserving quote convention and displacement.
@@ -323,35 +281,11 @@ class FinstackConfigDict(TypedDict):
     Numerical tolerance settings for floating-point comparisons.
     """
 
-class RatingScaleEntryDict(TypedDict):
-    """
-    One registered scorecard scale with its normalized id and the provenance of its numbers.
-    """
-
-    id: str
-    """
-    Scale identifier, outer-trimmed and ASCII-lowercased.
-    """
-    scale: ScorecardScale
-    """
-    The scale definition.
-    """
-    source: str
-    """
-    Provenance of the scale's numbers (policy, owner, vintage).
-    """
-
 FinstackConfig: TypeAlias = _host_FinstackConfig | FinstackConfigDict
 
 OlsResult: TypeAlias = _host_OlsResult | OlsResultDict
 
-RatingLevel: TypeAlias = _host_RatingLevel | RatingLevelDict
-
-RatingScaleEntry: TypeAlias = _host_RatingScaleEntry | RatingScaleEntryDict
-
 Schedule: TypeAlias = _host_Schedule | ScheduleDict
-
-ScorecardScale: TypeAlias = _host_ScorecardScale | ScorecardScaleDict
 
 VolCubeExpirySlice: TypeAlias = _host_VolCubeExpirySlice | VolCubeExpirySliceDict
 

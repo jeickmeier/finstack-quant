@@ -147,7 +147,7 @@ a submodule.
 | Backtesting | `backtest_forecast`, `ForecastMetrics` |
 | Introspection | `DependencyTracer`, `DependencyTree`, `explain_formula`, `Explanation`, `render_tree_ascii`, `render_tree_detailed` |
 | Reports | `PLSummaryReport`, `CreditAssessment`, `CreditAssessment::to_text` |
-| `extensions` | `CorkscrewExtension` + `CorkscrewConfig`/`ArticulationCheck`/`CorkscrewReport`/`CorkscrewAccount`/`AccountType`/`CorkscrewStatus`; `CreditScorecardExtension` + `ScorecardConfig`/`ScorecardMetric`/`ScorecardReport`/`ScorecardStatus` |
+| `extensions` | `CorkscrewExtension` + `CorkscrewConfig`/`ArticulationCheck`/`CorkscrewReport`/`CorkscrewAccount`/`AccountType`/`CorkscrewStatus`; `CreditScorecardExtension` + `ScorecardTemplate`/`ScorecardConfig`/`ScorecardReport` and `internal_scorecard_template` |
 | `templates` | the `roll_forward`, `vintage`, and `real_estate` modules (free functions over `ModelBuilder`) |
 
 Item-level detail is in the rustdoc:
@@ -260,12 +260,15 @@ says otherwise.
 **Runtime extensions.** `CorkscrewExtension` validates roll-forward articulation
 after evaluation (`expected = prev + Σ changes − Σ decreases`); pair
 `add_roll_forward` increase/disposal nodes with `CorkscrewAccount.changes` /
-`decreases`. `CreditScorecardExtension` applies weighted metric scoring on a
-scale from a caller-supplied `RatingScaleRegistry` (no embedded or default
-scale); the selected entry is snapshotted at construction and threshold and
-minimum-rating labels are checked against it. Both are plain structs —
-`CorkscrewExtension::new(cfg)` and `CreditScorecardExtension::new(cfg, &registry)?`,
-then `execute(&model, &results)` — not trait objects.
+`decreases`. `CreditScorecardExtension` gives an internal credit score from a versioned
+`ScorecardTemplate`: factor groups graded by bands on formulas or by the analyst,
+joined by weights or a two-way matrix, then moved by capped, dated notches. The run
+must come from the model and name a source snapshot. With evidence missing there is no
+grade, unless the template elects a smaller share for an advisory one.
+`internal_scorecard_template` is an example of our own; no agency's grid is included.
+Both are plain structs — `CorkscrewExtension::new(cfg)` and
+`CreditScorecardExtension::new(cfg)?`, then `execute(&model, &results)` — not trait
+objects.
 
 ## Conventions
 

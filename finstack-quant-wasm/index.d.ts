@@ -12236,20 +12236,19 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly relativeValueReportTable: typeof wasm.relativeValueReportTable;
   /**
-   * Validate a scorecard configuration.
+   * Check a scorecard without running it.
    *
-   * Runs Rust `ScorecardConfig::validate` on the supplied configuration and
-   * registry. Returns `undefined` when the configuration is valid.
+   * Runs Rust `ScorecardConfig::validate`. Returns `undefined` when the
+   * configuration is valid.
    * @param config - `ScorecardConfig` to check (object or JSON).
-   * @param registry - Caller-supplied `RatingScaleRegistry` holding `config.rating_scale`.
    *
    * # Errors
    *
-   * Throws with kind `validation` if `config` is malformed, the registry has no
-   * such rating scale, a threshold or minimum-rating label is unknown to the
-   * selected scale or repeats, a metric weight is negative or non-finite, the
-   * total weight is implausible, or the explicit period is not a valid period
-   * identifier.
+   * Throws with kind `validation`, naming the item, for a blank label, a repeated or
+   * unknown name, scale or grade, a negative weight or a zero total, bands with a gap
+   * or an overlap, a formula that does not parse, a matrix that leaves out a pair, a
+   * `min_evidence` outside `(0, 1]`, an analyst grade or adjustment without a
+   * rationale, or an adjustment beyond its rule.
    */
   readonly validateScorecardConfig: typeof wasm.validateScorecardConfig;
   /**
@@ -12300,6 +12299,17 @@ export interface StatementsAnalyticsNamespace {
    * @throws If the result cannot be decoded or its money fields use mixed currencies.
    */
   readonly impairedEclResultTable: typeof wasm.impairedEclResultTable;
+  /**
+   * An illustrative template of our own for corporate borrowers.
+   *
+   * A matrix of business risk, entered by the analyst, by financial risk, read from
+   * `total_debt`, `ebitda` and `interest_expense`. Its numbers are examples and are not
+   * calibrated to defaults. Twin of Python `internal_scorecard_template`.
+   *
+   * @returns `ScorecardTemplate` plain object, which you can edit.
+   * @throws Error only if the template cannot be converted to a JavaScript object.
+   */
+  readonly internalScorecardTemplate: typeof wasm.internalScorecardTemplate;
   /**
    * Tabulate a weighted credit-impaired result: one row per recovery scenario, in caller order.
    *
