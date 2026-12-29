@@ -110,7 +110,7 @@ fn a_borrower_without_a_cost_split_builds_and_is_reported() {
     let registry = registry();
     let report = builder.coverage(&registry).expect("report");
     assert_eq!(report.taxonomy.as_deref(), Some("corporate"));
-    assert_eq!(report.items.len(), 47);
+    assert_eq!(report.items.len(), 48);
     assert_eq!(report.metrics.len(), registry.len());
 
     // Every input is listed, and what each would resolve from.
@@ -469,7 +469,7 @@ fn the_report_round_trips_and_gives_tables() {
     };
     let items = report.to_items_table();
     items.validate().expect("items table");
-    assert_eq!(items.row_count, 47);
+    assert_eq!(items.row_count, 48);
     assert_eq!(
         names(&items),
         [

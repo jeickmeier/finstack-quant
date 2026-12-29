@@ -67,7 +67,7 @@ fn make_exposure() -> Exposure {
         previous_stage: None,
         ead_schedule: None,
         undrawn: 0.0,
-        ccf: 0.75,
+        ccf: Some(0.75),
     }
 }
 
@@ -521,7 +521,7 @@ fn test_ecl_hand_computed() {
         previous_stage: None,
         ead_schedule: None,
         undrawn: 0.0,
-        ccf: 0.75,
+        ccf: Some(0.75),
     };
 
     let config = EclConfig {

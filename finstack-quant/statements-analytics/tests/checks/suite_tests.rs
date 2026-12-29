@@ -31,6 +31,7 @@ fn policy() -> ThreeStatementPolicy {
     ThreeStatementPolicy {
         opening_cash: Some(opening(80.0)),
         opening_retained_earnings: Some(opening(180.0)),
+        opening_dividends_payable: None,
         config: Default::default(),
     }
 }
@@ -124,7 +125,7 @@ fn a_mapped_core_model_passes_with_no_node_argument() {
     assert_eq!(report.outcome, CheckOutcome::Pass);
     assert_eq!(
         missing(&report, "depreciation_reconciliation"),
-        ["ppe", "depreciation", "capex"]
+        ["ppe", "depreciation", "ppe_additions"]
     );
     assert_eq!(
         missing(&report, "dividend_reconciliation"),
@@ -146,6 +147,25 @@ fn a_mapped_core_model_passes_with_no_node_argument() {
     assert_eq!(
         missing(&report, "interest_expense_reconciliation"),
         ["interest_expense"]
+    );
+}
+
+#[test]
+fn cash_dividends_do_not_substitute_for_declared_dividends() {
+    let mut items = CORE.to_vec();
+    items[5] = ("retained_earnings", 220.0, 260.0);
+    items.push(("dividends", 0.0, 0.0));
+    let report = run_three_statement(&model(&items), policy());
+    let check = result(&report, "retained_earnings_reconciliation");
+    assert_eq!(check.outcome, CheckOutcome::Incomplete);
+    assert_eq!(report.outcome, CheckOutcome::Incomplete);
+    assert_eq!(check.findings[0].nodes[0].as_str(), "dividends_declared");
+
+    items.push(("dividends_declared", 10.0, 10.0));
+    let report = run_three_statement(&model(&items), policy());
+    assert_eq!(
+        result(&report, "retained_earnings_reconciliation").outcome,
+        CheckOutcome::Pass
     );
 }
 
@@ -278,6 +298,44 @@ fn every_credit_check_is_listed_and_skips_name_their_items() {
         result(&report, "leverage_range").outcome,
         CheckOutcome::Unevaluated
     );
+}
+
+#[test]
+fn bundled_interest_coverage_uses_aligned_trailing_earnings_and_interest() {
+    let mut builder = ModelBuilder::new("ttm-coverage");
+    builder.periods("2025Q1..Q4", None).unwrap();
+    builder.value(
+        "ebitda",
+        &[
+            (q(1), s(5.0)),
+            (q(2), s(5.0)),
+            (q(3), s(5.0)),
+            (q(4), s(80.0)),
+        ],
+    );
+    builder.value(
+        "interest_expense",
+        &[
+            (q(1), s(40.0)),
+            (q(2), s(40.0)),
+            (q(3), s(40.0)),
+            (q(4), s(40.0)),
+        ],
+    );
+    let model = builder.build().unwrap();
+    let results = Evaluator::new().evaluate(&model).unwrap();
+    let report = credit_underwriting_checks(&model, CreditPolicy::default())
+        .unwrap()
+        .run(&model, &results)
+        .unwrap();
+    let coverage = result(&report, "coverage_floor");
+    assert_eq!(coverage.outcome, CheckOutcome::Fail);
+    assert_eq!(coverage.findings.len(), 1);
+    let finding = &coverage.findings[0];
+    assert_eq!(finding.period, Some(q(4)));
+    assert_eq!(finding.severity, Severity::Error);
+    // The trailing ratio is 95 / 160; Q4 alone would pass at 2x.
+    assert_eq!(finding.materiality.as_ref().unwrap().absolute, 0.59375);
 }
 
 #[test]

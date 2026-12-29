@@ -127,22 +127,27 @@ def test_regression_dimension_matches_the_hand_calculation() -> None:
 
 
 def test_composite_is_the_score_on_the_same_inputs() -> None:
-    report = relative_value_report(SUBJECT, UNIVERSE, CONFIG)
+    report = relative_value_report(SUBJECT, UNIVERSE, {**CONFIG, "dimensions": [ON_LEVERAGE, EV_EBITDA]})
     peers = [company for company in UNIVERSE if company.id not in {"SUBJ", "OUT"}]
     score = score_relative_value(
         PeerSet(SUBJECT, peers, "ltm"),
         [
             ScoringDimension("Spread vs Leverage", "oas_bp", "leverage", weight=0.7),
             ScoringDimension("EV/EBITDA", "multiple:ev_ebitda", weight=0.3, direction="higher_is_rich"),
-            ScoringDimension("Nobody has it", "custom:missing", weight=1.0),
         ],
     )
 
     assert report.composite is not None
     assert report.composite.to_json() == score.to_json()
     assert report.composite_excluded_reason is None
-    assert [dimension.excluded_reason for dimension in report.dimensions] == [None, None, "no_subject_value"]
-    assert report.dimensions[2].signal is None
+    assert [dimension.excluded_reason for dimension in report.dimensions] == [None, None]
+
+
+def test_incomplete_dimensions_withhold_the_composite() -> None:
+    report = relative_value_report(SUBJECT, UNIVERSE, CONFIG)
+    assert report.composite is None
+    assert report.composite_excluded_reason == "incomplete_dimensions"
+    assert report.dimensions[2].excluded_reason == "no_subject_value"
 
 
 def test_table_survives_when_no_dimension_is_usable() -> None:

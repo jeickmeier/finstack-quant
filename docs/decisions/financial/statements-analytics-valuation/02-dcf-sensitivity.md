@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-VALUATION-02: Cached-statement DCF parameter sensitivities
 
 - **Decision status:** Accepted for the full Statements DCF sensitivity contract (2026-11-15).
-- **Implementation status:** Reconciliation pending.
+- **Implementation status:** The current path reuses the verified baseline, takes explicit shock endpoints without clamping or implicit co-shocks, and retains unavailable endpoints with reasons. Complete pairs are ranked by enterprise-value span.
 - **Validation status:** Existing evidence mapped. Independent qualification pending.
 - **Audit date/source revision:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Scope:** [Inventory](README.md); [source coverage](coverage.json).

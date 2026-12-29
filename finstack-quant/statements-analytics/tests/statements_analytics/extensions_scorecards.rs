@@ -260,13 +260,22 @@ fn test_scorecard_warns_when_thresholds_do_not_cover_metric_value() {
 
     let config = ScorecardConfig {
         rating_scale: "sp".into(),
-        metrics: vec![ScorecardMetric {
-            name: "leverage".into(),
-            formula: "total_debt / ebitda".into(),
-            weight: 1.0,
-            thresholds,
-            description: None,
-        }],
+        metrics: vec![
+            ScorecardMetric {
+                name: "leverage".into(),
+                formula: "total_debt / ebitda".into(),
+                weight: 0.4,
+                thresholds,
+                description: None,
+            },
+            ScorecardMetric {
+                name: "earnings".into(),
+                formula: "ebitda".into(),
+                weight: 0.6,
+                thresholds: indexmap::IndexMap::from([("AAA".into(), (50.0, 150.0))]),
+                description: None,
+            },
+        ],
         min_rating: None,
         period: None,
     };
@@ -277,8 +286,12 @@ fn test_scorecard_warns_when_thresholds_do_not_cover_metric_value() {
         .execute(&model, &results)
         .expect("scorecard should succeed");
 
-    // The unmatched factor is excluded (rating-agency "NM" treatment): no
-    // fallback score, zero weight coverage, and the report is stamped partial.
+    // The uncovered 40% withholds the grade even though the rest is usable.
+    assert_eq!(
+        report.status,
+        finstack_quant_statements_analytics::extensions::ScorecardStatus::Failed
+    );
+    assert_eq!(report.data.get("rating"), Some(&serde_json::Value::Null));
     assert_eq!(
         report.data.get("total_score").and_then(|v| v.as_f64()),
         None
@@ -289,7 +302,7 @@ fn test_scorecard_warns_when_thresholds_do_not_cover_metric_value() {
     );
     assert_eq!(
         report.data.get("weight_coverage").and_then(|v| v.as_f64()),
-        Some(0.0)
+        Some(0.6)
     );
     assert_eq!(report.warnings.len(), 1);
     assert!(report.warnings[0].contains("thresholds did not match"));

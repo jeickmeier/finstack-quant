@@ -628,6 +628,16 @@ class CashflowBreakdown(TypedDict):
     """
     Outstanding debt balance at period end
     """
+    distress_cash: NotRequired[Money | None]
+    """
+    Signed distress cash that settled in the period: recoveries, accrual
+    paid on default and protection payments, in the company's cash
+    perspective (a receipt positive, a payment negative). It is outside
+    scheduled debt service: it is no interest, principal or fee amount,
+    no waterfall claim, and changes no principal. The dated rows are in
+    [`CapitalStructureCashflows::distress_cash`]. `Some` on
+    evaluator-produced breakdowns.
+    """
     fee_rebates: NotRequired[Money | None]
     """
     Fee cash the company received in the period: a rebate of a fee it
@@ -2299,9 +2309,11 @@ class CapitalStructureCashflowsDict(TypedDict):
     protection payments, each with its instrument, native currency and
     actual payment date, in schedule order.
 
-    These amounts are outside scheduled debt service: they are in no
-    breakdown, total or waterfall claim, and they change no principal.
-    Only periods with a distress row have an entry.
+    These amounts are outside scheduled debt service: they are no
+    interest, principal or fee amount and no waterfall claim, and they
+    change no principal. Their signed sum per instrument and period is the
+    breakdown's `distress_cash`, which the native-currency and reporting
+    totals carry. Only periods with a distress row have an entry.
     """
     equity_distribution: NotRequired[dict[str, Money]]
     """

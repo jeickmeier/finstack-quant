@@ -120,7 +120,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-05"
       ],
       "reason": "Builds direct/filtered peer populations, applies exact metadata/cap bounds, selects subject exclusion and preserves duplicate inputs.",
-      "sha256": "d0eae10832aab66ac754744ab029784881e489b1e8bbd9eaace20562c264164d"
+      "sha256": "42c4cc89d4a36b4d2a3f25efbbc09a0e86473ca22d6ce6e0f505a20bcab25a04"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/comps/report.rs",
@@ -129,7 +129,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-06"
       ],
       "reason": "Constructs subject/peer multiple statistics, regression/dimension report rows and optional composite with explicit exclusions.",
-      "sha256": "934afd124c8dbe0434b218711b384822f9f7903b29928cbbcc8dbca9cdf60f2a"
+      "sha256": "2459021b57a108f78e8d731b0b061406ef2521dc39d80c8e23906a76ed8a6832"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/comps/scoring.rs",
@@ -138,7 +138,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-06"
       ],
       "reason": "Selects metric extractors/directions, pairwise regression populations, raw and residual z signals, scaled weights and regression-only confidence.",
-      "sha256": "24ebaf14fa8d7c686f6099351e0569facf98a93a97963c87498e09a45d34b38c"
+      "sha256": "8f2d67b1c7801a68cfefbcb52db4d523ce301d8ae2423dc836a0f425d421882b"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/comps/stats.rs",
@@ -176,7 +176,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-12"
       ],
       "reason": "Traverses graph dependencies/cycles, renders trees and creates source-aware additive or reference-list explanations with missing-component/nonfinite semantics.",
-      "sha256": "29e4f3e3544dab7c767aa6d6c60054f5e759d6796b1ef7fe751a1bd197a7d453"
+      "sha256": "6b2c7d4ab4db8a1d95072f06700e8659940abda324babd2f859ed40ae565b9c4"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/mod.rs",
@@ -191,7 +191,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-12"
       ],
       "reason": "Declares analysis modules and reexports public APIs; no local financial calculation or model-choice dispatch.",
-      "sha256": "409e991b0e0e655e9fa1ca9ea839df21124f6f7db5c257aeaeb06a244cf609a3"
+      "sha256": "70018f89498b63be9ec91b6f443af7cb8daa0156a742833f77e72b14c4997a56"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/reports.rs",
@@ -200,7 +200,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-04"
       ],
       "reason": "Constructs P&L tables, complete-LTM leverage/coverage and credit assessments, choosing missing/finite/type handling and text display units.",
-      "sha256": "9bb3c5c909ce3abc6c2e1772a09c4b1d472b960097191454f40aa1a7d2f69998"
+      "sha256": "247dd106669a2ebba83f0e219c0cc395fe39b8e57fd22f8fa3e3cd10495910bb"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/scenarios/mod.rs",
@@ -221,7 +221,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-11"
       ],
       "reason": "Resolves ancestry/cycles, merges separate override maps, applies typed forecast changes and evaluates results; chooses comparison baseline/periods/relative change.",
-      "sha256": "3a7e32356b5e9b3d9cd808e8bba1e807115e3974a83cadd4535f02fb58ecf45e"
+      "sha256": "588f0b3d39097ae6ba6d9bebb45be25c19d1ada20aa1ecb4eabd9df63e625d4a"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/scenarios/sensitivity.rs",
@@ -230,7 +230,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-10"
       ],
       "reason": "Validates grid cardinality/work, executes prepared diagonal/Cartesian/tornado scenarios and constructs finite endpoint-based tornado entries.",
-      "sha256": "b56847e57821e59dea624b21f7eb0e6552a34a50f9f0c8b80f4eff064eb794df"
+      "sha256": "4f048c7bac43c57ca4d6883ab45f3224725ddf189a03170a8ae414a56c08f19b"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/scenarios/types.rs",
@@ -240,7 +240,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-10"
       ],
       "reason": "Defines scenario mode/default metadata and parameter constructors, including percentage perturbation from declared base values and result baseline fields.",
-      "sha256": "21a7a5608f66eb7a60d837b07a397fcdbc4cf4c2538aa534167126b6b915c593"
+      "sha256": "b0bfdcc6919383160e9ca40323f399b72f366ff7e5587034bf44da9386538fda"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/scenarios/variance.rs",
@@ -258,7 +258,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-04"
       ],
       "reason": "Reconciles declared value type, typed money currency and rounded numeric projections; applies finite ratio and expected-currency checks.",
-      "sha256": "d63b2ddc1267f98111a8d2c95cec08a2e2f2475370f2121404ece8ea14a2c8d4"
+      "sha256": "fa37d22df654e50711c934181ede1324879bfb09338b121f43472e936a6f829f"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/valuation/corporate.rs",
@@ -298,7 +298,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-04"
       ],
       "reason": "Selects statement-only versus checked DCF/capital-structure evaluation, enforces required check IDs, resolves optional arguments and selects scalar/node LTV reference paths.",
-      "sha256": "8c3dad3e3fdd64fe0d84a375b3c178292fe9ce9fc2960c874d406c1fca6c2c25"
+      "sha256": "b5f4152e61e351a381b04d3e349849dd4a464c3518692fdb98e13b2fec8bc235"
     },
     {
       "path": "finstack-quant/statements-analytics/src/bin/gen_schemas.rs",
@@ -344,7 +344,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-04"
       ],
       "reason": "Crate lint policy, feature-gated schema module and module exports/doctest include; no local financial algorithm.",
-      "sha256": "600615b05c64fd59ac6d7eae4f8875831c3023e3909a09302e0c3e5445120b93"
+      "sha256": "41076b2f57a17329b913e22dda9bbbda4a562641f41595878132d5f3e3519620"
     },
     {
       "path": "finstack-quant/statements-analytics/src/schema.rs",

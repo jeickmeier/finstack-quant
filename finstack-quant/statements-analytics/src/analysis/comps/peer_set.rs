@@ -5,7 +5,9 @@
 //! its peers and provides metric extraction helpers.
 
 use super::types::{CompanyMetrics, PeriodBasis};
+use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Criteria for filtering companies into a peer set.
 ///
@@ -144,21 +146,28 @@ impl PeerSet {
     ///
     /// The peer set and the number of universe members the filter dropped; a
     /// member with the subject's id is not counted.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when two non-subject candidates share an ID.
     pub fn from_universe(
         subject: CompanyMetrics,
         universe: &[CompanyMetrics],
         filter: &PeerFilter,
         period_basis: PeriodBasis,
-    ) -> (Self, usize) {
+    ) -> Result<(Self, usize)> {
         let candidates = universe.iter().filter(|c| c.id != subject.id);
+        Self::validate_ids(&subject, candidates.clone())?;
         let (accepted, dropped): (Vec<&CompanyMetrics>, Vec<&CompanyMetrics>) =
             candidates.partition(|c| filter.accepts(c));
+        let peers = accepted.into_iter().cloned().collect();
+        let excluded_count = dropped.len();
         let peer_set = Self {
             subject,
-            peers: accepted.into_iter().cloned().collect(),
+            peers,
             period_basis,
         };
-        (peer_set, dropped.len())
+        Ok((peer_set, excluded_count))
     }
 
     /// Construct directly from a subject and an explicit peer list.
@@ -166,20 +175,46 @@ impl PeerSet {
     /// # Arguments
     ///
     /// * `subject` - Company being evaluated, stored apart from the peers.
-    /// * `peers` - Comparison companies, used as given: no filter is applied
-    ///   and a peer with the subject's id is kept.
+    /// * `peers` - Comparison companies with unique IDs distinct from the
+    ///   subject's ID. No filter is applied.
     /// * `period_basis` - Period basis recorded on the set; it labels the
     ///   metrics and changes no value.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a repeated peer ID or subject in `peers`.
     pub fn new(
         subject: CompanyMetrics,
         peers: Vec<CompanyMetrics>,
         period_basis: PeriodBasis,
-    ) -> Self {
-        Self {
+    ) -> Result<Self> {
+        Self::validate_ids(&subject, &peers)?;
+        Ok(Self {
             subject,
             peers,
             period_basis,
+        })
+    }
+
+    pub(super) fn validate_population(&self) -> Result<()> {
+        Self::validate_ids(&self.subject, &self.peers)
+    }
+
+    fn validate_ids<'a>(
+        subject: &'a CompanyMetrics,
+        peers: impl IntoIterator<Item = &'a CompanyMetrics>,
+    ) -> Result<()> {
+        let mut ids = HashSet::new();
+        ids.insert(&subject.id);
+        for peer in peers {
+            if !ids.insert(&peer.id) {
+                return Err(Error::Validation(format!(
+                    "duplicate company ID '{}' in peer population",
+                    peer.id
+                )));
+            }
         }
+        Ok(())
     }
 
     /// Number of peers (excluding subject).
@@ -221,5 +256,29 @@ mod tests {
         }))
         .expect_err("unknown field");
         assert!(error.to_string().contains("gics_sector"), "{error}");
+    }
+
+    #[test]
+    fn direct_peers_reject_the_subject() {
+        let subject = sector("A", "Energy");
+        let error = PeerSet::new(subject.clone(), vec![subject], PeriodBasis::Ltm)
+            .expect_err("the subject cannot be one of its own peers");
+        assert!(error.to_string().contains("duplicate company ID 'A'"));
+    }
+
+    #[test]
+    fn filtered_universe_rejects_repeated_candidate_ids_before_filtering() {
+        let filter = PeerFilter {
+            gics_sectors: vec!["Energy".into()],
+            ..PeerFilter::default()
+        };
+        let error = PeerSet::from_universe(
+            sector("A", "Energy"),
+            &[sector("B", "Energy"), sector("B", "Tech")],
+            &filter,
+            PeriodBasis::Ltm,
+        )
+        .expect_err("filtering cannot resolve conflicting records for one company");
+        assert!(error.to_string().contains("duplicate company ID 'B'"));
     }
 }

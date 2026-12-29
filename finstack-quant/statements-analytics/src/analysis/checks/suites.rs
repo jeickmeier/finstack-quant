@@ -17,12 +17,13 @@ use finstack_quant_statements::checks::{
 use finstack_quant_statements::types::{FinancialModelSpec, NodeId};
 
 use super::consistency::{EffectiveTaxRateCheck, GrowthRateConsistency, WorkingCapitalConsistency};
+use super::credit::coverage::TtmCoverageFloorCheck;
 use super::credit::{
     CoverageFloorCheck, FcfSignCheck, LeverageRangeCheck, LiquidityRunwayCheck, TrendCheck,
 };
 use super::policy::STANDARD_ITEMS;
 use super::reconciliation::{
-    CapexReconciliation, DepreciationReconciliation, DividendReconciliation,
+    CapexReconciliation, DepreciationReconciliation, DividendReconciliation, DividendsPayable,
     InterestExpenseReconciliation,
 };
 use super::{CreditPolicy, ThreeStatementPolicy, TrendDirection};
@@ -170,16 +171,18 @@ const RUNWAY_ERROR_MONTHS: f64 = 6.0;
 /// - **BalanceSheetArticulation**: `total_assets`, `total_liabilities`,
 ///   `total_equity`.
 /// - **RetainedEarningsReconciliation**: `retained_earnings`, `net_income`
-///   and `policy.opening_retained_earnings`; less `dividends_declared`,
-///   or the cash `dividends` when the model has no declared figure.
+///   and `policy.opening_retained_earnings`; less `dividends_declared`.
+///   When the model reports cash `dividends`, the declared figure is required.
 /// - **CashReconciliation**: `cash`, `net_change_in_cash` and
 ///   `policy.opening_cash`; `cfo`, `cfi` and `cff` when the model has all
 ///   three.
 /// - **DepreciationReconciliation**: `ppe`, `depreciation` and
-///   `ppe_additions`, or `capex` when the model has no `ppe_additions`.
+///   `ppe_additions`. Total CapEx is not a substitute for PP&E additions.
 /// - **CapexReconciliation**: `capex` and at least one of `ppe_additions`
 ///   and `intangible_additions`.
-/// - **DividendReconciliation**: `dividends`, `dividends_declared`.
+/// - **DividendReconciliation**: `dividends` against `dividends_declared`,
+///   bridged by the movement in `dividends_payable` when the model has it;
+///   its first period also needs `policy.opening_dividends_payable`.
 /// - **InterestExpenseReconciliation**: `interest_expense` against the
 ///   interest the model's capital structure earned in the period
 ///   (`cs.interest_expense.total` plus the change in interest earned and
@@ -237,6 +240,11 @@ pub fn three_statement_checks(
         .opening_retained_earnings
         .is_none()
         .then(|| no_opening("opening_retained_earnings"));
+    let retained_earnings_items: &[&str] = if suite.has("dividends") {
+        &["retained_earnings", "net_income", "dividends_declared"]
+    } else {
+        &["retained_earnings", "net_income"]
+    };
     suite.add_core(
         RetainedEarningsReconciliation {
             retained_earnings_node: node("retained_earnings"),
@@ -245,16 +253,12 @@ pub fn three_statement_checks(
                 .opening_retained_earnings
                 .clone()
                 .unwrap_or_else(|| zero_opening.clone()),
-            // The charge against equity is the dividend declared; the cash
-            // paid stands in for it when the model has no declared figure.
-            dividends_node: suite
-                .optional("dividends_declared")
-                .or_else(|| suite.optional("dividends")),
+            dividends_node: suite.optional("dividends_declared"),
             other_adjustments: vec![],
             tolerance: None,
             dividends_sign_convention: SignConventionPolicy::default(),
         },
-        &["retained_earnings", "net_income"],
+        retained_earnings_items,
         blocked.as_deref(),
     );
 
@@ -280,23 +284,16 @@ pub fn three_statement_checks(
         blocked.as_deref(),
     );
 
-    // Capex includes intangible additions; the PP&E roll-forward takes the
-    // PP&E share when the model splits it out.
-    let additions = if suite.has("ppe_additions") {
-        "ppe_additions"
-    } else {
-        "capex"
-    };
     suite.add(
         DepreciationReconciliation {
             depreciation_expense_node: node("depreciation"),
             ppe_node: node("ppe"),
-            capex_node: node(additions),
+            capex_node: node("ppe_additions"),
             disposals_node: None,
             tolerance: None,
             sign_convention: SignConventionPolicy::default(),
         },
-        &["ppe", "depreciation", additions],
+        &["ppe", "depreciation", "ppe_additions"],
         None,
     );
 
@@ -318,6 +315,12 @@ pub fn three_statement_checks(
         DividendReconciliation {
             dividends_cf_node: node("dividends"),
             dividends_equity_node: node("dividends_declared"),
+            dividends_payable: suite
+                .optional("dividends_payable")
+                .map(|node| DividendsPayable {
+                    node,
+                    opening: policy.opening_dividends_payable.clone(),
+                }),
             tolerance: None,
             sign_convention: SignConventionPolicy::default(),
         },
@@ -465,7 +468,7 @@ impl Check for CreditInputsFinite {
 ///   `free_cash_flow`, those the model defines, under the identifier
 ///   `credit_inputs_non_finite`.
 /// - **LeverageRangeCheck**: `total_debt`, `ebitda`.
-/// - **CoverageFloorCheck**: `ebitda`, `interest_expense`.
+/// - **CoverageFloorCheck**: aligned trailing-year `ebitda` and `interest_expense`.
 /// - **FcfSignCheck**: `free_cash_flow`.
 /// - **LiquidityRunwayCheck**: `cash`, `cash_burn`.
 /// - **TrendCheck** on `ebitda` (increasing is good) and on `total_debt`
@@ -516,12 +519,12 @@ pub fn credit_underwriting_checks(
     );
 
     suite.add_core(
-        CoverageFloorCheck {
+        TtmCoverageFloorCheck(CoverageFloorCheck {
             numerator_node: node("ebitda"),
             denominator_node: node("interest_expense"),
             min_warning: cov_warn,
             min_error: 1.0,
-        },
+        }),
         &["ebitda", "interest_expense"],
         None,
     );

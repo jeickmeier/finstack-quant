@@ -6,6 +6,13 @@
 
 **Validation status:** Duplicate rejection, named edits, sparse and unordered imports, and the April 25 / May 15 revision replay are qualified in the [model regression tests](../../../../finstack-quant/statements/tests/statements/finance_model_regressions.rs) and [builder tests](../../../../finstack-quant/statements/src/builder/model_builder.rs).
 
+Python and WASM check runners require an explicit cutoff as well. They use
+`CheckSuite::run_model` to evaluate a model or verify the cutoff on supplied
+results. [Python](../../../../finstack-quant-py/tests/test_statements_analytics_bindings.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/statements.test.mjs)
+replay a named snapshot across two publication dates and reject full-snapshot
+results supplied to a dated check.
+
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Scope inventory](README.md).
 
 ## Accepted decision for authoring, imports and observation availability

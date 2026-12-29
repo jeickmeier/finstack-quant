@@ -10,7 +10,7 @@
         },
         {
           "const": "warm",
-          "description": "Weighted-Average Remaining Maturity (WARM) loss-rate method.\n\n`ECL = warm_annual_loss_rate × Σ EAD(t_mid) × Δt` — the average annual\ncharge-off rate applied to the amortization-adjusted exposure-years\nover the remaining contractual life (`Exposure::ead_at` over\n`remaining_maturity_years`). Undiscounted; PD term structures,\nscenarios, LGD, and EIR are not used. Credit-impaired exposures\nrequiring individual assessment should use\n[`CeclMethodology::PdLgdEad`].\n\n# References\n\n- ASC 326-20-30-3 (methodology flexibility); FASB Staff Q&A (2019),\n  \"Whether the WARM Method Is Acceptable\" — WARM is an acceptable\n  CECL loss-rate method for less complex pools. `docs/REFERENCES.md#asc-326-cecl`\n- Fed/FASB/SEC interagency webinar (April 2019): \"CECL:\n  Weighted-Average Remaining Maturity (WARM) Method.\" `docs/REFERENCES.md#asc-326-cecl`",
+          "description": "Weighted-Average Remaining Maturity (WARM) loss-rate method.\n\n`ECL = warm_annual_loss_rate × exposure-years` — the average annual\ncharge-off rate applied to the amortization-adjusted exposure-years\nover the remaining contractual life (`Exposure::ead_at` over\n`remaining_maturity_years`). Undiscounted; PD term structures,\nscenarios, LGD, and EIR are not used. Credit-impaired exposures\nrequiring individual assessment should use\n[`CeclMethodology::PdLgdEad`].\n\n# References\n\n- ASC 326-20-30-3 (methodology flexibility); FASB Staff Q&A (2019),\n  \"Whether the WARM Method Is Acceptable\" — WARM is an acceptable\n  CECL loss-rate method for less complex pools. `docs/REFERENCES.md#asc-326-cecl`\n- Fed/FASB/SEC interagency webinar (April 2019): \"CECL:\n  Weighted-Average Remaining Maturity (WARM) Method.\" `docs/REFERENCES.md#asc-326-cecl`",
           "type": "string"
         }
       ]
@@ -25,10 +25,15 @@
         },
         {
           "additionalProperties": false,
-          "description": "Linear: PD linearly interpolates from forecast to historical over\na specified reversion period.",
+          "description": "Linear: hazard linearly interpolates from forecast to historical over\na specified reversion period.",
           "properties": {
             "linear": {
               "properties": {
+                "lookback_years": {
+                  "description": "Positive boundary-hazard lookback in years, ending at forecast\nclose and no longer than the forecast horizon.",
+                  "format": "double",
+                  "type": "number"
+                },
                 "reversion_years": {
                   "description": "Reversion period in years (e.g., 1.0 = 1-year linear fade).",
                   "format": "double",
@@ -36,7 +41,8 @@
                 }
               },
               "required": [
-                "reversion_years"
+                "reversion_years",
+                "lookback_years"
               ],
               "type": "object"
             }
@@ -68,54 +74,45 @@
   ],
   "properties": {
     "bucket_width_years": {
-      "default": 0.25,
-      "description": "Time bucket width in years (same as IFRS 9). Default: 0.25.\nMust be finite and at least 0.0001 years (at most one million buckets\nfor the maximum supported 100-year maturity).",
+      "description": "Time bucket width in years (same as IFRS 9).\nMust be finite and at least 0.0001 years (at most one million buckets\nfor the maximum supported 100-year maturity).",
       "format": "double",
       "type": "number"
     },
     "discount_expected_losses": {
-      "default": true,
-      "description": "Whether expected losses are discounted at the exposure EIR. Default:\ntrue for continuity with the existing PD-LGD-EAD implementation.",
+      "description": "Whether expected losses are discounted at the exposure EIR.",
       "type": "boolean"
     },
     "forecast_horizon_years": {
-      "default": 2.0,
       "description": "Reasonable and supportable (R&S) forecast period in years.\nBeyond this horizon, PD reverts to historical average.\nTypical range: 1-3 years.",
       "format": "double",
       "type": "number"
     },
     "historical_annual_pd": {
-      "default": 0.02,
       "description": "Historical long-run annual PD used after the R&S period.",
       "format": "double",
       "type": "number"
     },
     "impaired_dpd_threshold": {
-      "default": 90,
-      "description": "DPD threshold at or above which an exposure is treated as\ncredit-impaired under CECL. Default: 90.",
+      "description": "DPD threshold at or above which an exposure is treated as\ncredit-impaired under CECL.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
     },
     "impaired_qualitative_triggers_enabled": {
-      "default": true,
-      "description": "Whether objective qualitative default evidence triggers the\ncredit-impaired CECL shortcut. Default: true.",
+      "description": "Whether objective qualitative default evidence triggers the\ncredit-impaired CECL shortcut.",
       "type": "boolean"
     },
     "impaired_time_to_recovery_years": {
-      "default": 1.0,
-      "description": "Expected time to recovery / resolution for credit-impaired exposures,\nin years. Impaired allowance is current EAD less expected recovery\n`(1 - LGD) * EAD`, discounted to this horizon when discounting is enabled.\nDefault: 1.0.",
+      "description": "Expected time to recovery / resolution for credit-impaired exposures,\nin years. Impaired allowance is current EAD less expected recovery\n`(1 - LGD) * EAD`, discounted to this horizon when discounting is enabled.",
       "format": "double",
       "type": "number"
     },
     "methodology": {
       "$ref": "#/$defs/CeclMethodology",
-      "default": "pd_lgd_ead",
       "description": "CECL methodology selection."
     },
     "reversion_method": {
       "$ref": "#/$defs/ReversionMethod",
-      "default": "immediate",
       "description": "Reversion method: how PD transitions from R&S to historical."
     },
     "warm_annual_loss_rate": {
@@ -127,6 +124,17 @@
       ]
     }
   },
+  "required": [
+    "bucket_width_years",
+    "forecast_horizon_years",
+    "reversion_method",
+    "historical_annual_pd",
+    "impaired_dpd_threshold",
+    "impaired_qualitative_triggers_enabled",
+    "impaired_time_to_recovery_years",
+    "discount_expected_losses",
+    "methodology"
+  ],
   "title": "CeclConfig",
   "type": "object"
 }

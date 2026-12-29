@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/cecl_config.schema.json",
-      "bytes": 5867,
+      "bytes": 6116,
       "kind": "input",
       "path": "schemas/statements_analytics/1/cecl_config.schema.json",
       "summary": "Configuration for CECL (US GAAP ASC 326) calculation.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/cecl_result.schema.json",
-      "bytes": 2574,
+      "bytes": 2568,
       "kind": "output",
       "path": "schemas/statements_analytics/1/cecl_result.schema.json",
       "summary": "CECL result for a single exposure.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
-      "bytes": 89844,
+      "bytes": 91222,
       "kind": "output",
       "path": "schemas/statements_analytics/1/corporate_analysis.schema.json",
       "summary": "Unified analysis result combining statement, equity, and credit perspectives.",
@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
-      "bytes": 7862,
+      "bytes": 7867,
       "kind": "input",
       "path": "schemas/statements_analytics/1/ecl_config.schema.json",
       "summary": "Configuration for ECL calculation.",
@@ -308,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/exposure.schema.json",
-      "bytes": 29623,
+      "bytes": 29619,
       "kind": "component",
       "path": "schemas/statements_analytics/1/exposure.schema.json",
       "summary": "A single credit exposure for ECL computation.",
@@ -434,7 +434,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json",
-      "bytes": 67707,
+      "bytes": 68125,
       "kind": "input",
       "path": "schemas/statements_analytics/1/lbo_request.schema.json",
       "summary": "Acquisition and exit dates, recognized funding and projected exit assumptions.",
@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/relative_value_report.schema.json",
-      "bytes": 26252,
+      "bytes": 26442,
       "kind": "output",
       "path": "schemas/statements_analytics/1/relative_value_report.schema.json",
       "summary": "Comps table, peer statistics, regression scatter and composite rich/cheap score of a subject against its filtered peers.",
@@ -614,7 +614,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_config.schema.json",
-      "bytes": 3192,
+      "bytes": 3268,
       "kind": "input",
       "path": "schemas/statements_analytics/1/scorecard_config.schema.json",
       "summary": "Configuration for credit scorecard analysis.",
@@ -623,7 +623,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_report.schema.json",
-      "bytes": 2178,
+      "bytes": 2209,
       "kind": "output",
       "path": "schemas/statements_analytics/1/scorecard_report.schema.json",
       "summary": "Report produced by `CreditScorecardExtension::execute`.",
@@ -659,7 +659,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/staging_config.schema.json",
-      "bytes": 4651,
+      "bytes": 4844,
       "kind": "input",
       "path": "schemas/statements_analytics/1/staging_config.schema.json",
       "summary": "Configuration for IFRS 9 stage classification.",

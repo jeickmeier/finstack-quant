@@ -10,15 +10,16 @@
 //!    disagreement is an error and no amount is rescaled.
 //! 3. Classifies each in-period flow by `CFKind` into the
 //!    [`CashflowBreakdown`] buckets (cash interest, PIK interest, principal,
-//!    fees) — credit events and unknown variants emit warnings instead of
-//!    being silently aggregated.
-//! 4. Snapshots the closing balance and accrued interest at `period.end - 1`.
+//!    fees), hedge derivative settlements into net coupon cash, and distress
+//!    cash into its own signed amount outside debt service. Margin,
+//!    collateral and unknown kinds are rejected.
+//! 4. Snapshots the closing balance at `period.end - 1` and the cash interest
+//!    earned through the close of that day.
 
 use crate::capital_structure::cashflows::CashflowBreakdown;
 use crate::error::Result;
 use finstack_quant_cashflows::builder::{CashFlowSchedule, CashflowRepresentation};
-use finstack_quant_core::cashflow::CFKind;
-use finstack_quant_core::cashflow::CashFlow;
+use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::{Date, Period};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -44,9 +45,9 @@ pub enum SchedulePerspective {
 impl SchedulePerspective {
     /// The company's signed cash for a schedule amount: receipts positive,
     /// payments negative. This is the one conversion at the boundary.
-    fn company_cash(self, amount: f64, is_debt: bool) -> f64 {
+    fn company_money(self, amount: Money, is_debt: bool) -> Money {
         match self {
-            Self::Holder if is_debt => -amount,
+            Self::Holder if is_debt => amount.checked_neg(),
             Self::Holder | Self::Company => amount,
         }
     }
@@ -143,6 +144,45 @@ pub(crate) fn period_snapshot_date(period: &Period) -> Date {
     period.get_end() - time::Duration::days(1)
 }
 
+/// Cash interest earned through the close of the period's last day and unpaid
+/// at that close.
+///
+/// The close includes the interest of its last day, `end - 1`. That is the
+/// interest earned before `end` net of settlements on `end`, plus the cash
+/// coupons settling on `end`: they were unpaid at the close and cover interest
+/// earned before it. A coupon settling on `end` whose accrual runs past `end`
+/// would be partly unearned at the close and is rejected.
+fn close_accrued_interest(
+    instrument: &dyn Instrument,
+    schedule: &CashFlowSchedule,
+    period: &Period,
+) -> Result<Money> {
+    let end = period.get_end();
+    let mut accrued = instrument.earned_cash_interest(schedule, end)?;
+    for flow in schedule.get_flows().iter().filter(|flow| {
+        flow.get_date() == end
+            && matches!(
+                flow.get_kind(),
+                CFKind::Fixed | CFKind::Floating | CFKind::Stub | CFKind::InflationCoupon
+            )
+    }) {
+        if flow
+            .get_accrual()
+            .as_ref()
+            .is_some_and(|accrual| accrual.get_end() > end)
+        {
+            return Err(crate::error::Error::capital_structure(format!(
+                "instrument '{}': the {:?} coupon paid on {end} accrues past its payment \
+                 date, so its interest earned at the period close is not determined",
+                instrument.id(),
+                flow.get_kind(),
+            )));
+        }
+        accrued = accrued.checked_add(flow.get_amount())?;
+    }
+    Ok(accrued)
+}
+
 /// Whether a holder-perspective flow returns principal to the lender:
 /// amortization, prepayment, revolver repayment, or a positive notional
 /// (redemption) row.
@@ -164,16 +204,12 @@ fn is_repayment_like(flow: &CashFlow) -> bool {
 /// * `supplied` - The schedule to read and the perspective of its amounts.
 /// * `period` - Reporting period; a row belongs to it when its payment date
 ///   is in `[start, end)`.
-///
-/// # Errors
-///
-/// Returns an error when a distress amount cannot be expressed as money.
 pub(crate) fn period_distress_cash(
     instrument_id: &str,
     is_debt: bool,
     supplied: SuppliedSchedule<'_>,
     period: &Period,
-) -> Result<Vec<crate::capital_structure::DistressCashflow>> {
+) -> Vec<crate::capital_structure::DistressCashflow> {
     supplied
         .schedule
         .get_flows()
@@ -185,17 +221,13 @@ pub(crate) fn period_distress_cash(
                 CFKind::Recovery | CFKind::AccruedOnDefault | CFKind::ProtectionPayment
             )
         })
-        .map(|flow| {
-            let amount = flow.get_amount();
-            Ok(crate::capital_structure::DistressCashflow {
-                instrument_id: instrument_id.to_string(),
-                payment_date: flow.get_date(),
-                kind: flow.get_kind(),
-                amount: Money::new(
-                    supplied.perspective.company_cash(amount.amount(), is_debt),
-                    amount.currency(),
-                )?,
-            })
+        .map(|flow| crate::capital_structure::DistressCashflow {
+            instrument_id: instrument_id.to_string(),
+            payment_date: flow.get_date(),
+            kind: flow.get_kind(),
+            amount: supplied
+                .perspective
+                .company_money(flow.get_amount(), is_debt),
         })
         .collect()
 }
@@ -354,11 +386,12 @@ pub fn scheduled_opening_principal(
 /// * `market_ctx` - Market context for pricing
 /// * `as_of` - Valuation date used to generate the instrument's full cashflow
 ///   schedule and identify historical versus projected amounts.
-/// * `residual_schedule` - Rebuilt remaining schedule after a prior outstanding
-///   change; `None` reads the instrument's raw schedule instead. Period flows
-///   are read from this schedule (the interest engine), and an opening
-///   balance that disagrees with it by more than half a minor unit is an
-///   error.
+/// * `residual_schedule` - Supplied or rebuilt schedule and its cash
+///   perspective; `None` reads the instrument's raw schedule. Company
+///   borrowing cash is normalized to the holder form used by the instrument's
+///   accrual engine; dated principal effects are unchanged. An opening
+///   balance that disagrees with the schedule by more than half a minor unit
+///   is an error.
 ///
 /// # Returns
 ///
@@ -389,26 +422,28 @@ pub fn calculate_period_flows(
     residual_schedule: Option<SuppliedSchedule<'_>>,
 ) -> Result<(CashflowBreakdown, Money, Money)> {
     let is_debt = is_debt_kind(instrument.key())?;
-    // The instrument's own schedule is in the holder perspective by the
-    // cashflow contract; a supplied schedule states its own.
-    let (full_schedule, perspective) = match residual_schedule {
-        Some(supplied) => (supplied.schedule.clone(), supplied.perspective),
-        None => (
-            instrument.raw_cashflow_schedule(market_ctx, as_of)?,
-            SchedulePerspective::Holder,
-        ),
+    let full_schedule = match residual_schedule {
+        Some(supplied) if is_debt && supplied.perspective == SchedulePerspective::Company => {
+            let schedule = supplied.schedule;
+            let holder_flows = schedule
+                .get_flows()
+                .iter()
+                .map(|flow| {
+                    let mut params = CashFlowParams::from(flow);
+                    params.amount = params.amount.checked_neg();
+                    params.build()
+                })
+                .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+            CashFlowSchedule::from_flows(
+                holder_flows,
+                schedule.get_notional().clone(),
+                schedule.get_day_count(),
+                schedule.get_meta().clone(),
+            )?
+        }
+        Some(supplied) => supplied.schedule.clone(),
+        None => instrument.raw_cashflow_schedule(market_ctx, as_of)?,
     };
-    // Balances, funding and repayment rows are read structurally in the
-    // holder form every producer emits. A company-perspective borrowing
-    // schedule would need its cash rows restated first, which no producer
-    // requires.
-    if is_debt && perspective == SchedulePerspective::Company {
-        return Err(crate::error::Error::capital_structure(format!(
-            "instrument '{}': a borrowing schedule must be supplied in the holder perspective",
-            instrument.id()
-        )));
-    }
-    let company_cash = |amount: f64| perspective.company_cash(amount, is_debt);
     if full_schedule.get_meta().representation == CashflowRepresentation::Placeholder {
         return Err(crate::error::Error::capital_structure(format!(
             "instrument '{}' has an unsupported placeholder cashflow schedule; contingent payouts are not modeled",
@@ -508,6 +543,7 @@ pub fn calculate_period_flows(
     let mut fee_rebates = Money::from((0_i64, currency));
     let mut repayment_refunds = Money::from((0_i64, currency));
     let mut funding_proceeds = 0.0_f64;
+    let mut distress_cash = Money::from((0_i64, currency));
     let unclassified = |cf: &CashFlow, why: &str| {
         crate::error::Error::capital_structure(format!(
             "instrument '{}': {:?} cashflow on {} {why}",
@@ -530,7 +566,8 @@ pub fn calculate_period_flows(
                     cf.get_amount().currency(),
                 ));
             }
-            let cash = company_cash(cf.get_amount().amount());
+            let signed_cash = SchedulePerspective::Holder.company_money(cf.get_amount(), is_debt);
+            let cash = signed_cash.amount();
             // The row's own amount, exactly: no round trip through a float.
             let magnitude = cf.get_amount().abs();
 
@@ -538,6 +575,18 @@ pub fn calculate_period_flows(
             match cf.get_kind() {
                 CFKind::Fixed | CFKind::Floating | CFKind::Stub | CFKind::InflationCoupon => {
                     net_coupon_cash += cash;
+                }
+                // A hedge's net contractual settlement is its signed coupon
+                // cash for the period; a borrowing has none.
+                CFKind::DerivativeSettlement if !is_debt => {
+                    net_coupon_cash += cash;
+                }
+                CFKind::DerivativeSettlement => {
+                    return Err(unclassified(
+                        cf,
+                        "is a derivative settlement on a borrowing, which has no \
+                         capital-structure classification",
+                    ));
                 }
                 // Principal the company pays is a repayment; principal cash it
                 // receives on a repayment row is a refund, a receipt of its
@@ -580,8 +629,9 @@ pub fn calculate_period_flows(
                 //   establishes principal through its explicit delta, read above;
                 // - a write-down is a dated explicit principal change that
                 //   moves the balance through the outstanding path;
-                // - distress cash is reported separately with its payment
-                //   date by `period_distress_cash`.
+                // - distress cash is reported apart from debt service, as
+                //   the signed `distress_cash` amount and, with its payment
+                //   date, by `period_distress_cash`.
                 CFKind::Notional | CFKind::RevolvingDraw => {
                     // Funding cash is reported with its sign, apart from the
                     // principal it establishes.
@@ -589,10 +639,10 @@ pub fn calculate_period_flows(
                         funding_proceeds += cash;
                     }
                 }
-                CFKind::DefaultedNotional
-                | CFKind::Recovery
-                | CFKind::AccruedOnDefault
-                | CFKind::ProtectionPayment => {}
+                CFKind::DefaultedNotional => {}
+                CFKind::Recovery | CFKind::AccruedOnDefault | CFKind::ProtectionPayment => {
+                    distress_cash = distress_cash.checked_add(signed_cash)?;
+                }
                 CFKind::InitialMarginPost
                 | CFKind::InitialMarginReturn
                 | CFKind::VariationMarginReceive
@@ -618,6 +668,7 @@ pub fn calculate_period_flows(
     breakdown.interest_income_cash = Some(Money::new(income, currency)?);
     breakdown.fee_rebates = Some(fee_rebates);
     breakdown.repayment_refunds = Some(repayment_refunds);
+    breakdown.distress_cash = Some(distress_cash);
     if is_debt {
         breakdown.funding_proceeds = Some(Money::new(funding_proceeds, currency)?);
         breakdown.funding_principal = Some(Money::new(net_new_funding, currency)?);
@@ -665,7 +716,7 @@ pub fn calculate_period_flows(
     // The product owns its earned-cash calculation, including observed overnight
     // rates and the balances remaining after contractual postings.
     breakdown.accrued_interest = if is_debt {
-        let earned = instrument.earned_cash_interest(&full_schedule, snapshot_date)?;
+        let earned = close_accrued_interest(instrument, &full_schedule, period)?;
         if earned.currency() != currency {
             return Err(crate::error::Error::CurrencyMismatch(
                 currency,

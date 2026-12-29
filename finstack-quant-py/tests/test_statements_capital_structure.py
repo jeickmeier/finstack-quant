@@ -396,7 +396,7 @@ class TestModelBuilderForecasts:
         taxonomy = statements.Taxonomy.load("corporate")
         assert taxonomy.id == "corporate"
         items = {item["id"]: item for item in taxonomy.items}
-        assert len(items) == 47
+        assert len(items) == 48
         assert items["ebitda"]["derivation"] == "ebit + depreciation_amortization"
         assert items["cash"]["kind"] == "stock"
         assert "net sales" in items["revenue"]["aliases"]

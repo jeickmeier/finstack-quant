@@ -1445,7 +1445,9 @@ class CapitalStructureCashflows(_FactoryOnly):
             the receipts ``fee_rebates`` and ``repayment_refunds``, or the
             funding amounts ``funding_proceeds`` (signed company cash of
             funding settled in the period) and ``funding_principal`` (the
-            principal that funding established).
+            principal that funding established), or ``distress_cash``
+            (signed company cash of recoveries, accrual paid on default and
+            protection payments, outside debt service).
             Flows are positive payment or receipt magnitudes; balances are
             period-close economic principal on the contract's effective dates.
         instrument_or_total : str

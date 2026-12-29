@@ -429,7 +429,7 @@ test('ModelBuilder capital-structure and registry steps build a valid model', ()
   assert.deepEqual(statements.taxonomyBuiltinIds(), ['corporate']);
   const corporate = statements.taxonomyLoad('corporate');
   assert.equal(corporate.id, 'corporate');
-  assert.equal(corporate.items.length, 47);
+  assert.equal(corporate.items.length, 48);
   assert.throws(
     () => statements.taxonomyLoad('banking'),
     (e) => e.kind === 'not_found'

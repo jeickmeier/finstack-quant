@@ -487,7 +487,6 @@ CASES: dict[str, Any] = {
         cross_default=True,
         other_default_evidence=["fraud"],
     ),
-    "StagingConfig.min": StagingConfig,
     "StagingConfig.full": lambda: StagingConfig(
         pd_delta_absolute=0.02,
         pd_delta_relative=None,
@@ -500,7 +499,6 @@ CASES: dict[str, Any] = {
         cure_periods_stage2_to_1=4,
         cure_periods_stage3_to_2=6,
     ),
-    "StagingConfig.relative": lambda: StagingConfig(pd_delta_relative=3.0),
     "Exposure.min": lambda: Exposure(
         id="loan",
         currency="USD",
@@ -653,4 +651,15 @@ def test_decimal_fields_normalize_python_values_and_keep_exact_wire_strings() ->
 
 def test_staging_config_still_validates_its_thresholds() -> None:
     with pytest.raises(ValueError, match="non-negative and finite"):
-        StagingConfig(pd_delta_absolute=-0.01)
+        StagingConfig(
+            pd_delta_absolute=-0.01,
+            pd_delta_relative=2.0,
+            rating_downgrade_notches=3,
+            rating_scale_labels=None,
+            dpd_stage2_threshold=30,
+            dpd_stage3_threshold=90,
+            qualitative_triggers_enabled=True,
+            stage3_qualitative_triggers_enabled=True,
+            cure_periods_stage2_to_1=3,
+            cure_periods_stage3_to_2=12,
+        )

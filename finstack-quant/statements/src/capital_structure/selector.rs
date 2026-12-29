@@ -81,11 +81,14 @@ pub enum CsComponent {
     UndrawnCapacity,
     /// Dynamic liquidity draw funded by the waterfall on a revolving facility.
     RevolverDraw,
+    /// Signed distress cash settled in the period (recoveries, accrual paid
+    /// on default, protection payments), company perspective.
+    DistressCash,
 }
 
 impl CsComponent {
     /// Every component, in documentation order.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::InterestExpense,
         Self::InterestExpenseCash,
         Self::InterestExpensePik,
@@ -115,6 +118,7 @@ impl CsComponent {
         Self::LcOutstanding,
         Self::UndrawnCapacity,
         Self::RevolverDraw,
+        Self::DistressCash,
     ];
 
     /// The component's name in a `cs.<component>.<scope>` reference.
@@ -150,6 +154,7 @@ impl CsComponent {
             Self::LcOutstanding => "lc_outstanding",
             Self::UndrawnCapacity => "undrawn_capacity",
             Self::RevolverDraw => "revolver_draw",
+            Self::DistressCash => "distress_cash",
         }
     }
 
@@ -203,6 +208,7 @@ impl CsComponent {
             Self::LcOutstanding => recorded(flow.lc_outstanding),
             Self::UndrawnCapacity => recorded(flow.undrawn_capacity),
             Self::RevolverDraw => recorded(flow.revolver_draw),
+            Self::DistressCash => recorded(flow.distress_cash),
         }
     }
 }

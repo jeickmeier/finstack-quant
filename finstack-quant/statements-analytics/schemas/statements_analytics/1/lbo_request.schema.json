@@ -1820,6 +1820,17 @@
           ],
           "description": "Opening cash at the start of the model's first period. The cash\nroll-forward is unevaluated without it."
         },
+        "opening_dividends_payable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DatedOpening"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dividends payable at the start of the model's first period. When the\nmodel has `dividends_payable`, the dividend reconciliation does not\ncompare the first period without it."
+        },
         "opening_retained_earnings": {
           "anyOf": [
             {

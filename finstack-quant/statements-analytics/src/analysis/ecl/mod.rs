@@ -34,7 +34,7 @@
 //!     previous_stage: None,
 //!     ead_schedule: None,
 //!     undrawn: 0.0,
-//!     ccf: 0.75,
+//!     ccf: None,
 //! };
 //!
 //! // Lifetime PDs over the remaining term at reporting and at origination.

@@ -96,7 +96,7 @@
       "type": "array"
     },
     "min_rating": {
-      "description": "Minimum acceptable rating (optional)",
+      "description": "Minimum acceptable rating. A complete grade below it fails the\nscorecard but remains available for diagnostics.",
       "type": [
         "string",
         "null"

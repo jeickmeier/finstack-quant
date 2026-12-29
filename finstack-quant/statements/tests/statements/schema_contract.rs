@@ -205,6 +205,7 @@ fn representative_statement_result() -> StatementResult {
         undrawn_capacity: None,
         revolver_draw: None,
         prepayment_premium: None,
+        distress_cash: None,
     };
     let mut cashflows = CapitalStructureCashflows::new();
     cashflows.by_instrument.insert(

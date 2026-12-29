@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-CREDIT-10: Instrument DSCR, interest coverage and reference-value LTV
 
 - Decision status: **Accepted for the full instrument credit context contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
+- Implementation status: **The corporate orchestrator uses `evaluate_credit_context`.** The current path verifies borrowing references, uses scheduled service, and does not publish a full-path minimum when coverage is incomplete.
 - Validation status: **Existing evidence mapped. Independent qualification pending**.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

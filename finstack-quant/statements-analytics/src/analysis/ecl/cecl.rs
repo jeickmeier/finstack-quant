@@ -26,7 +26,7 @@
 //! - FASB Staff Q&A 2019 -- Reasonable and Supportable Forecast Periods
 
 use finstack_quant_core::math::Compounding;
-use finstack_quant_core::math::probability::{compose_conditional_pds, hazard_to_pd, pd_to_hazard};
+use finstack_quant_core::math::probability::{hazard_to_pd, pd_to_hazard};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
@@ -39,11 +39,14 @@ use super::types::{Exposure, PdTermStructure};
 pub enum ReversionMethod {
     /// Immediate: PD jumps to historical at the R&S boundary.
     Immediate,
-    /// Linear: PD linearly interpolates from forecast to historical over
+    /// Linear: hazard linearly interpolates from forecast to historical over
     /// a specified reversion period.
     Linear {
         /// Reversion period in years (e.g., 1.0 = 1-year linear fade).
         reversion_years: f64,
+        /// Positive boundary-hazard lookback in years, ending at forecast
+        /// close and no longer than the forecast horizon.
+        lookback_years: f64,
     },
 }
 
@@ -61,7 +64,7 @@ pub enum CeclMethodology {
     PdLgdEad,
     /// Weighted-Average Remaining Maturity (WARM) loss-rate method.
     ///
-    /// `ECL = warm_annual_loss_rate × Σ EAD(t_mid) × Δt` — the average annual
+    /// `ECL = warm_annual_loss_rate × exposure-years` — the average annual
     /// charge-off rate applied to the amortization-adjusted exposure-years
     /// over the remaining contractual life (`Exposure::ead_at` over
     /// `remaining_maturity_years`). Undiscounted; PD term structures,
@@ -81,13 +84,13 @@ pub enum CeclMethodology {
 
 /// Configuration for CECL (US GAAP ASC 326) calculation.
 ///
-/// A field omitted from the wire form takes its value from
-/// [`CeclConfig::default`] (the embedded CECL policy). Unknown keys are
-/// rejected.
+/// Direct policies must supply every field except the method-specific
+/// `warm_annual_loss_rate`. Use [`CeclConfig::default`] to select the complete
+/// embedded policy rather than inheriting individual assumptions.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct CeclConfig {
-    /// Time bucket width in years (same as IFRS 9). Default: 0.25.
+    /// Time bucket width in years (same as IFRS 9).
     /// Must be finite and at least 0.0001 years (at most one million buckets
     /// for the maximum supported 100-year maturity).
     pub bucket_width_years: f64,
@@ -104,25 +107,19 @@ pub struct CeclConfig {
     pub historical_annual_pd: f64,
 
     /// DPD threshold at or above which an exposure is treated as
-    /// credit-impaired under CECL. Default: 90.
-    #[serde(default = "default_impaired_dpd_threshold")]
+    /// credit-impaired under CECL.
     pub impaired_dpd_threshold: u32,
 
     /// Whether objective qualitative default evidence triggers the
-    /// credit-impaired CECL shortcut. Default: true.
-    #[serde(default = "default_impaired_qualitative_triggers_enabled")]
+    /// credit-impaired CECL shortcut.
     pub impaired_qualitative_triggers_enabled: bool,
 
     /// Expected time to recovery / resolution for credit-impaired exposures,
     /// in years. Impaired allowance is current EAD less expected recovery
     /// `(1 - LGD) * EAD`, discounted to this horizon when discounting is enabled.
-    /// Default: 1.0.
-    #[serde(default = "default_impaired_time_to_recovery_years")]
     pub impaired_time_to_recovery_years: f64,
 
-    /// Whether expected losses are discounted at the exposure EIR. Default:
-    /// true for continuity with the existing PD-LGD-EAD implementation.
-    #[serde(default = "default_discount_expected_losses")]
+    /// Whether expected losses are discounted at the exposure EIR.
     pub discount_expected_losses: bool,
 
     /// CECL methodology selection.
@@ -132,22 +129,6 @@ pub struct CeclConfig {
     /// Required when `methodology == CeclMethodology::Warm`; rejected otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warm_annual_loss_rate: Option<f64>,
-}
-
-pub(super) fn default_impaired_dpd_threshold() -> u32 {
-    90
-}
-
-pub(super) fn default_impaired_qualitative_triggers_enabled() -> bool {
-    true
-}
-
-pub(super) fn default_impaired_time_to_recovery_years() -> f64 {
-    1.0
-}
-
-pub(super) fn default_discount_expected_losses() -> bool {
-    true
 }
 
 impl CeclConfig {
@@ -184,12 +165,25 @@ impl CeclConfig {
                 "impaired_time_to_recovery_years must be finite and non-negative".to_string(),
             ));
         }
-        if let ReversionMethod::Linear { reversion_years } = self.reversion_method
-            && (!reversion_years.is_finite() || reversion_years <= 0.0)
+        if let ReversionMethod::Linear {
+            reversion_years,
+            lookback_years,
+        } = self.reversion_method
         {
-            return Err(Error::Validation(
-                "Linear reversion_years must be positive".to_string(),
-            ));
+            if !reversion_years.is_finite() || reversion_years <= 0.0 {
+                return Err(Error::Validation(
+                    "Linear reversion_years must be positive and finite".into(),
+                ));
+            }
+            if !lookback_years.is_finite()
+                || lookback_years <= 0.0
+                || lookback_years > self.forecast_horizon_years
+            {
+                return Err(Error::Validation(
+                    "Linear lookback_years must be positive and no longer than the forecast horizon"
+                        .into(),
+                ));
+            }
         }
         match self.methodology {
             CeclMethodology::Warm => {
@@ -294,14 +288,16 @@ impl<'a> CeclEngine<'a> {
     pub fn compute_cecl(&self, exposure: &Exposure) -> Result<CeclResult> {
         exposure.validate()?;
         if self.config.methodology == CeclMethodology::Warm {
+            if self.is_credit_impaired(exposure) {
+                return Err(Error::Validation(format!(
+                    "Exposure '{}': WARM does not measure credit-impaired exposures; use a separate recovery assessment",
+                    exposure.id
+                )));
+            }
             return self.compute_warm(exposure);
         }
         let horizon = exposure.remaining_maturity_years;
         let rating = exposure.current_rating.as_deref().unwrap_or("NR");
-        let dt = self.config.bucket_width_years;
-        let n_buckets = (horizon / dt).ceil() as usize;
-        let n_buckets = n_buckets.max(1);
-
         let active = || {
             self.pd_sources
                 .iter()
@@ -337,23 +333,71 @@ impl<'a> CeclEngine<'a> {
         }
 
         let mut weighted_ecl = 0.0;
+        let forecast_end = self.config.forecast_horizon_years;
+        let forecast_limit = forecast_end.min(horizon);
+        let historical_hazard = pd_to_hazard(self.config.historical_annual_pd)?;
 
         for (scenario, pd_source) in active() {
+            let pd_knots = pd_source.knots(rating).ok_or_else(|| {
+                Error::Validation(format!("No cumulative PD curve for rating '{rating}'"))
+            })?;
+            if !pd_knots.last().is_some_and(|&(t, _)| t >= forecast_limit) {
+                return Err(Error::Validation(format!(
+                    "Cumulative PD curve for rating '{rating}' must cover the forecast through {forecast_limit} years"
+                )));
+            }
+            let reversion = match self.config.reversion_method {
+                ReversionMethod::Linear {
+                    reversion_years,
+                    lookback_years,
+                } if horizon > forecast_end => {
+                    let pd = pd_source.marginal_pd(
+                        rating,
+                        forecast_end - lookback_years,
+                        forecast_end,
+                    )?;
+                    Some((reversion_years, pd_to_hazard(pd)? / lookback_years))
+                }
+                _ => None,
+            };
+            let boundaries = [
+                forecast_end,
+                reversion.map_or(horizon, |(years, _)| forecast_end + years),
+            ];
+            let edges = super::engine::measurement_edges(
+                horizon,
+                self.config.bucket_width_years,
+                pd_knots
+                    .iter()
+                    .map(|&(t, _)| t)
+                    .filter(|&t| t < forecast_limit)
+                    .chain(exposure.ead_schedule.iter().flatten().map(|&(t, _)| t))
+                    .chain(boundaries),
+            );
             let mut scenario_ecl = 0.0;
             let mut survival = 1.0_f64;
-            for i in 0..n_buckets {
-                let t_start = i as f64 * dt;
-                let t_end = ((i + 1) as f64 * dt).min(horizon);
-                let t_mid = (t_start + t_end) / 2.0;
-
-                // Conditional probability of default within the bucket
-                // given survival to t_start. Forecast region uses the
-                // pd_source's conditional marginal; reverted region uses
-                // a hazard-based constant intensity derived from the
-                // historical annual PD; the straddling bucket composes
-                // both sub-intervals multiplicatively so that no
-                // survival weight is lost at the R&S boundary.
-                let cond_mpd = self.blended_conditional_mpd(pd_source, rating, t_start, t_end)?;
+            for edge in edges.windows(2) {
+                let (start, end) = (edge[0], edge[1]);
+                let t_mid = start.midpoint(end);
+                let cond_mpd = if start < forecast_end && end <= forecast_end {
+                    pd_source.marginal_pd(rating, start, end)?
+                } else if let Some((years, boundary_hazard)) = reversion
+                    && start < forecast_end + years
+                {
+                    // Within one linear segment the midpoint hazard equals its
+                    // exact time average. Never multiply an infinite hazard by zero.
+                    let blend = ((t_mid - forecast_end) / years).clamp(0.0, 1.0);
+                    let average = if blend == 0.0 {
+                        boundary_hazard
+                    } else if blend >= 1.0 {
+                        historical_hazard
+                    } else {
+                        (1.0 - blend) * boundary_hazard + blend * historical_hazard
+                    };
+                    hazard_to_pd(average * (end - start))?
+                } else {
+                    hazard_to_pd(historical_hazard * (end - start))?
+                };
 
                 if !(0.0..=1.0).contains(&cond_mpd) {
                     return Err(Error::Validation(
@@ -381,7 +425,7 @@ impl<'a> CeclEngine<'a> {
         })
     }
 
-    /// WARM loss-rate ECL: `rate × Σ EAD(t_mid) × Δt` over the remaining life.
+    /// WARM loss-rate ECL integrates piecewise-linear EAD over remaining life.
     ///
     /// Undiscounted by design (loss-rate method); see
     /// [`CeclMethodology::Warm`] for methodology references.
@@ -392,21 +436,28 @@ impl<'a> CeclEngine<'a> {
             Error::Validation("CECL WARM methodology requires warm_annual_loss_rate".to_string())
         })?;
         let horizon = exposure.remaining_maturity_years;
-        let dt = self.config.bucket_width_years;
-        let n_buckets = ((horizon / dt).ceil() as usize).max(1);
-
-        let mut exposure_years = 0.0_f64;
-        for i in 0..n_buckets {
-            let t_start = i as f64 * dt;
-            let t_end = ((i + 1) as f64 * dt).min(horizon);
-            let t_mid = (t_start + t_end) / 2.0;
-            exposure_years += exposure.ead_at(t_mid)? * (t_end - t_start);
+        let mut exposure_years = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        let mut start = 0.0;
+        let mut start_ead = exposure.ead_at(start)?;
+        let edges = exposure
+            .ead_schedule
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&(time, _)| time > 0.0 && time < horizon);
+        for (end, drawn) in edges {
+            let end_ead = exposure.ead_from_drawn(drawn)?;
+            exposure_years.add(start_ead.midpoint(end_ead) * (end - start))?;
+            start = end;
+            start_ead = end_ead;
         }
+        exposure_years.add(start_ead.midpoint(exposure.ead_at(horizon)?) * (horizon - start))?;
 
-        super::engine::validate_finite_ecl(rate * exposure_years)?;
+        let ecl = rate * exposure_years.get_total()?;
+        super::engine::validate_finite_ecl(ecl)?;
         Ok(CeclResult {
             exposure_id: exposure.id.clone(),
-            ecl: rate * exposure_years,
+            ecl,
             horizon,
             methodology: CeclMethodology::Warm,
         })
@@ -424,130 +475,6 @@ impl<'a> CeclEngine<'a> {
         } else {
             Ok(1.0)
         }
-    }
-
-    /// Blended conditional marginal PD for `[t1, t2]` given survival to `t1`.
-    ///
-    /// - Fully within R&S period: use forecast conditional PD from `pd_source`.
-    /// - Fully beyond R&S: use hazard-based historical conditional PD.
-    /// - Straddling boundary: compose the forecast `[t1, rs]` and the
-    ///   reverted `[rs, t2]` segments multiplicatively:
-    ///   `1 - (1 - mpd_forecast) * (1 - mpd_reverted)`.
-    ///   This preserves survival consistency across the boundary; a
-    ///   weighted arithmetic blend would systematically under- or
-    ///   over-weight the post-boundary hazard.
-    fn blended_conditional_mpd(
-        &self,
-        pd_source: &PdTermStructure,
-        rating: &str,
-        t1: f64,
-        t2: f64,
-    ) -> Result<f64> {
-        let rs = self.config.forecast_horizon_years;
-
-        if t2 <= rs {
-            return pd_source.marginal_pd(rating, t1, t2);
-        }
-
-        if t1 >= rs {
-            return self.reverted_conditional_mpd(pd_source, rating, t1, t2);
-        }
-
-        // Straddles the boundary: compose forecast(t1,rs) and
-        // reverted(rs,t2) multiplicatively without survival subtraction cancellation.
-        let mpd_forecast = pd_source.marginal_pd(rating, t1, rs)?;
-        let mpd_reverted = self.reverted_conditional_mpd(pd_source, rating, rs, t2)?;
-        compose_conditional_pds(mpd_forecast, mpd_reverted)
-    }
-
-    /// Reverted conditional marginal PD for a bucket fully beyond the R&S
-    /// period (or the post-boundary sub-interval of a straddling bucket).
-    ///
-    /// Uses a constant-intensity (hazard rate) translation of the historical
-    /// annual PD: `lambda = -ln(1 - annual_pd)` and
-    /// `cond_mpd = 1 - exp(-lambda * dt)`. For linear reversion the hazard
-    /// is a convex combination of the local forecast hazard (approximated
-    /// from `pd_source.marginal_pd` over the bucket) and the historical
-    /// hazard, blended linearly from 0 to 1 over the reversion window.
-    fn reverted_conditional_mpd(
-        &self,
-        pd_source: &PdTermStructure,
-        rating: &str,
-        t1: f64,
-        t2: f64,
-    ) -> Result<f64> {
-        let annual_pd = self.config.historical_annual_pd;
-        let dt = t2 - t1;
-        // Zero-width bucket: no default can accrue; short-circuit to avoid
-        // `+inf / 0` hazard and `exp(-inf * 0) = NaN` downstream.
-        if dt <= 0.0 {
-            return Ok(0.0);
-        }
-        let lambda_hist = pd_to_hazard(annual_pd)?;
-        let historical_mpd = if lambda_hist.is_infinite() {
-            1.0
-        } else {
-            hazard_to_pd(lambda_hist * dt)?
-        };
-
-        match self.config.reversion_method {
-            ReversionMethod::Immediate => Ok(historical_mpd),
-            ReversionMethod::Linear { reversion_years } => {
-                let rs = self.config.forecast_horizon_years;
-                let reversion_end = rs + reversion_years;
-                let t_mid = (t1 + t2) / 2.0;
-
-                if t_mid >= reversion_end {
-                    Ok(historical_mpd)
-                } else {
-                    // Convert the forecast conditional MPD at the R&S
-                    // boundary to a hazard, blend toward the historical
-                    // hazard, and convert back. Do not query the forecast
-                    // curve over post-R&S buckets; after the supportable
-                    // horizon the forecast assumption is held at its boundary
-                    // hazard and then reverted.
-                    let blend = ((t_mid - rs) / reversion_years).clamp(0.0, 1.0);
-                    let lambda_fcst = self.forecast_boundary_hazard(pd_source, rating, dt)?;
-                    let lambda_blend = if blend == 0.0 {
-                        lambda_fcst
-                    } else if blend.to_bits() == 1.0_f64.to_bits() {
-                        lambda_hist
-                    } else {
-                        (1.0 - blend) * lambda_fcst + blend * lambda_hist
-                    };
-                    if lambda_blend.is_infinite() {
-                        Ok(1.0)
-                    } else {
-                        hazard_to_pd(lambda_blend * dt)
-                    }
-                }
-            }
-        }
-    }
-
-    fn forecast_boundary_hazard(
-        &self,
-        pd_source: &PdTermStructure,
-        rating: &str,
-        bucket_width: f64,
-    ) -> Result<f64> {
-        let rs = self.config.forecast_horizon_years;
-        let (start, end) = if rs > 0.0 {
-            ((rs - bucket_width).max(0.0), rs)
-        } else {
-            (0.0, bucket_width)
-        };
-        let dt = end - start;
-        if dt <= 0.0 {
-            return Ok(0.0);
-        }
-        let fcst_mpd = pd_source.marginal_pd(rating, start, end)?;
-        let hazard = pd_to_hazard(fcst_mpd)?;
-        Ok(if hazard.is_infinite() {
-            f64::INFINITY
-        } else {
-            hazard / dt
-        })
     }
 }
 
@@ -573,7 +500,7 @@ mod tests {
             previous_stage: None,
             ead_schedule: None,
             undrawn: 0.0,
-            ccf: 0.75,
+            ccf: None,
         }
     }
 
@@ -625,6 +552,7 @@ mod tests {
         // immediately or uses the midpoint of the two annual hazards.
         let linear = ReversionMethod::Linear {
             reversion_years: 1.0,
+            lookback_years: 1.0,
         };
         // 450,000 loss given default, with the geometric mean of the
         // annual survivals for the blended year and 97% thereafter.
@@ -637,20 +565,22 @@ mod tests {
                 remaining_maturity_years: years,
                 ..make_exposure()
             };
-            let config = CeclConfig {
-                bucket_width_years: 1.0,
-                forecast_horizon_years: 1.0,
-                reversion_method,
-                historical_annual_pd: 0.03,
-                discount_expected_losses: false,
-                ..CeclConfig::default()
-            };
-            let engine = CeclEngine::new(config, vec![(&scenario, &curve)]).unwrap();
-            let loss = engine.compute_cecl(&exposure).unwrap().ecl;
-            assert!(
-                (loss - expected).abs() < 1e-9,
-                "{reversion_method:?} loss over {years} years {loss}, expected {expected}"
-            );
+            for bucket_width_years in [0.6, 1.0, 4.0] {
+                let config = CeclConfig {
+                    bucket_width_years,
+                    forecast_horizon_years: 1.0,
+                    reversion_method,
+                    historical_annual_pd: 0.03,
+                    discount_expected_losses: false,
+                    ..CeclConfig::default()
+                };
+                let engine = CeclEngine::new(config, vec![(&scenario, &curve)]).unwrap();
+                let loss = engine.compute_cecl(&exposure).unwrap().ecl;
+                assert!(
+                    (loss - expected).abs() < 1e-9,
+                    "{reversion_method:?} loss over {years} years {loss}, expected {expected}"
+                );
+            }
         }
     }
 
@@ -765,6 +695,28 @@ mod tests {
     }
 
     #[test]
+    fn cecl_direct_policy_requires_explicit_discount_choice() {
+        let error = serde_json::from_str::<CeclConfig>(
+            r#"{
+                "bucket_width_years": 0.25,
+                "forecast_horizon_years": 2.0,
+                "reversion_method": "immediate",
+                "historical_annual_pd": 0.02,
+                "impaired_dpd_threshold": 90,
+                "impaired_qualitative_triggers_enabled": true,
+                "impaired_time_to_recovery_years": 1.0,
+                "methodology": "pd_lgd_ead"
+            }"#,
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("missing field `discount_expected_losses`")
+        );
+    }
+
+    #[test]
     fn warm_constant_ead_golden() {
         // WARM = rate × Σ EAD(t_mid) × Δt.
         // Constant EAD 1,000,000 over 5.0y with 0.25y buckets:
@@ -798,6 +750,26 @@ mod tests {
         exposure.ead_schedule = Some(vec![(0.0, 1_000_000.0), (5.0, 0.0)]);
         let result = engine.compute_cecl(&exposure).unwrap();
         assert!((result.ecl - 12_500.0).abs() < 1e-9, "got {}", result.ecl);
+    }
+
+    #[test]
+    fn warm_rejects_an_exposure_at_the_impairment_backstop() {
+        let config = CeclConfig {
+            methodology: CeclMethodology::Warm,
+            warm_annual_loss_rate: Some(0.005),
+            ..CeclConfig::default()
+        };
+        let engine = CeclEngine::new(config, vec![]).unwrap();
+        let exposure = Exposure {
+            days_past_due: 90,
+            ..make_exposure()
+        };
+        let error = engine.compute_cecl(&exposure).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("WARM does not measure credit-impaired exposures")
+        );
     }
 
     #[test]
@@ -867,7 +839,7 @@ mod tests {
             previous_stage: None,
             ead_schedule: None,
             undrawn: 0.0,
-            ccf: 1.0,
+            ccf: None,
         };
         let pd_curve =
             PdTermStructure::Curve(RawPdCurve::new("AAA", vec![(0.0, 0.0), (1.0, 1e-18)]).unwrap());
@@ -908,6 +880,7 @@ mod tests {
             forecast_horizon_years: 0.5,
             reversion_method: ReversionMethod::Linear {
                 reversion_years: 1.0,
+                lookback_years: 0.5,
             },
             historical_annual_pd: 1.0,
             bucket_width_years: 1.0,
@@ -938,9 +911,7 @@ mod tests {
             vec![(&scenario, &split_curve)],
         )
         .unwrap();
-        let split_mpd = split_engine
-            .blended_conditional_mpd(&split_curve, "AAA", 0.0, 1.0)
-            .unwrap();
-        assert!((split_mpd - 2e-18).abs() < 1e-25, "split_mpd={split_mpd}");
+        let result = split_engine.compute_cecl(&exposure).unwrap();
+        assert!((result.ecl - 2.0).abs() < 1e-12, "loss={}", result.ecl);
     }
 }

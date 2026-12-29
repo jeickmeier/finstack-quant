@@ -11,7 +11,28 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from finstack_quant.statements_analytics import Exposure
+    from finstack_quant.statements_analytics import Exposure, StagingConfig
+
+
+_EMBEDDED_STAGING_FIELDS: dict[str, object] = {
+    "pd_delta_absolute": 0.01,
+    "pd_delta_relative": 2.0,
+    "rating_downgrade_notches": 3,
+    "rating_scale_labels": None,
+    "dpd_stage2_threshold": 30,
+    "dpd_stage3_threshold": 90,
+    "qualitative_triggers_enabled": True,
+    "stage3_qualitative_triggers_enabled": True,
+    "cure_periods_stage2_to_1": 3,
+    "cure_periods_stage3_to_2": 12,
+}
+
+
+def _staging(**changes: object) -> StagingConfig:
+    """Complete explicit staging policy with the embedded values and ``changes``."""
+    from finstack_quant.statements_analytics import StagingConfig
+
+    return StagingConfig(**{**_EMBEDDED_STAGING_FIELDS, **changes})  # type: ignore[arg-type]
 
 
 def _exposure(**kwargs: object) -> Exposure:
@@ -31,12 +52,12 @@ def _exposure(**kwargs: object) -> Exposure:
 
 def test_classify_stage_uses_canonical_defaults_and_backstop_toggles() -> None:
     """Exposure and classification defaults are resolved by canonical Rust."""
-    from finstack_quant.statements_analytics import Stage, StagingConfig, classify_stage
+    from finstack_quant.statements_analytics import Stage, classify_stage
 
     exposure = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0)
     assert exposure.days_past_due == 0
     assert exposure.undrawn == 0.0
-    assert exposure.ccf == 0.75
+    assert exposure.ccf is None
 
     clean = classify_stage(exposure, 0.02, 0.015)
     assert clean.stage == Stage.STAGE_1
@@ -52,7 +73,7 @@ def test_classify_stage_uses_canonical_defaults_and_backstop_toggles() -> None:
 
     # Exercise the upper end of the public threshold field separately
     # from the standard 30 and 90 day staging rules.
-    no_dpd = StagingConfig(dpd_stage2_threshold=4_294_967_295, dpd_stage3_threshold=4_294_967_295)
+    no_dpd = _staging(dpd_stage2_threshold=4_294_967_294, dpd_stage3_threshold=4_294_967_295)
     assert classify_stage(dpd30, 0.02, 0.015, no_dpd).stage == Stage.STAGE_1
 
     dpd91 = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0, days_past_due=91)
@@ -62,12 +83,12 @@ def test_classify_stage_uses_canonical_defaults_and_backstop_toggles() -> None:
 
 def test_classify_stage_uses_default_or_explicit_pd_threshold() -> None:
     """The SICR PD-delta threshold comes from ``StagingConfig``, not the binding."""
-    from finstack_quant.statements_analytics import Stage, StagingConfig, classify_stage
+    from finstack_quant.statements_analytics import Stage, classify_stage
 
     exposure = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0)
     assert classify_stage(exposure, 0.026, 0.015).stage == Stage.STAGE_2
 
-    relaxed = StagingConfig(pd_delta_absolute=0.02)
+    relaxed = _staging(pd_delta_absolute=0.02)
     assert classify_stage(exposure, 0.026, 0.015, relaxed).stage == Stage.STAGE_1
 
 
@@ -343,10 +364,10 @@ def test_performing_ecl_rejects_stage_three_and_invalid_buckets() -> None:
         compute_ecl(exposure, [(1.0, 0.1)], stage=Stage.STAGE_3)
     for width in [0.0, 1.0e-5, -0.25]:
         with pytest.raises(ValueError, match="bucket_width_years"):
-            EclConfig(bucket_width_years=width)
+            EclConfig(bucket_width_years=width, lgd_type="point_in_time")
     for invalid in [float("nan"), float("inf")]:
         with pytest.raises(ValueError, match="non-finite"):
-            EclConfig(bucket_width_years=invalid)
+            EclConfig(bucket_width_years=invalid, lgd_type="point_in_time")
         with pytest.raises(ValueError, match=r"(?i)knot"):
             compute_ecl(exposure, [(0.0, 0.0), (invalid, 0.1)], stage=Stage.STAGE_2)
 
@@ -360,7 +381,6 @@ def test_compute_ecl_requires_stage_and_honours_custom_staging_policy() -> None:
     from finstack_quant.statements_analytics import (
         EclScenario,
         Stage,
-        StagingConfig,
         classify_stage,
         compute_ecl,
         compute_ecl_weighted,
@@ -368,7 +388,7 @@ def test_compute_ecl_requires_stage_and_honours_custom_staging_policy() -> None:
 
     exposure = _exposure(remaining_maturity_years=3.0)
     schedule = [(1.0, 0.02), (3.0, 0.06)]
-    lenient = StagingConfig(pd_delta_absolute=0.05, pd_delta_relative=None)
+    lenient = _staging(pd_delta_absolute=0.05, pd_delta_relative=None)
 
     with pytest.raises(TypeError):
         compute_ecl(exposure, schedule)  # type: ignore[call-arg]
@@ -442,14 +462,15 @@ def test_compute_ecl_config_selects_the_lgd_methodology() -> None:
     exposure = _host_fixture()
     schedule = [(0.0, 0.0), (2.0, 0.2)]
     assert compute_ecl(exposure, schedule, "stage2").ecl == pytest.approx(8.0, abs=1e-12)
-    assert compute_ecl(exposure, schedule, "stage2", EclConfig()).ecl == pytest.approx(8.0, abs=1e-12)
+    pit = EclConfig(bucket_width_years=0.25, lgd_type="point_in_time")
+    assert compute_ecl(exposure, schedule, "stage2", pit).ecl == pytest.approx(8.0, abs=1e-12)
 
-    ttc = EclConfig(lgd_type="through_the_cycle", ttc_lgd=0.5)
+    ttc = EclConfig(bucket_width_years=0.25, lgd_type="through_the_cycle", ttc_lgd=0.5)
     assert ttc.lgd_type == "through_the_cycle"
     assert compute_ecl(exposure, schedule, "stage2", ttc).ecl == pytest.approx(10.0, abs=1e-12)
 
     floor = DownturnLgd.regulatory_floor(0.1, 0.0)
-    downturn = EclConfig(lgd_type="downturn", downturn_lgd=floor)
+    downturn = EclConfig(bucket_width_years=0.25, lgd_type="downturn", downturn_lgd=floor)
     assert downturn.downturn_lgd is not None
     assert downturn.downturn_lgd.adjust(0.4) == pytest.approx(0.5)
     assert compute_ecl(exposure, schedule, "stage2", downturn).ecl == pytest.approx(10.0, abs=1e-12)
@@ -465,15 +486,37 @@ def test_ecl_config_rejects_inconsistent_lgd_methodology() -> None:
     from finstack_quant.statements_analytics import EclConfig
 
     with pytest.raises(ValueError, match="ttc_lgd"):
-        EclConfig(lgd_type="through_the_cycle")
+        EclConfig(bucket_width_years=0.25, lgd_type="through_the_cycle")
     with pytest.raises(ValueError, match="downturn_lgd"):
-        EclConfig(lgd_type="downturn")
+        EclConfig(bucket_width_years=0.25, lgd_type="downturn")
     with pytest.raises(ValueError, match="ttc_lgd"):
-        EclConfig(ttc_lgd=0.5)
+        EclConfig(bucket_width_years=0.25, lgd_type="point_in_time", ttc_lgd=0.5)
     with pytest.raises(ValueError, match="unknown variant"):
-        EclConfig(lgd_type="stressed")  # type: ignore[arg-type]
+        EclConfig(bucket_width_years=0.25, lgd_type="stressed")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="unknown field"):
-        EclConfig(bucket_width=0.25)  # type: ignore[call-arg]
+        EclConfig(bucket_width=0.25, lgd_type="point_in_time")  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="missing field `bucket_width_years`"):
+        EclConfig(lgd_type="through_the_cycle", ttc_lgd=0.5)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="missing field `lgd_type`"):
+        EclConfig(bucket_width_years=0.25)  # type: ignore[call-arg]
+
+
+def test_staging_config_requires_a_complete_policy() -> None:
+    from finstack_quant.statements_analytics import StagingConfig
+
+    with pytest.raises(ValueError, match="missing field"):
+        StagingConfig(pd_delta_absolute=0.02)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="dpd_stage2_threshold must be below"):
+        _staging(dpd_stage2_threshold=90)
+
+
+def test_unknown_rating_blocks_stage_one_without_another_trigger() -> None:
+    from finstack_quant.statements_analytics import Stage, classify_stage
+
+    exposure = _exposure(current_rating="BB+", origination_rating="BBB")
+    with pytest.raises(ValueError, match="not on the staging rating scale"):
+        classify_stage(exposure, 0.02, 0.015)
+    assert classify_stage(exposure, 0.20, 0.01).stage == Stage.STAGE_2
 
 
 def test_compute_cecl_applies_scenario_lgd_and_forecast_reversion() -> None:
@@ -490,14 +533,15 @@ def test_compute_cecl_applies_scenario_lgd_and_forecast_reversion() -> None:
     assert result.exposure_id == "host"
     assert result.horizon == 2.0
     assert result.methodology == "pd_lgd_ead"
-    assert compute_cecl(exposure, scenarios, CeclConfig()).ecl == pytest.approx(11.0, abs=1e-12)
+    assert compute_cecl(exposure, scenarios, CeclConfig(**CECL_POLICY)).ecl == pytest.approx(11.0, abs=1e-12)
     assert CeclResult.from_json(result.to_json()).ecl == pytest.approx(11.0, abs=1e-12)
 
-    warm = CeclConfig(methodology="warm", warm_annual_loss_rate=0.01)
+    warm = CeclConfig(**(CECL_POLICY | {"methodology": "warm"}), warm_annual_loss_rate=0.01)
     assert compute_cecl(exposure, [], warm).ecl == pytest.approx(2.0, abs=1e-12)
 
-    linear = CeclConfig(forecast_horizon_years=1.0, reversion_method={"linear": {"reversion_years": 1.0}})
-    assert linear.reversion_method == {"linear": {"reversion_years": 1.0}}
+    method = {"linear": {"reversion_years": 1.0, "lookback_years": 0.25}}
+    linear = CeclConfig(**(CECL_POLICY | {"forecast_horizon_years": 1.0, "reversion_method": method}))
+    assert linear.reversion_method == method
     assert pickle.loads(pickle.dumps(linear)).forecast_horizon_years == 1.0  # noqa: S301
     # Year-two survival is the geometric mean of 98% historical
     # survival and the annualized final forecast quarter's survival.
@@ -518,4 +562,35 @@ def test_compute_cecl_rejects_missing_or_short_evidence() -> None:
     with pytest.raises(ValueError, match="sum to exactly one"):
         compute_cecl(exposure, [])
     with pytest.raises(ValueError, match="warm_annual_loss_rate"):
-        CeclConfig(methodology="warm")
+        CeclConfig(**(CECL_POLICY | {"methodology": "warm"}))
+
+
+CECL_POLICY = {
+    "bucket_width_years": 0.25,
+    "forecast_horizon_years": 2.0,
+    "reversion_method": "immediate",
+    "historical_annual_pd": 0.02,
+    "impaired_dpd_threshold": 90,
+    "impaired_qualitative_triggers_enabled": True,
+    "impaired_time_to_recovery_years": 1.0,
+    "discount_expected_losses": True,
+    "methodology": "pd_lgd_ead",
+}
+
+
+def test_cecl_policy_does_not_inherit_a_missing_discount_choice() -> None:
+    from finstack_quant.statements_analytics import CeclConfig
+
+    partial = dict(CECL_POLICY)
+    del partial["discount_expected_losses"]
+    with pytest.raises(ValueError, match="missing field `discount_expected_losses`"):
+        CeclConfig.from_json(json.dumps(partial))
+
+
+def test_cecl_requires_explicit_ccf_for_positive_undrawn_commitment() -> None:
+    from finstack_quant.statements_analytics import CeclConfig, compute_cecl
+
+    exposure = _exposure(undrawn=100.0)
+    config = CeclConfig(**(CECL_POLICY | {"methodology": "warm"}), warm_annual_loss_rate=0.01)
+    with pytest.raises(ValueError, match="explicit CCF is required"):
+        compute_cecl(exposure, [], config)

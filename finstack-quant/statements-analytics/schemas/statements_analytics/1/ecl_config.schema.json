@@ -118,7 +118,6 @@
   ],
   "properties": {
     "bucket_width_years": {
-      "default": 0.25,
       "description": "Time bucket width in years for the PD-LGD-EAD integration.\nMust be finite and at least 0.0001 years, limiting a 100-year\nexposure to one million buckets. Default: quarterly (0.25).",
       "format": "double",
       "type": "number"
@@ -136,7 +135,6 @@
     },
     "lgd_type": {
       "$ref": "#/$defs/LgdType",
-      "default": "point_in_time",
       "description": "LGD methodology label; see [`LgdType`] for the formulas each variant\napplies and the companion field it requires."
     },
     "ttc_lgd": {
@@ -148,6 +146,10 @@
       ]
     }
   },
+  "required": [
+    "bucket_width_years",
+    "lgd_type"
+  ],
   "title": "EclConfig",
   "type": "object"
 }

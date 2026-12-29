@@ -37,6 +37,17 @@ use serde::{Deserialize, Serialize};
 
 use super::types::{Exposure, Stage};
 
+/// Deserialize a mandatory policy field whose value may be `null`.
+fn deserialize_required_option<'de, D, T>(
+    deserializer: D,
+) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    <Option<T> as Deserialize>::deserialize(deserializer)
+}
+
 /// Reason for stage assignment (audit trail).
 ///
 /// Each variant captures the specific values that triggered the classification,
@@ -157,12 +168,25 @@ pub struct StageResult {
 /// Controls the quantitative and qualitative thresholds used in the staging
 /// waterfall, plus curing rules for step-down from higher stages.
 ///
-/// Every field may be omitted from the serde document: an omitted field takes
-/// its value from [`StagingConfig::default`] (the embedded default IFRS 9
-/// policy). An explicit `null` `pd_delta_relative` disables the relative
-/// trigger. Unknown keys are rejected.
+/// A supplied policy must state every field; an explicit `null`
+/// `pd_delta_relative` disables the relative trigger and an explicit `null`
+/// `rating_scale_labels` selects the core S&P/Fitch scale. Use
+/// [`StagingConfig::default`] to select the complete embedded IFRS 9 policy
+/// rather than inheriting individual assumptions. Unknown keys are rejected.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("required" = [
+    "pd_delta_absolute",
+    "pd_delta_relative",
+    "rating_downgrade_notches",
+    "rating_scale_labels",
+    "dpd_stage2_threshold",
+    "dpd_stage3_threshold",
+    "qualitative_triggers_enabled",
+    "stage3_qualitative_triggers_enabled",
+    "cure_periods_stage2_to_1",
+    "cure_periods_stage3_to_2",
+]))]
 pub struct StagingConfig {
     /// Absolute PD increase threshold for SICR (e.g., 0.01 = 1 pp).
     /// If the lifetime PD has increased by more than this amount since
@@ -172,9 +196,10 @@ pub struct StagingConfig {
     /// Relative PD increase threshold for SICR (e.g., 2.0 = PD doubled).
     /// `Some(threshold)` applies current_pd / origination_pd > threshold;
     /// the threshold must be finite and non-negative. `None` disables this
-    /// trigger. Positive current PD against zero origination PD is undefined
-    /// and errors when this trigger is enabled; both PDs zero mean no increase.
+    /// trigger. Zero origination PD makes this test inapplicable without
+    /// disabling the absolute test.
     /// Default: `Some(2.0)`.
+    #[serde(deserialize_with = "deserialize_required_option")]
     pub pd_delta_relative: Option<f64>,
 
     /// Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):
@@ -190,7 +215,10 @@ pub struct StagingConfig {
     /// Ordered rating-scale labels (best -> worst) used to count downgrade
     /// notches for the `rating_downgrade_notches` trigger. When `None`, the
     /// core 10-state S&P/Fitch scale (AAA, AA, A, BBB, BB, B, CCC, CC, C, D)
-    /// is used. Ratings not present on the scale never fire the trigger.
+    /// is used. With the trigger enabled and no other SICR trigger active, a
+    /// rating absent from the scale or only one supplied rating is rejected
+    /// because the missing comparison could change the stage.
+    #[serde(deserialize_with = "deserialize_required_option")]
     pub rating_scale_labels: Option<Vec<String>>,
 
     /// DPD threshold for Stage 2 backstop (IFRS 9 B5.5.19 rebuttable
@@ -236,11 +264,13 @@ impl StagingConfig {
     ///
     /// The absolute threshold is a non-negative decimal PD increase. An
     /// enabled relative threshold is a non-negative multiplier; `None`
-    /// disables that test. Both enabled thresholds must be finite.
+    /// disables that test. Both enabled thresholds must be finite, and the
+    /// Stage 2 DPD backstop must be below the Stage 3 backstop.
     ///
     /// # Errors
     ///
-    /// Returns a validation error for a negative or non-finite threshold.
+    /// Returns a validation error for a negative or non-finite threshold or
+    /// DPD backstops that are not strictly ordered.
     pub fn validate(&self) -> Result<()> {
         if !self.pd_delta_absolute.is_finite()
             || self.pd_delta_absolute < 0.0
@@ -252,17 +282,25 @@ impl StagingConfig {
                 "Enabled staging thresholds must be non-negative and finite".into(),
             ));
         }
+        if self.dpd_stage2_threshold >= self.dpd_stage3_threshold {
+            return Err(finstack_quant_core::Error::Validation(
+                "dpd_stage2_threshold must be below dpd_stage3_threshold".into(),
+            ));
+        }
         Ok(())
     }
 }
 
 /// Count downgrade notches between two rating labels on the configured scale.
 ///
-/// Returns `None` when either label is absent from the scale (the trigger is
-/// skipped rather than erroring, so custom label sets remain usable without a
-/// configured scale) or when the move is not a downgrade. The default scale
-/// is core's 10-state S&P/Fitch [`RatingScale::standard`] label list.
-fn rating_downgrade_notches(orig: &str, curr: &str, config: &StagingConfig) -> Option<u32> {
+/// Returns `Ok(None)` when the move is not a downgrade. The default scale is
+/// core's 10-state S&P/Fitch [`RatingScale::standard`] label list.
+///
+/// # Errors
+///
+/// Returns [`finstack_quant_core::Error::Validation`] when either label is
+/// absent from the scale.
+fn rating_downgrade_notches(orig: &str, curr: &str, config: &StagingConfig) -> Result<Option<u32>> {
     let default_labels;
     let labels: &[String] = match &config.rating_scale_labels {
         Some(labels) => labels.as_slice(),
@@ -271,9 +309,16 @@ fn rating_downgrade_notches(orig: &str, curr: &str, config: &StagingConfig) -> O
             &default_labels
         }
     };
-    let orig_idx = labels.iter().position(|l| l == orig)?;
-    let curr_idx = labels.iter().position(|l| l == curr)?;
-    (curr_idx > orig_idx).then(|| (curr_idx - orig_idx) as u32)
+    let position = |label: &str| {
+        labels.iter().position(|l| l == label).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Rating '{label}' is not on the staging rating scale"
+            ))
+        })
+    };
+    let orig_idx = position(orig)?;
+    let curr_idx = position(curr)?;
+    Ok((curr_idx > orig_idx).then(|| (curr_idx - orig_idx) as u32))
 }
 
 pub(super) fn classify_stage_with_pds(
@@ -333,36 +378,46 @@ pub(super) fn classify_stage_with_pds(
             });
         }
 
-        if let Some(threshold) = config.pd_delta_relative {
-            // Both zero means no increase. Otherwise the ratio must be
-            // representable, including when its original-PD denominator is zero.
-            if orig_pd > 0.0 || curr_pd > 0.0 {
-                let ratio = curr_pd / orig_pd;
-                if !ratio.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "Relative PD ratio is not representable as a finite value".into(),
-                    ));
-                }
-                if ratio > threshold {
-                    triggers.push(StagingTrigger::PdDeltaRelative { ratio, threshold });
-                }
+        if let Some(threshold) = config.pd_delta_relative
+            && orig_pd > 0.0
+        {
+            let ratio = curr_pd / orig_pd;
+            if !ratio.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Relative PD ratio is not representable as a finite value".into(),
+                ));
+            }
+            if ratio > threshold {
+                triggers.push(StagingTrigger::PdDeltaRelative { ratio, threshold });
             }
         }
     }
 
-    if let (Some(orig_rating), Some(curr_rating)) =
-        (&exposure.origination_rating, &exposure.current_rating)
-    {
-        // 3b. Stage 2 quantitative: rating downgrade in notches
-        //     (IFRS 9 B5.5.17(f)). A zero threshold disables the trigger.
-        if config.rating_downgrade_notches > 0
-            && let Some(notches) = rating_downgrade_notches(orig_rating, curr_rating, config)
-            && notches >= config.rating_downgrade_notches
-        {
-            triggers.push(StagingTrigger::RatingDowngrade {
-                notches,
-                threshold: config.rating_downgrade_notches,
-            });
+    // 3b. Stage 2 quantitative: rating downgrade in notches
+    //     (IFRS 9 B5.5.17(f)). A zero threshold disables the trigger. Rating
+    //     evidence that cannot be compared is reported only if no other
+    //     SICR trigger fires, because only then could it change the stage.
+    let mut rating_gap = None;
+    if config.rating_downgrade_notches > 0 {
+        match (&exposure.origination_rating, &exposure.current_rating) {
+            (Some(orig_rating), Some(curr_rating)) => {
+                match rating_downgrade_notches(orig_rating, curr_rating, config) {
+                    Ok(Some(notches)) if notches >= config.rating_downgrade_notches => {
+                        triggers.push(StagingTrigger::RatingDowngrade {
+                            notches,
+                            threshold: config.rating_downgrade_notches,
+                        });
+                    }
+                    Ok(_) => {}
+                    Err(error) => rating_gap = Some(error),
+                }
+            }
+            (None, None) => {}
+            _ => {
+                rating_gap = Some(finstack_quant_core::Error::Validation(
+                    "Rating downgrade staging requires both origination and current ratings".into(),
+                ));
+            }
         }
     }
 
@@ -388,6 +443,11 @@ pub(super) fn classify_stage_with_pds(
     // the fact that today it "only" exhibits Stage-2 behaviour would let
     // it bypass probation, which IFRS 9 B5.5.26 / EBA GL on default do
     // not permit.
+    if triggers.is_empty()
+        && let Some(error) = rating_gap
+    {
+        return Err(error);
+    }
     if !triggers.is_empty() {
         if let Some(Stage::Stage3) = &exposure.previous_stage
             && exposure.consecutive_performing_periods < config.cure_periods_stage3_to_2

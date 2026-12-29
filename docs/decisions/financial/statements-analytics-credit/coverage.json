@@ -131,7 +131,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-02"
       ],
       "reason": "NWC sums and negative balance-sheet delta, unit validation, optional-zero components and tolerance comparison.",
-      "sha256": "e2b47843aa261e7388741653d48312ced9821975ec9dd1283dc24ed693423c18"
+      "sha256": "712788dd0c8febbc46467561d9f4cf7602fb42500c5f9439ba3b682700fbbab8"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/credit/coverage.rs",
@@ -140,7 +140,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-06"
       ],
       "reason": "Current-period coverage ratio, unit/finite checks and negative/zero denominator and error-floor behavior.",
-      "sha256": "cea3ed711903dc07555e4b224132935ffcdb45888b0a1e36308e0bdf22f99901"
+      "sha256": "c5e9d7e06f6eb76633dbc54ae8f9b879c4f9dba57b2c4484ad6c1b2dc2ba4c2b"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/credit/fcf_sign.rs",
@@ -167,7 +167,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-07"
       ],
       "reason": "Cash-to-positive-period-burn runway, nominal frequency-to-month conversion and severity thresholds.",
-      "sha256": "4c146b6d32a47ed641c2d73d7b44a97e0f48f0d9b46872e98272cd24fa2d08a8"
+      "sha256": "8b7db2f7b8d8b122345de2d93244a3b1a0feb523502d7cdb532ccc9044290e90"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/credit/mod.rs",
@@ -197,7 +197,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-07"
       ],
       "reason": "Suite policies (dated openings, warning thresholds, comparison policy) and the standard taxonomy ids the suites read; no node mapping.",
-      "sha256": "71d25f68fee5584460281ff40dafc2561588a3aa8d3c31dd42d6f2ce2d89a5b3"
+      "sha256": "08073029c893a5343340171d462639f7b5d5344fd549e0ae5c9257f02e042371"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/mod.rs",
@@ -215,7 +215,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-02"
       ],
       "reason": "Capex versus component-addition identity, sign warnings, optional-zero substitutions and tolerance diagnostics.",
-      "sha256": "4addf90f77f30cc01b71f8944da9bfdf7e9efb0bd594ec2a6499e0a40ed0ebf9"
+      "sha256": "6257c76cd8f0506290dff31763c4e8295d056d7167d11b479bb7d147c7695c32"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/reconciliation/depreciation.rs",
@@ -224,7 +224,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-02"
       ],
       "reason": "Adjacent-period PPE roll-forward with capex, depreciation and optional disposals; sign/tolerance policy.",
-      "sha256": "ed14dea69db5c6997db35eb8b209d69c850d8c8f55656879fc2bf81f8f023521"
+      "sha256": "491ab3d517c7bb06168056cda628f785027ada2a894143a504674494c787fd8e"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/reconciliation/dividends.rs",
@@ -233,7 +233,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-02"
       ],
       "reason": "Cash/equity dividend equality, sign and non-finite warnings and absolute comparison diagnostics.",
-      "sha256": "4cd16c1f696f80e80d2c65f5b6c84b556054ca48c6f586cda42627903205817a"
+      "sha256": "2e07af2add37b53a495e03e6a84d1d2cf6b8a4aaf00e5a825d53078b21b96fbd"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/reconciliation/interest.rs",
@@ -242,7 +242,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-03"
       ],
       "reason": "Direct CS-interest precedence or average/current-balance-times-rate estimate with partial-pair skips.",
-      "sha256": "6dfbedcd9ee1bd12f75a8815cf5aa73f4d0fc4b86f38bf9cb8ea0a89a4e1a0e2"
+      "sha256": "aab580a808e11debf549ed8d6f59e3ff43ca0b87974dc7e4fa7de579e935be95"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/reconciliation/mod.rs",
@@ -277,7 +277,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-08"
       ],
       "reason": "Mapping-conditioned suite assembly, fixed plausibility/credit thresholds, data-quality coverage and LBO override.",
-      "sha256": "907e57601b3d639791de584f1563d72ff8e2403ff94bcaf61cbae050c812fd93"
+      "sha256": "fd3fd6ac9b543349813320f2ab57b49c1bb58cecba47b3f264410f896bebb8f4"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/credit/capital_structure.rs",
@@ -286,7 +286,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-09"
       ],
       "reason": "Debt-kind filtering, seniority grouping, currency-safe balances, full-LTM earnings/interest ratios, maturity wall and table projection.",
-      "sha256": "9005a0ba27273171e5062662363c7b49197183da8c08d2699663f2b715bda1bd"
+      "sha256": "06846b6291062a008e625ae9f9e90b20f7bd0c6914ee196860a258a091c9580b"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/credit/covenants.rs",
@@ -321,11 +321,12 @@
       "path": "finstack-quant/statements-analytics/src/analysis/ecl/cecl.rs",
       "classification": "algorithm",
       "records": [
+        "STATEMENTS-ANALYTICS-CREDIT-14",
         "STATEMENTS-ANALYTICS-CREDIT-17",
         "STATEMENTS-ANALYTICS-CREDIT-18"
       ],
-      "reason": "CECL dispatch, impaired allowance, survival weighting, forecast/history hazard reversion, discount toggle and WARM exposure-years integration.",
-      "sha256": "3bf46a7f966438bde1d79ccbff45531d1b15da6efa267591b4aabc3b1cb87074"
+      "reason": "Complete direct CECL policy admission, methodology validation, impaired allowance, survival-weighted reversion, discounting and WARM exposure-years integration.",
+      "sha256": "7afb099dc85a5c54f912f545715f59b0b1cbcfb45b391a793358102001607f59"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/ecl/engine.rs",
@@ -335,7 +336,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-16"
       ],
       "reason": "LGD mode validation/selection, stage horizon, midpoint unconditional-PD measurement, impaired recovery and weighted scenario aggregation.",
-      "sha256": "1b25eb80efea564bff4c42cfc03316fea22e501a99ff8d683001ea015a48978e"
+      "sha256": "65573a76cef6a43b7a41e38fec9ba924c889e3af36cd390ff8d6de651f5ce742"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/ecl/mod.rs",
@@ -350,7 +351,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-18"
       ],
       "reason": "ECL module declarations, reexports and usage example; no runtime numerical algorithm.",
-      "sha256": "7522a683588ed19722f16d2359819b4bab4e2decb4e4c0f3f9482f62dd4f0985"
+      "sha256": "5de2a8d8f6c9cbecc429341722f0eca94fd3e2280af5fbce3e45358c936fddc2"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/ecl/policy.rs",
@@ -358,8 +359,8 @@
       "records": [
         "STATEMENTS-ANALYTICS-CREDIT-14"
       ],
-      "reason": "Embedded policy validation, default-ID/alias lookup, numerical default resolution and implicit embedded-data failure assumptions.",
-      "sha256": "7cfb64239a46339b82296e97f935b6d66096a3c71873b538a2eed2ae1f5f4c94"
+      "reason": "Whole-policy defaults from generated embedded policy data and evidence that the settings match the explicit registry fields.",
+      "sha256": "0c8ae135978343f4f5781163e1a21f3314eea54dac2db3c550b028502224a350"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/ecl/request.rs",
@@ -369,7 +370,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-16"
       ],
       "reason": "Direct PD staging validation, synthetic-rating schedule normalization, default controls and single/weighted measurement delegation.",
-      "sha256": "109ea26185e535c50ef000da7397a9fe0493da0f0dc5f045ada356a847578b01"
+      "sha256": "3289f17a0f32430c7b4be9daabf4abd98dbbcf4d364000dc1da3c54708bae5c8"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/ecl/staging.rs",
@@ -378,7 +379,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-13"
       ],
       "reason": "Default/SICR priority, conditional origination-window comparison, PD/rating/DPD triggers and probationary stage transitions.",
-      "sha256": "33aebb72622833de1fed739bbddcd138e2ff69490ec213bbc4dc01db95b89ff7"
+      "sha256": "787e019b9f01328caff1d02783104471c9d7b82c9f908d1843228763fd7f1770"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/ecl/types.rs",
@@ -388,7 +389,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-13"
       ],
       "reason": "Exposure/CCF/EAD schedule invariants, cumulative-PD interpolation and serde validation, marginal survival probabilities and qualitative flags.",
-      "sha256": "3290b8ca70bfaff7481ade8ba6a22807d6c346e4263606628a3855f872ef22e5"
+      "sha256": "adca3da358ff55612a66a5052ab00ef4f9e40f1c0d741d8847b2e689c45b9cf4"
     }
   ]
 }

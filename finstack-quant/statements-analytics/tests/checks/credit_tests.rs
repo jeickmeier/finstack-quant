@@ -764,6 +764,32 @@ fn liquidity_runway_skips_no_burn() {
 }
 
 #[test]
+fn liquidity_runway_rejects_negative_cash_even_without_burn() {
+    let mut builder = ModelBuilder::new("negative-cash");
+    builder.periods("2025Q1..Q2", None).unwrap();
+    builder.value("cash", &[(q(1), s(-10.0)), (q(2), s(-10.0))]);
+    builder.value("burn", &[(q(1), s(0.0)), (q(2), s(-5.0))]);
+    let model = builder.build().unwrap();
+    let results = Evaluator::new().evaluate(&model).unwrap();
+    let check = LiquidityRunwayCheck {
+        cash_node: NodeId::new("cash"),
+        cash_burn_node: NodeId::new("burn"),
+        min_months_warning: 6.0,
+        min_months_error: 3.0,
+    };
+    let result = check.execute(&CheckContext::new(&model, &results)).unwrap();
+    assert_eq!(result.findings.len(), 2);
+    assert!(
+        result
+            .findings
+            .iter()
+            .all(|f| f.severity == Severity::Error)
+    );
+    assert_eq!(result.findings[0].period, Some(q(1)));
+    assert_eq!(result.findings[1].period, Some(q(2)));
+}
+
+#[test]
 fn trend_nan_period_warns_and_resets() {
     // Q3 is NaN: the streak must reset (no deterioration finding) and the
     // poisoned period must be reported rather than silently swallowed.

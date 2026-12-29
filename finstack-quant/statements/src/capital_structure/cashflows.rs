@@ -80,6 +80,7 @@ pub struct FxConversionRecord {
 ///         lc_outstanding: None,
 ///         undrawn_capacity: None,
 ///         revolver_draw: None,
+///         distress_cash: None,
 ///     });
 /// cs.totals.insert(period, CashflowBreakdown {
 ///     interest_expense_cash: Money::from((10_000_i64, Currency::USD)),
@@ -109,6 +110,7 @@ pub struct FxConversionRecord {
 ///     lc_outstanding: None,
 ///     undrawn_capacity: None,
 ///     revolver_draw: None,
+///     distress_cash: None,
 /// });
 ///
 /// assert_eq!(cs.get_component("interest_expense", "total", &period).unwrap(), 12_500.0);
@@ -198,9 +200,11 @@ pub struct CapitalStructureCashflows {
     /// protection payments, each with its instrument, native currency and
     /// actual payment date, in schedule order.
     ///
-    /// These amounts are outside scheduled debt service: they are in no
-    /// breakdown, total or waterfall claim, and they change no principal.
-    /// Only periods with a distress row have an entry.
+    /// These amounts are outside scheduled debt service: they are no
+    /// interest, principal or fee amount and no waterfall claim, and they
+    /// change no principal. Their signed sum per instrument and period is the
+    /// breakdown's `distress_cash`, which the native-currency and reporting
+    /// totals carry. Only periods with a distress row have an entry.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     #[schemars(with = "IndexMap<String, Vec<DistressCashflow>>")]
     pub distress_cash: IndexMap<PeriodId, Vec<DistressCashflow>>,
@@ -464,6 +468,16 @@ pub struct CashflowBreakdown {
     /// evaluator-produced breakdowns of a revolving credit facility.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revolver_draw: Option<Money>,
+
+    /// Signed distress cash that settled in the period: recoveries, accrual
+    /// paid on default and protection payments, in the company's cash
+    /// perspective (a receipt positive, a payment negative). It is outside
+    /// scheduled debt service: it is no interest, principal or fee amount,
+    /// no waterfall claim, and changes no principal. The dated rows are in
+    /// [`CapitalStructureCashflows::distress_cash`]. `Some` on
+    /// evaluator-produced breakdowns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distress_cash: Option<Money>,
 }
 
 /// What one prepayment priority requested and paid in a period.
@@ -496,7 +510,7 @@ pub struct PrepaymentOutcome {
 }
 
 /// Field names of [`CashflowBreakdown::audit_detail`], in the same order.
-const AUDIT_DETAIL_LABELS: [&str; 20] = [
+const AUDIT_DETAIL_LABELS: [&str; 21] = [
     "opening_balance",
     "scheduled_principal",
     "mandatory_prepayment",
@@ -517,6 +531,7 @@ const AUDIT_DETAIL_LABELS: [&str; 20] = [
     "lc_outstanding",
     "undrawn_capacity",
     "revolver_draw",
+    "distress_cash",
 ];
 
 impl CashflowBreakdown {
@@ -536,8 +551,9 @@ impl CashflowBreakdown {
     /// `prepayment_premium` is cash paid on top of that row. The last rows are `interest_arrears` (cash interest due and unpaid at the
     /// close), the principal settlement amounts `principal_pending`,
     /// `principal_arrears` and `principal_advance_reserve`, the receipts
-    /// `fee_rebates` and `repayment_refunds`, and the funding amounts
-    /// `funding_proceeds` (signed cash) and `funding_principal`.
+    /// `fee_rebates` and `repayment_refunds`, the funding amounts
+    /// `funding_proceeds` (signed cash) and `funding_principal`, the
+    /// revolving-facility fields and the signed `distress_cash`.
     #[must_use]
     pub fn flows(&self) -> Vec<(&'static str, Money)> {
         let mut flows = vec![("interest_expense_cash", self.interest_expense_cash)];
@@ -590,15 +606,17 @@ impl CashflowBreakdown {
             lc_outstanding: None,
             undrawn_capacity: None,
             revolver_draw: None,
+            distress_cash: None,
         }
     }
 
     /// Opening balance, the four principal components, the prepayment premium, interest arrears, the
     /// three principal settlement amounts, the two contractual due-date
     /// service amounts, the two receipts, the two funding amounts and the four
-    /// revolving-facility availability/draw fields, in the order of
+    /// revolving-facility availability/draw fields and the signed distress
+    /// cash, in the order of
     /// [`AUDIT_DETAIL_LABELS`].
-    pub(crate) fn audit_detail(&self) -> [Option<Money>; 20] {
+    pub(crate) fn audit_detail(&self) -> [Option<Money>; 21] {
         [
             self.opening_balance,
             self.scheduled_principal,
@@ -620,12 +638,13 @@ impl CashflowBreakdown {
             self.lc_outstanding,
             self.undrawn_capacity,
             self.revolver_draw,
+            self.distress_cash,
         ]
     }
 
     /// Mutable view of the fields returned by [`Self::audit_detail`], in the
     /// same order.
-    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 20] {
+    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 21] {
         [
             &mut self.opening_balance,
             &mut self.scheduled_principal,
@@ -647,6 +666,7 @@ impl CashflowBreakdown {
             &mut self.lc_outstanding,
             &mut self.undrawn_capacity,
             &mut self.revolver_draw,
+            &mut self.distress_cash,
         ]
     }
 
@@ -1387,6 +1407,7 @@ mod tests {
             lc_outstanding: None,
             undrawn_capacity: None,
             revolver_draw: None,
+            distress_cash: None,
         };
 
         let mut period_map = IndexMap::new();

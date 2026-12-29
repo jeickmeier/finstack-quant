@@ -298,7 +298,7 @@ const DEPOSIT = {
   },
 };
 
-/** Two-quarter model whose `lag` node is undefined (NaN) in the first quarter. */
+/** Two-quarter model whose `lag` node is unavailable in the first quarter. */
 const LAG_MODEL = {
   id: 'lag',
   schema_version: 1,
@@ -730,9 +730,10 @@ test('namespace results match their published result types', () => {
     LAG_MODEL,
     JSON.stringify(results),
     'lagged',
-    '2025Q1'
+    '2025Q2'
   );
-  assert.ok(Number.isNaN(explanation.final_value));
+  // The second quarter's lag reads the first quarter's revenue of 100.
+  assert.equal(explanation.final_value, 100);
   declarations.push(['explanation', 'fq.Explanation', explanation]);
   declarations.push([
     'peer_stats',

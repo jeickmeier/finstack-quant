@@ -163,11 +163,11 @@
         {
           "check_id": "depreciation_reconciliation",
           "severity": "info",
-          "message": "Depreciation Reconciliation skipped: the model has no 'ppe', 'depreciation', 'capex'",
+          "message": "Depreciation Reconciliation skipped: the model has no 'ppe', 'depreciation', 'ppe_additions'",
           "nodes": [
             "ppe",
             "depreciation",
-            "capex"
+            "ppe_additions"
           ]
         }
       ]

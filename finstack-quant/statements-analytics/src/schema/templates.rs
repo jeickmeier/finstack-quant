@@ -57,10 +57,6 @@ fn energy_filter() -> PeerFilter {
     }
 }
 
-fn peer_set() -> PeerSet {
-    PeerSet::from_universe(subject(), &universe(), &energy_filter(), PeriodBasis::Ltm).0
-}
-
 /// Spread regressed on leverage, wider spread reading cheap.
 fn spread_dimension() -> ScoringDimension {
     ScoringDimension {
@@ -70,6 +66,11 @@ fn spread_dimension() -> ScoringDimension {
         weight: 1.0,
         direction: ScoreDirection::HigherIsCheap,
     }
+}
+
+fn peer_set() -> Result<PeerSet> {
+    PeerSet::from_universe(subject(), &universe(), &energy_filter(), PeriodBasis::Ltm)
+        .map(|(peer_set, _)| peer_set)
 }
 
 fn report_config() -> RelativeValueReportConfig {
@@ -88,7 +89,7 @@ pub(super) fn peer_filter_examples() -> Result<Vec<Value>> {
 
 /// The subject with its four energy peers on an LTM basis.
 pub(super) fn peer_set_examples() -> Result<Vec<Value>> {
-    example(&peer_set())
+    example(&peer_set()?)
 }
 
 /// Spread regressed on leverage, wider spread reading cheap.
@@ -98,7 +99,11 @@ pub(super) fn scoring_dimension_examples() -> Result<Vec<Value>> {
 
 /// Peer leverage statistics.
 pub(super) fn peer_stats_examples() -> Result<Vec<Value>> {
-    let leverage: Vec<f64> = peer_set().peers.iter().filter_map(|c| c.leverage).collect();
+    let leverage: Vec<f64> = peer_set()?
+        .peers
+        .iter()
+        .filter_map(|c| c.leverage)
+        .collect();
     let stats = peer_stats(&leverage)
         .ok_or_else(|| Error::Internal("peer statistics example is empty".into()))?;
     example(&stats)
@@ -106,7 +111,7 @@ pub(super) fn peer_stats_examples() -> Result<Vec<Value>> {
 
 /// The subject's spread against the peer spread-on-leverage line.
 pub(super) fn regression_result_examples() -> Result<Vec<Value>> {
-    let peers = peer_set().peers;
+    let peers = peer_set()?.peers;
     let x: Vec<f64> = peers.iter().filter_map(|c| c.leverage).collect();
     let y: Vec<f64> = peers.iter().filter_map(|c| c.oas_bp).collect();
     let fit = regression_fair_value(&x, &y, 4.2, 400.0)
@@ -116,7 +121,7 @@ pub(super) fn regression_result_examples() -> Result<Vec<Value>> {
 
 /// The subject's composite rich/cheap score on the spread dimension.
 pub(super) fn relative_value_result_examples() -> Result<Vec<Value>> {
-    example(&score_relative_value(&peer_set(), &[spread_dimension()])?)
+    example(&score_relative_value(&peer_set()?, &[spread_dimension()])?)
 }
 
 /// Energy peers scored on spread vs leverage with an EV/EBITDA column.

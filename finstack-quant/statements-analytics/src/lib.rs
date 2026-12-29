@@ -142,4 +142,4 @@ pub mod templates;
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
-pub(crate) use cell::{cell_float, cell_value};
+pub(crate) use cell::{CellGap, cell_amount, cell_value};

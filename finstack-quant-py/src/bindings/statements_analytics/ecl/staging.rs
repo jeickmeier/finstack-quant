@@ -116,7 +116,7 @@ impl PyStagingConfig {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, pd_delta_absolute=0.01, pd_delta_relative=2.0, rating_downgrade_notches=3, rating_scale_labels=None, dpd_stage2_threshold=30, dpd_stage3_threshold=90, qualitative_triggers_enabled=True, stage3_qualitative_triggers_enabled=True, cure_periods_stage2_to_1=3, cure_periods_stage3_to_2=12)"
+        text_signature = "(*, pd_delta_absolute, pd_delta_relative, rating_downgrade_notches, rating_scale_labels, dpd_stage2_threshold, dpd_stage3_threshold, qualitative_triggers_enabled, stage3_qualitative_triggers_enabled, cure_periods_stage2_to_1, cure_periods_stage3_to_2)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         let inner: rust_ecl::StagingConfig =

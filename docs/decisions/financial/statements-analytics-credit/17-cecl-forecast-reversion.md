@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-CREDIT-17: Lifetime CECL with forecast-to-history hazard reversion
 
 - Decision status: **Accepted for the full lifetime CECL forecast and reversion contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
+- Implementation status: **Partially reconciled.** Linear reversion requires a fixed lookback ending at the forecast boundary. Performing loss measurement splits at PD and EAD knots and regime boundaries; hazard integrates exactly on each linear segment. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
 - Validation status: **Existing evidence mapped. Independent qualification pending**.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

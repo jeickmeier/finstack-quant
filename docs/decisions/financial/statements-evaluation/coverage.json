@@ -112,7 +112,7 @@
         "STATEMENTS-EVALUATION-012"
       ],
       "reason": "Opening debt initialization, contract/waterfall state updates, dependent reevaluation and reporting-currency snapshot conversion.",
-      "sha256": "08b4309b624ebc89227f35c7dc406facf4f85796ebd6f11471ee8e56dc1f8b52"
+      "sha256": "55ec7d8b690379e253bfa8d1a1e2f6b360f510d56c32a90e1e4f237b8de4be8f"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/cashflow_export.rs",

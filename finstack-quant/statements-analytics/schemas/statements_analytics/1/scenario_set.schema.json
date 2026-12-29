@@ -1559,7 +1559,7 @@
             },
             "type": "object"
           },
-          "description": "Typed per-period overrides for model nodes, keyed `node_id` then\nperiod id.\n\nA per-period override applies only to the named forecast period and\ntakes precedence over a model-wide `overrides` entry for the same node\nin that period. Across a parent chain the child's per-period value wins\nfor that (node, period), but a child's model-wide override does not\nclear a parent's per-period overrides for other periods.",
+          "description": "Typed per-period overrides for model nodes, keyed `node_id` then\nperiod id.\n\nA per-period override applies only to the named forecast period and\ntakes precedence over a model-wide `overrides` entry for the same node\nin that period within the same scenario. A child's model-wide override\nreplaces all inherited overrides for that node; the child's per-period\nentries may then override particular forecast periods.",
           "type": "object"
         }
       },

@@ -97,6 +97,28 @@ fn close(actual: f64, expected: f64) {
 }
 
 #[test]
+fn a_missing_positive_weight_dimension_withholds_the_composite() {
+    let dimensions = vec![
+        spread_on_leverage(2.0),
+        ScoringDimension {
+            label: "Unavailable PE".into(),
+            y_extractor: MetricExtractor::Multiple(Multiple::Pe),
+            ..spread_level(1.0)
+        },
+    ];
+    let observed = report(dimensions.clone());
+    assert!(observed.dimensions[0].signal.is_some());
+    assert!(observed.composite.is_none());
+    assert_eq!(
+        observed.composite_excluded_reason,
+        Some(CompositeExclusion::IncompleteDimensions)
+    );
+    let (peer_set, _) =
+        PeerSet::from_universe(subject(), &universe(), &energy(), PeriodBasis::Ltm).unwrap();
+    assert!(score_relative_value(&peer_set, &dimensions).is_err());
+}
+
+#[test]
 fn table_holds_one_value_per_multiple_with_the_subject_first() {
     let report = relative_value_report(
         &subject(),
@@ -222,13 +244,6 @@ fn used_dimensions_agree_exactly_with_the_score() {
         spread_on_leverage(0.7),
         spread_on_leverage(0.0),
         spread_level(0.3),
-        ScoringDimension {
-            label: "Nobody has it".to_string(),
-            y_extractor: MetricExtractor::Custom("missing".to_string()),
-            x_extractor: None,
-            weight: 5.0,
-            direction: ScoreDirection::HigherIsCheap,
-        },
     ];
     let report = relative_value_report(
         &subject(),
@@ -236,12 +251,13 @@ fn used_dimensions_agree_exactly_with_the_score() {
         &config(dimensions.clone(), vec![Multiple::EvEbitda]),
     )
     .expect("valid request");
-    let (peer_set, _) = PeerSet::from_universe(subject(), &universe(), &energy(), PeriodBasis::Ltm);
+    let (peer_set, _) =
+        PeerSet::from_universe(subject(), &universe(), &energy(), PeriodBasis::Ltm).unwrap();
     let score = score_relative_value(&peer_set, &dimensions).expect("usable dimensions");
 
     assert_eq!(report.composite.as_ref(), Some(&score));
     assert_eq!(report.composite_excluded_reason, None);
-    assert_eq!(report.dimensions.len(), 4);
+    assert_eq!(report.dimensions.len(), 3);
 
     let used: Vec<_> = report
         .dimensions

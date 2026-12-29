@@ -31,7 +31,7 @@ class ScoringDimension:
     weight : float
         Keyword-only, required. Finite non-negative relative weight in the
         composite score; zero disables the dimension. Positive weights are
-        normalized over usable dimensions.
+        normalized over the positive-weight dimensions, all of which must be usable.
     direction : str | None
         ``"higher_is_cheap"`` (spread-like) or ``"higher_is_rich"``
         (multiple-like). ``None`` uses the Rust ``ScoreDirection`` default,
@@ -1099,8 +1099,9 @@ def score_relative_value(
 
     The composite is the weighted average of the direction-adjusted dimension
     scores: positive = cheap, negative = rich.
-    Unusable dimensions (missing metrics, insufficient or degenerate samples)
-    are excluded; regression dimensions retain their regression semantics.
+    A positive-weight dimension with missing metrics or insufficient usable
+    samples blocks the composite. Regression dimensions do not fall back to
+    univariate scoring.
 
     Parameters
     ----------

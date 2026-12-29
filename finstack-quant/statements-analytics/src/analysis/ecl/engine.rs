@@ -129,11 +129,13 @@ pub enum LgdType {
 /// scenarios are supplied once, alongside their PD schedules, to
 /// [`compute_ecl_weighted`](crate::analysis::compute_ecl_weighted).
 ///
-/// A field omitted from the wire form takes its value from
-/// [`EclConfig::default`] (the embedded IFRS 9 policy: quarterly buckets,
-/// point-in-time LGD). Unknown keys are rejected.
+/// A supplied policy must state `bucket_width_years` and `lgd_type`; the
+/// LGD companion fields are required only by the methodology that uses them.
+/// Use [`EclConfig::default`] to select the complete embedded IFRS 9 policy
+/// (quarterly buckets, point-in-time LGD) rather than inheriting individual
+/// assumptions. Unknown keys are rejected.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct EclConfig {
     /// Time bucket width in years for the PD-LGD-EAD integration.
     /// Must be finite and at least 0.0001 years, limiting a 100-year
@@ -559,7 +561,7 @@ fn effective_lgd(config: &EclConfig, base_lgd: f64) -> Result<f64> {
 ///     previous_stage: None,
 ///     ead_schedule: None,
 ///     undrawn: 0.0,
-///     ccf: 0.75,
+///     ccf: None,
 /// };
 /// let pd_curve = PdTermStructure::Curve(RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.02)])?);
 ///
@@ -593,28 +595,23 @@ pub fn compute_ecl_from_curve(
     };
 
     let rating = exposure.current_rating.as_deref().unwrap_or("NR");
-    let width = config.bucket_width_years;
-    let regular_count = (horizon / width).ceil() as usize;
-    let mut edges = Vec::with_capacity(regular_count + 1);
-    edges.push(0.0);
-    edges.extend(
-        (1..regular_count)
-            .map(|i| i as f64 * width)
-            .filter(|&time| time < horizon),
-    );
-    for knots in [pd_source.knots(rating), exposure.ead_schedule.as_deref()]
-        .into_iter()
-        .flatten()
-    {
-        edges.extend(
-            knots
-                .iter()
-                .map(|&(time, _)| time)
-                .filter(|&time| time > 0.0 && time < horizon),
-        );
+    let pd_knots = pd_source.knots(rating).ok_or_else(|| {
+        Error::Validation(format!("No cumulative PD curve for rating '{rating}'"))
+    })?;
+    if !pd_knots.last().is_some_and(|&(time, _)| time >= horizon) {
+        return Err(Error::Validation(format!(
+            "Cumulative PD curve for rating '{rating}' must cover {horizon} years"
+        )));
     }
-    edges.push(horizon);
-    edges.sort_unstable_by(f64::total_cmp);
+    let mut edges = measurement_edges(
+        horizon,
+        config.bucket_width_years,
+        [Some(pd_knots), exposure.ead_schedule.as_deref()]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|&(time, _)| time),
+    );
     edges.dedup_by(|next, previous| {
         // A published knot and a generated edge can represent the same date.
         // Retain the exact final horizon when they differ by rounding only.
@@ -676,6 +673,30 @@ pub fn compute_ecl_from_curve(
             &finstack_quant_core::config::FinstackConfig::default(),
         ),
     })
+}
+
+pub(super) fn measurement_edges(
+    horizon: f64,
+    width: f64,
+    knots: impl IntoIterator<Item = f64>,
+) -> Vec<f64> {
+    let regular_count = (horizon / width).ceil() as usize;
+    let mut edges = Vec::with_capacity(regular_count + 1);
+    edges.push(0.0);
+    edges.extend(
+        (1..regular_count)
+            .map(|i| i as f64 * width)
+            .filter(|&time| time < horizon),
+    );
+    edges.extend(
+        knots
+            .into_iter()
+            .filter(|&time| time > 0.0 && time < horizon),
+    );
+    edges.push(horizon);
+    edges.sort_unstable_by(f64::total_cmp);
+    edges.dedup_by(|next, previous| next.to_bits() == previous.to_bits());
+    edges
 }
 
 /// Compute probability-weighted ECL across macro scenarios.

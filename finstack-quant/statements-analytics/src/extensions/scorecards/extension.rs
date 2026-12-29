@@ -40,7 +40,8 @@ pub struct ScorecardConfig {
     #[serde(default)]
     pub metrics: Vec<ScorecardMetric>,
 
-    /// Minimum acceptable rating (optional)
+    /// Minimum acceptable rating. A complete grade below it fails the
+    /// scorecard but remains available for diagnostics.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_rating: Option<String>,
 
@@ -193,8 +194,8 @@ pub struct ScorecardReport {
     pub message: String,
 
     /// Structured output (rating, total_score, metric_scores, rating_scale).
-    /// With no usable positive-weight evidence, rating and total_score are
-    /// null, partial is true, and status is Failed.
+    /// With incomplete positive-weight evidence or a metric execution failure,
+    /// rating and total_score are null, partial is true, and status is Failed.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub data: IndexMap<String, serde_json::Value>,
 
@@ -384,6 +385,9 @@ impl CreditScorecardExtension {
 
         let mut base_context = None;
         for (metric_config, thresholds) in config.metrics.iter().zip(&self.thresholds) {
+            if metric_config.weight == 0.0 {
+                continue;
+            }
             match self.evaluate_metric(
                 metric_config,
                 thresholds,
@@ -405,9 +409,15 @@ impl CreditScorecardExtension {
             }
         }
 
-        // Excluded NM factors renormalize the remaining weights.
-        let total_score = self.calculate_weighted_score(&scores);
-        if total_score.is_none() {
+        if excluded > 0 {
+            errors.push("Credit rating unavailable: incomplete positive-weight evidence".into());
+        }
+        let total_score = if errors.is_empty() {
+            self.calculate_weighted_score(&scores)
+        } else {
+            None
+        };
+        if total_score.is_none() && errors.is_empty() {
             errors.push("Credit rating unavailable: no usable positive-weight evidence".into());
         }
 
@@ -422,12 +432,13 @@ impl CreditScorecardExtension {
             })
             .transpose()?;
         let rating = rated.as_ref().map(|(name, _)| name.clone());
+        let partial = excluded > 0 || !errors.is_empty();
 
         if let (Some(min_rating), Some(min_position), Some((rating, position))) =
             (&config.min_rating, self.min_position, &rated)
             && *position > min_position
         {
-            warnings.push(format!(
+            errors.push(format!(
                 "Credit rating {} is below minimum required {}",
                 rating,
                 min_rating.trim()
@@ -480,12 +491,9 @@ impl CreditScorecardExtension {
             serde_json::json!(target_period.get_id().to_string()),
         );
 
-        // Stamp partial-ness: when any configured factor failed or was
-        // excluded (NM), make the weight degradation visible instead of
-        // silently renormalizing.
+        // Retain usable weights and diagnostics even when no grade can be issued.
         let configured_weight: f64 = config.metrics.iter().map(|m| m.weight).sum();
         let included_weight: f64 = scores.iter().map(|s| s.weight).sum();
-        let partial = excluded > 0 || !errors.is_empty();
         let weight_coverage = if configured_weight > 0.0 {
             included_weight / configured_weight
         } else {
@@ -559,9 +567,8 @@ impl CreditScorecardExtension {
 
     /// Evaluate a single metric at the target period.
     ///
-    /// Returns `score: None` (factor excluded from the weighted average, à la
-    /// rating-agency "NM" treatment) when the metric value is non-finite or
-    /// no threshold bucket matches; the remaining factor weights renormalize.
+    /// Returns `score: None` when the metric is non-finite or no threshold
+    /// bucket matches. An excluded positive-weight factor blocks the grade.
     fn evaluate_metric(
         &self,
         metric: &ScorecardMetric,
@@ -590,7 +597,7 @@ impl CreditScorecardExtension {
             return Ok(MetricEvaluation {
                 score: None,
                 warning: Some(format!(
-                    "Credit scorecard metric '{}' is not finite ({value}); excluding factor and renormalizing weights",
+                    "Credit scorecard metric '{}' is not finite ({value}); excluding factor",
                     metric.name
                 )),
             });
@@ -611,7 +618,7 @@ impl CreditScorecardExtension {
             None => Ok(MetricEvaluation {
                 score: None,
                 warning: Some(format!(
-                    "Credit scorecard metric '{}' thresholds did not match value {} for {}; excluding factor and renormalizing weights",
+                    "Credit scorecard metric '{}' thresholds did not match value {} for {}; excluding factor",
                     metric.name,
                     value,
                     self.scale.get_id()
@@ -678,7 +685,7 @@ pub(super) struct MetricScore {
 
 struct MetricEvaluation {
     /// `None` when the factor was excluded (non-finite value or no matching
-    /// threshold bucket); excluded factors renormalize the remaining weights.
+    /// threshold bucket).
     score: Option<MetricScore>,
     warning: Option<String>,
 }

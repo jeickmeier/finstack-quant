@@ -586,6 +586,27 @@ fn settle_postings(
             .get(&instrument_id)
             .copied()
             .unwrap_or(carried);
+        let effective_date = period.get_end();
+        if closing.amount_decimal().is_zero()
+            && changes
+                .postings
+                .get(&instrument_id)
+                .is_some_and(|delta| delta.amount_decimal() < Decimal::ZERO)
+            && schedule.get_flows().iter().any(|flow| {
+                flow.get_kind() == finstack_quant_core::cashflow::CFKind::Pik
+                    && flow.get_date() >= effective_date
+                    && flow
+                        .get_accrual()
+                        .as_ref()
+                        .is_some_and(|accrual| accrual.get_start() < effective_date)
+            })
+        {
+            return Err(crate::error::Error::capital_structure(format!(
+                "instrument '{instrument_id}', period {}: full prepayment with earned, \
+                 uncapitalized PIK requires contractual payoff terms",
+                period.get_id()
+            )));
+        }
         // Half a minor unit is the dust bound the ledger itself uses.
         let bound = crate::capital_structure::period_flows::half_minor_unit(carried.currency());
         if (carried.amount() - closing.amount()).abs() > bound {
@@ -1082,7 +1103,7 @@ fn compute_contractual_flows(
             is_debt,
             source,
             period,
-        )?);
+        ));
         let residual = residual.map(|supplied| supplied.schedule);
         // Every instrument has dated principal claims for the period: a
         // borrowing's scheduled repayments, and none for a hedge, whose
@@ -1728,6 +1749,64 @@ mod consolidation_tests {
         );
         assert_eq!(records[0].source, "direct");
         assert!(cashflows.consolidation_unavailable.is_empty());
+    }
+
+    /// Distress cash is a signed component of every scope: the EUR loan pays
+    /// EUR 15 of recovery (company cash EUR -15) and the USD loan receives a
+    /// USD 7 protection payment; at USD 1.20 per EUR the consolidated
+    /// distress cash is USD -11, while principal stays USD 80.
+    #[test]
+    fn distress_cash_is_carried_into_native_and_consolidated_totals() {
+        let period = PeriodId::quarter(2025, 1).expect("quarter");
+        let fx = matrix(&[(Currency::EUR, Currency::USD, 1.2)]);
+        let mut cashflows = two_currency_period(period);
+        for (id, amount) in [
+            ("EUR-TL", money(-15, Currency::EUR)),
+            ("USD-TL", money(7, Currency::USD)),
+        ] {
+            cashflows.by_instrument[id]
+                .get_mut(&period)
+                .expect("breakdown")
+                .distress_cash = Some(amount);
+        }
+        recompute_cs_totals(
+            &mut cashflows,
+            period,
+            Some(&CsTotalsContext {
+                reporting_currency: Some(Currency::USD),
+                fx_matrix: Some(&fx),
+                fx_policy: Some(CapitalFxPolicy::PeriodEnd),
+                snapshot_date: date!(2025 - 03 - 31),
+            }),
+        )
+        .expect("consolidation");
+        let read = |component, scope: CsScope| {
+            cashflows
+                .get_money(component, &scope, &period)
+                .expect("reported amount")
+        };
+        assert_eq!(
+            read(
+                CsComponent::DistressCash,
+                CsScope::Instrument("EUR-TL".into())
+            ),
+            money(-15, Currency::EUR)
+        );
+        assert_eq!(
+            read(
+                CsComponent::DistressCash,
+                CsScope::NativeTotal(Currency::USD)
+            ),
+            money(7, Currency::USD)
+        );
+        assert_eq!(
+            read(CsComponent::DistressCash, CsScope::Consolidated),
+            money(-11, Currency::USD)
+        );
+        assert_eq!(
+            read(CsComponent::PrincipalPayment, CsScope::Consolidated),
+            money(80, Currency::USD)
+        );
     }
 
     /// A missing quote leaves the consolidated scope unavailable, with the
