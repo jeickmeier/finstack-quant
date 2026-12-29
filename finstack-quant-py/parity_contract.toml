@@ -1223,6 +1223,7 @@ public = [
     "entity_recovery",
     "lgd",
     "liability_management",
+    "lme_recovery",
     "merton_report",
     "migration",
     "pd",
@@ -1286,6 +1287,12 @@ public = [
 public = [
     "EntityRecovery",
     "entity_recovery",
+]
+
+[crates.models.module_symbols."credit.lme_recovery"]
+public = [
+    "LmeRecovery",
+    "lme_recovery",
 ]
 
 [crates.models.module_symbols."credit.liability_management"]
@@ -2724,6 +2731,10 @@ types = { MasterScaleGrade = "MasterScaleGrade", MasterScaleResult = "MasterScal
 [parity.modules."finstack_quant.models.credit.entity_recovery"]
 js = "models.credit.entityRecovery"
 types = { EntityRecovery = "EntityRecovery" }
+
+[parity.modules."finstack_quant.models.credit.lme_recovery"]
+js = "models.credit.lmeRecovery"
+types = { LmeRecovery = "LmeRecovery" }
 
 [parity.modules."finstack_quant.models.credit.scoring"]
 js = "models.credit.scoring"

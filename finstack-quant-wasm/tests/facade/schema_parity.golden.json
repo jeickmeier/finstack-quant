@@ -9229,6 +9229,22 @@
           },
           {
             "domain": "models",
+            "path": "schemas/models/1/lme_recovery.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/lme_recovery.schema.json",
+            "type_name": "LmeRecovery",
+            "kind": "output",
+            "bytes": 49427
+          },
+          {
+            "domain": "models",
+            "path": "schemas/models/1/lme_step.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/lme_step.schema.json",
+            "type_name": "LmeStep",
+            "kind": "input",
+            "bytes": 29843
+          },
+          {
+            "domain": "models",
             "path": "schemas/models/1/lme_terms.schema.json",
             "$id": "https://finstack_quant.dev/schemas/models/1/lme_terms.schema.json",
             "type_name": "LmeTerms",
@@ -11001,7 +11017,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_report.schema.json",
             "type_name": "RecoveryWaterfallReport",
             "kind": "output",
-            "bytes": 38034
+            "bytes": 52661
           },
           {
             "domain": "statements_analytics",
@@ -11009,7 +11025,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_spec.schema.json",
             "type_name": "RecoveryWaterfallSpec",
             "kind": "input",
-            "bytes": 33802
+            "bytes": 40604
           },
           {
             "domain": "statements_analytics",

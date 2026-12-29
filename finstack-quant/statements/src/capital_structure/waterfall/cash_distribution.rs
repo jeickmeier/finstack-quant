@@ -5,6 +5,8 @@ use crate::capital_structure::cashflows::{CashflowBreakdown, add_optional_money}
 use crate::capital_structure::principal::PrincipalAllocation;
 use crate::capital_structure::{PrepaymentPrice, PrepaymentTerms};
 use crate::error::Result;
+use finstack_quant_core::config::RoundingMode;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use rust_decimal::{Decimal, RoundingStrategy};
 
@@ -132,7 +134,6 @@ pub(super) fn apply_prepayment(
         claims.push(claim);
     }
 
-    let quantum = payment_quantum(currency);
     let mut request_left = requested.amount_decimal();
     for members in class_members(staged) {
         let reached =
@@ -157,7 +158,7 @@ pub(super) fn apply_prepayment(
             &class,
             request_left,
             remaining_cash.amount_decimal(),
-            quantum,
+            currency,
         )?;
         for (index, (principal, premium)) in members.into_iter().zip(allocation.payments) {
             let principal = Money::from_decimal(principal, currency);
@@ -211,8 +212,9 @@ fn allocate_prepayment_class(
     claims: &[(&str, PricedClaim)],
     request: Decimal,
     cash: Decimal,
-    quantum: Decimal,
+    currency: Currency,
 ) -> Result<ClassPrepayment> {
+    let quantum = payment_quantum(currency);
     let overflow = || crate::error::Error::capital_structure("Waterfall allocation overflowed");
     let principals: Vec<(&str, Decimal)> = claims
         .iter()
@@ -222,7 +224,7 @@ fn allocate_prepayment_class(
         .iter()
         .all(|(_, claim)| claim.price == Decimal::ONE || claim.principal.is_zero());
     if at_par || cash <= Decimal::ZERO {
-        let payments = allocate_class(&principals, request.min(cash), quantum)?
+        let payments = allocate_class(&principals, request.min(cash), currency)?
             .into_iter()
             .map(|principal| (principal, Decimal::ZERO))
             .collect();
@@ -267,7 +269,7 @@ fn allocate_prepayment_class(
     while target > Decimal::ZERO {
         let mut cost = Decimal::ZERO;
         let mut payments = Vec::with_capacity(claims.len());
-        for (principal, (_, claim)) in allocate_class(&principals, target, quantum)?
+        for (principal, (_, claim)) in allocate_class(&principals, target, currency)?
             .into_iter()
             .zip(claims)
         {
@@ -331,23 +333,22 @@ where
 
 /// The payment quantum of a currency: one minor unit (a cent for USD, one
 /// yen for JPY).
-fn payment_quantum(currency: finstack_quant_core::currency::Currency) -> Decimal {
+fn payment_quantum(currency: Currency) -> Decimal {
     Decimal::new(1, u32::from(currency.decimals()))
 }
 
 /// Split `cash` across the claims of one payment class.
 ///
-/// Claims are paid exactly and in full when the cash covers them. Otherwise
-/// each claim's pro-rata quota is floored to the payment quantum, and the
-/// whole quanta that flooring leaves over go one at a time to the claims
-/// with the largest fractional remainder, ties broken by instrument id, never
-/// above a claim. Cash that cannot be allocated stays in the pool.
+/// Claims are paid exactly and in full when the cash covers them. Otherwise the
+/// whole minor units of cash are shared pro rata and rounded by
+/// [`Money::round_parts`], ties going to the lower instrument id, and never above a
+/// claim. Cash that cannot be allocated stays in the pool.
 ///
 /// Returns the amount paid on each claim, in claim order.
 fn allocate_class(
     claims: &[(&str, Decimal)],
     cash: Decimal,
-    quantum: Decimal,
+    currency: Currency,
 ) -> Result<Vec<Decimal>> {
     let overflow = || crate::error::Error::capital_structure("Waterfall allocation overflowed");
     let mut total = Decimal::ZERO;
@@ -360,52 +361,29 @@ fn allocate_class(
     if cash >= total {
         return Ok(claims.iter().map(|(_, claim)| *claim).collect());
     }
-    let floor_to_quantum = |amount: Decimal| -> Result<Decimal> {
-        (amount.checked_div(quantum).ok_or_else(overflow)?)
-            .floor()
-            .checked_mul(quantum)
-            .ok_or_else(overflow)
-    };
-    let payable = floor_to_quantum(cash)?;
-    let mut paid = Vec::with_capacity(claims.len());
-    let mut remainders = Vec::with_capacity(claims.len());
-    let mut allocated = Decimal::ZERO;
-    for (index, (id, claim)) in claims.iter().enumerate() {
+    let payable = Money::from_decimal(cash, currency).round(RoundingMode::Floor);
+    let mut by_id: Vec<usize> = (0..claims.len()).collect();
+    by_id.sort_by_key(|index| claims[*index].0);
+    let mut quotas = Vec::with_capacity(claims.len());
+    for index in &by_id {
         // Exact when the product is representable; for very large amounts
         // the share is formed first, which is exact to 28 digits.
-        let quota = payable
-            .checked_mul(*claim)
+        let claim = claims[*index].1;
+        let amount = payable.amount_decimal();
+        let quota = amount
+            .checked_mul(claim)
             .and_then(|product| product.checked_div(total))
             .or_else(|| {
                 claim
                     .checked_div(total)
-                    .and_then(|share| share.checked_mul(payable))
+                    .and_then(|share| share.checked_mul(amount))
             })
             .ok_or_else(overflow)?;
-        let base = floor_to_quantum(quota)?;
-        allocated = allocated.checked_add(base).ok_or_else(overflow)?;
-        remainders.push((quota - base, *id, index));
-        paid.push(base);
+        quotas.push(Money::from_decimal(quota, currency));
     }
-    // Largest fractional remainder first; a stable id breaks ties.
-    remainders.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(right.1)));
-    if allocated > payable {
-        return Err(overflow());
-    }
-    let mut leftover = payable - allocated;
-    let mut progressed = true;
-    while leftover >= quantum && progressed {
-        progressed = false;
-        for (_, _, index) in &remainders {
-            if leftover < quantum {
-                break;
-            }
-            if paid[*index] + quantum <= claims[*index].1 {
-                paid[*index] += quantum;
-                leftover -= quantum;
-                progressed = true;
-            }
-        }
+    let mut paid = vec![Decimal::ZERO; claims.len()];
+    for (index, share) in by_id.into_iter().zip(payable.round_parts(&quotas)?) {
+        paid[index] = share.amount_decimal().min(claims[index].1);
     }
     Ok(paid)
 }
@@ -434,7 +412,6 @@ pub(super) fn allocate_by_class(
     mut claim: impl FnMut(&mut StagedInstrumentFlow) -> Result<Money>,
 ) -> Result<Vec<Money>> {
     let currency = remaining.currency();
-    let quantum = payment_quantum(currency);
     let mut claims = Vec::with_capacity(staged.len());
     for s in staged.iter_mut() {
         let amount = claim(s)?;
@@ -452,7 +429,7 @@ pub(super) fn allocate_by_class(
             .iter()
             .map(|index| (staged[*index].instrument_id.as_str(), claims[*index]))
             .collect();
-        let paid = allocate_class(&class_claims, remaining.amount_decimal(), quantum)?;
+        let paid = allocate_class(&class_claims, remaining.amount_decimal(), currency)?;
         for (index, amount) in members.into_iter().zip(paid) {
             let payment = Money::from_decimal(amount, currency);
             *remaining = remaining.checked_sub(payment)?;
@@ -475,7 +452,7 @@ mod tests {
     #[test]
     fn five_cents_across_three_equal_claims_follow_the_largest_remainder_rule() {
         let claims = [("b", cents(2)), ("c", cents(2)), ("a", cents(2))];
-        let paid = allocate_class(&claims, cents(5), cents(1)).expect("allocation");
+        let paid = allocate_class(&claims, cents(5), Currency::USD).expect("allocation");
         // Ties go to the lowest ids, whatever the row order.
         assert_eq!(paid, [cents(2), cents(1), cents(2)]);
     }
@@ -486,14 +463,14 @@ mod tests {
         let claims = [("a", third), ("b", cents(10))];
         // Enough cash: each claim is paid exactly, sub-cent part included.
         assert_eq!(
-            allocate_class(&claims, cents(100), cents(1)).expect("allocation"),
+            allocate_class(&claims, cents(100), Currency::USD).expect("allocation"),
             [third, cents(10)]
         );
         // Short cash is split in whole cents and never exceeds a claim.
-        let paid = allocate_class(&claims, cents(20), cents(1)).expect("allocation");
+        let paid = allocate_class(&claims, cents(20), Currency::USD).expect("allocation");
         assert_eq!(paid, [cents(15), cents(5)]);
         // Cash below one quantum cannot be allocated and stays in the pool.
-        let paid = allocate_class(&claims, Decimal::new(4, 3), cents(1)).expect("allocation");
+        let paid = allocate_class(&claims, Decimal::new(4, 3), Currency::USD).expect("allocation");
         assert_eq!(paid, [Decimal::ZERO, Decimal::ZERO]);
     }
 
@@ -509,7 +486,7 @@ mod tests {
             &[("a", claim), ("b", claim), ("c", claim)],
             cents(300),
             cents(103),
-            cents(1),
+            Currency::USD,
         )
         .expect("allocation");
         assert_eq!(
@@ -550,8 +527,8 @@ mod tests {
             let cash = cents(pool);
             let mut reversed = claims;
             reversed.reverse();
-            let forward = allocate_class(&claims, cash, cents(1)).expect("allocation");
-            let backward = allocate_class(&reversed, cash, cents(1)).expect("allocation");
+            let forward = allocate_class(&claims, cash, Currency::USD).expect("allocation");
+            let backward = allocate_class(&reversed, cash, Currency::USD).expect("allocation");
             assert_eq!(forward, paid.map(cents));
             let mut backward = backward;
             backward.reverse();

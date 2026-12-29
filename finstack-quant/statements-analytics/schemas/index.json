@@ -551,7 +551,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_report.schema.json",
-      "bytes": 38034,
+      "bytes": 52661,
       "kind": "output",
       "path": "schemas/statements_analytics/1/recovery_waterfall_report.schema.json",
       "summary": "Absolute-priority tranche recovery waterfall across valuation cases with fulcrum detection and market-implied creation multiples.",
@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/recovery_waterfall_spec.schema.json",
-      "bytes": 33802,
+      "bytes": 40604,
       "kind": "input",
       "path": "schemas/statements_analytics/1/recovery_waterfall_spec.schema.json",
       "summary": "Enterprise-value and EBITDA-multiple recovery waterfall specification with revolver draw, admin cost, and market price assumptions.",

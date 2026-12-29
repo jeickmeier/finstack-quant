@@ -1,5 +1,139 @@
 {
   "$defs": {
+    "ClaimLien": {
+      "additionalProperties": false,
+      "description": "Security of a claim over one pool.",
+      "properties": {
+        "pool": {
+          "description": "Pool identifier.",
+          "type": "string"
+        },
+        "rank": {
+          "description": "Lien rank on the pool. The lowest is paid first and equal ranks share.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pool",
+        "rank"
+      ],
+      "type": "object"
+    },
+    "ClaimObligor": {
+      "additionalProperties": false,
+      "description": "Liability of one entity for a claim.",
+      "properties": {
+        "cap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Most the entity owes on the claim, as under a capped guarantee. The claim\nalso counts at no more than this against the entity's other creditors."
+        },
+        "entity": {
+          "description": "Entity identifier.",
+          "type": "string"
+        },
+        "rank": {
+          "description": "Rank at the entity. The lowest is paid first and equal ranks share.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entity",
+        "rank"
+      ],
+      "type": "object"
+    },
+    "ClaimRecovery": {
+      "additionalProperties": false,
+      "description": "Recovery on one claim.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount owed."
+        },
+        "id": {
+          "description": "Claim identifier.",
+          "type": "string"
+        },
+        "recovered": {
+          "$ref": "#/$defs/Money",
+          "description": "Total paid."
+        },
+        "recovery_rate": {
+          "description": "`recovered / amount`, absent for a zero claim.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shortfall": {
+          "$ref": "#/$defs/Money",
+          "description": "`amount - recovered`."
+        },
+        "sources": {
+          "description": "Payments by source. They add up to `recovered`.",
+          "items": {
+            "$ref": "#/$defs/RecoverySource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "amount",
+        "recovered",
+        "shortfall",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "ClosedUnitIntervalF64Wire": {
+      "description": "Finite JSON number in the closed interval `[0, 1]`.",
+      "format": "double",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "CollateralPool": {
+      "additionalProperties": false,
+      "description": "Assets pledged to claims.",
+      "properties": {
+        "entity": {
+          "description": "Entity that owns the assets.",
+          "type": "string"
+        },
+        "haircut": {
+          "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+          "default": 0.0,
+          "description": "Fraction of the value lost on realization, from 0 to 1."
+        },
+        "id": {
+          "description": "Identifier.",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/Money",
+          "description": "Value before the haircut."
+        }
+      },
+      "required": [
+        "id",
+        "entity",
+        "value"
+      ],
+      "type": "object"
+    },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
       "oneOf": [
@@ -860,6 +994,191 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "EntityClaim": {
+      "additionalProperties": false,
+      "description": "Claim of a creditor outside the group. It needs a lien or an obligor.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Allowed amount: principal, accrued interest and fees."
+        },
+        "id": {
+          "description": "Identifier.",
+          "type": "string"
+        },
+        "liens": {
+          "description": "Pools pledged to the claim, in the order they pay it.",
+          "items": {
+            "$ref": "#/$defs/ClaimLien"
+          },
+          "type": "array"
+        },
+        "obligors": {
+          "description": "Borrowers and guarantors, in the order they pay it.",
+          "items": {
+            "$ref": "#/$defs/ClaimObligor"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "amount"
+      ],
+      "type": "object"
+    },
+    "EntityOutcome": {
+      "additionalProperties": false,
+      "description": "Cash of one entity. What it has and receives is exactly what it pays, the\nsurplus included.",
+      "properties": {
+        "administrative_cost": {
+          "$ref": "#/$defs/Money",
+          "description": "Administrative cost paid. Below the input when the entity has too little."
+        },
+        "assets": {
+          "$ref": "#/$defs/Money",
+          "description": "Its own assets plus what its pools did not need for liens."
+        },
+        "id": {
+          "description": "Entity identifier.",
+          "type": "string"
+        },
+        "paid_intercompany": {
+          "$ref": "#/$defs/Money",
+          "description": "Paid on intercompany claims."
+        },
+        "paid_to_creditors": {
+          "$ref": "#/$defs/Money",
+          "description": "Paid from general assets to creditors outside the group."
+        },
+        "received": {
+          "$ref": "#/$defs/Money",
+          "description": "Received from subsidiaries and on intercompany claims."
+        },
+        "surplus": {
+          "$ref": "#/$defs/Money",
+          "description": "Surplus passed to the owner."
+        }
+      },
+      "required": [
+        "id",
+        "assets",
+        "received",
+        "administrative_cost",
+        "paid_to_creditors",
+        "paid_intercompany",
+        "surplus"
+      ],
+      "type": "object"
+    },
+    "EntityRecovery": {
+      "additionalProperties": false,
+      "description": "Who gets what in a [`RecoveryStructure`].\n\n`total_recovered`, `administrative_cost` of all entities and `outside_equity`\nadd up to `distributable_value` exactly, and each entity's payments to what it\nhas and receives.",
+      "properties": {
+        "claims": {
+          "description": "One row per claim, in input order.",
+          "items": {
+            "$ref": "#/$defs/ClaimRecovery"
+          },
+          "type": "array"
+        },
+        "distributable_value": {
+          "$ref": "#/$defs/Money",
+          "description": "Assets of all entities plus pools after haircut."
+        },
+        "entities": {
+          "description": "One row per entity, in input order.",
+          "items": {
+            "$ref": "#/$defs/EntityOutcome"
+          },
+          "type": "array"
+        },
+        "intercompany": {
+          "description": "One row per intercompany claim, in input order.",
+          "items": {
+            "$ref": "#/$defs/IntercompanyRecovery"
+          },
+          "type": "array"
+        },
+        "outside_equity": {
+          "$ref": "#/$defs/Money",
+          "description": "Surplus paid to owners outside the group."
+        },
+        "total_recovered": {
+          "$ref": "#/$defs/Money",
+          "description": "Paid to all claims."
+        }
+      },
+      "required": [
+        "distributable_value",
+        "total_recovered",
+        "outside_equity",
+        "claims",
+        "entities",
+        "intercompany"
+      ],
+      "type": "object"
+    },
+    "IntercompanyClaim": {
+      "additionalProperties": false,
+      "description": "Loan from one entity of the group to another.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount owed."
+        },
+        "borrower": {
+          "description": "Entity that owes it.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Identifier.",
+          "type": "string"
+        },
+        "lender": {
+          "description": "Entity that is owed the money.",
+          "type": "string"
+        },
+        "rank": {
+          "description": "Rank at the borrower, on the same scale as [`ClaimObligor::rank`].",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "lender",
+        "borrower",
+        "amount",
+        "rank"
+      ],
+      "type": "object"
+    },
+    "IntercompanyRecovery": {
+      "additionalProperties": false,
+      "description": "Payment on one intercompany claim.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount owed."
+        },
+        "id": {
+          "description": "Intercompany claim identifier.",
+          "type": "string"
+        },
+        "recovered": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount paid."
+        }
+      },
+      "required": [
+        "id",
+        "amount",
+        "recovered"
+      ],
+      "type": "object"
+    },
     "Money": {
       "additionalProperties": false,
       "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
@@ -889,7 +1208,7 @@
       "properties": {
         "admin_costs": {
           "$ref": "#/$defs/Money",
-          "description": "Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`)."
+          "description": "Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).\nIn a group each entity bears the fraction of its own value, pools included,\nup to the assets it has."
         },
         "case_name": {
           "description": "Valuation case label.",
@@ -907,6 +1226,17 @@
           "$ref": "#/$defs/Money",
           "description": "Reorganization enterprise value before fees and cash."
         },
+        "entity_recovery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EntityRecovery"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Payments by pool, entity and intercompany loan. Absent for one company."
+        },
         "fulcrum_tranche_ids": {
           "description": "Identifiers of all fulcrum tranches (`0 < recovered < claim`).",
           "items": {
@@ -917,6 +1247,17 @@
         "residual_equity_value": {
           "$ref": "#/$defs/Money",
           "description": "Residual value left for common equity (`distributable_value - total_recovered`)."
+        },
+        "structure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecoveryStructure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Group that was solved, ready for\n[`lme_recovery`](finstack_quant_models::credit::lme_recovery::lme_recovery).\nAbsent for one company."
         },
         "total_claims": {
           "$ref": "#/$defs/Money",
@@ -956,9 +1297,124 @@
       ],
       "type": "object"
     },
+    "RecoveryEntity": {
+      "additionalProperties": false,
+      "description": "One legal entity.",
+      "properties": {
+        "administrative_cost": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cost of the proceedings, paid before every claim on the entity."
+        },
+        "assets": {
+          "$ref": "#/$defs/Money",
+          "description": "Realizable value of what the entity itself owns, with its cash. Leave out\nits collateral pools, its shares in other entities and its intercompany\nloans: the engine adds them."
+        },
+        "id": {
+          "description": "Identifier.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Entity that holds the shares. Without one the surplus leaves the group.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "assets"
+      ],
+      "type": "object"
+    },
+    "RecoverySource": {
+      "additionalProperties": false,
+      "description": "Payment on a claim by one pool or entity.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount paid."
+        },
+        "id": {
+          "description": "Pool or entity identifier.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RecoverySourceKind",
+          "description": "Kind of source."
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "amount"
+      ],
+      "type": "object"
+    },
+    "RecoverySourceKind": {
+      "description": "Kind of a [`RecoverySource`].",
+      "oneOf": [
+        {
+          "const": "collateral",
+          "description": "Pledged collateral.",
+          "type": "string"
+        },
+        {
+          "const": "obligor",
+          "description": "An obligor's general assets.",
+          "type": "string"
+        }
+      ]
+    },
+    "RecoveryStructure": {
+      "additionalProperties": false,
+      "description": "A group of entities with everything they own and owe, in one currency.\n\nAmounts are rounded to the currency's minor unit before use. Identifiers are\ncase-sensitive and unique within their list.\n\n# Examples\n\n```\nuse finstack_quant_core::{currency::Currency, money::Money};\nuse finstack_quant_models::credit::entity_recovery::{\n    ClaimObligor, EntityClaim, RecoveryEntity, RecoveryStructure, entity_recovery,\n};\n\nlet usd = |amount: i64| Money::from((amount, Currency::USD));\nlet owes = |entity: &str| ClaimObligor { entity: entity.into(), rank: 1, cap: None };\n\n// The operating company owns the assets. Its own debt is paid before the\n// surplus reaches the holding company's creditors.\nlet result = entity_recovery(&RecoveryStructure {\n    entities: vec![\n        RecoveryEntity { id: \"HoldCo\".into(), assets: usd(0), administrative_cost: None, owner: None },\n        RecoveryEntity {\n            id: \"OpCo\".into(),\n            assets: usd(100),\n            administrative_cost: None,\n            owner: Some(\"HoldCo\".into()),\n        },\n    ],\n    pools: vec![],\n    claims: vec![\n        EntityClaim { id: \"OpCo loan\".into(), amount: usd(80), liens: vec![], obligors: vec![owes(\"OpCo\")] },\n        EntityClaim { id: \"HoldCo notes\".into(), amount: usd(50), liens: vec![], obligors: vec![owes(\"HoldCo\")] },\n    ],\n    intercompany: vec![],\n})?;\nassert_eq!(result.claims[0].recovered, usd(80));\nassert_eq!(result.claims[1].recovered, usd(20));\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "properties": {
+        "claims": {
+          "description": "Claims of creditors outside the group.",
+          "items": {
+            "$ref": "#/$defs/EntityClaim"
+          },
+          "type": "array"
+        },
+        "entities": {
+          "description": "Legal entities of the group.",
+          "items": {
+            "$ref": "#/$defs/RecoveryEntity"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "intercompany": {
+          "description": "Loans between entities of the group.",
+          "items": {
+            "$ref": "#/$defs/IntercompanyClaim"
+          },
+          "type": "array"
+        },
+        "pools": {
+          "description": "Collateral pledged to claims.",
+          "items": {
+            "$ref": "#/$defs/CollateralPool"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entities"
+      ],
+      "type": "object"
+    },
     "RecoveryTrancheClaim": {
       "additionalProperties": false,
-      "description": "Default claim sizing, attachment/detachment points, and optional market\ncreation metrics for one tranche in a [`RecoveryWaterfallReport`].",
+      "description": "Default claim sizing, attachment/detachment points, and optional market\ncreation metrics for one tranche in a [`RecoveryWaterfallReport`].\n\nAmounts are rounded to the minor unit. Attachment and creation figures rank the\nwhole debt by payment class; a [`RecoveryGroup`] does not change them.",
       "properties": {
         "accrued_claim": {
           "$ref": "#/$defs/Money",

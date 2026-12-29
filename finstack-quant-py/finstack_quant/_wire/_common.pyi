@@ -1749,6 +1749,20 @@ class CirParams(TypedDict):
     Long-term mean (θ)
     """
 
+class ClaimLien(TypedDict):
+    """
+    Security of a claim over one pool.
+    """
+
+    pool: str
+    """
+    Pool identifier.
+    """
+    rank: int
+    """
+    Lien rank on the pool. The lowest is paid first and equal ranks share.
+    """
+
 class ClawbackSpec(TypedDict):
     """
     Clawback specification for GP carry reconciliation, settled at fund end
@@ -7902,6 +7916,30 @@ RecipientType: TypeAlias = (
 Recipient of waterfall payments
 """
 
+class RecoveryEntity(TypedDict):
+    """
+    One legal entity.
+    """
+
+    administrative_cost: NotRequired[Money | None]
+    """
+    Cost of the proceedings, paid before every claim on the entity.
+    """
+    assets: Money
+    """
+    Realizable value of what the entity itself owns, with its cash. Leave out
+    its collateral pools, its shares in other entities and its intercompany
+    loans: the engine adds them.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    owner: NotRequired[str | None]
+    """
+    Entity that holds the shares. Without one the surplus leaves the group.
+    """
+
 class RecoveryModelSpecDict(TypedDict):
     """
     Recovery model specification.
@@ -12454,6 +12492,25 @@ class CheyetteRoughVolParams(TypedDict):
     Base volatility term structure σ₀(t) for the rate process.
     """
 
+class ClaimObligor(TypedDict):
+    """
+    Liability of one entity for a claim.
+    """
+
+    cap: NotRequired[Money | None]
+    """
+    Most the entity owes on the claim, as under a capped guarantee. The claim
+    also counts at no more than this against the entity's other creditors.
+    """
+    entity: str
+    """
+    Entity identifier.
+    """
+    rank: int
+    """
+    Rank at the entity. The lowest is paid first and equal ranks share.
+    """
+
 class CmoTranche(TypedDict):
     """
     CMO tranche definition.
@@ -12538,6 +12595,28 @@ class CollateralEligibility(TypedDict):
     Minimum credit rating requirement (e.g., "A-", "BBB")
 
     If None, no rating constraint applies.
+    """
+
+class CollateralPool(TypedDict):
+    """
+    Assets pledged to claims.
+    """
+
+    entity: str
+    """
+    Entity that owns the assets.
+    """
+    haircut: NotRequired[ClosedUnitIntervalF64Wire]
+    """
+    Fraction of the value lost on realization, from 0 to 1.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    value: Money
+    """
+    Value before the haircut.
     """
 
 class CollateralSpec(TypedDict):
@@ -13919,6 +13998,28 @@ class EndogenousHazardSpecDict(TypedDict):
     Mapping function from leverage to hazard rate.
     """
 
+class EntityClaim(TypedDict):
+    """
+    Claim of a creditor outside the group. It needs a lien or an obligor.
+    """
+
+    amount: Money
+    """
+    Allowed amount: principal, accrued interest and fees.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    liens: NotRequired[list[ClaimLien]]
+    """
+    Pools pledged to the claim, in the order they pay it.
+    """
+    obligors: NotRequired[list[ClaimObligor]]
+    """
+    Borrowers and guarantors, in the order they pay it.
+    """
+
 class EntityOutcome(TypedDict):
     """
     Cash of one entity. What it has and receives is exactly what it pays, the
@@ -15035,6 +15136,32 @@ class InstrumentExerciseOverride(TypedDict):
     put: NotRequired[PutExercisePolicy | None]
     """
     Put policy for this instrument; `None` keeps the deal-level policy.
+    """
+
+class IntercompanyClaim(TypedDict):
+    """
+    Loan from one entity of the group to another.
+    """
+
+    amount: Money
+    """
+    Amount owed.
+    """
+    borrower: str
+    """
+    Entity that owes it.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    lender: str
+    """
+    Entity that is owed the money.
+    """
+    rank: int
+    """
+    Rank at the borrower, on the same scale as [`ClaimObligor::rank`].
     """
 
 class IntercompanyRecovery(TypedDict):
@@ -16625,6 +16752,31 @@ class RecoverySource(TypedDict):
     kind: RecoverySourceKind
     """
     Kind of source.
+    """
+
+class RecoveryStructure(TypedDict):
+    """
+    A group of entities with everything they own and owe, in one currency.
+
+    Amounts are rounded to the currency's minor unit before use. Identifiers are
+    case-sensitive and unique within their list.
+    """
+
+    claims: NotRequired[list[EntityClaim]]
+    """
+    Claims of creditors outside the group.
+    """
+    entities: list[RecoveryEntity]
+    """
+    Legal entities of the group.
+    """
+    intercompany: NotRequired[list[IntercompanyClaim]]
+    """
+    Loans between entities of the group.
+    """
+    pools: NotRequired[list[CollateralPool]]
+    """
+    Collateral pledged to claims.
     """
 
 class RetainedEarningsReconciliation(TypedDict):
@@ -32066,6 +32218,8 @@ __all__ = [
     "CheckSummary",
     "CheyetteRoughVolParams",
     "CirParams",
+    "ClaimLien",
+    "ClaimObligor",
     "ClaimRecovery",
     "ClawbackSpec",
     "ClearingStatus",
@@ -32080,6 +32234,7 @@ __all__ = [
     "CmsSwap",
     "CollateralAssetClass",
     "CollateralEligibility",
+    "CollateralPool",
     "CollateralSpec",
     "CollateralType",
     "CommitmentFeeBase",
@@ -32214,6 +32369,7 @@ __all__ = [
     "EligibilityRule",
     "EligibleCollateralSchedule",
     "EndogenousHazardSpec",
+    "EntityClaim",
     "EntityOutcome",
     "EntityRecovery",
     "Equity",
@@ -32350,6 +32506,7 @@ __all__ = [
     "InstrumentPricingOverrides",
     "InstrumentSchema",
     "InstrumentType",
+    "IntercompanyClaim",
     "IntercompanyRecovery",
     "InterestRateFuture",
     "InterestRateFutureOption",
@@ -32533,10 +32690,12 @@ __all__ = [
     "RebalanceRule",
     "Recipient",
     "RecipientType",
+    "RecoveryEntity",
     "RecoveryModelSpec",
     "RecoverySource",
     "RecoverySourceKind",
     "RecoverySpec",
+    "RecoveryStructure",
     "ReinvestmentAssumptions",
     "ReinvestmentCriteria",
     "ReinvestmentPeriod",

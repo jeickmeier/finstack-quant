@@ -5026,7 +5026,10 @@
   "GridPosition": ["cell", "sector", "total_return", "weight"],
   "GridSectorEffect": ["allocation_effect", "cell", "sector", "selection_effect"],
   "GridSpan": [],
+  "GroupClaim": ["liens", "obligors"],
   "GroupContribution": ["contribution", "key"],
+  "GroupEntity": ["id", "owner"],
+  "GroupPool": ["entity", "id"],
   "GrowthPctParams": ["max", "min", "rate", "start"],
   "HacKernel": [],
   "Haircut01": ["collateral_value", "current_haircut", "pv_change"],
@@ -5856,6 +5859,17 @@
     "notional_reduction",
     "remaining_holder_impact_fraction"
   ],
+  "LmeClaimChange": [
+    "amount_after",
+    "amount_before",
+    "change",
+    "id",
+    "original",
+    "recovered_after",
+    "recovered_before"
+  ],
+  "LmeRecovery": ["after", "before", "claims", "structure"],
+  "LmeStep": ["kind"],
   "LmeTerms": ["lme_type"],
   "LmeType": [],
   "LmmParams": [
@@ -7722,8 +7736,10 @@
     "distributable_value",
     "eligible_cash",
     "enterprise_value",
+    "entity_recovery",
     "fulcrum_tranche_ids",
     "residual_equity_value",
+    "structure",
     "total_claims",
     "total_recovered",
     "total_recovery_fraction",
@@ -7732,6 +7748,7 @@
   "RecoveryContribution": ["date", "native_pv", "pv"],
   "RecoveryEntity": ["administrative_cost", "assets", "id", "owner"],
   "RecoveryEvidence": ["amount", "date", "source_id"],
+  "RecoveryGroup": ["cash_entity", "claims", "entities", "intercompany", "pools"],
   "RecoveryModelClass": ["prototype"],
   "RecoveryModelSpec": ["rate", "recovery_lag", "severity_vector"],
   "RecoverySource": ["amount", "id", "kind"],
@@ -7760,6 +7777,7 @@
   "RecoveryWaterfallSpec": [
     "admin_cost_fraction",
     "cases",
+    "group",
     "include_accrued_interest",
     "include_cash",
     "market_prices_pct",
@@ -9373,6 +9391,7 @@
   "UpdatePaths": ["assumptions", "news", "refit", "revised"],
   "UpdatedComponent": ["assumptions", "forecast", "model", "news", "paths", "revised", "weight"],
   "UpfrontFee": [],
+  "UptierExchange": ["claim", "exchange_rate", "new_claim", "participation"],
   "UtilizationProcess": ["mean_reverting"],
   "ValidationConfig": [
     "allow_negative_rates",

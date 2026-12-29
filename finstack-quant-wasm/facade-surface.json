@@ -3329,6 +3329,7 @@
       "entityRecovery",
       "lgd",
       "liabilityManagement",
+      "lmeRecovery",
       "mertonReport",
       "migration",
       "pd",
@@ -3639,6 +3640,13 @@
     "keys": ["entityRecovery"]
   },
   "models.credit.entityRecovery.entityRecovery": {
+    "kind": "function"
+  },
+  "models.credit.lmeRecovery": {
+    "kind": "namespace",
+    "keys": ["lmeRecovery"]
+  },
+  "models.credit.lmeRecovery.lmeRecovery": {
     "kind": "function"
   },
   "models.credit.scoring": {

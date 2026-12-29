@@ -5642,6 +5642,68 @@ export interface ModelsCreditEntityRecoveryNamespace {
 }
 
 /**
+ * Recoveries before and after a liability management exercise.
+ * Mirrors Rust `credit::lme_recovery`.
+ *
+ * @example
+ * ```typescript
+ * import init, { models } from "finstack-quant-wasm";
+ * await init();
+ * const usd = (amount: string) => ({ amount, currency: "USD" as const });
+ * const result = models.credit.lmeRecovery.lmeRecovery(
+ *   {
+ *     entities: [{ id: "Borrower", assets: usd("60") }],
+ *     claims: [{ id: "loan", amount: usd("50"), obligors: [{ entity: "Borrower", rank: 1 }] }],
+ *   },
+ *   [{ kind: "drop_down", from: "Borrower", to: "Subsidiary", assets: usd("20") }],
+ * );
+ * console.log(result.claims[0].change.amount); // "0"
+ * ```
+ */
+export interface ModelsCreditLmeRecoveryNamespace {
+  /**
+   * Compare every claim's recovery with and without a liability management exercise.
+   *
+   * The amounts are nominal recoveries in a default. To weigh an offer, discount them
+   * and pass the values to `models.credit.liabilityManagement.analyzeExchangeOffer`.
+   * @param structure - `RecoveryStructure` object or its JSON text: the group before the exercise, valued as in the default.
+   * @param steps - Array of `LmeStep` objects or its JSON text, applied in order. `kind` is `drop_down` (moves assets and releases the liens on moved pools), `uptier` (exchanged claims rank ahead of the old ones and of everything at their rank or below), `new_debt` or `double_dip` (a finance entity borrows, lends the money on and is guaranteed). `participation` and `exchange_rate` are fractions, and `cash_kept` is the part of a loan still there in the default.
+   * @returns The `LmeRecovery` object: the new structure, both sets of recoveries and one row per claim with its change.
+   *
+   * @example
+   * ```typescript
+   * import init, { models } from "finstack-quant-wasm";
+   * await init();
+   * const usd = (amount: string) => ({ amount, currency: "USD" as const });
+   * const result = models.credit.lmeRecovery.lmeRecovery(
+   *   {
+   *     entities: [{ id: "Borrower", assets: usd("60") }],
+   *     claims: [{ id: "loan", amount: usd("100"), obligors: [{ entity: "Borrower", rank: 1 }] }],
+   *   },
+   *   [
+   *     {
+   *       kind: "uptier",
+   *       exchanges: [
+   *         { claim: "loan", participation: 0.6, exchange_rate: 0.9, new_claim: "first-out loan" },
+   *       ],
+   *     },
+   *   ],
+   * );
+   * console.log(result.claims.map((claim) => claim.change.amount)); // ["-18", "18"]
+   * ```
+   *
+   * # Errors
+   *
+   * Throws a `TypeError` if an argument has the wrong type, and a `validation`
+   * error if `steps` is empty or malformed, an id is unknown or repeated, a pool
+   * belongs to another entity, more assets move than the entity has, a
+   * participation, exchange rate or `cash_kept` is out of range, or a structure is
+   * invalid.
+   */
+  readonly lmeRecovery: typeof wasm.lmeRecovery;
+}
+
+/**
  * Accounting-based credit scores: Altman Z / Z' / Z'' / EM, Ohlson O-Score and Zmijewski.
  * Mirrors Rust `credit::scoring`: each scoring function takes its canonical input struct.
  *
@@ -5834,6 +5896,7 @@ export interface ModelsCreditNamespace {
   readonly migration: ModelsCreditMigrationNamespace;
   readonly pd: ModelsCreditPdNamespace;
   readonly entityRecovery: ModelsCreditEntityRecoveryNamespace;
+  readonly lmeRecovery: ModelsCreditLmeRecoveryNamespace;
   readonly scoring: ModelsCreditScoringNamespace;
 }
 
@@ -11875,15 +11938,14 @@ export interface StatementsAnalyticsNamespace {
    * Run an absolute-priority (APR) EV-to-tranche recovery waterfall (mirrors Rust `recovery_waterfall`).
    *
    * Sizes default claims (balance plus optional accrued/arrears and revolver default draw policy),
-   * deducts administrative/restructuring fees, adds eligible estate cash, allocates strictly by
-   * payment-class seniority rank with exact minor-unit pro-rata tie-breaking inside pari-passu
-   * classes, detects fulcrum securities, and computes market-implied creation multiples when
+   * deducts administrative/restructuring fees, adds eligible estate cash, pays by payment-class rank
+   * and pro rata within a class (or by the liens and obligors of `spec.group`), detects fulcrum securities, and computes market-implied creation multiples when
    * secondary prices are provided.
    * @param results - Evaluated `StatementResult` (object or JSON) containing `cs_cashflows` and configured EBITDA/cash nodes.
    * @param model - `FinancialModelSpec` (object or JSON) defining the capital structure, payment classes, and period plan.
-   * @param spec - `RecoveryWaterfallSpec` (object or JSON) naming `summary_config`, valuation `cases`, `admin_cost_fraction`, `include_cash`, `include_accrued_interest`, `revolver_default_draw`, and optional `market_prices_pct`.
+   * @param spec - `RecoveryWaterfallSpec` (object or JSON) naming `summary_config`, valuation `cases`, `admin_cost_fraction`, `include_cash`, `include_accrued_interest`, `revolver_default_draw`, and optional `market_prices_pct`. An optional `group` states the legal entities, collateral pools, each tranche's liens and obligors, intercompany loans and `cash_entity`; every case then uses `group_values`.
    * @returns `RecoveryWaterfallReport` plain object with sized `claims` and per-case APR recovery `cases`.
-   * @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_fraction` is outside `[0, 1]`, or EBITDA-multiple cases lack positive LTM EBITDA.
+   * @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_fraction` is outside `[0, 1]`, EBITDA-multiple cases lack positive LTM EBITDA, or `group` and the case values do not fit each other.
    */
   readonly recoveryWaterfall: typeof wasm.recoveryWaterfall;
   /**

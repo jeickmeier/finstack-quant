@@ -22,6 +22,7 @@ finstack-quant-wasm/tests/facade/schema_parity.golden.json
 finstack-quant-wasm/types/generated/_common.ts
 finstack-quant-wasm/types/generated/_common/part-0.ts
 finstack-quant-wasm/types/generated/_common/part-1.ts
+finstack-quant-wasm/types/generated/_common/part-2.ts
 finstack-quant-wasm/types/generated/analytics/analytics.ts
 finstack-quant-wasm/types/generated/analytics/index.ts
 finstack-quant-wasm/types/generated/attribution/attribution.ts

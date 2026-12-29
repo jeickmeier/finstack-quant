@@ -118,6 +118,59 @@
       ],
       "type": "object"
     },
+    "ClaimLien": {
+      "additionalProperties": false,
+      "description": "Security of a claim over one pool.",
+      "properties": {
+        "pool": {
+          "description": "Pool identifier.",
+          "type": "string"
+        },
+        "rank": {
+          "description": "Lien rank on the pool. The lowest is paid first and equal ranks share.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pool",
+        "rank"
+      ],
+      "type": "object"
+    },
+    "ClaimObligor": {
+      "additionalProperties": false,
+      "description": "Liability of one entity for a claim.",
+      "properties": {
+        "cap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Most the entity owes on the claim, as under a capped guarantee. The claim\nalso counts at no more than this against the entity's other creditors."
+        },
+        "entity": {
+          "description": "Entity identifier.",
+          "type": "string"
+        },
+        "rank": {
+          "description": "Rank at the entity. The lowest is paid first and equal ranks share.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entity",
+        "rank"
+      ],
+      "type": "object"
+    },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
       "oneOf": [
@@ -998,6 +1051,103 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "GroupClaim": {
+      "additionalProperties": false,
+      "description": "Who and what stands behind one tranche.",
+      "properties": {
+        "liens": {
+          "description": "Pools pledged to the tranche, in the order they pay it.",
+          "items": {
+            "$ref": "#/$defs/ClaimLien"
+          },
+          "type": "array"
+        },
+        "obligors": {
+          "description": "Borrowers and guarantors, in the order they pay it.",
+          "items": {
+            "$ref": "#/$defs/ClaimObligor"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "GroupEntity": {
+      "additionalProperties": false,
+      "description": "One legal entity of a [`RecoveryGroup`].",
+      "properties": {
+        "id": {
+          "description": "Identifier.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Entity that holds the shares. Without one the surplus leaves the group.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "GroupPool": {
+      "additionalProperties": false,
+      "description": "One collateral pool of a [`RecoveryGroup`].",
+      "properties": {
+        "entity": {
+          "description": "Entity that owns the assets.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Identifier.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "entity"
+      ],
+      "type": "object"
+    },
+    "IntercompanyClaim": {
+      "additionalProperties": false,
+      "description": "Loan from one entity of the group to another.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount owed."
+        },
+        "borrower": {
+          "description": "Entity that owes it.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Identifier.",
+          "type": "string"
+        },
+        "lender": {
+          "description": "Entity that is owed the money.",
+          "type": "string"
+        },
+        "rank": {
+          "description": "Rank at the borrower, on the same scale as [`ClaimObligor::rank`].",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "lender",
+        "borrower",
+        "amount",
+        "rank"
+      ],
+      "type": "object"
+    },
     "Money": {
       "additionalProperties": false,
       "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
@@ -1020,6 +1170,51 @@
     "PeriodId": {
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
       "type": "string"
+    },
+    "RecoveryGroup": {
+      "additionalProperties": false,
+      "description": "Legal entities behind a borrower's debt.\n\nClaim amounts come from the model and values from each case, so the group\nholds only who owes, owns and secures what.",
+      "properties": {
+        "cash_entity": {
+          "description": "Entity that holds the estate cash.",
+          "type": "string"
+        },
+        "claims": {
+          "additionalProperties": {
+            "$ref": "#/$defs/GroupClaim"
+          },
+          "description": "Liens and obligors of every tranche of the capital structure, by tranche id.",
+          "type": "object"
+        },
+        "entities": {
+          "description": "Legal entities.",
+          "items": {
+            "$ref": "#/$defs/GroupEntity"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "intercompany": {
+          "description": "Loans between the entities.",
+          "items": {
+            "$ref": "#/$defs/IntercompanyClaim"
+          },
+          "type": "array"
+        },
+        "pools": {
+          "description": "Collateral pools.",
+          "items": {
+            "$ref": "#/$defs/GroupPool"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entities",
+        "claims",
+        "cash_entity"
+      ],
+      "type": "object"
     },
     "RecoveryValuationCase": {
       "additionalProperties": false,
@@ -1101,6 +1296,35 @@
             "multiple"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Value of each part of a [`RecoveryGroup`], which every case of a group uses.",
+          "properties": {
+            "entities": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Money"
+              },
+              "description": "Value of what each entity itself owns, by entity id, before fees and\ncash. Leave out its collateral pools, shares in other entities and\nintercompany loans. Every entity needs a value, zero included.",
+              "type": "object"
+            },
+            "kind": {
+              "const": "group_values",
+              "type": "string"
+            },
+            "pools": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Money"
+              },
+              "description": "Realizable value of each collateral pool, by pool id.",
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "entities"
+          ],
+          "type": "object"
         }
       ]
     }
@@ -1153,6 +1377,17 @@
         "$ref": "#/$defs/RecoveryValuationCase"
       },
       "type": "array"
+    },
+    "group": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RecoveryGroup"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Legal entities behind the debt. Without them the borrower is one company\nthat pays its tranches by payment-class rank. With them every case is\n[`ValuationInput::GroupValues`], and ranks come from the group."
     },
     "include_accrued_interest": {
       "default": false,

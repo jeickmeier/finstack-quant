@@ -478,6 +478,24 @@
       "type_name": "LmeAnalysis"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/lme_recovery.schema.json",
+      "bytes": 49427,
+      "kind": "output",
+      "path": "schemas/models/1/lme_recovery.schema.json",
+      "summary": "Recoveries before and after a liability management exercise.",
+      "title": "LmeRecovery",
+      "type_name": "LmeRecovery"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/models/1/lme_step.schema.json",
+      "bytes": 29843,
+      "kind": "input",
+      "path": "schemas/models/1/lme_step.schema.json",
+      "summary": "One step of a liability management exercise: drop-down, uptier, new debt or double dip.",
+      "title": "LmeStep",
+      "type_name": "LmeStep"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/lme_terms.schema.json",
       "bytes": 5240,
       "kind": "input",

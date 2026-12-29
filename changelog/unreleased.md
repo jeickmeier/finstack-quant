@@ -2,6 +2,19 @@
 
 ## Itemized changes
 
+### Credit: recoveries after a liability management exercise
+
+- **New:** `models.credit.lme_recovery` (WASM
+  `models.credit.lmeRecovery.lmeRecovery`) applies drop-downs, uptiers, new debt
+  and double dips to a group of entities, and compares each claim's recovery
+  with and without them.
+- **Recovery waterfall by entity:** `RecoveryWaterfallSpec.group` states which
+  legal entities owe and own what. Each case then values every entity and pool
+  with `group_values`. `RecoveryCaseResult` gains `structure`, which
+  `lme_recovery` accepts, and `entity_recovery`.
+- **Changed:** `recovery_waterfall` rounds claims, values and cash to the minor
+  unit, and pays through `entity_recovery`. Rust struct literals need `group`.
+
 ### Models credit: recoveries by legal entity
 
 - **New:** `models.credit.entity_recovery` (WASM

@@ -23,8 +23,11 @@ export type {
   CheckSeverity,
   CheckSuiteSpec,
   CheckSummary,
+  ClaimLien,
+  ClaimObligor,
   ClaimRecovery,
   ClosedUnitIntervalF64Wire,
+  CollateralPool,
   ComparisonRounding,
   Covenant,
   CovenantConsequence,
@@ -46,6 +49,7 @@ export type {
   DistributionParams,
   DownturnLgd,
   DownturnMethod,
+  EntityClaim,
   EntityOutcome,
   EntityRecovery,
   EquityBridge,
@@ -66,6 +70,7 @@ export type {
   Id,
   IndeterminatePolicy,
   IndeterminateReason,
+  IntercompanyClaim,
   IntercompanyRecovery,
   Materiality,
   MeanRevertingParams,
@@ -83,8 +88,10 @@ export type {
   PeriodId,
   PeriodScope,
   PositiveF64Wire,
+  RecoveryEntity,
   RecoverySource,
   RecoverySourceKind,
+  RecoveryStructure,
   ReportCureStatus,
   ResultsMeta,
   RetainedEarningsReconciliation,
@@ -792,6 +799,23 @@ export type ValuationInput =
        * Non-negative finite EV / LTM EBITDA multiple (`5.0` means 5.0x).
        */
       multiple: number;
+    }
+  | {
+      /**
+       * Value of what each entity itself owns, by entity id, before fees and
+       * cash. Leave out its collateral pools, shares in other entities and
+       * intercompany loans. Every entity needs a value, zero included.
+       */
+      entities: {
+        [k: string]: _common.Money;
+      };
+      kind: "group_values";
+      /**
+       * Realizable value of each collateral pool, by pool id.
+       */
+      pools?: {
+        [k: string]: _common.Money;
+      };
     };
 /**
  * How undrawn revolving-credit availability is treated in default claim sizing.
@@ -4229,6 +4253,45 @@ export interface GoalSeekSpec {
   update_model: boolean;
 }
 /**
+ * Who and what stands behind one tranche.
+ */
+export interface GroupClaim {
+  /**
+   * Pools pledged to the tranche, in the order they pay it.
+   */
+  liens?: _common.ClaimLien[];
+  /**
+   * Borrowers and guarantors, in the order they pay it.
+   */
+  obligors?: _common.ClaimObligor[];
+}
+/**
+ * One legal entity of a [`RecoveryGroup`].
+ */
+export interface GroupEntity {
+  /**
+   * Identifier.
+   */
+  id: string;
+  /**
+   * Entity that holds the shares. Without one the surplus leaves the group.
+   */
+  owner?: string | null;
+}
+/**
+ * One collateral pool of a [`RecoveryGroup`].
+ */
+export interface GroupPool {
+  /**
+   * Entity that owns the assets.
+   */
+  entity: string;
+  /**
+   * Identifier.
+   */
+  id: string;
+}
+/**
  * Signed recovery shortfall and nonnegative credit-impaired allowance.
  */
 export interface ImpairedEclResult {
@@ -5026,6 +5089,8 @@ export interface RentRollOutputNodes {
 export interface RecoveryCaseResult {
   /**
    * Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).
+   * In a group each entity bears the fraction of its own value, pools included,
+   * up to the assets it has.
    */
   admin_costs: _common.Money;
   /**
@@ -5046,6 +5111,10 @@ export interface RecoveryCaseResult {
    */
   enterprise_value: _common.Money;
   /**
+   * Payments by pool, entity and intercompany loan. Absent for one company.
+   */
+  entity_recovery?: _common.EntityRecovery | null;
+  /**
    * Identifiers of all fulcrum tranches (`0 < recovered < claim`).
    */
   fulcrum_tranche_ids: string[];
@@ -5053,6 +5122,12 @@ export interface RecoveryCaseResult {
    * Residual value left for common equity (`distributable_value - total_recovered`).
    */
   residual_equity_value: _common.Money;
+  /**
+   * Group that was solved, ready for
+   * [`lme_recovery`](finstack_quant_models::credit::lme_recovery::lme_recovery).
+   * Absent for one company.
+   */
+  structure?: _common.RecoveryStructure | null;
   /**
    * Sum of default claims across all tranches.
    */
@@ -5129,8 +5204,43 @@ export interface TrancheRecovery {
   shortfall: _common.Money;
 }
 /**
+ * Legal entities behind a borrower's debt.
+ *
+ * Claim amounts come from the model and values from each case, so the group
+ * holds only who owes, owns and secures what.
+ */
+export interface RecoveryGroup {
+  /**
+   * Entity that holds the estate cash.
+   */
+  cash_entity: string;
+  /**
+   * Liens and obligors of every tranche of the capital structure, by tranche id.
+   */
+  claims: {
+    [k: string]: GroupClaim;
+  };
+  /**
+   * Legal entities.
+   *
+   * @minItems 1
+   */
+  entities: [GroupEntity, ...GroupEntity[]];
+  /**
+   * Loans between the entities.
+   */
+  intercompany?: _common.IntercompanyClaim[];
+  /**
+   * Collateral pools.
+   */
+  pools?: GroupPool[];
+}
+/**
  * Default claim sizing, attachment/detachment points, and optional market
  * creation metrics for one tranche in a [`RecoveryWaterfallReport`].
+ *
+ * Amounts are rounded to the minor unit. Attachment and creation figures rank the
+ * whole debt by payment class; a [`RecoveryGroup`] does not change them.
  */
 export interface RecoveryTrancheClaim {
   /**
@@ -5251,6 +5361,12 @@ export interface RecoveryWaterfallSpec {
    * Non-empty list of reorganization enterprise valuation cases to evaluate.
    */
   cases: RecoveryValuationCase[];
+  /**
+   * Legal entities behind the debt. Without them the borrower is one company
+   * that pays its tranches by payment-class rank. With them every case is
+   * [`ValuationInput::GroupValues`], and ranks come from the group.
+   */
+  group?: RecoveryGroup | null;
   /**
    * Whether `accrued_interest + interest_arrears` from `cs_cashflows` at the
    * reporting period are added to each modeled instrument's default claim

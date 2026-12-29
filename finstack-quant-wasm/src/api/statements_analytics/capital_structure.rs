@@ -76,15 +76,14 @@ pub fn capital_structure_summary_table(
 /// Run an absolute-priority (APR) EV-to-tranche recovery waterfall (mirrors Rust `recovery_waterfall`).
 ///
 /// Sizes default claims (balance plus optional accrued/arrears and revolver default draw policy),
-/// deducts administrative/restructuring fees, adds eligible estate cash, allocates strictly by
-/// payment-class seniority rank with exact minor-unit pro-rata tie-breaking inside pari-passu
-/// classes, detects fulcrum securities, and computes market-implied creation multiples when
+/// deducts administrative/restructuring fees, adds eligible estate cash, pays by payment-class rank
+/// and pro rata within a class (or by the liens and obligors of `spec.group`), detects fulcrum securities, and computes market-implied creation multiples when
 /// secondary prices are provided.
 /// @param results - Evaluated `StatementResult` (object or JSON) containing `cs_cashflows` and configured EBITDA/cash nodes.
 /// @param model - `FinancialModelSpec` (object or JSON) defining the capital structure, payment classes, and period plan.
-/// @param spec - `RecoveryWaterfallSpec` (object or JSON) naming `summary_config`, valuation `cases`, `admin_cost_fraction`, `include_cash`, `include_accrued_interest`, `revolver_default_draw`, and optional `market_prices_pct`.
+/// @param spec - `RecoveryWaterfallSpec` (object or JSON) naming `summary_config`, valuation `cases`, `admin_cost_fraction`, `include_cash`, `include_accrued_interest`, `revolver_default_draw`, and optional `market_prices_pct`. An optional `group` states the legal entities, collateral pools, each tranche's liens and obligors, intercompany loans and `cash_entity`; every case then uses `group_values`.
 /// @returns `RecoveryWaterfallReport` plain object with sized `claims` and per-case APR recovery `cases`.
-/// @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_fraction` is outside `[0, 1]`, or EBITDA-multiple cases lack positive LTM EBITDA.
+/// @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_fraction` is outside `[0, 1]`, EBITDA-multiple cases lack positive LTM EBITDA, or `group` and the case values do not fit each other.
 #[wasm_bindgen(
     js_name = recoveryWaterfall,
     unchecked_return_type = "generated.statements_analytics.RecoveryWaterfallReport"

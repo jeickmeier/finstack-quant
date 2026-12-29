@@ -34,6 +34,7 @@ from finstack_quant.models.credit.liability_management import ExchangeOfferAnaly
 from finstack_quant.models.credit.liability_management import LeverageImpact as _host_LeverageImpact
 from finstack_quant.models.credit.liability_management import LmeAnalysis as _host_LmeAnalysis
 from finstack_quant.models.credit.liability_management import LmeTerms as _host_LmeTerms
+from finstack_quant.models.credit.lme_recovery import LmeRecovery as _host_LmeRecovery
 from finstack_quant.models.credit.migration import GeneratorMatrix as _host_GeneratorMatrix
 from finstack_quant.models.credit.migration import MigrationSimulator as _host_MigrationSimulator
 from finstack_quant.models.credit.migration import RatingPath as _host_RatingPath
@@ -94,8 +95,11 @@ from finstack_quant._wire._common import (
     CashflowRepresentation as CashflowRepresentation,
     CheyetteRoughVolParams as CheyetteRoughVolParams,
     CirParams as CirParams,
+    ClaimLien as ClaimLien,
+    ClaimObligor as ClaimObligor,
     ClaimRecovery as ClaimRecovery,
     ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
+    CollateralPool as CollateralPool,
     CopulaSpec as CopulaSpec,
     CorrelationStructure as CorrelationStructure,
     CorrelationWire as CorrelationWire,
@@ -114,6 +118,7 @@ from finstack_quant._wire._common import (
     DynamicRecoveryModel as DynamicRecoveryModel,
     DynamicRecoverySpec as DynamicRecoverySpec,
     EndogenousHazardSpec as EndogenousHazardSpec,
+    EntityClaim as EntityClaim,
     EntityOutcome as EntityOutcome,
     EntityRecovery as EntityRecovery,
     EquityComparison as EquityComparison,
@@ -129,6 +134,7 @@ from finstack_quant._wire._common import (
     HullWhiteCalibrationParams as HullWhiteCalibrationParams,
     HurstExponent as HurstExponent,
     Id as Id,
+    IntercompanyClaim as IntercompanyClaim,
     IntercompanyRecovery as IntercompanyRecovery,
     Interpolation as Interpolation,
     LevelPaymentResetPolicy as LevelPaymentResetPolicy,
@@ -154,9 +160,11 @@ from finstack_quant._wire._common import (
     PricingEvent as PricingEvent,
     ProcessSpec as ProcessSpec,
     ProjectedFixing as ProjectedFixing,
+    RecoveryEntity as RecoveryEntity,
     RecoverySource as RecoverySource,
     RecoverySourceKind as RecoverySourceKind,
     RecoverySpec as RecoverySpec,
+    RecoveryStructure as RecoveryStructure,
     RollRule as RollRule,
     RoughHestonControls as RoughHestonControls,
     RunMetadata as RunMetadata,
@@ -456,61 +464,6 @@ class CheckCoverage(TypedDict):
     Outcome for this family; any criterion breach takes precedence.
     """
 
-class ClaimLien(TypedDict):
-    """
-    Security of a claim over one pool.
-    """
-
-    pool: str
-    """
-    Pool identifier.
-    """
-    rank: int
-    """
-    Lien rank on the pool. The lowest is paid first and equal ranks share.
-    """
-
-class ClaimObligor(TypedDict):
-    """
-    Liability of one entity for a claim.
-    """
-
-    cap: NotRequired[Money | None]
-    """
-    Most the entity owes on the claim, as under a capped guarantee. The claim
-    also counts at no more than this against the entity's other creditors.
-    """
-    entity: str
-    """
-    Entity identifier.
-    """
-    rank: int
-    """
-    Rank at the entity. The lowest is paid first and equal ranks share.
-    """
-
-class CollateralPool(TypedDict):
-    """
-    Assets pledged to claims.
-    """
-
-    entity: str
-    """
-    Entity that owns the assets.
-    """
-    haircut: NotRequired[ClosedUnitIntervalF64Wire]
-    """
-    Fraction of the value lost on realization, from 0 to 1.
-    """
-    id: str
-    """
-    Identifier.
-    """
-    value: Money
-    """
-    Value before the haircut.
-    """
-
 class CosConfig(TypedDict):
     """
     COS method configuration.
@@ -731,28 +684,6 @@ class EadCalculatorDict(TypedDict):
     ccf: CreditConversionFactor
     drawn: NonNegativeF64Wire
     undrawn: NonNegativeF64Wire
-
-class EntityClaim(TypedDict):
-    """
-    Claim of a creditor outside the group. It needs a lien or an obligor.
-    """
-
-    amount: Money
-    """
-    Allowed amount: principal, accrued interest and fees.
-    """
-    id: str
-    """
-    Identifier.
-    """
-    liens: NotRequired[list[ClaimLien]]
-    """
-    Pools pledged to the claim, in the order they pay it.
-    """
-    obligors: NotRequired[list[ClaimObligor]]
-    """
-    Borrowers and guarantors, in the order they pay it.
-    """
 
 class EquityComparisonParams(TypedDict):
     """
@@ -1121,32 +1052,6 @@ class ImpactEstimateDict(TypedDict):
     Total expected impact in currency.
     """
 
-class IntercompanyClaim(TypedDict):
-    """
-    Loan from one entity of the group to another.
-    """
-
-    amount: Money
-    """
-    Amount owed.
-    """
-    borrower: str
-    """
-    Entity that owes it.
-    """
-    id: str
-    """
-    Identifier.
-    """
-    lender: str
-    """
-    Entity that is owed the money.
-    """
-    rank: int
-    """
-    Rank at the borrower, on the same scale as [`ClaimObligor::rank`].
-    """
-
 class IvControls(TypedDict):
     """
     Search interval and paired premium replay tolerances. No defaults are inferred.
@@ -1297,6 +1202,135 @@ LiquidityTier: TypeAlias = Literal["tier1", "tier2", "tier3", "tier4", "tier5"]
 """
 Liquidity tier classification based on days-to-liquidate.
 """
+
+class LmeClaimChange(TypedDict):
+    """
+    What the exercise does to the holders of one claim.
+    """
+
+    amount_after: Money
+    """
+    Their claim after the exercise.
+    """
+    amount_before: Money
+    """
+    Their share of the original claim, zero for new debt.
+    """
+    change: Money
+    """
+    `recovered_after - recovered_before`.
+    """
+    id: str
+    """
+    Claim identifier after the exercise.
+    """
+    original: NotRequired[str | None]
+    """
+    Original claim of these holders. Absent for new debt.
+    """
+    recovered_after: Money
+    """
+    Their recovery after the exercise.
+    """
+    recovered_before: Money
+    """
+    Their recovery without the exercise, shared by original amount.
+    """
+
+class LmeRecoveryDict(TypedDict):
+    """
+    Recoveries before and after a liability management exercise.
+    """
+
+    after: EntityRecovery
+    """
+    Recoveries after every step.
+    """
+    before: EntityRecovery
+    """
+    Recoveries in the original structure.
+    """
+    claims: list[LmeClaimChange]
+    """
+    One row per claim of the new structure, in its order.
+    """
+    structure: RecoveryStructure
+    """
+    Structure after every step.
+    """
+
+LmeStepDropDown = TypedDict(
+    "LmeStepDropDown",
+    {
+        "assets": NotRequired[Money | None],
+        "from": str,
+        "kind": Literal["drop_down"],
+        "pools": NotRequired[list[str]],
+        "to": str,
+    },
+)
+
+class LmeStepNewDebt(TypedDict):
+    """
+    Borrow from new lenders.
+    """
+
+    borrower: str
+    """
+    Entity that receives the loan.
+    """
+    cash_kept: Money
+    """
+    Part of the loan still among the borrower's assets in the default. What
+    was spent is lost to creditors.
+    """
+    claim: EntityClaim
+    """
+    The new claim with its liens, obligors and ranks.
+    """
+    kind: Literal["new_debt"]
+
+class LmeStepDoubleDip(TypedDict):
+    """
+    Borrow through a finance entity that lends the money on, with a guarantee.
+
+    The new lenders then reach the borrower twice: through the guarantee, and
+    through the finance entity's loan to it.
+    """
+
+    amount: Money
+    """
+    Amount borrowed and lent on.
+    """
+    borrower: str
+    """
+    Entity that receives the intercompany loan.
+    """
+    cash_kept: Money
+    """
+    Part of the loan still among the borrower's assets in the default.
+    """
+    claim: str
+    """
+    Id of the new claim, and of the intercompany loan.
+    """
+    finance_entity: str
+    """
+    Id of the new finance entity.
+    """
+    guarantors: list[ClaimObligor]
+    """
+    Guarantors of the new claim, after the finance entity.
+    """
+    kind: Literal["double_dip"]
+    loan_rank: int
+    """
+    Rank of the intercompany loan at the borrower.
+    """
+    owner: NotRequired[str | None]
+    """
+    Entity that owns the finance entity, if it is in the group.
+    """
 
 class LmeTermsOpenMarketRepurchase(TypedDict):
     """
@@ -2241,52 +2275,6 @@ class RatingScaleDict(TypedDict):
     index_map: dict[str, int]
     labels: list[str]
 
-class RecoveryEntity(TypedDict):
-    """
-    One legal entity.
-    """
-
-    administrative_cost: NotRequired[Money | None]
-    """
-    Cost of the proceedings, paid before every claim on the entity.
-    """
-    assets: Money
-    """
-    Realizable value of what the entity itself owns, with its cash. Leave out
-    its collateral pools, its shares in other entities and its intercompany
-    loans: the engine adds them.
-    """
-    id: str
-    """
-    Identifier.
-    """
-    owner: NotRequired[str | None]
-    """
-    Entity that holds the shares. Without one the surplus leaves the group.
-    """
-
-class RecoveryStructure(TypedDict):
-    """
-    Group of legal entities with their assets, collateral, claims and intercompany loans.
-    """
-
-    claims: NotRequired[list[EntityClaim]]
-    """
-    Claims of creditors outside the group.
-    """
-    entities: list[RecoveryEntity]
-    """
-    Legal entities of the group.
-    """
-    intercompany: NotRequired[list[IntercompanyClaim]]
-    """
-    Loans between entities of the group.
-    """
-    pools: NotRequired[list[CollateralPool]]
-    """
-    Collateral pledged to claims.
-    """
-
 class RoughBergomiParams(TypedDict):
     """
     rBergomi model parameters.
@@ -2660,6 +2648,29 @@ class TransitionMatrixDict(TypedDict):
     data: tuple[list[float], Datum, Datum] | list[list[float] | Datum]
     horizon: float
     scale: RatingScale
+
+class UptierExchange(TypedDict):
+    """
+    Part of one claim exchanged in an [`LmeStep::Uptier`].
+    """
+
+    claim: str
+    """
+    Claim that the participating lenders give up.
+    """
+    exchange_rate: float
+    """
+    New claim for each unit given up, above 0: `0.9` is a 10% discount.
+    """
+    new_claim: str
+    """
+    Id of the new claim. It keeps the old claim's liens and obligors, and its
+    share of any guarantee cap.
+    """
+    participation: float
+    """
+    Fraction of the claim that participates, above 0 and at most 1.
+    """
 
 class ViolationLocation(TypedDict):
     """
@@ -3349,6 +3360,26 @@ class LmeAnalysisDict(TypedDict):
     This is the exposure transferred, with no separate valuation of impairment.
     """
 
+class LmeStepUptier(TypedDict):
+    """
+    Exchange part of some claims into new claims that rank ahead of them.
+
+    At every pool and entity that owes the old claims, the new ones share the
+    best rank among those claims. Whatever had that rank or a lower one moves
+    down by one, lenders outside the deal included.
+    """
+
+    exchanges: list[UptierExchange]
+    """
+    Exchanges that share the new rank.
+    """
+    kind: Literal["uptier"]
+
+LmeStep: TypeAlias = LmeStepDropDown | LmeStepUptier | LmeStepNewDebt | LmeStepDoubleDip
+"""
+One step of a liability management exercise: drop-down, uptier, new debt or double dip.
+"""
+
 class LsmcSettings(TypedDict):
     """
     Explicit GBM exercise, fitting, sampling and reporting controls.
@@ -3710,6 +3741,8 @@ LiquidityProfile: TypeAlias = _host_LiquidityProfile | LiquidityProfileDict
 
 LmeAnalysis: TypeAlias = _host_LmeAnalysis | LmeAnalysisDict
 
+LmeRecovery: TypeAlias = _host_LmeRecovery | LmeRecoveryDict
+
 LrmGreeks: TypeAlias = _host_LrmGreeks | LrmGreeksDict
 
 LsmcResult: TypeAlias = _host_LsmcResult | LsmcResultDict
@@ -3895,6 +3928,9 @@ __all__ = [
     "LiquidityProfile",
     "LiquidityTier",
     "LmeAnalysis",
+    "LmeClaimChange",
+    "LmeRecovery",
+    "LmeStep",
     "LmeTerms",
     "LmeType",
     "LmmParams",
@@ -3997,6 +4033,7 @@ __all__ = [
     "TreeEdge",
     "TreeNode",
     "TreeWindow",
+    "UptierExchange",
     "ViolationLocation",
     "VolatilityConvention",
     "WorkoutCollateralType",

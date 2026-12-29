@@ -156,6 +156,32 @@ test('recoveryWaterfall and recoveryWaterfallTable allocate EV strictly by APR',
     assert.deepEqual(report.cases[0].fulcrum_tranche_ids, ['SUB']);
     const table = sa.recoveryWaterfallTable(report);
     assert.equal(table.columns[0].data.values.length, 6);
+
+    // One entity owes the first-lien bonds, its owner the subordinated bond and holds the cash.
+    const owes = (entity) => ({ obligors: [{ entity, rank: 1 }] });
+    const byEntity = sa.recoveryWaterfall(results, model, {
+      summary_config: { period: '2025Q4', ebitda_node: 'ebitda', cash_node: 'cash' },
+      group: {
+        entities: [{ id: 'HoldCo' }, { id: 'OpCo', owner: 'HoldCo' }],
+        claims: { 'SR-A': owes('OpCo'), 'SR-B': owes('OpCo'), SUB: owes('HoldCo') },
+        cash_entity: 'HoldCo',
+      },
+      cases: [
+        {
+          name: 'downside',
+          valuation: {
+            kind: 'group_values',
+            entities: { HoldCo: usd(60000), OpCo: usd(250000) },
+          },
+        },
+      ],
+    });
+    // 250k for 400k and 100k of first-lien claims; 60k and the 150k of cash for SUB.
+    assert.deepEqual(
+      byEntity.cases[0].tranches.map((row) => Number(row.recovered.amount)),
+      [200000, 50000, 210000]
+    );
+    assert.equal(byEntity.cases[0].structure.entities.length, 2);
   } finally {
     evaluator.free();
   }

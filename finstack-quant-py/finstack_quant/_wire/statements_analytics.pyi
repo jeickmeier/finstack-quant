@@ -138,8 +138,11 @@ from finstack_quant._wire._common import (
     CheckSeverity as CheckSeverity,
     CheckSuiteSpec as CheckSuiteSpec,
     CheckSummary as CheckSummary,
+    ClaimLien as ClaimLien,
+    ClaimObligor as ClaimObligor,
     ClaimRecovery as ClaimRecovery,
     ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
+    CollateralPool as CollateralPool,
     ComparisonRounding as ComparisonRounding,
     Covenant as Covenant,
     CovenantConsequence as CovenantConsequence,
@@ -161,6 +164,7 @@ from finstack_quant._wire._common import (
     DistributionParams as DistributionParams,
     DownturnLgd as DownturnLgd,
     DownturnMethod as DownturnMethod,
+    EntityClaim as EntityClaim,
     EntityOutcome as EntityOutcome,
     EntityRecovery as EntityRecovery,
     EquityBridge as EquityBridge,
@@ -181,6 +185,7 @@ from finstack_quant._wire._common import (
     Id as Id,
     IndeterminatePolicy as IndeterminatePolicy,
     IndeterminateReason as IndeterminateReason,
+    IntercompanyClaim as IntercompanyClaim,
     IntercompanyRecovery as IntercompanyRecovery,
     Materiality as Materiality,
     MeanRevertingParams as MeanRevertingParams,
@@ -198,8 +203,10 @@ from finstack_quant._wire._common import (
     PeriodId as PeriodId,
     PeriodScope as PeriodScope,
     PositiveF64Wire as PositiveF64Wire,
+    RecoveryEntity as RecoveryEntity,
     RecoverySource as RecoverySource,
     RecoverySourceKind as RecoverySourceKind,
+    RecoveryStructure as RecoveryStructure,
     ReportCureStatus as ReportCureStatus,
     ResultsMeta as ResultsMeta,
     RetainedEarningsReconciliation as RetainedEarningsReconciliation,
@@ -1825,6 +1832,48 @@ GoalSeekTarget: TypeAlias = GoalSeekTargetCell | GoalSeekTargetHorizonExtreme
 Target metric matched by [`goal_seek`].
 """
 
+class GroupClaim(TypedDict):
+    """
+    Who and what stands behind one tranche.
+    """
+
+    liens: NotRequired[list[ClaimLien]]
+    """
+    Pools pledged to the tranche, in the order they pay it.
+    """
+    obligors: NotRequired[list[ClaimObligor]]
+    """
+    Borrowers and guarantors, in the order they pay it.
+    """
+
+class GroupEntity(TypedDict):
+    """
+    One legal entity of a [`RecoveryGroup`].
+    """
+
+    id: str
+    """
+    Identifier.
+    """
+    owner: NotRequired[str | None]
+    """
+    Entity that holds the shares. Without one the surplus leaves the group.
+    """
+
+class GroupPool(TypedDict):
+    """
+    One collateral pool of a [`RecoveryGroup`].
+    """
+
+    entity: str
+    """
+    Entity that owns the assets.
+    """
+    id: str
+    """
+    Identifier.
+    """
+
 class ImpairedEclOutcomeUnavailable(TypedDict):
     """
     The recovery evidence required for measurement is absent.
@@ -2527,10 +2576,42 @@ class RecoveryEvidenceDict(TypedDict):
     Approved recovery estimate or sourced cash-recovery record.
     """
 
+class RecoveryGroup(TypedDict):
+    """
+    Legal entities behind a borrower's debt.
+
+    Claim amounts come from the model and values from each case, so the group
+    holds only who owes, owns and secures what.
+    """
+
+    cash_entity: str
+    """
+    Entity that holds the estate cash.
+    """
+    claims: dict[str, GroupClaim]
+    """
+    Liens and obligors of every tranche of the capital structure, by tranche id.
+    """
+    entities: list[GroupEntity]
+    """
+    Legal entities.
+    """
+    intercompany: NotRequired[list[IntercompanyClaim]]
+    """
+    Loans between the entities.
+    """
+    pools: NotRequired[list[GroupPool]]
+    """
+    Collateral pools.
+    """
+
 class RecoveryTrancheClaim(TypedDict):
     """
     Default claim sizing, attachment/detachment points, and optional market
     creation metrics for one tranche in a [`RecoveryWaterfallReport`].
+
+    Amounts are rounded to the minor unit. Attachment and creation figures rank the
+    whole debt by payment class; a [`RecoveryGroup`] does not change them.
     """
 
     accrued_claim: Money
@@ -3637,7 +3718,24 @@ class ValuationInputEbitdaMultiple(TypedDict):
     Non-negative finite EV / LTM EBITDA multiple (`5.0` means 5.0x).
     """
 
-ValuationInput: TypeAlias = ValuationInputEnterpriseValue | ValuationInputEbitdaMultiple
+class ValuationInputGroupValues(TypedDict):
+    """
+    Value of each part of a [`RecoveryGroup`], which every case of a group uses.
+    """
+
+    entities: dict[str, Money]
+    """
+    Value of what each entity itself owns, by entity id, before fees and
+    cash. Leave out its collateral pools, shares in other entities and
+    intercompany loans. Every entity needs a value, zero included.
+    """
+    kind: Literal["group_values"]
+    pools: NotRequired[dict[str, Money]]
+    """
+    Realizable value of each collateral pool, by pool id.
+    """
+
+ValuationInput: TypeAlias = ValuationInputEnterpriseValue | ValuationInputEbitdaMultiple | ValuationInputGroupValues
 """
 Valuation input defining reorganization enterprise value for one recovery case.
 """
@@ -5639,6 +5737,8 @@ class RecoveryCaseResult(TypedDict):
     admin_costs: Money
     """
     Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).
+    In a group each entity bears the fraction of its own value, pools included,
+    up to the assets it has.
     """
     case_name: str
     """
@@ -5657,6 +5757,10 @@ class RecoveryCaseResult(TypedDict):
     """
     Reorganization enterprise value before fees and cash.
     """
+    entity_recovery: NotRequired[EntityRecovery | None]
+    """
+    Payments by pool, entity and intercompany loan. Absent for one company.
+    """
     fulcrum_tranche_ids: list[str]
     """
     Identifiers of all fulcrum tranches (`0 < recovered < claim`).
@@ -5664,6 +5768,12 @@ class RecoveryCaseResult(TypedDict):
     residual_equity_value: Money
     """
     Residual value left for common equity (`distributable_value - total_recovered`).
+    """
+    structure: NotRequired[RecoveryStructure | None]
+    """
+    Group that was solved, ready for
+    [`lme_recovery`](finstack_quant_models::credit::lme_recovery::lme_recovery).
+    Absent for one company.
     """
     total_claims: Money
     """
@@ -5736,6 +5846,12 @@ class RecoveryWaterfallSpec(TypedDict):
     cases: list[RecoveryValuationCase]
     """
     Non-empty list of reorganization enterprise valuation cases to evaluate.
+    """
+    group: NotRequired[RecoveryGroup | None]
+    """
+    Legal entities behind the debt. Without them the borrower is one company
+    that pays its tranches by payment-class rank. With them every case is
+    [`ValuationInput::GroupValues`], and ranks come from the group.
     """
     include_accrued_interest: NotRequired[bool]
     """
@@ -7059,8 +7175,11 @@ __all__ = [
     "CheckSeverity",
     "CheckSuiteSpec",
     "CheckSummary",
+    "ClaimLien",
+    "ClaimObligor",
     "ClaimRecovery",
     "ClosedUnitIntervalF64Wire",
+    "CollateralPool",
     "CompanyId",
     "CompanyMetrics",
     "ComparisonRounding",
@@ -7153,6 +7272,7 @@ __all__ = [
     "EclScenario",
     "EclScenarioMeasurement",
     "EclScenarioOutcome",
+    "EntityClaim",
     "EntityOutcome",
     "EntityRecovery",
     "EquityBridge",
@@ -7185,6 +7305,9 @@ __all__ = [
     "GoalSeekSearch",
     "GoalSeekSpec",
     "GoalSeekTarget",
+    "GroupClaim",
+    "GroupEntity",
+    "GroupPool",
     "GrowthPctParams",
     "HeadroomOverflow",
     "Id",
@@ -7194,6 +7317,7 @@ __all__ = [
     "ImpairedExposure",
     "IndeterminatePolicy",
     "IndeterminateReason",
+    "IntercompanyClaim",
     "IntercompanyRecovery",
     "LboAcquisition",
     "LboCheckPolicies",
@@ -7244,9 +7368,12 @@ __all__ = [
     "QualitativeFlags",
     "RateShockCurveKind",
     "RecoveryCaseResult",
+    "RecoveryEntity",
     "RecoveryEvidence",
+    "RecoveryGroup",
     "RecoverySource",
     "RecoverySourceKind",
+    "RecoveryStructure",
     "RecoveryTrancheClaim",
     "RecoveryValuationCase",
     "RecoveryWaterfallReport",
