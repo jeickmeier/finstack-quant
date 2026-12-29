@@ -1749,6 +1749,63 @@ fn h13c_xva_rejects_mismatched_curve_currency_and_future_base_dates() {
         "expected currency mismatch error: {err}"
     );
 
+    // Hazard curve with conflicting direct USD currency vs EUR calibration recipe must be rejected.
+    let pillar_date = date!(2026 - 01 - 01);
+    let recipe_input = finstack_quant_core::market_data::term_structures::HazardCalibrationInput {
+        quote: serde_json::json!({
+            "type": "cds_par_spread",
+            "id": "CDS-1Y",
+            "entity": "ACME",
+            "convention": { "currency": "EUR", "doc_clause": "isda_cr" },
+            "recovery_rate": 0.4,
+            "spread_bp": 120.0,
+            "pillar": { "date": pillar_date }
+        }),
+        pillar_date,
+        pillar_time: 1.0,
+    };
+    let eur_hazard_recipe =
+        finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe::new(
+            serde_json::json!({"curve_id": "USD-CONFLICT", "currency": "EUR"}),
+            vec![recipe_input.clone()],
+            vec![recipe_input],
+            serde_json::json!({}),
+        )
+        .expect("hazard calibration recipe");
+    let conflicting_hazard = HazardCurve::builder("USD-CONFLICT")
+        .base_date(as_of)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .recovery_rate(0.40)
+        .currency(Currency::USD)
+        .knots([(1.0, 0.02)])
+        .hazard_calibration(eur_hazard_recipe.clone())
+        .build()
+        .expect("conflicting hazard curve");
+    let err = compute_cva(&profile, &conflicting_hazard, &usd_discount, 0.40)
+        .expect_err("USD hazard curve with EUR calibration recipe must be rejected");
+    assert!(
+        err.to_string().contains("conflicting")
+            && err.to_string().contains("USD")
+            && err.to_string().contains("EUR"),
+        "expected conflicting currency error: {err}"
+    );
+
+    // Hazard curve without direct currency still enforces EUR calibration recipe against USD profile.
+    let calibration_only_hazard = HazardCurve::builder("EUR-RECIPE-ONLY")
+        .base_date(as_of)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .recovery_rate(0.40)
+        .knots([(1.0, 0.02)])
+        .hazard_calibration(eur_hazard_recipe)
+        .build()
+        .expect("calibration-only hazard curve");
+    let err = compute_cva(&profile, &calibration_only_hazard, &usd_discount, 0.40)
+        .expect_err("EUR calibration-only hazard curve must be rejected on USD profile");
+    assert!(
+        err.to_string().contains("EUR") && err.to_string().contains("USD"),
+        "expected currency mismatch error: {err}"
+    );
+
     // Future base date yields distinct base-date diagnostic on both curve types.
     let future_discount = DiscountCurve::flat(
         "USD-FUTURE",

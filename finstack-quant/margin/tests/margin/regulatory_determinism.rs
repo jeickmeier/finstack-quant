@@ -414,18 +414,29 @@ fn frtb_drc_and_rrao_are_bit_invariant_across_half_ulp_permutations() {
     assert_eq!(drc_short_fwd.drc.to_bits(), 0x3fef_ffff_ffff_fffe_u64);
     assert_eq!(drc_short_fwd.drc.to_bits(), drc_short_rev.drc.to_bits());
 
-    // RRAO exotic positions (weight 0.01, notional = v * 100.0): exact sum rounds to 0x3ff0_0000_0000_0001.
+    // Precomputed offline exotic RRAO notionals (1% weight => exact sum rounds to 0x3ff0_0000_0000_0001).
+    const RRAO_NOTIONALS: [f64; 5] = [
+        100.0_f64,
+        1.110_223_024_625_156_5e-14_f64,
+        1.232_595_164_407_831e-30_f64,
+        1.232_595_164_407_831e-30_f64,
+        1.232_595_164_407_831e-30_f64,
+    ];
+    let mut rev_rrao_notionals = RRAO_NOTIONALS;
+    rev_rrao_notionals.reverse();
     let make_rrao = |values: &[f64]| {
         let mut sens = FrtbSensitivities::new(Currency::USD);
-        for (idx, &v) in values.iter().enumerate() {
-            sens.add_rrao_position(&format!("EXOTIC_{idx}"), v * 100.0, true)
+        for (idx, &notional) in values.iter().enumerate() {
+            sens.add_rrao_position(&format!("EXOTIC_{idx}"), notional, true)
                 .expect("valid RRAO position");
         }
         sens
     };
-    let rrao_fwd = engine.calculate(&make_rrao(&terms)).expect("RRAO forward");
+    let rrao_fwd = engine
+        .calculate(&make_rrao(&RRAO_NOTIONALS))
+        .expect("RRAO forward");
     let rrao_rev = engine
-        .calculate(&make_rrao(&rev_terms))
+        .calculate(&make_rrao(&rev_rrao_notionals))
         .expect("RRAO reverse");
     assert_eq!(rrao_fwd.rrao.to_bits(), 0x3ff0_0000_0000_0001_u64);
     assert_eq!(rrao_fwd.rrao.to_bits(), rrao_rev.rrao.to_bits());
@@ -500,14 +511,21 @@ fn sa_ccr_slice_reductions_are_bit_invariant_across_half_ulp_permutations() {
     );
     assert_eq!(res_ir_fwd.ead.to_bits(), res_ir_rev.ead.to_bits());
 
-    // 2. Non-IR FX same-underlier half-ULP add-on (SF=0.04, notional = v * 25.0).
-    let fx_fwd: Vec<SaCcrTrade> = terms
+    // 2. Non-IR FX same-underlier half-ULP add-on (precomputed offline notionals; 4% SF => 0x3ff0_0000_0000_0001).
+    const FX_NOTIONALS: [f64; 5] = [
+        25.0_f64,
+        2.775_557_561_562_891_4e-15_f64,
+        3.081_487_911_019_577_4e-31_f64,
+        3.081_487_911_019_577_4e-31_f64,
+        3.081_487_911_019_577_4e-31_f64,
+    ];
+    let fx_fwd: Vec<SaCcrTrade> = FX_NOTIONALS
         .iter()
         .enumerate()
-        .map(|(i, &v)| SaCcrTrade {
+        .map(|(i, &notional)| SaCcrTrade {
             trade_id: format!("FX_{i}"),
             asset_class: SaCcrAssetClass::Fx,
-            notional: v * 25.0,
+            notional,
             start_date: as_of,
             end_date: one_year,
             underlier: "EURUSD".to_string(),
@@ -535,14 +553,21 @@ fn sa_ccr_slice_reductions_are_bit_invariant_across_half_ulp_permutations() {
     );
     assert_eq!(res_fx_fwd.ead.to_bits(), res_fx_rev.ead.to_bits());
 
-    // 3. Non-IR Equity same-underlier half-ULP add-on (SF=0.32, notional = v * 3.125).
-    let eq_fwd: Vec<SaCcrTrade> = terms
+    // 3. Non-IR Equity same-underlier half-ULP add-on (precomputed offline notionals; 32% SF => 0x3ff0_0000_0000_0001).
+    const EQUITY_NOTIONALS: [f64; 5] = [
+        3.125_f64,
+        3.469_446_951_953_614e-16_f64,
+        3.851_859_888_774_471_7e-32_f64,
+        3.851_859_888_774_471_7e-32_f64,
+        3.851_859_888_774_471_7e-32_f64,
+    ];
+    let eq_fwd: Vec<SaCcrTrade> = EQUITY_NOTIONALS
         .iter()
         .enumerate()
-        .map(|(i, &v)| SaCcrTrade {
+        .map(|(i, &notional)| SaCcrTrade {
             trade_id: format!("EQ_{i}"),
             asset_class: SaCcrAssetClass::Equity,
-            notional: v * 3.125,
+            notional,
             start_date: as_of,
             end_date: one_year,
             underlier: "AAPL".to_string(),
@@ -696,14 +721,23 @@ fn schedule_im_netting_set_is_bit_invariant_across_half_ulp_permutations() {
     let big = 9_007_199_254_740_992.0_f64; // 2^53
     let half_ulp_vals = [big, 1.0, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16];
 
-    // Case A: gross_by_class half-ULP (IR 10Y rate = 4%, notional = v * 25.0 -> gross = v; NGR = 1.0).
-    // Exact sum 2^53 + 1 + 6e-16 rounds to nearest double 2^53 + 2 = 9_007_199_254_740_994 (prevents $2 drift).
-    let gross_fwd: Vec<_> = half_ulp_vals
+    // Case A: gross_by_class half-ULP (precomputed offline 10Y IR notionals; 4% schedule weight, NGR = 1.0 => exact gross sum rounds to 2^53 + 2 = 9_007_199_254_740_994).
+    const SCHEDULE_GROSS_NOTIONALS: [f64; 8] = [
+        225_179_981_368_524_800.0_f64,
+        25.0_f64,
+        2.5e-15_f64,
+        2.5e-15_f64,
+        2.5e-15_f64,
+        2.5e-15_f64,
+        2.5e-15_f64,
+        2.5e-15_f64,
+    ];
+    let gross_fwd: Vec<_> = SCHEDULE_GROSS_NOTIONALS
         .iter()
-        .map(|&v| {
+        .map(|&notional| {
             ScheduleNettingPosition::new(
                 Money::new(100.0, Currency::USD).expect("mtm"),
-                Money::new(v * 25.0, Currency::USD).expect("notional"),
+                Money::new(notional, Currency::USD).expect("notional"),
                 ScheduleAssetClass::InterestRate,
                 10.0,
             )

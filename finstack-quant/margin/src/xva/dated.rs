@@ -68,14 +68,49 @@ pub(super) fn discount_factors(
         .collect()
 }
 
-fn hazard_curve_currency(curve: &HazardCurve) -> Option<Currency> {
-    curve.currency().or_else(|| {
-        curve
-            .hazard_calibration()
-            .and_then(|recipe| recipe.hazard_params().get("currency"))
-            .and_then(serde_json::Value::as_str)
-            .and_then(|code| code.parse::<Currency>().ok())
-    })
+fn validate_hazard_curve_currency(
+    curve: &HazardCurve,
+    profile_currency: Currency,
+) -> finstack_quant_core::Result<()> {
+    let direct_currency = curve.currency();
+    let calibration_currency = match curve
+        .hazard_calibration()
+        .and_then(|recipe| recipe.hazard_params().get("currency"))
+    {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(code)) => {
+            let parsed = code.parse::<Currency>().map_err(|err| {
+                finstack_quant_core::Error::Validation(format!(
+                    "XVA survival curve '{}' has invalid calibration currency '{code}': {err}",
+                    curve.id()
+                ))
+            })?;
+            Some(parsed)
+        }
+        Some(other) => {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "XVA survival curve '{}' calibration currency must be an ISO-4217 string, got {other}",
+                curve.id()
+            )));
+        }
+    };
+    if let (Some(direct), Some(calibrated)) = (direct_currency, calibration_currency)
+        && direct != calibrated
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA survival curve '{}' declares conflicting currencies: curve currency ({direct}) vs calibration currency ({calibrated})",
+            curve.id()
+        )));
+    }
+    if let Some(curve_currency) = direct_currency.or(calibration_currency)
+        && curve_currency != profile_currency
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA survival curve '{}' currency ({curve_currency}) does not match profile currency ({profile_currency})",
+            curve.id()
+        )));
+    }
+    Ok(())
 }
 
 pub(super) fn survival_factors(
@@ -95,14 +130,7 @@ pub(super) fn survival_factors(
             curve.base_date()
         )));
     }
-    if let Some(curve_currency) = hazard_curve_currency(curve)
-        && curve_currency != currency
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "XVA survival curve '{}' currency ({curve_currency}) does not match profile currency ({currency})",
-            curve.id()
-        )));
-    }
+    validate_hazard_curve_currency(curve, currency)?;
     let anchor = curve.sp_on_date(origin)?;
     if !anchor.is_finite() || anchor <= 0.0 || anchor > 1.0 {
         return Err(finstack_quant_core::Error::Validation(
