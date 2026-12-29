@@ -4,24 +4,20 @@
 
 ## Direct and simulated forecasts
 
-Direct quantile predictions (`quantile`)
-for one issuer at each decision offset and horizon. Fit the 0.1, 0.5 and 0.9
-[conditional quantiles](21-resistant-regression.md) against observed
-predictors. Match their current release lags at historical cutoffs. When
-the cutoff is the prior quarter's first filing, align past cutoffs to
-each prior filing. Otherwise preserve the day offset from fiscal close.
-Keep the decision delay relative to each cutoff and require mature labels
-that were unknown at those decisions. A crossed
+A direct quantile forecast fits the 0.1, 0.5 and 0.9
+[conditional quantiles](21-resistant-regression.md) of the outcome at the
+target horizon against predictors observed at the decision. The caller builds
+that design. Match the current release lags at each historical cutoff, and
+use only outcomes that were unknown then and are published now. A crossed
 prediction keeps the median and suppresses the interval endpoints.
 The fitter's scale-aware tolerance defines a crossing. A smaller inversion
-is reported as a tie at the median. Each forecast row has one scoreable
-`point`. Set `point.crossed` before dropping both crossed endpoints, and
-carry that record unchanged into archives and evaluation. The separate
-`distribution` contains simulation diagnostics only.
+is reported as a tie at the median. Set `crossed` on the submitted forecast
+before dropping both endpoints, and carry it unchanged into evaluation.
+The `distribution` on a simulated step holds simulation diagnostics only.
 The optional pairs bootstrap concerns coefficients. Group codes, when
 supplied, follow the fiscal calendar before row selection.
 
-Use `simulation` for `dynamic` and `pooled` to propagate uncertainty in
+Use `simulate_ardl` to propagate uncertainty in
 future drivers and borrower innovations with fixed coefficients. The
 [path sampler](../../../../finstack-quant/econ/src/forecast/simulation.rs)
 uses separate seeded PCG streams for Gaussian draws from the

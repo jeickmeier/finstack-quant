@@ -613,12 +613,7 @@ fn credit_assessment_period_index(
 /// # use finstack_quant_statements_analytics::analysis::{credit_assessment};
 /// let q4 = PeriodId::quarter(2025, 4)?;
 /// let mut results = StatementResult::new();
-/// let period = Period {
-///     id: q4,
-///     start: time::macros::date!(2025 - 10 - 01),
-///     end: time::macros::date!(2026 - 01 - 01),
-///     is_actual: false,
-/// };
+/// let period = Period::new(q4, PeriodCalendar::Gregorian, false)?;
 /// results.periods = Some(PeriodPlan::new(PeriodCalendar::Gregorian, vec![period])?);
 /// results.set_cell("total_debt", q4, ResultCell::scalar(300.0)?);
 /// let assessment = credit_assessment(&results, q4)?;

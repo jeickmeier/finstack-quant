@@ -10,7 +10,8 @@ links its owning entry points. Shared numerical primitives remain in
 **Decision status** — These records are drafts under
 [ADR 0026](../governance/0026-methodology-decisions-and-inventory.md).
 Each gives the proposed rationale for the specified scope. Acceptance is
-pending.
+pending, except for [004](04-adoption.md), [019](19-forecast-tests.md) and
+[025](25-bridge-nowcasts.md), which the owner accepted on 2026-12-29.
 
 **Implementation status** — Observed in the public Rust paths below.
 The [component contracts](../../../CONTRACTS.md#econometric-inputs-and-results)

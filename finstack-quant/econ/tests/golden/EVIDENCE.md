@@ -191,6 +191,9 @@ coverage to 0.475633. The predeclared bound for rate p was
 `5 × sqrt(p × (1 − p) × (1/399 + 1/250) / 120) + 1/400`.
 These checks apply to the Gaussian control only.
 
+The next two paragraphs record runs of the forecast engine that has since been
+removed. The current kernels do not reproduce them.
+
 For September 2025 the dynamic model predicted Q4 FCF of $6.16m in the
 base case and $1.19m under the specified downside assumptions. Negative
 FCF occurred in 13 and 87 of the same 199 paired draws. Across 12 matched

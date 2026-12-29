@@ -465,7 +465,7 @@ use each target row's `update` or `update_reason` to explain changes.
 | Question | Where to look in the kernel outputs |
 | --- | --- |
 | Which inputs were known? | Filter dated releases with `available <= cutoff < decision` before calling the kernels; inspect `nowcast` `rows` (`observed_id`, `equations` `source_ids`) and `conditional_var` `paths`. |
-| What is the issuer forecast? | Read `predict_ardl` (`periods`, `mean`) or `simulate_ardl` `steps` (`p50`), and compare to management guidance (`guidance_gap` = forecast minus guidance) and base (`base_delta` = scenario minus base). |
+| What is the issuer forecast? | Read `predict_ardl` (`periods`, `mean`) or `simulate_ardl` `steps` (`p50`), and compare with management guidance and the base path. |
 | What changes under weaker demand? | Compare `conditional_var` `paths` and resulting `predict_ardl` or `simulate_ardl` runs under `"base"` and `"downside"`. The downside case lowers output growth by two percentage points in quarters +1 and +2 and raises cost growth by one point and rates by 200 bp in +1. It has no assigned probability. |
 | How are models combined? | Inspect `combine_forecasts` (`fit.models`, `fit.weights`, `fit.mse`, `fit.decisions`, `fit.excluded`, `point`, and optional mixture quantiles). |
 | How far might FCF fall? | Read `simulate_ardl` step `p10`, `p50` and `p90` and `distribution` (`successful`, `failures`, `negative_frequency`, optional retained `draws`), or `combine_forecasts` empirical mixture quantiles. |
