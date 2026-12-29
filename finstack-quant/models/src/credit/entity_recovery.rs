@@ -30,8 +30,7 @@
 //!   its full claim against an obligor, whatever another party's property paid.
 //! - 11 U.S.C. § 506(a): an undersecured claim is unsecured for the deficiency.
 
-mod rounding;
-
+use super::payment_rounding::{Payment, round_payments};
 use crate::invalid_input;
 use finstack_quant_core::config::RoundingMode;
 use finstack_quant_core::currency::Currency;
@@ -691,9 +690,9 @@ impl Network {
         }
         payments.sort_by_key(|(order, ..)| *order);
 
-        let mut moves: Vec<rounding::Payment> = payments
+        let mut moves: Vec<Payment> = payments
             .iter()
-            .map(|(_, from, to, amount)| rounding::Payment {
+            .map(|(_, from, to, amount)| Payment {
                 from: *from,
                 to: *to,
                 amount: **amount,
@@ -703,14 +702,13 @@ impl Network {
             self.payers
                 .iter()
                 .enumerate()
-                .map(|(index, payer)| rounding::Payment {
+                .map(|(index, payer)| Payment {
                     from: OUTSIDE,
                     to: payer_node(index),
                     amount: payer.own,
                 }),
         );
-        let rounded =
-            rounding::round_payments(nodes.len() + 1, &moves, u32::from(self.currency.decimals()))?;
+        let rounded = round_payments(nodes.len() + 1, &moves, u32::from(self.currency.decimals()))?;
         for ((.., amount), rounded) in payments.into_iter().zip(rounded) {
             *amount = rounded;
         }
@@ -897,11 +895,11 @@ fn pay_rank(cash: Decimal, shares: &[(Decimal, Decimal)]) -> Result<Vec<Decimal>
     Ok(paid)
 }
 
-fn add(left: Decimal, right: Decimal) -> Result<Decimal> {
+pub(super) fn add(left: Decimal, right: Decimal) -> Result<Decimal> {
     left.checked_add(right).ok_or_else(overflow)
 }
 
-fn overflow() -> Error {
+pub(super) fn overflow() -> Error {
     invalid_input("recovery amounts are too large")
 }
 

@@ -7,7 +7,10 @@
 //! its nearest unit, and whole units then move along the cheapest path from a node
 //! that keeps too much to one that lacks it, until none is left.
 
-use super::{Decimal, Error, Result, add, invalid_input, overflow};
+use super::entity_recovery::{add, overflow};
+use crate::invalid_input;
+use finstack_quant_core::{Error, Result};
+use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
 /// Decimal places below the minor unit that decide the rounding. Noise beyond them

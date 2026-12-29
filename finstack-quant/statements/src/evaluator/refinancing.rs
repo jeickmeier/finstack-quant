@@ -183,21 +183,29 @@ fn refinance_one(
         (contractual, 1.0)
     };
     // The payments that end the debt, scheduled instalments of that day included.
-    let mut principal = zero;
+    let mut final_payment = zero;
     for claim in period_principal_claims(&ended, period) {
         if claim.balance_date >= last {
-            principal = principal.checked_add(claim.amount)?;
+            final_payment = final_payment.checked_add(claim.amount)?;
         }
     }
-    if principal.amount() <= 0.0 {
+    // Debt that was accelerated into an earlier period is all in arrears by now.
+    if final_payment.amount() <= 0.0 && last >= period.get_start() {
         return Err(Error::capital_structure(
             "the final principal payment falls in another period. Date the replacement in the \
              period of that payment, on a business day",
         ));
     }
-    // An instalment due that day is owed at par whether or not the debt is called.
+    let mut principal = final_payment;
+    for unpaid in state.principal_shortfall.get(id).into_iter().flatten() {
+        principal = principal.checked_add(unpaid.amount)?;
+    }
+    if principal.amount() <= 0.0 {
+        return Ok(not_issued(RefinancingStatus::NothingToRetire));
+    }
+    // Arrears and an instalment due that day are owed at par, called or not.
     let premium = if early {
-        rounded(principal.checked_sub(instalments)?, price - 1.0)?
+        rounded(final_payment.checked_sub(instalments)?, price - 1.0)?
     } else {
         zero
     };

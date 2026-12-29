@@ -30,6 +30,7 @@ pub mod liability_management;
 pub mod market_anchored;
 mod merton;
 pub mod migration;
+mod payment_rounding;
 pub mod pd;
 pub mod pool;
 mod rating_factors;

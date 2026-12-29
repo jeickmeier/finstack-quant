@@ -266,6 +266,42 @@ fn a_gate_without_a_value_does_not_refinance() {
     assert_never_issued(&cs, "NEW");
 }
 
+/// An instalment of 2 million is due a quarter before the refinancing. After 147,000
+/// of interest the company pays 853,000 of it, so 1,147,000 is in arrears. The new
+/// loan repays that at par on top of the 7.8 million left, which alone carries the
+/// 2% premium when it is called. 98% of the issue must cover 9,103,000 when called
+/// and 8,947,000 at maturity, so each issue is that need over 98%, up to the cent.
+#[test]
+fn new_debt_also_pays_the_principal_in_arrears() {
+    for (due, on, q, premium, issued) in [
+        (
+            date!(2025 - 04 - 01),
+            date!(2025 - 07 - 01),
+            2,
+            156_000.0,
+            9_288_775.52,
+        ),
+        (date!(2025 - 10 - 01), MATURITY, 4, 0.0, 9_129_591.84),
+    ] {
+        let mut old = callable(102.0, LoanCallType::Hard);
+        old.amortization = AmortizationSpec::CustomPrincipal {
+            items: vec![(due, usd(2_000_000))],
+        };
+        let mut builder = loans(old, new_loan(12_000_000, on));
+        builder.refinancing(rule());
+        let cs = evaluate(builder).expect("evaluation");
+        close(arrears(&cs, "OLD", q - 1), 1_147_000.0, "arrears before");
+        let outcome = only_outcome(&cs, q);
+        assert_eq!(outcome.status, RefinancingStatus::Issued);
+        close(outcome.issued, issued, "issued");
+        close(outcome.principal_repaid, 8_947_000.0, "repaid");
+        close(outcome.premium, premium, "premium");
+        close(outcome.uncovered, 0.0, "uncovered");
+        close(arrears(&cs, "OLD", q), 0.0, "arrears after");
+        close(balance(&cs, "OLD", q), 0.0, "old balance");
+    }
+}
+
 /// 5 million raises 4.9 million, half of the maturity. The company owes the rest.
 #[test]
 fn a_maximum_too_small_for_the_maturity_is_issued_in_full() {
