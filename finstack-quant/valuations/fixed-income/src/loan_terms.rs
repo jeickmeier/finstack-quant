@@ -102,6 +102,16 @@ pub struct LoanScheduleAdjustments<'a> {
     pub accelerated_maturity: Option<Date>,
 }
 
+/// Why a borrower repays a loan before its maturity, which decides whether a
+/// soft-call premium is owed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrepaymentPurpose {
+    /// Repayment from the borrower's own cash.
+    Ordinary,
+    /// Repayment from new debt that replaces the loan, treated as a repricing.
+    Refinancing,
+}
+
 /// Event-driven mandatory prepayment proceeds source category.
 #[derive(
     Debug,

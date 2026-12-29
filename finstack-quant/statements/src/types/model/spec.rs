@@ -955,22 +955,60 @@ impl FinancialModelSpec {
                 }
             }
             for grid in &cs.pricing_grids {
-                self.validate_pricing_metric(&grid.metric, units)?;
+                self.validate_close_metric("PricingGridSpec", &grid.metric, units)?;
+            }
+            for refinancing in &cs.refinancings {
+                if let Some(gate) = &refinancing.gate {
+                    self.validate_close_metric("RefinancingSpec", &gate.metric, units)?;
+                }
+                self.validate_refinancing_date(cs, &refinancing.replacement)?;
             }
         }
 
         Ok(SemanticAnalysis { compiled, graph })
     }
 
-    /// Check that a pricing-grid metric is a number built from known nodes and
-    /// `cs.*` amounts.
-    fn validate_pricing_metric(
+    /// Refinancings are forecast decisions: one that already happened is recorded
+    /// on the instruments themselves.
+    fn validate_refinancing_date(
         &self,
+        cs: &crate::types::CapitalStructureSpec,
+        replacement: &str,
+    ) -> Result<()> {
+        use crate::types::FinancialStatementInstrument;
+        let date = cs
+            .debt_instruments
+            .iter()
+            .find(|debt| debt.id == replacement)
+            .and_then(|debt| match &debt.spec {
+                FinancialStatementInstrument::TermLoan(loan) => Some(loan.issue_date),
+                FinancialStatementInstrument::Bond(bond) => Some(bond.issue_date),
+                _ => None,
+            });
+        let forecast_start = self
+            .periods
+            .iter()
+            .find(|period| !period.is_actual())
+            .map(finstack_quant_core::dates::Period::get_start);
+        match (date, forecast_start) {
+            (Some(date), Some(start)) if date < start => Err(Error::build(format!(
+                "RefinancingSpec: '{replacement}' is issued on {date}, before the forecast starts \
+                 on {start}. Record a refinancing that already happened on the instruments."
+            ))),
+            _ => Ok(()),
+        }
+    }
+
+    /// Check that a metric read at a period close is a number built from known
+    /// nodes and `cs.*` amounts.
+    fn validate_close_metric(
+        &self,
+        owner: &str,
         metric: &str,
         units: crate::dsl::compiler::UnitContext<'_>,
     ) -> Result<()> {
         let invalid = |error: &dyn std::fmt::Display| {
-            Error::build(format!("PricingGridSpec: `metric` '{metric}': {error}"))
+            Error::build(format!("{owner}: `metric` '{metric}': {error}"))
         };
         let ast = crate::dsl::parse_formula(metric).map_err(|error| invalid(&error))?;
         for id in crate::utils::formula::extract_direct_dependencies(&ast) {

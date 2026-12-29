@@ -362,6 +362,11 @@ export type PaymentPriority =
  */
 export type LoanPricingSource = "pricing_grid" | "default_interest" | "covenant";
 /**
+ * Whether a refinancing happened, and why not.
+ */
+export type RefinancingStatus =
+  "issued" | "gate_failed" | "gate_unavailable" | "maximum_too_small" | "not_callable" | "nothing_to_retire";
+/**
  * The facilities a prepayment may repay.
  *
  * Eligibility is elected, never implied: either every eligible facility of
@@ -413,6 +418,16 @@ export type FinancialStatementInstrument =
  * Pricing when the metric of a [`PricingGridSpec`] has no value.
  */
 export type MissingMetric = "error" | "highest_tier";
+/**
+ * Limit of a [`RefinancingGate`]. A metric exactly on the limit passes.
+ */
+export type RefinancingLimit =
+  | {
+      at_most: number;
+    }
+  | {
+      at_least: number;
+    };
 /**
  * What a prepayment costs the borrower.
  */
@@ -1112,6 +1127,12 @@ export interface CapitalStructureCashflows {
     [k: string]: LoanPricingChange[];
   };
   /**
+   * What became of each refinancing, in the period that contains its date.
+   */
+  refinancings?: {
+    [k: string]: RefinancingOutcome[];
+  };
+  /**
    * Reporting currency used for `totals` (if populated)
    */
   reporting_currency?: _common.Currency | null;
@@ -1514,6 +1535,63 @@ export interface LoanPricingChange {
   source: LoanPricingSource;
 }
 /**
+ * What became of one refinancing on its date.
+ *
+ * The amounts are zero unless the status says that the replacement was issued.
+ */
+export interface RefinancingOutcome {
+  /**
+   * Refinancing date: the replacement's issue date.
+   */
+  date: _common.DateWire;
+  /**
+   * Upfront fees of the replacement, paid from the proceeds.
+   */
+  fees: _common.Money;
+  /**
+   * Gate metric at the previous close, when there is a gate and a value.
+   */
+  gate_value?: number | null;
+  /**
+   * Principal of the replacement.
+   */
+  issued: _common.Money;
+  /**
+   * Proceeds left for the company: the new money, and any part of a cent by
+   * which the issue was rounded up.
+   */
+  new_money: _common.Money;
+  /**
+   * Call premium paid from the proceeds.
+   */
+  premium: _common.Money;
+  /**
+   * Principal of the retired debt paid from the proceeds.
+   */
+  principal_repaid: _common.Money;
+  /**
+   * Cash raised, after the replacement's discount and before its upfront fees.
+   */
+  proceeds: _common.Money;
+  /**
+   * Id of the replacement.
+   */
+  replacement: string;
+  /**
+   * Id of the retired debt.
+   */
+  retires: string;
+  /**
+   * Whether it happened.
+   */
+  status: RefinancingStatus;
+  /**
+   * Principal due on the date that the proceeds did not cover. It stays an
+   * ordinary claim on the company's cash.
+   */
+  uncovered: _common.Money;
+}
+/**
  * Closed-loop maintenance covenant package attached to a [`CapitalStructureSpec`](crate::types::CapitalStructureSpec).
  *
  * Each period is evaluated in two DAG-safe passes (pre-waterfall, waterfall,
@@ -1590,6 +1668,11 @@ export interface CapitalStructureSpec {
    * period close. A facility can be in one grid only.
    */
   pricing_grids?: PricingGridSpec[];
+  /**
+   * New debt that retires old debt on a date. The replacement is one of
+   * `debt_instruments` and is issued only if its refinancing goes ahead.
+   */
+  refinancings?: RefinancingSpec[];
   /**
    * Optional reporting currency override for capital structure totals
    */
@@ -1700,6 +1783,53 @@ export interface PricingTier {
    * Highest metric value of the tier, inclusive. `None` on the last tier only.
    */
   max_threshold?: number | null;
+}
+/**
+ * New debt that retires one old debt in full, if the borrower qualifies.
+ *
+ * The replacement is an ordinary debt instrument of the capital structure,
+ * written in full. Its issue date is the refinancing date and its principal is a
+ * maximum: the engine issues only what is needed, and nothing before that date or
+ * when the refinancing does not happen.
+ *
+ * On the retired debt's maturity the replacement pays the final principal. On an
+ * earlier date the retired debt ends there: its remaining principal, its call
+ * premium and the interest earned so far fall due. The replacement pays the
+ * principal and the premium, and the company pays the interest from its own cash.
+ */
+export interface RefinancingSpec {
+  /**
+   * Test the borrower must pass. Without one the refinancing always goes ahead.
+   */
+  gate?: RefinancingGate | null;
+  /**
+   * Cash to raise on top of the refinancing, in the replacement's currency. It
+   * joins the period's cash pool.
+   */
+  new_money?: _common.Money | null;
+  /**
+   * Id of the new debt: a bond, or a term loan funded in one draw. It is in the
+   * currency of the retired debt.
+   */
+  replacement: string;
+  /**
+   * Id of the debt to repay: a term loan, a bond or a deterministic revolver.
+   */
+  retires: string;
+}
+/**
+ * The test a borrower must pass to refinance.
+ */
+export interface RefinancingGate {
+  /**
+   * Limit in the units of `metric`.
+   */
+  limit: RefinancingLimit;
+  /**
+   * Node or formula read at the close of the period before the refinancing. It
+   * may read that period's `cs.*` amounts.
+   */
+  metric: string;
 }
 /**
  * Waterfall specification for dynamic cash flow allocation.

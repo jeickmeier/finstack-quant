@@ -1424,6 +1424,31 @@ class CapitalStructureCashflows(_FactoryOnly):
         ...
 
     @property
+    def refinancings(self) -> dict[str, list[dict[str, Any]]]:
+        """
+        What became of each refinancing, in the period of its date.
+
+        Returns
+        -------
+        dict[str, list[dict[str, Any]]]
+            Period id to its refinancings. Each has ``retires``,
+            ``replacement``, ``date`` (ISO date), ``status`` (``"issued"``,
+            ``"gate_failed"``, ``"gate_unavailable"``, ``"maximum_too_small"``,
+            ``"not_callable"`` or ``"nothing_to_retire"``) and, with a gate, the
+            ``gate_value`` read. The money mappings ``issued``, ``proceeds``,
+            ``fees``, ``principal_repaid``, ``premium``, ``uncovered`` and
+            ``new_money`` are zero unless the status is ``"issued"``.
+            ``uncovered`` is principal due that the new debt's maximum did not
+            reach; it stays a claim on the company's cash.
+
+        Raises
+        ------
+        ValueError
+            If the stored outcomes cannot be serialized.
+        """
+        ...
+
+    @property
     def distress_cash(self) -> dict[str, list[dict[str, Any]]]:
         """
         Distress cash by period id: recoveries, accrual paid on default and protection payments.

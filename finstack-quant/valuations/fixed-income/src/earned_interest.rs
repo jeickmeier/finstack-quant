@@ -5,7 +5,7 @@ use finstack_quant_cashflows::builder::{
     OvernightObservationSchedule, OvernightRateConstraints, calculate_floating_rate,
     contractual_accrual, overnight_index_basis,
 };
-use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual};
+use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, calendar_by_id_strict};
 use finstack_quant_core::market_data::fixings::fixing_series_id;
@@ -233,6 +233,47 @@ pub(crate) fn resolved_fixings(
         }
     }
     Ok(fixings)
+}
+
+/// The part of a coupon or PIK row earned by `date`, settled on `date`; `None`
+/// when nothing is earned by then or the row has already settled.
+pub(crate) fn settle_coupon_on(row: &CashFlow, date: Date) -> Result<Option<CashFlow>> {
+    let is_pik = row.get_kind() == CFKind::Pik;
+    if row.get_date() <= date {
+        return Ok(None);
+    }
+    let accrual = row.get_accrual().as_ref().ok_or_else(|| {
+        Error::Validation("early redemption requires the original coupon accrual context".into())
+    })?;
+    if date <= accrual.get_start() {
+        return Ok(None);
+    }
+    let (factor, share, accrual) = if date >= accrual.get_end() {
+        (row.get_accrual_factor(), 1.0, accrual.clone())
+    } else {
+        if row.get_accrual_factor() <= 0.0 {
+            return Ok(None);
+        }
+        let factor = earned_fraction(accrual, date)?;
+        (
+            factor,
+            factor / row.get_accrual_factor(),
+            accrual.subperiod(accrual.get_start(), date)?,
+        )
+    };
+    let earned =
+        |amount: Money| Money::from_model_value(amount.amount() * share, amount.currency());
+    let mut settled = CashFlowParams::from(row).with_accrual(accrual);
+    settled.date = date;
+    settled.amount = earned(row.get_amount())?;
+    settled.accrual_factor = factor;
+    if is_pik {
+        let delta = row.get_principal_delta().ok_or_else(|| {
+            Error::Validation("early redemption requires the PIK capitalization amount".into())
+        })?;
+        settled = settled.with_principal(earned(delta)?, date);
+    }
+    settled.build().map(Some)
 }
 
 fn earned_fraction(component: &CashFlowAccrual, date: Date) -> Result<f64> {

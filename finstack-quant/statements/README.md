@@ -632,6 +632,12 @@ amounts due or, if elected, while a covenant default is uncured. Grids, default
 interest and covenant rate increases add up, and `pricing_changes` lists each
 change. Actual periods keep the loan's own terms.
 
+`refinancings` retires one debt with the proceeds of another. The new debt is
+added like any other; its issue date is the refinancing date and its principal
+a maximum. The engine issues only what the old principal, a call premium, the
+new debt's own fees and any new money need. An optional gate reads a metric at
+the previous close; when it fails, the old debt falls due and shows as arrears.
+
 ## Checks
 
 `CheckSuite` runs validation against a model plus its `StatementResult` and

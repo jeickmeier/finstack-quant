@@ -12,6 +12,7 @@ from finstack_quant._wire.statements import (
     CapitalStructureCovenantsSpec,
     DefaultRateSpec,
     PricingGridSpec,
+    RefinancingSpec,
 )
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.currency import Currency
@@ -888,6 +889,40 @@ class ModelBuilder:
         ValueError
             If ``default_rate`` is malformed or the builder has already been
             consumed. Facilities and covenants are checked by :meth:`build`.
+
+        """
+        ...
+
+    def refinancing(self, refinancing: RefinancingSpec) -> ModelBuilder:
+        """
+        Retire one debt instrument with the proceeds of another.
+
+        Add the new debt with :meth:`add_debt` first. Its issue date is the
+        refinancing date and its principal is a maximum: the engine issues what
+        the old principal, a call premium, the new debt's discount and fees, and
+        any new money need. If the refinancing does not happen, the new debt is
+        never issued. Call the method once per refinancing.
+
+        Parameters
+        ----------
+        refinancing : RefinancingSpec
+            Mapping with the instrument ids ``retires`` and ``replacement``.
+            Optional ``gate`` has a ``metric`` (node or formula) read at the
+            close of the period before, and a ``limit``: ``{"at_most": 5.0}`` or
+            ``{"at_least": 2.0}``. Optional ``new_money`` is a money mapping in
+            the currency of the debt.
+
+        Returns
+        -------
+        ModelBuilder
+            This builder, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``refinancing`` is malformed or the builder has already been
+            consumed. The instruments, dates and gate metric are checked by
+            :meth:`build`.
 
         """
         ...

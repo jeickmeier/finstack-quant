@@ -558,6 +558,19 @@ impl PyModelBuilder {
         Ok(slf)
     }
 
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.refinancing")]
+    #[pyo3(text_signature = "($self, refinancing)")]
+    fn refinancing<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        py: Python<'py>,
+        refinancing: &Bound<'py, PyAny>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        let spec: finstack_quant_statements::capital_structure::RefinancingSpec =
+            crate::bindings::json_bridge::py_to_serde(py, refinancing, "refinancing")?;
+        slf.builder_mut()?.refinancing(spec);
+        Ok(slf)
+    }
+
     #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.build")]
     #[pyo3(text_signature = "($self)")]
     fn build(&mut self) -> PyResult<PyFinancialModelSpec> {

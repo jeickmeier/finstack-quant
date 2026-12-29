@@ -110,6 +110,11 @@ pub struct CapitalStructureSpec {
     /// Optional extra margin while a facility is in default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_rate: Option<crate::capital_structure::DefaultRateSpec>,
+
+    /// New debt that retires old debt on a date. The replacement is one of
+    /// `debt_instruments` and is issued only if its refinancing goes ahead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refinancings: Vec<crate::capital_structure::RefinancingSpec>,
 }
 
 impl CapitalStructureSpec {
@@ -320,7 +325,8 @@ impl CapitalStructureSpec {
                 }
             }
         }
-        self.validate_loan_pricing()
+        self.validate_loan_pricing()?;
+        self.validate_refinancings()
     }
 
     /// Validate `pricing_grids` and `default_rate` against the instruments and
@@ -360,6 +366,75 @@ impl CapitalStructureSpec {
                 "DefaultRateSpec: `on_covenant_default` needs `covenants` that enforce their \
                  consequences on one of its facilities and include a `default` consequence.",
             ));
+        }
+        Ok(())
+    }
+
+    /// Check each refinancing against the debt it names.
+    fn validate_refinancings(&self) -> Result<()> {
+        let mut retired_ids = std::collections::HashSet::new();
+        let mut replacement_ids = std::collections::HashSet::new();
+        for refinancing in &self.refinancings {
+            refinancing.validate()?;
+            let (retires, replacement) = (&refinancing.retires, &refinancing.replacement);
+            let invalid = |why: String| Error::build(format!("RefinancingSpec: {why}"));
+            let find = |id: &str| {
+                self.debt_instruments
+                    .iter()
+                    .find(|debt| debt.id == id)
+                    .map(|debt| &debt.spec)
+                    .ok_or_else(|| {
+                        invalid(format!(
+                            "'{id}' is not a debt instrument of the capital structure."
+                        ))
+                    })
+            };
+            if !retired_ids.insert(retires) {
+                return Err(invalid(format!(
+                    "'{retires}' is retired by more than one refinancing."
+                )));
+            }
+            if !replacement_ids.insert(replacement) {
+                return Err(invalid(format!(
+                    "'{replacement}' is the replacement of more than one refinancing."
+                )));
+            }
+            let (issued, currency) = match find(retires)? {
+                FinancialStatementInstrument::TermLoan(loan) => (loan.issue_date, loan.currency),
+                FinancialStatementInstrument::Bond(bond) => {
+                    (bond.issue_date, bond.notional.currency())
+                }
+                FinancialStatementInstrument::RevolvingCredit(revolver)
+                    if revolver.is_deterministic() =>
+                {
+                    (revolver.issue_date, revolver.commitment.currency())
+                }
+                _ => {
+                    return Err(invalid(format!(
+                        "'{retires}' is not a term loan, a bond or a deterministic revolver, so \
+                         it cannot be refinanced."
+                    )));
+                }
+            };
+            let new_debt = find(replacement)?;
+            let (date, new_currency) = replacement_terms(new_debt)
+                .map_err(|why| invalid(format!("'{replacement}' cannot be sized: {why}")))?;
+            if new_currency != currency
+                || refinancing
+                    .new_money
+                    .is_some_and(|new_money| new_money.currency() != currency)
+            {
+                return Err(invalid(format!(
+                    "'{replacement}' and its `new_money` must be in {currency}, the currency of \
+                     '{retires}'."
+                )));
+            }
+            if date <= issued {
+                return Err(invalid(format!(
+                    "'{replacement}' is issued on {date}, but '{retires}' only on {issued}. A \
+                     replacement comes after the debt it retires."
+                )));
+            }
         }
         Ok(())
     }
@@ -413,6 +488,61 @@ impl CapitalStructureSpec {
             )));
         }
         Ok(repriced)
+    }
+}
+
+/// Issue date and currency of refinancing debt, or why its principal cannot be
+/// changed without changing its other terms.
+fn replacement_terms(
+    debt: &FinancialStatementInstrument,
+) -> std::result::Result<
+    (
+        finstack_quant_core::dates::Date,
+        finstack_quant_core::currency::Currency,
+    ),
+    &'static str,
+> {
+    use finstack_quant_cashflows::builder::AmortizationSpec;
+    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
+    let scales = |amortization: &AmortizationSpec| {
+        matches!(
+            amortization,
+            AmortizationSpec::None
+                | AmortizationSpec::PercentOfOriginalPerPeriod { .. }
+                | AmortizationSpec::PercentOfRemainingPerPeriod { .. }
+                | AmortizationSpec::LinearBetween { .. }
+        )
+    };
+    const AMOUNTS: &str = "its amortization is stated in amounts. State it in percent.";
+    match debt {
+        FinancialStatementInstrument::TermLoan(loan) => {
+            if !scales(&loan.amortization) {
+                return Err(AMOUNTS);
+            }
+            if loan.ddtl.as_ref().is_some_and(|ddtl| {
+                ddtl.commitment != loan.notional_limit
+                    || !ddtl.commitment_steps.is_empty()
+                    || !matches!(
+                        ddtl.draws.as_slice(),
+                        [draw] if draw.date == loan.issue_date && draw.amount == ddtl.commitment
+                    )
+            }) {
+                return Err("its `ddtl` must draw the whole commitment on the issue date.");
+            }
+            Ok((loan.issue_date, loan.currency))
+        }
+        FinancialStatementInstrument::Bond(bond) => {
+            if bond.custom_cashflows.is_some() {
+                return Err("it has custom cashflows.");
+            }
+            if let CashflowSpec::Amortizing { schedule, .. } = &bond.cashflow_spec
+                && !scales(schedule)
+            {
+                return Err(AMOUNTS);
+            }
+            Ok((bond.issue_date, bond.notional.currency()))
+        }
+        _ => Err("it is not a term loan or a bond."),
     }
 }
 

@@ -412,6 +412,7 @@ serde_getters!(
             distress_cash = &s.inner.distress_cash;
             covenant_breaches = &s.inner.covenant_breaches;
             pricing_changes = &s.inner.pricing_changes;
+            refinancings = &s.inner.refinancings;
         }
 );
 

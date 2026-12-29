@@ -294,6 +294,11 @@ impl Evaluator {
                         .insert(reserve.id.clone(), reserve.opening_balance);
                 }
             }
+            opening_state.unissued = cs_spec
+                .refinancings
+                .iter()
+                .map(|refinancing| refinancing.replacement.clone())
+                .collect();
             if let Some(covenants) = &cs_spec.covenants {
                 opening_state.covenant_engine = Some(covenants.build_engine()?);
             }

@@ -46,6 +46,8 @@ pub(super) struct StagedInstrumentFlow {
     pub revolver_draw_capacity: Option<Money>,
     /// Whether this revolver can accept a period-end auto-repayment posting.
     pub revolver_repay_eligible: bool,
+    /// Fees of new refinancing debt, already paid from its proceeds.
+    pub refinanced_fees: Money,
 }
 
 /// Selects the principal component of a [`CashflowBreakdown`]

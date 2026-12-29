@@ -46,7 +46,14 @@ pub(super) fn update_loan_pricing(
             let Some(effective) = starts.into_iter().find(|start| *start >= certificate) else {
                 continue;
             };
-            if effective < forecast_start || !facility.runs_past(effective, state, id) {
+            // A replacement that is still to come starts on the tier in force; one
+            // that was not issued on its date has no loan to price.
+            let never_issued =
+                state.unissued.contains(id) && facility.issue_date() < period.get_end();
+            if never_issued
+                || effective < forecast_start
+                || !facility.runs_past(effective, state, id)
+            {
                 continue;
             }
             let tier = match tier {
@@ -71,7 +78,7 @@ pub(super) fn update_loan_pricing(
         && effective >= forecast_start
     {
         for (id, facility) in selected(instruments, &default_rate.facilities) {
-            if !facility.runs_past(effective, state, id) {
+            if state.unissued.contains(id) || !facility.runs_past(effective, state, id) {
                 continue;
             }
             let covenant_default = default_rate.on_covenant_default
@@ -105,6 +112,13 @@ enum Facility<'a> {
 }
 
 impl Facility<'_> {
+    fn issue_date(self) -> Date {
+        match self {
+            Self::Loan(loan) => loan.issue_date,
+            Self::Revolver(revolver) => revolver.issue_date,
+        }
+    }
+
     fn interest_period_starts(self) -> Result<Vec<Date>> {
         Ok(match self {
             Self::Loan(loan) => loan.coupon_period_starts()?,

@@ -8,6 +8,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_fixed_income::bond::MakeWholeSpec;
+use finstack_quant_valuations_fixed_income::loan_terms::PrepaymentPurpose;
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
 };
@@ -56,7 +57,7 @@ fn price(
     let schedule = loan
         .raw_cashflow_schedule(market, ISSUE)
         .expect("fixed-rate schedule");
-    loan.prepayment_price(&schedule, market, exercise)
+    loan.prepayment_price(&schedule, market, exercise, PrepaymentPurpose::Ordinary)
 }
 
 #[test]

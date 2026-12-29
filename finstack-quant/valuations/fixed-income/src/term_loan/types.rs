@@ -1167,16 +1167,15 @@ impl TermLoan {
         crate::term_loan::cashflows::coupon_period_starts(self)
     }
 
-    /// Clean price the borrower pays to prepay on `exercise` from its own cash,
-    /// as a multiple of the principal repaid (`1.02` is 102% of par).
+    /// Clean price the borrower pays to prepay on `exercise`, as a multiple of the principal repaid (`1.02` is 102% of par).
     ///
     /// The provision in force applies: the last entry of `call_schedule` dated on
     /// or before `exercise`. A hard call pays its stated price. A make-whole pays
     /// the reference value of the remaining cashflows, floored at its stated
     /// price; it is linear in principal, so a part prepayment pays the same
-    /// multiple. A soft-call premium is owed only on a repricing, so an ordinary
-    /// prepayment under a soft call is at par, as is any prepayment of a loan
-    /// without a call schedule. Accrued interest is not included.
+    /// multiple. A soft call pays its stated price on a refinancing and par on an
+    /// ordinary prepayment. A loan without a call schedule is prepaid at par.
+    /// Accrued interest is not included.
     ///
     /// Returns `None` before the first entry, when the loan cannot be called.
     ///
@@ -1188,6 +1187,7 @@ impl TermLoan {
     ///   provisions read nothing from it.
     /// * `exercise` - Prepayment date. Cashflows due on or before it are not part
     ///   of a make-whole value.
+    /// * `purpose` - Whether the borrower repays from its own cash or refinances.
     ///
     /// # Errors
     ///
@@ -1199,6 +1199,7 @@ impl TermLoan {
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
         market: &finstack_quant_core::market_data::context::MarketContext,
         exercise: Date,
+        purpose: crate::loan_terms::PrepaymentPurpose,
     ) -> finstack_quant_core::Result<Option<f64>> {
         let Some(calls) = &self.call_schedule else {
             return Ok(Some(1.0));
@@ -1209,7 +1210,12 @@ impl TermLoan {
         let stated = call.price_pct_of_par / 100.0;
         let spec = match &call.call_type {
             super::spec::LoanCallType::Hard => return Ok(Some(stated)),
-            super::spec::LoanCallType::Soft => return Ok(Some(1.0)),
+            super::spec::LoanCallType::Soft => {
+                return Ok(Some(match purpose {
+                    crate::loan_terms::PrepaymentPurpose::Ordinary => 1.0,
+                    crate::loan_terms::PrepaymentPurpose::Refinancing => stated,
+                }));
+            }
             super::spec::LoanCallType::MakeWhole(spec) => spec,
         };
         let base_date = market.get_discount(&spec.reference_curve_id)?.base_date();

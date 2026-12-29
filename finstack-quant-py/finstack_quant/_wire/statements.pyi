@@ -1900,6 +1900,37 @@ class PricingTier(TypedDict):
     Highest metric value of the tier, inclusive. `None` on the last tier only.
     """
 
+class RefinancingLimitAtMost(TypedDict):
+    """
+    The metric must not exceed the limit, for example leverage.
+    """
+
+    at_most: float
+
+class RefinancingLimitAtLeast(TypedDict):
+    """
+    The metric must reach the limit, for example interest coverage.
+    """
+
+    at_least: float
+
+RefinancingLimit: TypeAlias = RefinancingLimitAtMost | RefinancingLimitAtLeast
+"""
+Limit of a [`RefinancingGate`]. A metric exactly on the limit passes.
+"""
+
+RefinancingStatus: TypeAlias = Literal[
+    "issued",
+    "gate_failed",
+    "gate_unavailable",
+    "maximum_too_small",
+    "not_callable",
+    "nothing_to_retire",
+]
+"""
+Whether a refinancing happened, and why not.
+"""
+
 class ReserveTargetSpecFixed(TypedDict):
     """
     Fixed target reserve balance in the waterfall currency.
@@ -2967,6 +2998,113 @@ class PricingGridSpec(TypedDict):
     threshold and takes every higher value.
     """
 
+class RefinancingGate(TypedDict):
+    """
+    The test a borrower must pass to refinance.
+    """
+
+    limit: RefinancingLimit
+    """
+    Limit in the units of `metric`.
+    """
+    metric: str
+    """
+    Node or formula read at the close of the period before the refinancing. It
+    may read that period's `cs.*` amounts.
+    """
+
+class RefinancingOutcome(TypedDict):
+    """
+    What became of one refinancing on its date.
+
+    The amounts are zero unless the status says that the replacement was issued.
+    """
+
+    date: DateWire
+    """
+    Refinancing date: the replacement's issue date.
+    """
+    fees: Money
+    """
+    Upfront fees of the replacement, paid from the proceeds.
+    """
+    gate_value: NotRequired[float | None]
+    """
+    Gate metric at the previous close, when there is a gate and a value.
+    """
+    issued: Money
+    """
+    Principal of the replacement.
+    """
+    new_money: Money
+    """
+    Proceeds left for the company: the new money, and any part of a cent by
+    which the issue was rounded up.
+    """
+    premium: Money
+    """
+    Call premium paid from the proceeds.
+    """
+    principal_repaid: Money
+    """
+    Principal of the retired debt paid from the proceeds.
+    """
+    proceeds: Money
+    """
+    Cash raised, after the replacement's discount and before its upfront fees.
+    """
+    replacement: str
+    """
+    Id of the replacement.
+    """
+    retires: str
+    """
+    Id of the retired debt.
+    """
+    status: RefinancingStatus
+    """
+    Whether it happened.
+    """
+    uncovered: Money
+    """
+    Principal due on the date that the proceeds did not cover. It stays an
+    ordinary claim on the company's cash.
+    """
+
+class RefinancingSpec(TypedDict):
+    """
+    New debt that retires one old debt in full, if the borrower qualifies.
+
+    The replacement is an ordinary debt instrument of the capital structure,
+    written in full. Its issue date is the refinancing date and its principal is a
+    maximum: the engine issues only what is needed, and nothing before that date or
+    when the refinancing does not happen.
+
+    On the retired debt's maturity the replacement pays the final principal. On an
+    earlier date the retired debt ends there: its remaining principal, its call
+    premium and the interest earned so far fall due. The replacement pays the
+    principal and the premium, and the company pays the interest from its own cash.
+    """
+
+    gate: NotRequired[RefinancingGate | None]
+    """
+    Test the borrower must pass. Without one the refinancing always goes ahead.
+    """
+    new_money: NotRequired[Money | None]
+    """
+    Cash to raise on top of the refinancing, in the replacement's currency. It
+    joins the period's cash pool.
+    """
+    replacement: str
+    """
+    Id of the new debt: a bond, or a term loan funded in one draw. It is in the
+    currency of the retired debt.
+    """
+    retires: str
+    """
+    Id of the debt to repay: a term loan, a bond or a deterministic revolver.
+    """
+
 class ReserveSpec(TypedDict):
     """
     Multi-period waterfall reserve account (for example a DSRA or cash-trap account).
@@ -3343,6 +3481,10 @@ class CapitalStructureCashflowsDict(TypedDict):
     tiers, default interest and covenant rate increases. Each takes effect
     on its own later date. Only periods with a change have an entry.
     """
+    refinancings: NotRequired[dict[str, list[RefinancingOutcome]]]
+    """
+    What became of each refinancing, in the period that contains its date.
+    """
     reporting_currency: NotRequired[Currency | None]
     """
     Reporting currency used for `totals` (if populated)
@@ -3419,6 +3561,11 @@ class CapitalStructureSpec(TypedDict):
     """
     Margin grids that reprice loans on a metric of the borrower, read at each
     period close. A facility can be in one grid only.
+    """
+    refinancings: NotRequired[list[RefinancingSpec]]
+    """
+    New debt that retires old debt on a date. The replacement is one of
+    `debt_instruments` and is issued only if its refinancing goes ahead.
     """
     reporting_currency: NotRequired[Currency | None]
     """
@@ -4171,6 +4318,11 @@ __all__ = [
     "RateConflictRule",
     "RateOptionType",
     "RateSpec",
+    "RefinancingGate",
+    "RefinancingLimit",
+    "RefinancingOutcome",
+    "RefinancingSpec",
+    "RefinancingStatus",
     "ReserveSpec",
     "ReserveTargetSpec",
     "ResultCell",

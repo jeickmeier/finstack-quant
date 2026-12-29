@@ -2,6 +2,21 @@
 
 ## Itemized changes
 
+### Statements capital: refinancing with new debt
+
+- **Refinancing:** `ModelBuilder.refinancing` retires a loan, bond or revolver
+  with a new loan or bond, at maturity or earlier at its call price. The new
+  debt's issue date is the refinancing date and its principal is a maximum; the
+  engine issues only what is needed.
+- **Gate:** an optional metric, such as leverage, read at the close of the
+  period before. If it fails, nothing is issued and the unpaid maturity shows
+  as arrears. Simulated paths each decide for themselves.
+- **Reporting:** `CapitalStructureCashflows.refinancings` gives the status, the
+  gate value and the use of the proceeds.
+- **Rust:** `CapitalStructureSpec` literals need `refinancings`.
+  `TermLoan::prepayment_price` takes a `PrepaymentPurpose`, because a soft call
+  premium is owed only on a refinancing. `Bond::redeem` is new.
+
 ### Statements capital: pricing grids and default interest
 
 - **Pricing grids:** `ModelBuilder.pricing_grid` (WASM `pricingGrid`) moves a

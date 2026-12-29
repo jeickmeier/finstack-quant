@@ -138,6 +138,7 @@ fn receive_swap_in_capital_structure_is_accepted() {
         covenants: None,
         pricing_grids: Vec::new(),
         default_rate: None,
+        refinancings: Vec::new(),
     });
     model
         .validate_semantics()
@@ -183,6 +184,7 @@ fn bond_accepts_default_waterfall_and_rejects_explicit_sweep() {
         covenants: None,
         pricing_grids: Vec::new(),
         default_rate: None,
+        refinancings: Vec::new(),
     };
     capital
         .validate()
@@ -265,6 +267,7 @@ fn prepayment_facilities_must_exist_and_called_loans_need_a_price() {
             covenants: None,
             pricing_grids: Vec::new(),
             default_rate: None,
+            refinancings: Vec::new(),
         };
 
     capital(FacilitySelection::Named(vec!["TL-PAR".into()]), None)
@@ -363,6 +366,7 @@ fn pik_elections_may_only_name_term_loans() {
         covenants: None,
         pricing_grids: Vec::new(),
         default_rate: None,
+        refinancings: Vec::new(),
     };
     capital("TL-PIK").validate().expect("a term loan target");
     let error = capital("TL-GHOST")
@@ -398,6 +402,7 @@ fn pay_swap_in_capital_structure_is_accepted() {
         covenants: None,
         pricing_grids: Vec::new(),
         default_rate: None,
+        refinancings: Vec::new(),
     });
     model
         .validate_semantics()
@@ -432,6 +437,7 @@ fn capital_structure_spec_validates_standalone() {
         covenants: None,
         pricing_grids: Vec::new(),
         default_rate: None,
+        refinancings: Vec::new(),
     };
     spec.validate().expect("Receive swaps are supported");
 }

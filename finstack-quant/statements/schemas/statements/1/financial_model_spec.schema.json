@@ -1718,6 +1718,13 @@
           },
           "type": "array"
         },
+        "refinancings": {
+          "description": "New debt that retires old debt on a date. The replacement is one of\n`debt_instruments` and is issued only if its refinancing goes ahead.",
+          "items": {
+            "$ref": "#/$defs/RefinancingSpec"
+          },
+          "type": "array"
+        },
         "reporting_currency": {
           "anyOf": [
             {
@@ -9527,6 +9534,99 @@
           "type": "object"
         }
       ]
+    },
+    "RefinancingGate": {
+      "additionalProperties": false,
+      "description": "The test a borrower must pass to refinance.",
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/RefinancingLimit",
+          "description": "Limit in the units of `metric`."
+        },
+        "metric": {
+          "description": "Node or formula read at the close of the period before the refinancing. It\nmay read that period's `cs.*` amounts.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "RefinancingLimit": {
+      "description": "Limit of a [`RefinancingGate`]. A metric exactly on the limit passes.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The metric must not exceed the limit, for example leverage.",
+          "properties": {
+            "at_most": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "at_most"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The metric must reach the limit, for example interest coverage.",
+          "properties": {
+            "at_least": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "at_least"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RefinancingSpec": {
+      "additionalProperties": false,
+      "description": "New debt that retires one old debt in full, if the borrower qualifies.\n\nThe replacement is an ordinary debt instrument of the capital structure,\nwritten in full. Its issue date is the refinancing date and its principal is a\nmaximum: the engine issues only what is needed, and nothing before that date or\nwhen the refinancing does not happen.\n\nOn the retired debt's maturity the replacement pays the final principal. On an\nearlier date the retired debt ends there: its remaining principal, its call\npremium and the interest earned so far fall due. The replacement pays the\nprincipal and the premium, and the company pays the interest from its own cash.\n\n# Examples\n\n```rust\nuse finstack_quant_statements::capital_structure::{\n    RefinancingGate, RefinancingLimit, RefinancingSpec,\n};\n\n// Refinance only if leverage closed the previous period at 5.0x or below.\nlet refinancing = RefinancingSpec {\n    retires: \"TERM-LOAN-B\".to_string(),\n    replacement: \"NEW-TERM-LOAN\".to_string(),\n    gate: Some(RefinancingGate {\n        metric: \"leverage\".to_string(),\n        limit: RefinancingLimit::AtMost(5.0),\n    }),\n    new_money: None,\n};\nrefinancing.validate()?;\n# Ok::<(), finstack_quant_statements::Error>(())\n```",
+      "properties": {
+        "gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefinancingGate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Test the borrower must pass. Without one the refinancing always goes ahead."
+        },
+        "new_money": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cash to raise on top of the refinancing, in the replacement's currency. It\njoins the period's cash pool."
+        },
+        "replacement": {
+          "description": "Id of the new debt: a bond, or a term loan funded in one draw. It is in the\ncurrency of the retired debt.",
+          "type": "string"
+        },
+        "retires": {
+          "description": "Id of the debt to repay: a term loan, a bond or a deterministic revolver.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "retires",
+        "replacement"
+      ],
+      "type": "object"
     },
     "ReserveSpec": {
       "additionalProperties": false,

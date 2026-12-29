@@ -973,6 +973,7 @@ mod tests {
             covenants: None,
             pricing_grids: Vec::new(),
             default_rate: None,
+            refinancings: Vec::new(),
         });
 
         let qs = [q(1), q(2), q(3), q(4)];

@@ -120,6 +120,7 @@ pub(crate) mod merton_mc_config;
 pub(crate) mod metrics;
 /// Bond pricing engines including tree-based and analytical methods.
 pub mod pricing;
+mod redemption;
 mod types;
 
 pub use cashflow_spec::CashflowSpec;
@@ -129,6 +130,7 @@ pub use metrics::price_yield_spread::asw::{asw_market_with_forward, asw_par_with
 pub use metrics::price_yield_spread::dm::DiscountMarginCalculator;
 #[doc(hidden)]
 pub use metrics::price_yield_spread::z_spread::ZSpreadCalculator;
+pub use redemption::BondRedemption;
 pub use types::construction::FloatingBondParams;
 pub use types::definitions::Bond;
 pub use types::definitions::BondBuilder;

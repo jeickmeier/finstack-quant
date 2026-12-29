@@ -14,7 +14,7 @@ use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::{MixedNodeBuilder, ModelBuilder};
 use finstack_quant_statements::capital_structure::{
-    CapitalStructureCovenantsSpec, DefaultRateSpec, PricingGridSpec, WaterfallSpec,
+    CapitalStructureCovenantsSpec, DefaultRateSpec, PricingGridSpec, RefinancingSpec, WaterfallSpec,
 };
 use finstack_quant_statements::source::{SourceMapping, SourceTable};
 use finstack_quant_statements::taxonomy::Taxonomy;
@@ -870,6 +870,27 @@ impl JsModelBuilder {
     ) -> Result<(), JsValue> {
         let spec: DefaultRateSpec = from_js_json(&default_rate, "defaultRate")?;
         self.builder_mut()?.default_rate(spec);
+        Ok(())
+    }
+
+    /// Retire one debt instrument with the proceeds of another.
+    ///
+    /// Twin of Python `ModelBuilder.refinancing` (Rust `ModelBuilder::refinancing`).
+    /// The new debt's issue date is the refinancing date and its principal is a
+    /// maximum: the engine issues what the old principal, a call premium, the new
+    /// debt's discount and fees, and any new money need. It is never issued if the
+    /// refinancing does not happen. Call it once per refinancing.
+    ///
+    /// @param refinancing - `RefinancingSpec` with the ids of the retired debt and its replacement, the optional gate on the previous period's close and optional new money (object or JSON).
+    /// @throws Error with kind `validation` if `refinancing` is malformed or the builder was consumed. Instruments, dates and the gate metric are checked at `build`.
+    #[wasm_bindgen(js_name = refinancing)]
+    pub fn refinancing(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.statements.RefinancingSpec | string")]
+        refinancing: JsValue,
+    ) -> Result<(), JsValue> {
+        let spec: RefinancingSpec = from_js_json(&refinancing, "refinancing")?;
+        self.builder_mut()?.refinancing(spec);
         Ok(())
     }
 

@@ -52,6 +52,11 @@
       "id": "STATEMENTS-CAPITAL-010",
       "title": "Pricing grids and default interest",
       "path": "10-loan-repricing.md"
+    },
+    {
+      "id": "STATEMENTS-CAPITAL-011",
+      "title": "Refinancing with new debt",
+      "path": "11-refinancing.md"
     }
   ],
   "files": [

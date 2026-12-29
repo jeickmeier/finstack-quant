@@ -18,8 +18,11 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::fixed_income::loan_terms::{
     CouponElection, FeeStep, MarginStep, PrincipalPosting, ProceedsSource,
 };
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use rust_decimal::Decimal;
+
+/// A debt or hedge instrument as the capital-structure runtime holds it.
+pub(crate) type Debt = std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument>;
 
 /// Period-level enforcement flags derived from uncured covenant breaches.
 #[derive(Debug, Clone, Default)]
@@ -40,7 +43,7 @@ pub(crate) struct ActiveCovenantFlags {
 ///
 /// This state is mutated by the waterfall engine during sequential evaluation
 /// and is therefore the runtime counterpart to the static [`WaterfallSpec`](super::WaterfallSpec).
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CapitalStructureState {
     /// Opening balances by instrument ID at the start of the current period
     pub(crate) opening_balances: IndexMap<String, Money>,
@@ -124,6 +127,18 @@ pub(crate) struct CapitalStructureState {
     /// Active waterfall/consequence enforcement flags from maintenance covenants.
     pub(crate) active_covenant_flags: ActiveCovenantFlags,
 
+    /// Replacement debt of a refinancing that has not been issued. It has no
+    /// balance and no cashflows.
+    pub(crate) unissued: IndexSet<String>,
+
+    /// Issued replacement debt with its final principal, in place of the
+    /// model's instrument, which states the maximum.
+    pub(crate) issued: IndexMap<String, Debt>,
+
+    /// Gate metric of each pending refinancing at the last period close, by
+    /// replacement id. Absent when the metric had no value.
+    pub(crate) gate_readings: IndexMap<String, f64>,
+
     /// Closed-loop maintenance covenant engine cloned atomically per path and period.
     pub(crate) covenant_engine: Option<finstack_quant_covenants::CovenantEngine>,
 }
@@ -175,6 +190,19 @@ impl CapitalStructureState {
             });
         }
         Ok((!margin.is_zero() || !fee.is_zero()).then_some(change))
+    }
+
+    /// The model's instruments, with each issued replacement at its final
+    /// principal.
+    pub(crate) fn current_instruments(
+        &self,
+        instruments: &IndexMap<String, Debt>,
+    ) -> IndexMap<String, Debt> {
+        let mut current = instruments.clone();
+        for (id, issued) in &self.issued {
+            current.insert(id.clone(), std::sync::Arc::clone(issued));
+        }
+        current
     }
 
     /// Get opening balance for an instrument, defaulting to zero if not present.

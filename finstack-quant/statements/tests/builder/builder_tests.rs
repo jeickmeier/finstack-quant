@@ -747,6 +747,7 @@ fn from_spec_roundtrip_preserves_complete_model_state() {
         covenants: None,
         pricing_grids: Vec::new(),
         default_rate: None,
+        refinancings: Vec::new(),
     });
     let expected = serde_json::to_value(&spec).unwrap();
 

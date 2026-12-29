@@ -600,6 +600,7 @@ def _statements(calls: _Calls) -> None:
         s.ModelBuilder.from_spec(debt).pricing_grid,
         {"facilities": "all_eligible", "metric": "leverage", "tiers": tiers},
     )
+    calls(s.ModelBuilder.from_spec(debt).refinancing, {"retires": "OLD", "replacement": "NEW"})
     calls(s.ModelBuilder.from_spec(debt).default_rate, {"facilities": "all_eligible", "margin_step_bp": "200"})
     calls(
         s.ModelBuilder.from_spec(debt).covenants,

@@ -638,3 +638,74 @@ def test_pricing_grid_without_an_open_last_tier_is_rejected() -> None:
     })
     with pytest.raises(ValueError, match="last tier"):
         builder.build()
+
+
+def _refinancing_model(leverage: float) -> statements.ModelBuilder:
+    # A 9.8m loan matures on 1 Oct 2025; its replacement pays a 2% fee.
+    quarters = ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+    builder = statements.ModelBuilder("refinancing").periods("2025Q1..Q4", None)
+    builder.value("leverage", [(period, leverage) for period in quarters])
+    builder.value("cash", [(period, 1_000_000.0) for period in quarters])
+    for name, amount, issue, maturity, fee in (
+        ("OLD", 9_800_000, date(2025, 1, 1), date(2025, 10, 1), 0.0),
+        ("NEW", 12_000_000, date(2025, 10, 1), date(2030, 10, 1), 0.02),
+    ):
+        loan = (
+            TermLoan
+            .builder()
+            .id(name)
+            .currency("USD")
+            .notional_limit(Money(amount, "USD"))
+            .issue_date(issue)
+            .maturity(maturity)
+            .rate(0.06)
+            .frequency("3M")
+            .quote_compounding("periodic(4)")
+            .day_count("30_360")
+            .yield_basis("act_365f")
+            .business_day_convention("unadjusted")
+            .stub("none")
+            .amortization("none")
+            .coupon_type("cash")
+            .settlement_days(0)
+            .discount_curve_id("USD-OIS")
+            .upfront_fee({"fraction_of_commitment": fee})
+            .build()
+        )
+        builder.add_debt(name, loan)
+    builder.waterfall(
+        statements.WaterfallSpec(
+            priority_of_payments=["fees", "interest", "amortization", "equity"],
+            available_cash_node="cash",
+        )
+    )
+    return builder
+
+
+@pytest.mark.parametrize(
+    ("leverage", "status", "new_debt", "arrears"),
+    [(5.0, "issued", 10_000_000.0, 0.0), (5.1, "gate_failed", 0.0, 8_947_000.0)],
+)
+def test_refinancing_depends_on_the_previous_close(
+    leverage: float, status: str, new_debt: float, arrears: float
+) -> None:
+    builder = _refinancing_model(leverage)
+    builder.refinancing(
+        refinancing={
+            "retires": "OLD",
+            "replacement": "NEW",
+            "gate": {"metric": "leverage", "limit": {"at_most": 5.0}},
+        }
+    )
+    flows = statements.Evaluator().evaluate(builder.build()).cs_cashflows
+    (outcome,) = flows.refinancings["2025Q4"]
+    assert (outcome["status"], outcome["gate_value"], outcome["date"]) == (status, leverage, "2025-10-01")
+    assert flows.get_component("debt_balance", "NEW", "2025Q4") == pytest.approx(new_debt, abs=0.01)
+    assert flows.get_component("principal_arrears", "OLD", "2025Q4") == pytest.approx(arrears, abs=0.01)
+
+
+def test_refinancing_names_an_unknown_replacement() -> None:
+    builder = _refinancing_model(4.0)
+    builder.refinancing({"retires": "OLD", "replacement": "OTHER"})
+    with pytest.raises(ValueError, match="'OTHER'"):
+        builder.build()

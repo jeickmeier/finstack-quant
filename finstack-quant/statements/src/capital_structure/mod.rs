@@ -113,6 +113,7 @@ pub(crate) mod oid;
 pub(crate) mod period_flows;
 mod pricing;
 mod principal;
+mod refinancing;
 pub(crate) mod residual_schedule;
 mod selector;
 mod state;
@@ -138,8 +139,11 @@ pub use pricing::{
     PricingTier,
 };
 pub(crate) use principal::PrincipalClaim;
+pub use refinancing::{
+    RefinancingGate, RefinancingLimit, RefinancingOutcome, RefinancingSpec, RefinancingStatus,
+};
 pub use selector::{CsComponent, CsScope};
-pub(crate) use state::CapitalStructureState;
+pub(crate) use state::{CapitalStructureState, Debt};
 pub use waterfall_spec::{
     CashTrapSpec, CashTrapTrigger, DistributionGateSpec, EcfStepDownSpec, EcfSweepSpec,
     EcfSweepTier, EcfTerm, FacilitySelection, PaymentClassSpec, PaymentPriority, PikElectionSpec,

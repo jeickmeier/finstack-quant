@@ -439,6 +439,16 @@ test('ModelBuilder capital-structure and registry steps build a valid model', ()
     repriced[method]({ facilities: 'all_eligible', ...terms });
     assert.throws(() => repriced.build(), setting);
   }
+  const refinanced = new statements.ModelBuilder('refinanced');
+  refinanced.periods('2025Q1..Q2');
+  refinanced.addDebt('BOND-3', {
+    schema: 'finstack_quant.instrument/1',
+    instrument: model.capital_structure.debt_instruments[0].spec,
+  });
+  refinanced.valueScalar('cash', { [Q1]: 1000.0 });
+  assert.throws(() => refinanced.refinancing({ retires: 'BOND-3' }));
+  refinanced.refinancing({ retires: 'BOND-3', replacement: 'BOND-4' });
+  assert.throws(() => refinanced.build(), /BOND-4/);
   assert.equal(debtModel.capital_structure.debt_instruments[0].id, 'BOND-3');
   // The whole catalogue is offered: build adds the metrics this model can
   // compute, over the subtotals its taxonomy derives, and leaves the rest out.

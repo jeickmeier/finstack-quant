@@ -500,6 +500,16 @@
           "description": "Loan pricing changes decided at the close of each period: pricing-grid\ntiers, default interest and covenant rate increases. Each takes effect\non its own later date. Only periods with a change have an entry.",
           "type": "object"
         },
+        "refinancings": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/RefinancingOutcome"
+            },
+            "type": "array"
+          },
+          "description": "What became of each refinancing, in the period that contains its date.",
+          "type": "object"
+        },
         "reporting_currency": {
           "anyOf": [
             {
@@ -3465,6 +3475,113 @@
         "carried"
       ],
       "type": "object"
+    },
+    "RefinancingOutcome": {
+      "additionalProperties": false,
+      "description": "What became of one refinancing on its date.\n\nThe amounts are zero unless the status says that the replacement was issued.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Refinancing date: the replacement's issue date."
+        },
+        "fees": {
+          "$ref": "#/$defs/Money",
+          "description": "Upfront fees of the replacement, paid from the proceeds."
+        },
+        "gate_value": {
+          "description": "Gate metric at the previous close, when there is a gate and a value.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "issued": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal of the replacement."
+        },
+        "new_money": {
+          "$ref": "#/$defs/Money",
+          "description": "Proceeds left for the company: the new money, and any part of a cent by\nwhich the issue was rounded up."
+        },
+        "premium": {
+          "$ref": "#/$defs/Money",
+          "description": "Call premium paid from the proceeds."
+        },
+        "principal_repaid": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal of the retired debt paid from the proceeds."
+        },
+        "proceeds": {
+          "$ref": "#/$defs/Money",
+          "description": "Cash raised, after the replacement's discount and before its upfront fees."
+        },
+        "replacement": {
+          "description": "Id of the replacement.",
+          "type": "string"
+        },
+        "retires": {
+          "description": "Id of the retired debt.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RefinancingStatus",
+          "description": "Whether it happened."
+        },
+        "uncovered": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal due on the date that the proceeds did not cover. It stays an\nordinary claim on the company's cash."
+        }
+      },
+      "required": [
+        "retires",
+        "replacement",
+        "date",
+        "status",
+        "issued",
+        "proceeds",
+        "fees",
+        "principal_repaid",
+        "premium",
+        "uncovered",
+        "new_money"
+      ],
+      "type": "object"
+    },
+    "RefinancingStatus": {
+      "description": "Whether a refinancing happened, and why not.",
+      "oneOf": [
+        {
+          "const": "issued",
+          "description": "The replacement was issued.",
+          "type": "string"
+        },
+        {
+          "const": "gate_failed",
+          "description": "The gate metric was on the wrong side of its limit.",
+          "type": "string"
+        },
+        {
+          "const": "gate_unavailable",
+          "description": "The gate metric had no value at the previous close, or there was no\nprevious period.",
+          "type": "string"
+        },
+        {
+          "const": "maximum_too_small",
+          "description": "An early refinancing needed more than the replacement's maximum. At\nmaturity the maximum is issued instead and `uncovered` is the rest.",
+          "type": "string"
+        },
+        {
+          "const": "not_callable",
+          "description": "The retired debt could not be called on the date.",
+          "type": "string"
+        },
+        {
+          "const": "nothing_to_retire",
+          "description": "The retired debt had no principal left.",
+          "type": "string"
+        }
+      ]
     },
     "ResultCell": {
       "additionalProperties": false,

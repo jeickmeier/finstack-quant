@@ -1127,6 +1127,7 @@
     "fx_conversions",
     "prepayments",
     "pricing_changes",
+    "refinancings",
     "reporting_currency",
     "reserve_balances",
     "reserve_funding",
@@ -1151,6 +1152,7 @@
     "fx_policy",
     "meta",
     "pricing_grids",
+    "refinancings",
     "reporting_currency",
     "waterfall"
   ],
@@ -7735,6 +7737,24 @@
     "summary_config"
   ],
   "ReferenceReturn": ["duration", "total_return"],
+  "RefinancingGate": ["limit", "metric"],
+  "RefinancingLimit": [],
+  "RefinancingOutcome": [
+    "date",
+    "fees",
+    "gate_value",
+    "issued",
+    "new_money",
+    "premium",
+    "principal_repaid",
+    "proceeds",
+    "replacement",
+    "retires",
+    "status",
+    "uncovered"
+  ],
+  "RefinancingSpec": ["gate", "new_money", "replacement", "retires"],
+  "RefinancingStatus": [],
   "RegimeFit": [
     "coefficients",
     "durations",

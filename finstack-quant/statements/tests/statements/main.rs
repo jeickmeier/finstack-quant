@@ -30,6 +30,7 @@ mod monte_carlo_capital_structure;
 mod normalization_bridges;
 mod production_reporting_audit;
 mod proptest_evaluator;
+mod refinancing;
 mod registry_dynamic;
 mod schema_contract;
 mod senior_review_builder;

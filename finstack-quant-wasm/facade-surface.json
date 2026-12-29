@@ -4996,6 +4996,7 @@
       "periods",
       "periodsExplicit",
       "pricingGrid",
+      "refinancing",
       "removeNode",
       "replaceNode",
       "reportingCurrency",

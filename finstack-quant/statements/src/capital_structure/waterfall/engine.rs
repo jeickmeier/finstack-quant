@@ -46,6 +46,9 @@ pub(crate) struct WaterfallRuntimeMeta {
     /// `prepayment_eligible = true` at par and derive revolver eligibility from
     /// `breakdown.undrawn_capacity` / `breakdown.commitment`.
     pub(crate) instruments: IndexMap<String, InstrumentWaterfallMeta>,
+    /// Refinancings decided for the period. The proceeds of an issued one repay
+    /// the retired debt before any priority runs.
+    pub(crate) refinancings: Vec<crate::capital_structure::RefinancingOutcome>,
 }
 
 /// Result of executing the waterfall for a single period.
@@ -71,7 +74,8 @@ pub(crate) struct WaterfallPeriodResult {
     /// priority order.
     pub(crate) prepayments: Vec<crate::capital_structure::PrepaymentOutcome>,
     /// Cash the waterfall allocated from: pre-debt-service cash plus dynamic
-    /// revolver draws, floored at zero, in the waterfall's currency. With the
+    /// revolver draws, floored at zero, plus reserve releases and the proceeds of
+    /// refinancings, in the waterfall's currency. With the
     /// allocations in `flows` it satisfies
     /// `fees + cash interest + principal + prepayment premium + reserve funding +
     /// equity + retained == available cash`.
@@ -602,8 +606,41 @@ pub(crate) fn execute_waterfall(
             call_cost,
             revolver_draw_capacity,
             revolver_repay_eligible,
+            refinanced_fees: zero,
         });
     }
+
+    // --- Step 3b: Refinancings ---
+    //
+    // Proceeds pay the replacement's own fees and the retired debt directly.
+    // Those payments are no claims on the pool; only what is left joins it.
+    let mut refinanced_cash = zero_cash;
+    let mut new_money = zero_cash;
+    for refinancing in runtime
+        .refinancings
+        .iter()
+        .filter(|outcome| outcome.status == crate::capital_structure::RefinancingStatus::Issued)
+    {
+        for s in &mut staged {
+            if s.instrument_id == refinancing.replacement {
+                s.breakdown.fees = s.breakdown.fees.checked_sub(refinancing.fees)?;
+                s.refinanced_fees = refinancing.fees;
+            }
+            if s.instrument_id == refinancing.retires {
+                let repaid = refinancing.principal_repaid;
+                s.principal.pay_scheduled(repaid)?;
+                s.breakdown.principal_payment = repaid;
+                s.breakdown.scheduled_principal = Some(repaid);
+                s.breakdown.prepayment_premium = Some(refinancing.premium);
+                s.scheduled_principal = s.principal.get_scheduled_capacity()?;
+            }
+        }
+        refinanced_cash = refinanced_cash
+            .checked_add(refinancing.proceeds)?
+            .checked_sub(refinancing.new_money)?;
+        new_money = new_money.checked_add(refinancing.new_money)?;
+    }
+    let raw_cash = raw_cash.checked_add(new_money)?;
 
     // --- Step 4a: Debt-service reserve draws (before revolver auto-draw or shortfalls) ---
     // Seed any uninitialized reserve accounts from their opening balances and
@@ -1300,10 +1337,17 @@ pub(crate) fn execute_waterfall(
             }
         }
 
+        for s in &mut staged {
+            s.breakdown.fees = s.breakdown.fees.checked_add(s.refinanced_fees)?;
+        }
+
         // Whatever cash survives the priority stack is the residual. Total
-        // sources (operating pool + revolver draws + reserve releases) reconcile
-        // exactly to total uses (debt service + reserve funding + equity + retained).
-        available_cash = floored_operating.checked_add(total_reserve_release)?;
+        // sources (operating pool + revolver draws + reserve releases +
+        // refinancing proceeds) reconcile exactly to total uses (debt service +
+        // reserve funding + equity + retained).
+        available_cash = floored_operating
+            .checked_add(total_reserve_release)?
+            .checked_add(refinanced_cash)?;
         let mut uses = equity_distribution
             .checked_add(retained_cash)?
             .checked_add(total_reserve_funding)?;
@@ -1351,6 +1395,7 @@ pub(crate) fn execute_waterfall(
             call_cost: _,
             revolver_draw_capacity: _,
             revolver_repay_eligible: _,
+            refinanced_fees: _,
         } = s;
         let currency = breakdown.interest_expense_cash.currency();
         let zero = Money::from((0_i64, currency));

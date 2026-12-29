@@ -109,6 +109,7 @@ fn model_of(
         covenants: None,
         pricing_grids: Vec::new(),
         default_rate: None,
+        refinancings: Vec::new(),
     });
     model
 }
