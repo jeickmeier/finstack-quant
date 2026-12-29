@@ -24,7 +24,8 @@ use wasm_bindgen::prelude::*;
 /// commodity and FX deltas use a relative 1% price increase. Vega is
 /// volatility-scaled (sigma * dV/dsigma). Curvature pairs `(cvrUp, cvrDown)`
 /// follow the MAR21.5 loss-positive convention
-/// (`CVR = -(V(x ± RW) - V(x) - RW * s_k)`; positive = excess loss beyond
+/// (`CVR_up = -(V(x + RW) - V(x) - RW * s_k)`,
+/// `CVR_down = -(V(x - RW) - V(x) + RW * s_k)`; positive = excess loss beyond
 /// delta). DRC amounts are signed JTD notionals before LGD.
 /// RRAO amounts are gross notionals. Bucket numbers are 1-based.
 ///

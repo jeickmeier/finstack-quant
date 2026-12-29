@@ -1268,7 +1268,9 @@ class SaCcrEngine:
         ValueError
             If netting-set amounts or trade numeric fields are non-finite, a
             threshold or MTA is negative, a margined MPOR is below its floor,
-            any trade has ``start_date > end_date``, or a trade's direction and
+            any trade has ``start_date > end_date``, any trade is matured
+            (``end_date < as_of``) or has an expired option
+            (``option_maturity_date < as_of``), or a trade's direction and
             supervisory-delta fields are inconsistent.
 
         Examples

@@ -9,7 +9,7 @@ use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, adjust, calendar_by_id_strict,
 };
 use finstack_quant_core::money::Money;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use tracing::debug;
 
 /// Tracks settled variation-margin collateral separately from agreed in-flight
@@ -365,27 +365,38 @@ impl VmCalculator {
             )?;
         }
 
-        let mut scheduled = if matches!(self.csa.vm_params.frequency, MarginTenor::OnDemand) {
-            None
-        } else {
-            let last_call_date = self.adjust_to_business_day(last_val_date)?;
-            Some(
-                self.margin_call_dates(first_date, last_call_date)?
+        let observations: Vec<(Date, Date, Money)> =
+            if matches!(self.csa.vm_params.frequency, MarginTenor::OnDemand) {
+                let mut obs = Vec::with_capacity(exposures.len());
+                for &(val_date, exposure) in exposures {
+                    obs.push((self.adjust_to_business_day(val_date)?, val_date, exposure));
+                }
+                obs
+            } else {
+                let last_call_date = self.adjust_to_business_day(last_val_date)?;
+                let scheduled: BTreeSet<Date> = self
+                    .margin_call_dates(first_date, last_call_date)?
                     .into_iter()
-                    .collect::<BTreeSet<Date>>(),
-            )
-        };
+                    .collect();
+                // Exposures are strictly increasing in val_date, so overwriting
+                // on rolled call_date keeps the latest mark for that day.
+                let mut coalesced: BTreeMap<Date, (Date, Money)> = BTreeMap::new();
+                for &(val_date, exposure) in exposures {
+                    let call_date = self.adjust_to_business_day(val_date)?;
+                    if scheduled.contains(&call_date) {
+                        coalesced.insert(call_date, (val_date, exposure));
+                    }
+                }
+                coalesced
+                    .into_iter()
+                    .map(|(call_date, (val_date, exposure))| (call_date, val_date, exposure))
+                    .collect()
+            };
 
         let mut calls = Vec::new();
         let mut ledger = VmSettlementLedger::new(initial_collateral);
 
-        for &(val_date, exposure) in exposures {
-            let call_date = self.adjust_to_business_day(val_date)?;
-            if let Some(ref mut dates) = scheduled
-                && !dates.remove(&call_date)
-            {
-                continue;
-            }
+        for (call_date, val_date, exposure) in observations {
             ledger.settle_due(call_date)?;
             let credited_collateral = ledger.credited_balance()?;
             let result = self.calculate(exposure, credited_collateral, val_date)?;
@@ -1194,5 +1205,42 @@ mod tests {
                 .margin_call_dates(test_date(2025, 7, 11), test_date(2025, 6, 27))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn generate_margin_calls_coalesces_rolled_dates_to_latest_observation() {
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+        let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
+        csa.vm_params.mta = usd(0);
+        let calc = VmCalculator::new(csa);
+
+        // Sat 2025-01-11, Sun 2025-01-12, and Mon 2025-01-13 all roll onto Mon 2025-01-13.
+        let calls_with_mon = calc
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 11), usd(2_000_000)),
+                    (test_date(2025, 1, 12), usd(3_000_000)),
+                    (test_date(2025, 1, 13), usd(4_000_000)),
+                ],
+                usd(0),
+            )
+            .expect("Sat..Mon daily calls");
+        assert_eq!(calls_with_mon.len(), 1);
+        assert_eq!(calls_with_mon[0].call_date, test_date(2025, 1, 13));
+        assert_eq!(calls_with_mon[0].amount, usd(4_000_000));
+
+        // Without Monday's mark, Sunday's latest weekend mark governs Monday's call.
+        let calls_weekend_only = calc
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 11), usd(2_000_000)),
+                    (test_date(2025, 1, 12), usd(3_000_000)),
+                ],
+                usd(0),
+            )
+            .expect("Sat..Sun daily calls");
+        assert_eq!(calls_weekend_only.len(), 1);
+        assert_eq!(calls_weekend_only[0].call_date, test_date(2025, 1, 13));
+        assert_eq!(calls_weekend_only[0].amount, usd(3_000_000));
     }
 }

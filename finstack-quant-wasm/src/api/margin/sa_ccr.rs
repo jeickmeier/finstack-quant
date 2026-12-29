@@ -160,7 +160,7 @@ impl JsSaCcrEngine {
     /// @param trades - Array (or JSON) of `SaCcrTrade` objects in the netting set; empty gives zero EAD.
     /// @param config - `SaCcrNettingSetConfig` (object or JSON) with the valuation date and collateral terms.
     /// @returns The `EadResult` as a plain object: `ead`, pre-cap `rc`, `pfe`, `multiplier`, the aggregate and per-asset-class add-ons, `alpha`, `maturity_factor`, `pre_cap_ead`, `unmargined_cap` (when margined), and `is_capped`.
-    /// @throws FinstackError if `config` or a trade is malformed or fails validation: a non-finite amount, a negative threshold or MTA, a trade with `start_date > end_date`, or inconsistent direction, supervisory delta and option type.
+    /// @throws FinstackError if `config` or a trade is malformed or fails validation: a non-finite amount, a negative threshold or MTA, a trade with `start_date > end_date`, a matured trade (`end_date < as_of`), an expired option (`option_maturity_date < as_of`), or inconsistent direction, supervisory delta and option type.
     #[wasm_bindgen(js_name = calculateEad, unchecked_return_type = "EadResult")]
     pub fn calculate_ead(
         &self,

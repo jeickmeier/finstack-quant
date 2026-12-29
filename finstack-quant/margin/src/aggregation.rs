@@ -295,12 +295,19 @@ mod tests {
         assert_eq!(inter_bucket_pairwise(&[], |_, _| 0.5), 0.0);
         assert_eq!(inter_bucket_pairwise(&[(3.0, 2.0)], |_, _| 0.5), 3.0);
 
-        // Scale homogeneity across 1e-200, 1.0, 1e200.
+        // Scale homogeneity across 1e-200, 1.0, 1e200 against fixed independent sqrt(24).
         let unit = inter_bucket_pairwise(&[(3.0, 2.0), (4.0, -1.0)], |_, _| 0.25);
         let tiny = inter_bucket_pairwise(&[(3e-200, 2e-200), (4e-200, -1e-200)], |_, _| 0.25);
         let huge = inter_bucket_pairwise(&[(3e200, 2e200), (4e200, -1e200)], |_, _| 0.25);
-        assert!((tiny - unit * 1e-200).abs() <= 1e-214);
-        assert!((huge - unit * 1e200).abs() / huge < 1e-14);
+        const EXPECTED_UNIT: f64 = 4.898_979_485_566_356;
+        const EXPECTED_TINY: f64 = 4.898_979_485_566_356e-200;
+        const EXPECTED_HUGE: f64 = 4.898_979_485_566_356e200;
+        assert!((unit - EXPECTED_UNIT).abs() <= 1e-14, "got unit={unit}");
+        assert!((tiny - EXPECTED_TINY).abs() <= 1e-214, "got tiny={tiny}");
+        assert!(
+            (huge - EXPECTED_HUGE).abs() / EXPECTED_HUGE < 1e-14,
+            "got huge={huge}"
+        );
 
         // Nearly cancelling off-diagonal buckets match an exact ordered double sum.
         let cancelling = [(1.0, 1e8), (1.0, -1e8), (3.0, 2.0)];

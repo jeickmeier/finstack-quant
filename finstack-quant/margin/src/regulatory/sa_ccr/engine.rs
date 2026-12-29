@@ -93,8 +93,10 @@ impl SaCcrEngine {
     /// # Errors
     ///
     /// Returns an error if `config` or any trade fails validation (including
-    /// `start_date > end_date`), if entity supervisory categories conflict, or
-    /// if any intermediate or final exposure overflows.
+    /// `start_date > end_date`, matured trades with `end_date < as_of`, or
+    /// expired options with `option_maturity_date < as_of`), if entity
+    /// supervisory categories conflict, or if any intermediate or final
+    /// exposure overflows.
     ///
     /// # References
     ///
@@ -107,6 +109,20 @@ impl SaCcrEngine {
         config.validate()?;
         for trade in trades {
             trade.validate()?;
+            if trade.end_date < config.as_of {
+                return Err(Error::Validation(format!(
+                    "SA-CCR trade {}: matured end_date ({}) precedes valuation date ({}); exclude matured trades or model unresolved settlement exposure explicitly",
+                    trade.trade_id, trade.end_date, config.as_of
+                )));
+            }
+            if let Some(expiry) = trade.option_maturity_date
+                && expiry < config.as_of
+            {
+                return Err(Error::Validation(format!(
+                    "SA-CCR trade {}: expired option_maturity_date ({}) precedes valuation date ({}); exclude expired options or model unresolved settlement exposure explicitly",
+                    trade.trade_id, expiry, config.as_of
+                )));
+            }
         }
         let mut entities = BTreeMap::new();
         for trade in trades {
@@ -1302,5 +1318,90 @@ mod tests {
         assert!((marg.unmargined_cap.expect("cap") - 560.0).abs() < 1e-10);
         assert!((marg.ead - 560.0).abs() < 1e-10);
         assert!(marg.is_capped);
+    }
+
+    #[test]
+    fn calculate_ead_rejects_matured_trades_and_expired_options() {
+        let engine = SaCcrEngine::default();
+        let as_of = make_date(2025, 1, 15);
+        let yesterday = make_date(2025, 1, 14);
+        let next_year = make_date(2026, 1, 15);
+        let start = make_date(2024, 12, 15);
+        let cfg = SaCcrNettingSetConfig::unmargined(
+            NettingSetId::bilateral("BANK_A", "CSA-MAT"),
+            0.0,
+            as_of,
+        );
+
+        let matured = SaCcrTrade {
+            trade_id: "MATURED-IR".into(),
+            asset_class: SaCcrAssetClass::InterestRate,
+            notional: 1_000_000.0,
+            start_date: start,
+            end_date: yesterday,
+            underlier: "USD-SOFR".into(),
+            hedging_set: "USD".into(),
+            direction: 1.0,
+            supervisory_delta: 1.0,
+            mtm: 0.0,
+            is_option: false,
+            option_type: None,
+            supervisory_category: None,
+            option_maturity_date: None,
+        };
+        let err = engine
+            .calculate_ead(&[matured], &cfg)
+            .expect_err("matured trade must be rejected");
+        assert!(
+            matches!(err, Error::Validation(ref msg) if msg.contains("matured end_date")),
+            "unexpected error: {err:?}"
+        );
+
+        let expired_option = SaCcrTrade {
+            trade_id: "EXPIRED-OPT".into(),
+            asset_class: SaCcrAssetClass::InterestRate,
+            notional: 1_000_000.0,
+            start_date: start,
+            end_date: next_year,
+            underlier: "USD-SOFR".into(),
+            hedging_set: "USD".into(),
+            direction: 1.0,
+            supervisory_delta: 0.5,
+            mtm: 0.0,
+            is_option: true,
+            option_type: Some(SaCcrOptionType::CallLong),
+            supervisory_category: None,
+            option_maturity_date: Some(yesterday),
+        };
+        let opt_err = engine
+            .calculate_ead(&[expired_option], &cfg)
+            .expect_err("expired option must be rejected");
+        assert!(
+            matches!(opt_err, Error::Validation(ref msg) if msg.contains("expired option_maturity_date")),
+            "unexpected error: {opt_err:?}"
+        );
+
+        let live_one_day = SaCcrTrade {
+            trade_id: "LIVE-1D".into(),
+            asset_class: SaCcrAssetClass::InterestRate,
+            notional: 1_000_000.0,
+            start_date: as_of,
+            end_date: make_date(2025, 1, 16),
+            underlier: "USD-SOFR".into(),
+            hedging_set: "USD".into(),
+            direction: 1.0,
+            supervisory_delta: 1.0,
+            mtm: 0.0,
+            is_option: false,
+            option_type: None,
+            supervisory_category: None,
+            option_maturity_date: None,
+        };
+        let live_res = engine
+            .calculate_ead(&[live_one_day], &cfg)
+            .expect("live 1-day trade must still succeed with 0.04 floor");
+        // 1,000,000 * SD(0.04) * MF_unm(0.2) * SF(0.005) = 40.0, EAD = 1.4 * 40.0 = 56.0.
+        assert!((live_res.add_on_aggregate - 40.0).abs() < 1e-10);
+        assert!((live_res.ead - 56.0).abs() < 1e-10);
     }
 }

@@ -537,9 +537,19 @@ mod tests {
                 ],
                 &cfg,
             );
+            // Offline 60-digit analytical references (CRE52.34/48/57):
+            // d1 = 0.344909874801795829, d2 = 2.785840471498843855, d3 = 7.872709806190663970,
+            // SF * sqrt(d1^2 + d2^2 + d3^2 + 1.4*d1*d2 + 1.4*d2*d3 + 0.6*d1*d3) = 0.05087701429437504.
+            const EXPECTED_IR_UNIT: f64 = 0.050_877_014_294_375_04;
+            const EXPECTED_IR_1E200: f64 = 5.087_701_429_437_504e198;
             assert!(
-                ir_ao.is_finite() && (ir_ao - ir_unit * 1e200).abs() / ir_ao < 1e-13,
-                "IR 1e200 add-on={ir_ao}, unit={ir_unit}"
+                ir_unit.is_finite()
+                    && (ir_unit - EXPECTED_IR_UNIT).abs() / EXPECTED_IR_UNIT < 1e-13,
+                "IR unit add-on={ir_unit}"
+            );
+            assert!(
+                ir_ao.is_finite() && (ir_ao - EXPECTED_IR_1E200).abs() / EXPECTED_IR_1E200 < 1e-13,
+                "IR 1e200 add-on={ir_ao}"
             );
 
             // Non-IR FX 1e200 notional.
