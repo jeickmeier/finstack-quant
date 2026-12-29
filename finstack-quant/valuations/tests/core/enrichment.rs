@@ -24,8 +24,8 @@ fn spread_equivalent_metric_preserves_selected_custom_registry() {
     // Offline USD DCF for the zero-recovery bond. Bisection of the
     // semiannual zero-spread equation at T+1 gives 202.15734356 bp.
     assert!((result.value.amount() - 1043.7642633767).abs() < 1e-8);
-    assert!((result.measures["z_spread"] - 0.020215734356).abs() < 1e-9);
-    assert!((result.measures["dv01"] - (-0.479526862551)).abs() < 1e-9);
+    assert!((result.get_measures()["z_spread"] - 0.020215734356).abs() < 1e-9);
+    assert!((result.get_measures()["dv01"] - (-0.479526862551)).abs() < 1e-9);
     assert_eq!(
         calls.load(Ordering::Relaxed),
         3,

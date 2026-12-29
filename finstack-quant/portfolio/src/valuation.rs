@@ -79,12 +79,8 @@ pub struct PositionValue {
     ///
     /// A portfolio metric list is a menu offered to a heterogeneous book (see
     /// [`RequestedMetrics`]), so this records the per-position narrowing that
-    /// makes such a list usable. It is not a failure report: unlike
-    /// [`PortfolioValuation::degraded_positions`] and
-    /// [`PortfolioMetrics::skipped_metrics`](crate::metrics::PortfolioMetrics::skipped_metrics),
-    /// nothing here could have been computed and was not. An entry means the
-    /// model gives this instrument type no such exposure, so the position
-    /// contributes nothing to that metric's portfolio total by construction.
+    /// makes such a list usable. The position contributes nothing to the
+    /// portfolio total for an inapplicable metric.
     ///
     /// Listed in menu order. Empty for a position that supports the whole menu.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -673,11 +669,11 @@ mod tests {
         let value = &standard.position_values["POS_COMPOSITE"];
         assert!(value.inapplicable_metrics.is_empty(), "{value:?}");
         assert!(value.risk_metrics_complete);
-        let measures = &value
+        let measures = value
             .valuation_result
             .as_ref()
             .expect("valuation result")
-            .measures;
+            .get_measures();
         assert!(measures.contains_key(&MetricId::Dv01), "{measures:?}");
 
         let with_ytm = value_portfolio(

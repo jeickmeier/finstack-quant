@@ -379,7 +379,12 @@ fn check_reference(
             reference.bounds.par_rate_decimal,
         ),
     ] {
-        close(metric.as_str(), result.measures[&metric], expected, bound);
+        close(
+            metric.as_str(),
+            result.get_measures()[&metric],
+            expected,
+            bound,
+        );
     }
     let schedule = swap.cashflow_schedule(market, as_of).unwrap();
     assert_eq!(
@@ -421,7 +426,7 @@ fn check_reference(
             1e-5,
         );
     }
-    json!({"value": pv, "metrics": result.measures, "cashflows": schedule})
+    json!({"value": pv, "metrics": result.get_measures(), "cashflows": schedule})
 }
 
 #[test]
@@ -456,12 +461,12 @@ fn ois_baseline_retained_tenors_match_coupon_and_dv01_references() {
             .price_with_metrics(&market, as_of, &requested, PricingOptions::default())
             .unwrap();
         for metric in &requested {
-            assert!(result.measures[metric].is_finite());
+            assert!(result.get_measures()[metric].is_finite());
         }
         let [expected_dv01, dv01_bound]: [f64; 2] = reference(&format!("baseline_{tenor}_risk"));
         close(
             "combined DV01 USD/bp",
-            result.measures[&MetricId::Dv01],
+            result.get_measures()[&MetricId::Dv01],
             expected_dv01,
             dv01_bound,
         );
@@ -473,7 +478,7 @@ fn ois_baseline_retained_tenors_match_coupon_and_dv01_references() {
                 "base": {"reference": base_reference, "actual": base_output},
                 "up": {"reference": up_reference, "actual": up_output},
                 "down": {"reference": down_reference, "actual": down_output},
-                "dv01": {"expected_usd_per_bp": expected_dv01, "actual_usd_per_bp": result.measures[&MetricId::Dv01], "absolute_bound_usd_per_bp": dv01_bound},
+                "dv01": {"expected_usd_per_bp": expected_dv01, "actual_usd_per_bp": result.get_measures()[&MetricId::Dv01], "absolute_bound_usd_per_bp": dv01_bound},
             }),
         );
     }

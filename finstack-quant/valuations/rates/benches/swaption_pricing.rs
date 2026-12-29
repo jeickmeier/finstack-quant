@@ -396,12 +396,12 @@ fn bench_swaption_greeks(c: &mut Criterion) {
                     },
                     |result| {
                         assert_usd(&result.value);
-                        assert!(result.measures.values().all(|value| value.is_finite()));
+                        assert!(result.get_measures().values().all(|value| value.is_finite()));
                         let [delta,gamma,vega,theta] = *expected;
-                        assert!((result.measures[&MetricId::Delta] - delta).abs() < 1e-5);
-                        assert!((result.measures[&MetricId::Gamma] - gamma).abs() < 1e-3);
-                        assert!((result.measures[&MetricId::Vega] - vega).abs() < 1e-7);
-                        assert!((result.measures[&MetricId::Theta] - theta).abs() < 1e-7);
+                        assert!((result.get_measures()[&MetricId::Delta] - delta).abs() < 1e-5);
+                        assert!((result.get_measures()[&MetricId::Gamma] - gamma).abs() < 1e-3);
+                        assert!((result.get_measures()[&MetricId::Vega] - vega).abs() < 1e-7);
+                        assert!((result.get_measures()[&MetricId::Theta] - theta).abs() < 1e-7);
                     },
                 );
             },
@@ -471,23 +471,26 @@ fn bench_swaption_metric_reuse(c: &mut Criterion) {
                     assert_eq!(result.value, price(&[]).value);
                     for id in menu {
                         let standalone = price(std::slice::from_ref(id));
-                        let value = result.measures[id];
+                        let value = result.get_measures()[id];
                         assert!(value.is_finite() && value != 0.0);
-                        assert_eq!(value, standalone.measures[id]);
+                        assert_eq!(value, standalone.get_measures()[id]);
                     }
                     if option.id() == european.id() {
                         assert!((result.value.amount() - 272_023.475_605_315_4).abs() < 1e-7);
                         if !menu.is_empty() {
                             assert!(
-                                (result.measures[&MetricId::Delta] - 30_496_418.987_253_584).abs()
+                                (result.get_measures()[&MetricId::Delta] - 30_496_418.987_253_584)
+                                    .abs()
                                     < 1e-5
                             );
                             assert!(
-                                (result.measures[&MetricId::Gamma] - 1_507_158_504.098_089).abs()
+                                (result.get_measures()[&MetricId::Gamma] - 1_507_158_504.098_089)
+                                    .abs()
                                     < 1e-3
                             );
                             assert!(
-                                (result.measures[&MetricId::Vega] - 8_540.799_948_367_874).abs()
+                                (result.get_measures()[&MetricId::Vega] - 8_540.799_948_367_874)
+                                    .abs()
                                     < 1e-7
                             );
                         }
@@ -500,11 +503,13 @@ fn bench_swaption_metric_reuse(c: &mut Criterion) {
                         assert!((result.value.amount() - 172_848.888_862_520_8).abs() <= 350.0);
                         if menu.contains(&MetricId::Dv01) {
                             assert!(
-                                (result.measures[&MetricId::Delta] - 14_061_817.598_796_189).abs()
+                                (result.get_measures()[&MetricId::Delta] - 14_061_817.598_796_189)
+                                    .abs()
                                     <= 300_000.0
                             );
                             assert!(
-                                (result.measures[&MetricId::Dv01] - 1_406.181_759_879_618_8).abs()
+                                (result.get_measures()[&MetricId::Dv01] - 1_406.181_759_879_618_8)
+                                    .abs()
                                     <= 30.0
                             );
                         }

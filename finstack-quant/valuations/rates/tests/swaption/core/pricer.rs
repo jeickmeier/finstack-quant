@@ -155,7 +155,11 @@ fn test_bermudan_pricer_cached_model_sets_measure() {
     });
     let result = pricer.price_dyn(&swaption, &market, as_of).unwrap();
 
-    let used_cached = result.measures.get("used_cached_model").copied().unwrap();
+    let used_cached = result
+        .get_measures()
+        .get("used_cached_model")
+        .copied()
+        .unwrap();
     assert_eq!(used_cached, 1.0);
     assert!(result.value.amount() >= 0.0);
 }

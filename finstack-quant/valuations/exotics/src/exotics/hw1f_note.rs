@@ -207,7 +207,7 @@ impl<N: Hw1fNote> Pricer for Hw1fNotePricer<N> {
         finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(
             &mut result,
             &estimate,
-        );
+        )?;
         Ok(result)
     }
 

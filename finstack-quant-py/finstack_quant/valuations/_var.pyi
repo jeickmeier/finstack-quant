@@ -108,7 +108,6 @@ def calculate_var(
     ... ]
     >>> history = MarketHistory(
     ...     as_of,
-    ...     2,
     ...     [{"date": "2023-12-29", "shifts": shift(0.0010)}, {"date": "2023-12-28", "shifts": shift(-0.0005)}],
     ... )
     >>> one = calculate_var([bond("A")], market, history, as_of)

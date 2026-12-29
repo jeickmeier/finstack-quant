@@ -33,14 +33,6 @@ fn usd_ois_market(as_of: finstack_quant_core::dates::Date) -> Result<MarketConte
         .expect("insert market curve"))
 }
 
-fn history_from_scenarios(
-    as_of: finstack_quant_core::dates::Date,
-    window_days: u32,
-    scenarios: Vec<MarketScenario>,
-) -> MarketHistory {
-    MarketHistory::new(as_of, window_days, scenarios)
-}
-
 #[test]
 fn var_result_round_trips_through_strict_json() -> Result<()> {
     let result = VarResult::from_distribution(vec![-3.0, 1.0, -1.0, 2.0], 0.95)?;
@@ -87,7 +79,7 @@ fn several_invalid_scenarios_report_the_first_scenario_in_history_order() {
             )
         })
         .collect();
-    let history = history_from_scenarios(as_of, 64, scenarios);
+    let history = MarketHistory::new(as_of, scenarios);
     for _ in 0..20 {
         let error = aggregate_scenario_pnls_par(&history, &market, as_of, |_| Ok(0.0), None)
             .expect_err("every scenario is invalid")
@@ -280,7 +272,7 @@ fn mixed_currency_var_requires_explicit_reporting_currency() {
             },
         ],
     );
-    let history = MarketHistory::new(as_of, 1, vec![scenario]);
+    let history = MarketHistory::new(as_of, vec![scenario]);
 
     let err = calculate_var_with_dispatch(
         &[&usd as &dyn Instrument, &eur as &dyn Instrument],
@@ -340,7 +332,7 @@ fn mixed_currency_var_converts_pnl_into_reporting_currency() -> Result<()> {
             },
         ],
     );
-    let history = MarketHistory::new(as_of, 1, vec![scenario]);
+    let history = MarketHistory::new(as_of, vec![scenario]);
 
     let result = calculate_var_with_dispatch(
         &[&usd as &dyn Instrument, &eur as &dyn Instrument],
@@ -489,7 +481,7 @@ fn test_var_result_rejects_nan() {
 fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
     let as_of = sample_as_of();
     let base_market = usd_ois_market(as_of)?;
-    let empty_history = history_from_scenarios(as_of, 0, vec![]);
+    let empty_history = MarketHistory::new(as_of, vec![]);
     let missing_currency = calculate_var_with_dispatch(
         &[],
         &base_market,
@@ -520,7 +512,7 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
         MarketScenario::new(as_of, vec![]),
         MarketScenario::new(as_of, vec![]),
     ];
-    let valid_history = history_from_scenarios(as_of, 2, scenarios);
+    let valid_history = MarketHistory::new(as_of, scenarios);
     let zero_book = calculate_var_with_dispatch(
         &[],
         &base_market,
@@ -535,9 +527,8 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
     assert_eq!(zero_book.num_scenarios, 2);
     assert!((zero_book.tail_mass - 0.1).abs() < 1e-12);
 
-    let bad_history = history_from_scenarios(
+    let bad_history = MarketHistory::new(
         as_of,
-        1,
         vec![MarketScenario::new(
             as_of,
             vec![RiskFactorShift {
@@ -648,7 +639,7 @@ fn taylor_and_full_revaluation_reject_invalid_zero_shift_vol_surfaces() -> Resul
                 shift: 0.0,
             }],
         );
-        let history = history_from_scenarios(as_of, 1, vec![scenario]);
+        let history = MarketHistory::new(as_of, vec![scenario]);
         for method in [VarMethod::FullRevaluation, VarMethod::TaylorApproximation] {
             let err = calculate_var_with_dispatch(
                 &[&eq as &dyn Instrument],

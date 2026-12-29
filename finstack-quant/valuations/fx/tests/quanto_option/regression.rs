@@ -148,7 +148,7 @@ fn fx_vega_via_registry(option: &QuantoOption, market: &MarketContext) -> f64 {
         )
         .expect("price with FxVega");
     result
-        .measures
+        .get_measures()
         .get(&MetricId::FxVega)
         .copied()
         .expect("FxVega in measures")
@@ -164,7 +164,7 @@ fn correlation01_via_registry(option: &QuantoOption, market: &MarketContext) -> 
         )
         .expect("price with Correlation01");
     result
-        .measures
+        .get_measures()
         .get(&MetricId::Correlation01)
         .copied()
         .expect("Correlation01 in measures")
@@ -268,7 +268,7 @@ fn standard_quanto_metrics_match_independent_black_values() {
         (MetricId::Correlation01, -102.841_610_448_544_09),
     ] {
         let v = result
-            .measures
+            .get_measures()
             .get(&metric)
             .copied()
             .unwrap_or_else(|| panic!("metric {metric} missing from result"));
@@ -297,7 +297,7 @@ fn vanna_is_reported_per_vol_point() {
         )
         .expect("price with Vanna");
     let vanna = result
-        .measures
+        .get_measures()
         .get(&MetricId::Vanna)
         .copied()
         .expect("Vanna in measures");

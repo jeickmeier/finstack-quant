@@ -229,8 +229,8 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
 /// groups. Only rows with `complete` set have an unambiguous key-only total.
 /// The metric basis is split into its `aggregation` and `shock` labels;
 /// missing holding identifiers are encoded as JSON. Currency is
-/// present only for monetary groups. Counts identify degraded positions,
-/// structurally inapplicable requests and non-finite observations.
+/// present only for monetary groups. Counts identify degraded positions and
+/// structurally inapplicable requests.
 ///
 /// # Arguments
 ///
@@ -261,7 +261,6 @@ pub fn aggregated_metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEn
     let mut metric_ids: Vec<String> = Vec::with_capacity(n);
     let mut totals: Vec<f64> = Vec::with_capacity(n);
     let mut inapplicable: Vec<u32> = Vec::with_capacity(n);
-    let mut skipped: Vec<u32> = Vec::with_capacity(n);
 
     for (metric_id, agg_metric) in metrics.groups() {
         aggregations.push(serde_label(&agg_metric.basis.aggregation)?);
@@ -281,13 +280,6 @@ pub fn aggregated_metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEn
                 .get(&metric_id.base())
                 .map_or(0, Vec::len),
         )?);
-        skipped.push(count(
-            metrics
-                .skipped_metrics
-                .iter()
-                .filter(|skip| skip.metric_id == metric_id.as_str())
-                .count(),
-        )?);
     }
 
     TableEnvelope::new(
@@ -306,8 +298,6 @@ pub fn aggregated_metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEn
                 TableColumnData::UInt32(inapplicable),
             )
             .with_role(TableColumnRole::Attribute),
-            TableColumn::new("values_skipped", TableColumnData::UInt32(skipped))
-                .with_role(TableColumnRole::Attribute),
             TableColumn::new("aggregation", TableColumnData::String(aggregations))
                 .with_role(TableColumnRole::Attribute),
             TableColumn::new("shock", TableColumnData::String(shocks))

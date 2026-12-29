@@ -64,7 +64,9 @@ fn metrics(bond: &Bond, market: &MarketContext, ids: &[MetricId]) -> Vec<f64> {
             PricingOptions::default(),
         )
         .expect("metrics");
-    ids.iter().map(|id| result.measures[id.as_str()]).collect()
+    ids.iter()
+        .map(|id| result.get_measures()[id.as_str()])
+        .collect()
 }
 
 fn named(mut bond: Bond, curve_id: &str) -> Bond {
@@ -287,7 +289,7 @@ fn a_named_curve_is_a_dependency_with_no_dv01_of_its_own() {
         .expect("bucketed dv01");
     assert!(
         bucketed
-            .measures
+            .get_measures()
             .keys()
             .all(|key| !key.as_str().contains("UST"))
     );

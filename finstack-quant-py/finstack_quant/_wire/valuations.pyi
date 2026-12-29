@@ -4702,10 +4702,6 @@ class MarketHistoryDict(TypedDict):
     Historical scenarios (one per day in lookback window)
     Ordered chronologically from oldest to newest
     """
-    window_days: int
-    """
-    Historical window size in days
-    """
 
 class PriceExtrasDict(TypedDict):
     """
@@ -4855,10 +4851,10 @@ class ValuationResultDict(TypedDict):
     """
     Optional computation explanation trace.
 
-    Requested with `PricingOptions::with_explain`. For discounting and
-    hazard-rate valuations it holds one `cashflow_pv` entry per projected
-    cashflow, reconciled to `value`; for other models it holds a single
-    `computation_step` entry saying no per-flow decomposition exists.
+    Requested with [`PricingOptions::with_explain`](crate::instruments::PricingOptions::with_explain).
+    The generic trace reports reconciled cashflow and recovery rows with
+    their pre-truncation count, or an `unavailable_reason` and no rows
+    when the optional decomposition failed. The price remains valid.
     """
     instrument_id: str
     """

@@ -164,7 +164,7 @@ fn attribute_measures(
         instrument, market_t0, market_t1, val_t0, val_t1, as_of_t0, as_of_t1,
     )?;
     if let Some(error) = &inputs.shifts.vol_shift_error
-        && inputs.val_t0.measures.keys().any(|id| {
+        && inputs.val_t0.get_measures().keys().any(|id| {
             matches!(
                 id.as_str(),
                 "vega"

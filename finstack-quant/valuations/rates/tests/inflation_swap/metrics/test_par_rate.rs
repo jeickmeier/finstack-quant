@@ -42,7 +42,7 @@ fn test_par_rate_gives_zero_pv() {
         )
         .unwrap();
 
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     // Use par rate to create new swap
     let par_swap = InflationSwap::builder()
@@ -112,8 +112,8 @@ fn test_par_rate_increases_with_inflation() {
         )
         .unwrap();
 
-    let par_low = *result_low.measures.get("par_rate").unwrap();
-    let par_high = *result_high.measures.get("par_rate").unwrap();
+    let par_low = *result_low.get_measures().get("par_rate").unwrap();
+    let par_high = *result_high.get_measures().get("par_rate").unwrap();
 
     assert!(
         par_high > par_low,
@@ -155,7 +155,7 @@ fn test_par_rate_reasonable_range() {
         )
         .unwrap();
 
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     // For reasonable market, par rate should be positive and < 10%
     assert!(
@@ -221,8 +221,8 @@ fn test_par_rate_independent_of_side() {
         )
         .unwrap();
 
-    let par_pay = *result_pay.measures.get("par_rate").unwrap();
-    let par_receive = *result_receive.measures.get("par_rate").unwrap();
+    let par_pay = *result_pay.get_measures().get("par_rate").unwrap();
+    let par_receive = *result_receive.get_measures().get("par_rate").unwrap();
 
     assert!(
         (par_pay - par_receive).abs()

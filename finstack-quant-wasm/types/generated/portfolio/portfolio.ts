@@ -3612,14 +3612,6 @@ export interface PortfolioMetrics {
     [k: string]: _common.Id[];
   };
   /**
-   * Positions whose non-finite metric values were excluded from aggregation.
-   *
-   * Each entry records the position and metric that was skipped, allowing
-   * callers to detect incomplete aggregation (analogous to
-   * [`crate::valuation::PortfolioValuation::degraded_positions`]).
-   */
-  skipped_metrics?: SkippedMetric[];
-  /**
    * Distinct financial bases or incomplete sums grouped by the original key.
    * A key appears here or in [`Self::aggregated`], never both. A group
    * requires at least one successful contribution, including an actual zero.
@@ -3675,24 +3667,6 @@ export interface PositionMetrics {
    * Their converted value may still be representable in a monetary total.
    */
   unrepresentable_metrics?: _common.MetricId[];
-}
-/**
- * A metric value that was excluded from portfolio aggregation because it was
- * non-finite (NaN or ±Inf).
- */
-export interface SkippedMetric {
-  /**
-   * Metric identifier that was skipped.
-   */
-  metric_id: string;
-  /**
-   * Position that produced the non-finite value.
-   */
-  position_id: _common.Id;
-  /**
-   * Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic.
-   */
-  value: string;
 }
 /**
  * Canonical typed v1 output from portfolio optimization.
@@ -4184,12 +4158,8 @@ export interface PositionValue {
    *
    * A portfolio metric list is a menu offered to a heterogeneous book (see
    * [`RequestedMetrics`]), so this records the per-position narrowing that
-   * makes such a list usable. It is not a failure report: unlike
-   * [`PortfolioValuation::degraded_positions`] and
-   * [`PortfolioMetrics::skipped_metrics`](crate::metrics::PortfolioMetrics::skipped_metrics),
-   * nothing here could have been computed and was not. An entry means the
-   * model gives this instrument type no such exposure, so the position
-   * contributes nothing to that metric's portfolio total by construction.
+   * makes such a list usable. The position contributes nothing to the
+   * portfolio total for an inapplicable metric.
    *
    * Listed in menu order. Empty for a position that supports the whole menu.
    */

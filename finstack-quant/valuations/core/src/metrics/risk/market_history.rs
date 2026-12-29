@@ -92,15 +92,13 @@ impl MarketScenario {
 /// Collection of historical market scenarios for VaR calculation.
 ///
 /// Stores a time series of market scenarios representing historical market
-/// shifts over a lookback window (e.g., last 500 days).
+/// shifts. The supplied scenarios define the sample. Each has equal weight.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarketHistory {
     /// Base date (current market state reference point)
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
-    /// Historical window size in days
-    pub window_days: u32,
     /// Historical scenarios (one per day in lookback window)
     /// Ordered chronologically from oldest to newest
     pub scenarios: Vec<MarketScenario>,
@@ -112,12 +110,10 @@ impl MarketHistory {
     /// # Arguments
     ///
     /// * `base_date` - Current date (reference point for shifts)
-    /// * `window_days` - Size of historical window
     /// * `scenarios` - Historical market scenarios
-    pub fn new(base_date: Date, window_days: u32, scenarios: Vec<MarketScenario>) -> Self {
+    pub fn new(base_date: Date, scenarios: Vec<MarketScenario>) -> Self {
         Self {
             base_date,
-            window_days,
             scenarios,
         }
     }
@@ -183,10 +179,9 @@ mod tests {
             MarketScenario::new(date!(2023 - 12 - 30), vec![]),
         ];
 
-        let history = MarketHistory::new(base_date, 500, scenarios);
+        let history = MarketHistory::new(base_date, scenarios);
 
         assert_eq!(history.base_date, base_date);
-        assert_eq!(history.window_days, 500);
         assert_eq!(history.len(), 2);
         assert!(!history.is_empty());
     }
@@ -199,7 +194,7 @@ mod tests {
             MarketScenario::new(date!(2024 - 01 - 03), vec![]),
         ];
 
-        let history = MarketHistory::new(date!(2024 - 01 - 01), 3, scenarios);
+        let history = MarketHistory::new(date!(2024 - 01 - 01), scenarios);
 
         let count = history.iter().count();
         assert_eq!(count, 3);
@@ -212,7 +207,7 @@ mod tests {
 
     #[test]
     fn test_empty_market_history() {
-        let history = MarketHistory::new(date!(2024 - 01 - 01), 0, vec![]);
+        let history = MarketHistory::new(date!(2024 - 01 - 01), vec![]);
 
         assert!(history.is_empty());
         assert_eq!(history.len(), 0);

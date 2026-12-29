@@ -48,7 +48,7 @@ fn test_duration_zero_coupon() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let mac_dur = *result.measures.get("duration_mac").unwrap();
+    let mac_dur = *result.get_measures().get("duration_mac").unwrap();
     assert!((mac_dur - 5.0).abs() < 0.01); // Zero coupon duration ≈ maturity (day count convention may give ~5.003)
 }
 
@@ -104,9 +104,9 @@ fn test_yield_duration_convexity_act_act_isma() {
         )
         .expect("ActActIsma yield/duration/convexity metrics must succeed");
 
-    let ytm = *res.measures.get("ytm").unwrap();
-    let d_mac = *res.measures.get("duration_mac").unwrap();
-    let convexity = *res.measures.get("convexity").unwrap();
+    let ytm = *res.get_measures().get("ytm").unwrap();
+    let d_mac = *res.get_measures().get("duration_mac").unwrap();
+    let convexity = *res.get_measures().get("convexity").unwrap();
     assert!(ytm > 0.0 && ytm < 0.15, "unreasonable YTM {ytm}");
     assert!(d_mac > 1.0 && d_mac < 5.5, "unreasonable duration {d_mac}");
     assert!(convexity > 0.0, "convexity should be positive: {convexity}");
@@ -152,9 +152,9 @@ fn test_modified_duration_matches_macaulay_over_yield() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm = *res.measures.get("ytm").unwrap();
-    let d_mac = *res.measures.get("duration_mac").unwrap();
-    let d_mod = *res.measures.get("duration_mod").unwrap();
+    let ytm = *res.get_measures().get("ytm").unwrap();
+    let d_mac = *res.get_measures().get("duration_mac").unwrap();
+    let d_mod = *res.get_measures().get("duration_mod").unwrap();
 
     // QuantLib ACT/360 discounting to Jan 2 settlement with US settlement
     // holidays and modified following payments gives USD 103.76582988765261.
@@ -202,8 +202,8 @@ fn test_convexity_matches_semiannual_reference() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm = *res.measures.get("ytm").unwrap();
-    let conv_closed = *res.measures.get("convexity").unwrap();
+    let ytm = *res.get_measures().get("ytm").unwrap();
+    let conv_closed = *res.get_measures().get("convexity").unwrap();
 
     assert!((ytm - 0.05176516368445106).abs() < 1e-4, "{ytm}");
     assert!(
@@ -302,19 +302,19 @@ fn test_callable_quoted_bond_defaults_to_workout_risk_basis() {
     let bullet_result = price(&bullet).expect("bullet risk metrics");
     for key in ["duration_mod", "convexity", "dv01", "yield_dv01"] {
         assert!(
-            workout.measures[key].is_finite(),
+            workout.get_measures()[key].is_finite(),
             "Non-finite workout {key}"
         );
         assert!(
-            bullet_result.measures[key].is_finite(),
+            bullet_result.get_measures()[key].is_finite(),
             "Non-finite bullet {key}"
         );
     }
     assert!(
-        workout.measures["duration_mod"] < bullet_result.measures["duration_mod"],
+        workout.get_measures()["duration_mod"] < bullet_result.get_measures()["duration_mod"],
         "Workout duration {} should be shorter than bullet duration {}",
-        workout.measures["duration_mod"],
-        bullet_result.measures["duration_mod"]
+        workout.get_measures()["duration_mod"],
+        bullet_result.get_measures()["duration_mod"]
     );
 
     callable.metric_pricing_overrides = callable
@@ -322,11 +322,11 @@ fn test_callable_quoted_bond_defaults_to_workout_risk_basis() {
         .with_bond_risk_basis(BondRiskBasis::CallableOas);
     let oas = price(&callable).expect("callable OAS risk metrics");
     assert!(
-        (oas.measures["duration_mod"] - workout.measures["duration_mod"]).abs() > 1e-4,
+        (oas.get_measures()["duration_mod"] - workout.get_measures()["duration_mod"]).abs() > 1e-4,
         "Callable OAS duration should differ from workout duration"
     );
     assert!(
-        (oas.measures["dv01"] - workout.measures["dv01"]).abs() > 1e-2,
+        (oas.get_measures()["dv01"] - workout.get_measures()["dv01"]).abs() > 1e-2,
         "Callable OAS DV01 should differ from workout DV01"
     );
 }
@@ -359,24 +359,24 @@ fn test_floor_only_bond_uses_workout_schedule_and_option_aware_risk() {
     // Jan 2, 2025 quote to Jan 1, 2028 workout at par plus accrued.
     let expected_workout_mod = 2.7804625309673003;
     assert!(
-        (workout.measures["duration_mac"] - 2.8254476543625056).abs() < 1e-10,
+        (workout.get_measures()["duration_mac"] - 2.8254476543625056).abs() < 1e-10,
         "{:?}",
-        workout.measures
+        workout.get_measures()
     );
     assert!(
-        (workout.measures["ytm"] - workout.measures["ytw"]).abs() > 1.0e-3,
+        (workout.get_measures()["ytm"] - workout.get_measures()["ytw"]).abs() > 1.0e-3,
         "floor-generated workout must differ from maturity for this premium bond"
     );
     assert!(
-        (workout.measures["duration_mod"] - expected_workout_mod).abs() < 1.0e-10,
+        (workout.get_measures()["duration_mod"] - expected_workout_mod).abs() < 1.0e-10,
         "floor-only duration must use the floor-generated workout yield"
     );
     assert!(
-        (workout.measures["dv01"] - workout.measures["yield_dv01"]).abs() < 1.0e-8,
+        (workout.get_measures()["dv01"] - workout.get_measures()["yield_dv01"]).abs() < 1.0e-8,
         "floor-only Workout DV01 must use the option-aware yield basis"
     );
     assert!(
-        workout.measures["embedded_option_value"].abs() > 1.0e-6,
+        workout.get_measures()["embedded_option_value"].abs() > 1.0e-6,
         "floor-only EOV must not collapse to zero"
     );
 
@@ -393,15 +393,18 @@ fn test_floor_only_bond_uses_workout_schedule_and_option_aware_risk() {
         )
         .expect("floor-only callable-OAS risk metrics should compute");
     assert!(
-        (option_aware.measures["dv01"] - workout.measures["dv01"]).abs() > 1.0e-6,
+        (option_aware.get_measures()["dv01"] - workout.get_measures()["dv01"]).abs() > 1.0e-6,
         "CallableOas DV01 must differ from Workout yield DV01"
     );
     assert!(
-        (option_aware.measures["duration_mod"] - workout.measures["duration_mod"]).abs() > 1.0e-4,
+        (option_aware.get_measures()["duration_mod"] - workout.get_measures()["duration_mod"])
+            .abs()
+            > 1.0e-4,
         "CallableOas duration must use floor optionality"
     );
     assert!(
-        (option_aware.measures["convexity"] - workout.measures["convexity"]).abs() > 1.0e-4,
+        (option_aware.get_measures()["convexity"] - workout.get_measures()["convexity"]).abs()
+            > 1.0e-4,
         "CallableOas convexity must use floor optionality"
     );
 }
@@ -455,12 +458,12 @@ fn test_callable_no_quote_dv01_respects_risk_basis() {
         )
         .expect("callable no-quote default-basis risk metrics should compute");
     assert!(
-        (workout.measures["dv01"] - workout.measures["yield_dv01"]).abs() < 1e-8,
+        (workout.get_measures()["dv01"] - workout.get_measures()["yield_dv01"]).abs() < 1e-8,
         "default Workout callable DV01 must match yield_dv01: {} vs {}",
-        workout.measures["dv01"],
-        workout.measures["yield_dv01"]
+        workout.get_measures()["dv01"],
+        workout.get_measures()["yield_dv01"]
     );
-    assert!(workout.measures["dv01"] < 0.0);
+    assert!(workout.get_measures()["dv01"] < 0.0);
 
     let mut oas_callable = callable.clone();
     oas_callable.metric_pricing_overrides = oas_callable
@@ -475,11 +478,12 @@ fn test_callable_no_quote_dv01_respects_risk_basis() {
         )
         .expect("callable direct risk");
 
-    let dv01 = result.measures["dv01"];
+    let dv01 = result.get_measures()["dv01"];
     // The two bases are different calculations: the option-aware curve risk
     // must not collapse onto the workout yield risk reported above.
     assert_ne!(
-        dv01, workout.measures["dv01"],
+        dv01,
+        workout.get_measures()["dv01"],
         "CallableOas DV01 must differ from the default Workout DV01"
     );
     // The unquoted callable must route to the general parallel curve risk
@@ -530,17 +534,17 @@ fn test_callable_workout_duration_uses_workout_yield_denominator() {
         )
         .expect("callable quoted bond workout metrics should compute");
 
-    let ytm = result.measures["ytm"];
-    let ytw = result.measures["ytw"];
-    let duration_mac = result.measures["duration_mac"];
-    let duration_mod = result.measures["duration_mod"];
-    let yield_dv01 = result.measures["yield_dv01"];
+    let ytm = result.get_measures()["ytm"];
+    let ytw = result.get_measures()["ytw"];
+    let duration_mac = result.get_measures()["duration_mac"];
+    let duration_mod = result.get_measures()["duration_mod"];
+    let yield_dv01 = result.get_measures()["yield_dv01"];
     // T+1 dirty price of 115.01388889 per 100 and the 2028 call.
     let expected_workout_mod = 2.8344922538034076;
     assert!(
         (duration_mac - 2.8344318702096767).abs() < 1e-10,
         "{:?}",
-        result.measures
+        result.get_measures()
     );
     assert!((ytw - (-0.000042606285940493246)).abs() < 1e-10);
 

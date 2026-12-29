@@ -89,7 +89,7 @@ fn test_cs01_positive_for_buyer() {
         )
         .unwrap();
 
-    let cs01 = *result.measures.get("cs01").unwrap();
+    let cs01 = *result.get_measures().get("cs01").unwrap();
 
     assert!(cs01 > 0.0, "CS01 should be positive for protection buyer");
     // For $10M 5Y CDS with 1.5% hazard rate, CS01 ≈ notional × (1-rec) × annuity × 1bp ≈ $2,700
@@ -116,7 +116,7 @@ fn standard_cs01_without_deal_quote_matches_generic_quote_replay() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("standard CS01 should compute");
-    let standard = result.measures[MetricId::Cs01.as_str()];
+    let standard = result.get_measures()[MetricId::Cs01.as_str()];
 
     // Verify the CDS-specific convention and quote dispatch against
     // the generic calculator on an unmodified quote set.
@@ -167,8 +167,8 @@ fn deal_quote_override_is_shared_by_cs01_and_cs_gamma() {
             )
             .expect("deal-quote spread risk should compute");
         (
-            result.measures[MetricId::Cs01.as_str()],
-            result.measures[MetricId::SpreadGamma.as_str()],
+            result.get_measures()[MetricId::Cs01.as_str()],
+            result.get_measures()[MetricId::SpreadGamma.as_str()],
         )
     };
 
@@ -208,7 +208,7 @@ fn risky_pv01_with_deal_quote_does_not_require_replayable_hazard() {
     // 12-point Gauss-Legendre ACT/360 coupon integration including
     // the T+3 rebate, ACT/365F hazard, USD per bp.
     let expected = 4_297.427_768_144;
-    let base_pv01 = base_result.measures[MetricId::RiskyPv01.as_str()];
+    let base_pv01 = base_result.get_measures()[MetricId::RiskyPv01.as_str()];
     assert!((base_pv01 - expected).abs() < 1e-6);
 
     let mut quoted = base;
@@ -226,7 +226,7 @@ fn risky_pv01_with_deal_quote_does_not_require_replayable_hazard() {
         )
         .expect("risky PV01 must not depend on standard CS01 replay");
 
-    let quoted_pv01 = quoted_result.measures[MetricId::RiskyPv01.as_str()];
+    let quoted_pv01 = quoted_result.get_measures()[MetricId::RiskyPv01.as_str()];
     assert!((quoted_pv01 - expected).abs() < 1e-6);
     assert_eq!(
         quoted_pv01, base_pv01,
@@ -286,7 +286,7 @@ fn deal_quote_cs_gamma_is_centered_on_override_quote_set() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("deal-quote CS-Gamma should compute");
-    let actual_gamma = result.measures[MetricId::SpreadGamma.as_str()];
+    let actual_gamma = result.get_measures()[MetricId::SpreadGamma.as_str()];
     let tolerance = 1e-6 * expected_gamma.abs().max(1.0);
 
     assert!(
@@ -358,14 +358,14 @@ fn bucketed_cs01_quote_uses_each_off_grid_replay_pillar_once() {
         .expect("off-grid quote-space CS01 should compute");
     let prefix = "bucketed_cs01::CORP::";
     let buckets: Vec<_> = result
-        .measures
+        .get_measures()
         .iter()
         .filter(|(key, _)| key.as_str().starts_with(prefix))
         .collect();
     // Independent secant bootstrap of the ACT/360 quote grid. Per-pillar
     // +/-1 bp shocks, 12-point Gauss-Legendre coupon integration, USD/bp.
     // One cent covers calibration residuals after differencing.
-    let bucket_sum = result.measures["bucketed_cs01"];
+    let bucket_sum = result.get_measures()["bucketed_cs01"];
     let series_sum: f64 = buckets.iter().map(|(_, v)| **v).sum();
     let total_tol = 1e-6_f64.max(1e-10 * bucket_sum.abs());
     assert!(
@@ -373,7 +373,7 @@ fn bucketed_cs01_quote_uses_each_off_grid_replay_pillar_once() {
         "Bucketed CS01 stored total ({bucket_sum}) must equal per-pillar sum ({series_sum})"
     );
     assert!((bucket_sum - 4_871.751_677_93).abs() < 0.01);
-    assert!((result.measures["bucketed_cs01::CORP::49m"] + 14.216_861_735).abs() < 0.01);
+    assert!((result.get_measures()["bucketed_cs01::CORP::49m"] + 14.216_861_735).abs() < 0.01);
 
     assert_eq!(
         buckets.len(),
@@ -402,7 +402,7 @@ fn bucketed_cs01_quote_uses_each_off_grid_replay_pillar_once() {
             .all(|(key, _)| !key.as_str().ends_with("::0y")),
         "quote-space CS01 must not manufacture a synthetic 0Y bucket"
     );
-    let parallel = result.measures[MetricId::Cs01.as_str()];
+    let parallel = result.get_measures()[MetricId::Cs01.as_str()];
     assert!(
         (bucket_sum - parallel).abs() <= 0.02 * parallel.abs().max(1.0),
         "quote buckets must reconcile to parallel CS01: sum={bucket_sum}, parallel={parallel}"
@@ -492,10 +492,10 @@ fn test_bucketed_cs01_reconciles_with_parallel_under_cds_convention() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let parallel = *result.measures.get("cs01").unwrap();
-    let bucket_total = *result.measures.get("bucketed_cs01").unwrap();
+    let parallel = *result.get_measures().get("cs01").unwrap();
+    let bucket_total = *result.get_measures().get("bucketed_cs01").unwrap();
     let buckets: Vec<_> = result
-        .measures
+        .get_measures()
         .iter()
         .filter(|(id, _)| id.as_str().starts_with("bucketed_cs01::CORP::"))
         .collect();
@@ -535,7 +535,7 @@ fn test_risky_pv01_positive() {
         )
         .unwrap();
 
-    let risky_pv01 = *result.measures.get("risky_pv01").unwrap();
+    let risky_pv01 = *result.get_measures().get("risky_pv01").unwrap();
 
     assert!(risky_pv01 > 0.0, "Risky PV01 should be positive");
 
@@ -568,7 +568,7 @@ fn test_cds_par_spread_metric_does_not_return_quoted_spread_override() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let base_par_spread = *base.measures.get("par_spread").unwrap();
+    let base_par_spread = *base.get_measures().get("par_spread").unwrap();
     assert!(
         base_par_spread > 10.0 && base_par_spread < 500.0,
         "Unquoted par spread {base_par_spread:.2} bp outside typical IG range"
@@ -583,7 +583,7 @@ fn test_cds_par_spread_metric_does_not_return_quoted_spread_override() {
         )
         .unwrap();
 
-    let quoted_par_spread = *quoted.measures.get("par_spread").unwrap();
+    let quoted_par_spread = *quoted.get_measures().get("par_spread").unwrap();
     assert_ne!(
         quoted_par_spread, 999.0,
         "par_spread must be computed by the Finstack Quant pricer, not returned from source quote metadata"
@@ -621,7 +621,7 @@ fn test_recovery01_uses_deal_quote_replay_inputs() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("deal-quote Recovery01 should compute");
-        result.measures[MetricId::Recovery01.as_str()]
+        result.get_measures()[MetricId::Recovery01.as_str()]
     };
 
     let tight = recovery01_at_quote(90.0);
@@ -649,7 +649,7 @@ fn test_protection_leg_pv_metric() {
         )
         .unwrap();
 
-    let prot_pv = *result.measures.get("protection_leg_pv").unwrap();
+    let prot_pv = *result.get_measures().get("protection_leg_pv").unwrap();
 
     assert!(prot_pv > 0.0, "Protection leg PV should be positive");
 }
@@ -671,7 +671,7 @@ fn test_premium_leg_pv_metric() {
         )
         .unwrap();
 
-    let prem_pv = *result.measures.get("premium_leg_pv").unwrap();
+    let prem_pv = *result.get_measures().get("premium_leg_pv").unwrap();
 
     assert!(
         prem_pv > 0.0,
@@ -696,7 +696,7 @@ fn test_expected_loss_positive() {
         )
         .unwrap();
 
-    let expected_loss = *result.measures.get("expected_loss").unwrap();
+    let expected_loss = *result.get_measures().get("expected_loss").unwrap();
 
     assert!(expected_loss > 0.0, "Expected loss should be positive");
 
@@ -735,7 +735,7 @@ fn test_expected_loss_formula() {
         )
         .unwrap();
 
-    let expected_loss = *result.measures.get("expected_loss").unwrap();
+    let expected_loss = *result.get_measures().get("expected_loss").unwrap();
 
     // For 5Y: PD ≈ 1 - exp(-λ×T) ≈ 1 - exp(-0.02×5) ≈ 0.095
     // EL ≈ 10MM × 0.6 × 0.095 ≈ $570,000
@@ -774,7 +774,7 @@ fn test_expected_loss_conditions_on_as_of() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let expected_loss = *result.measures.get("expected_loss").unwrap();
+    let expected_loss = *result.get_measures().get("expected_loss").unwrap();
 
     // Conditional exponential survival for 1,096 ACT/365F days at 2%, USD 6m LGD.
     let expected: f64 = 349_722.411_228_410_5;
@@ -809,7 +809,7 @@ fn test_dv01_metric() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // DV01 = PV(rate+1bp) - PV(base); sign depends on instrument structure
     assert!(dv01.is_finite(), "DV01 should be finite");
@@ -846,7 +846,7 @@ fn test_cds_dv01_keeps_unreplayable_hazard_curve_frozen() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     assert_eq!(
         cds.family()
@@ -894,7 +894,7 @@ fn test_cds_dv01_uses_discount_quote_bump_when_calibration_exists() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     assert_eq!(
         cds.family()
@@ -981,7 +981,7 @@ fn test_cds_dv01_recalibrates_hazard_on_bumped_discount_market() {
     // Same independent deposit rebootstrap and coupon quadrature as
     // above, now solving the four 100 bp CDS pillars by secant at each
     // deposit shock. Signed USD/bp, allowing for solver differencing noise.
-    assert!((result.measures[MetricId::Dv01.as_str()] - 0.002_191_253_949_1).abs() < 1e-6);
+    assert!((result.get_measures()[MetricId::Dv01.as_str()] - 0.002_191_253_949_1).abs() < 1e-6);
 }
 
 #[test]
@@ -1040,7 +1040,7 @@ fn test_cdsw_convention_values_premium_leg_with_adjusted_cashflow_accrual_dates(
         .unwrap();
     let expected = crate::instruments::test_support::credit::schedule_reference("coupon_roll");
     let opening = expected["opening_accrual"];
-    assert!((result.measures[&MetricId::PremiumLegPv] - expected["premium_pv"]).abs() < 1e-6);
+    assert!((result.get_measures()[&MetricId::PremiumLegPv] - expected["premium_pv"]).abs() < 1e-6);
     assert!((cds.clean_quote_accrual(as_of).unwrap() - opening).abs() < 1e-12);
     assert!((result.value.amount() - expected["opening_npv"]).abs() < 1e-6);
 
@@ -1098,8 +1098,8 @@ fn test_cdsw_par_spread_metric_uses_full_premium_denominator_when_requested() {
         )
         .unwrap();
 
-    let standard_spread = *standard.measures.get("par_spread").unwrap();
-    let cdsw_spread = *cdsw.measures.get("par_spread").unwrap();
+    let standard_spread = *standard.get_measures().get("par_spread").unwrap();
+    let cdsw_spread = *cdsw.get_measures().get("par_spread").unwrap();
     assert_eq!(cdsw_spread, cdsw_cds.par_spread(&market, as_of).unwrap());
     assert!((standard_spread - cdsw_cds.zero_upfront_spread(&market, as_of).unwrap()).abs() < 1e-9);
     assert!(
@@ -1125,7 +1125,7 @@ fn test_theta_metric() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     assert!(theta.is_finite(), "Theta should be finite");
 }
@@ -1160,15 +1160,15 @@ fn test_multiple_metrics_simultaneously() {
         .unwrap();
 
     // All metrics should be present
-    assert!(result.measures.contains_key("cs01"));
-    assert!(result.measures.contains_key("risky_pv01"));
-    assert!(result.measures.contains_key("par_spread"));
-    assert!(result.measures.contains_key("protection_leg_pv"));
-    assert!(result.measures.contains_key("premium_leg_pv"));
-    assert!(result.measures.contains_key("expected_loss"));
-    assert!(result.measures.contains_key("jump_to_default"));
-    assert!(result.measures.contains_key("dv01"));
-    assert!(result.measures.contains_key("theta"));
+    assert!(result.get_measures().contains_key("cs01"));
+    assert!(result.get_measures().contains_key("risky_pv01"));
+    assert!(result.get_measures().contains_key("par_spread"));
+    assert!(result.get_measures().contains_key("protection_leg_pv"));
+    assert!(result.get_measures().contains_key("premium_leg_pv"));
+    assert!(result.get_measures().contains_key("expected_loss"));
+    assert!(result.get_measures().contains_key("jump_to_default"));
+    assert!(result.get_measures().contains_key("dv01"));
+    assert!(result.get_measures().contains_key("theta"));
 }
 
 #[test]
@@ -1231,11 +1231,11 @@ fn test_metrics_scale_with_notional() {
         ("default_payout", 600_000.0, 6_000_000.0),
     ] {
         assert!(
-            (result_small.measures[metric] - small).abs() < 1e-6,
+            (result_small.get_measures()[metric] - small).abs() < 1e-6,
             "{metric}"
         );
         assert!(
-            (result_large.measures[metric] - large).abs() < 1e-6,
+            (result_large.get_measures()[metric] - large).abs() < 1e-6,
             "{metric}"
         );
     }
@@ -1261,7 +1261,7 @@ fn test_cs01_increases_with_tenor() {
             )
             .unwrap();
 
-        let cs01 = *result.measures.get("cs01").unwrap();
+        let cs01 = *result.get_measures().get("cs01").unwrap();
         cs01_values.push((years, cs01));
     }
 
@@ -1298,7 +1298,7 @@ fn test_expected_loss_increases_with_tenor() {
             )
             .unwrap();
 
-        let el = *result.measures.get("expected_loss").unwrap();
+        let el = *result.get_measures().get("expected_loss").unwrap();
         el_values.push((years, el));
     }
 
@@ -1328,11 +1328,11 @@ fn test_bucketed_dv01_metric() {
         )
         .unwrap();
 
-    let bucket_total = *result.measures.get("bucketed_dv01").unwrap();
-    let dv01 = result.measures["dv01"];
+    let bucket_total = *result.get_measures().get("bucketed_dv01").unwrap();
+    let dv01 = result.get_measures()["dv01"];
     assert!(
         result
-            .measures
+            .get_measures()
             .iter()
             .any(|(id, v)| id.as_str().starts_with("bucketed_dv01::USD_OIS::") && v.abs() > 0.0)
     );
@@ -1343,7 +1343,7 @@ fn test_bucketed_dv01_metric() {
 
     // Conservation: the stored total is the sum of the per-tenor buckets.
     let bucket_sum: f64 = result
-        .measures
+        .get_measures()
         .iter()
         .filter(|(id, _)| id.as_str().starts_with("bucketed_dv01::"))
         .map(|(_, value)| *value)
@@ -1426,7 +1426,7 @@ fn recalibrated_metrics_accept_a_concrete_doc_clause_recipe() {
             .unwrap_or_else(|err| panic!("{clause:?} recipe: {err}"));
         for id in &RECALIBRATED_METRICS {
             assert!(
-                result.measures[id.as_str()].is_finite(),
+                result.get_measures()[id.as_str()].is_finite(),
                 "{clause:?} {id:?}"
             );
         }
@@ -1471,7 +1471,7 @@ fn recalibrated_metrics_use_the_cds_convention_family() {
         )
         .unwrap_or_else(|err| panic!("isda_as recipe: {err}"));
     for id in &RECALIBRATED_METRICS {
-        assert!(result.measures[id.as_str()].is_finite(), "{id:?}");
+        assert!(result.get_measures()[id.as_str()].is_finite(), "{id:?}");
     }
 
     // A different regional family is still a conflict.

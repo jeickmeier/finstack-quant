@@ -137,7 +137,7 @@ fn test_cap_delta_finite() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     // Delta should be finite and reasonable
     assert!(delta.is_finite(), "Delta should be finite");
@@ -182,7 +182,7 @@ fn same_day_caplet_has_zero_stochastic_delta() {
         )
         .expect("fixed caplet delta");
 
-    assert_eq!(result.measures["delta"], 0.0);
+    assert_eq!(result.get_measures()["delta"], 0.0);
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn test_itm_cap_high_delta() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     // ITM cap should have high positive delta (per caplet ~1, aggregated across many periods)
     assert!(delta > 0.0, "ITM cap delta should be positive: {}", delta);
@@ -247,7 +247,7 @@ fn test_otm_cap_lower_delta() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     // OTM cap should have lower delta
     assert!(delta.is_finite(), "OTM cap delta should be finite");
@@ -280,7 +280,7 @@ fn test_floor_delta_negative() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     // Floor delta should be negative (floor benefits from lower forwards)
     assert!(
@@ -318,7 +318,7 @@ fn test_atm_cap_delta_around_half() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     // ATM cap delta should be positive and reasonable
     // (Note: portfolio of caplets, so aggregate delta not constrained to [0,1])
@@ -353,7 +353,7 @@ fn test_delta_increases_with_moneyness() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .unwrap();
 
@@ -365,7 +365,7 @@ fn test_delta_increases_with_moneyness() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .unwrap();
 
@@ -377,7 +377,7 @@ fn test_delta_increases_with_moneyness() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("delta")
         .unwrap();
 
@@ -449,7 +449,7 @@ fn test_caplet_delta() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     // Caplet delta should be finite and positive for ATM
     assert!(
@@ -511,7 +511,7 @@ fn compounded_sofr_delta_matches_daily_rate_reference() {
     let delta = caplet
         .price_with_metrics(&market, as_of, &[MetricId::Delta], Default::default())
         .expect("delta")
-        .measures["delta"];
+        .get_measures()["delta"];
 
     // Offline QuantLib 1.43 Bachelier on the daily compounded coupon with
     // March 31 cutoff and April 4 payment. Parallel daily rate moves of

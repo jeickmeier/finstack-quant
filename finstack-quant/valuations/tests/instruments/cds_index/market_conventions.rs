@@ -302,18 +302,22 @@ fn test_upfront_affects_dirty_npv_not_leg_pvs() {
         "Buyer paying USD 100,000 on the valuation date",
     );
     for metrics in [&base_metrics, &dirty_metrics] {
-        assert!((metrics.measures[&MetricId::ProtectionLegPv] - 402_760.279_772_09).abs() < 1e-6);
-        assert!((metrics.measures[&MetricId::PremiumLegPv] - 452_252.722_179_14).abs() < 1e-6);
+        assert!(
+            (metrics.get_measures()[&MetricId::ProtectionLegPv] - 402_760.279_772_09).abs() < 1e-6
+        );
+        assert!(
+            (metrics.get_measures()[&MetricId::PremiumLegPv] - 452_252.722_179_14).abs() < 1e-6
+        );
     }
     assert!(
-        (dirty_metrics.measures[&MetricId::ProtectionLegPv]
-            - base_metrics.measures[&MetricId::ProtectionLegPv])
+        (dirty_metrics.get_measures()[&MetricId::ProtectionLegPv]
+            - base_metrics.get_measures()[&MetricId::ProtectionLegPv])
             .abs()
             < 1e-8
     );
     assert!(
-        (dirty_metrics.measures[&MetricId::PremiumLegPv]
-            - base_metrics.measures[&MetricId::PremiumLegPv])
+        (dirty_metrics.get_measures()[&MetricId::PremiumLegPv]
+            - base_metrics.get_measures()[&MetricId::PremiumLegPv])
             .abs()
             < 1e-8
     );

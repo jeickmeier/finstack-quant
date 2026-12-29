@@ -195,7 +195,7 @@ impl Pricer for RevolvingCreditPricer {
                 finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(
                     &mut result,
                     &details.pv,
-                );
+                )?;
                 Ok(result
                     .with_metric_seed(Arc::new(DrawCost(details.draw_option_cost.mean.amount())))
                     .with_details(ValuationDetails::RevolvingCredit(details)))

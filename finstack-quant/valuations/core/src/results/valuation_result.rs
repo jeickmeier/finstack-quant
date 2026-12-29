@@ -14,7 +14,7 @@ use indexmap::IndexMap;
 /// An isolated risk calculation failed after the canonical model admitted PV.
 ///
 /// The failed batch publishes none of its measures. Values already supplied
-/// by the base pricer remain in [`ValuationResult::measures`].
+/// by the base pricer remain in [`ValuationResult::get_measures`].
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -43,7 +43,7 @@ finstack_quant_core::wire_fields! {
     ///
     /// - [`Self::value`]: the canonical present value as [`Money`], with currency
     ///   information preserved
-    /// - [`Self::measures`]: additional scalar measures keyed by [`MetricId`]
+    /// - [`Self::get_measures`]: additional scalar measures keyed by [`MetricId`]
     /// - [`Self::meta`]: execution and policy context needed to interpret the result
     ///
     /// Consumers should **not** assume every entry in `measures` is a currency amount.
@@ -116,7 +116,7 @@ finstack_quant_core::wire_fields! {
     /// measures.insert(MetricId::custom("dv01"), 425.0);
     ///
     /// let result = ValuationResult::stamped("BOND-001", as_of, pv)
-    ///     .with_measures(measures);
+    ///     .with_measures(measures)?;
     ///
     /// assert_eq!(result.get_metric("ytm"), Some(0.0475));
     /// assert_eq!(result.get_metric("dv01"), Some(425.0));
@@ -183,12 +183,12 @@ finstack_quant_core::wire_fields! {
         /// - some are ratios or counts (`tvpi_lp`, `constituent_count`)
         ///
         /// Always interpret a measure together with its [`MetricId`] contract.
-        pub measures: IndexMap<MetricId, f64>,
+        measures: IndexMap<MetricId, f64>,
 
         /// Owner-declared normalization and denominator for quotes, amounts and
         /// ratios. Other measures take their unit directly from the metric key.
         #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-        pub metric_conventions: IndexMap<MetricId, crate::metrics::MetricConvention>,
+        metric_conventions: IndexMap<MetricId, crate::metrics::MetricConvention>,
 
         /// Failure of a requested risk batch when best effort retained the admitted
         /// base valuation. Absent for successful batches and PV-only requests.
@@ -216,10 +216,10 @@ finstack_quant_core::wire_fields! {
 
         /// Optional computation explanation trace.
         ///
-        /// Requested with `PricingOptions::with_explain`. For discounting and
-        /// hazard-rate valuations it holds one `cashflow_pv` entry per projected
-        /// cashflow, reconciled to `value`; for other models it holds a single
-        /// `computation_step` entry saying no per-flow decomposition exists.
+        /// Requested with [`PricingOptions::with_explain`](crate::instruments::PricingOptions::with_explain).
+        /// The generic trace reports reconciled cashflow and recovery rows with
+        /// their pre-truncation count, or an `unavailable_reason` and no rows
+        /// when the optional decomposition failed. The price remains valid.
         #[serde(skip_serializing_if = "Option::is_none")]
         pub explanation: Option<ExplanationTrace>,
 
@@ -255,6 +255,16 @@ impl<'de> serde::Deserialize<'de> for ValuationResult {
         deserializer: D,
     ) -> std::result::Result<Self, D::Error> {
         let result = ValuationResultWire::deserialize(deserializer)?;
+        ValuationResult::validate_measures(&result.measures).map_err(serde::de::Error::custom)?;
+        if let Some(id) = result
+            .metric_conventions
+            .keys()
+            .find(|id| !result.get_measures().contains_key(*id))
+        {
+            return Err(serde::de::Error::custom(format!(
+                "convention without measure '{id}'"
+            )));
+        }
         result.validate_owner().map_err(serde::de::Error::custom)?;
         Ok(result)
     }
@@ -383,7 +393,7 @@ impl ValuationResult {
     ///
     /// assert_eq!(result.instrument_id, "BOND-001");
     /// assert_eq!(result.value.amount(), 1_000_000.0);
-    /// assert!(result.measures.is_empty());
+    /// assert!(result.get_measures().is_empty());
     /// # Ok(())
     /// # }
     /// ```
@@ -521,6 +531,93 @@ impl ValuationResult {
         self
     }
 
+    /// Borrow the finite measures in publication order, in each metric's native units.
+    pub fn get_measures(&self) -> &IndexMap<MetricId, f64> {
+        &self.measures
+    }
+
+    /// Borrow producer-declared conventions for the normalized measures.
+    pub fn get_metric_conventions(&self) -> &IndexMap<MetricId, crate::metrics::MetricConvention> {
+        &self.metric_conventions
+    }
+
+    fn validate_measures(measures: &IndexMap<MetricId, f64>) -> finstack_quant_core::Result<()> {
+        for (id, &value) in measures {
+            crate::metrics::registry::validate_measure(id, value)?;
+        }
+        Ok(())
+    }
+
+    /// Publish a finite measure, dropping any previous producer convention for this key.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Canonical metric identifier, including any curve and bucket coordinates.
+    /// * `value` - Scalar in the metric's declared units. NaN and infinities fail before mutation.
+    pub fn set_measure(&mut self, id: MetricId, value: f64) -> finstack_quant_core::Result<()> {
+        self.update_measures([(id, Some(value))])
+    }
+
+    /// Validate a diagnostic batch before replacing or removing any of its keys.
+    pub(crate) fn update_measures<const N: usize>(
+        &mut self,
+        changes: [(MetricId, Option<f64>); N],
+    ) -> finstack_quant_core::Result<()> {
+        for (id, value) in &changes {
+            if let Some(value) = value {
+                crate::metrics::registry::validate_measure(id, *value)?;
+            }
+        }
+        for (id, value) in changes {
+            self.metric_conventions.shift_remove(&id);
+            if let Some(value) = value {
+                self.measures.insert(id, value);
+            } else {
+                self.measures.shift_remove(&id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Remove measures and their associated conventions without reordering the remaining keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `keep` - Called once per published key. Return true to retain the measure.
+    pub fn retain_measures(&mut self, mut keep: impl FnMut(&MetricId) -> bool) {
+        self.measures.retain(|id, _| keep(id));
+        self.metric_conventions
+            .retain(|id, _| self.measures.contains_key(id));
+    }
+
+    pub(crate) fn stamp_conventions(
+        &mut self,
+        mut convention: impl FnMut(&MetricId) -> Option<crate::metrics::MetricConvention>,
+    ) {
+        self.metric_conventions.clear();
+        for id in self.measures.keys() {
+            if let Some(value) = convention(id) {
+                self.metric_conventions.insert(id.clone(), value);
+            }
+        }
+    }
+
+    pub(crate) fn take_measures(&mut self) -> IndexMap<MetricId, f64> {
+        self.metric_conventions.clear();
+        std::mem::take(&mut self.measures)
+    }
+
+    /// Validate the entire batch before merging. Model outputs win collisions.
+    pub(crate) fn attach_metric_measures(
+        &mut self,
+        mut batch: IndexMap<MetricId, f64>,
+    ) -> finstack_quant_core::Result<()> {
+        Self::validate_measures(&batch)?;
+        batch.extend(self.take_measures());
+        self.measures = batch;
+        Ok(())
+    }
+
     /// Attach computed risk metrics to the result.
     ///
     /// Replaces any existing measures with the provided map. Metrics
@@ -529,11 +626,12 @@ impl ValuationResult {
     ///
     /// # Arguments
     ///
-    /// * `measures` - Map of metric identifier to computed value
+    /// * `measures` - Ordered values in each metric's declared units. Replaces all
+    ///   previous measures and clears producer conventions.
     ///
-    /// # Returns
+    /// # Errors
     ///
-    /// `Self` for method chaining
+    /// Returns a metric calculation error naming the first non-finite value.
     ///
     /// # Examples
     ///
@@ -554,9 +652,9 @@ impl ValuationResult {
     /// measures.insert(MetricId::custom("modified_duration"), 4.25);
     ///
     /// let result = ValuationResult::stamped("BOND-001", as_of, pv)
-    ///     .with_measures(measures);
+    ///     .with_measures(measures)?;
     ///
-    /// assert_eq!(result.measures.len(), 2);
+    /// assert_eq!(result.get_measures().len(), 2);
     /// assert_eq!(
     ///     result.metric(MetricId::custom("ytm")),
     ///     Some(0.0475)
@@ -564,10 +662,14 @@ impl ValuationResult {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn with_measures(mut self, measures: IndexMap<MetricId, f64>) -> Self {
+    pub fn with_measures(
+        mut self,
+        measures: IndexMap<MetricId, f64>,
+    ) -> finstack_quant_core::Result<Self> {
+        Self::validate_measures(&measures)?;
         self.metric_conventions.clear();
         self.measures = measures;
-        self
+        Ok(self)
     }
 
     /// Attach rich model-specific valuation details.
@@ -624,7 +726,7 @@ impl ValuationResult {
     ///
     /// Scalar entries stored directly under `base` are excluded. Entries are
     /// grouped by their first component (the curve) in the insertion order of
-    /// [`Self::measures`]; within a curve, entries whose last component is a
+    /// [`Self::get_measures`]; within a curve, entries whose last component is a
     /// tenor label such as `3m` or `10y` run from the shortest tenor to the
     /// longest, and otherwise keep insertion order. Components are decoded
     /// with the canonical [`MetricId`] composite-key codec. Canonical key
@@ -832,7 +934,8 @@ mod tests {
             date!(2025 - 01 - 15),
             Money::from((0_i64, Currency::USD)),
         )
-        .with_measures(measures);
+        .with_measures(measures)
+        .expect("finite measures");
 
         assert_eq!(result.get_metric("dv01"), Some(1.0));
         assert_eq!(result.get_metric("pv01::USD-OIS"), Some(2.0));
@@ -861,7 +964,8 @@ mod tests {
             date!(2025 - 01 - 02),
             Money::from((1_i64, Currency::USD)),
         )
-        .with_measures(measures);
+        .with_measures(measures)
+        .expect("finite measures");
 
         assert_eq!(result.get_metric("dv01"), Some(12.5));
         assert_eq!(result.get_metric("dv01_extra"), Some(99.0));
@@ -889,7 +993,8 @@ mod tests {
             date!(2025 - 01 - 02),
             Money::from((1_i64, Currency::USD)),
         )
-        .with_measures(measures);
+        .with_measures(measures)
+        .expect("finite measures");
 
         assert_eq!(
             result.metric_series(&MetricId::BucketedDv01),
@@ -912,7 +1017,8 @@ mod tests {
             date!(2025 - 01 - 02),
             Money::from((1_i64, Currency::USD)),
         )
-        .with_measures(measures);
+        .with_measures(measures)
+        .expect("finite measures");
 
         assert_eq!(
             result.metric_series(&MetricId::BucketedDv01),
@@ -936,7 +1042,8 @@ mod tests {
             date!(2025 - 01 - 02),
             Money::from((1_i64, Currency::USD)),
         )
-        .with_measures(measures);
+        .with_measures(measures)
+        .expect("finite measures");
 
         assert_eq!(
             result.metric_series(&MetricId::BucketedDv01),

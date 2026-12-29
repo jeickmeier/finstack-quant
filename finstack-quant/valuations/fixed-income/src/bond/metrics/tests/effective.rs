@@ -486,7 +486,7 @@ fn callable_oas_metrics_requested_alone_preserve_selected_tree_dispatch() {
             )
             .expect("standalone callable-OAS metric");
 
-        assert!(result.measures[&metric].is_finite());
+        assert!(result.get_measures()[&metric].is_finite());
         assert_eq!(
             calls.lock().unwrap().len(),
             if metric == MetricId::Dv01 { 3 } else { 4 },

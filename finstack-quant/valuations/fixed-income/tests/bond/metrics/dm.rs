@@ -242,7 +242,7 @@ fn test_dm_solver_convergence_across_spread_regimes() {
             )
             .expect("DM metric should converge for realistic spreads");
         let dm = *result
-            .measures
+            .get_measures()
             .get("discount_margin")
             .expect("discount_margin measure should be present");
 
@@ -339,7 +339,7 @@ fn solve_dm_at_clean_price(
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("DM metric should converge on a flat consistent market");
-    result.measures["discount_margin"]
+    result.get_measures()["discount_margin"]
 }
 
 /// A par quote is close to the contractual margin. Quarterly discounting
@@ -452,7 +452,7 @@ fn test_dm_monotone_residual_does_not_break_valid_solve() {
         )
         .expect("DM solver should converge for a valid FRN after the monotone-residual fix");
 
-    let dm = result.measures["discount_margin"];
+    let dm = result.get_measures()["discount_margin"];
     assert!(
         (dm - target_dm).abs() < 1e-6,
         "Discount margin mismatch: target={target_dm}, got={dm}"
@@ -507,7 +507,7 @@ fn test_dm_amortizing_frn_is_supported() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("DM metric must solve for an amortizing FRN");
-    let dm = result.measures["discount_margin"];
+    let dm = result.get_measures()["discount_margin"];
     assert!(
         // Offline quarterly IRR using eight USD 62,500 instalments and USD 500,000 final principal.
         (dm - 0.016590307229377627).abs() < 1e-9,

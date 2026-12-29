@@ -93,10 +93,10 @@ fn fx01_follows_active_spot_and_forward_overrides() {
             .price_with_metrics(&market, as_of, &[MetricId::Fx01], PricingOptions::default())
             .expect("risk");
         assert!(
-            (result.measures["fx01"] - 1.1).abs() < 1e-10,
+            (result.get_measures()["fx01"] - 1.1).abs() < 1e-10,
             "{}: {:?}",
             instrument.id(),
-            result.measures
+            result.get_measures()
         );
     }
     // The recorded fixing replaces the quote from its own date, not before.
@@ -106,7 +106,10 @@ fn fx01_follows_active_spot_and_forward_overrides() {
         let result = fixed
             .price_with_metrics(&market, date, &[MetricId::Fx01], PricingOptions::default())
             .expect("observed fixing risk");
-        assert!((result.measures["fx01"] - expected).abs() < 1e-10, "{date}");
+        assert!(
+            (result.get_measures()["fx01"] - expected).abs() < 1e-10,
+            "{date}"
+        );
     }
 
     let bare = MarketContext::new()
@@ -140,7 +143,7 @@ fn fx01_follows_active_spot_and_forward_overrides() {
         let result = instrument
             .price_with_metrics(&bare, date, &[MetricId::Fx01], PricingOptions::default())
             .expect("override requires no FX matrix");
-        assert!((result.measures["fx01"] - expected).abs() < 1e-10);
+        assert!((result.get_measures()["fx01"] - expected).abs() < 1e-10);
     }
 }
 
@@ -188,20 +191,20 @@ fn equity_scalar_volatility_risk_is_separate_from_source_nodes() {
             .price_with_metrics(market, as_of, &metrics, PricingOptions::default())
             .expect("scalar risk");
         for key in ["vega", "vanna", "volga"] {
-            assert!(reference.measures[key].abs() > 1e-6);
+            assert!(reference.get_measures()[key].abs() > 1e-6);
             assert!(
-                (reference.measures[key] - actual.measures[key]).abs() < 1e-8,
+                (reference.get_measures()[key] - actual.get_measures()[key]).abs() < 1e-8,
                 "{key}"
             );
         }
-        assert_eq!(actual.measures["bucketed_vega"], 0.0);
+        assert_eq!(actual.get_measures()["bucketed_vega"], 0.0);
         assert_eq!(
             MetricId::BucketedVegaResidual.unit(),
             finstack_quant_valuations::metrics::MetricUnit::Currency
         );
         assert_eq!(
-            actual.measures["bucketed_vega_residual"],
-            actual.measures["vega"]
+            actual.get_measures()["bucketed_vega_residual"],
+            actual.get_measures()["vega"]
         );
     }
 }
@@ -217,7 +220,7 @@ fn touch_vega_follows_the_active_scalar_quote() {
     let expected = option
         .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
         .expect("surface risk")
-        .measures["vega"];
+        .get_measures()["vega"];
     assert!(expected.abs() > 1e-6);
     option.instrument_pricing_overrides = option
         .instrument_pricing_overrides
@@ -225,7 +228,7 @@ fn touch_vega_follows_the_active_scalar_quote() {
     let actual = option
         .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
         .expect("scalar risk")
-        .measures["vega"];
+        .get_measures()["vega"];
     assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
     option.instrument_pricing_overrides = option
         .instrument_pricing_overrides
@@ -236,7 +239,7 @@ fn touch_vega_follows_the_active_scalar_quote() {
     let actual = option
         .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
         .expect("zero-vol forward difference")
-        .measures["vega"];
+        .get_measures()["vega"];
     assert!((actual - expected).abs() < 1e-8);
 }
 
@@ -283,7 +286,7 @@ fn analytical_barrier_price_and_risk_use_the_active_quote() {
         .expect("override requires no surface");
     assert_eq!(actual.value, reference.value);
     for metric in metrics {
-        assert!((actual.measures[&metric] - reference.measures[&metric]).abs() < 1e-8);
+        assert!((actual.get_measures()[&metric] - reference.get_measures()[&metric]).abs() < 1e-8);
     }
 }
 

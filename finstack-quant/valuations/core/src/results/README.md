@@ -46,7 +46,7 @@ let mut measures = IndexMap::new();
 measures.insert(MetricId::Dv01, -1_250.0);
 measures.insert(MetricId::Ytm, 0.0425);
 
-let result = ValuationResult::stamped("BOND-001", as_of, pv).with_measures(measures);
+let result = ValuationResult::stamped("BOND-001", as_of, pv).with_measures(measures)?;
 
 assert_eq!(result.metric(MetricId::Ytm), Some(0.0425));
 ```
@@ -59,7 +59,11 @@ Constructors and builders:
 | `stamped_with_meta(...)` | Stamp from an explicit config: build `ResultsMeta` once per batch with `finstack_quant_core::config::results_meta(&config)` to avoid re-deriving config per instrument |
 | `with_measures`, `with_details`, `with_explanation` | Attach payloads |
 
-Accessors: `metric(MetricId)`, `get_metric(&str)`, and `metric_series(&MetricId)`
+`with_measures` and `set_measure` reject non-finite numbers before publication.
+`get_measures()` and `get_metric_conventions()` expose shared references.
+`retain_measures` removes the conventions of discarded keys.
+
+Read individual metrics with `metric(MetricId)`, `get_metric(&str)`, and `metric_series(&MetricId)`
 (bucketed series read back as `(labels, value)` pairs).
 
 `MonteCarloValuationDetails` reports the model key, sampling standard error,

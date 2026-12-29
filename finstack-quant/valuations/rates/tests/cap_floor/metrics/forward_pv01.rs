@@ -105,7 +105,7 @@ fn test_cap_forward_pv01() {
         )
         .unwrap();
 
-    let forward_pv01 = *result.measures.get("forward_pv01").unwrap();
+    let forward_pv01 = *result.get_measures().get("forward_pv01").unwrap();
 
     // Cap benefits from higher forwards (positive delta)
     assert!(
@@ -173,7 +173,7 @@ fn test_floor_forward_pv01() {
         )
         .unwrap();
 
-    let forward_pv01 = *result.measures.get("forward_pv01").unwrap();
+    let forward_pv01 = *result.get_measures().get("forward_pv01").unwrap();
 
     // Floor benefits from lower forwards (negative delta)
     assert!(
@@ -210,7 +210,7 @@ fn test_forward_pv01_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("forward_pv01")
         .unwrap();
 
@@ -222,7 +222,7 @@ fn test_forward_pv01_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("forward_pv01")
         .unwrap();
 
@@ -277,7 +277,7 @@ fn test_forward_pv01_keeps_the_forward_curve_interpolation() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("forward_pv01")
         .unwrap()
     };

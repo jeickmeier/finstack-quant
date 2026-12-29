@@ -236,7 +236,10 @@ fn extract_position_paths(
         .ok_or_else(|| Error::invalid_input("missing position valuation result"))?;
     let fx = fx_rate_for_position(row, base_currency)?;
     let scale = position.scale_factor();
-    let theta_days = result.measures.get(&MetricId::ThetaPeriodDays).copied();
+    let theta_days = result
+        .get_measures()
+        .get(&MetricId::ThetaPeriodDays)
+        .copied();
     let bases = Arc::clone(&row.metric_bases);
     let is_composite = position.instrument.key() == InstrumentType::Composite;
 
@@ -293,7 +296,7 @@ fn extract_position_paths(
         }
         _ => {
             let (measures, horizon) = extract_additive_measures(
-                &result.measures,
+                result.get_measures(),
                 &bases,
                 theta_days,
                 &position.position_id,
@@ -616,7 +619,7 @@ mod tests {
         for key in &expected_keys {
             assert_eq!(
                 report.paths[0].measures[*key].to_bits(),
-                direct_val.measures[*key].to_bits()
+                direct_val.get_measures()[*key].to_bits()
             );
         }
 

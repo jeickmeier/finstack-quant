@@ -662,7 +662,7 @@ impl CompositeSpec {
                 std::slice::from_ref(metric),
                 options.clone(),
             )?;
-            let mut value = result.measures.get(metric).copied().ok_or_else(|| {
+            let mut value = result.get_measures().get(metric).copied().ok_or_else(|| {
                 Error::Validation(format!(
                     "metric '{}' is not available for composite leg '{}'",
                     metric, leg.instrument_id
@@ -810,7 +810,7 @@ impl CompositeSpec {
                 columns.insert(format!("leg.{}.notional", leg.instrument_id), converted);
             }
             for metric in required_metrics {
-                let mut value = result.measures.get(metric).copied().ok_or_else(|| {
+                let mut value = result.get_measures().get(metric).copied().ok_or_else(|| {
                     Error::Validation(format!(
                         "required metric '{}' is unavailable for leg '{}'",
                         metric, leg.instrument_id

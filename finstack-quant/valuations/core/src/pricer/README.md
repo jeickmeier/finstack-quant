@@ -228,7 +228,7 @@ measures last, so a model-produced measure wins when both emit the same
 
 ### Requested-metric contract
 
-Every metric a caller names in `metrics` either lands in `result.measures` or
+Every metric a caller names in `metrics` either lands in `result.get_measures()` or
 aborts the call with an error. Nothing requested is silently absent. The metric
 registry owns the three rejections:
 

@@ -100,7 +100,7 @@ fn test_pv_fixed_scales_with_rate() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_fixed")
         .unwrap();
 
@@ -112,7 +112,7 @@ fn test_pv_fixed_scales_with_rate() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_fixed")
         .unwrap();
 
@@ -147,7 +147,7 @@ fn test_pv_fixed_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_fixed")
         .unwrap();
 
@@ -165,7 +165,7 @@ fn test_pv_fixed_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_fixed")
         .unwrap();
 
@@ -200,7 +200,7 @@ fn test_pv_fixed_independent_of_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_fixed")
         .unwrap();
 
@@ -212,7 +212,7 @@ fn test_pv_fixed_independent_of_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_fixed")
         .unwrap();
 

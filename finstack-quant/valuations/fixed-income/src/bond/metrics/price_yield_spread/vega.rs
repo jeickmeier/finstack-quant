@@ -249,7 +249,7 @@ mod tests {
                     Default::default(),
                 )
                 .unwrap_or_else(|error| panic!("{label} vega failed: {error}"));
-            let vega = result.measures[&MetricId::EmbeddedOptionVega];
+            let vega = result.get_measures()[&MetricId::EmbeddedOptionVega];
             assert!((vega - expected).abs() < 0.75, "{label} vega {vega}");
         }
     }
@@ -347,7 +347,7 @@ mod tests {
         // The Gaussian benchmark gives -1,760 and -17,786 USD at the
         // endpoints. Allow USD 700 (about five standard errors) for the
         // production simulation with a nonnegative hazard process.
-        let vega = result.measures[&MetricId::EmbeddedOptionVega];
+        let vega = result.get_measures()[&MetricId::EmbeddedOptionVega];
         assert!((vega - (-8_013.0)).abs() < 700.0, "vega {vega}");
     }
 
@@ -419,7 +419,7 @@ mod tests {
                     Default::default(),
                 )
                 .expect("standalone vega");
-            let vega = result.measures[&MetricId::EmbeddedOptionVega];
+            let vega = result.get_measures()[&MetricId::EmbeddedOptionVega];
             assert!(
                 (vega - (-10.060_019_811_247_283)).abs() < 1e-8,
                 "vega {vega}"

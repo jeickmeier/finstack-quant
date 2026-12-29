@@ -445,7 +445,7 @@ fn bench_metrics_suite(c: &mut Criterion) {
                 for metric in &metrics {
                     assert!(
                         result
-                            .measures
+                            .get_measures()
                             .get(metric)
                             .expect("requested convertible metric")
                             .is_finite()

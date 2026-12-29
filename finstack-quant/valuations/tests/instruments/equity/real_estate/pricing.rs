@@ -265,17 +265,17 @@ fn test_real_estate_custom_metrics_compute() {
 
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(&MetricId::custom("real_estate::going_in_cap_rate"))
     );
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(&MetricId::custom("real_estate::exit_cap_rate"))
     );
     assert!(
         result
-            .measures
+            .get_measures()
             .contains_key(&MetricId::custom("real_estate::unlevered_multiple"))
     );
 }
@@ -320,11 +320,11 @@ fn test_real_estate_unlevered_metrics_include_acquisition_cost_line_items() {
         .expect("price_with_metrics");
 
     let multiple = *result
-        .measures
+        .get_measures()
         .get(&MetricId::custom("real_estate::unlevered_multiple"))
         .expect("unlevered multiple present");
     let coc = *result
-        .measures
+        .get_measures()
         .get(&MetricId::custom(
             "real_estate::unlevered_cash_on_cash_first",
         ))
@@ -386,7 +386,7 @@ fn test_real_estate_unlevered_irr_with_capex_between_noi_dates() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .expect("multi-sign-change stream has an IRR");
-    let irr = *result.measures.get(&irr_id).expect("IRR present");
+    let irr = *result.get_measures().get(&irr_id).expect("IRR present");
     assert!((irr - 0.086_727_090_866_216_07).abs() < 1e-10, "irr={irr}");
 }
 
@@ -467,11 +467,11 @@ fn test_real_estate_sensitivities_metrics_compute_and_have_expected_signs() {
         .expect("price_with_metrics");
 
     let cap_rate01 = *result
-        .measures
+        .get_measures()
         .get(&MetricId::custom("real_estate::cap_rate01"))
         .expect("cap-rate 01 present");
     let discount_rate01 = *result
-        .measures
+        .get_measures()
         .get(&MetricId::custom("real_estate::discount_rate01"))
         .expect("discount-rate 01 present");
 
@@ -573,7 +573,7 @@ fn test_levered_real_estate_equity_value_is_asset_minus_debt() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .expect("levered dv01");
-    assert!(result.measures[&MetricId::Dv01].is_finite());
+    assert!(result.get_measures()[&MetricId::Dv01].is_finite());
     let basis = levered
         .family()
         .metrics()
@@ -674,7 +674,7 @@ fn test_levered_real_estate_equity_custom_metrics_compute() {
         .expect("price_with_metrics");
 
     for m in metrics {
-        let v = *result.measures.get(&m).expect("metric present");
+        let v = *result.get_measures().get(&m).expect("metric present");
         assert!(v.is_finite(), "metric {} should be finite", m.as_str());
     }
 
@@ -687,7 +687,7 @@ fn test_levered_real_estate_equity_custom_metrics_compute() {
     assert_eq!(entry.get_amount().amount(), -310.0);
     // Positive annual IRR root for USD (-310, 77.416667, 577.416667).
     // A 1e-5 yield error corresponds to less than the USD 0.01 NPV budget.
-    let irr = result.measures["real_estate::levered_irr"];
+    let irr = result.get_measures()["real_estate::levered_irr"];
     assert!(
         (irr - 0.495_349_383_537_430_1).abs() < 1e-5,
         "equity IRR {irr}"
@@ -713,9 +713,9 @@ fn levered_carry_excludes_the_hypothetical_purchase_on_issue_and_subsequent_days
         let result = levered
             .price_with_metrics(&market, start, &metrics, PricingOptions::default())
             .expect("holding-period metrics");
-        assert_eq!(result.measures[&MetricId::CouponIncome], 0.0);
-        assert_eq!(result.measures[&MetricId::ThetaCarry], 0.0);
-        assert!((result.measures[&MetricId::CarryTotal] - mark_change).abs() < 1e-7);
+        assert_eq!(result.get_measures()[&MetricId::CouponIncome], 0.0);
+        assert_eq!(result.get_measures()[&MetricId::ThetaCarry], 0.0);
+        assert!((result.get_measures()[&MetricId::CarryTotal] - mark_change).abs() < 1e-7);
     }
 }
 
@@ -737,8 +737,8 @@ fn levered_carry_and_theta_do_not_require_an_acquisition_price() {
     let without_purchase = price(&levered);
     for metric in metrics {
         assert_eq!(
-            without_purchase.measures[&metric],
-            with_purchase.measures[&metric]
+            without_purchase.get_measures()[&metric],
+            with_purchase.get_measures()[&metric]
         );
     }
 }
@@ -852,7 +852,7 @@ fn test_levered_real_estate_sensitivities_metrics_compute() {
         .expect("price_with_metrics");
 
     for m in metrics {
-        let v = *result.measures.get(&m).expect("metric present");
+        let v = *result.get_measures().get(&m).expect("metric present");
         assert!(v.is_finite(), "metric {} should be finite", m.as_str());
     }
 }
@@ -932,7 +932,7 @@ fn test_real_estate_unlevered_metrics_truncate_at_sale_date() {
         .expect("price_with_metrics");
 
     let multiple = *result
-        .measures
+        .get_measures()
         .get(&MetricId::custom("real_estate::unlevered_multiple"))
         .expect("unlevered multiple present");
 
@@ -1053,7 +1053,7 @@ fn test_dscr_min_excludes_balloon_principal_at_maturity() {
         .expect("price_with_metrics");
 
     let dscr = *result
-        .measures
+        .get_measures()
         .get(&MetricId::custom("real_estate::dscr_min"))
         .expect("dscr_min present");
 
@@ -1153,7 +1153,10 @@ fn cap_rate01_matches_direct_cap_closed_form() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .expect("price_with_metrics");
-    let cap_rate01 = *result.measures.get(&key).expect("cap-rate 01 present");
+    let cap_rate01 = *result
+        .get_measures()
+        .get(&key)
+        .expect("cap-rate 01 present");
 
     let expected = -27_777.777_777_777_777; // USD per bp.
     assert!(
@@ -1256,13 +1259,13 @@ fn levered_discount_rate01_equals_asset_discount_rate01() {
     let asset_dr01 = *asset
         .price_with_metrics(&market, as_of, std::slice::from_ref(&key), options())
         .expect("asset metrics")
-        .measures
+        .get_measures()
         .get(&key)
         .expect("asset discount-rate 01");
     let levered_dr01 = *levered
         .price_with_metrics(&market, as_of, std::slice::from_ref(&key), options())
         .expect("levered metrics")
-        .measures
+        .get_measures()
         .get(&key)
         .expect("levered discount-rate 01");
 

@@ -90,7 +90,7 @@ fn test_quoted_callable_credit_bond_risk_nonzero_and_call_aware() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("unquoted callable-credit bond should price");
-    let base_cs01 = *base.measures.get("cs01").unwrap();
+    let base_cs01 = *base.get_measures().get("cs01").unwrap();
     assert!(
         base_cs01.abs() > 1e-3,
         "sanity: unquoted callable-credit CS01 non-zero, got {base_cs01}"
@@ -118,12 +118,12 @@ fn test_quoted_callable_credit_bond_risk_nonzero_and_call_aware() {
         )
         .expect("quoted callable-credit bond should price");
 
-    let cs01 = *result.measures.get("cs01").unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
-    let eov = *result.measures.get("embedded_option_value").unwrap();
+    let cs01 = *result.get_measures().get("cs01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
+    let eov = *result.get_measures().get("embedded_option_value").unwrap();
 
     // Production clean prices are monetary amounts on USD 1M face.
-    assert!((result.measures["clean_price"] - 1_050_000.0).abs() < 0.01);
+    assert!((result.get_measures()["clean_price"] - 1_050_000.0).abs() < 0.01);
 
     // The embedded call is live → the option-adjusted two-factor tree is active.
     assert!(
@@ -145,12 +145,12 @@ fn test_quoted_callable_credit_bond_risk_nonzero_and_call_aware() {
 
     // Bucketed metrics populated.
     let bcs = result
-        .measures
+        .get_measures()
         .iter()
         .filter(|(k, v)| k.as_str().starts_with("bucketed_cs01::USD-CREDIT::") && v.abs() > 1e-6)
         .count();
     let bdv = result
-        .measures
+        .get_measures()
         .iter()
         .filter(|(k, v)| k.as_str().starts_with("bucketed_dv01") && v.abs() > 1e-6)
         .count();
@@ -186,17 +186,17 @@ fn test_unquoted_callable_explicit_models_skip_quote_spread_dependencies() {
         )
         .expect("unquoted callable RatesCredit risk should not require Z-spread");
     for metric in ["cs01", "bucketed_cs01", "bucketed_dv01"] {
-        let value = rates_credit.measures[metric];
+        let value = rates_credit.get_measures()[metric];
         assert!(
             value.is_finite() && value.abs() > 1e-6,
             "{metric} should be finite and non-zero, got {value}"
         );
     }
-    assert!(rates_credit.measures.iter().any(|(key, value)| {
+    assert!(rates_credit.get_measures().iter().any(|(key, value)| {
         key.as_str().starts_with("bucketed_cs01::USD-CREDIT::") && value.abs() > 1e-6
     }));
     assert!(
-        rates_credit.measures.iter().any(|(key, value)| {
+        rates_credit.get_measures().iter().any(|(key, value)| {
             key.as_str().starts_with("bucketed_dv01::") && value.abs() > 1e-6
         })
     );
@@ -226,10 +226,10 @@ fn test_unquoted_callable_explicit_models_skip_quote_spread_dependencies() {
             .expect_err("the rates-only tree has no active hazard CS01 or OAS substitution");
         assert!(unavailable.to_string().contains(&expected), "{unavailable}");
     }
-    let bucketed_dv01 = tree.measures["bucketed_dv01"];
+    let bucketed_dv01 = tree.get_measures()["bucketed_dv01"];
     assert!(bucketed_dv01.is_finite() && bucketed_dv01.abs() > 1e-6);
     assert!(
-        tree.measures
+        tree.get_measures()
             .iter()
             .any(|(key, value)| key.as_str().starts_with("bucketed_dv01::") && value.abs() > 1e-6)
     );

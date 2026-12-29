@@ -43,7 +43,7 @@ fn repriced_bucketed_dv01(
                 &finstack_quant_valuations_core::metrics::MetricId::BucketedDv01,
                 &[curve_id.as_str(), label],
             );
-            if let Some(&dv01) = result.measures.get(key.as_str()) {
+            if let Some(&dv01) = result.get_measures().get(key.as_str()) {
                 out.push((tenor, dv01));
             }
         }

@@ -43,7 +43,7 @@ fn test_inflation01_lagged_cpi_reference() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let infl01_analytic = *result.measures.get("inflation01").unwrap();
+    let infl01_analytic = *result.get_measures().get("inflation01").unwrap();
 
     // Offline USD/bp for a ±1bp shift of projected annual inflation, holding published CPI fixed.
     // October 2024 fixing, October 2029 projection, January 2030 payment.
@@ -88,7 +88,7 @@ fn test_inflation01_sign_pay_fixed() {
         )
         .unwrap();
 
-    let infl01 = *result.measures.get("inflation01").unwrap();
+    let infl01 = *result.get_measures().get("inflation01").unwrap();
 
     // Pay should benefit from higher inflation
     assert!(
@@ -132,7 +132,7 @@ fn test_inflation01_sign_receive_fixed() {
         )
         .unwrap();
 
-    let infl01 = *result.measures.get("inflation01").unwrap();
+    let infl01 = *result.get_measures().get("inflation01").unwrap();
 
     // Receive should lose from higher inflation
     assert!(
@@ -175,7 +175,7 @@ fn test_inflation01_scales_with_maturity() {
             )
             .unwrap();
 
-        let infl01 = result.measures.get("inflation01").unwrap().abs();
+        let infl01 = result.get_measures().get("inflation01").unwrap().abs();
         infl01s.push(infl01);
     }
 
@@ -245,6 +245,6 @@ fn test_inflation01_scales_with_notional() {
         .unwrap();
 
     // Same lagged CPI reference as above, for USD 1m and USD 100m.
-    assert!((result1.measures["inflation01"] - 421.414_470_978_725_83).abs() < 1e-6);
-    assert!((result2.measures["inflation01"] - 42_141.447_097_872_58).abs() < 1e-4);
+    assert!((result1.get_measures()["inflation01"] - 421.414_470_978_725_83).abs() < 1e-6);
+    assert!((result2.get_measures()["inflation01"] - 42_141.447_097_872_58).abs() < 1e-4);
 }

@@ -129,7 +129,7 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
                 "{:?}",
                 mark.value
             );
-            if let Some(dv01) = mark.measures.get(&MetricId::Dv01) {
+            if let Some(dv01) = mark.get_measures().get(&MetricId::Dv01) {
                 // The same independent strips at continuous zero shifts
                 // of ±1 bp give USD 63.680975400839 and 63.642170095517.
                 assert!((dv01 - 0.019_402_652_661_206).abs() < 1e-6, "{dv01}");
@@ -138,7 +138,7 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
         for id in menu {
             let expected = *id != MetricId::Dv01 || !mark.instrument_id.starts_with("FXSPOT_");
             assert_eq!(
-                mark.measures.contains_key(id),
+                mark.get_measures().contains_key(id),
                 expected,
                 "{label} {} {id}",
                 mark.instrument_id
@@ -157,8 +157,8 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
         };
         assert!((mark.value.amount() - pv).abs() < 1e-6, "{label}");
         for (id, reference) in [(MetricId::Delta, delta), (MetricId::Theta, theta)] {
-            assert_eq!(mark.measures.contains_key(&id), menu.contains(&id));
-            if let Some(value) = mark.measures.get(&id) {
+            assert_eq!(mark.get_measures().contains_key(&id), menu.contains(&id));
+            if let Some(value) = mark.get_measures().get(&id) {
                 assert!((value - reference).abs() < 1e-6, "{label} {id} {value}");
             }
         }
@@ -294,20 +294,20 @@ fn check_buckets(priced: &PortfolioValuation, grid: &[f64]) {
             };
         assert_eq!(
             detail
-                .measures
+                .get_measures()
                 .keys()
                 .filter(|k| k.as_str().starts_with("bucketed_dv01::"))
                 .count(),
             11
         );
-        let dv01 = detail.measures[&MetricId::Dv01];
+        let dv01 = detail.get_measures()[&MetricId::Dv01];
         assert!(
             (dv01 - parallel).abs() < 1e-7 * parallel.abs(),
             "{id}: {dv01} vs {parallel}"
         );
         for (tenor, reference) in tenors.into_iter().zip(amounts) {
             let key = MetricId::composite(&MetricId::BucketedDv01, &[curve, tenor]);
-            let reported = detail.measures[&key];
+            let reported = detail.get_measures()[&key];
             assert!(
                 (reported - reference).abs() < 1e-7 * reference.abs().max(1.),
                 "{id} {key}: {reported} vs {reference}"
@@ -469,10 +469,9 @@ pub(super) fn bench_trace(c: &mut Criterion) {
                             assert_eq!(
                                 v.position_values
                                     .values()
-                                    .filter(|row| row
-                                        .valuation_result
-                                        .as_ref()
-                                        .is_some_and(|r| r.measures.contains_key(&MetricId::Dv01)))
+                                    .filter(|row| row.valuation_result.as_ref().is_some_and(|r| r
+                                        .get_measures()
+                                        .contains_key(&MetricId::Dv01)))
                                     .count(),
                                 247
                             );
@@ -492,12 +491,12 @@ pub(super) fn bench_trace(c: &mut Criterion) {
                                 let before = &original.position_values[id];
                                 assert_eq!(row.value_base, before.value_base);
                                 assert_eq!(
-                                    row.valuation_result.as_ref().expect("mark").measures,
+                                    row.valuation_result.as_ref().expect("mark").get_measures(),
                                     before
                                         .valuation_result
                                         .as_ref()
                                         .expect("original mark")
-                                        .measures
+                                        .get_measures()
                                 );
                             }
                         }
@@ -517,7 +516,7 @@ pub(super) fn bench_trace(c: &mut Criterion) {
             b,
             || aggregate_metrics(&standard).expect("aggregate"),
             |totals| {
-                assert!(totals.skipped_metrics.is_empty() && totals.degraded_positions.is_empty());
+                assert!(totals.degraded_positions.is_empty());
                 assert_eq!(totals.by_position.len(), 250);
                 let dv01 = totals.get_metric("dv01").expect("single USD DV01 total");
                 assert!(

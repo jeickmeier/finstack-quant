@@ -85,7 +85,7 @@ fn measure(bond: &Bond, id: MetricId, name: &str) -> f64 {
     let result = bond
         .price_with_metrics(&market(), AS_OF, &[id], PricingOptions::default())
         .expect("metric");
-    *result.measures.get(name).expect("measure")
+    *result.get_measures().get(name).expect("measure")
 }
 
 #[test]

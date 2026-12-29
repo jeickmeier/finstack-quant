@@ -229,7 +229,7 @@ fn quoted_basket_ranks_by_implied_repo() {
         .iter()
         .zip([0.8698, expected[1][2], expected[1][4], expected[1][5]])
     {
-        close(result.measures[id], expected, 1e-10);
+        close(result.get_measures()[id], expected, 1e-10);
     }
 
     let table = basis.to_table();
@@ -316,11 +316,11 @@ fn a_yield_move_switches_the_bond_that_drives_price_and_dv01() {
                 PricingOptions::default(),
             )
             .expect("metrics");
-        close(result.measures["futures_price"], price, 1e-9);
-        assert_eq!(result.measures["conversion_factor"], factor);
+        close(result.get_measures()["futures_price"], price, 1e-9);
+        assert_eq!(result.get_measures()["conversion_factor"], factor);
         // Delivering the cheapest bond breaks even at the model price.
-        close(result.measures["net_basis"], 0.0, 1e-10);
-        close(result.measures["dv01"], dv01, 1e-6);
+        close(result.get_measures()["net_basis"], 0.0, 1e-10);
+        close(result.get_measures()["dv01"], dv01, 1e-6);
         assert_eq!(
             bond_future_basis(&contract, &market, as_of)
                 .expect("basis")

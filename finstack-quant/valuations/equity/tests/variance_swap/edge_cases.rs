@@ -432,12 +432,12 @@ fn test_metrics_are_stable_under_repeated_calculations() {
 
     // Assert
     assert_eq!(
-        result1.measures[MetricId::Vega.as_str()],
-        result2.measures[MetricId::Vega.as_str()]
+        result1.get_measures()[MetricId::Vega.as_str()],
+        result2.get_measures()[MetricId::Vega.as_str()]
     );
     assert_eq!(
-        result1.measures[MetricId::Dv01.as_str()],
-        result2.measures[MetricId::Dv01.as_str()]
+        result1.get_measures()[MetricId::Dv01.as_str()],
+        result2.get_measures()[MetricId::Dv01.as_str()]
     );
 }
 

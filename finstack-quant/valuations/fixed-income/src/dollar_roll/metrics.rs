@@ -187,7 +187,7 @@ mod rate_risk_rebuild_tests {
                 PricingOptions::default(),
             )
             .expect("metrics")
-            .measures["dv01"]
+            .get_measures()["dv01"]
     }
 
     fn assert_prepayment_aware(actual: f64, expected: f64, static_dv01: f64) {

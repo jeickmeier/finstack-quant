@@ -720,7 +720,7 @@ impl Pricer for AsianOptionMcPricer {
             estimate.sampling,
             finstack_quant_models::monte_carlo::results::Sampling::Deterministic
         ) {
-            finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(&mut result, &estimate);
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(&mut result, &estimate)?;
         }
         if !metrics.is_empty()
             && let Some(seed) = seed

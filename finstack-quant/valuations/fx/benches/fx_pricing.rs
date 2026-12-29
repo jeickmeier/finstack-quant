@@ -342,7 +342,7 @@ fn bench_fx_option_greeks(c: &mut Criterion) {
                 for metric in &greeks {
                     assert!(
                         result
-                            .measures
+                            .get_measures()
                             .get(metric)
                             .expect("requested Greek")
                             .is_finite()

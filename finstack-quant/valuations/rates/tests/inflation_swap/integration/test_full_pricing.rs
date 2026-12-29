@@ -54,16 +54,16 @@ fn test_complete_pricing_workflow() {
         .unwrap();
 
     // Verify all metrics are present
-    assert!(result.measures.contains_key("dv01"));
-    assert!(result.measures.contains_key("par_rate"));
-    assert!(result.measures.contains_key("theta"));
-    assert!(result.measures.contains_key("bucketed_dv01"));
-    assert!(result.measures.contains_key("inflation01"));
-    assert!(result.measures.contains_key("pv_fixed"));
-    assert!(result.measures.contains_key("pv_inflation"));
+    assert!(result.get_measures().contains_key("dv01"));
+    assert!(result.get_measures().contains_key("par_rate"));
+    assert!(result.get_measures().contains_key("theta"));
+    assert!(result.get_measures().contains_key("bucketed_dv01"));
+    assert!(result.get_measures().contains_key("inflation01"));
+    assert!(result.get_measures().contains_key("pv_fixed"));
+    assert!(result.get_measures().contains_key("pv_inflation"));
 
     // Verify all metrics are finite
-    for (name, value) in &result.measures {
+    for (name, value) in result.get_measures() {
         assert!(
             value.is_finite(),
             "Metric {} should be finite: {}",
@@ -177,7 +177,7 @@ fn test_swap_values_and_discount_dv01_by_maturity_and_side() {
             "{year}: {result:?}"
         );
         assert!(
-            (result.measures["dv01"] - expected_dv01).abs() < 1e-7,
+            (result.get_measures()["dv01"] - expected_dv01).abs() < 1e-7,
             "{year}: {result:?}"
         );
     }
@@ -310,7 +310,7 @@ fn test_realistic_market_workflow() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     // Create swap at par
     let swap_at_par = InflationSwap::builder()
@@ -346,9 +346,9 @@ fn test_realistic_market_workflow() {
     );
 
     // All greeks should be reasonable
-    let dv01 = full_result.measures.get("dv01").unwrap().abs();
-    let theta = full_result.measures.get("theta").unwrap().abs();
-    let infl01 = full_result.measures.get("inflation01").unwrap().abs();
+    let dv01 = full_result.get_measures().get("dv01").unwrap().abs();
+    let theta = full_result.get_measures().get("theta").unwrap().abs();
+    let infl01 = full_result.get_measures().get("inflation01").unwrap().abs();
 
     // DV01 for at-market swaps is typically small (near-zero PV * duration)
     // For a 5-year swap with ~100M notional, DV01 could be in range 0 to several million

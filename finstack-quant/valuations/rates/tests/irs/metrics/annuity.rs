@@ -113,7 +113,7 @@ fn test_annuity_five_year_swap() {
         )
         .unwrap();
 
-    let annuity = *result.measures.get("annuity").unwrap();
+    let annuity = *result.get_measures().get("annuity").unwrap();
 
     // Expected annuity with Act/360: ~4.45 (accounting for actual day counts and discounting)
     let expected_annuity = 4.45;
@@ -144,7 +144,7 @@ fn test_annuity_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("annuity")
         .unwrap();
 
@@ -156,7 +156,7 @@ fn test_annuity_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("annuity")
         .unwrap();
 
@@ -168,7 +168,7 @@ fn test_annuity_scales_with_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("annuity")
         .unwrap();
 
@@ -194,7 +194,7 @@ fn test_annuity_higher_rates_lower_annuity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("annuity")
         .unwrap();
 
@@ -206,7 +206,7 @@ fn test_annuity_higher_rates_lower_annuity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("annuity")
         .unwrap();
 
@@ -236,7 +236,7 @@ fn test_annuity_short_swap() {
         )
         .unwrap();
 
-    let annuity = *result.measures.get("annuity").unwrap();
+    let annuity = *result.get_measures().get("annuity").unwrap();
 
     assert!(
         annuity < 1.0,
@@ -266,7 +266,7 @@ fn test_annuity_semiannual_vs_quarterly() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("annuity")
         .unwrap();
 
@@ -278,7 +278,7 @@ fn test_annuity_semiannual_vs_quarterly() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("annuity")
         .unwrap();
 
@@ -309,7 +309,7 @@ fn test_annuity_independent_of_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("annuity")
         .unwrap();
 
@@ -321,7 +321,7 @@ fn test_annuity_independent_of_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("annuity")
         .unwrap();
 
@@ -351,7 +351,7 @@ fn test_annuity_zero_rate_equals_maturity() {
         )
         .unwrap();
 
-    let annuity = *result.measures.get("annuity").unwrap();
+    let annuity = *result.get_measures().get("annuity").unwrap();
 
     // At zero rates, annuity should approach maturity
     assert!(

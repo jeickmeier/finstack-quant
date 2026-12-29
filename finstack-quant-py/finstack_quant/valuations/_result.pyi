@@ -517,7 +517,9 @@ class ValuationResult(_FactoryOnly):
             (each tagged by ``kind``: ``cashflow_pv`` rows carry ``date``,
             ``cashflow_amount``, ``discount_factor``, ``curve_id``,
             ``pv_amount`` and optional ``survival_probability``) and
-            ``truncated`` when the entry cap was reached.
+            ``truncated`` when the entry cap was reached. Generic pricing traces
+            include ``total_entries`` before truncation or, if decomposition failed,
+            ``unavailable_reason`` and no rows. The price remains valid.
 
         Raises
         ------

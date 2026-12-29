@@ -436,7 +436,6 @@ function flatBond(id, amount) {
 
 const RATE_HISTORY = {
   base_date: '2024-01-15',
-  window_days: 3,
   scenarios: [
     ['2024-01-12', 0.001],
     ['2024-01-11', -0.0005],
@@ -456,6 +455,36 @@ const RATE_HISTORY = {
     ],
   })),
 };
+
+test('typed and JSON pricing enforce the market hierarchy depth limit', () => {
+  // schema-rejection-test: exceed the canonical JSON depth limit in a market snapshot.
+  let node = {};
+  for (let level = 0; level < 50; level += 1) {
+    node = { children: [{ name: `Level${level}`, node }] };
+  }
+  const market = JSON.stringify({
+    ...JSON.parse(FLAT_MARKET),
+    hierarchy: { roots: [{ name: 'Rates', node }] },
+  });
+  const json = flatBond('DEPTH', 1_000_000);
+  const bond = valuations.instruments.Bond.fromJson(json);
+  try {
+    const limit = { code: 'limit_exceeded', message: /JSON depth.*96/ };
+    assert.throws(() => bond.price(market, '2024-01-15'), limit);
+    assert.throws(() => valuations.instruments.priceInstrument(json, market, '2024-01-15'), limit);
+  } finally {
+    bond.free();
+  }
+});
+
+test('historical replay rejects a separate sample window', () => {
+  // schema-rejection-test: the supplied scenarios are the entire sample.
+  assert.throws(
+    () =>
+      valuations.calculateVar([], FLAT_MARKET, { ...RATE_HISTORY, window_days: 3 }, '2024-01-15'),
+    /window_days/
+  );
+});
 
 test('prepared pricing admits override and market history texts directly', () => {
   const json = flatBond('PREPARED-TEXT', 1_000_000);
@@ -600,7 +629,6 @@ test('calculateVar two-shock bond replay uses empirical ES and signed gains', ()
   ];
   const twoShock = {
     base_date: asOf,
-    window_days: 2,
     scenarios: [
       { date: '2023-12-29', shifts: shift(0.001) },
       { date: '2023-12-28', shifts: shift(-0.0005) },
@@ -615,7 +643,6 @@ test('calculateVar two-shock bond replay uses empirical ES and signed gains', ()
 
   const gains = {
     base_date: asOf,
-    window_days: 2,
     scenarios: [
       { date: '2023-12-29', shifts: shift(-0.0005) },
       { date: '2023-12-28', shifts: shift(-0.001) },
@@ -630,7 +657,7 @@ test('calculateVar two-shock bond replay uses empirical ES and signed gains', ()
   const emptyDist = valuations.calculateVar(
     [],
     flatMarket,
-    { base_date: asOf, window_days: 0, scenarios: [] },
+    { base_date: asOf, scenarios: [] },
     asOf,
     { reporting_currency: 'USD' }
   );
@@ -646,13 +673,7 @@ test('calculateVar two-shock bond replay uses empirical ES and signed gains', ()
   assert.equal(emptyBook.num_scenarios, 2);
 
   assert.throws(
-    () =>
-      valuations.calculateVar(
-        [bond],
-        flatMarket,
-        { base_date: asOf, window_days: 0, scenarios: [] },
-        asOf
-      ),
+    () => valuations.calculateVar([bond], flatMarket, { base_date: asOf, scenarios: [] }, asOf),
     (error) => error.kind === 'validation'
   );
 });

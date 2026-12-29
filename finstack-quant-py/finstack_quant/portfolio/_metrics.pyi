@@ -6,7 +6,7 @@ from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.portfolio import AggregatedMetric, MetricSeriesEntry, PositionMetrics, SkippedMetric
+from finstack_quant._wire.portfolio import AggregatedMetric, MetricSeriesEntry, PositionMetrics
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._valuation import PortfolioValuation
 from finstack_quant.reporting.accessors import PortfolioMetricsPlots
@@ -141,23 +141,6 @@ class PortfolioMetrics(_FactoryOnly):
         ------
         ValueError
             If the stored positions cannot be converted to Python values.
-        """
-        ...
-
-    @property
-    def skipped_metrics(self) -> list[SkippedMetric]:
-        """
-        Metric values excluded from aggregation because they were non-finite.
-
-        Returns
-        -------
-        list[SkippedMetric]
-            Each skipped value records the ``position_id``, ``metric_id`` and
-            its non-finite ``value`` as ``"NaN"``, ``"inf"`` or ``"-inf"``.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
         """
         ...
 

@@ -91,7 +91,7 @@ pub(crate) struct DecisionFeatures {
     /// is not [`WeightingScheme::NotionalWeight`].
     pub deal_notional_abs: f64,
     /// Metric measures keyed by canonical [`MetricId`] (as in
-    /// `ValuationResult::measures`), per one instrument in its native currency.
+    /// `ValuationResult::get_measures`), per one instrument in its native currency.
     pub measures: IndexMap<MetricId, f64>,
     /// Registry aggregation basis of each measure, keyed by [`MetricId`].
     pub measure_bases: Arc<IndexMap<MetricId, MetricBasis>>,
@@ -412,7 +412,7 @@ pub(crate) fn build_decision_space(
 
         let mut measures = IndexMap::new();
         if let Some(val_result) = &pv_entry.valuation_result {
-            measures = val_result.measures.clone();
+            measures = val_result.get_measures().clone();
         } else if !required_metrics.is_empty()
             && matches!(problem.missing_metric_policy, MissingMetricPolicy::Strict)
         {
@@ -551,7 +551,7 @@ pub(crate) fn build_decision_space(
         let measures = val_entry
             .valuation_result
             .as_ref()
-            .map(|r| r.measures.clone())
+            .map(|r| r.get_measures().clone())
             .unwrap_or_default();
         let missing_required_metrics = is_missing_required_metrics(
             problem,

@@ -127,18 +127,18 @@ fn nesting_does_not_hide_qualified_equity_delta() {
         // Two shares plus the 730-day simple deposit discounted at DF(2) = 0.915.
         let pv = 989_516.666_666_666_9;
         assert!((direct.value.amount() - pv).abs() < 1e-8);
-        assert_eq!(direct.measures.get(&delta), Some(&2.0));
+        assert_eq!(direct.get_measures().get(&delta), Some(&2.0));
         let saved = serde_json::to_vec(&direct).expect("save standalone composite");
         let decoded: ValuationResult =
             serde_json::from_slice(&saved).expect("restore standalone composite");
-        let Some(ValuationDetails::Composite(details)) = decoded.details else {
+        let Some(ValuationDetails::Composite(details)) = &decoded.details else {
             panic!("missing composite details");
         };
         assert_eq!(
             details.metric_bases[&delta].aggregation,
             MetricAggregation::FactorQuantity
         );
-        assert_eq!(decoded.measures[&delta].to_bits(), 2.0_f64.to_bits());
+        assert_eq!(decoded.get_measures()[&delta].to_bits(), 2.0_f64.to_bits());
         let portfolio = book(instrument);
         for strict_risk in [true, false] {
             let options = PortfolioValuationOptions {
@@ -151,7 +151,7 @@ fn nesting_does_not_hide_qualified_equity_delta() {
             let row = valuation.get_position_value("P").expect("position result");
             let result = row.valuation_result.as_ref().expect("priced");
             assert_eq!(result.value, direct.value);
-            assert_eq!(result.measures.get(&delta), Some(&2.0));
+            assert_eq!(result.get_measures().get(&delta), Some(&2.0));
             assert!(row.inapplicable_metrics.is_empty() && row.risk_metrics_complete);
             let totals = aggregate_metrics(&valuation).expect("aggregate composite");
             assert_eq!(totals.get_total(delta.as_str()), Some(2.0));
@@ -213,9 +213,9 @@ fn direct_curve_risk_combines_a_deposit_and_fixed_bullet() {
             .price_with_metrics(&market, AS_OF, &[MetricId::Dv01], PricingOptions::default())
             .unwrap();
         assert!(
-            (result.measures[&MetricId::Dv01] - reference).abs() < 1e-7,
+            (result.get_measures()[&MetricId::Dv01] - reference).abs() < 1e-7,
             "{:?}",
-            result.measures
+            result.get_measures()
         );
     }
     let shifted = |bp| {
@@ -239,7 +239,7 @@ fn direct_curve_risk_combines_a_deposit_and_fixed_bullet() {
         let row = valuation.get_position_value("P").expect("position result");
         assert!(row.risk_metrics_complete && row.inapplicable_metrics.is_empty());
         let result = row.valuation_result.as_ref().expect("priced");
-        assert!((result.measures[&MetricId::Dv01] - dv01).abs() < 1e-7);
+        assert!((result.get_measures()[&MetricId::Dv01] - dv01).abs() < 1e-7);
         let total = aggregate_metrics(&valuation)
             .expect("aggregate mixed portfolio")
             .require_total("dv01")
@@ -284,7 +284,7 @@ fn incompatible_workout_and_direct_dv01_remain_a_risk_failure() {
     );
     let result = row.valuation_result.as_ref().expect("priced");
     assert!(result.details.is_some());
-    assert!(!result.measures.contains_key(&MetricId::Dv01));
+    assert!(!result.get_measures().contains_key(&MetricId::Dv01));
     let failure = result.metric_failure.as_ref().expect("failed DV01");
     assert_eq!(failure.metric_id, Some(MetricId::Dv01));
     assert!(failure.withheld_metrics.is_empty());

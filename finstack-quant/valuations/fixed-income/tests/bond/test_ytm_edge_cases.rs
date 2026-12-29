@@ -79,7 +79,7 @@ fn test_deep_discount_bond_ytm() {
         )
         .unwrap();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
 
     // Deep discount bond at 50 cents, 10Y maturity, 5% coupon
     // Expected YTM in range 10-25% based on analytical approximation
@@ -128,7 +128,7 @@ fn test_zero_coupon_bond_ytm() {
         )
         .unwrap();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
 
     // For 5-year zero priced at 80: YTM = (100/80)^(1/5) - 1 ≈ 4.56%
     // This is a closed-form solution, so use ANALYTICAL tolerance (1e-6)
@@ -193,7 +193,7 @@ fn test_odd_first_coupon_ytm() {
         )
         .unwrap();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
 
     // At par with odd first coupon, YTM ≈ coupon rate.
     // The short stub causes a small deviation due to compounding vs simple interest
@@ -254,7 +254,7 @@ fn test_eom_february_maturity_ytm() {
         )
         .unwrap();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
 
     // Above par → YTM < coupon
     assert!(
@@ -313,7 +313,7 @@ fn test_long_first_coupon_ytm() {
         )
         .unwrap();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
 
     // Discount → YTM > coupon
     assert!(
@@ -356,7 +356,7 @@ fn test_premium_bond_ytm_solver_convergence() {
         )
         .unwrap();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
 
     // Premium bond → YTM < coupon
     assert!(
@@ -405,8 +405,8 @@ fn test_very_long_maturity_bond() {
         )
         .unwrap();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
-    let duration = result.measures[MetricId::DurationMod.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
+    let duration = result.get_measures()[MetricId::DurationMod.as_str()];
 
     // Long maturity discount bond should have high YTM
     assert!(
@@ -456,7 +456,7 @@ fn test_near_maturity_bond_ytm() {
         )
         .unwrap();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
 
     // Near maturity, YTM should still be reasonable
     assert!(
@@ -504,7 +504,7 @@ fn test_negative_ytm_extreme_premium() {
         )
         .unwrap();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
 
     // Premium bond with coupon < price depreciation should have negative YTM
     // 2Y bond at 103 with 0.5% coupon: YTM ≈ 0.5% - 1.5%/year ≈ -1%

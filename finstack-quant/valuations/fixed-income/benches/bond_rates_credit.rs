@@ -145,7 +145,7 @@ fn bench_rates_credit(c: &mut Criterion) {
             |result| {
                 assert_eq!(result.value.currency(), Currency::USD);
                 assert!(result.value.amount().is_finite());
-                assert!(result.measures["oas"].is_finite());
+                assert!(result.get_measures()["oas"].is_finite());
             },
         );
     });
@@ -180,15 +180,15 @@ fn bench_credit_pin(c: &mut Criterion) {
                 .expect("quoted hazard bond risk")
             };
             let reference = price(&[MetricId::Oas, MetricId::BucketedDv01]);
-            assert!(reference.measures[&MetricId::BucketedDv01].abs() > 1.0);
+            assert!(reference.get_measures()[&MetricId::BucketedDv01].abs() > 1.0);
             support::bench(
                 b,
                 || price(&metrics),
                 |result| {
                     assert_eq!(result.value, reference.value);
-                    for (key, value) in &reference.measures {
+                    for (key, value) in reference.get_measures() {
                         if key != &MetricId::Oas || metrics.contains(key) {
-                            assert_eq!(result.measures.get(key), Some(value));
+                            assert_eq!(result.get_measures().get(key), Some(value));
                         }
                     }
                 },

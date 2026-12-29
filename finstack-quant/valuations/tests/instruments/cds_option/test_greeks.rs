@@ -22,7 +22,7 @@ fn test_delta_call_positive() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     assert_finite(delta, "Call delta");
     assert_non_negative(delta, "Call delta should be non-negative");
@@ -42,7 +42,7 @@ fn test_gamma_positive() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let gamma = *result.measures.get("gamma").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
 
     assert_finite(gamma, "Gamma");
     assert_non_negative(gamma, "Gamma should be non-negative");
@@ -63,7 +63,7 @@ fn vega_uses_the_default_one_point_bump_and_accepts_an_override() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("registered vega")
-            .measures[&MetricId::Vega]
+            .get_measures()[&MetricId::Vega]
     };
     let default = vega(None);
     assert_positive(default, "Vega");
@@ -85,7 +85,7 @@ fn test_theta_exists() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     assert_finite(theta, "Theta");
     // Theta typically negative for long options (time decay)
@@ -114,7 +114,7 @@ fn test_cs01_call_positive() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let cs01 = *result.measures.get("cs01").unwrap();
+    let cs01 = *result.get_measures().get("cs01").unwrap();
 
     assert_finite(cs01, "CS01");
     assert_positive(cs01, "Call option CS01 should be positive");
@@ -134,7 +134,7 @@ fn test_dv01_positive() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // DV01 = PV(rate+1bp) - PV(base); sign depends on instrument structure
     assert_finite(dv01, "DV01");
@@ -157,7 +157,7 @@ fn test_delta_moneyness_effect() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .unwrap();
-        let delta = *result.measures.get("delta").unwrap();
+        let delta = *result.get_measures().get("delta").unwrap();
         deltas.push((strike, delta));
     }
 
@@ -182,7 +182,7 @@ fn test_gamma_peaks_atm() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .unwrap();
-        let gamma = *result.measures.get("gamma").unwrap();
+        let gamma = *result.get_measures().get("gamma").unwrap();
         gammas.push((strike, gamma));
     }
 
@@ -217,7 +217,7 @@ fn test_vega_time_decay() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .unwrap();
-        let vega = *result.measures.get("vega").unwrap();
+        let vega = *result.get_measures().get("vega").unwrap();
         vegas.push((months as f64, vega));
     }
 
@@ -249,7 +249,7 @@ fn test_near_expiry_greeks_decline() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
     let short_vega = *short_dated
@@ -260,7 +260,7 @@ fn test_near_expiry_greeks_decline() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
 

@@ -676,8 +676,9 @@ fn ensure_decomposable(instrument: &dyn Instrument, model_key: ModelKey) -> Resu
 /// Build the per-flow trace attached to a valuation result's `explanation`.
 ///
 /// Uses the same rows as [`instrument_cashflows`], so the trace reconciles to
-/// `priced.value`. When the model has no static per-flow decomposition the
-/// trace holds one `computation_step` entry carrying the reason.
+/// `priced.value`. This optional diagnostic preserves an admitted price on
+/// export failure and reports the reason outside the entry budget. Call
+/// [`instrument_cashflows`] when a reconciled decomposition is required.
 pub(crate) fn pricing_trace(
     instrument: &dyn Instrument,
     market: &MarketContext,
@@ -692,6 +693,7 @@ pub(crate) fn pricing_trace(
         .and_then(|()| envelope_for_priced(instrument, market, model_key, priced));
     match envelope {
         Ok(envelope) => {
+            trace.total_entries = Some(envelope.flows.len() + envelope.recovery.len());
             for row in &envelope.flows {
                 trace.push(
                     TraceEntry::CashflowPV {
@@ -723,14 +725,7 @@ pub(crate) fn pricing_trace(
                 );
             }
         }
-        Err(error) => trace.push(
-            TraceEntry::ComputationStep {
-                name: "cashflow_trace_unavailable".to_string(),
-                description: error.to_string(),
-                metadata: None,
-            },
-            explain.max_entries,
-        ),
+        Err(error) => trace.unavailable_reason = Some(error.to_string()),
     }
     trace
 }

@@ -56,10 +56,10 @@ pub(super) fn bench(c: &mut Criterion) {
                 |result| {
                     assert_metrics(result, &metrics);
                     assert!((result.value.amount() - pv).abs() < 1e-7);
-                    assert!((result.measures[&MetricId::PvFixed] - fixed).abs() < 1e-7);
-                    assert!((result.measures[&MetricId::PvFloat] - floating).abs() < 1e-7);
-                    assert!((result.measures[&MetricId::Annuity] - annuity).abs() < 1e-12);
-                    assert!((result.measures[&MetricId::ParRate] - par).abs() < 1e-12);
+                    assert!((result.get_measures()[&MetricId::PvFixed] - fixed).abs() < 1e-7);
+                    assert!((result.get_measures()[&MetricId::PvFloat] - floating).abs() < 1e-7);
+                    assert!((result.get_measures()[&MetricId::Annuity] - annuity).abs() < 1e-12);
+                    assert!((result.get_measures()[&MetricId::ParRate] - par).abs() < 1e-12);
                 },
             );
         });

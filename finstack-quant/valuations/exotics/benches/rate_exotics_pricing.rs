@@ -206,12 +206,15 @@ fn capture_hw1f<T: Instrument + serde::Serialize>(
             market,
         )
         .expect("capture HW1F parameters");
-        assert_eq!(result.measures["mc_num_paths"], config.num_paths as f64);
         assert_eq!(
-            result.measures["mc_num_simulated_paths"],
+            result.get_measures()["mc_num_paths"],
+            config.num_paths as f64
+        );
+        assert_eq!(
+            result.get_measures()["mc_num_simulated_paths"],
             config.simulated_path_count() as f64
         );
-        assert!(result.measures["mc_stderr"] >= 0.0);
+        assert!(result.get_measures()["mc_stderr"] >= 0.0);
         serde_json::json!({
             "fixture": {
                 "instrument": inst,
@@ -241,7 +244,7 @@ fn capture_hw1f<T: Instrument + serde::Serialize>(
             "output": {
                 "value": result.value,
                 "value_bits": result.value.amount().to_bits(),
-                "measures": result.measures,
+                "measures": result.get_measures(),
             },
         })
     });
@@ -376,7 +379,12 @@ fn bench_quanto_range_accrual(c: &mut Criterion) {
             },
             |result| {
                 assert_usd(&result.value);
-                assert!(result.measures.values().all(|value| value.is_finite()));
+                assert!(
+                    result
+                        .get_measures()
+                        .values()
+                        .all(|value| value.is_finite())
+                );
                 capture_range(
                     "quanto_range_accrual/gbm_2500_paths_12_observations",
                     &inst,
@@ -387,7 +395,7 @@ fn bench_quanto_range_accrual(c: &mut Criterion) {
                         serde_json::json!({
                             "value": result.value,
                             "value_bits": result.value.amount().to_bits(),
-                            "measures": result.measures,
+                            "measures": result.get_measures(),
                         })
                     },
                 );
@@ -430,7 +438,12 @@ fn bench_callable_range_accrual_lsmc(c: &mut Criterion) {
             },
             |result| {
                 assert_usd(&result.value);
-                assert!(result.measures.values().all(|value| value.is_finite()));
+                assert!(
+                    result
+                        .get_measures()
+                        .values()
+                        .all(|value| value.is_finite())
+                );
                 capture_hw1f(
                     "callable_range_accrual_lsmc/2500",
                     &inst,
@@ -484,7 +497,12 @@ fn bench_snowball_mc(c: &mut Criterion) {
             },
             |result| {
                 assert_usd(&result.value);
-                assert!(result.measures.values().all(|value| value.is_finite()));
+                assert!(
+                    result
+                        .get_measures()
+                        .values()
+                        .all(|value| value.is_finite())
+                );
                 capture_hw1f(
                     "snowball_hw1f_mc/2500",
                     &inst,
@@ -534,7 +552,12 @@ fn bench_tarn_mc(c: &mut Criterion) {
             },
             |result| {
                 assert_usd(&result.value);
-                assert!(result.measures.values().all(|value| value.is_finite()));
+                assert!(
+                    result
+                        .get_measures()
+                        .values()
+                        .all(|value| value.is_finite())
+                );
                 capture_hw1f(
                     "tarn_hw1f_mc/2500",
                     &inst,

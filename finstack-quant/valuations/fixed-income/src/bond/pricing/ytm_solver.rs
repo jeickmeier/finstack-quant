@@ -345,14 +345,14 @@ mod tests {
                         PricingOptions::default(),
                     )
                     .expect("schedule-aware bond metrics");
-                assert!((result.measures["ytm"] - yield_rate).abs() < 1e-10);
-                assert!((result.measures["duration_mac"] - expected_duration).abs() < 1e-12);
-                assert!((result.measures["convexity"] - expected_convexity).abs() < 1e-12);
+                assert!((result.get_measures()["ytm"] - yield_rate).abs() < 1e-10);
+                assert!((result.get_measures()["duration_mac"] - expected_duration).abs() < 1e-12);
+                assert!((result.get_measures()["convexity"] - expected_convexity).abs() < 1e-12);
                 let repriced = super::super::quote_conversions::price_from_z_spread(
                     &bond,
                     &market,
                     as_of,
-                    result.measures["z_spread"],
+                    result.get_measures()["z_spread"],
                 )
                 .expect("z-spread round trip");
                 assert!((repriced - expected_target).abs() < 1e-7);

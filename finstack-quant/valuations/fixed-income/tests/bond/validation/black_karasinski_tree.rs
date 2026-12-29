@@ -96,7 +96,7 @@ fn price_and_oas(bond: &Bond) -> (f64, f64) {
     let oas = bond
         .price_with_metrics(&market, AS_OF, &[MetricId::Oas], PricingOptions::default())
         .expect("OAS")
-        .measures["oas"];
+        .get_measures()["oas"];
     (price, oas)
 }
 
@@ -262,6 +262,6 @@ fn black_karasinski_callable_vega_is_negative_for_the_holder() {
             PricingOptions::default(),
         )
         .expect("Black-Karasinski OAS and vega")
-        .measures["embedded_option_vega"];
+        .get_measures()["embedded_option_vega"];
     assert!(vega.is_finite() && vega < 0.0, "vega={vega}");
 }

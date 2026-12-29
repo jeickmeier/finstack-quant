@@ -52,7 +52,7 @@ fn compare(option: &CdsOption, market: &MarketContext) -> finstack_quant_core::R
     );
     print_row("npv", result.value.amount());
     for key in keys {
-        print_row(key.as_str(), result.measures[&key]);
+        print_row(key.as_str(), result.get_measures()[&key]);
     }
     Ok(())
 }

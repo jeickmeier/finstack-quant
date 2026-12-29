@@ -598,8 +598,8 @@ fn yoy_swap_registers_par_rate_and_convexity_and_rejects_degenerate_par_rate() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("YoY ParRate and InflationConvexity should succeed");
-    assert!(res.measures[&MetricId::ParRate].is_finite());
-    assert!(res.measures[&MetricId::InflationConvexity].is_finite());
+    assert!(res.get_measures()[&MetricId::ParRate].is_finite());
+    assert!(res.get_measures()[&MetricId::InflationConvexity].is_finite());
 
     let expired = d(2028, Month::January, 1);
     assert!(swap.par_rate(&market, expired).is_err());

@@ -222,7 +222,9 @@ impl Pricer for SimpleBondMertonMcPricer {
         }
 
         let result = ValuationResult::stamped(bond.id(), as_of, pv);
-        Ok(result.with_measures(measures))
+        result
+            .with_measures(measures)
+            .map_err(|error| PricingError::from_core(error, ctx))
     }
 
     fn price_raw_dyn(

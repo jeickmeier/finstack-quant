@@ -52,7 +52,7 @@ fn price_delta(option: &CdsOption, market: &MarketContext, as_of: Date) -> f64 {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("provider-backed price-strike delta")
-        .measures[&MetricId::Delta]
+        .get_measures()[&MetricId::Delta]
 }
 
 #[test]
@@ -137,8 +137,8 @@ fn price_strike_hedges_require_quote_replay_only_for_the_dated_model() {
         let cash = option
             .price_with_metrics(&market, as_of, &keys, PricingOptions::default())
             .expect("cash hedge from supplied curves");
-        assert!(cash.measures[&MetricId::Delta].is_finite());
-        assert!(cash.measures[&MetricId::Gamma] > 0.0);
+        assert!(cash.get_measures()[&MetricId::Delta].is_finite());
+        assert!(cash.get_measures()[&MetricId::Gamma] > 0.0);
 
         option.spread_model = Some(CdsOptionSpreadModel::Dated);
         for key in &keys {
@@ -198,7 +198,7 @@ fn price_strike_vega_is_positive() {
         let vega = *hy_option(option_type, NEAR_ATM_PRICE_PCT, as_of)
             .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
             .expect("price-strike vega")
-            .measures
+            .get_measures()
             .get("vega")
             .expect("vega measure");
         assert_positive(vega, "near-ATM vega");

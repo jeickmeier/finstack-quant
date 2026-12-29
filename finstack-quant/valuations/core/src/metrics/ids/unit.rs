@@ -1,6 +1,6 @@
 //! Unit classification for standard metrics.
 //!
-//! `ValuationResult::measures` is heterogeneous by design (`ytm` is a decimal
+//! `ValuationResult::get_measures` is heterogeneous by design (`ytm` is a decimal
 //! rate, `par_spread` is basis points, `dv01` is currency per basis point).
 //! [`MetricUnit`] labels each standard metric so host consumers can attach a
 //! unit column or convert between representations without re-reading the

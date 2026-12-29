@@ -1872,7 +1872,7 @@ Availability reason for a position that contributes no supported ordinary quote 
 
 class PerPositionMetricMetric(TypedDict):
     """
-    Directly from `ValuationResult::measures` using a standard `MetricId`.
+    Directly from `ValuationResult::get_measures` using a standard `MetricId`.
 
     Examples:
     - `Metric(MetricId::DurationMod)` for modified duration
@@ -1905,7 +1905,7 @@ class PerPositionMetricMetric(TypedDict):
 
 class PerPositionMetricCustomKey(TypedDict):
     """
-    From `ValuationResult::measures` using a string key (for custom or
+    From `ValuationResult::get_measures` using a string key (for custom or
     bucketed metrics stored by name). The key is classified like
     [`PerPositionMetric::Metric`], so currency amounts are normalized the
     same way and size-linear non-currency measures are rejected.
@@ -2515,12 +2515,8 @@ class PositionValueDict(TypedDict):
 
     A portfolio metric list is a menu offered to a heterogeneous book (see
     [`RequestedMetrics`]), so this records the per-position narrowing that
-    makes such a list usable. It is not a failure report: unlike
-    [`PortfolioValuation::degraded_positions`] and
-    [`PortfolioMetrics::skipped_metrics`](crate::metrics::PortfolioMetrics::skipped_metrics),
-    nothing here could have been computed and was not. An entry means the
-    model gives this instrument type no such exposure, so the position
-    contributes nothing to that metric's portfolio total by construction.
+    makes such a list usable. The position contributes nothing to the
+    portfolio total for an inapplicable metric.
 
     Listed in menu order. Empty for a position that supports the whole menu.
     """
@@ -3027,25 +3023,6 @@ class SectorPeriod(TypedDict):
     sector: str
     """
     Unique, nonblank sector identifier (text and order preserved).
-    """
-
-class SkippedMetric(TypedDict):
-    """
-    A metric value that was excluded from portfolio aggregation because it was
-    non-finite (NaN or ±Inf).
-    """
-
-    metric_id: str
-    """
-    Metric identifier that was skipped.
-    """
-    position_id: Id
-    """
-    Position that produced the non-finite value.
-    """
-    value: str
-    """
-    Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic.
     """
 
 class StrategyAllocation(TypedDict):
@@ -3974,14 +3951,6 @@ class PortfolioMetricsDict(TypedDict):
     complete when the instrument truly has no such exposure, but not when it
     does and simply lacks a calculator (a basket of bonds asked for `dv01`),
     so a total should be read together with this list.
-    """
-    skipped_metrics: NotRequired[list[SkippedMetric]]
-    """
-    Positions whose non-finite metric values were excluded from aggregation.
-
-    Each entry records the position and metric that was skipped, allowing
-    callers to detect incomplete aggregation (analogous to
-    [`crate::valuation::PortfolioValuation::degraded_positions`]).
     """
     subtotals: NotRequired[dict[str, list[AggregatedMetric]]]
     """
@@ -5536,7 +5505,6 @@ __all__ = [
     "SimmCurvatureSensitivity",
     "SimmRiskClass",
     "SimmSensitivitiesJson",
-    "SkippedMetric",
     "SourceLine",
     "StrategyAllocation",
     "StrategyAllocationInput",

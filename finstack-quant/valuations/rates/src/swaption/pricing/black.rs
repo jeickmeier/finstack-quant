@@ -322,7 +322,7 @@ mod tests {
                 .and_then(|p| p.sensitivity_bumps.as_ref())
                 .expect("rate bump provenance");
             assert_eq!(bumps.rate_bump_bp, expected_shift);
-            result.measures["dv01"]
+            result.get_measures()["dv01"]
         };
         let default = risk(&ticket, 10.0);
         ticket.metric_pricing_overrides = ticket.metric_pricing_overrides.with_rate_bump_bp(10.0);

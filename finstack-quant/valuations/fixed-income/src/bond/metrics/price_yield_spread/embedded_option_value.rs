@@ -346,8 +346,8 @@ mod tests {
                 Default::default(),
             )
             .expect("callable yield metrics");
-        assert!(result.measures["option_free_ytm"].abs() < 1e-9);
-        assert!(result.measures["ytm"] > 0.0);
+        assert!(result.get_measures()["option_free_ytm"].abs() < 1e-9);
+        assert!(result.get_measures()["ytm"] > 0.0);
     }
 
     fn standalone_eov(bond: Bond, market: MarketContext) -> f64 {

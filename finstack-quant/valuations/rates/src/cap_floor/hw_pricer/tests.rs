@@ -852,7 +852,7 @@ fn persisted_sigma_schedule_resolves_from_the_fitted_model() {
     let result = caplet
         .price_with_metrics(&market, as_of, &[MetricId::HwSigmaVega], options.clone())
         .expect("the parallel sigma bump preserves the fitted schedule");
-    assert!(result.measures["hw_sigma_vega"].is_finite());
+    assert!(result.get_measures()["hw_sigma_vega"].is_finite());
 
     let mut ambiguous = caplet;
     let config = &mut ambiguous.instrument_pricing_overrides.model_config;
@@ -888,14 +888,14 @@ fn selected_hw_greeks_route_to_the_model_without_a_black_surface() {
     // and per squared decimal rate. Allow the propagation of 1e-8 USD
     // precision in the three option marks through the rate stencil.
     assert!(
-        (result.measures["delta"] - 23_826_371.970_675_196).abs() < 1e-4,
+        (result.get_measures()["delta"] - 23_826_371.970_675_196).abs() < 1e-4,
         "delta={}",
-        result.measures["delta"]
+        result.get_measures()["delta"]
     );
     assert!(
-        (result.measures["gamma"] - 1_817_724_846.597_502).abs() < 4.0,
+        (result.get_measures()["gamma"] - 1_817_724_846.597_502).abs() < 4.0,
         "gamma={}",
-        result.measures["gamma"]
+        result.get_measures()["gamma"]
     );
     // Routing contract. Compare the registry with a direct request
     // to the production Hull-White sensitivity calculator for this
@@ -916,7 +916,10 @@ fn selected_hw_greeks_route_to_the_model_without_a_black_surface() {
             crate::rate_recalibration::hw1f_rate_greek(&context, &cap.forward_curve_id, second)
                 .expect("selected model")
                 .expect("Hull-White Greek");
-        assert!((result.measures[id] - direct).abs() < tolerance, "{id}");
+        assert!(
+            (result.get_measures()[id] - direct).abs() < tolerance,
+            "{id}"
+        );
     }
 }
 

@@ -38,8 +38,8 @@
 //! let metrics = vec![MetricId::ParRate, MetricId::Dv01];
 //! let result = irs.price_with_metrics(&context, as_of, &metrics, PricingOptions::default())?;
 //!
-//! let par_rate = result.measures.get(MetricId::ParRate.as_str()).copied();
-//! let dv01 = result.measures.get(MetricId::Dv01.as_str()).copied();
+//! let par_rate = result.get_measures().get(MetricId::ParRate.as_str()).copied();
+//! let dv01 = result.get_measures().get(MetricId::Dv01.as_str()).copied();
 //! # let _ = (par_rate, dv01);
 //! # Ok(())
 //! # }

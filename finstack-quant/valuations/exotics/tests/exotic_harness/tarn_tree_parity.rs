@@ -139,7 +139,7 @@ fn tarn_floating_note_mc_and_hw_tree_match_independent_values() {
         .expect("mc price");
     let mc_pv = mc_result.value.amount();
     let mc_stderr = *mc_result
-        .measures
+        .get_measures()
         .get(&MetricId::custom("mc_stderr"))
         .expect("mc_stderr measure");
 

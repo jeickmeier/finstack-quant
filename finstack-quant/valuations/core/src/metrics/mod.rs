@@ -18,7 +18,7 @@
 //!   `YieldDv01`, and `Cs01`
 //!
 //! Consumers should interpret values from
-//! [`crate::results::ValuationResult::measures`] through
+//! [`crate::results::ValuationResult::get_measures`] through
 //! [`crate::metrics::MetricId`] rather than assuming every `f64` is a currency
 //! amount.
 //!

@@ -139,7 +139,7 @@ fn normal_gamma_non_negative() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("pricing should succeed");
-        let gamma = *result.measures.get("gamma").unwrap();
+        let gamma = *result.get_measures().get("gamma").unwrap();
         assert!(
             gamma >= 0.0,
             "Normal gamma must be non-negative (is_cap={is_cap}): got {gamma}"
@@ -173,7 +173,7 @@ fn normal_vega_positive() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("pricing should succeed");
-        let vega = *result.measures.get("vega").unwrap();
+        let vega = *result.get_measures().get("vega").unwrap();
         assert!(
             vega > 0.0,
             "Normal vega must be positive (is_cap={is_cap}): got {vega}"
@@ -211,8 +211,8 @@ fn normal_model_prices_negative_forward() {
         .expect("normal model must handle negative forward");
 
     let pv = result.value.amount();
-    let delta = *result.measures.get("delta").unwrap();
-    let vega = *result.measures.get("vega").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
 
     assert!(
         pv.is_finite() && pv >= 0.0,
@@ -249,8 +249,8 @@ fn normal_caplet_delta_and_vega_match_bachelier() {
             Default::default(),
         )
         .unwrap();
-    let delta = result.measures["delta"];
-    let vega = result.measures["vega"];
+    let delta = result.get_measures()["delta"];
+    let vega = result.get_measures()["vega"];
     assert!((delta - 127_131.175_048_914_08).abs() < 1e-6, "{delta}");
     assert!((vega - 501.091_303_618_221_8).abs() < 1e-6, "{vega}");
 }
@@ -300,8 +300,8 @@ fn normal_caplet_floorlet_delta_parity() {
         )
         .unwrap();
 
-    let cap_delta = *cap_result.measures.get("delta").unwrap();
-    let floor_delta = *floor_result.measures.get("delta").unwrap();
+    let cap_delta = *cap_result.get_measures().get("delta").unwrap();
+    let floor_delta = *floor_result.get_measures().get("delta").unwrap();
 
     assert!(
         cap_delta > 0.0,

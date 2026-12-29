@@ -27,7 +27,7 @@ fn test_par_rate_matches_forward_curve() {
         )
         .unwrap();
 
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     approx_eq(
         par_rate,
@@ -59,7 +59,7 @@ fn test_par_rate_independent_of_fixed_rate() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_4 = *result_4.measures.get("par_rate").unwrap();
+    let par_4 = *result_4.get_measures().get("par_rate").unwrap();
 
     let result_6 = fra_6pct
         .price_with_metrics(
@@ -69,7 +69,7 @@ fn test_par_rate_independent_of_fixed_rate() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_6 = *result_6.measures.get("par_rate").unwrap();
+    let par_6 = *result_6.get_measures().get("par_rate").unwrap();
 
     approx_eq(
         par_4,
@@ -100,7 +100,7 @@ fn test_par_rate_upward_sloping_curve() {
         )
         .unwrap();
 
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     assert_finite(par_rate, "Par rate should be finite");
     in_range(
@@ -132,7 +132,7 @@ fn test_par_rate_inverted_curve() {
         )
         .unwrap();
 
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     assert_finite(par_rate, "Par rate should be finite for inverted curve");
 }
@@ -154,7 +154,7 @@ fn test_par_rate_short_period() {
         )
         .unwrap();
 
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     assert_finite(par_rate, "Par rate should be finite for short period");
 }
@@ -176,7 +176,7 @@ fn test_par_rate_long_period() {
         )
         .unwrap();
 
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     assert_finite(par_rate, "Par rate should be finite for long period");
 }
@@ -216,7 +216,7 @@ fn test_par_rate_different_day_counts() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_360 = *result_360.measures.get("par_rate").unwrap();
+    let par_360 = *result_360.get_measures().get("par_rate").unwrap();
 
     let result_365 = fra_365
         .price_with_metrics(
@@ -226,7 +226,7 @@ fn test_par_rate_different_day_counts() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_365 = *result_365.measures.get("par_rate").unwrap();
+    let par_365 = *result_365.get_measures().get("par_rate").unwrap();
 
     // Both should be close for flat curve (day count affects tau, not par rate directly)
     approx_eq(
@@ -256,7 +256,7 @@ fn test_par_rate_negative_rate_environment() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     approx_eq(
         par_rate,

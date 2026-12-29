@@ -486,23 +486,23 @@ fn test_standard_registry_exposes_all_carry_metrics() {
         .expect("carry metrics should be registered in the standard registry");
 
     let carry_total = *result
-        .measures
+        .get_measures()
         .get(MetricId::CarryTotal.as_str())
         .expect("carry total");
     let coupon_income = *result
-        .measures
+        .get_measures()
         .get(MetricId::CouponIncome.as_str())
         .expect("coupon income");
     let pull_to_par = *result
-        .measures
+        .get_measures()
         .get(MetricId::PullToPar.as_str())
         .expect("pull to par");
     let roll_down = *result
-        .measures
+        .get_measures()
         .get(MetricId::RollDown.as_str())
         .expect("roll down");
     let funding_cost = *result
-        .measures
+        .get_measures()
         .get(MetricId::FundingCost.as_str())
         .expect("funding cost");
 

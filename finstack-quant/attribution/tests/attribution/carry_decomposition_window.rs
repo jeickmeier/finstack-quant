@@ -159,7 +159,7 @@ fn inter_coupon_window_coupon_income_is_accrued_and_roll_down_small() {
                 PricingOptions::default(),
             )
             .unwrap()
-            .measures
+            .get_measures()
             .get(MetricId::Accrued.as_str())
             .copied()
             .unwrap()

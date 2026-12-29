@@ -185,7 +185,8 @@ fn test_valuation_result_supports_convexity_metric() {
         Money::new(1_050_000.0, Currency::USD).expect("valid money fixture"),
         meta.clone(),
     )
-    .with_measures(measures_first_order.clone());
+    .with_measures(measures_first_order.clone())
+    .expect("finite measures");
 
     // Now add convexity to the first-order metrics
     let mut measures_with_convexity = measures_first_order;
@@ -197,13 +198,18 @@ fn test_valuation_result_supports_convexity_metric() {
         Money::new(1_050_000.0, Currency::USD).expect("valid money fixture"),
         meta,
     )
-    .with_measures(measures_with_convexity);
+    .with_measures(measures_with_convexity)
+    .expect("finite measures");
 
     // Verify the structure supports second-order metrics
-    assert!(val_t0_second.measures.contains_key(&MetricId::Convexity));
+    assert!(
+        val_t0_second
+            .get_measures()
+            .contains_key(&MetricId::Convexity)
+    );
     assert_eq!(
         val_t0_second
-            .measures
+            .get_measures()
             .get(&MetricId::Convexity)
             .copied()
             .unwrap(),
@@ -211,7 +217,11 @@ fn test_valuation_result_supports_convexity_metric() {
     );
 
     // Verify first-order doesn't have convexity
-    assert!(!val_t0_first.measures.contains_key(&MetricId::Convexity));
+    assert!(
+        !val_t0_first
+            .get_measures()
+            .contains_key(&MetricId::Convexity)
+    );
 }
 
 #[test]
@@ -260,18 +270,22 @@ fn test_valuation_result_supports_all_second_order_metrics() {
     measures.insert(MetricId::InflationConvexity, 100.0);
 
     let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
-    let val =
-        ValuationResult::stamped_with_meta("TEST", as_of, value, meta).with_measures(measures);
+    let val = ValuationResult::stamped_with_meta("TEST", as_of, value, meta)
+        .with_measures(measures)
+        .expect("finite measures");
 
     // Verify all metrics are present
-    assert_eq!(val.measures.len(), 7);
-    assert!(val.measures.contains_key(&MetricId::Convexity));
-    assert!(val.measures.contains_key(&MetricId::IrConvexity));
-    assert!(val.measures.contains_key(&MetricId::SpreadGamma));
-    assert!(val.measures.contains_key(&MetricId::Gamma));
-    assert!(val.measures.contains_key(&MetricId::Volga));
-    assert!(val.measures.contains_key(&MetricId::Vanna));
-    assert!(val.measures.contains_key(&MetricId::InflationConvexity));
+    assert_eq!(val.get_measures().len(), 7);
+    assert!(val.get_measures().contains_key(&MetricId::Convexity));
+    assert!(val.get_measures().contains_key(&MetricId::IrConvexity));
+    assert!(val.get_measures().contains_key(&MetricId::SpreadGamma));
+    assert!(val.get_measures().contains_key(&MetricId::Gamma));
+    assert!(val.get_measures().contains_key(&MetricId::Volga));
+    assert!(val.get_measures().contains_key(&MetricId::Vanna));
+    assert!(
+        val.get_measures()
+            .contains_key(&MetricId::InflationConvexity)
+    );
 }
 
 #[test]
@@ -306,7 +320,8 @@ fn test_convexity_formula_correctness() {
                 as_of,
                 Money::from((1_000_000_i64, Currency::USD)),
             )
-            .with_measures(IndexMap::from([(MetricId::Dv01, 0.0), (metric, value)]));
+            .with_measures(IndexMap::from([(MetricId::Dv01, 0.0), (metric, value)]))
+            .expect("finite measures");
             let after = ValuationResult::stamped(
                 "CONVEX",
                 as_of,
@@ -373,7 +388,8 @@ fn test_metrics_based_convexity_reduces_residual() {
         Money::new(p0, Currency::USD).expect("valid money fixture"),
         meta.clone(),
     )
-    .with_measures(measures_first.clone());
+    .with_measures(measures_first.clone())
+    .expect("finite measures");
 
     let val_t1_first = ValuationResult::stamped_with_meta(
         "METRICS-CONVEXITY",
@@ -381,7 +397,8 @@ fn test_metrics_based_convexity_reduces_residual() {
         Money::new(554_000.0, Currency::USD).expect("valid money fixture"),
         meta.clone(),
     )
-    .with_measures(measures_first);
+    .with_measures(measures_first)
+    .expect("finite measures");
 
     let val_t0_second = ValuationResult::stamped_with_meta(
         "METRICS-CONVEXITY",
@@ -389,7 +406,8 @@ fn test_metrics_based_convexity_reduces_residual() {
         Money::new(p0, Currency::USD).expect("valid money fixture"),
         meta.clone(),
     )
-    .with_measures(measures_second.clone());
+    .with_measures(measures_second.clone())
+    .expect("finite measures");
 
     let val_t1_second = ValuationResult::stamped_with_meta(
         "METRICS-CONVEXITY",
@@ -397,7 +415,8 @@ fn test_metrics_based_convexity_reduces_residual() {
         Money::new(554_000.0, Currency::USD).expect("valid money fixture"),
         meta,
     )
-    .with_measures(measures_second);
+    .with_measures(measures_second)
+    .expect("finite measures");
 
     let attr_first = attribute_pnl_metrics_based(
         &instrument,
@@ -504,14 +523,16 @@ fn test_metrics_based_ir_convexity_uses_dollar_convention() {
         Money::new(p0, Currency::USD).expect("valid money fixture"),
         meta.clone(),
     )
-    .with_measures(measures.clone());
+    .with_measures(measures.clone())
+    .expect("finite measures");
     let val_t1 = ValuationResult::stamped_with_meta(
         "METRICS-IRCONVEXITY",
         as_of_t1,
         Money::new(-445_000.0, Currency::USD).expect("valid money fixture"),
         meta,
     )
-    .with_measures(measures);
+    .with_measures(measures)
+    .expect("finite measures");
 
     let attr = attribute_pnl_metrics_based(
         &instrument,

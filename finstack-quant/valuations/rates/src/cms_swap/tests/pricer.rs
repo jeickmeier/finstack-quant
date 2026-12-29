@@ -773,7 +773,7 @@ fn embedded_cms_option_handles_non_positive_effective_strike_and_low_vol_volga()
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("low-vol volga should fall back to forward 2nd diff");
-    assert!(volga_res.measures["volga"].is_finite());
+    assert!(volga_res.get_measures()["volga"].is_finite());
 
     let swap = CmsSwap::example().expect("example");
     let mut bad_swap = serde_json::to_value(&swap).expect("serialize");

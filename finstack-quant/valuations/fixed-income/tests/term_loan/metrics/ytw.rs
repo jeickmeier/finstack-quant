@@ -71,9 +71,9 @@ fn test_ytw_is_minimum_of_ytm_and_ytc() {
     // Assert
     assert!(result.is_ok());
     let result = result.unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
-    let ytc = *result.measures.get("ytc").unwrap();
-    let ytw = *result.measures.get("ytw").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let ytc = *result.get_measures().get("ytc").unwrap();
+    let ytw = *result.get_measures().get("ytw").unwrap();
 
     // Independent ACT/360 XIRRs on the settlement value from a 100-step
     // Ho-Lee rollback with a standing 101 call. The 2027 call is worst.
@@ -144,9 +144,9 @@ fn test_ytw_callable_amortizing_loan_coupon_on_call_date() {
         )
         .expect("pricing should succeed");
 
-    let ytm = *result.measures.get("ytm").unwrap();
-    let ytc = *result.measures.get("ytc").unwrap();
-    let ytw = *result.measures.get("ytw").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let ytc = *result.get_measures().get("ytc").unwrap();
+    let ytw = *result.get_measures().get("ytw").unwrap();
 
     // The same ACT/360 inversion on a 2.5%-of-remaining quarterly
     // amortizer includes July 1 cash interest and principal before
@@ -244,8 +244,8 @@ fn test_ytw_matches_ytm_for_noncallable_ddtl_with_future_draws() {
         )
         .expect("pricing should succeed");
 
-    let ytm = *result.measures.get("ytm").unwrap();
-    let ytw = *result.measures.get("ytw").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let ytw = *result.get_measures().get("ytw").unwrap();
 
     assert!(ytm.is_finite(), "YTM = {ytm}");
     assert!(
@@ -277,7 +277,10 @@ fn test_ddtl_yields_solve_draws_after_coupon_receipts() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("multi-sign-change yield solves");
-        let value = *result.measures.get(metric.as_str()).expect("yield present");
+        let value = *result
+            .get_measures()
+            .get(metric.as_str())
+            .expect("yield present");
         assert!(
             (value - 0.051_271_096_376_024_04).abs() < 1e-9,
             "{metric:?}: {value}"
@@ -342,9 +345,9 @@ fn test_ytw_includes_standing_call_for_seasoned_callable_loan() {
         )
         .expect("pricing should succeed");
 
-    let ytm = *result.measures.get("ytm").unwrap();
-    let ytc = *result.measures.get("ytc").unwrap();
-    let ytw = *result.measures.get("ytw").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    let ytc = *result.get_measures().get("ytc").unwrap();
+    let ytw = *result.get_measures().get("ytw").unwrap();
 
     // Paying 101 for a loan callable at par imminently: the worst yield is the
     // near-term call, far below the hold-to-maturity yield.
@@ -407,7 +410,7 @@ fn test_ytw_uses_quoted_clean_price_pct_when_present() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytw_base = *base.measures.get("ytw").unwrap();
+    let ytw_base = *base.get_measures().get("ytw").unwrap();
 
     loan.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(95.0);
@@ -419,7 +422,7 @@ fn test_ytw_uses_quoted_clean_price_pct_when_present() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytw_quoted = *quoted.measures.get("ytw").unwrap();
+    let ytw_quoted = *quoted.get_measures().get("ytw").unwrap();
 
     assert!(
         ytw_quoted > ytw_base,
@@ -468,9 +471,9 @@ fn yields(loan: &TermLoan, as_of: Date) -> (f64, f64, f64) {
         )
         .expect("pricing should succeed");
     (
-        *result.measures.get("ytm").expect("ytm"),
-        *result.measures.get("ytw").expect("ytw"),
-        *result.measures.get("ytc").expect("ytc"),
+        *result.get_measures().get("ytm").expect("ytm"),
+        *result.get_measures().get("ytw").expect("ytw"),
+        *result.get_measures().get("ytc").expect("ytc"),
     )
 }
 

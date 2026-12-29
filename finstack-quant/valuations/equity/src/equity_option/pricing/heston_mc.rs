@@ -133,7 +133,7 @@ impl Pricer for EquityOptionHestonMcPricer {
         let estimate = self.price_internal(equity_option, market, as_of)?;
 
         let mut result = ValuationResult::stamped(equity_option.id(), as_of, estimate.mean);
-        attach_mc_diagnostics(&mut result, &estimate);
+        attach_mc_diagnostics(&mut result, &estimate)?;
         Ok(result)
     }
 }

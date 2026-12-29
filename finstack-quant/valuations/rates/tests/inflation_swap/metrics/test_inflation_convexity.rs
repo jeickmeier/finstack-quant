@@ -75,7 +75,7 @@ fn test_inflation_convexity_par_swap_nonzero() {
         )
         .unwrap();
 
-    let convexity = *result.measures.get("inflation_convexity").unwrap();
+    let convexity = *result.get_measures().get("inflation_convexity").unwrap();
 
     // Key assertion: convexity should be non-zero for par swap
     // (This was previously returning 0.0 incorrectly)
@@ -127,7 +127,7 @@ fn test_inflation_convexity_finite_and_nonzero() {
         )
         .unwrap();
 
-    let convexity = *result.measures.get("inflation_convexity").unwrap();
+    let convexity = *result.get_measures().get("inflation_convexity").unwrap();
 
     // Convexity should be finite and non-zero
     assert!(
@@ -178,7 +178,7 @@ fn test_inflation_convexity_varies_with_maturity() {
             )
             .unwrap();
 
-        let convexity = *result.measures.get("inflation_convexity").unwrap();
+        let convexity = *result.get_measures().get("inflation_convexity").unwrap();
         convexities.push((*years, convexity));
     }
 
@@ -269,8 +269,8 @@ fn test_inflation_convexity_scales_with_notional() {
     // Decimal references for the Oct 2029 CPI leg at 1.99%, 2%, 2.01%
     // annual growth, in USD per decimal rate squared. Tight absolute
     // bounds cover cancellation in the 1 bp second difference.
-    assert!((result1.measures["inflation_convexity"] - 15_496_008.688_163_13).abs() < 1.0);
-    assert!((result2.measures["inflation_convexity"] - 1_549_600_868.816_313).abs() < 100.0);
+    assert!((result1.get_measures()["inflation_convexity"] - 15_496_008.688_163_13).abs() < 1.0);
+    assert!((result2.get_measures()["inflation_convexity"] - 1_549_600_868.816_313).abs() < 100.0);
 }
 
 #[test]
@@ -315,7 +315,7 @@ fn test_inflation_convexity_finite_for_edge_cases() {
             )
             .unwrap();
 
-        let convexity = *result.measures.get("inflation_convexity").unwrap();
+        let convexity = *result.get_measures().get("inflation_convexity").unwrap();
 
         assert!(
             convexity.is_finite(),

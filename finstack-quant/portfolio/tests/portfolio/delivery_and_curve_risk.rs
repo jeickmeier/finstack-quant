@@ -62,11 +62,13 @@ fn price(book: &Portfolio, market: &MarketContext, metrics: Vec<MetricId>) -> Po
     assert_eq!((other.fx_rate, other.fx_triangulated), (None, None));
     assert!(other.risk_metrics_complete && other.inapplicable_metrics.is_empty());
     assert_eq!(
-        row.valuation_result.as_ref().map(|result| &result.measures),
+        row.valuation_result
+            .as_ref()
+            .map(|result| result.get_measures()),
         other
             .valuation_result
             .as_ref()
-            .map(|result| &result.measures)
+            .map(|result| result.get_measures())
     );
     strict
 }

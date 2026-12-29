@@ -464,10 +464,10 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
         );
         let stderr = stderr_undisc * df;
         if stderr > 0.0 {
-            result.measures.insert(
+            result.set_measure(
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
                 stderr,
-            );
+            )?;
         }
         if let Some(recorder) = recorder {
             publish(recorder.finish());
@@ -708,7 +708,7 @@ mod variance_strip_tests {
             let result = EquityOptionRoughBergomiMcPricer::new(15_000, steps)
                 .price_dyn(&option, &market, as_of)
                 .expect("rough Bergomi price");
-            let stderr = result.measures
+            let stderr = result.get_measures()
                 [&finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr")];
             assert!(
                 (result.value.amount() - discrete_price).abs() <= 5.0 * stderr,
@@ -788,7 +788,7 @@ mod variance_strip_tests {
         };
         let (observed, capture) = with_capture(Some(&request), price).unwrap();
         assert_eq!(reference.value, observed.value);
-        assert_eq!(reference.measures, observed.measures);
+        assert_eq!(reference.get_measures(), observed.get_measures());
         let data = capture.unwrap().paths.unwrap();
         assert_eq!(data.paths.len(), 32);
         assert_eq!(data.model, "rBergomi");
@@ -896,7 +896,7 @@ mod variance_strip_tests {
             .price_dyn(&option, &market, as_of)
             .expect("single path must succeed with finite price");
         assert!(single_path.value.amount().is_finite());
-        assert!(!single_path.measures.contains_key(
+        assert!(!single_path.get_measures().contains_key(
             &finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr")
         ));
     }

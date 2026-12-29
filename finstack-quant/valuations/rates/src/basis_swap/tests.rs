@@ -647,7 +647,7 @@ fn test_par_spread_zeroes_npv() {
         .expect("should succeed");
 
     let par_spread_bp = *result
-        .measures
+        .get_measures()
         .get(MetricId::BasisParSpread.as_str())
         .expect("should have par spread");
 

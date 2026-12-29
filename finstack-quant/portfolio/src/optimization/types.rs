@@ -68,7 +68,7 @@ pub enum WeightingScheme {
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum PerPositionMetric {
-    /// Directly from `ValuationResult::measures` using a standard `MetricId`.
+    /// Directly from `ValuationResult::get_measures` using a standard `MetricId`.
     ///
     /// Examples:
     /// - `Metric(MetricId::DurationMod)` for modified duration
@@ -101,7 +101,7 @@ pub enum PerPositionMetric {
         MetricId,
     ),
 
-    /// From `ValuationResult::measures` using a string key (for custom or
+    /// From `ValuationResult::get_measures` using a string key (for custom or
     /// bucketed metrics stored by name). The key is classified like
     /// [`PerPositionMetric::Metric`], so currency amounts are normalized the
     /// same way and size-linear non-currency measures are rejected.

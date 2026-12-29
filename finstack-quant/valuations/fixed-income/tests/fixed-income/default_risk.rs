@@ -136,7 +136,7 @@ fn measure(instrument: &dyn Instrument, market: &MarketContext, id: MetricId) ->
             PricingOptions::default(),
         )
         .expect("metric")
-        .measures[id.as_str()]
+        .get_measures()[id.as_str()]
 }
 
 fn error_of(instrument: &dyn Instrument, market: &MarketContext, id: MetricId) -> String {
@@ -203,7 +203,7 @@ fn coupon_bond_jump_is_recovery_of_par_with_no_accrued_less_value() {
             PricingOptions::default(),
         )
         .expect("jump");
-    let got = result.measures["jump_to_default"];
+    let got = result.get_measures()["jump_to_default"];
     // Offline flat-hazard valuation from Mar 15. Ten USD 25,000 payments
     // on USNY adjusted dates (QuantLib 1.43), par and continuous recovery
     // through Jan 2, 2030. Immediate recovery excludes accrued interest.
@@ -223,7 +223,7 @@ fn matured_bond_has_no_claim_and_no_value() {
             PricingOptions::default(),
         )
         .expect("jump");
-    assert_eq!(result.measures["jump_to_default"], 0.0);
+    assert_eq!(result.get_measures()["jump_to_default"], 0.0);
 }
 
 #[test]

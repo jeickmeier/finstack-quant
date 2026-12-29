@@ -328,12 +328,12 @@ fn bucketed_swap_dv01_replays_one_exact_projection_quote()
     // Projection-only PV01 = USD 100 per annuity year. Parallel includes
     // the annuity change on the -30bp fixed spread.
     assert!(
-        (result.measures[key.as_str()] - 187.97982287910705).abs() < 1e-6,
+        (result.get_measures()[key.as_str()] - 187.97982287910705).abs() < 1e-6,
         "{:?}",
-        result.measures
+        result.get_measures()
     );
-    assert!((result.measures["dv01"] - 188.66031064225444).abs() <= 0.02);
-    assert!((result.measures["bucketed_dv01"] - 188.66030794092012).abs() <= 0.02);
+    assert!((result.get_measures()["dv01"] - 188.66031064225444).abs() <= 0.02);
+    assert!((result.get_measures()["bucketed_dv01"] - 188.66030794092012).abs() <= 0.02);
     Ok(())
 }
 

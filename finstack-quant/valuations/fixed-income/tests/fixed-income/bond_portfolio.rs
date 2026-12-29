@@ -328,7 +328,9 @@ fn test_dataframe_export_metric_keys() {
         measures.insert(metric_id, value);
     }
 
-    let result = ValuationResult::stamped("TEST-BOND-EXPORT", as_of, pv).with_measures(measures);
+    let result = ValuationResult::stamped("TEST-BOND-EXPORT", as_of, pv)
+        .with_measures(measures)
+        .expect("finite measures");
 
     // Export to row
     let row = result.to_row();

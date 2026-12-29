@@ -94,5 +94,5 @@ fn test_pv_with_other_metrics() {
 
     // PV is in result.value, not in measures
     assert!(result.value.amount().is_finite());
-    assert!(result.measures.contains_key("dv01"));
+    assert!(result.get_measures().contains_key("dv01"));
 }

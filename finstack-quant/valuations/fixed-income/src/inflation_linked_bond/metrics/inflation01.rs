@@ -169,7 +169,7 @@ mod tests {
             )
             .expect("price with metrics");
         let reported = *result
-            .measures
+            .get_measures()
             .get("inflation01")
             .expect("inflation01 measure");
 
@@ -238,7 +238,7 @@ mod tests {
             )
             .expect("hybrid index/curve Inflation01");
         let hybrid_inflation01 = hybrid
-            .measures
+            .get_measures()
             .get(MetricId::Inflation01.as_str())
             .copied()
             .expect("hybrid Inflation01");

@@ -327,7 +327,7 @@ fn very_large_notional() {
         .unwrap();
 
     let dv01 = res
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-SOFR-3M")
         .copied()
         .expect("primary-forward bucketed DV01 must be present");
@@ -378,7 +378,7 @@ fn very_long_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let annuity = res.measures[MetricId::AnnuityPrimary.as_str()];
+    let annuity = res.get_measures()[MetricId::AnnuityPrimary.as_str()];
 
     assert!(annuity.is_finite());
     assert!(annuity > 0.0);
@@ -563,8 +563,8 @@ fn negative_rates() {
         )
         .unwrap();
 
-    assert!(res.measures[MetricId::PvPrimary.as_str()].is_finite());
-    assert!(res.measures[MetricId::PvReference.as_str()].is_finite());
+    assert!(res.get_measures()[MetricId::PvPrimary.as_str()].is_finite());
+    assert!(res.get_measures()[MetricId::PvReference.as_str()].is_finite());
 }
 
 #[test]
@@ -652,9 +652,9 @@ fn identical_forward_curves() {
         )
         .unwrap();
 
-    let pv_primary = res.measures[MetricId::PvPrimary.as_str()];
-    let pv_reference = res.measures[MetricId::PvReference.as_str()];
-    let par_spread = res.measures[MetricId::BasisParSpread.as_str()];
+    let pv_primary = res.get_measures()[MetricId::PvPrimary.as_str()];
+    let pv_reference = res.get_measures()[MetricId::PvReference.as_str()];
+    let par_spread = res.get_measures()[MetricId::BasisParSpread.as_str()];
 
     assert!(
         (pv_primary - pv_reference).abs() < 1.0,
@@ -754,7 +754,7 @@ fn steep_curve() {
         )
         .unwrap();
 
-    assert!(res.measures[MetricId::Dv01.as_str()].is_finite());
+    assert!(res.get_measures()[MetricId::Dv01.as_str()].is_finite());
 }
 
 #[test]

@@ -190,7 +190,7 @@ pub fn compute_metric(
     base: Date,
     metric_id: MetricId,
 ) -> f64 {
-    compute_metrics(deposit, ctx, base, std::slice::from_ref(&metric_id)).measures[&metric_id]
+    compute_metrics(deposit, ctx, base, std::slice::from_ref(&metric_id)).get_measures()[&metric_id]
 }
 
 /// Computes multiple metrics for a deposit.

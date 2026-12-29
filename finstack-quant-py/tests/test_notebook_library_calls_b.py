@@ -130,7 +130,7 @@ def test_market_history_from_typed_scenarios_matches_its_wire_form() -> None:
     from finstack_quant.valuations.instruments import MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType
 
     factor = RiskFactorType.discount_rate("USD-OIS", 5.0, [2.0, 5.0, 10.0])
-    typed = MarketHistory(AS_OF, 2, [MarketScenario("2025-01-14", [RiskFactorShift(factor=factor, shift=0.001)])])
+    typed = MarketHistory(AS_OF, [MarketScenario("2025-01-14", [RiskFactorShift(factor=factor, shift=0.001)])])
     wire = {
         "date": "2025-01-14",
         "shifts": [
@@ -145,7 +145,7 @@ def test_market_history_from_typed_scenarios_matches_its_wire_form() -> None:
             }
         ],
     }
-    assert typed.to_json() == MarketHistory(AS_OF, 2, [wire]).to_json()
+    assert typed.to_json() == MarketHistory(AS_OF, [wire]).to_json()
     assert json.loads(RiskFactorType.fx_spot("EUR", "USD").to_json()) == {
         "type": "fx_spot",
         "base": "EUR",

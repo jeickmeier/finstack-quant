@@ -104,6 +104,6 @@ fn the_yield_to_call_counts_an_instalment_that_is_due() {
             PricingOptions::default(),
         )
         .expect("yield to call");
-    let ytc = result.measures[&MetricId::Ytc];
+    let ytc = result.get_measures()[&MetricId::Ytc];
     assert!((ytc - 0.082_416_467_801).abs() < 1e-8, "{ytc}");
 }

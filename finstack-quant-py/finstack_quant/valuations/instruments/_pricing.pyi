@@ -247,8 +247,9 @@ def price_instrument(
         projected cashflow (date, amount, discount factor, curve, survival
         probability, present value). Default recovery contributes separate
         computation steps dated by default interval. Their combined PV sums to
-        the price before trace truncation at 1000 entries. Other models get one ``computation_step`` entry saying no
-        per-flow decomposition exists.
+        the price before trace truncation at 1000 entries. If decomposition fails,
+        the price survives and the trace reports ``unavailable_reason`` with no rows.
+        Use ``instrument_cashflows`` to require a reconciled export.
         ``None`` (the default) means no extras.
         ``instrument_pricing_overrides`` optionally patches stored quote or model
         fields for this call. Absent fields keep stored values, and an explicit
@@ -984,15 +985,13 @@ class MarketHistory:
     and ``"expected_shortfall"`` metrics revalue the instrument under every
     scenario.
 
-    All three constructor arguments are required; ``window_days=0`` and
-    ``scenarios=[]`` represent an empty history.
+    Supply the entire sample in ``scenarios``. Each scenario has equal weight.
+    An empty sequence represents an empty history.
 
     Parameters
     ----------
     base_date : datetime.date | datetime.datetime | pd.Timestamp | str
         Reference date of the base market the shifts are relative to.
-    window_days : int
-        Length of the historical lookback window in calendar days.
     scenarios : Sequence[MarketScenario | dict[str, Any]]
         Chronological scenarios: typed :class:`MarketScenario` values built
         from :class:`RiskFactorShift` and :class:`RiskFactorType`, or their
@@ -1025,20 +1024,18 @@ class MarketHistory:
     >>> five_year = RiskFactorType.discount_rate("USD-OIS", 5.0, [3.0, 5.0, 7.0])
     >>> history = MarketHistory(
     ...     "2024-01-01",
-    ...     2,
     ...     [
     ...         MarketScenario("2023-12-29", [RiskFactorShift(five_year, 0.0010)]),
     ...         MarketScenario("2023-12-28", [RiskFactorShift(five_year, -0.0005)]),
     ...     ],
     ... )
-    >>> (len(history), history.window_days, history.to_pandas()["shift"].tolist())
-    (2, 2, [0.001, -0.0005])
+    >>> (len(history), history.to_pandas()["shift"].tolist())
+    (2, [0.001, -0.0005])
     """
 
     def __init__(
         self,
         base_date: datetime.date | datetime.datetime | pd.Timestamp | str,
-        window_days: int,
         scenarios: Sequence[MarketScenario | dict[str, Any]],
     ) -> None:
         """
@@ -1048,8 +1045,6 @@ class MarketHistory:
         ----------
         base_date : datetime.date | datetime.datetime | pd.Timestamp | str
             Reference date of the base market the shifts are relative to.
-        window_days : int
-            Length of the historical lookback window in calendar days.
         scenarios : Sequence[MarketScenario | dict[str, Any]]
             Chronological scenarios: :class:`MarketScenario` values, or their
             wire form, each ``{"date": "YYYY-MM-DD", "shifts":
@@ -1073,7 +1068,7 @@ class MarketHistory:
         Examples
         --------
         >>> from finstack_quant.valuations.instruments import MarketHistory
-        >>> len(MarketHistory("2024-01-01", 0, []))
+        >>> len(MarketHistory("2024-01-01", []))
         0
         """
         ...
@@ -1087,22 +1082,6 @@ class MarketHistory:
         -------
         datetime.date
             Base date the shifts are relative to.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def window_days(self) -> int:
-        """
-        Historical window length.
-
-        Returns
-        -------
-        int
-            Lookback window in calendar days.
 
         Notes
         -----
@@ -1248,7 +1227,7 @@ class MarketHistory:
         Examples
         --------
         >>> from finstack_quant.valuations.instruments import MarketHistory
-        >>> MarketHistory.from_json('{"base_date": "2024-01-01", "window_days": 0, "scenarios": []}').window_days
+        >>> len(MarketHistory.from_json('{"base_date": "2024-01-01", "scenarios": []}'))
         0
         """
         ...
@@ -1276,7 +1255,7 @@ class MarketHistory:
         Returns
         -------
         str
-            ``MarketHistory(base_date=2024-01-01, window_days=2, scenarios=<2 items>)`` text.
+            ``MarketHistory(base_date=2024-01-01, scenarios=<2 items>)`` text.
         """
         ...
 

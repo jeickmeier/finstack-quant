@@ -75,7 +75,7 @@ fn history_from_rate_shifts(as_of: Date, shifts: &[(Date, f64)]) -> MarketHistor
         .iter()
         .map(|(date, shift)| usd_ois_rate_scenario(*date, *shift))
         .collect();
-    MarketHistory::new(as_of, shifts.len() as u32, scenarios)
+    MarketHistory::new(as_of, scenarios)
 }
 
 #[test]
@@ -124,11 +124,11 @@ fn test_hvar_via_metrics_framework() -> Result<()> {
     )?;
 
     let var = *result_ordered
-        .measures
+        .get_measures()
         .get("hvar")
         .expect("VaR should be computed");
     let es = *result_ordered
-        .measures
+        .get_measures()
         .get("expected_shortfall")
         .expect("ES should be computed");
     assert!(
@@ -147,7 +147,7 @@ fn test_hvar_via_metrics_framework() -> Result<()> {
         "ES mismatch: got {es}, expected {expected_es}",
     );
     let n = *result_ordered
-        .measures
+        .get_measures()
         .get("hvar_num_scenarios")
         .expect("scenario count should be exposed");
     assert_eq!(n as usize, expected.num_scenarios);
@@ -164,11 +164,11 @@ fn test_hvar_via_metrics_framework() -> Result<()> {
         opts2,
     )?;
     let var2 = *result_reversed
-        .measures
+        .get_measures()
         .get("hvar")
         .expect("VaR should be computed");
     let es2 = *result_reversed
-        .measures
+        .get_measures()
         .get("expected_shortfall")
         .expect("ES should be computed");
     assert!((var2 - expected_var).abs() < 1e-10);
@@ -219,9 +219,11 @@ fn request_config_applies_to_both_historical_risk_metrics_in_either_order() -> R
                 .with_metric_registry(STANDARD.shared_metrics())
                 .with_market_history(Arc::clone(&history)),
         )?;
-        assert!((result.measures["hvar"] - expected.var.expect("expected var")).abs() < 1e-10);
         assert!(
-            (result.measures["expected_shortfall"]
+            (result.get_measures()["hvar"] - expected.var.expect("expected var")).abs() < 1e-10
+        );
+        assert!(
+            (result.get_measures()["expected_shortfall"]
                 - expected.expected_shortfall.expect("expected es"))
             .abs()
                 < 1e-10

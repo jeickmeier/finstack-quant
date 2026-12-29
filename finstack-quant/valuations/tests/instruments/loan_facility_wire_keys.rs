@@ -753,7 +753,7 @@ fn shared_market_hazard_curves_replay_their_quotes() {
             )
             .unwrap_or_else(|e| panic!("{ty} {metric}: {e}"));
             let values: Vec<f64> = result
-                .measures
+                .get_measures()
                 .iter()
                 .filter(|(id, _)| id.as_str().starts_with(metric))
                 .map(|(_, value)| *value)

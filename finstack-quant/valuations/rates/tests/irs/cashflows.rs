@@ -1202,8 +1202,8 @@ fn typed_accrual_flags_control_each_leg_and_annuity() {
             PricingOptions::default(),
         )
         .unwrap();
-    let annuity = result.measures["annuity"];
-    let fixed_pv = result.measures["pv_fixed"];
+    let annuity = result.get_measures()["annuity"];
+    let fixed_pv = result.get_measures()["pv_fixed"];
     // Five percent continuous discount for 186 days to July 5.
     assert!((annuity - 0.495_369_558_597_796_63).abs() < 1e-13);
     assert!((fixed_pv - 24_768.477_929_889_832).abs() < 5e-9);

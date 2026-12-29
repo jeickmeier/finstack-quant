@@ -14,7 +14,7 @@ pub(super) fn apply(
     // METRIC DEFINITION:
     // - FX01: Dollar value of 1% FX rate change ($ / %)
     // - Formula: FX01 × Δfx (where Δfx is FX rate change in %)
-    if let Some(fx01) = inputs.val_t0.measures.get(MetricId::Fx01.as_str()) {
+    if let Some(fx01) = inputs.val_t0.get_measures().get(MetricId::Fx01.as_str()) {
         // FX01 × spot change (FX01 is typically per 1% move)
         if let Some(fx_shift) = inputs.shifts.fx_shift_pct {
             let fx_amount = fx01 * fx_shift;

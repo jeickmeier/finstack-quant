@@ -94,8 +94,8 @@ fn test_dv01_formula_consistency() {
         )
         .unwrap();
 
-    let annuity = *result.measures.get("annuity").unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let annuity = *result.get_measures().get("annuity").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Quarterly ACT/360 fixed-leg sum, discounted at 5%. The
     // continuous-shock DV01 approximation includes quarterly compounding.
@@ -123,7 +123,7 @@ fn test_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -135,7 +135,7 @@ fn test_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -169,7 +169,7 @@ fn test_dv01_receive_vs_pay_opposite_signs() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -181,7 +181,7 @@ fn test_dv01_receive_vs_pay_opposite_signs() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -221,7 +221,7 @@ fn test_dv01_longer_maturity_higher_dv01() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -233,7 +233,7 @@ fn test_dv01_longer_maturity_higher_dv01() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -245,7 +245,7 @@ fn test_dv01_longer_maturity_higher_dv01() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -271,7 +271,7 @@ fn test_dv01_short_swap() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     assert!(
         dv01.abs() < 150.0,
@@ -298,7 +298,7 @@ fn test_dv01_higher_rates_lower_dv01() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -310,7 +310,7 @@ fn test_dv01_higher_rates_lower_dv01() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
 
@@ -358,8 +358,8 @@ fn test_dv01_seasoned_swap_excludes_fixed_coupon() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
-    let annuity = *result.measures.get("annuity").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
+    let annuity = *result.get_measures().get("annuity").unwrap();
 
     // Offline +/-1 bp USD revaluation of the last projected coupon
     // (92 ACT/360 days). The July reset is set and is still discounted.

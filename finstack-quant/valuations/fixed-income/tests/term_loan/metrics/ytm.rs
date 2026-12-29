@@ -59,7 +59,7 @@ fn test_ytm_discount_loan() {
     // Assert
     assert!(result.is_ok());
     let result = result.unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
 
     // YTM should be higher than coupon for discount loan
     assert!(ytm > 0.03);
@@ -105,7 +105,7 @@ fn test_ytm_uses_quoted_clean_price_pct_when_present() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm_base = *base.measures.get("ytm").unwrap();
+    let ytm_base = *base.get_measures().get("ytm").unwrap();
     // Allow 30 bp for the compounding and day-count differences between
     // the 5% discount curve and the loan's Act/360 yield convention.
     assert!(ytm_base.is_finite() && ytm_base > 0.0);
@@ -124,7 +124,7 @@ fn test_ytm_uses_quoted_clean_price_pct_when_present() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm_quoted = *quoted.measures.get("ytm").unwrap();
+    let ytm_quoted = *quoted.get_measures().get("ytm").unwrap();
 
     assert!(
         ytm_quoted > ytm_base,
@@ -190,7 +190,7 @@ fn test_ytm_quoted_price_applies_to_outstanding_not_commitment() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
 
     // Paying 99% of the 70% outstanding for a 5% coupon claim → yield near the
     // coupon (within ~150bp). The old commitment-based target (0.99 × 10mm for
@@ -298,7 +298,7 @@ fn test_ytm_current_period_coupon_uses_fixing() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("seasoned floater with fixings should price");
-        *result.measures.get("ytm").unwrap()
+        *result.get_measures().get("ytm").unwrap()
     };
 
     // Current period (reset 2025-04-01, pays 2025-07-01): 1% fixing → 4%

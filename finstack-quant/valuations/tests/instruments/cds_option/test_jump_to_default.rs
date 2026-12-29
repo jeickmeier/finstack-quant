@@ -26,7 +26,10 @@ fn measure(option: &CdsOption, market: &MarketContext) -> (f64, f64) {
             PricingOptions::default(),
         )
         .expect("jump to default");
-    (result.value.amount(), result.measures["jump_to_default"])
+    (
+        result.value.amount(),
+        result.get_measures()["jump_to_default"],
+    )
 }
 
 fn index_option(payer: bool) -> CdsOption {

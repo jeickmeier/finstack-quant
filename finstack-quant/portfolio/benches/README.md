@@ -105,8 +105,8 @@ pricing, including their PV-only controls. The standard-risk cases request the
 standard menu (`dv01` where supported) with `strict_risk = true`. Each selected
 case has an untimed preflight checking position counts, finite PVs and requested
 metrics, currencies, `risk_metrics_complete`, and the absence of `risk_error`
-and `degraded_positions`. Metric aggregation additionally rejects skipped
-non-finite values; table exports check their expected row counts. Errors remain
+and `degraded_positions`. Valuation rejects non-finite measures before
+aggregation. Table exports check their expected row counts. Errors remain
 fatal during measured calls, so PV-only fallback cannot produce a successful
 risk timing. Fixture construction and preflight occur only inside selected
 Criterion cases and remain outside the measured operation.

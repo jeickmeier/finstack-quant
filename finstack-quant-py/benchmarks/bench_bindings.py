@@ -356,7 +356,6 @@ def _assert_deposit_valuation(valuation, n_positions: int, *, standard_risk: boo
 def _assert_deposit_workflow(result, n_positions: int) -> None:
     valuation, metrics, cashflows = result
     _assert_deposit_valuation(valuation, n_positions)
-    assert not metrics.skipped_metrics
     assert not metrics.degraded_positions
     assert len(metrics.by_position) == n_positions
     assert "dv01" in metrics.aggregated

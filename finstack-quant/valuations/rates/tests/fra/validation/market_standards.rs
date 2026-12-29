@@ -44,7 +44,7 @@ fn test_dv01_sign_convention() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01_receive = *result_receive.measures.get("dv01").unwrap();
+    let dv01_receive = *result_receive.get_measures().get("dv01").unwrap();
 
     let result_pay = pay_fixed
         .price_with_metrics(
@@ -54,7 +54,7 @@ fn test_dv01_sign_convention() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01_pay = *result_pay.measures.get("dv01").unwrap();
+    let dv01_pay = *result_pay.get_measures().get("dv01").unwrap();
 
     assert_finite(dv01_receive, "Receive-fixed FRA DV01 should be finite");
     in_range(

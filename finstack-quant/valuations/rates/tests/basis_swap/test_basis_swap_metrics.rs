@@ -173,11 +173,11 @@ fn dv01_metrics() {
         )
         .unwrap();
 
-    let dv01 = res.measures[MetricId::Dv01.as_str()];
+    let dv01 = res.get_measures()[MetricId::Dv01.as_str()];
     let bases = s
         .family()
         .metrics()
-        .metric_bases_in_market(res.measures.keys(), &s, &ctx);
+        .metric_bases_in_market(res.get_measures().keys(), &s, &ctx);
     let curve = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS"]);
     assert_eq!(bases[&curve], bases[&MetricId::Dv01]);
     assert_eq!(
@@ -190,17 +190,17 @@ fn dv01_metrics() {
 
     // Extract per-curve DV01s from measures using composite keys
     let dv01_discount = res
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-OIS")
         .copied()
         .expect("discount-curve bucketed DV01 must be present");
     let dv01_primary_fwd = res
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-SOFR-3M")
         .copied()
         .expect("primary-forward bucketed DV01 must be present");
     let dv01_reference_fwd = res
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-SOFR-1M")
         .copied()
         .expect("reference-forward bucketed DV01 must be present");
@@ -215,9 +215,9 @@ fn dv01_metrics() {
     assert!(dv01_reference_fwd.is_finite());
 
     // Par spread should move opposite to PV mismatch
-    let pv_p = res.measures[MetricId::PvPrimary.as_str()];
-    let pv_r = res.measures[MetricId::PvReference.as_str()];
-    let spread = res.measures[MetricId::BasisParSpread.as_str()];
+    let pv_p = res.get_measures()[MetricId::PvPrimary.as_str()];
+    let pv_r = res.get_measures()[MetricId::PvReference.as_str()];
+    let spread = res.get_measures()[MetricId::BasisParSpread.as_str()];
     // If legs are balanced (equal PV), par spread close to 0
     assert!(pv_p.is_finite() && pv_r.is_finite());
     assert!(spread.is_finite());

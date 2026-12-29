@@ -147,7 +147,7 @@ fn price_at(
             .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default())),
     )
     .map_err(|e| e.to_string())?;
-    Ok(result.measures.get("theta").copied())
+    Ok(result.get_measures().get("theta").copied())
 }
 
 /// Theta survey of one fixture family at one horizon.
@@ -637,7 +637,7 @@ fn rolled_one_day_theta_across_cashflow_dates_is_never_notional_sized() {
                 )
                 .unwrap_or_else(|e| panic!("{name} theta from {start}: {e}"));
             let theta = result
-                .measures
+                .get_measures()
                 .get("theta")
                 .copied()
                 .unwrap_or_else(|| panic!("{name} missing theta measure from {start}"));

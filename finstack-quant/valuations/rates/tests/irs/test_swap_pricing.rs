@@ -168,7 +168,7 @@ fn test_swap_dv01_determinism() {
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .unwrap();
-            result.measures[MetricId::Dv01.as_str()]
+            result.get_measures()[MetricId::Dv01.as_str()]
         })
         .collect();
 
@@ -199,7 +199,7 @@ fn test_swap_annuity_determinism() {
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .unwrap();
-            result.measures[MetricId::Annuity.as_str()]
+            result.get_measures()[MetricId::Annuity.as_str()]
         })
         .collect();
 
@@ -230,7 +230,7 @@ fn test_swap_par_rate_determinism() {
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .unwrap();
-            result.measures[MetricId::ParRate.as_str()]
+            result.get_measures()[MetricId::ParRate.as_str()]
         })
         .collect();
 
@@ -282,7 +282,7 @@ fn test_swap_multiple_metrics_determinism() {
     for metric in &metrics {
         let values: Vec<f64> = results
             .iter()
-            .map(|r| r.measures[metric.as_str()])
+            .map(|r| r.get_measures()[metric.as_str()])
             .collect();
 
         for i in 1..values.len() {

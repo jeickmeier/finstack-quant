@@ -69,9 +69,17 @@ fn create_benchmark_bond(base_date: Date) -> Bond {
 fn validate_metrics(result: &ValuationResult, metrics: &[MetricId]) {
     assert_eq!(result.value.currency(), Currency::USD);
     assert!(result.value.amount().is_finite() && result.value.amount() > 0.0);
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
     for metric in metrics {
-        assert!(result.measures.contains_key(metric), "missing {metric}");
+        assert!(
+            result.get_measures().contains_key(metric),
+            "missing {metric}"
+        );
     }
 }
 
@@ -280,11 +288,11 @@ fn bench_bond_yield_risk(c: &mut Criterion) {
                 || price(&metrics),
                 |result| {
                     validate_metrics(result, &metrics);
-                    assert!((result.measures[&MetricId::Ytm] - 0.05).abs() < 1e-8);
+                    assert!((result.get_measures()[&MetricId::Ytm] - 0.05).abs() < 1e-8);
                     for id in &metrics {
                         assert_eq!(
-                            result.measures[id],
-                            price(std::slice::from_ref(id)).measures[id]
+                            result.get_measures()[id],
+                            price(std::slice::from_ref(id)).get_measures()[id]
                         );
                     }
                 },

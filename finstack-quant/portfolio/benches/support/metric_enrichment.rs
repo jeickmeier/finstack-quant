@@ -57,11 +57,12 @@ pub(super) fn bench_metric_enrichment(c: &mut Criterion) {
                             assert_eq!(failure.metric_id, Some(MetricId::HVar));
                             assert_eq!(failure.withheld_metrics, [MetricId::Dv01]);
                             assert!(!row.risk_metrics_complete);
-                            assert!(!result.measures.contains_key(&MetricId::Dv01));
+                            assert!(!result.get_measures().contains_key(&MetricId::Dv01));
                         } else {
                             // Central ±1 bp continuous shift at two years.
                             assert!(
-                                (result.measures[&MetricId::Dv01] + 19.892444577061).abs() < 1e-7
+                                (result.get_measures()[&MetricId::Dv01] + 19.892444577061).abs()
+                                    < 1e-7
                             );
                         }
                     }

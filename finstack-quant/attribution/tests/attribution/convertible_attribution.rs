@@ -302,7 +302,7 @@ fn metrics_based_explains_convertible_credit_spread_move() {
     assert!((attribution.carry.amount() - 0.10128426974).abs() < 1e-6);
     assert!((attribution.residual.amount() - 2.98184857942).abs() < 0.01);
     // Sanity: the convertible registers a non-zero Cs01 for this curve.
-    let cs01 = *val_t0.measures.get(MetricId::Cs01.as_str()).unwrap();
+    let cs01 = *val_t0.get_measures().get(MetricId::Cs01.as_str()).unwrap();
     assert!(
         (cs01 + 0.42317539701).abs() < 0.00005,
         "convertible Cs01 should be non-trivial, got {cs01}"

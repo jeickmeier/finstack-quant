@@ -17,7 +17,7 @@ fn recovery01(
             &[MetricId::Recovery01],
             crate::instruments::test_support::credit::pricing_options(),
         )
-        .map(|result| result.measures[&MetricId::Recovery01])
+        .map(|result| result.get_measures()[&MetricId::Recovery01])
         .map_err(|error| error.to_string())
 }
 

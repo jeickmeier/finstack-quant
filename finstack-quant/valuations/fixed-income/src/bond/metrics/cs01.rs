@@ -458,15 +458,15 @@ mod tests {
                     .with_metric_registry(Arc::new(metrics)),
             )
             .expect("selected-model vanilla spread CS01");
-        assert!(result.measures["cs01"] < 0.0);
+        assert!(result.get_measures()["cs01"] < 0.0);
         // Offline semi-annual Z-spread one-sided +1 bp CS01 reference (-0.448252867 USD;
         // central difference would be -0.448370199).
         assert!(
-            (result.measures["cs01"] - (-0.448_252_867_297)).abs() < 1e-6,
+            (result.get_measures()["cs01"] - (-0.448_252_867_297)).abs() < 1e-6,
             "vanilla Z-spread CS01 {} vs offline reference -0.448252867",
-            result.measures["cs01"]
+            result.get_measures()["cs01"]
         );
-        assert!((result.measures["cs01"] - direct.measures["cs01"]).abs() < 1e-12);
+        assert!((result.get_measures()["cs01"] - direct.get_measures()["cs01"]).abs() < 1e-12);
         assert_eq!(z_spread_calls.load(Ordering::SeqCst), 1);
         assert_eq!(
             pricer_calls.lock().unwrap().len(),

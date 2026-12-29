@@ -274,7 +274,7 @@ impl CompositePricing<'_> {
                         instrument.default_model(),
                         Arc::clone(&self.registry_arc),
                     ),
-                    pricer_measures: base.measures.clone(),
+                    pricer_measures: base.get_measures().clone(),
                     pricer_seed: None,
                 },
             )
@@ -387,12 +387,6 @@ impl CompositePricing<'_> {
                 }
                 .map_err(|error| error.with_fallback_context(err_ctx()))
             })?;
-            if !base_result.measures.is_empty() {
-                for (metric_id, &value) in &base_result.measures {
-                    crate::metrics::registry::validate_measure(metric_id, value)
-                        .map_err(|error| PricingError::from_core(error, err_ctx()))?;
-                }
-            }
             let pricer_seed = base_result.metric_seed.take();
             let deps = instrument
                 .market_dependencies()
@@ -418,10 +412,10 @@ impl CompositePricing<'_> {
                     })
                     .cloned()
                     .unwrap_or_else(|| Arc::from(instrument.clone_box()));
-                let pricer_measures = if base_result.measures.is_empty() {
+                let pricer_measures = if base_result.get_measures().is_empty() {
                     indexmap::IndexMap::new()
                 } else {
-                    base_result.measures.clone()
+                    base_result.get_measures().clone()
                 };
                 let mut reused = self.metric_context.take();
                 let ctx = match reused.as_mut() {
@@ -466,14 +460,7 @@ impl CompositePricing<'_> {
                     )
                 });
                 self.metric_context = reused;
-                let batch = batch.and_then(|measures| {
-                    if base_result.measures.is_empty() {
-                        base_result.measures = measures;
-                        Ok(())
-                    } else {
-                        attach_metric_measures(&mut base_result, measures)
-                    }
-                });
+                let batch = batch.and_then(|measures| base_result.attach_metric_measures(measures));
                 match batch {
                     Ok(()) => {}
                     Err(error) if self.options.retain_base_on_metric_failure => {
@@ -785,7 +772,7 @@ impl PricerRegistry {
     ///
     /// This is the single registry-level pricing entry point. Pass an empty
     /// `metrics` slice to obtain PV only; the model's own measures are always
-    /// returned under `ValuationResult::measures` either way.
+    /// returned under `ValuationResult::get_measures` either way.
     /// Enrichment is atomic. With [`crate::instruments::PricingOptions::retain_base_on_metric_failure`],
     /// the admitted mark and model measures survive an isolated metric failure,
     /// and [`crate::results::ValuationResult::metric_failure`] identifies the failed batch.
@@ -1111,10 +1098,11 @@ impl PricerRegistry {
                 .composite_valuation(&mut pricing, metrics)
                 .map_err(|error| PricingError::from_core(error, err_ctx()))?
             {
-                Some((legs, dependencies)) => {
+                Some((mut legs, dependencies)) => {
                     priced_dependencies = Some(dependencies);
                     if let Some(mut priced) = custom {
-                        attach_metric_measures(&mut priced, legs.measures)
+                        priced
+                            .attach_metric_measures(legs.take_measures())
                             .map_err(|error| PricingError::from_core(error, err_ctx()))?;
                         priced.details = legs.details;
                         priced.metric_failure = legs.metric_failure;
@@ -1351,24 +1339,6 @@ fn stamp_results_meta(
     let mut previous = std::mem::take(&mut result.meta);
     previous.fx_policy_applied = previous.fx_policy_applied.or_else(fx_policy);
     result.meta = previous.overlay_request(results_meta(cfg));
-}
-
-/// Attach computed metrics without replacing the model-produced result envelope.
-///
-/// Model measures are inserted last and therefore take precedence when a
-/// model and a generic calculator emit the same metric ID.
-pub(in crate::pricer) fn attach_metric_measures(
-    result: &mut crate::results::ValuationResult,
-    mut metric_measures: indexmap::IndexMap<crate::metrics::MetricId, f64>,
-) -> finstack_quant_core::Result<()> {
-    for (metric_id, &value) in &metric_measures {
-        crate::metrics::registry::validate_measure(metric_id, value)?;
-    }
-    for (metric_id, value) in std::mem::take(&mut result.measures) {
-        metric_measures.insert(metric_id, value);
-    }
-    result.measures = metric_measures;
-    Ok(())
 }
 
 /// Walk an instrument's declared curve dependencies and join any `fx_policy`

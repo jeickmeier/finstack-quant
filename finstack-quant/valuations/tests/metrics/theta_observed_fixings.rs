@@ -80,11 +80,11 @@ fn check_one_day_roll(
             PricingOptions::default(),
         )
         .expect("theta prices");
-    assert_eq!(result.measures[&MetricId::ThetaPeriodDays], 1.0);
-    assert_eq!(result.measures[&MetricId::ThetaCarry], cash);
+    assert_eq!(result.get_measures()[&MetricId::ThetaPeriodDays], 1.0);
+    assert_eq!(result.get_measures()[&MetricId::ThetaCarry], cash);
     assert_eq!(
-        result.measures[&MetricId::Theta],
-        result.measures[&MetricId::ThetaRollDown] + cash
+        result.get_measures()[&MetricId::Theta],
+        result.get_measures()[&MetricId::ThetaRollDown] + cash
     );
 
     let observed = instrument
@@ -101,7 +101,7 @@ fn check_one_day_roll(
         .expect("production state covers every required fixing");
     (
         observed,
-        result.measures[&MetricId::Theta],
+        result.get_measures()[&MetricId::Theta],
         rolled_pv.amount(),
     )
 }

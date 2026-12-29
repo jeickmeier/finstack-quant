@@ -573,7 +573,7 @@ mod tests {
             )
             .expect("monthly caplet theta");
         assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(5.0));
-        let actual = result.measures["theta"];
+        let actual = result.get_measures()["theta"];
         assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
 
         assert!(
@@ -701,7 +701,7 @@ mod tests {
                 PricingOptions::default(),
             )
             .expect("multi-period cap theta on reset date")
-            .measures["theta"];
+            .get_measures()["theta"];
         assert!(
             theta.is_finite() && theta.abs() > 0.0,
             "multi-period cap theta on reset day must reflect live caplet decay, got {theta}"

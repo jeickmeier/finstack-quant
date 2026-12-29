@@ -13,7 +13,11 @@ pub(super) fn apply(
     non_finite_detected: &mut bool,
 ) {
     // 9. Inflation sensitivity
-    if let Some(inflation01) = inputs.val_t0.measures.get(MetricId::Inflation01.as_str()) {
+    if let Some(inflation01) = inputs
+        .val_t0
+        .get_measures()
+        .get(MetricId::Inflation01.as_str())
+    {
         // Restrict the shift to the instrument's declared inflation sources.
         let curve_ids = &inputs.market_deps.curves.inflation_curves;
 
@@ -69,7 +73,7 @@ pub(super) fn apply(
 
         if let Some(inflation_convexity) = inputs
             .val_t0
-            .measures
+            .get_measures()
             .get(MetricId::InflationConvexity.as_str())
         {
             debug_assert!(

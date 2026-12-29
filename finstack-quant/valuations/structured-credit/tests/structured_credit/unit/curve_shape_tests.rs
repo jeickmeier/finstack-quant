@@ -421,7 +421,7 @@ fn notebook_auto_abs_projects_at_every_abs_speed() {
         )
         .expect("prepayment01 and default01 at 1.5% ABS");
     for metric in ["prepayment01", "default01"] {
-        let value = result.measures[metric];
+        let value = result.get_measures()[metric];
         assert!(value.is_finite() && value != 0.0, "{metric}: {value}");
     }
 }

@@ -394,10 +394,10 @@ fn test_metrics_with_price_with_metrics() {
     assert_eq!(result.value.currency(), Currency::USD);
 
     // Check metrics are present in results
-    assert!(result.measures.contains_key("collateral_value"));
-    assert!(result.measures.contains_key("required_collateral"));
-    assert!(result.measures.contains_key("repo_interest"));
-    assert!(result.measures.contains_key("dv01"));
+    assert!(result.get_measures().contains_key("collateral_value"));
+    assert!(result.get_measures().contains_key("required_collateral"));
+    assert!(result.get_measures().contains_key("repo_interest"));
+    assert!(result.get_measures().contains_key("dv01"));
 }
 
 #[test]

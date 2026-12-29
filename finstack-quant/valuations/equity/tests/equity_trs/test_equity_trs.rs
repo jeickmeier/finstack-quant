@@ -742,7 +742,10 @@ fn test_equity_trs_theta_across_a_financing_reset() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap_or_else(|err| panic!("{compounding:?} theta across the start reset: {err}"));
-        assert!(result.measures["theta"].is_finite(), "{compounding:?}");
+        assert!(
+            result.get_measures()["theta"].is_finite(),
+            "{compounding:?}"
+        );
     }
 }
 
@@ -776,7 +779,7 @@ fn delta_matches_pv_when_starting_today_without_an_initial_level() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("delta");
-    assert_eq!(result.measures["delta"], 0.0);
+    assert_eq!(result.get_measures()["delta"], 0.0);
 
     // An authored trade-date level fixes the strike, so PV and delta both move.
     let mut struck = trs.clone();
@@ -789,7 +792,7 @@ fn delta_matches_pv_when_starting_today_without_an_initial_level() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("struck delta")
-        .measures["delta"];
+        .get_measures()["delta"];
     assert!(struck_delta > 0.0, "struck delta {struck_delta}");
 }
 

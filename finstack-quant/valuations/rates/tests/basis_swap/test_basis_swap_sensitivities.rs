@@ -156,20 +156,20 @@ fn dv01_per_curve_breakdown() {
         )
         .unwrap();
 
-    let dv01_total = res.measures[MetricId::Dv01.as_str()];
+    let dv01_total = res.get_measures()[MetricId::Dv01.as_str()];
 
     let dv01_discount = res
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-OIS")
         .copied()
         .expect("discount-curve bucketed DV01 must be present");
     let dv01_primary_fwd = res
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-SOFR-3M")
         .copied()
         .expect("primary-forward bucketed DV01 must be present");
     let dv01_reference_fwd = res
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-SOFR-1M")
         .copied()
         .expect("reference-forward bucketed DV01 must be present");
@@ -229,7 +229,7 @@ fn dv01_scales_with_notional() {
             .unwrap();
 
         let dv01 = res
-            .measures
+            .get_measures()
             .get("bucketed_dv01::USD-SOFR-3M")
             .copied()
             .expect("primary-forward bucketed DV01 must be present");
@@ -259,7 +259,7 @@ fn primary_dv01_one_year() {
         )
         .unwrap();
     let dv01_metric = res_base
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-SOFR-3M")
         .copied()
         .expect("primary-forward bucketed DV01 must be present");
@@ -296,7 +296,7 @@ fn annuity_positive_and_increasing() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
-        annuities.push(res.measures[MetricId::AnnuityPrimary.as_str()]);
+        annuities.push(res.get_measures()[MetricId::AnnuityPrimary.as_str()]);
     }
 
     for annuity in &annuities {
@@ -328,14 +328,14 @@ fn bucketed_and_parallel_dv01_usd_per_bp() {
         )
         .unwrap();
 
-    let dv01_total = res.measures[MetricId::Dv01.as_str()];
+    let dv01_total = res.get_measures()[MetricId::Dv01.as_str()];
     // QuantLib SOFR calendar, 2-day settlement, 3M and 1M quoted
     // tenors on quarterly coupons. Central 1 bp continuous shifts.
     assert!(
         (dv01_total - 4.819_105_528_586_078).abs() < 1e-5,
         "{dv01_total}"
     );
-    let bucketed = res.measures["bucketed_dv01"];
+    let bucketed = res.get_measures()["bucketed_dv01"];
     assert!(
         (bucketed - 4.819_105_528_586_078).abs() < 1e-4,
         "{bucketed}"
@@ -370,12 +370,12 @@ fn dv01_leg_components_reasonable() {
         .unwrap();
 
     let dv01_primary = res
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-SOFR-3M")
         .copied()
         .expect("primary-forward bucketed DV01 must be present");
     let dv01_reference = res
-        .measures
+        .get_measures()
         .get("bucketed_dv01::USD-SOFR-1M")
         .copied()
         .expect("reference-forward bucketed DV01 must be present");
@@ -531,8 +531,8 @@ fn annuity_with_payment_lag_differs_from_no_lag() {
         )
         .unwrap();
 
-    let annuity_no_lag = res_no_lag.measures[MetricId::AnnuityPrimary.as_str()];
-    let annuity_with_lag = res_with_lag.measures[MetricId::AnnuityPrimary.as_str()];
+    let annuity_no_lag = res_no_lag.get_measures()[MetricId::AnnuityPrimary.as_str()];
+    let annuity_with_lag = res_with_lag.get_measures()[MetricId::AnnuityPrimary.as_str()];
 
     // Eight ACT/360 coupons discounted on the log-linear curve.
     // QuantLib FederalReserve for USNY payment dates. July 3, 2026 is
@@ -572,11 +572,11 @@ fn test_bucketed_dv01_per_curve() {
     for curve in ["USD-OIS", "USD-SOFR-3M", "USD-SOFR-1M"] {
         for bucket in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
             let key = format!("bucketed_dv01::{curve}::{bucket}");
-            assert!(res.measures[key.as_str()].is_finite(), "{key}");
+            assert!(res.get_measures()[key.as_str()].is_finite(), "{key}");
         }
     }
     // Same two-year USD 10m trade as the parallel and bucketed check.
-    let total = res.measures["bucketed_dv01"];
+    let total = res.get_measures()["bucketed_dv01"];
     assert!((total - 4.819_105_528_586_078).abs() < 1e-4, "{total}");
 
     // Conservation: the scalar is the sum of every per-curve bucket.
@@ -584,7 +584,7 @@ fn test_bucketed_dv01_per_curve() {
     for curve in ["USD-OIS", "USD-SOFR-3M", "USD-SOFR-1M"] {
         let prefix = format!("bucketed_dv01::{curve}::");
         let mut buckets = 0;
-        for (key, value) in &res.measures {
+        for (key, value) in res.get_measures() {
             if key.as_str().starts_with(&prefix) {
                 buckets += 1;
                 sum_all += value;

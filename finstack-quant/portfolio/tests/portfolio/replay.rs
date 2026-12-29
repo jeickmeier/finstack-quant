@@ -401,7 +401,7 @@ mod replay_tests {
                 .as_ref()
                 .expect("phase-A valuation should contain a valuation result");
             assert!(
-                valuation.measures.is_empty(),
+                valuation.get_measures().is_empty(),
                 "the replay valuation must retain the caller's exact Only metrics"
             );
         }
@@ -734,7 +734,7 @@ mod replay_tests {
                     .valuation_result
                     .as_ref()
                     .expect("phase-A result")
-                    .measures
+                    .get_measures()
                     .is_empty()
             );
         }

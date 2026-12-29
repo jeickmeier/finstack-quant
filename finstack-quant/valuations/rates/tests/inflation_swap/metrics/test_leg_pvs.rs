@@ -42,7 +42,7 @@ fn test_fixed_leg_pv_metric() {
         )
         .unwrap();
 
-    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
+    let pv_fixed = *result.get_measures().get("pv_fixed").unwrap();
 
     // Fixed leg PV should be positive and reasonable
     // 2% compounded fixed coupon for 1826 ACT/365F days, discounted at 4%.
@@ -81,7 +81,7 @@ fn test_inflation_leg_pv_metric() {
         )
         .unwrap();
 
-    let pv_inflation = *result.measures.get("pv_inflation").unwrap();
+    let pv_inflation = *result.get_measures().get("pv_inflation").unwrap();
 
     // Inflation leg PV should be positive and reasonable
     // October 2024 to October 2029 CPI, January 2030 payment.
@@ -123,8 +123,8 @@ fn test_fixed_and_inflation_pvs_and_net_value_usd() {
         )
         .unwrap();
 
-    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
-    let pv_inflation = *result.measures.get("pv_inflation").unwrap();
+    let pv_fixed = *result.get_measures().get("pv_fixed").unwrap();
+    let pv_inflation = *result.get_measures().get("pv_inflation").unwrap();
     let npv = result.value.amount();
 
     // Independent USD amounts for the Jan 2030 payment. Five-year
@@ -198,10 +198,10 @@ fn test_leg_pvs_scale_with_notional() {
         )
         .unwrap();
 
-    let fixed1 = *result1.measures.get("pv_fixed").unwrap();
-    let fixed2 = *result2.measures.get("pv_fixed").unwrap();
-    let infl1 = *result1.measures.get("pv_inflation").unwrap();
-    let infl2 = *result2.measures.get("pv_inflation").unwrap();
+    let fixed1 = *result1.get_measures().get("pv_fixed").unwrap();
+    let fixed2 = *result2.get_measures().get("pv_fixed").unwrap();
+    let infl1 = *result1.get_measures().get("pv_inflation").unwrap();
+    let infl2 = *result2.get_measures().get("pv_inflation").unwrap();
 
     // As above, with a 2% fixed coupon and USD 1m and 100m notionals.
     assert!((fixed1 - 85_253.854_737_329_75).abs() < 1e-6);

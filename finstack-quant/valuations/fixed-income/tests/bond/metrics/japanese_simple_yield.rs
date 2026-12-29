@@ -58,7 +58,7 @@ fn japanese_simple_yield(
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("japanese_simple_yield")
-        .measures
+        .get_measures()
         .get("japanese_simple_yield")
         .expect("metric present")
 }
@@ -179,9 +179,9 @@ fn jgb_street_ytm_is_unchanged_and_distinct_from_simple_yield() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("metrics");
-    let street = *result.measures.get("ytm").expect("street ytm");
+    let street = *result.get_measures().get("ytm").expect("street ytm");
     let simple = *result
-        .measures
+        .get_measures()
         .get("japanese_simple_yield")
         .expect("simple yield");
 

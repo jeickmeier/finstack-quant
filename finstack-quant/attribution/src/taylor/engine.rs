@@ -371,7 +371,7 @@ pub(super) fn compute_taylor_result(
                 )
                 .and_then(|vr| {
                     extract_credit_keyrates(
-                        &vr.measures,
+                        vr.get_measures(),
                         credit_curves,
                         market,
                         &basis,

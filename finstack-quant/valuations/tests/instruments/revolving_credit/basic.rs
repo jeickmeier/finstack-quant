@@ -185,21 +185,21 @@ fn test_revolving_credit_utilization_metrics() {
         .unwrap();
 
     // Check utilization rate
-    let utilization = result.measures.get("utilization_rate").unwrap();
+    let utilization = result.get_measures().get("utilization_rate").unwrap();
     assert!(
         (utilization - 0.6).abs() < 1e-6,
         "Utilization should be 60%"
     );
 
     // Check available capacity
-    let capacity = result.measures.get("available_capacity").unwrap();
+    let capacity = result.get_measures().get("available_capacity").unwrap();
     assert!(
         (capacity - 4_000_000.0).abs() < 1.0,
         "Available capacity should be 4M"
     );
 
     // Check weighted average cost is computed
-    let wac = result.measures.get("weighted_average_cost").unwrap();
+    let wac = result.get_measures().get("weighted_average_cost").unwrap();
     assert!(*wac > 0.0, "Weighted average cost should be positive");
 }
 
@@ -259,7 +259,7 @@ fn test_revolving_credit_standard_metrics() {
         .unwrap();
 
     // DV01 should be negative for a lender position (PV decreases when rates rise)
-    let dv01 = result.measures.get("dv01").unwrap();
+    let dv01 = result.get_measures().get("dv01").unwrap();
     println!("DV01: {}", dv01);
     println!("Base PV: {}", result.value.amount());
     assert!(
@@ -274,26 +274,26 @@ fn test_revolving_credit_standard_metrics() {
     );
 
     // Canonical CS01 reboots the hazard curve from bumped par spreads.
-    let cs01 = result.measures.get("cs01").unwrap();
+    let cs01 = result.get_measures().get("cs01").unwrap();
     assert!(cs01.is_finite(), "CS01 should be finite, got {}", cs01);
     assert!(
         *cs01 < -1e-6,
         "CS01 should be negative and non-zero for a lender position, got {}",
         cs01
     );
-    let bucketed_cs01 = result.measures["bucketed_cs01"];
+    let bucketed_cs01 = result.get_measures()["bucketed_cs01"];
     assert!(
         bucketed_cs01.is_finite() && bucketed_cs01 < -1e-6,
         "bucketed CS01 should be finite, negative, and non-zero, got {bucketed_cs01}"
     );
-    assert!(result.measures.iter().any(|(key, value)| {
+    assert!(result.get_measures().iter().any(|(key, value)| {
         key.as_str().starts_with("bucketed_cs01::BORROWER-A::") && value.abs() > 1e-6
     }));
 
     // Theta (1-day time decay) - for a lending position with positive carry,
     // theta can be positive (earning interest/fees) or negative depending on
     // the relationship between earned carry and discount rate effects
-    let theta = result.measures.get("theta").unwrap();
+    let theta = result.get_measures().get("theta").unwrap();
     println!("Theta: {}", theta);
     // Just verify theta is computed
     assert!(theta.is_finite(), "Theta should be a finite number");
@@ -340,7 +340,7 @@ fn test_revolving_credit_cs01_z_spread_fallback_without_credit_curve() {
         )
         .unwrap();
 
-    let cs01 = *result.measures.get("cs01").unwrap();
+    let cs01 = *result.get_measures().get("cs01").unwrap();
     assert!(cs01.is_finite(), "CS01 should be finite, got {cs01}");
     assert!(
         cs01 < -1.0,
@@ -349,7 +349,7 @@ fn test_revolving_credit_cs01_z_spread_fallback_without_credit_curve() {
 
     // Key-rate buckets must reconcile to the parallel z-spread CS01: PV is
     // additive over flows, so per-bucket spread bumps sum exactly.
-    let bucketed_total = *result.measures.get("bucketed_cs01").unwrap();
+    let bucketed_total = *result.get_measures().get("bucketed_cs01").unwrap();
     assert!(
         (bucketed_total - cs01).abs() <= 1e-6 * cs01.abs().max(1.0),
         "bucketed CS01 total {bucketed_total} should reconcile to parallel CS01 {cs01}"
@@ -454,7 +454,7 @@ fn test_revolving_credit_bucketed_dv01() {
         .unwrap();
 
     // Should have bucketed DV01 metric
-    let bucketed_total = result.measures.get("bucketed_dv01").unwrap();
+    let bucketed_total = result.get_measures().get("bucketed_dv01").unwrap();
     println!("Bucketed DV01: {}", bucketed_total);
     // Bucketed DV01 total should be finite
     assert!(

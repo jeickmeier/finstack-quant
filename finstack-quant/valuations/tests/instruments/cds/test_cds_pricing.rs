@@ -45,7 +45,7 @@ fn metric_value<I: Instrument>(
             PricingOptions::default(),
         )
         .expect("metric should compute");
-    result.measures[&metric]
+    result.get_measures()[&metric]
 }
 
 #[test]
@@ -118,12 +118,12 @@ fn single_name_and_index_share_immediate_protection_and_regional_cash_settlement
             .price_with_metrics(&market, as_of, &metrics, PricingOptions::default())
             .unwrap();
         for metric in &metrics {
-            let diff = single.measures[metric] - basket.measures[metric];
+            let diff = single.get_measures()[metric] - basket.get_measures()[metric];
             assert!(diff.abs() < 1e-6, "{currency} {metric:?} difference {diff}");
         }
-        assert!((single.measures[&MetricId::ProtectionLegPv] - expected["pv"]).abs() < 1e-6);
+        assert!((single.get_measures()[&MetricId::ProtectionLegPv] - expected["pv"]).abs() < 1e-6);
         assert!((single.value.amount() - basket.value.amount()).abs() < 1e-6);
-        let par = single.measures[&MetricId::ParSpread];
+        let par = single.get_measures()[&MetricId::ParSpread];
         assert!((par - cds.zero_upfront_spread(&market, as_of).unwrap()).abs() < 1e-9);
     }
 }
@@ -306,7 +306,7 @@ fn test_par_spread_distinguishes_pending_coupon_from_fully_settled_cds() {
             PricingOptions::default(),
         )
         .expect("pending premium remains priceable after protection expires");
-    assert_eq!(result.measures[&MetricId::ParSpread], 0.0);
+    assert_eq!(result.get_measures()[&MetricId::ParSpread], 0.0);
     let payment_date = date!(2029 - 01 - 02);
     assert_eq!(premium_payment_dates(&cds).last(), Some(&payment_date));
     let expected = test_utils::schedule_reference("pending_coupon")["npv"];

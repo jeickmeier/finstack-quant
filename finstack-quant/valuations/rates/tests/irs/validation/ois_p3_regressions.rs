@@ -214,7 +214,7 @@ fn metrics_and_dv01(
         oracle.bounds.pv_usd,
     );
     for metric in &requested {
-        assert!(result.measures[metric].is_finite());
+        assert!(result.get_measures()[metric].is_finite());
     }
     for (metric, expected, bound) in [
         (MetricId::PvFixed, oracle.pv_fixed_usd, FIXED_PV_BOUND),
@@ -225,7 +225,12 @@ fn metrics_and_dv01(
             oracle.bounds.par_rate_decimal,
         ),
     ] {
-        close(metric.as_str(), result.measures[&metric], expected, bound);
+        close(
+            metric.as_str(),
+            result.get_measures()[&metric],
+            expected,
+            bound,
+        );
     }
     let annuity_result = swap
         .price_with_metrics(
@@ -237,7 +242,7 @@ fn metrics_and_dv01(
         .unwrap();
     close(
         "separately requested annuity",
-        annuity_result.measures[&MetricId::Annuity],
+        annuity_result.get_measures()[&MetricId::Annuity],
         oracle.annuity,
         ANNUITY_BOUND,
     );
@@ -267,12 +272,12 @@ fn metrics_and_dv01(
     let [expected, bound]: [f64; 2] = reference(&format!("{case}_risk"));
     close(
         "control combined DV01",
-        result.measures[&MetricId::Dv01],
+        result.get_measures()[&MetricId::Dv01],
         expected,
         bound,
     );
-    json!({"requested": requested, "measures": result.measures,
-        "separate_annuity_request": annuity_result.measures,
+    json!({"requested": requested, "measures": result.get_measures(),
+        "separate_annuity_request": annuity_result.get_measures(),
         "bump_curve_ids": ids, "bump_width_bp": 1.0, "calibration": null,
         "dv01_reference": expected, "dv01_bound": bound,
         "up": {"market": up, "result": up_record},

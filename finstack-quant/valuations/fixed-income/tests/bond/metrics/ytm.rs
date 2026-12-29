@@ -50,8 +50,8 @@ fn test_ytm_par_bond() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
-    assert_eq!(result.measures["option_free_ytm"], ytm);
+    let ytm = *result.get_measures().get("ytm").unwrap();
+    assert_eq!(result.get_measures()["option_free_ytm"], ytm);
 
     // At par, YTM should equal coupon rate within 1bp.
     // Tiny residual (~0.1bp) allowed for irregular first coupon period (181/365 days ≠ 0.5yr).
@@ -150,7 +150,7 @@ fn test_ytm_floating_bond_is_finite_from_price() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
 
     // Quarterly ACT/360 IRR of eight projected payments. The T+1
     // dirty quote includes one day of 4.5% interest.
@@ -233,7 +233,7 @@ fn test_ytm_amortizing_bond_is_finite_from_price() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
 
     // The principal step is on a coupon date. Four full 30/360
     // periods at a clean quote of par give the contractual 5% yield.

@@ -987,7 +987,7 @@ mod tests {
                 .with_model(finstack_quant_valuations_core::pricer::ModelKey::Tree),
         )
         .expect("rolled-maturity OAS")
-        .measures["oas"];
+        .get_measures()["oas"];
         assert!(
             (implied - 0.0125).abs() < 1e-9,
             "rolled-maturity OAS {implied}"

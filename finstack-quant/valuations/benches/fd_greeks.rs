@@ -191,7 +191,7 @@ fn assert_greeks(result: &ValuationResult, model: ModelKey) {
     for metric in &FD_GREEK_SET {
         assert!(
             result
-                .measures
+                .get_measures()
                 .get(metric)
                 .expect("requested FD Greek")
                 .is_finite(),
@@ -304,7 +304,10 @@ fn bench_context_bump_vanna(c: &mut Criterion) {
                     |result| {
                         assert_eq!(result.value.currency(), Currency::USD);
                         assert!(result.value.amount().is_finite());
-                        let actual = *result.measures.get(&MetricId::Vanna).expect("Vanna output");
+                        let actual = *result
+                            .get_measures()
+                            .get(&MetricId::Vanna)
+                            .expect("Vanna output");
                         assert!(actual.is_finite());
                         assert!((actual - reference).abs() <= 1e-9 * reference.abs().max(1.0));
                         assert_eq!(

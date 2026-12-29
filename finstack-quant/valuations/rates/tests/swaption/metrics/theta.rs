@@ -18,7 +18,7 @@ fn test_theta_matches_one_day_rolled_reprice() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta = result.measures[MetricId::Theta.as_str()];
+    let theta = result.get_measures()[MetricId::Theta.as_str()];
 
     // Offline 62-digit Decimal Black-76 DCF, 2026-12-16. USD change
     // rolling both flat ACT/360 curves one day, constant 30% volatility.
@@ -54,7 +54,7 @@ fn test_atm_theta_magnitude_increases_near_expiry_on_flat_market() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures[MetricId::Theta.as_str()];
+        .get_measures()[MetricId::Theta.as_str()];
 
     let theta_near = swaption
         .price_with_metrics(
@@ -64,7 +64,7 @@ fn test_atm_theta_magnitude_increases_near_expiry_on_flat_market() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures[MetricId::Theta.as_str()];
+        .get_measures()[MetricId::Theta.as_str()];
 
     assert!(
         theta_far < 0.0 && theta_near < 0.0,

@@ -44,11 +44,11 @@ fn test_bucketed_dv01_computed() {
 
     // Check that bucketed_dv01 is present
     assert!(
-        result.measures.contains_key("bucketed_dv01"),
+        result.get_measures().contains_key("bucketed_dv01"),
         "Bucketed DV01 should be computed"
     );
 
-    let bucketed_dv01 = *result.measures.get("bucketed_dv01").unwrap();
+    let bucketed_dv01 = *result.get_measures().get("bucketed_dv01").unwrap();
 
     eprintln!(
         "test_bucketed_dv01_computed: bucketed_dv01 = {}",
@@ -91,8 +91,8 @@ fn test_bucketed_dv01_reasonable_magnitude() {
         )
         .unwrap();
 
-    let bucketed_dv01_raw = *result.measures.get("bucketed_dv01").unwrap();
-    let dv01_raw = *result.measures.get("dv01").unwrap();
+    let bucketed_dv01_raw = *result.get_measures().get("bucketed_dv01").unwrap();
+    let dv01_raw = *result.get_measures().get("dv01").unwrap();
 
     let bucketed_dv01 = bucketed_dv01_raw.abs();
     let dv01 = dv01_raw.abs();
@@ -151,7 +151,7 @@ fn test_bucketed_dv01_zero_for_matured() {
         )
         .unwrap();
 
-    let bucketed_dv01 = result.measures.get("bucketed_dv01").unwrap().abs();
+    let bucketed_dv01 = result.get_measures().get("bucketed_dv01").unwrap().abs();
 
     // Matured swap should have negligible bucketed DV01
     assert!(

@@ -117,16 +117,16 @@ fn test_bucketed_vs_parallel_dv01_sanity() {
     let mut bucket_sum = 0.0;
     for label in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
         let key = format!("bucketed_dv01::USD_OIS::{label}");
-        let bucket = result.measures[key.as_str()];
+        let bucket = result.get_measures()[key.as_str()];
         assert!(bucket.is_finite(), "{key}");
         bucket_sum += bucket;
     }
-    let reported_bucketed = result.measures["bucketed_dv01"];
+    let reported_bucketed = result.get_measures()["bucketed_dv01"];
     assert!(
         (bucket_sum - reported_bucketed).abs() <= 1e-8 * bucket_sum.abs().max(1.0),
         "per-bucket sum {bucket_sum} must match bucketed_dv01 {reported_bucketed}"
     );
-    let parallel = result.measures["dv01"];
+    let parallel = result.get_measures()["dv01"];
     assert!(parallel.is_finite() && parallel != 0.0);
     assert!(
         bucket_sum.abs() > 1.0,
@@ -174,8 +174,8 @@ fn test_bucketed_dv01_per_curve() {
     let mut sum_disc = 0.0;
     let mut sum_fwd = 0.0;
     for label in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
-        let d_val = result.measures[format!("bucketed_dv01::USD_OIS::{label}").as_str()];
-        let f_val = result.measures[format!("bucketed_dv01::USD_LIBOR_3M::{label}").as_str()];
+        let d_val = result.get_measures()[format!("bucketed_dv01::USD_OIS::{label}").as_str()];
+        let f_val = result.get_measures()[format!("bucketed_dv01::USD_LIBOR_3M::{label}").as_str()];
         assert!(
             d_val.is_finite() && f_val.is_finite(),
             "{label}: {d_val}, {f_val}"
@@ -185,7 +185,7 @@ fn test_bucketed_dv01_per_curve() {
     }
 
     let total_bucketed = sum_disc + sum_fwd;
-    let reported_bucketed = result.measures["bucketed_dv01"];
+    let reported_bucketed = result.get_measures()["bucketed_dv01"];
     assert!(
         (total_bucketed - reported_bucketed).abs() <= 1e-8 * total_bucketed.abs().max(1.0),
         "per-curve bucket sums ({sum_disc} + {sum_fwd} = {total_bucketed}) must match bucketed_dv01 {reported_bucketed}"
@@ -271,7 +271,7 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
                 PricingOptions::default(),
             )
             .unwrap();
-        let coupon = result.measures["pv_float"];
+        let coupon = result.get_measures()["pv_float"];
         assert!(
             (coupon - row["pv_float"].as_f64().unwrap()).abs() < row["tolerance"].as_f64().unwrap(),
             "{id}: {coupon}"
@@ -282,7 +282,7 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
         );
         if id == "base" {
             for (key, expected) in metrics {
-                let value = result.measures[key.as_str()];
+                let value = result.get_measures()[key.as_str()];
                 let target = expected.as_f64().unwrap();
                 if target == 0.0 {
                     assert_eq!(value, 0.0, "{key}");
@@ -321,7 +321,7 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
                     PricingOptions::default(),
                 )
                 .unwrap();
-            let coupon = result.measures["pv_float"];
+            let coupon = result.get_measures()["pv_float"];
             let target = markets[&id]["continuous_float"].as_f64().unwrap();
             // Each shocked factor rounds before division, costing up to
             // a few binary64 units at a notional of USD 10 million.

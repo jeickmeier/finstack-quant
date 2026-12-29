@@ -23,7 +23,7 @@ fn theta(option: &BarrierOption, market: &MarketContext, as_of: Date) -> f64 {
     option
         .price_with_metrics(market, as_of, &[MetricId::Theta], PricingOptions::default())
         .expect("theta prices")
-        .measures
+        .get_measures()
         .get(&MetricId::Theta)
         .copied()
         .expect("theta in measures")

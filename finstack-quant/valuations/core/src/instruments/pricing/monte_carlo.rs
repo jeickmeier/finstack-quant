@@ -148,10 +148,14 @@ pub fn merged_path_config(
 ///
 /// * `result` - Target valuation result whose `measures` map receives the `mc_*` keys.
 /// * `estimate` - Monte Carlo estimate carrying standard error, confidence bounds, and path counts.
+///
+/// # Errors
+///
+/// A non-finite diagnostic rejects the entire update and leaves the result unchanged.
 pub fn attach_mc_diagnostics(
     result: &mut crate::results::ValuationResult,
     estimate: &finstack_quant_models::monte_carlo::results::MoneyEstimate,
-) {
+) -> finstack_quant_core::Result<()> {
     use finstack_quant_models::monte_carlo::results::Sampling;
     let (spread, block_size) = match &estimate.sampling {
         Sampling::Sobol {
@@ -164,7 +168,7 @@ pub fn attach_mc_diagnostics(
         ),
         _ => (None, None),
     };
-    for (id, value) in [
+    let diagnostics = [
         ("mc_stderr", estimate.stderr),
         ("mc_ci_95_low", estimate.ci_95.map(|(lo, _)| lo.amount())),
         ("mc_ci_95_high", estimate.ci_95.map(|(_, hi)| hi.amount())),
@@ -176,14 +180,8 @@ pub fn attach_mc_diagnostics(
         ("mc_relative_stderr", estimate.relative_stderr()),
         ("mc_replicate_std_dev", spread),
         ("mc_points_per_replicate", block_size),
-    ] {
-        let key = MetricId::custom(id);
-        if let Some(value) = value.filter(|v| v.is_finite()) {
-            result.measures.insert(key, value);
-        } else {
-            result.measures.shift_remove(&key);
-        }
-    }
+    ];
+    result.update_measures(diagnostics.map(|(id, value)| (MetricId::custom(id), value)))
 }
 
 /// Check the completed fixed-budget run against the owner's precision requirement.
@@ -310,16 +308,16 @@ mod tests {
                 Date::from_ordinal_date(2026, 1).unwrap(),
                 estimate.mean,
             );
-            attach_mc_diagnostics(&mut result, &estimate);
+            attach_mc_diagnostics(&mut result, &estimate).expect("finite diagnostics");
             let restored: ValuationResult =
                 serde_json::from_str(&serde_json::to_string(&result).unwrap()).unwrap();
             assert_eq!(
-                restored.measures.get(&MetricId::custom("mc_stderr")),
+                restored.get_measures().get(&MetricId::custom("mc_stderr")),
                 Some(&1e-13)
             );
             assert_eq!(
                 restored
-                    .measures
+                    .get_measures()
                     .get(&MetricId::custom("mc_relative_stderr"))
                     .copied(),
                 estimate.relative_stderr()

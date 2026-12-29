@@ -313,7 +313,7 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
             assert_eq!(result.meta.rounding.output_scale(Currency::USD), 4);
             assert_eq!(result.value.amount(), 777.0);
             assert!(result.provenance.is_some());
-            assert!(result.measures.is_empty());
+            assert!(result.get_measures().is_empty());
             let failure = result.metric_failure.as_ref().unwrap();
             assert_eq!(
                 metrics.by_position[id].metric_failure.as_ref(),

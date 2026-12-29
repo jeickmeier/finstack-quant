@@ -47,7 +47,7 @@ fn production_structured_metrics_seasoned_accrued_uses_opening_balance() {
             PricingOptions::default(),
         )
         .expect("metrics");
-    assert!((result.measures["accrued"] - 750_000.0).abs() < 1e-6);
+    assert!((result.get_measures()["accrued"] - 750_000.0).abs() < 1e-6);
 }
 
 #[test]
@@ -82,8 +82,8 @@ fn production_structured_metrics_rates_match_effective_model() {
             PricingOptions::default(),
         )
         .expect("metrics");
-    assert!((result.measures["cpr"] - 0.36).abs() < 1e-12);
-    assert!((result.measures["cdr"] - 0.07).abs() < 1e-12);
+    assert!((result.get_measures()["cpr"] - 0.36).abs() < 1e-12);
+    assert!((result.get_measures()["cdr"] - 0.07).abs() < 1e-12);
 }
 
 #[test]
@@ -127,9 +127,9 @@ fn production_structured_metrics_clean_quote_adds_accrued_once() {
         )
         .expect("canonical clean quote accepted");
     assert!(
-        (result.measures["z_spread"] - 0.031_704_942_744_898).abs() < 1e-9,
+        (result.get_measures()["z_spread"] - 0.031_704_942_744_898).abs() < 1e-9,
         "registry={}",
-        result.measures["z_spread"]
+        result.get_measures()["z_spread"]
     );
 }
 
@@ -256,8 +256,8 @@ fn production_structured_metrics_settlement_crosses_coupon_once() {
             PricingOptions::default(),
         )
         .expect("dirty target");
-    assert!(quoted.measures["z_spread"].abs() < 1e-8);
-    assert!((quoted.measures["accrued"] - accrued).abs() < 1e-6);
+    assert!(quoted.get_measures()["z_spread"].abs() < 1e-8);
+    assert!((quoted.get_measures()["accrued"] - accrued).abs() < 1e-6);
 }
 
 #[test]
@@ -304,7 +304,7 @@ fn production_structured_metrics_credit_model_risks_move_pv() {
         .expect("credit-model risks");
     for metric in ["prepayment01", "default01", "recovery01"] {
         assert!(
-            result.measures[metric].abs() > 1e-3,
+            result.get_measures()[metric].abs() > 1e-3,
             "{metric} must move PV"
         );
     }

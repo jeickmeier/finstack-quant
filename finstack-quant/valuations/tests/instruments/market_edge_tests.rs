@@ -183,7 +183,7 @@ mod cds_market_edge {
                     finstack_quant_valuations::instruments::PricingOptions::default(),
                 )
                 .unwrap()
-                .measures[&MetricId::PremiumLegPv];
+                .get_measures()[&MetricId::PremiumLegPv];
             premium_pvs.push((h, premium_pv));
         }
 
@@ -377,7 +377,7 @@ mod bond_market_edge {
             let result = bond
                 .price_with_metrics(&market, as_of, &[MetricId::Accrued], Default::default())
                 .unwrap();
-            let accrued = result.measures[&MetricId::Accrued];
+            let accrued = result.get_measures()[&MetricId::Accrued];
             assert!(
                 (accrued - expected).abs() < 1e-12,
                 "{accrued} vs {expected}"
@@ -652,7 +652,7 @@ mod bond_market_edge {
             (MetricId::CleanPrice, 1_038.585_040_603_357_1),
             (MetricId::Accrued, 15.166_666_666_666_666),
         ] {
-            let actual = result.measures[&id];
+            let actual = result.get_measures()[&id];
             assert!(
                 (actual - expected).abs() < 1e-6,
                 "{id}: {actual} vs {expected}"

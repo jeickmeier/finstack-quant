@@ -99,7 +99,7 @@ fn metric(
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get(key)
         .unwrap()
 }

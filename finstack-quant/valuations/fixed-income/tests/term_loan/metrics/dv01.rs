@@ -58,7 +58,7 @@ fn test_dv01_negative_for_asset() {
     // Assert
     assert!(result.is_ok());
     let result = result.unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Dated ACT/360 DCF at 4.99% and 5.01%, USD per bp.
     assert!((dv01 - -4529.822216).abs() < 0.01, "{dv01}");
@@ -142,8 +142,8 @@ fn test_dv01_increases_with_maturity() {
         )
         .unwrap();
 
-    let dv01_short = *result_short.measures.get("dv01").unwrap();
-    let dv01_long = *result_long.measures.get("dv01").unwrap();
+    let dv01_short = *result_short.get_measures().get("dv01").unwrap();
+    let dv01_long = *result_long.get_measures().get("dv01").unwrap();
 
     // Assert
     // Independent central DCF shocks on the two- and ten-year schedules.
@@ -217,8 +217,8 @@ fn quoted_callable_dv01_freezes_solved_oas() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("quoted callable metrics");
-    let dv01_quoted = *quoted.measures.get("dv01").unwrap();
-    let oas_decimal = *quoted.measures.get("oas").unwrap();
+    let dv01_quoted = *quoted.get_measures().get("dv01").unwrap();
+    let oas_decimal = *quoted.get_measures().get("oas").unwrap();
     assert!(
         (oas_decimal - 0.03269371085771).abs() < 1e-9,
         "{oas_decimal}"
@@ -239,7 +239,7 @@ fn quoted_callable_dv01_freezes_solved_oas() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("OAS-pinned DV01");
-    let dv01_pinned = *pinned_result.measures.get("dv01").unwrap();
+    let dv01_pinned = *pinned_result.get_measures().get("dv01").unwrap();
     assert!((dv01_pinned - -3852.009988).abs() < 0.01, "{dv01_pinned}");
 
     let mut unquoted = loan;
@@ -255,7 +255,7 @@ fn quoted_callable_dv01_freezes_solved_oas() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("unquoted DV01")
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap();
     assert!(
@@ -311,7 +311,7 @@ fn quoted_callable_discounting_dv01_uses_quote_spread_not_tree_oas() {
     let quoted = loan
         .price_with_metrics(&market, as_of, &[MetricId::Dv01], options.clone())
         .expect("quoted discounting DV01");
-    let quoted_dv01 = quoted.measures["dv01"];
+    let quoted_dv01 = quoted.get_measures()["dv01"];
 
     loan.instrument_pricing_overrides
         .market_quotes
@@ -319,7 +319,7 @@ fn quoted_callable_discounting_dv01_uses_quote_spread_not_tree_oas() {
     let unquoted = loan
         .price_with_metrics(&market, as_of, &[MetricId::Dv01], options)
         .expect("unquoted discounting DV01");
-    let unquoted_dv01 = unquoted.measures["dv01"];
+    let unquoted_dv01 = unquoted.get_measures()["dv01"];
 
     // Independent dated ACT/360 DCF with and without the spread
     // implied by 90 clean (340.23530644 bp added to semiannual zeros).

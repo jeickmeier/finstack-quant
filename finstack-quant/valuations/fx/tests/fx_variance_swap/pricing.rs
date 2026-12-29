@@ -250,15 +250,17 @@ fn released_fx_swap_has_one_fixed_payment_and_only_domestic_discount_risk() {
             )
             .unwrap();
         for metric in [MetricId::RealizedVariance, MetricId::ExpectedVariance] {
-            assert!((result.measures[metric.as_str()] - 0.010_227_203_544_425_83).abs() < 1e-15);
+            assert!(
+                (result.get_measures()[metric.as_str()] - 0.010_227_203_544_425_83).abs() < 1e-15
+            );
         }
         assert_eq!(result.value.currency(), Currency::USD);
         assert!((result.value.amount() - pv).abs() < 1e-8);
         for metric in [MetricId::Vega, MetricId::VarianceVega] {
-            assert_eq!(result.measures[metric.as_str()], 0.);
+            assert_eq!(result.get_measures()[metric.as_str()], 0.);
         }
         for key in ["dv01", "bucketed_dv01", "bucketed_dv01::USD-OIS::1y"] {
-            let actual = result.measures[key];
+            let actual = result.get_measures()[key];
             assert!(
                 (actual - dv01).abs() < 1e-9,
                 "{key} got {actual} expected {dv01}"
@@ -418,13 +420,14 @@ fn fx_opening_and_shared_curve_bumps_use_one_official_close_and_one_live_level()
     // Live 1.11 against authorized 1.10. Volatility shifts to 19% and
     // 21% affect the entire smile. The common rate shift affects only PV.
     assert!(
-        (result.measures[MetricId::ExpectedVariance.as_str()] - 0.0402218597625383).abs() < 1e-12
+        (result.get_measures()[MetricId::ExpectedVariance.as_str()] - 0.0402218597625383).abs()
+            < 1e-12
     );
     assert!((result.value.amount() - 219.64116491291819).abs() < 1e-6);
-    assert!((result.measures[MetricId::Vega.as_str()] - 4017.143439288615).abs() < 1e-6);
-    assert!((result.measures[MetricId::VarianceVega.as_str()] - 990000.).abs() < 1e-8);
+    assert!((result.get_measures()[MetricId::Vega.as_str()] - 4017.143439288615).abs() < 1e-6);
+    assert!((result.get_measures()[MetricId::VarianceVega.as_str()] - 990000.).abs() < 1e-8);
     for key in ["dv01", "bucketed_dv01", "bucketed_dv01::USD-OIS::1y"] {
-        let actual = result.measures[key];
+        let actual = result.get_measures()[key];
         assert!(
             (actual + 0.02196411652789868).abs() < 1e-7,
             "{key} got {actual}"

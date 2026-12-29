@@ -140,7 +140,7 @@ fn test_par_spread_approximation() {
         )
         .unwrap();
 
-    let par_spread = *result.measures.get("par_spread").unwrap();
+    let par_spread = *result.get_measures().get("par_spread").unwrap();
 
     // Expected: 0.01 × 0.6 × 10_000 = 60 bp
     let expected_triangle_bp = 60.0;
@@ -224,14 +224,14 @@ fn test_clean_upfront_adjustment_changes_npv_not_leg_pvs() {
         .expect("dirty cds metrics");
 
     assert!(
-        (dirty.measures[MetricId::ProtectionLegPv.as_str()]
-            - base.measures[MetricId::ProtectionLegPv.as_str()])
+        (dirty.get_measures()[MetricId::ProtectionLegPv.as_str()]
+            - base.get_measures()[MetricId::ProtectionLegPv.as_str()])
         .abs()
             < 1e-8
     );
     assert!(
-        (dirty.measures[MetricId::PremiumLegPv.as_str()]
-            - base.measures[MetricId::PremiumLegPv.as_str()])
+        (dirty.get_measures()[MetricId::PremiumLegPv.as_str()]
+            - base.get_measures()[MetricId::PremiumLegPv.as_str()])
         .abs()
             < 1e-8
     );
@@ -281,7 +281,7 @@ fn test_risky_pv01_market_standard() {
         )
         .unwrap();
 
-    let risky_pv01 = *result.measures.get("risky_pv01").unwrap();
+    let risky_pv01 = *result.get_measures().get("risky_pv01").unwrap();
 
     // For $10MM notional, 5Y CDS, risky PV01 should be $4,000-$5,000
     // (survival probability reduces the annuity compared to risk-free)
@@ -331,7 +331,7 @@ fn test_cs01_positive_for_protection_buyer() {
         )
         .unwrap();
 
-    let cs01 = *result.measures.get("cs01").unwrap();
+    let cs01 = *result.get_measures().get("cs01").unwrap();
 
     assert!(
         cs01 > 0.0,
@@ -494,7 +494,7 @@ fn test_expected_loss_formula_validation() {
         )
         .unwrap();
 
-    let expected_loss = *result.measures.get("expected_loss").unwrap();
+    let expected_loss = *result.get_measures().get("expected_loss").unwrap();
 
     // Closed-form survival at 2% for 1,827 ACT/365F days, USD 6m LGD.
     let theoretical_el = 571_570.420_774_739_8;
@@ -550,7 +550,7 @@ fn test_default_payout_equals_lgd_times_notional() {
         )
         .unwrap();
 
-    let payout = *result.measures.get("default_payout").unwrap();
+    let payout = *result.get_measures().get("default_payout").unwrap();
 
     assert_eq!(payout, 6_000_000.0);
 }
@@ -592,7 +592,7 @@ fn test_survival_probability_decreases_over_time() {
         )
         .unwrap();
 
-    let risky_pv01_t0 = *result_t0.measures.get("risky_pv01").unwrap();
+    let risky_pv01_t0 = *result_t0.get_measures().get("risky_pv01").unwrap();
 
     // Risky PV01 reflects survival-weighted annuity
     // Should be less than risk-free annuity due to default risk
@@ -653,7 +653,7 @@ fn test_standard_tenors_reasonable_par_spreads() {
             )
             .unwrap();
 
-        let par_spread = *result.measures.get("par_spread").unwrap();
+        let par_spread = *result.get_measures().get("par_spread").unwrap();
 
         // Par spread should be positive and reasonable (20-200 bp for IG credit)
         assert!(
@@ -707,7 +707,7 @@ fn test_term_structure_upward_sloping_spreads() {
             )
             .unwrap();
 
-        let par_spread = *result.measures.get("par_spread").unwrap();
+        let par_spread = *result.get_measures().get("par_spread").unwrap();
         par_spreads.push((years, par_spread));
     }
 

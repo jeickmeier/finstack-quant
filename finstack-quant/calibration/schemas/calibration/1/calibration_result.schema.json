@@ -1323,6 +1323,15 @@
           },
           "type": "array"
         },
+        "total_entries": {
+          "description": "Number of reconciled pricing rows before truncation. Absent for\nunavailable decompositions and traces without a cashflow ledger.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "truncated": {
           "description": "Whether the trace was truncated due to size limits",
           "type": [
@@ -1333,6 +1342,13 @@
         "type": {
           "description": "Type of trace (e.g., \"calibration\", \"pricing\", \"waterfall\")",
           "type": "string"
+        },
+        "unavailable_reason": {
+          "description": "Present when optional pricing decomposition failed. The price remains\nvalid, but there are no reconciled rows. Independent of the entry cap.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

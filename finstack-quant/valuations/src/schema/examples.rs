@@ -890,7 +890,6 @@ pub(super) fn market_history() -> Result<Vec<Value>> {
     };
     example(&MarketHistory {
         base_date: date(2025, time::Month::January, 15)?,
-        window_days: 2,
         scenarios: vec![
             MarketScenario {
                 date: date(2025, time::Month::January, 14)?,

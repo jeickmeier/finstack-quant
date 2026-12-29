@@ -129,7 +129,7 @@ pub(super) fn apply(
         }
     }
     if !credit_has_data {
-        if let Some(cs01) = inputs.val_t0.measures.get(MetricId::Cs01.as_str()) {
+        if let Some(cs01) = inputs.val_t0.get_measures().get(MetricId::Cs01.as_str()) {
             // Aggregate fallback: parallel CS01 × average credit-curve move.
             let avg_shift = if let Some(avg_shift) = inputs.shifts.avg_credit_shift_bp {
                 avg_shift
@@ -196,7 +196,11 @@ pub(super) fn apply(
     // consumer knows the gamma number is not a real upper bound. Average over
     // the same credit curves the metrics-based attribution consumed.
     if credit_has_data && let Some(avg_shift) = credit_convexity_avg_shift_bp {
-        if let Some(spread_gamma) = inputs.val_t0.measures.get(MetricId::SpreadGamma.as_str()) {
+        if let Some(spread_gamma) = inputs
+            .val_t0
+            .get_measures()
+            .get(MetricId::SpreadGamma.as_str())
+        {
             let shift_decimal = avg_shift / 10_000.0;
             let gamma_pnl = 0.5 * spread_gamma * shift_decimal * shift_decimal;
             push_second_order_step(

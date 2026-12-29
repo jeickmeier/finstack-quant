@@ -114,7 +114,7 @@ fn test_pv_float_positive() {
         )
         .unwrap();
 
-    let pv_float = *result.measures.get("pv_float").unwrap();
+    let pv_float = *result.get_measures().get("pv_float").unwrap();
 
     assert!(pv_float > 0.0, "PV float should be positive");
 }
@@ -137,7 +137,7 @@ fn test_pv_float_scales_with_forward_rate() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_float")
         .unwrap();
 
@@ -149,7 +149,7 @@ fn test_pv_float_scales_with_forward_rate() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_float")
         .unwrap();
 
@@ -180,7 +180,7 @@ fn test_pv_float_with_spread() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_float")
         .unwrap();
 
@@ -192,7 +192,7 @@ fn test_pv_float_with_spread() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_float")
         .unwrap();
 
@@ -225,8 +225,8 @@ fn test_swap_npv_matches_leg_pvs() {
         )
         .unwrap();
 
-    let pv_fixed = *result.measures.get("pv_fixed").unwrap();
-    let pv_float = *result.measures.get("pv_float").unwrap();
+    let pv_fixed = *result.get_measures().get("pv_fixed").unwrap();
+    let pv_float = *result.get_measures().get("pv_float").unwrap();
 
     // At par rate, PV fixed = PV float by definition (small residual from convention difference)
     assert!(
@@ -272,7 +272,7 @@ fn test_pv_float_independent_of_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_float")
         .unwrap();
 
@@ -284,7 +284,7 @@ fn test_pv_float_independent_of_side() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("pv_float")
         .unwrap();
 

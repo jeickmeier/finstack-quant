@@ -1311,13 +1311,13 @@ fn basket_mark_shock_is_pv_change_per_one_percent_move() {
         )
         .unwrap();
 
-    let total = *result.measures.get("basket_mark_shock").unwrap();
+    let total = *result.get_measures().get("basket_mark_shock").unwrap();
     assert!(
         (total - 45.0).abs() < 1e-9,
         "total basket mark shock {total}"
     );
     let aapl = *result
-        .measures
+        .get_measures()
         .get("basket_mark_shock::price::AAPL")
         .unwrap();
     assert!((aapl - 30.0).abs() < 1e-9, "AAPL mark shock {aapl}");
@@ -1373,4 +1373,48 @@ fn weight_reallocation_preserves_partial_and_leveraged_budgets() {
         }
         assert!(count > 0, "expected weight_risk::* leaves in computed");
     }
+}
+
+#[test]
+fn repeated_tickers_do_not_merge_distinct_marks_or_charge_unaccrued_expenses() {
+    let mut basket = simple_equity_basket();
+    basket.notional = usd(1.0);
+    for leg in &mut basket.constituents {
+        leg.ticker = Some("SHARED".into());
+    }
+    let result = basket
+        .price_with_metrics(
+            &equity_market_context(),
+            date(2025, 1, 1),
+            &[MetricId::BasketMarkShock],
+            Default::default(),
+        )
+        .expect("price the two independent marks");
+    // One unit holds USD 90 of AAPL and USD 120 of MSFT. The expense
+    // election is None. Each shock is one percent of its own mark.
+    assert_eq!(result.value, usd(210.0));
+    assert_eq!(
+        result.get_metric("basket_mark_shock::price::AAPL"),
+        Some(0.9)
+    );
+    assert_eq!(
+        result.get_metric("basket_mark_shock::price::MSFT"),
+        Some(1.2)
+    );
+}
+
+#[test]
+fn a_single_weight_has_no_funding_leg() {
+    let mut basket = simple_equity_basket();
+    basket.constituents.truncate(1);
+    basket.constituents[0].weight = 1.0;
+    let error = basket
+        .price_with_metrics(
+            &equity_market_context(),
+            date(2025, 1, 1),
+            &[MetricId::WeightRisk],
+            Default::default(),
+        )
+        .expect_err("a funded reallocation requires another weight");
+    assert!(error.to_string().contains("cannot fund"), "{error}");
 }

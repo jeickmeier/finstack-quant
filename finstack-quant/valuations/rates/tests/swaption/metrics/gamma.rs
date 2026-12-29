@@ -21,7 +21,7 @@ fn test_atm_gamma_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .copied()
         .unwrap();
@@ -34,7 +34,7 @@ fn test_atm_gamma_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .copied()
         .unwrap();
@@ -47,7 +47,7 @@ fn test_atm_gamma_highest() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("gamma")
         .copied()
         .unwrap();
@@ -79,7 +79,7 @@ fn test_gamma_reasonable_magnitude() {
         )
         .unwrap();
 
-    let gamma = *result.measures.get("gamma").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
 
     // Gamma should be finite and positive
     assert_reasonable(gamma, 0.0, 1e10, "Gamma magnitude");

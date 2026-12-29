@@ -96,7 +96,7 @@ fn test_gamma_positive_all_strikes() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .unwrap()
-            .measures
+            .get_measures()
             .get("gamma")
             .unwrap();
 
@@ -117,7 +117,7 @@ fn test_vega_positive_all_strikes() {
             .build(as_of)
             .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
             .unwrap()
-            .measures
+            .get_measures()
             .get("vega")
             .unwrap();
 

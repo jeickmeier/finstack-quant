@@ -103,10 +103,14 @@ impl Instrument for CountingInstrument {
                 d if d == date!(2025 - 01 - 16) => 16.0,
                 _ => return Err(Error::Validation("unexpected accrued date".into()).into()),
             };
-            result.measures.insert(MetricId::Accrued, accrued);
+            result
+                .set_measure(MetricId::Accrued, accrued)
+                .expect("finite measure");
         }
         if self.has_yield && metrics.contains(&MetricId::Ytm) {
-            result.measures.insert(MetricId::Ytm, 0.05);
+            result
+                .set_measure(MetricId::Ytm, 0.05)
+                .expect("finite measure");
         }
         Ok(result)
     }

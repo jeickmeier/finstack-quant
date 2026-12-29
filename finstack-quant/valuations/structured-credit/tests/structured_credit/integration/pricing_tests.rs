@@ -180,8 +180,8 @@ fn test_structured_credit_dirty_price() {
 
     // Assert
     let result = result.expect("Structured credit clean/dirty pricing should succeed");
-    assert!((result.measures["dirty_price"] - ABS_PV).abs() < 1e-6);
-    assert!((result.measures["dirty_price_pct"] - 97.297_390_182_442_4).abs() < 1e-10);
+    assert!((result.get_measures()["dirty_price"] - ABS_PV).abs() < 1e-6);
+    assert!((result.get_measures()["dirty_price_pct"] - 97.297_390_182_442_4).abs() < 1e-10);
 }
 
 #[test]
@@ -220,9 +220,9 @@ fn test_structured_credit_clean_price() {
     // Assert
     let result = result.expect("Structured credit clean/dirty pricing should succeed");
 
-    let dirty = result.measures["dirty_price"];
-    let clean = result.measures["clean_price"];
-    let accrued = result.measures["accrued"];
+    let dirty = result.get_measures()["dirty_price"];
+    let clean = result.get_measures()["clean_price"];
+    let accrued = result.get_measures()["accrued"];
 
     assert!((clean - ABS_CLEAN).abs() < 1e-6);
     assert!((accrued - ABS_ACCRUED).abs() < 1e-6);
@@ -348,7 +348,7 @@ fn test_structured_credit_full_metric_suite() {
 
     let result = result.unwrap();
     assert_eq!(
-        result.measures.len(),
+        result.get_measures().len(),
         14,
         "13 metrics plus the deal's CS01 component"
     );
@@ -373,7 +373,7 @@ fn test_structured_credit_full_metric_suite() {
         ("cpr", 0.20, 1e-10),
         ("cdr", 0.02, 1e-10),
     ] {
-        let actual = result.measures[key];
+        let actual = result.get_measures()[key];
         assert!(
             (actual - expected).abs() < tolerance,
             "{key}: {actual} vs {expected}"
@@ -421,8 +421,8 @@ fn test_prepayment01_default01_nonzero_for_curve_specs() {
     // 12, with 9% CPR and 0.6% CDR plateaus from month 30. The one-bp
     // shifts apply to the plateau rates, with cancellation at USD 7.85m.
     assert!((result.value.amount() - 7_852_235.443_165_211).abs() < 1e-8);
-    assert!((result.measures["prepayment01"] - 26.023_947_363_557).abs() < 1e-8);
-    assert!((result.measures["default01"] - (-1_035.174_985_664_969)).abs() < 1e-8);
+    assert!((result.get_measures()["prepayment01"] - 26.023_947_363_557).abs() < 1e-8);
+    assert!((result.get_measures()["default01"] - (-1_035.174_985_664_969)).abs() < 1e-8);
 }
 
 #[test]
@@ -510,7 +510,7 @@ fn test_scenario_price_shock_scales_structured_credit_pv_and_dollar_risk_once() 
     ];
     for (metric, base, stressed) in checks {
         for (result, expected) in [(&baseline_result, base), (&shocked_result, stressed)] {
-            let actual = result.measures[metric.as_str()];
+            let actual = result.get_measures()[metric.as_str()];
             assert!(
                 (actual - expected).abs() <= 1e-10 * f64::abs(base),
                 "{}: got {actual}, expected {expected}",
@@ -550,7 +550,7 @@ fn test_structured_credit_registry_exposes_clo_warf() {
         .expect("CLO metric request should succeed");
 
     assert!(
-        result.measures.contains_key("clo_warf"),
+        result.get_measures().contains_key("clo_warf"),
         "CLO WARF should be computed through the metric registry"
     );
 }
@@ -587,7 +587,7 @@ fn test_structured_credit_registry_exposes_cmbs_dscr() {
         .expect("CMBS metric request should succeed");
 
     // Interest-only debt service on the 5% fixed loan: 10mm * 0.05 = 500k.
-    let dscr = result.measures["cmbs_dscr"];
+    let dscr = result.get_measures()["cmbs_dscr"];
     assert!((dscr - 1.25).abs() < 1e-12, "{dscr}");
 }
 
@@ -624,7 +624,7 @@ fn test_structured_credit_registry_wal_matches_cashflow_wal() {
     // January 2029, pending recoveries settle at their own release dates.
     // Act/365F years, allowing only floating-point summation noise.
     let expected = 2.128_623_491_147_644;
-    let actual = valuation.measures["wal"];
+    let actual = valuation.get_measures()["wal"];
 
     assert!(
         (actual - expected).abs() < 1e-10,
@@ -669,7 +669,7 @@ fn test_structured_credit_empty_metrics_request() {
     // Assert
     assert!(result.is_ok());
     let result = result.unwrap();
-    assert!(result.measures.is_empty());
+    assert!(result.get_measures().is_empty());
 }
 
 #[test]
@@ -704,7 +704,7 @@ fn test_structured_credit_metric_dependency_resolution() {
     // Assert
     assert!(result.is_ok());
     let result = result.unwrap();
-    assert!(result.measures.contains_key("clean_price"));
+    assert!(result.get_measures().contains_key("clean_price"));
 }
 
 // Performance and Edge Cases
@@ -784,8 +784,12 @@ fn test_sensitivity01_in_native_units() {
         .expect("sensitivity metrics should compute");
     // USD per bp of CPR and USD per percentage point of recovery.
     assert!((result.value.amount() - 7_648_159.908_057_906).abs() < 1e-8);
-    assert!((result.measures[MetricId::Prepayment01.as_str()] - 69.578_707_308_768).abs() < 1e-8);
-    assert!((result.measures[MetricId::Recovery01.as_str()] - 4_418.132_744_331_064).abs() < 1e-8);
+    assert!(
+        (result.get_measures()[MetricId::Prepayment01.as_str()] - 69.578_707_308_768).abs() < 1e-8
+    );
+    assert!(
+        (result.get_measures()[MetricId::Recovery01.as_str()] - 4_418.132_744_331_064).abs() < 1e-8
+    );
 
     let mut higher_cpr = sc.clone();
     higher_cpr.credit_model.prepayment_spec =

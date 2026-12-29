@@ -140,7 +140,10 @@ fn test_cs01_nonzero_with_credit_curve() {
         )
         .expect("should compute CS01");
 
-    let cs01 = *result.measures.get("cs01").expect("CS01 should be present");
+    let cs01 = *result
+        .get_measures()
+        .get("cs01")
+        .expect("CS01 should be present");
 
     assert!(
         cs01 < 0.0,
@@ -170,7 +173,10 @@ fn test_cs01_synthetic_hazard_without_credit_curve() {
         )
         .expect("should compute CS01");
 
-    let cs01 = *result.measures.get("cs01").expect("CS01 should be present");
+    let cs01 = *result
+        .get_measures()
+        .get("cs01")
+        .expect("CS01 should be present");
 
     // The default tree applies the synthetic 1 bp hazard to survival and
     // conditional stock drift. The loss on debt dominates in this case.
@@ -201,8 +207,14 @@ fn test_dv01_and_cs01_are_distinct() {
         )
         .expect("should compute DV01 and CS01");
 
-    let dv01 = *result.measures.get("dv01").expect("DV01 should be present");
-    let cs01 = *result.measures.get("cs01").expect("CS01 should be present");
+    let dv01 = *result
+        .get_measures()
+        .get("dv01")
+        .expect("DV01 should be present");
+    let cs01 = *result
+        .get_measures()
+        .get("cs01")
+        .expect("CS01 should be present");
 
     // Both should be non-zero and different
     assert!(dv01.abs() > 1e-6, "DV01 should be non-zero: {}", dv01);
@@ -231,11 +243,11 @@ fn test_convertible_bucketed_cs01_reconciles_to_parallel() {
         .expect("should compute Cs01 and BucketedCs01");
 
     let cs01 = *result
-        .measures
+        .get_measures()
         .get("cs01")
         .expect("parallel Cs01 should be computed");
     let bucketed = *result
-        .measures
+        .get_measures()
         .get("bucketed_cs01")
         .expect("BucketedCs01 should be computed");
 
@@ -258,7 +270,7 @@ fn test_convertible_bucketed_cs01_reconciles_to_parallel() {
     assert_eq!(series.len(), 4);
     for tenor in ["1y", "37m", "61m", "122m"] {
         let key = format!("bucketed_cs01::USD-CREDIT::{tenor}");
-        assert!(result.measures[key.as_str()].is_finite(), "{key}");
+        assert!(result.get_measures()[key.as_str()].is_finite(), "{key}");
     }
     // Conservation: the stored total is the sum of the per-pillar buckets.
     let series_sum: f64 = series.iter().map(|(_, v)| *v).sum();
@@ -360,10 +372,10 @@ fn test_greeks_with_credit_curve() {
         )
         .expect("should compute Greeks with credit curve");
 
-    let delta = *result.measures.get("delta").expect("delta present");
-    let gamma = *result.measures.get("gamma").expect("gamma present");
-    let vega = *result.measures.get("vega").expect("vega present");
-    let rho = *result.measures.get("rho").expect("rho present");
+    let delta = *result.get_measures().get("delta").expect("delta present");
+    let gamma = *result.get_measures().get("gamma").expect("gamma present");
+    let vega = *result.get_measures().get("vega").expect("vega present");
+    let rho = *result.get_measures().get("rho").expect("rho present");
 
     // Delta should be positive (ITM at spot=150)
     assert!(delta > 0.0, "Delta should be positive: {}", delta);

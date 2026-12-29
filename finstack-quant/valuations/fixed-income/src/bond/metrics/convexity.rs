@@ -153,6 +153,9 @@ mod tests {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("convexity result");
-        assert_eq!(*result.measures.get("convexity").expect("convexity"), 0.0);
+        assert_eq!(
+            *result.get_measures().get("convexity").expect("convexity"),
+            0.0
+        );
     }
 }

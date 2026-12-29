@@ -47,7 +47,7 @@ fn metric_value<I: Instrument>(
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .expect("metric should compute");
-    result.measures[&metric]
+    result.get_measures()[&metric]
 }
 
 #[test]
@@ -508,7 +508,7 @@ fn test_metrics_with_zero_notional() {
 
     // All notional-dependent metrics should be zero
     for k in ["cs01", "risky_pv01", "expected_loss", "jump_to_default"] {
-        let v = *result.measures.get(k).unwrap();
+        let v = *result.get_measures().get(k).unwrap();
         assert!(
             v.abs() < 1e-12,
             "Expected metric {} to be 0.0 for zero notional, got {}",

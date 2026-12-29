@@ -46,7 +46,6 @@ use std::sync::Arc;
 fn check_metrics(metrics: &PortfolioMetrics, valuation: &PortfolioValuation) {
     assert_eq!(metrics.by_position.len(), valuation.position_values.len());
     assert!(metrics.degraded_positions.is_empty());
-    assert!(metrics.skipped_metrics.is_empty());
     // ACT/360 deposits, 730 days at 4%, ACT/365F D(2) .915/.9325/.905.
     // Central ±1 bp continuous shocks, USD/EUR/GBP, micro-unit rounding.
     for (id, target) in [
@@ -260,7 +259,6 @@ fn bench_qualified_metrics(c: &mut Criterion) {
                         count
                     );
                     assert!(metrics.degraded_positions.is_empty());
-                    assert!(metrics.skipped_metrics.is_empty());
                     assert!(metrics.unaggregated_metrics.is_empty());
                     // USD/EUR discount factors .96/.97, one-year continuous
                     // z-spread +1 bp on 100k principal. EUR/USD = 1.10.

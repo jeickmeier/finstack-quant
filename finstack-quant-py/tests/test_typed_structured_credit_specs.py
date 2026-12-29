@@ -25,6 +25,7 @@ from finstack_quant.valuations.instruments import (
     BalloonSpec,
     BorrowingBaseRules,
     ConcentrationLimit,
+    CoverageRules,
     EligibilityRule,
     LiquidationSpec,
     PoolAsset,
@@ -267,3 +268,14 @@ def test_typed_facility_terms_are_accepted_by_the_facility_builder() -> None:
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", CLOSE, 0.04, "act_365f"))
     projection = facility.project(market, CLOSE)
     assert projection.facility.total_principal.amount > 0.0
+
+
+def test_coverage_rules_keep_decimal_advances_and_percent_point_thresholds() -> None:
+    rules = CoverageRules(
+        borrowing_base=BorrowingBaseRules([AdvanceRate("high_yield_bond", 0.8)]),
+        ccc_bucket={"threshold_pct": 7.5, "carry_at_market_value": True},
+    )
+    restored = CoverageRules.from_json(rules.to_json())
+    assert restored.borrowing_base is not None
+    assert restored.borrowing_base.advance_rates[0].rate == 0.8
+    assert restored.ccc_bucket == {"threshold_pct": 7.5, "carry_at_market_value": True}

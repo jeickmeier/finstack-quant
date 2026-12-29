@@ -68,10 +68,10 @@ fn test_par_rate_formula_consistency() {
         ],
     );
 
-    let df_s = result.measures[&MetricId::DfStart];
-    let df_e = result.measures[&MetricId::DfEnd];
-    let yf = result.measures[&MetricId::Yf];
-    let par = result.measures[&MetricId::ParRate];
+    let df_s = result.get_measures()[&MetricId::DfStart];
+    let df_e = result.get_measures()[&MetricId::DfEnd];
+    let yf = result.get_measures()[&MetricId::Yf];
+    let par = result.get_measures()[&MetricId::ParRate];
 
     // Hagan-West first-segment integral at day 181 ACT/365F.
     // Offline conversion to a simple ACT/360 quote in decimal units.

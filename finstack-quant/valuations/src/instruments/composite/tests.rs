@@ -115,7 +115,7 @@ fn replacement_composite_model_owns_the_headline_only() -> Result<()> {
     assert_eq!(result.value.amount(), 60.0);
     assert_eq!(
         result
-            .measures
+            .get_measures()
             .get(&MetricId::composite(&MetricId::Delta, &["SHORT"])),
         Some(&-1.0)
     );
@@ -339,7 +339,7 @@ fn registered_child_valuation_counts_by_depth() -> Result<()> {
                 menu,
                 options.clone(),
             )?;
-            let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
+            let Some(crate::results::ValuationDetails::Composite(details)) = &result.details else {
                 return Err(Error::Internal("missing composite details".into()));
             };
             assert_eq!(calls.load(Ordering::Relaxed), depth + 1);
@@ -356,7 +356,7 @@ fn registered_child_valuation_counts_by_depth() -> Result<()> {
                 if !menu.is_empty() {
                     let delta =
                         MetricId::composite(&MetricId::Delta, &[path.instrument_id.as_str()]);
-                    assert_eq!(result.measures.get(&delta), Some(&1.0));
+                    assert_eq!(result.get_measures().get(&delta), Some(&1.0));
                 }
             }
         }
@@ -398,7 +398,7 @@ fn flat_books_validate_and_price_one_time_per_leg() -> Result<()> {
         assert_eq!(super::spec::LEG_VISITS.with(|n| n.get()), width);
         assert_eq!(super::spec::DEFINITION_HASHES.with(|n| n.get()), 0);
         assert_eq!(result.value.amount(), expected);
-        assert_eq!(result.measures.len(), width);
+        assert_eq!(result.get_measures().len(), width);
     }
     Ok(())
 }
@@ -428,7 +428,7 @@ fn identical_leaf_quotes_share_only_with_matching_inherited_settings() -> Result
         assert_eq!(calls.load(Ordering::Relaxed), expected);
         assert_eq!(result.value.amount(), -98.0);
         let delta = MetricId::composite(&MetricId::Delta, &["LEAF"]);
-        assert_eq!(result.measures.get(&delta), Some(&-1.0));
+        assert_eq!(result.get_measures().get(&delta), Some(&-1.0));
         let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
             return Err(Error::Internal("missing details".into()));
         };
@@ -505,7 +505,7 @@ fn cross_currency_nested_translation_retains_provenance_and_layered_fx01() -> Re
     let result =
         book.price_with_metrics(&market, as_of, &[MetricId::Fx01], PricingOptions::default())?;
     assert!((result.value.amount() - 1.925).abs() < 1e-10);
-    assert!((result.measures[&MetricId::Fx01] - 0.00825).abs() < 1e-10);
+    assert!((result.get_measures()[&MetricId::Fx01] - 0.00825).abs() < 1e-10);
     let pair = book.spec.fx01_pair.expect("ordered pair");
     let deps = result
         .provenance
@@ -543,10 +543,10 @@ fn retained_fx_failure_uses_the_same_child_prices_and_withholds_delta() -> Resul
     // Requesting FX01 directly requires a declared pair on the parent.
     assert_eq!(calls.load(Ordering::Relaxed), 3);
     assert_eq!(result.value.amount(), 101.0);
-    let failure = result.metric_failure.expect("missing FX01 pair");
+    let failure = result.metric_failure.as_ref().expect("missing FX01 pair");
     assert_eq!(failure.metric_id, Some(MetricId::Fx01));
     assert_eq!(failure.withheld_metrics, [MetricId::Delta]);
-    assert!(result.measures.is_empty());
+    assert!(result.get_measures().is_empty());
     let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
         return Err(Error::Internal("missing retained leg details".into()));
     };
@@ -564,7 +564,7 @@ fn retained_fx_failure_uses_the_same_child_prices_and_withholds_delta() -> Resul
         details
             .leg_results
             .iter()
-            .all(|leg| leg.valuation.measures.is_empty())
+            .all(|leg| leg.valuation.get_measures().is_empty())
     );
     Ok(())
 }
@@ -705,7 +705,7 @@ fn cross_currency_values_and_dependencies_use_reporting_fx() -> Result<()> {
     )?;
     assert_eq!(result.value.amount(), 220.0);
     let fx01 = result
-        .measures
+        .get_measures()
         .get(&MetricId::Fx01)
         .copied()
         .expect("whole-value FX01");
@@ -714,7 +714,7 @@ fn cross_currency_values_and_dependencies_use_reporting_fx() -> Result<()> {
         "reporting translation contributes to FX01"
     );
     let eur_delta = MetricId::composite(&MetricId::Delta, &["EUR-LEG"]);
-    assert_eq!(result.measures.get(&eur_delta), Some(&1.0));
+    assert_eq!(result.get_measures().get(&eur_delta), Some(&1.0));
     let registry = composite.family().metrics();
     assert_eq!(
         registry
@@ -1223,7 +1223,7 @@ fn theta_of(instrument: &dyn Instrument, market: &MarketContext) -> Result<f64> 
         PricingOptions::default(),
     )?;
     result
-        .measures
+        .get_measures()
         .get(&MetricId::Theta)
         .copied()
         .ok_or_else(|| Error::Internal("theta missing".to_string()))
@@ -1281,11 +1281,11 @@ fn period_measures_convert_signed_holdings_but_never_scale_the_horizon() -> Resu
         )?;
         for result in [&combined, &single] {
             assert!(
-                (result.measures[id] - expected).abs() < 1e-8,
+                (result.get_measures()[id] - expected).abs() < 1e-8,
                 "{id}: {:?}",
-                result.measures
+                result.get_measures()
             );
-            assert_eq!(result.measures[&MetricId::ThetaPeriodDays], 7.0);
+            assert_eq!(result.get_measures()[&MetricId::ThetaPeriodDays], 7.0);
         }
     }
     let Some(crate::results::ValuationDetails::Composite(details)) = combined.details else {
@@ -1340,17 +1340,17 @@ fn linear_breakeven_uses_net_carry_and_net_rate_exposure() -> Result<()> {
     )?;
     // One net deposit. Flat-4% ACT/365F one-day carry and centered OIS
     // DV01 prepared independently from the two dated USD amounts above.
-    assert!((totals.measures[&MetricId::CarryTotal] - 0.027_700_081_907).abs() < 1e-9);
-    assert!((totals.measures[&MetricId::Dv01] - (-4.943_500_042_122)).abs() < 1e-9);
+    assert!((totals.get_measures()[&MetricId::CarryTotal] - 0.027_700_081_907).abs() < 1e-9);
+    assert!((totals.get_measures()[&MetricId::Dv01] - (-4.943_500_042_122)).abs() < 1e-9);
     let expected = 0.005_603_334_008_517;
     for menu in [
         &[MetricId::Breakeven][..],
         &[MetricId::Breakeven, MetricId::Dv01, MetricId::CarryTotal][..],
     ] {
         let result = book.price_with_metrics(&market, day, menu, PricingOptions::default())?;
-        assert!((result.measures[&MetricId::Breakeven] - expected).abs() < 1e-10);
+        assert!((result.get_measures()[&MetricId::Breakeven] - expected).abs() < 1e-10);
         assert_eq!(
-            result.measures.contains_key(&MetricId::Dv01),
+            result.get_measures().contains_key(&MetricId::Dv01),
             menu.contains(&MetricId::Dv01)
         );
     }
@@ -1415,7 +1415,7 @@ fn joint_history_reprices_the_hedge_before_measuring_tail_losses() -> Result<()>
             )
         })
         .collect();
-    let history = Arc::new(MarketHistory::new(day, 3, scenarios));
+    let history = Arc::new(MarketHistory::new(day, scenarios));
     let reference =
         crate::pricer::calculate_var(&[&book], &market, &history, day, None, None, None)?;
     // P&L is 2 × change in A minus change in B for each observation.
@@ -1435,7 +1435,7 @@ fn joint_history_reprices_the_hedge_before_measuring_tail_losses() -> Result<()>
         ] {
             if menu.contains(&id) {
                 let expected = expected.expect("nonempty VaR/ES");
-                assert!((result.measures[&id] - expected).abs() < 1e-10);
+                assert!((result.get_measures()[&id] - expected).abs() < 1e-10);
             }
         }
         let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
@@ -1459,7 +1459,7 @@ fn joint_history_reprices_the_hedge_before_measuring_tail_losses() -> Result<()>
             ..Default::default()
         },
     )?;
-    assert!(retained.measures.is_empty());
+    assert!(retained.get_measures().is_empty());
     assert_eq!(retained.value.amount(), 100.0);
     assert_eq!(
         retained.metric_failure.expect("missing history").metric_id,
@@ -1489,13 +1489,13 @@ fn composite_metric_overrides_are_leg_defaults_and_leg_settings_win() -> Result<
         &[MetricId::Theta],
         PricingOptions::default(),
     )?;
-    let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
+    let Some(crate::results::ValuationDetails::Composite(details)) = &result.details else {
         return Err(Error::Internal("composite details missing".to_string()));
     };
     let leg_theta = |index: usize| -> Result<f64> {
         details.leg_results[index]
             .valuation
-            .measures
+            .get_measures()
             .get(&MetricId::Theta)
             .copied()
             .ok_or_else(|| Error::Internal("leg theta missing".to_string()))
@@ -1521,18 +1521,22 @@ fn composite_metric_overrides_are_leg_defaults_and_leg_settings_win() -> Result<
     );
 
     let total = result
-        .measures
+        .get_measures()
         .get(&MetricId::Theta)
         .copied()
         .ok_or_else(|| Error::Internal("composite theta missing".to_string()))?;
     assert_eq!(
-        result.measures.get(&MetricId::ThetaPeriodDays),
+        result.get_measures().get(&MetricId::ThetaPeriodDays),
         details.leg_results[0]
             .valuation
-            .measures
+            .get_measures()
             .get(&MetricId::ThetaPeriodDays),
     );
-    assert!(result.measures.contains_key(&MetricId::ThetaPeriodDays));
+    assert!(
+        result
+            .get_measures()
+            .contains_key(&MetricId::ThetaPeriodDays)
+    );
     // Two deposits under the same one-day horizon. The independent
     // flat-4% reference is in USD, allowing for discount roundoff.
     assert!((total - 0.055_400_163_814_25).abs() <= 1e-9, "{total}");

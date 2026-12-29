@@ -224,8 +224,8 @@ fn carry_horizon_scaling_must_not_scale_ex_coupon_price_drop() {
     let v1 = instrument
         .price_with_metrics(&market, t1, &[], PricingOptions::default())
         .unwrap();
-    assert!(v0.measures[MetricId::CouponIncome.as_str()] > 24_000.0);
-    assert!(v0.measures[MetricId::PullToPar.as_str()] < -24_000.0);
+    assert!(v0.get_measures()[MetricId::CouponIncome.as_str()] > 24_000.0);
+    assert!(v0.get_measures()[MetricId::PullToPar.as_str()] < -24_000.0);
     let error =
         attribute_pnl_metrics_based(&instrument, &market, &market, &v0, &v1, t0, t1).unwrap_err();
     assert!(error.to_string().contains("matching theta_period_days"));

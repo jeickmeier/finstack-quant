@@ -83,7 +83,7 @@ fn quoted_credit_risk_matches_the_same_bond_quoted_by_oas_in_every_menu_order() 
         .expect("quoted credit risk")
     };
     let solved = price(&quoted, &[MetricId::Oas]);
-    let oas = solved.measures[&MetricId::Oas];
+    let oas = solved.get_measures()[&MetricId::Oas];
     assert!(oas.abs() > 1e-8);
     let mut pinned = quoted.clone();
     pinned.instrument_pricing_overrides =
@@ -95,19 +95,19 @@ fn quoted_credit_risk_matches_the_same_bond_quoted_by_oas_in_every_menu_order() 
     ];
     let reference = price(&pinned, &menu);
     for id in &menu {
-        assert!(reference.measures[id].abs() > 1e-3, "{id}");
+        assert!(reference.get_measures()[id].abs() > 1e-3, "{id}");
     }
     for order in 0..3 {
         let result = price(&quoted, &menu);
         assert_eq!(result.value, solved.value);
         assert_eq!(
-            result.measures.contains_key(&MetricId::Oas),
+            result.get_measures().contains_key(&MetricId::Oas),
             menu.contains(&MetricId::Oas)
         );
-        for (id, value) in &reference.measures {
+        for (id, value) in reference.get_measures() {
             // Each quote solves its own spread to 1e-10. On USD 1m for five years
             // that moves a figure per bp by at most 1e6 * 5^2 * 1e-4 * 2e-10.
-            let actual = result.measures[id];
+            let actual = result.get_measures()[id];
             assert!(
                 (actual - value).abs() <= 5e-7,
                 "menu {menu:?}, key {id}: {actual} and {value}"
@@ -136,8 +136,8 @@ fn test_quoted_credit_bond_cs01_nonzero_and_matches_unquoted() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("unquoted credit bond should price");
-    let base_cs01 = *base.measures.get("cs01").unwrap();
-    let model_clean_pct = base.measures[&MetricId::CleanPricePct];
+    let base_cs01 = *base.get_measures().get("cs01").unwrap();
+    let model_clean_pct = base.get_measures()[&MetricId::CleanPricePct];
     assert!(
         base_cs01.abs() > 1e-3,
         "sanity: unquoted credit CS01 should be non-zero, got {base_cs01}"
@@ -156,7 +156,7 @@ fn test_quoted_credit_bond_cs01_nonzero_and_matches_unquoted() {
         )
         .expect("quoted credit bond should price");
 
-    let cs01 = *result.measures.get("cs01").unwrap();
+    let cs01 = *result.get_measures().get("cs01").unwrap();
     assert!(
         cs01.abs() > 1e-3,
         "quoted credit CS01 must be non-zero (was 0 before the fix), got {cs01}"
@@ -164,7 +164,7 @@ fn test_quoted_credit_bond_cs01_nonzero_and_matches_unquoted() {
 
     let bucket_series_prefix = "bucketed_cs01::USD-CREDIT::";
     let bucketed_nonzero = result
-        .measures
+        .get_measures()
         .iter()
         .filter(|(k, v)| k.as_str().starts_with(bucket_series_prefix) && v.abs() > 1e-6)
         .count();
@@ -194,7 +194,7 @@ fn test_quoted_credit_bond_offmodel_changes_cs01() {
             PricingOptions::default(),
         )
         .unwrap();
-    let model_clean_pct = base.measures[&MetricId::CleanPricePct];
+    let model_clean_pct = base.get_measures()[&MetricId::CleanPricePct];
 
     let cs01_at = |clean_pct: f64| -> f64 {
         let mut q = build_credit_bond(as_of);
@@ -208,7 +208,7 @@ fn test_quoted_credit_bond_offmodel_changes_cs01() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .unwrap();
-        *r.measures.get("cs01").unwrap()
+        *r.get_measures().get("cs01").unwrap()
     };
 
     // An explicit distressed clean quote requires a wider OAS than
@@ -236,7 +236,7 @@ fn test_quoted_credit_bond_quote_space_cs01_preserves_hazard_replay() {
             PricingOptions::default(),
         )
         .expect("unquoted credit bond should price");
-    let model_clean_pct = base.measures[&MetricId::CleanPricePct];
+    let model_clean_pct = base.get_measures()[&MetricId::CleanPricePct];
 
     let mut quoted = build_credit_bond(as_of);
     quoted.instrument_pricing_overrides =
@@ -250,7 +250,7 @@ fn test_quoted_credit_bond_quote_space_cs01_preserves_hazard_replay() {
         )
         .expect("quote-space CS01 should replay the calibrated hazard curve");
 
-    let cs01 = result.measures["cs01"];
+    let cs01 = result.get_measures()["cs01"];
     assert!(
         cs01.is_finite() && cs01.abs() > 1e-3,
         "quote-space CS01 should be finite and non-zero, got {cs01}"
@@ -258,7 +258,7 @@ fn test_quoted_credit_bond_quote_space_cs01_preserves_hazard_replay() {
     let bucket_prefix = "bucketed_cs01::USD-CREDIT::";
     assert!(
         result
-            .measures
+            .get_measures()
             .iter()
             .any(|(key, value)| key.as_str().starts_with(bucket_prefix) && value.abs() > 1e-6),
         "quote-space bucketed CS01 should populate '{bucket_prefix}'"
@@ -286,9 +286,9 @@ fn test_quoted_credit_bond_callable_oas_dv01_matches_unquoted_model_risk() {
             PricingOptions::default(),
         )
         .expect("unquoted OAS-basis credit risk should price");
-    let model_clean_pct = base.measures[&MetricId::CleanPricePct];
-    let base_dv01 = base.measures["dv01"];
-    let base_bucketed = base.measures["bucketed_dv01"];
+    let model_clean_pct = base.get_measures()[&MetricId::CleanPricePct];
+    let base_dv01 = base.get_measures()["dv01"];
+    let base_bucketed = base.get_measures()["bucketed_dv01"];
 
     let mut quoted = build_credit_bond(as_of);
     quoted.instrument_pricing_overrides =
@@ -304,8 +304,8 @@ fn test_quoted_credit_bond_callable_oas_dv01_matches_unquoted_model_risk() {
             PricingOptions::default(),
         )
         .expect("quoted OAS-basis credit risk should retain the model quote anchor");
-    let quoted_dv01 = result.measures["dv01"];
-    let quoted_bucketed = result.measures["bucketed_dv01"];
+    let quoted_dv01 = result.get_measures()["dv01"];
+    let quoted_bucketed = result.get_measures()["bucketed_dv01"];
 
     assert!(
         quoted_dv01.abs() > 1e-3 && quoted_bucketed.abs() > 1e-3,
@@ -338,15 +338,15 @@ fn test_explicit_discounting_with_attached_credit_uses_z_spread_cs01_fallback() 
         )
         .expect("explicit Discounting must ignore the attached credit curve for rate risk");
 
-    let aggregate = result.measures["bucketed_dv01"];
+    let aggregate = result.get_measures()["bucketed_dv01"];
     assert!(aggregate.is_finite() && aggregate.abs() > 1e-6);
     assert!(
         result
-            .measures
+            .get_measures()
             .iter()
             .any(|(key, value)| key.as_str().starts_with("bucketed_dv01::") && value.abs() > 1e-6)
     );
-    let cs01 = result.measures["cs01"];
+    let cs01 = result.get_measures()["cs01"];
     assert!(cs01.is_finite() && cs01.abs() > 1e-6);
     let error = quoted
         .price_with_metrics(
@@ -392,7 +392,7 @@ fn cross_credit_rates_recalibrates_after_discount_shock_and_converges() {
                 options.clone(),
             )
             .expect("registered rates-credit risk");
-        let actual = result.measures[&MetricId::CrossGammaRatesCredit];
+        let actual = result.get_measures()[&MetricId::CrossGammaRatesCredit];
         assert!(
             (actual - expected).abs() < 1e-8,
             "{step}bp: {actual} vs {expected}"

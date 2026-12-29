@@ -961,7 +961,11 @@ fn registry_greeks_match_single_greeks_run() {
         ("vega", direct.vega),
         ("rho", direct.rho),
     ] {
-        assert_eq!(result.measures.get(key).copied(), Some(expected), "{key}");
+        assert_eq!(
+            result.get_measures().get(key).copied(),
+            Some(expected),
+            "{key}"
+        );
     }
 }
 
@@ -1386,7 +1390,7 @@ fn convertible_exact_put_on_a_sloped_curve_matches_dated_pv_and_dv01() {
     // USD 24.861111111111; discount USD 1,074.861111111111 by the 180/360
     // pillar. Reference DV01 uses symmetric +/-1 bp continuous zero shifts.
     assert!((result.value.amount() - 1_021.118_055_555_555_6).abs() < 1e-8);
-    assert!((result.measures["dv01"] + 0.051_055_902_799_051_07).abs() < 1e-8);
+    assert!((result.get_measures()["dv01"] + 0.051_055_902_799_051_07).abs() < 1e-8);
 }
 
 #[test]
@@ -1779,8 +1783,8 @@ fn convertible_buyer_settling_at_or_after_maturity_receives_no_exercise_value() 
             )
             .expect("settlement price");
         assert!((result.value.amount() - 1_525.0).abs() < 1e-8, "{as_of}");
-        assert_eq!(result.measures["clean_price"], 0.0, "{as_of}");
-        assert_eq!(result.measures["accrued"], 0.0, "{as_of}");
+        assert_eq!(result.get_measures()["clean_price"], 0.0, "{as_of}");
+        assert_eq!(result.get_measures()["accrued"], 0.0, "{as_of}");
     }
 }
 
@@ -1802,7 +1806,7 @@ fn convertible_jump_to_default_has_no_recovery_on_the_mandatory_date() {
         )
         .expect("jump to default");
     // Ten shares and a USD 25 coupon two days out at 5% hazard are lost.
-    let jump = result.measures["jump_to_default"];
+    let jump = result.get_measures()["jump_to_default"];
     assert!((jump + 1_524.993_151_623_108).abs() < 1e-8, "{jump}");
 }
 
@@ -1849,10 +1853,10 @@ fn convertible_settlement_transfers_only_undelivered_claims() {
                 "{model:?} {as_of}"
             );
             assert!(
-                (result.measures["clean_price"] - buyer).abs() < 1e-8,
+                (result.get_measures()["clean_price"] - buyer).abs() < 1e-8,
                 "{model:?} {as_of}"
             );
-            assert_eq!(result.measures["accrued"], 0.0);
+            assert_eq!(result.get_measures()["accrued"], 0.0);
         };
         let mut bond = lagged_coupon_bond();
         bond.conversion.policy = ConversionPolicy::MandatoryOn(exercise);
@@ -2181,7 +2185,7 @@ fn maturity_day_pv_excludes_the_flows_paid_that_day() {
             PricingOptions::default(),
         )
         .expect("theta")
-        .measures["theta"];
+        .get_measures()["theta"];
     let expected_theta = 0.140_401_342_154_286_57;
     assert!(
         (theta - expected_theta).abs() < 1e-6,
@@ -2382,9 +2386,9 @@ fn convertible_clean_price_excludes_cash_paid_before_settlement() {
         )
         .expect("clean price");
     assert!(
-        (result.measures["clean_price"] - expected_clean).abs() < 1e-8,
+        (result.get_measures()["clean_price"] - expected_clean).abs() < 1e-8,
         "{} != {expected_clean}",
-        result.measures["clean_price"]
+        result.get_measures()["clean_price"]
     );
 }
 

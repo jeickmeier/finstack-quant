@@ -42,7 +42,7 @@ fn test_theta_lagged_cpi_reference() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta_analytic = *result.measures.get("theta").unwrap();
+    let theta_analytic = *result.get_measures().get("theta").unwrap();
 
     // Offline USD/day for one calendar day of discount carry, holding the CPI snapshot fixed.
     // October 2024 fixing, October 2029 projection, January 2030 payment.
@@ -85,7 +85,7 @@ fn test_theta_reasonable_magnitude() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     // One day of ACT/365F discount carry at 4% on the 2% fixed swap.
     assert!(
@@ -126,7 +126,7 @@ fn test_theta_zero_for_matured_swap() {
         )
         .unwrap();
 
-    let theta = result.measures.get("theta").unwrap().abs();
+    let theta = result.get_measures().get("theta").unwrap().abs();
 
     // Matured swap should have near-zero theta
     assert!(

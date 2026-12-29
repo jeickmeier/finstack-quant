@@ -131,7 +131,7 @@ fn corporate_abl_collateral_borrowing_base_caps_availability_and_keeps_fees_on_c
             Default::default(),
         )
         .expect("available_capacity metric");
-    let avail = priced.measures[&MetricId::custom("available_capacity")];
+    let avail = priced.get_measures()[&MetricId::custom("available_capacity")];
     assert!(
         (avail - 3_000_000.0).abs() < 1e-2,
         "available_capacity must use min(commitment, bb) - drawn = 3M, got {avail}"

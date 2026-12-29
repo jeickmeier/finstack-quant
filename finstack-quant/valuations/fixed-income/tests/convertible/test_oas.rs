@@ -118,7 +118,7 @@ fn oas(
             &[MetricId::Oas],
             PricingOptions::default().with_model(model),
         )
-        .map(|result| result.measures["oas"])
+        .map(|result| result.get_measures()["oas"])
 }
 
 /// The quotes are those of an independent two-component lattice at 35,072 steps

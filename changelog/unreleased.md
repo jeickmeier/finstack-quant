@@ -93,6 +93,20 @@
 - **`TermLoan::prepayment_price` (Rust):** the clean price per unit of principal
   a borrower pays to prepay on a date.
 - Prepayments of loans without a call schedule, and of revolvers, are unchanged.
+### Valuation results and historical risk
+
+- **Breaking change.** Construct `MarketHistory(base_date, scenarios)` with
+  the exact sample to replay. Rust, Python and WASM no longer accept
+  `window_days`. Each supplied scenario has equal weight.
+- **Breaking change.** Rust callers read `ValuationResult` measures and
+  conventions through `get_measures()` and `get_metric_conventions()`.
+  Both `set_measure` and `with_measures` reject non-finite values.
+  Portfolio reports retain failed risk batches in `degraded_positions`.
+  The obsolete `skipped_metrics` field and `values_skipped` column are gone.
+- Optional cashflow explanations report `total_entries` before truncation.
+  If decomposition fails, the trace contains `unavailable_reason` and no
+  rows, even with a zero entry limit. The price remains available.
+  Standalone cashflow export still returns the error.
 
 ### Statements: hedge settlements, distress totals and typed analytics cells
 
@@ -5152,7 +5166,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **Typed historical-VaR scenarios (Python):** `RiskFactorType` (factories `discount_rate`,
   `forward_rate`, `credit_spread`, `equity_spot`, `fx_spot`, `implied_vol`), `RiskFactorShift(factor,
   shift)` and `MarketScenario(date, shifts, *, unshifted_hazard_policies=)` in
-  `valuations.instruments`; `MarketHistory(base_date, window_days, scenarios)` takes them (or their wire
+  `valuations.instruments`; `MarketHistory(base_date, scenarios)` takes them (or their wire
   form). WASM uses the generated types.
 - **Liquidity VaR from a return VaR:** `models::liquidity::lvar_bangia_from_return_var(var_return,
   position_value, stressed_spread)` states the VaR as `var_return × |position_value|` before the Bangia

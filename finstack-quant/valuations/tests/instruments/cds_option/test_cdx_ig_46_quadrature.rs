@@ -37,14 +37,15 @@ fn cdx_ig_46_default_uses_the_market_model_for_value_and_risk() {
     assert_ne!(default.value, dated.value);
     for metric in metrics {
         assert_eq!(
-            default.measures[&metric], explicit.measures[&metric],
+            default.get_measures()[&metric],
+            explicit.get_measures()[&metric],
             "{metric}"
         );
-        assert!(dated.measures[&metric].is_finite(), "{metric}");
+        assert!(dated.get_measures()[&metric].is_finite(), "{metric}");
     }
     assert_ne!(
-        default.measures[&MetricId::ParSpread],
-        dated.measures[&MetricId::ParSpread]
+        default.get_measures()[&MetricId::ParSpread],
+        dated.get_measures()[&MetricId::ParSpread]
     );
 }
 

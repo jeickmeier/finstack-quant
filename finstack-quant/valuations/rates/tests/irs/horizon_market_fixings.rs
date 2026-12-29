@@ -136,7 +136,7 @@ fn theta(instrument: &dyn Instrument, market: &MarketContext, as_of: Date) -> f6
     instrument
         .price_with_metrics(market, as_of, &[MetricId::Theta], PricingOptions::default())
         .expect("theta")
-        .measures["theta"]
+        .get_measures()["theta"]
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn metrics(
     ids.iter()
         .map(|id| {
             let value = *result
-                .measures
+                .get_measures()
                 .get(id.as_str())
                 .unwrap_or_else(|| panic!("{id} missing"));
             (id.clone(), value)

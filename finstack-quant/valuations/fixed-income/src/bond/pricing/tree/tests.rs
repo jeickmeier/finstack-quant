@@ -154,7 +154,7 @@ fn oas_metric_round_trip(bond: &Bond, oas_bp: f64) -> f64 {
                 .with_model(finstack_quant_valuations_core::pricer::ModelKey::Tree),
         )
         .expect("OAS metric");
-    result.measures["oas"]
+    result.get_measures()["oas"]
 }
 #[test]
 fn oas_metric_round_trips_a_tree_price_for_plain_and_callable_bonds() {

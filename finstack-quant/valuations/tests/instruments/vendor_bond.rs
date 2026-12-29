@@ -49,7 +49,7 @@ fn bdt_par_call_and_straight_leg_share_dated_cash_and_yield() {
             };
             check("npv", result.value.amount());
             for key in request {
-                check(&key, result.measures[key.as_str()]);
+                check(&key, result.get_measures()[key.as_str()]);
             }
         }
     }
@@ -86,9 +86,11 @@ fn bdt_zero_spread_is_recovered_from_the_independent_clean_quote() {
         )
         .expect("price and spread");
         assert!((result.value.amount() - price).abs() <= 1e-5);
-        assert!(result.measures["oas"].abs() <= 1e-10);
-        assert!((result.measures["embedded_option_value"] - holder).abs() <= 1e-5);
-        assert!((result.measures["option_free_ytm"] - 0.050_620_198_810_761_24).abs() <= 1e-10);
+        assert!(result.get_measures()["oas"].abs() <= 1e-10);
+        assert!((result.get_measures()["embedded_option_value"] - holder).abs() <= 1e-5);
+        assert!(
+            (result.get_measures()["option_free_ytm"] - 0.050_620_198_810_761_24).abs() <= 1e-10
+        );
     }
 }
 
@@ -140,10 +142,10 @@ fn street_yield_uses_may_fifth_settlement_and_unadjusted_cash() {
             PricingOptions::default(),
         )
         .expect("settlement quote");
-        assert!((result.measures["accrued"] - 5_555.555_555_555_556).abs() <= 1e-7);
-        assert!((result.measures["dirty_price"] - dirty).abs() <= 1e-7);
+        assert!((result.get_measures()["accrued"] - 5_555.555_555_555_556).abs() <= 1e-7);
+        assert!((result.get_measures()["dirty_price"] - dirty).abs() <= 1e-7);
         for key in ["ytm", "option_free_ytm"] {
-            let actual = result.measures[key];
+            let actual = result.get_measures()[key];
             assert!(
                 (actual - ytm).abs() <= 1e-10,
                 "{clean}, {key}: {actual} vs {ytm}"

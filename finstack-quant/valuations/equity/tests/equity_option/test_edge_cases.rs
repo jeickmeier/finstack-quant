@@ -113,11 +113,11 @@ fn test_expired_option_greeks_are_static() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
-    let gamma = *result.measures.get("gamma").unwrap();
-    let vega = *result.measures.get("vega").unwrap();
-    let theta = *result.measures.get("theta").unwrap();
-    let rho = *result.measures.get("rho").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
+    let gamma = *result.get_measures().get("gamma").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
+    let rho = *result.get_measures().get("rho").unwrap();
 
     // A fixed cash-settlement payoff has no remaining equity delta.
     approx_eq(delta, 0.0, TIGHT_TOL, "Expired cash-settled call delta");
@@ -269,7 +269,7 @@ fn test_very_long_maturity() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let vega = *result.measures.get("vega").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
     assert_positive(vega, "Long dated vega");
 }
 

@@ -147,7 +147,7 @@ fn risk_uses_selected_model_and_declared_bump_units() {
             (MetricId::Inflation01, inflation01),
             (MetricId::InflationConvexity, gamma),
         ] {
-            let actual = result.measures[metric.as_str()];
+            let actual = result.get_measures()[metric.as_str()];
             assert!(
                 (actual - expected).abs() < 1e-8 * expected.abs().max(1.0),
                 "{model:?} {metric:?}: {actual} vs {expected}"
@@ -245,7 +245,7 @@ fn risk_retains_custom_registered_pricing_dispatch() {
             "{metric:?} bypassed the registered pricer"
         );
         assert!((custom.value.amount() - 54_200.799_216_149_31).abs() < 1e-7);
-        let actual = custom.measures[metric.as_str()];
+        let actual = custom.get_measures()[metric.as_str()];
         assert!((actual - expected).abs() < 1e-7 * expected.abs());
     }
 }
@@ -265,7 +265,7 @@ fn vega_is_per_vol_point() {
     let result = caplet
         .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
         .unwrap();
-    let vega = *result.measures.get("vega").unwrap();
+    let vega = *result.get_measures().get("vega").unwrap();
 
     // Offline Black-76 premiums at 1% and 3% lognormal volatility.
     let expected: f64 = 677.436_598_409_654_6;
@@ -320,7 +320,7 @@ fn test_gamma_positive_for_long_cap() {
             PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("inflation_convexity")
         .unwrap();
 
@@ -348,8 +348,8 @@ fn test_dv01_and_bucketed_dv01_reconcile() {
             PricingOptions::default(),
         )
         .unwrap();
-    let dv01 = *result.measures.get("dv01").unwrap();
-    let bucketed = *result.measures.get("bucketed_dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
+    let bucketed = *result.get_measures().get("bucketed_dv01").unwrap();
 
     // Parallel one-bp sensitivity on the ACT/365F payment horizon.
     assert!(
@@ -445,13 +445,13 @@ fn vega_uses_implied_vol_override_and_handles_low_vol_surfaces() {
     let override_vega = *overridden
         .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
     let surface_vega = *build_caplet()
         .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
     // The same ATM Black-76 sensitivity applies to both quote sources.
@@ -480,7 +480,7 @@ fn vega_uses_implied_vol_override_and_handles_low_vol_surfaces() {
             PricingOptions::default().with_model(ModelKey::Normal),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("vega")
         .unwrap();
     assert!(low_vol_vega.is_finite() && low_vol_vega > 0.0);

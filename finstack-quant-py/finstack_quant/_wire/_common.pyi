@@ -14059,6 +14059,11 @@ class ExplanationTrace(TypedDict):
     """
     Sequence of trace entries
     """
+    total_entries: NotRequired[int | None]
+    """
+    Number of reconciled pricing rows before truncation. Absent for
+    unavailable decompositions and traces without a cashflow ledger.
+    """
     truncated: NotRequired[bool | None]
     """
     Whether the trace was truncated due to size limits
@@ -14066,6 +14071,11 @@ class ExplanationTrace(TypedDict):
     type: str
     """
     Type of trace (e.g., "calibration", "pricing", "waterfall")
+    """
+    unavailable_reason: NotRequired[str | None]
+    """
+    Present when optional pricing decomposition failed. The price remains
+    valid, but there are no reconciled rows. Independent of the entry cap.
     """
 
 class ExprNodeMoneyLiteral(TypedDict):
@@ -15604,7 +15614,7 @@ class MetricFailure(TypedDict):
     An isolated risk calculation failed after the canonical model admitted PV.
 
     The failed batch publishes none of its measures. Values already supplied
-    by the base pricer remain in [`ValuationResult::measures`].
+    by the base pricer remain in [`ValuationResult::get_measures`].
     """
 
     cause: ErrorKind

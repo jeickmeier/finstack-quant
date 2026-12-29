@@ -31,18 +31,18 @@ fn test_bucketed_dv01_standard_fra() {
     for label in finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS {
         for curve in ["USD_OIS", "USD_LIBOR_3M"] {
             let key = format!("bucketed_dv01::{curve}::{label}");
-            let bucket = result.measures[key.as_str()];
+            let bucket = result.get_measures()[key.as_str()];
             assert!(bucket.is_finite(), "{key}");
             bucket_sum += bucket;
         }
     }
-    let reported_bucketed = result.measures["bucketed_dv01"];
+    let reported_bucketed = result.get_measures()["bucketed_dv01"];
     assert!(
         (bucket_sum - reported_bucketed).abs() <= 1e-8 * bucket_sum.abs().max(1.0),
         "per-bucket sum {bucket_sum} must match bucketed_dv01 {reported_bucketed}"
     );
     assert!((bucket_sum - DV01_1M).abs() < 1e-6);
-    assert!((result.measures["dv01"] - DV01_1M).abs() < 1e-6);
+    assert!((result.get_measures()["dv01"] - DV01_1M).abs() < 1e-6);
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn test_bucketed_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let bdv01_1m = *result_1m.measures.get("bucketed_dv01").unwrap();
+    let bdv01_1m = *result_1m.get_measures().get("bucketed_dv01").unwrap();
 
     let result_10m = fra_10m
         .price_with_metrics(
@@ -74,7 +74,7 @@ fn test_bucketed_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let bdv01_10m = *result_10m.measures.get("bucketed_dv01").unwrap();
+    let bdv01_10m = *result_10m.get_measures().get("bucketed_dv01").unwrap();
 
     assert!((bdv01_1m - DV01_1M).abs() < 1e-6);
     assert!((bdv01_10m - (-249.603_052_293_364_3)).abs() < 1e-5);

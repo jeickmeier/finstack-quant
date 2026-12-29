@@ -110,7 +110,10 @@ mod tests {
             )
             .expect("duration result");
         assert_eq!(
-            *result.measures.get("duration_mac").expect("duration_mac"),
+            *result
+                .get_measures()
+                .get("duration_mac")
+                .expect("duration_mac"),
             0.0
         );
     }

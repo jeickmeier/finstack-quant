@@ -109,7 +109,7 @@ fn test_theta_with_equal_fixed_and_continuous_projection_rates() {
         )
         .expect("five percent fixed");
     assert!((result.value.amount() - (-1_418.606_258_040_982)).abs() < 1e-8);
-    assert!((result.measures["theta"] - (-0.197_042_330_128_536_63)).abs() < 1e-8);
+    assert!((result.get_measures()["theta"] - (-0.197_042_330_128_536_63)).abs() < 1e-8);
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn test_theta_direction_for_underwater_swap() {
         )
         .expect("three percent fixed");
     assert!((result.value.amount() - (-90_492.872_594_236_19)).abs() < 1e-8);
-    assert!((result.measures["theta"] - (-12.569_327_376_728_643)).abs() < 1e-8);
+    assert!((result.get_measures()["theta"] - (-12.569_327_376_728_643)).abs() < 1e-8);
 }
 
 #[test]
@@ -151,6 +151,6 @@ fn test_theta_opposite_sides() {
                 PricingOptions::default(),
             )
             .expect("six percent projection");
-        assert!((result.measures["theta"] - expected).abs() < 1e-8);
+        assert!((result.get_measures()["theta"] - expected).abs() < 1e-8);
     }
 }

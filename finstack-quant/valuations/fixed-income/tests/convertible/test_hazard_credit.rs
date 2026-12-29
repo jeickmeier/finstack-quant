@@ -236,7 +236,7 @@ fn convertible_jump_to_default_is_recovery_of_face_less_value() {
             PricingOptions::default(),
         )
         .expect("jump to default");
-    let jump = result.measures["jump_to_default"];
+    let jump = result.get_measures()["jump_to_default"];
     assert!((jump + 668.955_140_350_768).abs() < 0.15, "{jump}");
     assert!(
         (jump + result.value.amount() - 400.0).abs() < 1e-9,

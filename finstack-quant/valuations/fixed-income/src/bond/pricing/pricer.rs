@@ -103,7 +103,7 @@ impl Pricer for BondPricer {
             })?,
         );
         if let Some(lsmc) = outcome.lsmc {
-            attach_mc_diagnostics(&mut result, &lsmc.estimate);
+            attach_mc_diagnostics(&mut result, &lsmc.estimate)?;
             result =
                 result.with_details(ValuationDetails::MonteCarlo(MonteCarloValuationDetails {
                     model_key: self.model,

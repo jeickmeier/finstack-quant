@@ -39,7 +39,7 @@ fn assert_par_spread_reprices_to_zero(
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let par_spread_bp = *result.measures.get("par_spread").unwrap();
+    let par_spread_bp = *result.get_measures().get("par_spread").unwrap();
     assert!(par_spread_bp.is_finite());
 
     let mut repriced = trs;
@@ -91,7 +91,7 @@ fn test_equity_trs_par_spread_is_finite() {
         .unwrap();
 
     // Assert
-    let par_spread = *result.measures.get("par_spread").unwrap();
+    let par_spread = *result.get_measures().get("par_spread").unwrap();
     assert!(par_spread.is_finite(), "Par spread should be finite");
 }
 
@@ -113,7 +113,7 @@ fn test_equity_trs_par_spread_calculation() {
         .unwrap();
 
     // Assert - Par spread should be finite and reasonable
-    let par_spread = *result.measures.get("par_spread").unwrap();
+    let par_spread = *result.get_measures().get("par_spread").unwrap();
     assert!(par_spread.is_finite(), "Par spread should be finite");
     assert!(
         par_spread.abs() < 1000.0,
@@ -140,7 +140,7 @@ fn test_fi_index_trs_par_spread_calculation() {
         .unwrap();
 
     // Assert
-    let par_spread = *result.measures.get("par_spread").unwrap();
+    let par_spread = *result.get_measures().get("par_spread").unwrap();
     assert!(par_spread.is_finite(), "Par spread should be finite");
 }
 
@@ -199,8 +199,8 @@ fn test_par_spread_sign_based_on_side() {
         .unwrap();
 
     // Assert - Par spreads should be opposite for receive vs pay
-    let par_receive = *result_receive.measures.get("par_spread").unwrap();
-    let par_pay = *result_pay.measures.get("par_spread").unwrap();
+    let par_receive = *result_receive.get_measures().get("par_spread").unwrap();
+    let par_pay = *result_pay.get_measures().get("par_spread").unwrap();
 
     // The spreads should be equal in magnitude, opposite in application context
     // Both are calculated from the same market, so they should be equal
@@ -232,7 +232,7 @@ fn test_equity_trs_financing_annuity_positive() {
         .unwrap();
 
     // Assert
-    let annuity = *result.measures.get("financing_annuity").unwrap();
+    let annuity = *result.get_measures().get("financing_annuity").unwrap();
     assert!(annuity > 0.0, "Financing annuity should be positive");
 }
 
@@ -254,7 +254,7 @@ fn test_fi_index_trs_financing_annuity_positive() {
         .unwrap();
 
     // Assert
-    let annuity = *result.measures.get("financing_annuity").unwrap();
+    let annuity = *result.get_measures().get("financing_annuity").unwrap();
     assert!(annuity > 0.0, "Financing annuity should be positive");
 }
 
@@ -281,7 +281,7 @@ fn test_financing_annuity_bounded_by_notional_times_tenor() {
         .unwrap();
 
     // Assert
-    let annuity = *result.measures.get("financing_annuity").unwrap();
+    let annuity = *result.get_measures().get("financing_annuity").unwrap();
     // One-year USD 10m annuity, allowing 5% for the accrual convention.
     assert!(annuity > 0.0 && annuity <= 10_500_000.0, "{annuity}");
 }
@@ -315,8 +315,8 @@ fn test_financing_annuity_increases_with_tenor() {
         .unwrap();
 
     // Assert
-    let annuity_1y = *result_1y.measures.get("financing_annuity").unwrap();
-    let annuity_2y = *result_2y.measures.get("financing_annuity").unwrap();
+    let annuity_1y = *result_1y.get_measures().get("financing_annuity").unwrap();
+    let annuity_2y = *result_2y.get_measures().get("financing_annuity").unwrap();
 
     assert!(
         annuity_2y > annuity_1y,
@@ -357,8 +357,8 @@ fn test_financing_annuity_scales_with_notional() {
         .unwrap();
 
     // Assert
-    let annuity_1m = *result_1m.measures.get("financing_annuity").unwrap();
-    let annuity_10m = *result_10m.measures.get("financing_annuity").unwrap();
+    let annuity_1m = *result_1m.get_measures().get("financing_annuity").unwrap();
+    let annuity_10m = *result_10m.get_measures().get("financing_annuity").unwrap();
 
     // ACT/360 accruals discounted at 90, 181, 273 and 365 days on the
     // log-linear USD curve. USD annuities checked to the cent.
@@ -388,7 +388,7 @@ fn test_equity_trs_ir01_positive() {
         .unwrap();
 
     // Assert
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
     // Receiving TR => pay financing => negative DV01 typically
     // Just check finite
     assert!(dv01.is_finite(), "DV01 should be finite");
@@ -414,7 +414,7 @@ fn test_fi_index_trs_ir01_positive() {
         .unwrap();
 
     // Assert
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
     assert!(dv01.is_finite(), "DV01 should be finite");
 }
 
@@ -451,8 +451,8 @@ fn test_ir01_scales_with_notional() {
         .unwrap();
 
     // Assert
-    let dv01_5m = *result_5m.measures.get("dv01").unwrap();
-    let dv01_25m = *result_25m.measures.get("dv01").unwrap();
+    let dv01_5m = *result_5m.get_measures().get("dv01").unwrap();
+    let dv01_25m = *result_25m.get_measures().get("dv01").unwrap();
 
     // Offline quarterly discounted TR and SOFR cashflows under paired
     // OIS and projection curve shifts of ±1 bp. Allow for FD roundoff. The
@@ -484,7 +484,7 @@ fn test_equity_trs_index_delta_zero_before_start_for_receive() {
         .unwrap();
 
     // Assert
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
     assert_eq!(delta, 0.0, "Pre-start TRS should have no spot delta");
 }
 
@@ -506,7 +506,7 @@ fn test_equity_trs_index_delta_zero_before_start_for_pay() {
         .unwrap();
 
     // Assert
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
     assert_eq!(delta, 0.0, "Pre-start TRS should have no spot delta");
 }
 
@@ -532,7 +532,7 @@ fn test_equity_trs_delta_magnitude_check() {
         )
         .unwrap();
 
-    let delta = *result.measures.get("delta").unwrap();
+    let delta = *result.get_measures().get("delta").unwrap();
 
     // Before the first reset the return is proportional, so changing
     // the index level leaves both the USD value and delta unchanged.
@@ -544,7 +544,7 @@ fn test_equity_trs_delta_magnitude_check() {
     let second = trs
         .price_with_metrics(&other, as_of, &[MetricId::Delta], Default::default())
         .unwrap();
-    assert_eq!(second.measures[&MetricId::Delta], 0.0);
+    assert_eq!(second.get_measures()[&MetricId::Delta], 0.0);
     assert_eq!(result.value, second.value);
 }
 
@@ -563,13 +563,13 @@ fn test_fi_index_trs_duration_dv01_based_on_duration() {
     let receive_dv01 = *receive
         .price_with_metrics(&market, as_of, &[MetricId::DurationDv01], options())
         .unwrap()
-        .measures
+        .get_measures()
         .get("duration_dv01")
         .unwrap();
     let pay_dv01 = *pay
         .price_with_metrics(&market, as_of, &[MetricId::DurationDv01], options())
         .unwrap()
-        .measures
+        .get_measures()
         .get("duration_dv01")
         .unwrap();
 
@@ -615,7 +615,7 @@ fn test_equity_trs_theta_calculation() {
         .unwrap();
 
     // Assert
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
     assert!(theta.is_finite(), "Theta should be finite");
 }
 
@@ -637,7 +637,7 @@ fn test_fi_index_trs_theta_calculation() {
         .unwrap();
 
     // Assert
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
     assert!(theta.is_finite(), "Theta should be finite");
 }
 
@@ -661,7 +661,7 @@ fn test_equity_trs_bucketed_dv01_calculation() {
         .unwrap();
 
     // Assert
-    let bucketed = *result.measures.get("bucketed_dv01").unwrap();
+    let bucketed = *result.get_measures().get("bucketed_dv01").unwrap();
     assert!(bucketed.is_finite(), "Bucketed DV01 should be finite");
 }
 
@@ -683,7 +683,7 @@ fn test_fi_index_trs_bucketed_dv01_calculation() {
         .unwrap();
 
     // Assert
-    let bucketed = *result.measures.get("bucketed_dv01").unwrap();
+    let bucketed = *result.get_measures().get("bucketed_dv01").unwrap();
     assert!(bucketed.is_finite(), "Bucketed DV01 should be finite");
 }
 
@@ -714,18 +714,24 @@ fn test_equity_trs_all_metrics_together() {
         .unwrap();
 
     // Assert - All metrics should be present and finite
-    assert!(result.measures.get("par_spread").unwrap().is_finite());
+    assert!(result.get_measures().get("par_spread").unwrap().is_finite());
     assert!(
         result
-            .measures
+            .get_measures()
             .get("financing_annuity")
             .unwrap()
             .is_finite()
     );
-    assert!(result.measures.get("dv01").unwrap().is_finite());
-    assert!(result.measures.get("delta").unwrap().is_finite());
-    assert!(result.measures.get("theta").unwrap().is_finite());
-    assert!(result.measures.get("bucketed_dv01").unwrap().is_finite());
+    assert!(result.get_measures().get("dv01").unwrap().is_finite());
+    assert!(result.get_measures().get("delta").unwrap().is_finite());
+    assert!(result.get_measures().get("theta").unwrap().is_finite());
+    assert!(
+        result
+            .get_measures()
+            .get("bucketed_dv01")
+            .unwrap()
+            .is_finite()
+    );
 }
 
 #[test]
@@ -753,18 +759,30 @@ fn test_fi_index_trs_all_metrics_together() {
         .unwrap();
 
     // Assert - All metrics should be present and finite
-    assert!(result.measures.get("par_spread").unwrap().is_finite());
+    assert!(result.get_measures().get("par_spread").unwrap().is_finite());
     assert!(
         result
-            .measures
+            .get_measures()
             .get("financing_annuity")
             .unwrap()
             .is_finite()
     );
-    assert!(result.measures.get("dv01").unwrap().is_finite());
-    assert!(result.measures.get("duration_dv01").unwrap().is_finite());
-    assert!(result.measures.get("theta").unwrap().is_finite());
-    assert!(result.measures.get("bucketed_dv01").unwrap().is_finite());
+    assert!(result.get_measures().get("dv01").unwrap().is_finite());
+    assert!(
+        result
+            .get_measures()
+            .get("duration_dv01")
+            .unwrap()
+            .is_finite()
+    );
+    assert!(result.get_measures().get("theta").unwrap().is_finite());
+    assert!(
+        result
+            .get_measures()
+            .get("bucketed_dv01")
+            .unwrap()
+            .is_finite()
+    );
 }
 
 // Metric Consistency Tests
@@ -792,13 +810,13 @@ fn test_par_spread_annuity_relationship() {
     // from the Jan 6 reset and
     // USD 214,309.9377950867 in floating coupons imply the spread in bp.
     approx_eq(
-        result.measures[&MetricId::ParSpread],
+        result.get_measures()[&MetricId::ParSpread],
         -16.578_535_030_447,
         0.01,
         "par spread (bp)",
     );
     approx_eq(
-        result.measures[&MetricId::FinancingAnnuity],
+        result.get_measures()[&MetricId::FinancingAnnuity],
         9_956_835.744_755_143,
         0.01,
         "USD annuity",
@@ -824,7 +842,7 @@ fn dividend01(
         finstack_quant_valuations::instruments::PricingOptions::default(),
     )
     .unwrap()
-    .measures
+    .get_measures()
     .get("dividend01")
     .unwrap()
 }

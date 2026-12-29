@@ -44,21 +44,24 @@ fn upfront_index_replays_each_implied_spread_for_rate_and_recovery_risk() {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .unwrap()
-            .measures
     };
     let actual = risks("HZ-INDEX");
     let expected = risks("HZ-PAR");
     assert!(
         expected
+            .get_measures()
             .keys()
             .any(|k| k.as_str().starts_with("bucketed_dv01::"))
     );
-    assert!(expected["dv01"].abs() > 1.0 && expected["recovery01"].abs() > 1.0);
-    for (key, value) in expected {
+    assert!(
+        expected.get_measures()["dv01"].abs() > 1.0
+            && expected.get_measures()["recovery01"].abs() > 1.0
+    );
+    for (key, value) in expected.get_measures() {
         assert!(
-            (actual[&key] - value).abs() < 0.0005,
+            (actual.get_measures()[key] - value).abs() < 0.0005,
             "{key}: {} vs {value}",
-            actual[&key]
+            actual.get_measures()[key]
         );
     }
     let hazard = market
@@ -151,8 +154,8 @@ fn test_dv01_scales_with_notional() {
         )
         .unwrap();
 
-    let dv01_10mm = *result_10mm.measures.get("dv01").unwrap();
-    let dv01_20mm = *result_20mm.measures.get("dv01").unwrap();
+    let dv01_10mm = *result_10mm.get_measures().get("dv01").unwrap();
+    let dv01_20mm = *result_20mm.get_measures().get("dv01").unwrap();
 
     // Independent 12-point coupon integration with 1.5% ACT/365F
     // hazard and 2.99% / 3.01% ACT/360 discount rates, USD per bp.
@@ -187,8 +190,8 @@ fn test_cs01_increases_with_maturity() {
         )
         .unwrap();
 
-    let cs01_3y = *result_3y.measures.get("cs01").unwrap();
-    let cs01_5y = *result_5y.measures.get("cs01").unwrap();
+    let cs01_3y = *result_3y.get_measures().get("cs01").unwrap();
+    let cs01_5y = *result_5y.get_measures().get("cs01").unwrap();
 
     assert_positive(cs01_5y, "Five-year CS01");
     assert!(
@@ -302,13 +305,13 @@ fn bucketed_cs01_quote_single_curve_uses_each_off_grid_replay_quote_once() {
         .expect("single-curve quote-space bucketed CS01");
     let prefix = "bucketed_cs01::HZ-INDEX::";
     let buckets: Vec<_> = result
-        .measures
+        .get_measures()
         .iter()
         .filter(|(key, _)| key.as_str().starts_with(prefix))
         .collect();
     // Independent ACT/360 secant bootstrap, 12-point coupon quadrature
     // and individual +/-1 bp pillar shocks. One cent for solver residuals.
-    let bucket_sum = result.measures["bucketed_cs01"];
+    let bucket_sum = result.get_measures()["bucketed_cs01"];
     let series_sum: f64 = buckets.iter().map(|(_, v)| **v).sum();
     let total_tol = 1e-6_f64.max(1e-10 * bucket_sum.abs());
     assert!(
@@ -316,7 +319,7 @@ fn bucketed_cs01_quote_single_curve_uses_each_off_grid_replay_quote_once() {
         "Bucketed CS01 stored total ({bucket_sum}) must equal per-pillar sum ({series_sum})"
     );
     assert!((bucket_sum - 4_440.400_338_615).abs() < 0.01);
-    assert!((result.measures["bucketed_cs01::HZ-INDEX::49m"] + 14.724_681_067).abs() < 0.01);
+    assert!((result.get_measures()["bucketed_cs01::HZ-INDEX::49m"] + 14.724_681_067).abs() < 0.01);
 
     assert_eq!(
         buckets.len(),
@@ -341,7 +344,7 @@ fn bucketed_cs01_quote_single_curve_uses_each_off_grid_replay_quote_once() {
     );
     relative_eq(
         bucket_sum,
-        result.measures[MetricId::Cs01.as_str()],
+        result.get_measures()[MetricId::Cs01.as_str()],
         0.02,
         "single-curve quote buckets vs parallel CS01",
     );
@@ -443,7 +446,7 @@ fn bucketed_cs01_quote_constituents_use_each_off_grid_replay_quote_once() {
     let curve_buckets = |curve_id: &str| {
         let prefix = format!("bucketed_cs01::{curve_id}::");
         result
-            .measures
+            .get_measures()
             .iter()
             .filter(|(key, _)| key.as_str().starts_with(&prefix))
             .collect::<Vec<_>>()
@@ -451,7 +454,7 @@ fn bucketed_cs01_quote_constituents_use_each_off_grid_replay_quote_once() {
     let hz1_buckets = curve_buckets("HZ1");
     let hz2_buckets = curve_buckets("HZ2");
     // Same independent quote bootstrap, equally weighted HZ1 and HZ2.
-    let bucket_sum = result.measures["bucketed_cs01"];
+    let bucket_sum = result.get_measures()["bucketed_cs01"];
     let series_sum: f64 = hz1_buckets
         .iter()
         .chain(hz2_buckets.iter())
@@ -467,8 +470,8 @@ fn bucketed_cs01_quote_constituents_use_each_off_grid_replay_quote_once() {
         "Bucketed CS01 stored total ({bucket_sum}) must equal constituent bucket sum ({series_sum})"
     );
     assert!((bucket_sum - 4_431.486_589_12).abs() < 0.01);
-    assert!((result.measures["bucketed_cs01::HZ1::49m"] + 7.362_340_533).abs() < 0.01);
-    assert!((result.measures["bucketed_cs01::HZ2::49m"] + 8.808_459_012).abs() < 0.01);
+    assert!((result.get_measures()["bucketed_cs01::HZ1::49m"] + 7.362_340_533).abs() < 0.01);
+    assert!((result.get_measures()["bucketed_cs01::HZ2::49m"] + 8.808_459_012).abs() < 0.01);
 
     assert_eq!(hz1_buckets.len(), expected_per_curve);
     assert_eq!(hz2_buckets.len(), expected_per_curve);
@@ -508,7 +511,7 @@ fn bucketed_cs01_quote_constituents_use_each_off_grid_replay_quote_once() {
     );
     relative_eq(
         bucket_sum,
-        result.measures[MetricId::Cs01.as_str()],
+        result.get_measures()[MetricId::Cs01.as_str()],
         0.02,
         "constituent quote buckets vs parallel CS01",
     );
@@ -536,9 +539,9 @@ fn test_bucketed_cs01_reconciles_to_parallel_constituents() {
         )
         .unwrap();
 
-    let cs01 = *result.measures.get("cs01").expect("cs01 present");
+    let cs01 = *result.get_measures().get("cs01").expect("cs01 present");
     let bucketed = *result
-        .measures
+        .get_measures()
         .get("bucketed_cs01")
         .expect("bucketed_cs01 present");
     assert!(
@@ -560,7 +563,7 @@ fn test_bucketed_cs01_reconciles_to_parallel_constituents() {
         let prefix = format!("bucketed_cs01::{issuer}::");
         assert_eq!(
             result
-                .measures
+                .get_measures()
                 .iter()
                 .filter(|(id, value)| id.as_str().starts_with(&prefix) && value.is_finite())
                 .count(),
@@ -598,10 +601,10 @@ fn test_all_risk_metrics_together() {
         )
         .unwrap();
 
-    assert!(result.measures.contains_key("risky_pv01"));
-    assert!(result.measures.contains_key("cs01"));
-    assert!(result.measures.contains_key("dv01"));
-    for (name, value) in &result.measures {
+    assert!(result.get_measures().contains_key("risky_pv01"));
+    assert!(result.get_measures().contains_key("cs01"));
+    assert!(result.get_measures().contains_key("dv01"));
+    for (name, value) in result.get_measures() {
         assert!(
             value.is_finite(),
             "Risk metric '{name}' is not finite: {value}"
@@ -629,7 +632,7 @@ fn test_recovery01_finite_and_nonzero() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap();
-    let recovery01 = *result.measures.get("recovery01").unwrap();
+    let recovery01 = *result.get_measures().get("recovery01").unwrap();
 
     assert!(
         recovery01.is_finite(),
@@ -661,7 +664,7 @@ fn test_recovery01_scales_with_notional() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("recovery01")
         .unwrap();
     let rec01_20mm = *idx_20mm
@@ -672,7 +675,7 @@ fn test_recovery01_scales_with_notional() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("recovery01")
         .unwrap();
 
@@ -709,7 +712,7 @@ fn metric(
 ) -> f64 {
     idx.price_with_metrics(ctx, as_of, std::slice::from_ref(&id), options)
         .unwrap_or_else(|err| panic!("{id:?}: {err}"))
-        .measures[&id]
+        .get_measures()[&id]
 }
 
 #[test]

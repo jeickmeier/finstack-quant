@@ -242,7 +242,7 @@ impl Pricer for LookbackOptionMcPricer {
 
         let mut result = ValuationResult::stamped(lookback.id(), as_of, pv);
         if let Some(estimate) = estimate {
-            finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(&mut result, &estimate);
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(&mut result, &estimate)?;
         }
         Ok(result)
     }

@@ -37,7 +37,12 @@ fn quantlib_parity_fra_implied_rate() {
             PricingOptions::default(),
         )
         .unwrap();
-    approx_eq(result.measures["par_rate"], 0.05, 1e-14, "implied rate");
+    approx_eq(
+        result.get_measures()["par_rate"],
+        0.05,
+        1e-14,
+        "implied rate",
+    );
 }
 
 #[test]
@@ -112,10 +117,10 @@ fn quantlib_parity_fra_dv01_sign_convention() {
     };
     let receive = risk(true);
     let pay = risk(false);
-    assert!(receive.measures["dv01"] < 0.0);
-    assert!(receive.measures["gamma"] > 0.0);
+    assert!(receive.get_measures()["dv01"] < 0.0);
+    assert!(receive.get_measures()["gamma"] > 0.0);
     for key in ["dv01", "gamma"] {
-        assert_eq!(receive.measures[key], -pay.measures[key]);
+        assert_eq!(receive.get_measures()[key], -pay.get_measures()[key]);
     }
 }
 

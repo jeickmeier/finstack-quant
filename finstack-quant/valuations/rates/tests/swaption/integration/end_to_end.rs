@@ -24,7 +24,7 @@ fn test_complete_pricing_workflow() {
         )
         .unwrap();
     assert!(
-        result_delta.measures.contains_key("delta"),
+        result_delta.get_measures().contains_key("delta"),
         "Step 2: Delta metric"
     );
 
@@ -51,12 +51,16 @@ fn test_complete_pricing_workflow() {
 
     // 7 requested metrics + the `theta_period_days` horizon stamp the theta
     // producer always emits alongside Theta .
-    assert!((result_all.measures["implied_vol"] - 0.25).abs() < 1e-6);
-    assert_eq!(result_all.measures.len(), 8, "Step 3: All metrics computed");
-    assert!(result_all.measures.contains_key("theta_period_days"));
+    assert!((result_all.get_measures()["implied_vol"] - 0.25).abs() < 1e-6);
+    assert_eq!(
+        result_all.get_measures().len(),
+        8,
+        "Step 3: All metrics computed"
+    );
+    assert!(result_all.get_measures().contains_key("theta_period_days"));
 
     // 4. Validate all metrics are finite
-    for (name, value) in &result_all.measures {
+    for (name, value) in result_all.get_measures() {
         assert!(value.is_finite(), "Metric {} should be finite", name);
     }
 }
@@ -94,8 +98,8 @@ fn test_portfolio_of_swaptions() {
             .unwrap();
 
         assert_approx_eq(result.value.amount(), pv, 1e-3, "PV");
-        assert_approx_eq(result.measures["delta"], delta, 1e-3, "delta");
-        assert_approx_eq(result.measures["vega"], vega, 1e-3, "vega");
+        assert_approx_eq(result.get_measures()["delta"], delta, 1e-3, "delta");
+        assert_approx_eq(result.get_measures()["vega"], vega, 1e-3, "vega");
     }
 }
 

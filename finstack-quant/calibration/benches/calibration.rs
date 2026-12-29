@@ -419,7 +419,7 @@ fn check_fra_risk(
     for result in results {
         assert_eq!(result.value.currency(), Currency::USD);
         let pv = result.value.amount();
-        let dv01 = result.measures[&MetricId::Dv01];
+        let dv01 = result.get_measures()[&MetricId::Dv01];
         assert!((pv - expected_pv).abs() < 0.10, "FRA PV {pv}");
         assert!((dv01 - expected_dv01).abs() < 0.10, "FRA DV01 {dv01}");
     }

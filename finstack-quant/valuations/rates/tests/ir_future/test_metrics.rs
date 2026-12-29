@@ -65,8 +65,8 @@ fn test_dv01_long_vs_short() {
         )
         .unwrap();
 
-    let dv01_long = *result_long.measures.get("dv01").unwrap();
-    let dv01_short = *result_short.measures.get("dv01").unwrap();
+    let dv01_long = *result_long.get_measures().get("dv01").unwrap();
+    let dv01_short = *result_short.get_measures().get("dv01").unwrap();
 
     // Signed dollar sensitivity of one contract to a 1 bp central
     // move of the 5% continuous ACT/360 projection, 92-day tenor.
@@ -105,8 +105,8 @@ fn test_dv01_multiple_contracts() {
         )
         .unwrap();
 
-    let dv01_single = *result_single.measures.get("dv01").unwrap();
-    let dv01_double = *result_double.measures.get("dv01").unwrap();
+    let dv01_single = *result_single.get_measures().get("dv01").unwrap();
+    let dv01_double = *result_double.get_measures().get("dv01").unwrap();
 
     assert!(
         (dv01_single - (-25.321_494_060_046_827)).abs() < 1e-6,
@@ -162,8 +162,8 @@ fn test_dv01_near_vs_far() {
         )
         .unwrap();
 
-    let dv01_near = *result_near.measures.get("dv01").unwrap();
-    let dv01_far = *result_far.measures.get("dv01").unwrap();
+    let dv01_near = *result_near.get_measures().get("dv01").unwrap();
+    let dv01_far = *result_far.get_measures().get("dv01").unwrap();
 
     // Both should be reasonable (tau-dependent, not time-dependent)
     assert!(dv01_near.abs() > 0.0);
@@ -195,8 +195,8 @@ fn test_theta_long_vs_short() {
         )
         .unwrap();
 
-    let theta_long = *result_long.measures.get("theta").unwrap();
-    let theta_short = *result_short.measures.get("theta").unwrap();
+    let theta_long = *result_long.get_measures().get("theta").unwrap();
+    let theta_short = *result_short.get_measures().get("theta").unwrap();
 
     // No cash margin change after a one-day roll on flat curves.
     assert!(theta_long.abs() < 1e-8, "{theta_long}");
@@ -221,8 +221,8 @@ fn test_all_metrics_together() {
         .unwrap();
 
     // All metrics should be present
-    assert!(result.measures.contains_key("dv01"));
-    assert!(result.measures.contains_key("theta"));
+    assert!(result.get_measures().contains_key("dv01"));
+    assert!(result.get_measures().contains_key("theta"));
     // PV is in result.value, not in measures
     assert!(result.value.amount().is_finite());
 }
@@ -242,10 +242,10 @@ fn test_bucketed_dv01_metric() {
         )
         .unwrap();
 
-    assert!(result.measures[MetricId::BucketedDv01.as_str()].is_finite());
+    assert!(result.get_measures()[MetricId::BucketedDv01.as_str()].is_finite());
     assert!(
         result
-            .measures
+            .get_measures()
             .keys()
             .any(|key| key.as_str().starts_with("bucketed_dv01::"))
     );
@@ -270,7 +270,7 @@ fn test_metrics_with_very_short_tau() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Futures DV01 is exchange tick economics, not face × remaining accrual.
     assert!(dv01.is_finite() && dv01.abs() > 0.0);
@@ -315,12 +315,12 @@ fn test_metrics_consistency() {
     let pv_with_metrics = result_dv01.value.amount();
     let pv_both = result_both.value.amount();
 
-    let dv01_separate = *result_dv01.measures.get("dv01").unwrap();
+    let dv01_separate = *result_dv01.get_measures().get("dv01").unwrap();
     assert!(
         dv01_separate.abs() > 10.0 && dv01_separate.abs() < 500.0,
         "Unexpected DV01 for a three-month USD 1M future: {dv01_separate}"
     );
-    let dv01_together = *result_both.measures.get("dv01").unwrap();
+    let dv01_together = *result_both.get_measures().get("dv01").unwrap();
 
     // Should be consistent
     assert!((pv_basic - pv_with_metrics).abs() < 1e-9);

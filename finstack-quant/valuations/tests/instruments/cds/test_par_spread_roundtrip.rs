@@ -304,7 +304,7 @@ fn test_cds_par_spread_calculation_consistency() {
         .expect("CDS pricing with metrics should succeed with correctly configured market");
 
     let calculated_par_spread =
-        result.measures[finstack_quant_valuations::metrics::MetricId::ParSpread.as_str()];
+        result.get_measures()[finstack_quant_valuations::metrics::MetricId::ParSpread.as_str()];
 
     // Calculated par spread should be close to the original 200bp used for calibration
     assert!(

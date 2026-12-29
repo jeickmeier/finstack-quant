@@ -102,7 +102,7 @@ fn test_bond_ytm_round_trip() {
 
     let pv = result.value.amount();
 
-    let ytm = result.measures[MetricId::Ytm.as_str()];
+    let ytm = result.get_measures()[MetricId::Ytm.as_str()];
     {
         // YTM should be a reasonable rate (between 0% and 20%)
         assert!(
@@ -157,8 +157,8 @@ fn test_bond_dv01_vs_duration() {
     // ACT/365F receipts at 4% continuous and compare to Street duration.
     // Allow small interpolation and T+1 settlement effects.
     assert!((result.value.amount() - 99.924).abs() < 0.01);
-    assert!((result.measures["duration_mod"] - 1.90074).abs() < 0.01);
-    assert!((result.measures["dv01"] + 0.019403).abs() < 0.0001);
+    assert!((result.get_measures()["duration_mod"] - 1.90074).abs() < 0.01);
+    assert!((result.get_measures()["dv01"] + 0.019403).abs() < 0.0001);
 }
 
 /// Test: Higher yield → lower price (fundamental bond pricing relationship).

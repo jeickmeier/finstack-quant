@@ -28,7 +28,7 @@ fn test_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01_1m = *result_1m.measures.get("dv01").unwrap();
+    let dv01_1m = *result_1m.get_measures().get("dv01").unwrap();
 
     let result_10m = fra_10m
         .price_with_metrics(
@@ -38,7 +38,7 @@ fn test_dv01_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01_10m = *result_10m.measures.get("dv01").unwrap();
+    let dv01_10m = *result_10m.get_measures().get("dv01").unwrap();
 
     // At-par 91-day ACT/360 deposit settled on day 91, signed USD/bp.
     approx_eq(dv01_1m, -24.960_305_229_336_43, 1e-6, "USD 1m DV01");
@@ -71,7 +71,7 @@ fn test_dv01_scales_with_tenor() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap()
         .abs();
@@ -84,7 +84,7 @@ fn test_dv01_scales_with_tenor() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap()
         .abs();
@@ -111,8 +111,8 @@ fn test_fra_pv01_matches_forward_pv01() {
         )
         .unwrap();
 
-    let pv01 = *result.measures.get("pv01").unwrap();
-    let forward_pv01 = *result.measures.get("forward_pv01").unwrap();
+    let pv01 = *result.get_measures().get("pv01").unwrap();
+    let forward_pv01 = *result.get_measures().get("forward_pv01").unwrap();
 
     assert_negative(pv01, "Receive-fixed FRA forward PV01 should be negative");
     approx_eq(
@@ -137,8 +137,8 @@ fn test_fra_dv01_is_not_pv01_for_off_market_fra() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
-    let pv01 = *result.measures.get("pv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
+    let pv01 = *result.get_measures().get("pv01").unwrap();
 
     assert!(
         (dv01 - pv01).abs() > 1e-6,
@@ -163,7 +163,7 @@ fn test_dv01_short_period() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     assert_finite(dv01, "Short period DV01 should be finite");
     // For short-period FRA (1 month), DV01 is smaller than for longer-period FRA
@@ -192,7 +192,7 @@ fn test_dv01_long_period() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     assert_finite(dv01, "Long period DV01 should be finite");
 }
@@ -232,7 +232,7 @@ fn test_dv01_different_day_counts() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap()
         .abs();
@@ -245,7 +245,7 @@ fn test_dv01_different_day_counts() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap()
-        .measures
+        .get_measures()
         .get("dv01")
         .unwrap()
         .abs();
@@ -271,7 +271,7 @@ fn test_pv01_standalone() {
         )
         .unwrap();
 
-    let pv01 = *result.measures.get("pv01").unwrap();
+    let pv01 = *result.get_measures().get("pv01").unwrap();
 
     assert_finite(pv01, "Standalone projection PV01 should be finite");
 }

@@ -35,7 +35,7 @@ fn test_implied_vol_recovers_premium_vol() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     // Assert solver converged (implied_vol > 0 indicates success)
     assert!(
@@ -76,7 +76,7 @@ fn test_implied_vol_atm_option() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     // Assert solver converged
     assert!(
@@ -112,7 +112,7 @@ fn test_implied_vol_itm_option() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     // Assert solver converged
     assert!(
@@ -148,7 +148,7 @@ fn test_implied_vol_otm_option() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     // Assert solver converged
     assert!(
@@ -184,7 +184,7 @@ fn test_implied_vol_short_dated() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     // Assert solver converged
     assert!(
@@ -220,7 +220,7 @@ fn test_implied_vol_long_dated() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     // Assert solver converged
     assert!(
@@ -256,7 +256,7 @@ fn test_implied_vol_high_volatility() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     // Assert solver converged
     assert!(
@@ -293,7 +293,7 @@ fn test_implied_vol_low_volatility() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     // Assert solver converged
     assert!(
@@ -396,7 +396,7 @@ fn test_implied_vol_with_dividends() {
         )
         .unwrap();
 
-    let implied_vol = *result.measures.get("implied_vol").unwrap();
+    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     // Assert solver converged
     assert!(

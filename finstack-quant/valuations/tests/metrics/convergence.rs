@@ -107,7 +107,7 @@ fn test_equity_option_instantaneous_analytical_greeks() {
                 PricingOptions::default(),
             )
             .unwrap();
-        let reported = result.measures[&id];
+        let reported = result.get_measures()[&id];
         assert!((direct - reported).abs() < 1e-10, "{id}: dispatch");
         assert!((reported - expected).abs() < 1e-10, "{id}: {reported}");
     }

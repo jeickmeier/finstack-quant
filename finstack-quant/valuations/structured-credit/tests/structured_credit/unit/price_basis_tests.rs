@@ -285,8 +285,8 @@ fn deal_level_price_uses_current_balances() {
             PricingOptions::default(),
         )
         .expect("deal pricing");
-    assert!((result.measures["dirty_price"] - result.value.amount()).abs() < 1e-6);
-    let dirty = result.measures["dirty_price_pct"];
+    assert!((result.get_measures()["dirty_price"] - result.value.amount()).abs() < 1e-6);
+    let dirty = result.get_measures()["dirty_price_pct"];
     // Offline quarterly 5% Act/360 bullet on USD 60M current face,
     // including the 2023-Q4 coupon paid January 2. NYSE following dates
     // and 5% continuous Act/365F discounts. Quote per USD 100.

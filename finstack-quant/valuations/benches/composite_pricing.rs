@@ -281,12 +281,12 @@ fn benchmark_nested_composites(c: &mut Criterion) {
                         assert_eq!(details.exposures.paths.len(), 9);
                         assert_eq!(details.leg_results.len(), leg_count);
                         if menu.is_empty() {
-                            assert!(result.measures.is_empty());
+                            assert!(result.get_measures().is_empty());
                         } else {
                             for (index, &(_, quantity, _)) in LEGS[..9].iter().enumerate() {
                                 let id = format!("LEG-{index}");
                                 let delta = MetricId::composite(&MetricId::Delta, &[&id]);
-                                assert_eq!(result.measures.get(&delta), Some(&quantity));
+                                assert_eq!(result.get_measures().get(&delta), Some(&quantity));
                             }
                         }
                     },

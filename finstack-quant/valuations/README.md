@@ -147,8 +147,8 @@ envelopes in [`../calibration/examples/market_bootstrap/`](../calibration/exampl
 ## Conventions that bite
 
 **Decimal vs f64.** `ValuationResult::value` is `Money` (Decimal-backed, currency
-tagged). Everything in `ValuationResult::measures` is `f64` and heterogeneous:
-currency amounts, currency-per-bump sensitivities, decimal rates, ratios, and
+tagged). The finite `f64` measures returned by `get_measures()` have different units.
+Currency amounts, currency-per-bump sensitivities, decimal rates, ratios, and
 counts all coexist. Interpret a measure through its `MetricId` contract, never by
 assuming it is money. Model internals (curves, vols, Greeks) are `f64`
 throughout. See [INVARIANTS.md §1](../../INVARIANTS.md).
@@ -296,7 +296,7 @@ assert!(pv > 0.0);
 
 // A fixed-rate bond loses value when rates rise, so DV01 is negative.
 let total_dv01 = result
-    .measures
+    .get_measures()
     .get(MetricId::BucketedDv01.as_str())
     .copied()
     .unwrap_or_default();
@@ -357,7 +357,7 @@ let metrics = vec![MetricId::Dv01]; // Parallel DV01
 let result = swap.price_with_metrics(&market, as_of, &metrics, PricingOptions::default())?;
 
 let dv01 = result
-    .measures
+    .get_measures()
     .get(MetricId::Dv01.as_str())
     .copied()
     .unwrap_or_default();
@@ -432,7 +432,7 @@ let result = option.price_with_metrics(&market, as_of, &metrics, PricingOptions:
 
 // Negative theta: a long option loses value as time passes.
 let theta = result
-    .measures
+    .get_measures()
     .get(MetricId::Theta.as_str())
     .copied()
     .unwrap_or_default();
@@ -506,7 +506,7 @@ let metrics = vec![
 
 let result = option.price_with_metrics(&market, as_of, &metrics, PricingOptions::default())?;
 
-let greek = |id: MetricId| result.measures.get(id.as_str()).copied().unwrap_or_default();
+let greek = |id: MetricId| result.get_measures().get(id.as_str()).copied().unwrap_or_default();
 
 // Greeks are scaled by the 100-unit contract size, so an at-the-money
 // call has delta near 50 rather than 0.5. Gamma and vega are positive

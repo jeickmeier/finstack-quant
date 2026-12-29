@@ -238,7 +238,7 @@ fn bench_option_greeks(c: &mut Criterion) {
                         assert!((result.value.amount() - reference.pv).abs() < 1e-8);
                         for (metric, expected) in GREEKS.iter().zip(reference.greeks) {
                             assert!(
-                                (result.measures[metric] - expected).abs() < 1e-8,
+                                (result.get_measures()[metric] - expected).abs() < 1e-8,
                                 "{metric}"
                             );
                         }
@@ -269,7 +269,7 @@ fn bench_greek_menus(c: &mut Criterion) {
         assert!((bundle.value.amount() - reference.pv).abs() < 1e-8);
         for (metric, expected) in GREEKS.iter().zip(reference.greeks) {
             assert!(
-                (bundle.measures[metric] - expected).abs() < 1e-8,
+                (bundle.get_measures()[metric] - expected).abs() < 1e-8,
                 "{metric}"
             );
         }
@@ -330,7 +330,8 @@ fn bench_option_bucketed_vega(c: &mut Criterion) {
                 // from separate ±0.01 shifts at each source node (linear vol).
                 assert!((result.value.amount() - EUROPEANS[2].1.pv).abs() < 1e-8);
                 assert!(
-                    (result.measures[&MetricId::BucketedVega] - 38.023_898_724_167_34).abs() < 1e-8
+                    (result.get_measures()[&MetricId::BucketedVega] - 38.023_898_724_167_34).abs()
+                        < 1e-8
                 );
                 let nodes = [
                     ("0.25y", [0.0; 5]),
@@ -340,7 +341,7 @@ fn bench_option_bucketed_vega(c: &mut Criterion) {
                 ];
                 assert_eq!(
                     result
-                        .measures
+                        .get_measures()
                         .keys()
                         .filter(|id| id.decode_components(&MetricId::BucketedVega).is_some())
                         .count(),
@@ -354,7 +355,7 @@ fn bench_option_bucketed_vega(c: &mut Criterion) {
                             &MetricId::BucketedVega,
                             &["EQUITY-VOL", expiry, strike],
                         );
-                        assert!((result.measures[&id] - expected).abs() < 1e-8, "{id}");
+                        assert!((result.get_measures()[&id] - expected).abs() < 1e-8, "{id}");
                     }
                 }
             },

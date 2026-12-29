@@ -74,9 +74,9 @@ fn test_modified_macaulay_duration_relationship() {
         )
         .unwrap();
 
-    let mac_dur = *result.measures.get("duration_mac").unwrap();
-    let mod_dur = *result.measures.get("duration_mod").unwrap();
-    let ytm = *result.measures.get("ytm").unwrap();
+    let mac_dur = *result.get_measures().get("duration_mac").unwrap();
+    let mod_dur = *result.get_measures().get("duration_mod").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
 
     // Ten USD 3 coupons and par, continuously discounted at 6%,
     // then solved on the semiannual Street clock from T+1 settlement.
@@ -133,8 +133,8 @@ fn test_yield_dv01_duration_price_relationship() {
         )
         .unwrap();
 
-    let mod_dur = *result.measures.get("duration_mod").unwrap();
-    let yield_dv01 = *result.measures.get("yield_dv01").unwrap();
+    let mod_dur = *result.get_measures().get("duration_mod").unwrap();
+    let yield_dv01 = *result.get_measures().get("yield_dv01").unwrap();
     let price = result.value.amount();
 
     assert!(

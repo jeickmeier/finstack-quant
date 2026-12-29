@@ -711,7 +711,7 @@ mod tests {
             )
             .expect("zero-vol FD Greeks should not fail");
         for metric in [MetricId::Vega, MetricId::Vanna, MetricId::Volga] {
-            let v = res.measures.get(&metric).copied();
+            let v = res.get_measures().get(&metric).copied();
             assert!(
                 v.is_some_and(f64::is_finite),
                 "expected finite {metric}, got {v:?}"

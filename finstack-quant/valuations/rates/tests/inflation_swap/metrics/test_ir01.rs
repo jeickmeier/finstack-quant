@@ -43,7 +43,7 @@ fn test_ir01_lagged_cpi_reference() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let dv01_analytic = *result.measures.get("dv01").unwrap();
+    let dv01_analytic = *result.get_measures().get("dv01").unwrap();
 
     // Offline USD/bp for a ±1bp continuous parallel rate shift on the ACT/365F discount curve.
     // October 2024 fixing, October 2029 projection, January 2030 payment.
@@ -86,7 +86,7 @@ fn test_ir01_sign_pay_fixed() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Same nominal discount shift on this fixed-rate leg, in USD/bp.
     assert!((dv01 - (-22.201_275_970_001_8)).abs() < 1e-6, "DV01 {dv01}");
@@ -124,7 +124,7 @@ fn test_ir01_sign_receive_fixed() {
         )
         .unwrap();
 
-    let dv01 = *result.measures.get("dv01").unwrap();
+    let dv01 = *result.get_measures().get("dv01").unwrap();
 
     // Same nominal discount shift on this fixed-rate leg, in USD/bp.
     assert!(

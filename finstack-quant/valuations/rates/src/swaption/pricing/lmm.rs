@@ -373,10 +373,10 @@ impl Pricer for BermudanSwaptionLmmPricer {
 
         let mut result = ValuationResult::stamped(swaption.id.as_str(), as_of, estimate.mean);
         if let Some(stderr) = estimate.stderr {
-            result.measures.insert(
+            result.set_measure(
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
                 stderr,
-            );
+            )?;
         }
         apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
         Ok(result)
@@ -506,7 +506,7 @@ mod tests {
                 "{option_type:?}: MC={actual} should match Black-76 analytical={black_analytic} within 3*SE={}",
                 3.0 * stderr
             );
-            assert!((result.measures["mc_stderr"] - stderr).abs() < 1e-6);
+            assert!((result.get_measures()["mc_stderr"] - stderr).abs() < 1e-6);
             assert!(
                 (actual - expected).abs() < 0.01,
                 "{option_type:?}: actual={actual}, expected={expected}"
@@ -770,7 +770,7 @@ mod tests {
         // The Hull-White tree pricer still publishes it from its own policy.
         let tree = price(ModelKey::HullWhite1F).expect("HW tree pricing");
         let value = tree
-            .measures
+            .get_measures()
             .get(MetricId::ExpectedExerciseTime.as_str())
             .copied()
             .expect("published expected exercise time");

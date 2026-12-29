@@ -25,7 +25,7 @@ fn test_theta_at_market_fra_near_zero() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     approx_eq(
         theta.abs(),
@@ -57,7 +57,7 @@ fn test_theta_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta_1m = *result_1m.measures.get("theta").unwrap();
+    let theta_1m = *result_1m.get_measures().get("theta").unwrap();
     // Offline 48-digit Decimal, fixed 6% against 5% simple ACT/360,
     // 91-day period settled in advance, 5% continuously compounded
     // discounting at 91 and 90 days. USD within repricing roundoff.
@@ -71,7 +71,7 @@ fn test_theta_scales_with_notional() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let theta_10m = *result_10m.measures.get("theta").unwrap();
+    let theta_10m = *result_10m.get_measures().get("theta").unwrap();
 
     approx_eq(theta_10m, 3.423_678_324_525_706_5, 1e-8, "USD 10m theta");
 }
@@ -96,7 +96,7 @@ fn test_theta_short_period() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     assert_finite(theta, "Short period theta should be finite");
 }
@@ -121,7 +121,7 @@ fn test_theta_long_period() {
         )
         .unwrap();
 
-    let theta = *result.measures.get("theta").unwrap();
+    let theta = *result.get_measures().get("theta").unwrap();
 
     assert_finite(theta, "Long period theta should be finite");
 }
@@ -140,7 +140,7 @@ fn test_theta_with_other_metrics() {
         )
         .unwrap();
 
-    assert!(result.measures.contains_key("theta"));
-    assert!(result.measures.contains_key("dv01"));
-    assert!(result.measures.contains_key("par_rate"));
+    assert!(result.get_measures().contains_key("theta"));
+    assert!(result.get_measures().contains_key("dv01"));
+    assert!(result.get_measures().contains_key("par_rate"));
 }

@@ -71,7 +71,10 @@ fn quoted_loan_breakeven_holds_the_spread_the_quote_implies() {
             PricingOptions::default(),
         )
         .expect("breakeven");
-    let (carry, breakeven) = (result.measures["carry_total"], result.measures["breakeven"]);
+    let (carry, breakeven) = (
+        result.get_measures()["carry_total"],
+        result.get_measures()["breakeven"],
+    );
     assert!((carry - 122521.544234).abs() < 1e-2, "carry={carry}");
     assert!(
         (breakeven - 42.950_202_839_751).abs() < 1e-5,

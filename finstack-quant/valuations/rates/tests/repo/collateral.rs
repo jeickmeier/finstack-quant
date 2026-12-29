@@ -22,7 +22,7 @@ fn coverage(
         &[MetricId::CollateralCoverage],
         PricingOptions::default(),
     )?;
-    Ok(result.measures[MetricId::CollateralCoverage.as_str()])
+    Ok(result.get_measures()[MetricId::CollateralCoverage.as_str()])
 }
 
 #[test]

@@ -393,16 +393,16 @@ fn test_lsmc_vs_tree_sanity() {
 
     // Check that LSMC diagnostics are present
     assert!(
-        lsmc_result.measures.contains_key("mc_stderr"),
+        lsmc_result.get_measures().contains_key("mc_stderr"),
         "LSMC result should contain stderr"
     );
-    assert_eq!(lsmc_result.measures["lsmc_num_paths"], 50_000.0);
+    assert_eq!(lsmc_result.get_measures()["lsmc_num_paths"], 50_000.0);
     assert!(
-        lsmc_result.measures.contains_key("lsmc_ci95_low"),
+        lsmc_result.get_measures().contains_key("lsmc_ci95_low"),
         "LSMC result should contain CI95 low"
     );
     assert!(
-        lsmc_result.measures.contains_key("lsmc_ci95_high"),
+        lsmc_result.get_measures().contains_key("lsmc_ci95_high"),
         "LSMC result should contain CI95 high"
     );
 
@@ -418,7 +418,7 @@ fn test_lsmc_vs_tree_sanity() {
         lsmc_pv
     );
 
-    let stderr = lsmc_result.measures["mc_stderr"];
+    let stderr = lsmc_result.get_measures()["mc_stderr"];
     assert!(stderr.is_finite() && stderr > 0.0);
     let discretization = 0.03 * HW_5PCT_120BP_USD;
     assert!(
@@ -732,13 +732,13 @@ fn lsmc_defaults_replay_and_match_tree() {
     );
     for key in ["mc_stderr", "lsmc_ci95_low", "lsmc_ci95_high"] {
         assert_eq!(
-            result.measures[key].to_bits(),
-            explicit.measures[key].to_bits(),
+            result.get_measures()[key].to_bits(),
+            explicit.get_measures()[key].to_bits(),
             "{key}"
         );
     }
-    assert_eq!(result.measures["lsmc_num_paths"], 50_000.0);
-    assert_eq!(result.measures["lsmc_seed"], 42.0);
+    assert_eq!(result.get_measures()["lsmc_num_paths"], 50_000.0);
+    assert_eq!(result.get_measures()["lsmc_seed"], 42.0);
 
     // Check refinement independently of the absolute quadrature target.
     let tree_values = [800, 1600].map(|tree_steps| {
@@ -757,7 +757,7 @@ fn lsmc_defaults_replay_and_match_tree() {
         tree_refinement < tree_budget,
         "tree refinement {tree_values:?} exceeds {tree_budget}"
     );
-    let stderr = result.measures["mc_stderr"];
+    let stderr = result.get_measures()["mc_stderr"];
     // Do not let a broken uncertainty estimate make the accuracy check pass.
     assert!(stderr.is_finite() && stderr > 0.0);
     assert!(stderr < swaption.notional.amount() * 1e-4);
@@ -878,7 +878,7 @@ fn bermudan_lsmc_grid_and_seed_acceptance() {
             });
             let result = pricer.price_dyn(&swaption, &market, as_of).unwrap();
             let value = result.value.amount();
-            let half_width = 2.5758293035489004 * result.measures["mc_stderr"];
+            let half_width = 2.5758293035489004 * result.get_measures()["mc_stderr"];
             assert!(
                 half_width < mc_budget,
                 "LSMC 99% half-width {half_width} exceeds {mc_budget}"

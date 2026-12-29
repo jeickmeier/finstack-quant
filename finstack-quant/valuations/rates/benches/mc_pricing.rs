@@ -117,7 +117,7 @@ fn capture_result(
             ] {
                 assert!(
                     result
-                        .measures
+                        .get_measures()
                         .get(metric)
                         .expect("LSMC diagnostic")
                         .is_finite()
@@ -125,13 +125,13 @@ fn capture_result(
             }
             assert!(!config.mc.oos_lsmc);
             assert_eq!(
-                result.measures["lsmc_num_paths"],
+                result.get_measures()["lsmc_num_paths"],
                 config.mc.num_paths as f64
             );
-            assert_eq!(result.measures["lsmc_seed"], config.mc.seed as f64);
-            assert!(result.measures["mc_stderr"] >= 0.0);
-            assert!(result.measures["lsmc_ci95_low"] <= result.value.amount());
-            assert!(result.measures["lsmc_ci95_high"] >= result.value.amount());
+            assert_eq!(result.get_measures()["lsmc_seed"], config.mc.seed as f64);
+            assert!(result.get_measures()["mc_stderr"] >= 0.0);
+            assert!(result.get_measures()["lsmc_ci95_low"] <= result.value.amount());
+            assert!(result.get_measures()["lsmc_ci95_high"] >= result.value.amount());
         }
         serde_json::json!({
             "fixture": {
@@ -150,7 +150,7 @@ fn capture_result(
             "output": {
                 "value": result.value,
                 "value_bits": result.value.amount().to_bits(),
-                "measures": result.measures,
+                "measures": result.get_measures(),
             },
         })
     });
@@ -376,8 +376,8 @@ fn bench_lmm_consumer(c: &mut Criterion) {
                 |result| {
                     assert_usd_value(&result.value);
                     assert!(result.value.amount() > 0.0);
-                    assert!(result.measures.values().all(|value| value.is_finite()));
-                    assert!(result.measures.get("mc_stderr").is_some_and(|value| *value > 0.0));
+                    assert!(result.get_measures().values().all(|value| value.is_finite()));
+                    assert!(result.get_measures().get("mc_stderr").is_some_and(|value| *value > 0.0));
                     record::capture(&format!("mc_lmm_consumer/{suffix}"), || serde_json::json!({
                         "fixture": {
                             "as_of": as_of,
@@ -391,7 +391,7 @@ fn bench_lmm_consumer(c: &mut Criterion) {
                         "output": {
                             "value":result.value,
                             "value_bits":result.value.amount().to_bits(),
-                            "measures":result.measures,
+                            "measures":result.get_measures(),
                         },
                     }));
                 },

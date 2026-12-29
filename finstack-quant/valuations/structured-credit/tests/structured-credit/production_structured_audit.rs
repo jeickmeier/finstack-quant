@@ -217,7 +217,7 @@ fn production_waterfall_credit_enhancement_uses_current_collateral_and_cash() {
             Default::default(),
         )
         .expect("price with current balances and funded reserve");
-    let actual = result.measures[MetricId::AbsCreditEnhancement.as_str()];
+    let actual = result.get_measures()[MetricId::AbsCreditEnhancement.as_str()];
     // 100 collateral + 20 reserve supports 80 senior notes: 40 / 120 enhancement.
     assert!((actual - 33.333_333_333_333_336).abs() < 1e-12, "{actual}");
 }

@@ -739,7 +739,7 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     /// registered pricing path, pass [`PricingOptions::with_model`].
     ///
     /// PV is always returned in [`crate::results::ValuationResult::value`].
-    /// Requested metrics are stored in `ValuationResult::measures` and must be
+    /// Requested metrics are stored in `ValuationResult::get_measures` and must be
     /// interpreted using their [`crate::metrics::MetricId`] contracts. With
     /// [`PricingOptions::retain_base_on_metric_failure`], a failed enrichment
     /// batch publishes only the model's measures and records the failure in

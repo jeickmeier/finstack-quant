@@ -97,7 +97,7 @@ fn recovery01_is_the_central_difference_across_recalibrated_curves() {
     let recalibrated = bond
         .price_with_metrics(&market, AS_OF, &[MetricId::Recovery01], pricing_options())
         .expect("recovery01")
-        .measures["recovery01"];
+        .get_measures()["recovery01"];
     assert!(
         (recalibrated - expected).abs() < 1e-8,
         "{recalibrated} vs {expected}"
@@ -131,7 +131,7 @@ fn a_premium_bond_loses_when_recovery_rises_at_fixed_spreads() {
     let recovery01 = bond_with_coupon(0.12)
         .price_with_metrics(&market, AS_OF, &[MetricId::Recovery01], pricing_options())
         .expect("recovery01")
-        .measures["recovery01"];
+        .get_measures()["recovery01"];
     assert!(recovery01 < 0.0, "{recovery01}");
 }
 
@@ -139,7 +139,7 @@ fn recovery01(instrument: &dyn Instrument, market: &MarketContext) -> f64 {
     instrument
         .price_with_metrics(market, AS_OF, &[MetricId::Recovery01], pricing_options())
         .expect("recovery01")
-        .measures["recovery01"]
+        .get_measures()["recovery01"]
 }
 
 fn market_at(recovery: f64) -> MarketContext {

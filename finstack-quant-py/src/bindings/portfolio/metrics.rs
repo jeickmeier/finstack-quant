@@ -65,7 +65,6 @@ serde_getters!(
             aggregated = &s.inner.aggregated;
             subtotals = &s.inner.subtotals;
             by_position = &s.inner.by_position;
-            skipped_metrics = &s.inner.skipped_metrics;
         }
 );
 serde_repr!(PyPortfolioMetrics, "PortfolioMetrics");

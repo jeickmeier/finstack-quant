@@ -33,7 +33,7 @@ fn repriced_metric(
         finstack_quant_valuations_core::instruments::PricingOptions::default(),
     )?;
     result
-        .measures
+        .get_measures()
         .get(metric.as_str())
         .copied()
         .ok_or_else(|| {

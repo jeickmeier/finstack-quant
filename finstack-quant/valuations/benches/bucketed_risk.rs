@@ -297,15 +297,23 @@ fn create_credit_market() -> MarketContext {
 fn validate_metrics(result: &ValuationResult, metrics: &[MetricId], curves: &[&str]) {
     assert_eq!(result.value.currency(), Currency::USD);
     assert!(result.value.amount().is_finite());
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
     for metric in metrics {
-        assert!(result.measures.contains_key(metric), "missing {metric}");
+        assert!(
+            result.get_measures().contains_key(metric),
+            "missing {metric}"
+        );
         if metric == &MetricId::BucketedDv01 || metric == &MetricId::BucketedCs01 {
             let mut total = 0.0_f64;
             for curve_id in curves {
                 let prefix = format!("{metric}::{curve_id}::");
                 let buckets: Vec<_> = result
-                    .measures
+                    .get_measures()
                     .iter()
                     .filter(|(key, _)| key.as_str().starts_with(&prefix))
                     .collect();
@@ -313,7 +321,7 @@ fn validate_metrics(result: &ValuationResult, metrics: &[MetricId], curves: &[&s
                 assert!(buckets.iter().any(|(_, value)| **value != 0.0));
                 total += buckets.iter().map(|(_, value)| **value).sum::<f64>();
             }
-            let reported = result.measures[metric];
+            let reported = result.get_measures()[metric];
             assert_ne!(reported, 0.0);
             assert_eq!(
                 result.metric_series(metric).len(),
@@ -349,10 +357,10 @@ fn validate_rate_risk(result: &ValuationResult, metrics: &[MetricId], curves: &[
     };
     assert!((result.value.amount() - pv).abs() < 1e-7);
     if metrics.contains(&MetricId::Dv01) {
-        assert!((result.measures[&MetricId::Dv01] - parallel).abs() < 1e-7);
+        assert!((result.get_measures()[&MetricId::Dv01] - parallel).abs() < 1e-7);
     }
     if metrics.contains(&MetricId::BucketedDv01) {
-        assert!((result.measures[&MetricId::BucketedDv01] - bucketed).abs() < 1e-7);
+        assert!((result.get_measures()[&MetricId::BucketedDv01] - bucketed).abs() < 1e-7);
     }
 }
 
@@ -811,7 +819,7 @@ fn bench_quoted_credit_risk(c: &mut Criterion) {
                         &[MetricId::Cs01, MetricId::BucketedCs01],
                         &["CORP-HAZARD"],
                     );
-                    assert!(result.measures[&MetricId::Cs01] < 0.0);
+                    assert!(result.get_measures()[&MetricId::Cs01] < 0.0);
                 },
             );
         });

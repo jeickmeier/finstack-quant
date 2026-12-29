@@ -297,7 +297,7 @@ fn test_commodity_swap_delta_analytical() {
         .expect("should price with delta");
 
     let delta = result
-        .measures
+        .get_measures()
         .get(&MetricId::Delta)
         .expect("should have delta");
 

@@ -102,7 +102,7 @@ fn test_structured_credit_bucketed_dv01_computed() {
         .expect("bucketed DV01");
     assert_eq!(result.metric_series(&MetricId::BucketedDv01).len(), 11);
     assert!((result.value.amount() - 4_859_306.628_070_747).abs() < 1e-6);
-    assert!((result.measures["bucketed_dv01"] - (-1_015.640_217_717_325_3)).abs() < 1e-6);
+    assert!((result.get_measures()["bucketed_dv01"] - (-1_015.640_217_717_325_3)).abs() < 1e-6);
     for (tenor, expected) in [
         ("3m", -8.963_127_948_938_903),
         ("6m", -25.743_862_525_587_45),
@@ -118,7 +118,7 @@ fn test_structured_credit_bucketed_dv01_computed() {
     ] {
         let key = format!("bucketed_dv01::USD-OIS::{tenor}");
         assert!(
-            (result.measures[key.as_str()] - expected).abs() < 1e-6,
+            (result.get_measures()[key.as_str()] - expected).abs() < 1e-6,
             "{key}"
         );
     }
@@ -138,7 +138,7 @@ fn test_structured_credit_bucketed_cs01_reconciles_to_parallel() {
     assert_eq!(result.metric_series(&MetricId::BucketedCs01).len(), 11);
     for key in ["cs01", "cs01::TEST_ABS", "bucketed_cs01"] {
         assert!(
-            (result.measures[key] - (-995.364_597_097_519)).abs() < 1e-6,
+            (result.get_measures()[key] - (-995.364_597_097_519)).abs() < 1e-6,
             "{key}"
         );
     }
@@ -157,7 +157,7 @@ fn test_structured_credit_bucketed_cs01_reconciles_to_parallel() {
     ] {
         let key = format!("bucketed_cs01::TEST_ABS::{tenor}");
         assert!(
-            (result.measures[key.as_str()] - expected).abs() < 1e-6,
+            (result.get_measures()[key.as_str()] - expected).abs() < 1e-6,
             "{key}"
         );
     }

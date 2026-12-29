@@ -108,7 +108,7 @@ fn credit_spread_history_reuses_the_pricing_boundary_recalibration_provider() {
     )
     .expect("credit bond");
     bond.credit_curve_id = Some("ISSUER-A-CDS".into());
-    let history = MarketHistory::new(origin, 1, vec![shift]);
+    let history = MarketHistory::new(origin, vec![shift]);
     let result = bond
         .price_with_metrics(
             &market,
@@ -122,7 +122,7 @@ fn credit_spread_history_reuses_the_pricing_boundary_recalibration_provider() {
         .expect("historical full revaluation");
     // Independent chained USD-SOFR-OIS bootstrap + ISDA CDS bootstrap with
     // 40% daily fractional recovery of par on U.S. corporate semiannual cashflows.
-    let actual = result.measures["hvar"];
+    let actual = result.get_measures()["hvar"];
     assert!(
         (actual - (-992.76653735)).abs() < 0.01,
         "historical credit P&L {actual}"

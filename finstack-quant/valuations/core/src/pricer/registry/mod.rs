@@ -11,6 +11,5 @@ pub(crate) mod dispatch;
 #[cfg(test)]
 mod tests;
 
-pub(super) use dispatch::attach_metric_measures;
 #[cfg(test)]
 pub(super) use dispatch::{Pricer, PricerRegistry, PricingDispatch};

@@ -31,7 +31,10 @@ fn record(unrelated: usize, quote_override: bool) -> Value {
         )
         .expect("native Vanna consumer");
     let (_, expected) = fixture::REFERENCE_GREEKS;
-    let vanna = *result.measures.get(&MetricId::Vanna).expect("Vanna output");
+    let vanna = *result
+        .get_measures()
+        .get(&MetricId::Vanna)
+        .expect("Vanna output");
     assert!(vanna.is_finite());
     assert!((vanna - expected).abs() <= 1e-9 * expected.abs().max(1.0));
     assert_eq!(result.value.currency(), Currency::USD);
@@ -45,7 +48,7 @@ fn record(unrelated: usize, quote_override: bool) -> Value {
             .all(|&vol| vol == 0.20)
     );
     let measures: std::collections::BTreeMap<_, _> = result
-        .measures
+        .get_measures()
         .iter()
         .map(|(id, value)| (id.to_string(), bits(*value)))
         .collect();

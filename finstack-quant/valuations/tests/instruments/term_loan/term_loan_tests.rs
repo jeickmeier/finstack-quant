@@ -309,19 +309,19 @@ fn term_loan_oid_eir_amortization_schedule() {
         .unwrap();
 
     let eir = *result
-        .measures
+        .get_measures()
         .get("oid_eir_rate")
         .expect("EIR rate should be reported");
     assert!(eir > 0.05);
 
     let total_amort = *result
-        .measures
+        .get_measures()
         .get("oid_eir_amortization")
         .expect("amortization total should be reported");
     assert!(total_amort > 0.0);
 
     let has_series = result
-        .measures
+        .get_measures()
         .keys()
         .any(|k| k.as_str().starts_with("oid_eir_amortization::"));
     assert!(has_series);
@@ -544,12 +544,15 @@ fn term_loan_golden_pv_and_metrics() {
         .unwrap();
 
     // Verify YTM is computed and reasonable for a 5% fixed-rate loan
-    let ytm = result.measures.get("ytm").expect("YTM should be computed");
+    let ytm = result
+        .get_measures()
+        .get("ytm")
+        .expect("YTM should be computed");
     assert!(ytm > &0.03 && ytm < &0.10, "YTM sanity check: {}", ytm);
 
     // Verify DV01 is computed
     let dv01 = result
-        .measures
+        .get_measures()
         .get("dv01")
         .expect("DV01 should be computed");
     assert!(

@@ -46,7 +46,7 @@ impl Marginable for EquityTotalReturnSwap {
             PricingOptions::default(),
         )?;
         if as_of < self.schedule.reset_date_for(self.schedule.end)?
-            && let Some(&spot_delta) = result.measures.get(&MetricId::Delta)
+            && let Some(&spot_delta) = result.get_measures().get(&MetricId::Delta)
         {
             let scalar = market.get_price(&self.underlying.spot_id)?;
             let spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
@@ -71,7 +71,7 @@ impl Marginable for EquityTotalReturnSwap {
                 .zip(STANDARD_BUCKET_LABELS.iter())
             {
                 let key = MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
-                if let Some(&dv01) = result.measures.get(&key) {
+                if let Some(&dv01) = result.get_measures().get(&key) {
                     for (vertex, weight) in split_ir_tenor(tenor) {
                         if weight > 0.0 {
                             *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;

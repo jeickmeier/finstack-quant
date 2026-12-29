@@ -58,7 +58,7 @@ fn fx_spot_still_computes_its_registered_metrics() {
         .expect("registered FxSpot metrics must still compute");
     for metric in ["spot_rate", "base_amount"] {
         assert!(
-            result.measures.contains_key(metric),
+            result.get_measures().contains_key(metric),
             "registered metric `{metric}` must be present"
         );
     }

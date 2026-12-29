@@ -212,11 +212,11 @@ pub(super) fn metric_value(
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("metric should compute");
-    let value = result.measures[&metric];
+    let value = result.get_measures()[&metric];
     if metric == MetricId::RiskyPv01 {
-        assert_eq!(result.measures.get("risky_pv01"), Some(&value));
+        assert_eq!(result.get_measures().get("risky_pv01"), Some(&value));
     } else if metric == MetricId::Cs01 {
-        assert_eq!(result.measures.get("cs01"), Some(&value));
+        assert_eq!(result.get_measures().get("cs01"), Some(&value));
     }
     value
 }

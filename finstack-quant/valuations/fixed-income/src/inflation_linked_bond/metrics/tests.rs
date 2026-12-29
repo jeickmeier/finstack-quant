@@ -77,7 +77,7 @@ fn inflation_convexity_is_raw_dollar_second_derivative() {
         )
         .expect("price with metrics");
     let reported = *result
-        .measures
+        .get_measures()
         .get("inflation_convexity")
         .expect("inflation_convexity measure");
 
@@ -114,7 +114,7 @@ fn inflation_convexity_near_zero_base_pv_uses_tolerance() {
         )
         .expect("price with metrics");
     let reported = *result
-        .measures
+        .get_measures()
         .get("inflation_convexity")
         .expect("inflation_convexity measure");
 

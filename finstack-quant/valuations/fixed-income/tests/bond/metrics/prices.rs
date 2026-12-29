@@ -51,13 +51,13 @@ fn test_clean_price_from_quoted() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let clean = *result.measures.get("clean_price").unwrap();
+    let clean = *result.get_measures().get("clean_price").unwrap();
     assert!((clean - 78.0).abs() < 1e-10);
-    assert!((result.measures["clean_price_pct"] - 97.5).abs() < 1e-10);
+    assert!((result.get_measures()["clean_price_pct"] - 97.5).abs() < 1e-10);
     // USD 80 at 5%, one day of 30/360 accrued by T+1.
-    assert!((result.measures["accrued"] - 0.011111111111111111).abs() < 1e-10);
-    assert!((result.measures["dirty_price"] - 78.0111111111111).abs() < 1e-10);
-    assert!((result.measures["dirty_price_pct"] - 97.51388888888889).abs() < 1e-10);
+    assert!((result.get_measures()["accrued"] - 0.011111111111111111).abs() < 1e-10);
+    assert!((result.get_measures()["dirty_price"] - 78.0111111111111).abs() < 1e-10);
+    assert!((result.get_measures()["dirty_price_pct"] - 97.51388888888889).abs() < 1e-10);
 }
 
 #[test]
@@ -99,9 +99,9 @@ fn model_price_metrics_are_settlement_anchored() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let accrued = result.measures["accrued"];
-    let clean = result.measures["clean_price"];
-    let dirty = result.measures["dirty_price"];
+    let accrued = result.get_measures()["accrued"];
+    let clean = result.get_measures()["clean_price"];
+    let dirty = result.get_measures()["dirty_price"];
 
     // USD 2.50 semiannual coupons, Federal Reserve payment rolls, flat
     // continuous yield implied by the 5Y discount factor of 0.80.

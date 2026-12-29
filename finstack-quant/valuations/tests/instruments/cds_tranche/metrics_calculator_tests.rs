@@ -52,7 +52,7 @@ fn valuation_value_preserves_selected_pricer() {
     // 25%/30% base correlations, log-linear discounting. Seller USD.
     for result in [&ordinary, &selected] {
         assert!((result.value.amount() + 498_922.705_947_82).abs() < 0.01);
-        assert!(!result.measures.contains_key("model_upfront"));
+        assert!(!result.get_measures().contains_key("model_upfront"));
     }
     assert_eq!(selected.value, ordinary.value);
 }
@@ -76,7 +76,7 @@ fn test_risky_pv01_metric_via_price_with_metrics() {
     assert!(result.is_ok(), "Risky PV01 calculation should succeed");
     let valuation = result.unwrap();
     let spread_dv01 = *valuation
-        .measures
+        .get_measures()
         .get("risky_pv01")
         .expect("risky_pv01 should be in measures");
     assert!(spread_dv01.is_finite(), "Risky PV01 should be finite");
@@ -108,7 +108,7 @@ fn test_correlation_delta_metric_via_price_with_metrics() {
     );
     let valuation = result.unwrap();
     let corr_delta = *valuation
-        .measures
+        .get_measures()
         .get("correlation01")
         .expect("correlation01 should be in measures");
     assert!(corr_delta.is_finite(), "Correlation delta should be finite");
@@ -138,7 +138,7 @@ fn test_cs01_metric_via_price_with_metrics() {
     );
     let valuation = result.unwrap();
     let cs01 = *valuation
-        .measures
+        .get_measures()
         .get("cs01")
         .expect("cs01 should be in measures");
     assert!(cs01.is_finite(), "CS01 should be finite");
@@ -160,8 +160,8 @@ fn test_parallel_cs01_reconciles_with_bucketed_cs01() {
         )
         .unwrap();
 
-    let parallel = *result.measures.get("cs01").unwrap();
-    let bucket_total = *result.measures.get("bucketed_cs01").unwrap();
+    let parallel = *result.get_measures().get("cs01").unwrap();
+    let bucket_total = *result.get_measures().get("bucketed_cs01").unwrap();
     // Independent secant bootstrap of the four par quotes for each
     // +/-1 bp shock, followed by 180-point Legendre quadrature of the
     // conditional binomial loss. USD/bp to a cent for solver residuals.
@@ -176,7 +176,7 @@ fn test_parallel_cs01_reconciles_with_bucketed_cs01() {
     ] {
         let key = format!("bucketed_cs01::CDX.NA.IG.42::{label}");
         assert!(
-            (result.measures[key.as_str()] - expected).abs() < 0.01,
+            (result.get_measures()[key.as_str()] - expected).abs() < 0.01,
             "{key}"
         );
     }
@@ -208,7 +208,7 @@ fn test_par_spread_metric_via_price_with_metrics() {
     assert!(result.is_ok(), "Par spread calculation should succeed");
     let valuation = result.unwrap();
     let par_spread = *valuation
-        .measures
+        .get_measures()
         .get("par_spread")
         .expect("par_spread should be in measures");
     assert_finite_non_negative(par_spread, "Par spread");
@@ -233,7 +233,7 @@ fn test_expected_loss_metric_via_price_with_metrics() {
     assert!(result.is_ok(), "Expected loss calculation should succeed");
     let valuation = result.unwrap();
     let el = *valuation
-        .measures
+        .get_measures()
         .get("expected_loss")
         .expect("expected_loss should be in measures");
     assert_finite_non_negative(el, "Expected loss");
@@ -258,7 +258,7 @@ fn test_jump_to_default_metric_via_price_with_metrics() {
     assert!(result.is_ok(), "Jump-to-default calculation should succeed");
     let valuation = result.unwrap();
     let jtd = *valuation
-        .measures
+        .get_measures()
         .get("jump_to_default")
         .expect("jump_to_default should be in measures");
     // The 3-7% protection seller loses subordination on a default.
@@ -284,7 +284,7 @@ fn test_dv01_metric_via_price_with_metrics() {
     assert!(result.is_ok(), "DV01 calculation should succeed");
     let valuation = result.unwrap();
     let dv01 = *valuation
-        .measures
+        .get_measures()
         .get("dv01")
         .expect("dv01 should be in measures");
     // DV01 = PV(rate+1bp) - PV(base); sign depends on instrument structure
@@ -367,7 +367,7 @@ fn test_theta_metric_via_price_with_metrics() {
     );
     let valuation = result.unwrap();
     let theta = *valuation
-        .measures
+        .get_measures()
         .get("theta")
         .expect("theta should be in measures");
     assert!(theta.is_finite(), "Theta should be finite");
@@ -392,7 +392,7 @@ fn test_bucketed_dv01_metric_via_price_with_metrics() {
     assert!(result.is_ok(), "Bucketed DV01 calculation should succeed");
     let valuation = result.unwrap();
     let bucketed_dv01 = *valuation
-        .measures
+        .get_measures()
         .get("bucketed_dv01")
         .expect("bucketed_dv01 should be in measures");
     assert!(bucketed_dv01.is_finite(), "Bucketed DV01 should be finite");
@@ -433,16 +433,16 @@ fn test_calculate_multiple_metrics_simultaneously() {
 
     assert!(valuation.value.amount().is_finite(), "PV should be finite");
     assert!(
-        valuation.measures.len() >= metrics.len(),
+        valuation.get_measures().len() >= metrics.len(),
         "Should have at least all requested metrics (got {}, expected >= {})",
-        valuation.measures.len(),
+        valuation.get_measures().len(),
         metrics.len()
     );
 
-    assert!(valuation.measures.get("cs01").is_some());
-    assert!(valuation.measures.get("par_spread").is_some());
-    assert!(valuation.measures.get("expected_loss").is_some());
-    assert!(valuation.measures.get("jump_to_default").is_some());
+    assert!(valuation.get_measures().get("cs01").is_some());
+    assert!(valuation.get_measures().get("par_spread").is_some());
+    assert!(valuation.get_measures().get("expected_loss").is_some());
+    assert!(valuation.get_measures().get("jump_to_default").is_some());
 }
 
 #[ignore = "slow: covered by mise run rust-test --slow"]
@@ -482,10 +482,12 @@ fn test_all_standard_metrics_calculable() {
 
     for metric in all_metrics {
         let key = metric.as_str();
-        let metric_value = valuation
-            .measures
-            .get(key)
-            .unwrap_or_else(|| panic!("requested metric {key} missing: {:?}", valuation.measures));
+        let metric_value = valuation.get_measures().get(key).unwrap_or_else(|| {
+            panic!(
+                "requested metric {key} missing: {:?}",
+                valuation.get_measures()
+            )
+        });
         assert!(
             metric_value.is_finite(),
             "metric {key} should be finite, got {metric_value}"
@@ -597,16 +599,16 @@ fn test_metrics_order_independence() {
         .unwrap();
 
     // Assert: Results should be consistent regardless of order
-    let cs01_1 = *result_1.measures.get("cs01").unwrap();
-    let cs01_2 = *result_2.measures.get("cs01").unwrap();
+    let cs01_1 = *result_1.get_measures().get("cs01").unwrap();
+    let cs01_2 = *result_2.get_measures().get("cs01").unwrap();
     relative_eq(cs01_1, cs01_2, 1e-6, "CS01 should be order-independent");
 
-    let par_1 = *result_1.measures.get("par_spread").unwrap();
-    let par_2 = *result_2.measures.get("par_spread").unwrap();
+    let par_1 = *result_1.get_measures().get("par_spread").unwrap();
+    let par_2 = *result_2.get_measures().get("par_spread").unwrap();
     relative_eq(par_1, par_2, 1e-6, "Par spread should be order-independent");
 
-    let el_1 = *result_1.measures.get("expected_loss").unwrap();
-    let el_2 = *result_2.measures.get("expected_loss").unwrap();
+    let el_1 = *result_1.get_measures().get("expected_loss").unwrap();
+    let el_2 = *result_2.get_measures().get("expected_loss").unwrap();
     relative_eq(
         el_1,
         el_2,
@@ -645,9 +647,9 @@ fn test_price_with_metrics_returns_pv_and_metrics() {
 
     assert!(valuation.value.amount().is_finite(), "PV should be finite");
     assert!(
-        valuation.measures.len() >= metrics.len(),
+        valuation.get_measures().len() >= metrics.len(),
         "Should have at least all requested metrics (got {}, expected >= {})",
-        valuation.measures.len(),
+        valuation.get_measures().len(),
         metrics.len()
     );
 }
@@ -673,8 +675,8 @@ fn test_equity_tranche_metrics() {
     assert!(result.is_ok());
     let valuation = result.unwrap();
 
-    let par_spread = *valuation.measures.get("par_spread").unwrap();
-    let expected_loss = *valuation.measures.get("expected_loss").unwrap();
+    let par_spread = *valuation.get_measures().get("par_spread").unwrap();
+    let expected_loss = *valuation.get_measures().get("expected_loss").unwrap();
 
     assert_finite_non_negative(par_spread, "Equity par spread");
     assert_finite_non_negative(expected_loss, "Equity expected loss");
@@ -701,8 +703,8 @@ fn test_senior_tranche_metrics() {
     assert!(result.is_ok());
     let valuation = result.unwrap();
 
-    let par_spread = *valuation.measures.get("par_spread").unwrap();
-    let expected_loss = *valuation.measures.get("expected_loss").unwrap();
+    let par_spread = *valuation.get_measures().get("par_spread").unwrap();
+    let expected_loss = *valuation.get_measures().get("expected_loss").unwrap();
 
     assert_finite_non_negative(par_spread, "Senior par spread");
     assert_finite_non_negative(expected_loss, "Senior expected loss");
@@ -753,14 +755,14 @@ fn test_metrics_scale_with_notional() {
         .unwrap();
 
     // Assert: Dollar metrics should scale with notional
-    let el_10 = *result_10.measures.get("expected_loss").unwrap();
-    let el_20 = *result_20.measures.get("expected_loss").unwrap();
+    let el_10 = *result_10.get_measures().get("expected_loss").unwrap();
+    let el_20 = *result_20.get_measures().get("expected_loss").unwrap();
     // Independent 125-name conditional binomial, 256-point Gauss-Legendre integration.
     approx_eq(el_10, 6_987_417.174_82, 0.01, "USD 10m el");
     approx_eq(el_20, 13_974_834.349_639, 0.01, "USD 20m el");
 
-    let payout_10 = *result_10.measures.get("default_payout").unwrap();
-    let payout_20 = *result_20.measures.get("default_payout").unwrap();
+    let payout_10 = *result_10.get_measures().get("default_payout").unwrap();
+    let payout_20 = *result_20.get_measures().get("default_payout").unwrap();
     // Single 48 bp pool loss in the 0-3% equity tranche, paid by the seller.
     approx_eq(payout_10, -1_600_000.0, 1e-8, "USD 10m payout");
     approx_eq(payout_20, -3_200_000.0, 1e-8, "USD 20m payout");
@@ -798,7 +800,7 @@ fn test_recovery01_metric_via_price_with_metrics() {
     assert!(error.to_string().contains("calibration recipe"), "{error}");
 
     let recovery01 = *result
-        .measures
+        .get_measures()
         .get("recovery01")
         .expect("recovery01 should be in measures");
 
@@ -877,12 +879,12 @@ mod production_credit_audit {
             .expect("metrics");
         // Regression pin (1 bp central spread shock with recalibrated 5Y ISDA NA issuer hazard curves):
         // total = -4_268.465_485, ISSUER-A = -2_415.244_063, ISSUER-B = -1_853.221_422.
-        let cs01 = *result.measures.get("cs01").expect("CS01");
+        let cs01 = *result.get_measures().get("cs01").expect("CS01");
         assert!(
             (cs01 - (-4_268.465_485)).abs() < 1.0,
             "total dispersed CS01 mismatch: {cs01}"
         );
-        let bucketed = result.measures["bucketed_cs01"];
+        let bucketed = result.get_measures()["bucketed_cs01"];
         assert!((bucketed - cs01).abs() < 1e-4 * cs01.abs());
         // Each issuer has exactly one par quote. Its bucket and parallel
         // routes must publish the same risk on that issuer's own key.
@@ -901,7 +903,7 @@ mod production_credit_audit {
             component_sum += component;
             let prefix = format!("bucketed_cs01::{id}::");
             let &bucket = result
-                .measures
+                .get_measures()
                 .iter()
                 .find(|(key, _)| key.as_str().starts_with(&prefix))
                 .map(|(_, value)| value)
@@ -1001,13 +1003,18 @@ mod production_credit_audit {
         // total = -39_813.781_779, ISSUER-A = -11_383.662_298, ISSUER-B = -28_431.841_429.
         let result = risk([("ISSUER-A", 150.0, 0.4), ("ISSUER-B", 500.0, 0.25)]);
         let swapped = risk([("ISSUER-A", 500.0, 0.25), ("ISSUER-B", 150.0, 0.4)]);
-        let get = |key: &str| *result.measures.get(key).unwrap_or_else(|| panic!("{key}"));
+        let get = |key: &str| {
+            *result
+                .get_measures()
+                .get(key)
+                .unwrap_or_else(|| panic!("{key}"))
+        };
         let total = get("recovery01");
         assert!(
             (total - (-39_813.781_779)).abs() < 10.0,
             "total Recovery01 mismatch: {total}"
         );
-        assert!((total - swapped.measures["recovery01"]).abs() < 1e-6 * total.abs());
+        assert!((total - swapped.get_measures()["recovery01"]).abs() < 1e-6 * total.abs());
         assert!((get("recovery01::ISSUER-A") - get("recovery01::ISSUER-B")).abs() > 1e-6);
         for (key, other, expected_part) in [
             (
@@ -1026,7 +1033,7 @@ mod production_credit_audit {
                 (part - expected_part).abs() < 10.0,
                 "{key} mismatch: {part} vs {expected_part}"
             );
-            assert!((part - swapped.measures[other]).abs() < 1e-6 * part.abs().max(1e-9));
+            assert!((part - swapped.get_measures()[other]).abs() < 1e-6 * part.abs().max(1e-9));
         }
         // Recovery acts on each name separately, so the parts nearly add.
         let parts = get("recovery01::ISSUER-A") + get("recovery01::ISSUER-B");

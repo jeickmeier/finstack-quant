@@ -26,23 +26,23 @@ pub(super) fn apply(
     // rescaling valid. Require a matching horizon for every carry metric.
     let theta_horizon_days = inputs
         .val_t0
-        .measures
+        .get_measures()
         .get(MetricId::ThetaPeriodDays.as_str())
         .copied();
 
     let has_carry_total = inputs
         .val_t0
-        .measures
+        .get_measures()
         .get(MetricId::CarryTotal.as_str())
         .is_some();
     let has_theta = inputs
         .val_t0
-        .measures
+        .get_measures()
         .get(MetricId::Theta.as_str())
         .is_some();
     let has_coupon = inputs
         .val_t0
-        .measures
+        .get_measures()
         .get(MetricId::CouponIncome.as_str())
         .is_some();
     let has_carry = has_carry_total || has_theta || has_coupon;
@@ -90,7 +90,7 @@ pub(super) fn apply(
     let get_money = |id: MetricId, notes: &mut Vec<String>, flag: &mut bool| -> Option<Money> {
         inputs
             .val_t0
-            .measures
+            .get_measures()
             .get(id.as_str())
             .map(|value| factor_money_or_invalid(*value, inputs.ccy, id.as_str(), notes, flag))
     };
@@ -117,7 +117,11 @@ pub(super) fn apply(
             non_finite_detected,
         );
 
-        if let Some(carry_total) = inputs.val_t0.measures.get(MetricId::CarryTotal.as_str()) {
+        if let Some(carry_total) = inputs
+            .val_t0
+            .get_measures()
+            .get(MetricId::CarryTotal.as_str())
+        {
             attribution.carry = inputs.money(
                 *carry_total,
                 "carry total",
@@ -139,7 +143,7 @@ pub(super) fn apply(
             roll_down: roll_down.map(SourceLine::scalar),
             funding_cost,
         });
-    } else if let Some(theta) = inputs.val_t0.measures.get(MetricId::Theta.as_str()) {
+    } else if let Some(theta) = inputs.val_t0.get_measures().get(MetricId::Theta.as_str()) {
         attribution.carry = inputs.money(*theta, "carry/theta", attribution, non_finite_detected);
         // Theta is total-return: it includes the cash the instrument pays in
         // the window. Report that cash as income and only the price change as

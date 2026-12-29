@@ -181,7 +181,12 @@ fn validate_metrics(result: &ValuationResult, requested: &[MetricId]) {
             .unwrap_or_else(|| panic!("missing requested metric {metric}"));
         assert!(value.is_finite(), "non-finite requested metric {metric}");
     }
-    assert!(result.measures.values().all(|value| value.is_finite()));
+    assert!(
+        result
+            .get_measures()
+            .values()
+            .all(|value| value.is_finite())
+    );
 }
 
 // NPV Benchmarks by Deal Type

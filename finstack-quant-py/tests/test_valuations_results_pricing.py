@@ -294,6 +294,8 @@ def test_capture_scope_is_limited_to_the_base_price() -> None:
         assert result.price == baseline.price
         assert result.metrics == baseline.metrics
         assert result.explanation
+        assert result.explanation["total_entries"] == len(result.explanation["entries"])
+        assert "unavailable_reason" not in result.explanation
         assert result.capture.error
         assert result.capture.tree is None
         assert result.capture.paths is None
@@ -391,10 +393,13 @@ def test_market_history_typed_twin() -> None:
             ],
         },
     ]
-    history = MarketHistory(AS_OF, 2, scenarios)
+    history = MarketHistory(AS_OF, scenarios)
     assert len(history) == 2
     assert history.base_date == AS_OF
-    assert history.window_days == 2
+    assert set(json.loads(history.to_json())) == {"base_date", "scenarios"}
+    # schema-rejection-test: history length is defined solely by the sample.
+    with pytest.raises(ValueError, match="window_days"):
+        MarketHistory.from_json('{"base_date":"2024-01-15","window_days":2,"scenarios":[]}')
     assert history.scenarios[0]["date"] == "2024-01-12"
     assert pickle.loads(pickle.dumps(history)).to_json() == history.to_json()  # noqa: S301
 
@@ -674,7 +679,6 @@ def _rate_history() -> MarketHistory:
     ]
     return MarketHistory(
         AS_OF,
-        3,
         [
             {"date": "2024-01-12", "shifts": shift(0.0010)},
             {"date": "2024-01-11", "shifts": shift(-0.0005)},
@@ -727,7 +731,6 @@ def test_calculate_var_diversifies_offsetting_positions() -> None:
     ]
     history = MarketHistory(
         AS_OF,
-        3,
         [
             {"date": "2024-01-12", "shifts": shift(0.0010)},
             {"date": "2024-01-11", "shifts": shift(-0.0005)},
@@ -772,7 +775,7 @@ def test_calculate_var_config_model_and_result_round_trip() -> None:
     assert result.to_polars()["pnl"].to_list() == result.pnl_distribution
 
     empty_empty = calculate_var(
-        [], MarketContext(), MarketHistory(AS_OF, 0, []), AS_OF, config={"reporting_currency": "USD"}
+        [], MarketContext(), MarketHistory(AS_OF, []), AS_OF, config={"reporting_currency": "USD"}
     )
     assert (empty_empty.var, empty_empty.expected_shortfall, empty_empty.num_scenarios, empty_empty.tail_mass) == (
         None,
@@ -790,7 +793,7 @@ def test_calculate_var_config_model_and_result_round_trip() -> None:
     with pytest.raises(ValueError, match="strictly between"):
         calculate_var([_bond()], _market(), history, AS_OF, config={"confidence_level": 1.5})
     with pytest.raises(ValueError, match="at least one market scenario"):
-        calculate_var([_bond()], _market(), MarketHistory(AS_OF, 0, []), AS_OF)
+        calculate_var([_bond()], _market(), MarketHistory(AS_OF, []), AS_OF)
     with pytest.raises(ValueError, match="unknown field"):
         calculate_var([_bond()], _market(), history, AS_OF, config={"confidence": 0.99})
     with pytest.raises(ValueError, match="no_such_model"):
@@ -822,7 +825,6 @@ def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
     ]
     two_shock = MarketHistory(
         as_of,
-        2,
         [{"date": "2023-12-29", "shifts": shift(0.0010)}, {"date": "2023-12-28", "shifts": shift(-0.0005)}],
     )
     res = calculate_var([bond], market, two_shock, as_of)
@@ -835,7 +837,6 @@ def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
     # All-gain two-shock replay retains positive signed VaR and ES (no zero clipping).
     gains = MarketHistory(
         as_of,
-        2,
         [{"date": "2023-12-29", "shifts": shift(-0.0005)}, {"date": "2023-12-28", "shifts": shift(-0.0010)}],
     )
     gain_res = calculate_var([bond], market, gains, as_of)
@@ -848,7 +849,7 @@ def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
     single = calculate_var(
         [bond],
         market,
-        MarketHistory(as_of, 1, [{"date": "2023-12-29", "shifts": shift(0.0010)}]),
+        MarketHistory(as_of, [{"date": "2023-12-29", "shifts": shift(0.0010)}]),
         as_of,
     )
     assert single.var == single.pnl_distribution[0]

@@ -690,7 +690,7 @@ fn swaption_cube_forward_honors_single_curve_floating_payment_lag() {
             PricingOptions::default(),
         )
         .expect("underlying OIS par rate")
-        .measures["par_rate"];
+        .get_measures()["par_rate"];
     // Jul 2 expiry settles Jul 7 after Independence Day. One ACT/360
     // coupon accrues 365 days and both legs pay two business days later.
     // The discount cancels, giving (exp(.05)-1)*360/365.

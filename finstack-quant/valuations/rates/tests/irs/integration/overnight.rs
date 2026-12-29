@@ -420,7 +420,7 @@ fn sofr_swaps_accrue_both_legs_over_the_same_days_across_good_friday() {
             case.end,
             case.payer_value
         );
-        let par_rate = result.measures["par_rate"];
+        let par_rate = result.get_measures()["par_rate"];
         assert!(
             (par_rate - case.par_rate).abs() < 1e-14,
             "{}: {par_rate} vs {}",

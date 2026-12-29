@@ -53,7 +53,7 @@ Single-file modules:
 | `cashflow_export_schema` | JSON Schema coverage of `InstrumentCashflowEnvelope` and its row fields |
 | `default_attribute_consistency` | Static source audit over every instrument `types.rs`: builder defaults carry a matching `#[serde(default)]`, and no type stores the legacy full-override bag |
 | `field_units` | Field-unit tables (`results::*_field_units`) cover every field of each family result type in struct order |
-| `metric_request_contract` | Requested metrics on JSON pricing entry points either appear in `ValuationResult::measures` or return an error |
+| `metric_request_contract` | JSON pricing returns the requested metrics in `measures` or reports an error |
 | `payment_boundaries` | Period-cash boundary behaviour across payment dates |
 | `performance_context_bump` | Context-bump capture and direct-stencil contract (`tests/performance/context_bump.rs`) |
 | `phase2_strictness` | Persisted calibration steps reject unknown flattened fields |

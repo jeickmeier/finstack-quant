@@ -74,15 +74,17 @@ fn price_and_leg_metrics_build_each_schedule_once() {
             .price_with_metrics(&market, as_of, &metrics, Default::default())
             .unwrap();
         assert_eq!((FIXED_BUILDS.get(), FLOAT_BUILDS.get()), (1, 1));
-        let fixed = result.measures[&MetricId::PvFixed];
-        let floating = result.measures[&MetricId::PvFloat];
-        let annuity = result.measures[&MetricId::Annuity];
+        let fixed = result.get_measures()[&MetricId::PvFixed];
+        let floating = result.get_measures()[&MetricId::PvFloat];
+        let annuity = result.get_measures()[&MetricId::Annuity];
         assert!(fixed > 0.0 && floating > 0.0 && annuity > 0.0);
         assert!((result.value.amount() - expected).abs() < 1e-7);
         assert!((fixed - 1_780_741.690_365_832).abs() < 1e-7);
         assert!((floating - 1_996_286.746_449_373).abs() < 1e-7);
         assert!((annuity - 4.451_854_225_914_58).abs() < 1e-12);
-        assert!((result.measures[&MetricId::ParRate] - 0.044_841_691_689_472_6).abs() < 1e-15);
+        assert!(
+            (result.get_measures()[&MetricId::ParRate] - 0.044_841_691_689_472_6).abs() < 1e-15
+        );
     }
 }
 

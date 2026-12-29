@@ -130,7 +130,7 @@ fn test_option_all_greeks_determinism() {
     for metric in &metrics {
         let values: Vec<f64> = results
             .iter()
-            .map(|r| r.measures[metric.as_str()])
+            .map(|r| r.get_measures()[metric.as_str()])
             .collect();
 
         for i in 1..values.len() {

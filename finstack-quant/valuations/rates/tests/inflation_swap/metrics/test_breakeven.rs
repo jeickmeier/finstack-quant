@@ -67,10 +67,10 @@ fn test_breakeven_requires_configuration_and_measures_carry_shift() {
     // Zero fixed coupon, Oct 2024 CPI base, Oct 2029 projection.
     // One day's carry on the Jan 2030 USD payment at 4% continuous
     // discount, central 1 bp discount DV01, linear breakeven in bp.
-    assert!((result.measures["carry_total"] - 9.442_775_950_653_03).abs() < 1e-7);
-    assert!((result.measures["dv01"] - (-43.103_912_068_318_83)).abs() < 1e-7);
-    assert!((result.measures["breakeven"] - 0.219_070_044_864_754_3).abs() < 1e-10);
-    assert!((result.measures["par_rate"] - 0.020_204_451_280_863_678).abs() < 1e-12);
+    assert!((result.get_measures()["carry_total"] - 9.442_775_950_653_03).abs() < 1e-7);
+    assert!((result.get_measures()["dv01"] - (-43.103_912_068_318_83)).abs() < 1e-7);
+    assert!((result.get_measures()["breakeven"] - 0.219_070_044_864_754_3).abs() < 1e-10);
+    assert!((result.get_measures()["par_rate"] - 0.020_204_451_280_863_678).abs() < 1e-12);
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn test_par_rate_gives_zero_pv() {
         )
         .unwrap();
 
-    let par_rate = *result.measures.get("par_rate").unwrap();
+    let par_rate = *result.get_measures().get("par_rate").unwrap();
 
     // Create swap at par_rate
     let be_swap = InflationSwap::builder()
@@ -175,8 +175,8 @@ fn test_par_rate_increases_with_inflation() {
         )
         .unwrap();
 
-    let be_low = *result_low.measures.get("par_rate").unwrap();
-    let be_high = *result_high.measures.get("par_rate").unwrap();
+    let be_low = *result_low.get_measures().get("par_rate").unwrap();
+    let be_high = *result_high.get_measures().get("par_rate").unwrap();
 
     assert!(
         be_high > be_low,

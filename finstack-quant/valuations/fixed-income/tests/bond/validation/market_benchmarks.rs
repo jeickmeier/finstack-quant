@@ -75,7 +75,7 @@ fn test_bond_ytm_benchmark_1() {
         )
         .unwrap();
 
-    let ytm = *result.measures.get("ytm").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
 
     // Verify YTM is in expected range for this discount bond
     //
@@ -162,7 +162,7 @@ fn test_bond_ytm_benchmark_2_par_bond() {
         )
         .unwrap();
 
-    let ytm = *result.measures.get("ytm").unwrap();
+    let ytm = *result.get_measures().get("ytm").unwrap();
 
     // For par bond, YTM = coupon rate
     assert!(
@@ -221,7 +221,7 @@ fn test_bond_macaulay_duration_benchmark() {
         )
         .unwrap();
 
-    let mac_duration = *result.measures.get("duration_mac").unwrap();
+    let mac_duration = *result.get_measures().get("duration_mac").unwrap();
 
     // Expected: 4.312 years (Fabozzi benchmark)
     // Using RELATIVE tolerance (1%) for duration comparison
@@ -280,7 +280,7 @@ fn test_bond_modified_duration_benchmark() {
         )
         .unwrap();
 
-    let mod_duration = *result.measures.get("duration_mod").unwrap();
+    let mod_duration = *result.get_measures().get("duration_mod").unwrap();
 
     // Expected: 3.993 years (MacDur / (1 + y))
     // Using RELATIVE tolerance (1%) for duration comparison
@@ -343,8 +343,8 @@ fn test_bond_yield_dv01_market_standard() {
         )
         .unwrap();
 
-    let mod_duration = *result.measures.get("duration_mod").unwrap();
-    let yield_dv01 = *result.measures.get("yield_dv01").unwrap();
+    let mod_duration = *result.get_measures().get("duration_mod").unwrap();
+    let yield_dv01 = *result.get_measures().get("yield_dv01").unwrap();
     // Fabozzi annual par benchmark. Independent central 1 bp price
     // difference at 8% on five annual periods, in USD per USD 100.
     // The analytic benchmark permits the existing ACT/365F leap-day basis.
@@ -458,7 +458,7 @@ fn test_bond_zero_coupon_duration() {
         )
         .unwrap();
 
-    let mac_duration = *result.measures.get("duration_mac").unwrap();
+    let mac_duration = *result.get_measures().get("duration_mac").unwrap();
 
     // For zero coupon bond, duration = time to maturity (5 years).
     // Act365F from 2024-01-01 to 2029-01-01 yields 1827/365 ≈ 5.005 years.
@@ -513,7 +513,7 @@ fn test_bond_convexity_positive() {
         )
         .unwrap();
 
-    let convexity = *result.measures.get("convexity").unwrap();
+    let convexity = *result.get_measures().get("convexity").unwrap();
 
     // Convexity should be positive for non-callable bonds
     assert!(

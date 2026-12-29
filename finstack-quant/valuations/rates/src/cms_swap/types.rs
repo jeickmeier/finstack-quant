@@ -1104,12 +1104,14 @@ mod tests {
             )
             .expect("risk");
         let key = "bucketed_dv01::USD-LIBOR-3M::10y";
-        let actual = result.measures[key];
+        let actual = result.get_measures()[key];
         assert!(
             actual.abs() > 0.01,
             "CMS coupons project beyond payment: {actual}"
         );
-        assert!((result.measures["bucketed_dv01"] - result.measures["dv01"]).abs() < 0.01);
+        assert!(
+            (result.get_measures()["bucketed_dv01"] - result.get_measures()["dv01"]).abs() < 0.01
+        );
     }
 
     /// Independently calculated Hagan mean and Black-76 embedded caplet

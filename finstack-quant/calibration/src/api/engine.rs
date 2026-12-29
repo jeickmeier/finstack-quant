@@ -655,13 +655,12 @@ mod tests {
         let mut r1 =
             CalibrationReport::new(BTreeMap::new(), 0, true, "ok").with_success_tolerance(1e-8);
         r1.explanation = Some(ExplanationTrace {
-            trace_type: "calibration".to_string(),
             entries: vec![TraceEntry::ComputationStep {
                 name: "inner".to_string(),
                 description: "inner step".to_string(),
                 metadata: None,
             }],
-            truncated: None,
+            ..ExplanationTrace::new("calibration")
         });
         step_reports.insert("s1".to_string(), r1);
 

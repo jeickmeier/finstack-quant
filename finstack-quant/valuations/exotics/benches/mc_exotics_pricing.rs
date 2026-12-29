@@ -398,7 +398,7 @@ fn bench_barrier_option_fd_greeks(c: &mut Criterion) {
                 for metric in &greeks {
                     assert!(
                         result
-                            .measures
+                            .get_measures()
                             .get(metric)
                             .expect("requested Greek")
                             .is_finite()

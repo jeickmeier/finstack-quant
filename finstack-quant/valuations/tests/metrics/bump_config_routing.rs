@@ -52,7 +52,7 @@ fn measure<I: Instrument>(
         .price_with_metrics(market, as_of, std::slice::from_ref(&id), opts)
         .unwrap_or_else(|e| panic!("{id} should compute: {e}"));
     result
-        .measures
+        .get_measures()
         .get(&id)
         .copied()
         .unwrap_or_else(|| panic!("{id} missing from measures"))

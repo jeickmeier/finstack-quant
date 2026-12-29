@@ -1202,7 +1202,11 @@ fn note_cs01_keys_carry_the_derived_note_id_unescaped() {
             PricingOptions::default(),
         )
         .expect("note CS01");
-    let keys: Vec<&str> = result.measures.keys().map(|key| key.as_str()).collect();
+    let keys: Vec<&str> = result
+        .get_measures()
+        .keys()
+        .map(|key| key.as_str())
+        .collect();
     assert!(keys.contains(&"cs01::DV01-A"), "{keys:?}");
     assert!(keys.contains(&"bucketed_cs01::DV01-A::5y"), "{keys:?}");
     assert!(keys.iter().all(|key| !key.contains("_x")), "{keys:?}");
@@ -1224,7 +1228,7 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
                 PricingOptions::default(),
             )
             .expect("unquoted model CS01");
-        let value = result.measures[&MetricId::Cs01];
+        let value = result.get_measures()[&MetricId::Cs01];
         assert!((value - expected).abs() < 1e-6);
         assert_eq!(
             result.metric_series(&MetricId::Cs01),
@@ -1246,7 +1250,7 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
             );
         }
         for key in result
-            .measures
+            .get_measures()
             .keys()
             .filter(|key| key.as_str().contains("cs01"))
         {
@@ -1365,8 +1369,8 @@ fn standalone_note_uses_collateral_for_pool_metrics_and_own_cashflows_for_risk()
         .expect("parent pool");
     // Moody's B rating factor from credit_assumptions.v1.json.
     for priced in [&result, &parent] {
-        assert_eq!(priced.measures[&MetricId::CloWas], 325.0);
-        assert_eq!(priced.measures[&MetricId::CloWarf], 2_720.0);
+        assert_eq!(priced.get_measures()[&MetricId::CloWas], 325.0);
+        assert_eq!(priced.get_measures()[&MetricId::CloWarf], 2_720.0);
     }
 
     // Independent USD 90M bullet ledger. Quarterly coupons accrue at
@@ -1380,7 +1384,7 @@ fn standalone_note_uses_collateral_for_pool_metrics_and_own_cashflows_for_risk()
         (MetricId::DurationMod, 4.909_764_426_006_546_5, 1e-9),
         (MetricId::Convexity, 26.383_922_726_197_24, 1e-7),
     ] {
-        let actual = result.measures[&metric];
+        let actual = result.get_measures()[&metric];
         assert!(
             (actual - expected).abs() < tolerance,
             "{metric:?} {actual} vs {expected}"

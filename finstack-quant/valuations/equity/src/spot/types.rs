@@ -564,8 +564,11 @@ mod tests {
             )
             .expect("should succeed");
         assert_eq!(result.value.amount(), 10_000.0); // This is the market value (PV)
-        assert_eq!(result.measures.get("equity_price_per_share"), Some(&200.0));
-        assert_eq!(result.measures.get("equity_shares"), Some(&50.0));
+        assert_eq!(
+            result.get_measures().get("equity_price_per_share"),
+            Some(&200.0)
+        );
+        assert_eq!(result.get_measures().get("equity_shares"), Some(&50.0));
     }
 }
 

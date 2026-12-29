@@ -588,9 +588,9 @@ fn credit_index_cs01_uses_signed_spread_duration_independently_of_rate_duration(
             TOLERANCE_CENTS,
             "credit PV",
         );
-        assert_eq!(result.measures["cs01"], cs01);
-        assert_eq!(result.measures["cs01::HY-INDEX"], cs01);
-        assert_eq!(result.measures["duration_dv01"], dv01);
+        assert_eq!(result.get_measures()["cs01"], cs01);
+        assert_eq!(result.get_measures()["cs01::HY-INDEX"], cs01);
+        assert_eq!(result.get_measures()["duration_dv01"], dv01);
     }
 }
 
@@ -1160,7 +1160,10 @@ fn test_fi_index_trs_theta_across_a_financing_reset() {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap_or_else(|err| panic!("{compounding:?} theta across the start reset: {err}"));
-        assert!(result.measures["theta"].is_finite(), "{compounding:?}");
+        assert!(
+            result.get_measures()["theta"].is_finite(),
+            "{compounding:?}"
+        );
     }
 }
 
@@ -1202,7 +1205,7 @@ fn serde_rejects_invalid_and_expired_fi_trs_zero_risk() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("expired rate and spread duration risk");
-    assert_eq!(metrics.measures["duration_dv01"], 0.0);
-    assert_eq!(metrics.measures["cs01"], 0.0);
-    assert_eq!(metrics.measures["cs01::HY-INDEX"], 0.0);
+    assert_eq!(metrics.get_measures()["duration_dv01"], 0.0);
+    assert_eq!(metrics.get_measures()["cs01"], 0.0);
+    assert_eq!(metrics.get_measures()["cs01::HY-INDEX"], 0.0);
 }

@@ -118,7 +118,7 @@ mod tests {
             let theta = roll
                 .price_with_metrics(&market, start, &[MetricId::Theta], Default::default())
                 .expect("settlement theta")
-                .measures["theta"];
+                .get_measures()["theta"];
             assert!(theta.abs() < 1e-6, "settlement-day theta {theta}");
         }
     }
@@ -141,7 +141,7 @@ mod tests {
         let theta = roll
             .price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
             .expect("theta")
-            .measures["theta"];
+            .get_measures()["theta"];
 
         // Offline annuity-ratio valuation at 100 PSA on the linear
         // discount-factor curve, each leg's settlement month being PSA

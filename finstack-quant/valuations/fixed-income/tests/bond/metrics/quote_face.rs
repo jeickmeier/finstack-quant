@@ -65,7 +65,7 @@ fn measures<const N: usize>(bond: &Bond, as_of: Date, ids: [MetricId; N]) -> [f6
     let result = bond
         .price_with_metrics(&market(as_of), as_of, &ids, PricingOptions::default())
         .expect("bond metrics");
-    ids.map(|id| result.measures[&id])
+    ids.map(|id| result.get_measures()[&id])
 }
 
 #[track_caller]
@@ -333,9 +333,13 @@ fn discount_margin_of_an_amortizing_floater_uses_the_outstanding_principal() {
             PricingOptions::default(),
         )
         .expect("floater metrics");
-    assert_close(result.measures[&MetricId::CleanPrice], 866_250.0, 1e-6);
     assert_close(
-        result.measures[&MetricId::DiscountMargin],
+        result.get_measures()[&MetricId::CleanPrice],
+        866_250.0,
+        1e-6,
+    );
+    assert_close(
+        result.get_measures()[&MetricId::DiscountMargin],
         0.009_246_854_581_927_696,
         1e-9,
     );

@@ -162,7 +162,7 @@ pub(super) const BOND_DV01: f64 = -0.528338270311;
 
 fn check_discounting(result: &finstack_quant_valuations::results::ValuationResult) {
     assert!((result.value.amount() - BOND_PV).abs() < 1e-8);
-    assert!((result.measures["dv01"] - BOND_DV01).abs() < 1e-9);
+    assert!((result.get_measures()["dv01"] - BOND_DV01).abs() < 1e-9);
 }
 
 struct RichBondPricer;
@@ -267,7 +267,7 @@ fn metric_attachment_preserves_the_model_result_envelope() {
     assert_eq!(result.meta.rounding.output_scale(Currency::USD), 4);
     check_discounting(&result);
     // The extra model measure is one 30/360 day of 4% annual interest.
-    assert!((result.measures["accrued"] - 0.11111111111111).abs() < 1e-12);
+    assert!((result.get_measures()["accrued"] - 0.11111111111111).abs() < 1e-12);
 }
 
 /// Default discounting path parity:
@@ -498,11 +498,11 @@ fn composite_reuses_leaf_results_only_within_one_request() {
     let result = composite
         .price_with_metrics(&market, as_of, &[], options.clone())
         .unwrap();
-    let Some(ValuationDetails::Composite(detail)) = result.details else {
+    let Some(ValuationDetails::Composite(detail)) = &result.details else {
         panic!("composite valuation expected");
     };
     assert_eq!(calls.load(Ordering::SeqCst), 2);
-    assert!(result.measures.is_empty());
+    assert!(result.get_measures().is_empty());
     assert_eq!(detail.leg_results.len(), 2);
     assert_eq!(detail.leg_results[0].reporting_value.amount(), 100.0);
     assert_eq!(detail.leg_results[1].reporting_value.amount(), -90.0);
@@ -645,7 +645,7 @@ fn bond_hazard_rate_instrument_override_matches_registry() {
     // recovery of USD 400 at 2% intensity give USD 1,080.912367793.
     for result in [instrument_result, registry_result] {
         assert!((result.value.amount() - 1080.9123677927).abs() < 1e-8);
-        assert!((result.measures["dv01"] - (-0.488584659328)).abs() < 1e-9);
+        assert!((result.get_measures()["dv01"] - (-0.488584659328)).abs() < 1e-9);
     }
 }
 
@@ -719,7 +719,7 @@ impl Pricer for ConstantBondPricer {
                 )
                 .expect("valid money fixture"),
             )
-            .with_measures(self.measures.iter().cloned().collect()),
+            .with_measures(self.measures.iter().cloned().collect())?,
         )
     }
 }
@@ -761,7 +761,7 @@ fn custom_registry_values_distinguish_base_and_metric_repricing() {
 
     assert_eq!(result.value.amount(), 990.0);
     assert_eq!(
-        result.measures.get("dv01").copied(),
+        result.get_measures().get("dv01").copied(),
         Some(0.0),
         "custom registry must also drive metric repricing, not just base PV",
     );
@@ -810,9 +810,11 @@ fn metric_attachment_keeps_measures_supplied_by_the_model_result() {
         .expect("model result with its own measures");
 
     assert_eq!(result.value.amount(), 100.0);
-    assert_eq!(result.measures.get(&MetricId::Dv01), Some(&7.0));
+    assert_eq!(result.get_measures().get(&MetricId::Dv01), Some(&7.0));
     assert_eq!(
-        result.measures.get(&MetricId::custom("model_measure")),
+        result
+            .get_measures()
+            .get(&MetricId::custom("model_measure")),
         Some(&2.0)
     );
     assert_eq!(
@@ -842,7 +844,7 @@ fn instrument_model_override_controls_metric_repricing() {
     // Zero recovery, 2% constant hazard. Each scheduled amount pays
     // only upon survival to its USNY payment date.
     assert!((result.value.amount() - 1043.7642633767).abs() < 1e-8);
-    assert!((result.measures["dv01"] - (-0.479526862551)).abs() < 1e-9);
+    assert!((result.get_measures()["dv01"] - (-0.479526862551)).abs() < 1e-9);
     assert_eq!(
         calls.load(Ordering::Relaxed),
         3,
@@ -904,5 +906,5 @@ fn empty_metrics_does_not_alter_pv() {
 
     assert!((baseline.amount() - BOND_PV).abs() < 1e-8);
     assert!((with_metrics.value.amount() - BOND_PV).abs() < 1e-8);
-    assert!(with_metrics.measures.is_empty());
+    assert!(with_metrics.get_measures().is_empty());
 }

@@ -153,11 +153,14 @@ fn live_zero_cap_preserves_absolute_uncertainty_on_json_round_trip() {
         serde_json::from_str(&wire).expect("restore numeric diagnostics");
     assert_eq!(restored.value.amount(), 0.0);
     for id in ["mc_stderr", "mc_ci_95_low", "mc_ci_95_high"] {
-        assert_eq!(restored.measures.get(&MetricId::custom(id)), Some(&0.0));
+        assert_eq!(
+            restored.get_measures().get(&MetricId::custom(id)),
+            Some(&0.0)
+        );
     }
     assert!(
         !restored
-            .measures
+            .get_measures()
             .contains_key(&MetricId::custom("mc_relative_stderr"))
     );
 }
@@ -561,7 +564,10 @@ fn fixed_run_checks_precision_only_after_using_the_entire_budget() {
         .mc_target_ci_half_width = Some(f64::MAX);
     let result = pricer.price_dyn(&option, &market, as_of).unwrap();
     assert_eq!(result.value, baseline.value);
-    assert_eq!(result.measures[&MetricId::custom("mc_num_paths")], 5_100.0);
+    assert_eq!(
+        result.get_measures()[&MetricId::custom("mc_num_paths")],
+        5_100.0
+    );
     option
         .instrument_pricing_overrides
         .model_config
@@ -587,11 +593,14 @@ fn registry_result_reports_monte_carlo_uncertainty() {
         "mc_num_simulated_paths",
         "mc_relative_stderr",
     ] {
-        assert!(result.measures.contains_key(&MetricId::custom(key)));
+        assert!(result.get_measures().contains_key(&MetricId::custom(key)));
     }
-    assert_eq!(result.measures[&MetricId::custom("mc_num_paths")], 64.0);
     assert_eq!(
-        result.measures[&MetricId::custom("mc_num_simulated_paths")],
+        result.get_measures()[&MetricId::custom("mc_num_paths")],
+        64.0
+    );
+    assert_eq!(
+        result.get_measures()[&MetricId::custom("mc_num_simulated_paths")],
         128.0
     );
 
@@ -603,7 +612,7 @@ fn registry_result_reports_monte_carlo_uncertainty() {
         .price_dyn(&option, &market(as_of), as_of)
         .expect("unpaired cliquet result");
     assert_eq!(
-        unpaired.measures[&MetricId::custom("mc_num_simulated_paths")],
+        unpaired.get_measures()[&MetricId::custom("mc_num_simulated_paths")],
         64.0
     );
 }

@@ -45,7 +45,7 @@ fn test_oas_with_quoted_price() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-    let oas = *result.measures.get("oas").unwrap();
+    let oas = *result.get_measures().get("oas").unwrap();
     assert!(oas.is_finite());
 }
 
@@ -88,5 +88,5 @@ fn test_oas_uses_direct_quoted_oas() {
         )
         .expect("direct quoted OAS should be reportable");
 
-    assert_eq!(result.measures["oas"], quoted_oas);
+    assert_eq!(result.get_measures()["oas"], quoted_oas);
 }

@@ -85,14 +85,6 @@ pub struct PortfolioMetrics {
     /// `duration`, prices) stay per unit.
     pub by_position: IndexMap<PositionId, PositionMetrics>,
 
-    /// Positions whose non-finite metric values were excluded from aggregation.
-    ///
-    /// Each entry records the position and metric that was skipped, allowing
-    /// callers to detect incomplete aggregation (analogous to
-    /// [`crate::valuation::PortfolioValuation::degraded_positions`]).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub skipped_metrics: Vec<SkippedMetric>,
-
     /// Positions with an admitted PV but a failed risk batch. Affected
     /// sums are labeled with the actual missing positions in [`Self::subtotals`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -201,10 +193,6 @@ impl PortfolioMetrics {
         }
         if self.inapplicable_positions.contains_key(metric_id)
             || self.unaggregated_metrics.iter().any(|id| id == metric_id)
-            || self
-                .skipped_metrics
-                .iter()
-                .any(|row| row.metric_id == metric_id)
             || self.by_position.values().any(|row| {
                 row.metric_failure
                     .as_ref()
@@ -292,19 +280,6 @@ pub struct MetricSeriesEntry<'a> {
     pub by_entity: Cow<'a, IndexMap<EntityId, f64>>,
 }
 
-/// A metric value that was excluded from portfolio aggregation because it was
-/// non-finite (NaN or ±Inf).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SkippedMetric {
-    /// Position that produced the non-finite value.
-    pub position_id: PositionId,
-    /// Metric identifier that was skipped.
-    pub metric_id: String,
-    /// Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic.
-    pub value: String,
-}
-
 /// Aggregate a valuation using its own unit declarations and frozen FX evidence.
 ///
 /// Instruments publish per-unit measures. Signed holding size applies to
@@ -358,22 +333,13 @@ pub fn aggregate_metrics(valuation: &PortfolioValuation) -> Result<PortfolioMetr
         };
         let mut row = PositionMetrics {
             currency: position.value_native.currency(),
-            metrics: IndexMap::with_capacity(result.measures.len()),
+            metrics: IndexMap::with_capacity(result.get_measures().len()),
             metric_failure: result.metric_failure.clone(),
             metric_bases: Arc::clone(&position.metric_bases),
-            metric_conventions: result.metric_conventions.clone(),
+            metric_conventions: result.get_metric_conventions().clone(),
             unrepresentable_metrics: Vec::new(),
         };
-        for (id, &raw) in &result.measures {
-            if !raw.is_finite() {
-                output.skipped_metrics.push(SkippedMetric {
-                    position_id: position_id.clone(),
-                    metric_id: id.to_string(),
-                    value: raw.to_string(),
-                });
-                missing.entry(id).or_default().push(position_id);
-                continue;
-            }
+        for (id, &raw) in result.get_measures() {
             let basis = position.metric_bases.get(id).copied();
             let scale = if basis.is_some() {
                 position.metric_scale
@@ -394,7 +360,10 @@ pub fn aggregate_metrics(valuation: &PortfolioValuation) -> Result<PortfolioMetr
             let horizon = if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
                 Some(
                     theta_horizon(
-                        result.measures.get(&MetricId::ThetaPeriodDays).copied(),
+                        result
+                            .get_measures()
+                            .get(&MetricId::ThetaPeriodDays)
+                            .copied(),
                         raw,
                         id,
                         position_id,
@@ -491,7 +460,7 @@ fn missing_from_batch(position: &crate::valuation::PositionValue, id: &MetricId)
     let Some(result) = &position.valuation_result else {
         return true;
     };
-    if result.measures.contains_key(id) {
+    if result.get_measures().contains_key(id) {
         return false;
     }
     result
@@ -788,13 +757,14 @@ mod tests {
                 as_of,
                 Money::from((0_i64, currency)),
             )
-            .with_measures(measures);
+            .with_measures(measures)
+            .expect("finite measures");
             position_values.insert(
                 position_id.clone(),
                 PositionValue {
                     metric_bases: Arc::new(
                         valuation_result
-                            .measures
+                            .get_measures()
                             .keys()
                             .map(|id| (id.clone(), rate_basis()))
                             .collect(),
@@ -846,12 +816,8 @@ mod tests {
     fn aggregate_metrics_preserves_first_seen_metric_and_entity_order() {
         let a = MetricId::composite(&MetricId::Cs01, &["A"]);
         let b = MetricId::composite(&MetricId::Cs01, &["B"]);
-        let valuation = metric_valuation([
-            (
-                "Y",
-                Currency::USD,
-                IndexMap::from([(b.clone(), 3.0), (a.clone(), f64::NAN)]),
-            ),
+        let mut valuation = metric_valuation([
+            ("Y", Currency::USD, IndexMap::from([(b.clone(), 3.0)])),
             (
                 "X",
                 Currency::USD,
@@ -863,6 +829,19 @@ mod tests {
                 IndexMap::from([(b.clone(), -1.0), (a.clone(), 2.0)]),
             ),
         ]);
+        // A failed CS01 batch leaves the independently published B mark intact.
+        let partial = &mut valuation.position_values["P0"];
+        partial.risk_metrics_complete = false;
+        valuation
+            .degraded_positions
+            .push(partial.position_id.clone());
+        Arc::make_mut(partial.valuation_result.as_mut().unwrap()).metric_failure =
+            Some(Box::new(MetricFailure {
+                metric_id: Some(a.clone()),
+                withheld_metrics: vec![],
+                cause: finstack_quant_core::ErrorKind::Validation,
+                message: "invalid credit input".into(),
+            }));
         let result = aggregate_metrics(&valuation).expect("valid metrics");
         assert!(result.aggregated.keys().eq([&b]));
         assert_eq!(
@@ -881,12 +860,9 @@ mod tests {
         };
         assert_eq!(entities(&b), [("Y", 2.0), ("X", 7.0)]);
         assert_eq!(entities(&a), [("X", 5.0), ("Y", 2.0)]);
-        assert_eq!(result.skipped_metrics.len(), 1);
-        assert_eq!(result.skipped_metrics[0].metric_id, a.as_str());
         assert!(!result.by_position["P0"].metrics.contains_key(&a));
         let round_trip: PortfolioMetrics =
             serde_json::from_value(serde_json::to_value(&result).unwrap()).unwrap();
-        assert_eq!(round_trip.skipped_metrics[0].value, "NaN");
         assert_eq!(round_trip.get_total(a.as_str()), None);
         assert_eq!(round_trip.subtotals[&a][0].total, 7.0);
     }
@@ -1063,7 +1039,9 @@ mod tests {
                 .as_mut()
                 .unwrap(),
         );
-        result.measures.insert(MetricId::ThetaPeriodDays, 1.0);
+        result
+            .set_measure(MetricId::ThetaPeriodDays, 1.0)
+            .expect("finite measure");
         assert_eq!(
             aggregate_metrics(&value).unwrap().get_total("theta"),
             Some(20.0)
@@ -1074,8 +1052,7 @@ mod tests {
                 .as_mut()
                 .unwrap(),
         )
-        .measures
-        .shift_remove(&MetricId::ThetaPeriodDays);
+        .retain_measures(|id| *id != MetricId::ThetaPeriodDays);
         assert!(aggregate_metrics(&value).is_err());
     }
 }

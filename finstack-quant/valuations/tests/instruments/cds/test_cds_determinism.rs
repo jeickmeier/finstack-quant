@@ -76,7 +76,7 @@ fn metric_value(
             test_utils::pricing_options(),
         )
         .unwrap();
-    result.measures[metric.as_str()]
+    result.get_measures()[metric.as_str()]
 }
 
 #[test]
@@ -164,8 +164,8 @@ fn test_cds_all_metrics_determinism() {
 
     for metric in &metrics {
         assert_eq!(
-            second.measures[metric.as_str()],
-            first.measures[metric.as_str()],
+            second.get_measures()[metric.as_str()],
+            first.get_measures()[metric.as_str()],
             "{} must be bitwise deterministic",
             metric.as_str()
         );
@@ -174,8 +174,8 @@ fn test_cds_all_metrics_determinism() {
     // Independent secant fit to 100 bp CDS quotes and 12-point quadrature
     // over quarterly ACT/360 accruals, linear discount factors, USD amounts.
     // A one-cent tolerance covers differences in within-period interpolation.
-    assert!((first.measures["protection_leg_pv"] - 459_074.335).abs() < 0.01);
-    assert!((first.measures["premium_leg_pv"] - 459_375.577).abs() < 0.01);
+    assert!((first.get_measures()["protection_leg_pv"] - 459_074.335).abs() < 0.01);
+    assert!((first.get_measures()["premium_leg_pv"] - 459_375.577).abs() < 0.01);
 }
 
 #[test]

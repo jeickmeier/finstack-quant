@@ -69,7 +69,7 @@ pub(super) fn valuation_result_json(result: ValuationResult) -> Result<String, J
 /// Convert a [`ValuationResult`] into a structured JavaScript object.
 ///
 /// The `price*` entry points return this rather than a JSON string so JS
-/// callers read `result.value.amount` / `result.measures.dv01` directly, the
+/// callers read `result.value.amount` / `result.get_measures().dv01` directly, the
 /// same way Python callers read `PyValuationResult` getters. The object is
 /// plain JSON data: a Monte Carlo seed spans the full `u64` range and is a
 /// decimal string, as in the canonical JSON.

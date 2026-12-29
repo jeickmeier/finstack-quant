@@ -100,7 +100,7 @@ fn shared_and_distinct_collateral_curves_reprice_lender_flows_independently() {
         )
         .expect("direct hazard and lender z-spread risk");
     let assert_measure = |key: &str, expected: f64| {
-        let actual = result.measures[key];
+        let actual = result.get_measures()[key];
         assert!(
             (actual - expected).abs() < 1e-6,
             "{key}: {actual} != {expected}"
@@ -125,9 +125,12 @@ fn shared_and_distinct_collateral_curves_reprice_lender_flows_independently() {
     ] {
         assert_measure(key, expected);
     }
-    assert_measure(&format!("cs01::{}", facility.id), result.measures["cs01"]);
-    assert!(result.measures["cs01"] < 0.0);
-    assert!(result.measures.keys().any(|key| {
+    assert_measure(
+        &format!("cs01::{}", facility.id),
+        result.get_measures()["cs01"],
+    );
+    assert!(result.get_measures()["cs01"] < 0.0);
+    assert!(result.get_measures().keys().any(|key| {
         key.as_str()
             .starts_with(&format!("bucketed_cs01::{}::", facility.id))
     }));
@@ -176,8 +179,8 @@ fn borrowing_base_counts_instrument_collateral() {
             PricingOptions::default(),
         )
         .expect("borrowing-base metrics");
-    assert!((result.measures["abf_borrowing_base_cushion"] - 12.5).abs() < 1e-12);
-    assert!((result.measures["abf_advance_rate_utilization"] - 0.875).abs() < 1e-12);
+    assert!((result.get_measures()["abf_borrowing_base_cushion"] - 12.5).abs() < 1e-12);
+    assert!((result.get_measures()["abf_advance_rate_utilization"] - 0.875).abs() < 1e-12);
 }
 
 /// Instrument collateral cannot buy new collateral, so a scheduled draw's

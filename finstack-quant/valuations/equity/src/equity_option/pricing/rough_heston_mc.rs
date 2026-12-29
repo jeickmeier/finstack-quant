@@ -217,10 +217,10 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
             pv,
         );
         if let Some(stderr) = result.estimate.stderr {
-            vr.measures.insert(
+            vr.set_measure(
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
                 stderr,
-            );
+            )?;
         }
         Ok(vr)
     }

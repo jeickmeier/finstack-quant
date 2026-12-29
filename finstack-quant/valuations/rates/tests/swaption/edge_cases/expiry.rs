@@ -38,8 +38,8 @@ fn expired_swaption_direct_and_registry_are_zero_without_market_data() {
         )
         .expect("expired swaption metrics should be well-defined");
     assert_eq!(result.value.amount(), 0.0);
-    assert_eq!(result.measures.get("delta"), Some(&0.0));
-    assert_eq!(result.measures.get("vega"), Some(&0.0));
+    assert_eq!(result.get_measures().get("delta"), Some(&0.0));
+    assert_eq!(result.get_measures().get("vega"), Some(&0.0));
 }
 
 #[test]

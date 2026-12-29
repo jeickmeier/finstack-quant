@@ -302,7 +302,7 @@ fn rbergomi_reports_mc_stderr_that_shrinks_with_paths() {
             )
             .expect("rBergomi pricing should succeed");
         *result
-            .measures
+            .get_measures()
             .get(&finstack_quant_valuations_core::metrics::MetricId::custom(
                 "mc_stderr",
             ))
