@@ -249,6 +249,26 @@ fn a_double_dip_reaches_the_borrower_twice() {
     );
 }
 
+/// 0.016 counts as 0.02, as it does without an exercise, and 99% of that is 0.02.
+#[test]
+fn a_claim_below_a_cent_is_rounded_before_it_is_split() {
+    let money = |amount: &str| Money::from_decimal_str(amount, Currency::USD).expect("money");
+    let mut borrower = secured_borrower();
+    borrower.claims[0].amount = money("0.016");
+    borrower.claims[0].obligors[0].cap = Some(money("0.016"));
+    let result = lme_recovery(
+        &borrower,
+        &[LmeStep::Uptier {
+            exchanges: vec![exchange("loan", 0.99, 1.0, "new")],
+        }],
+    )
+    .expect("uptier");
+    assert_eq!(result.claims[0].amount_after, usd(0));
+    assert_eq!(result.claims[2].amount_before, money("0.02"));
+    assert_eq!(result.claims[2].amount_after, money("0.02"));
+    assert_eq!(result.claims[2].change, usd(0));
+}
+
 #[test]
 fn a_guarantee_cap_is_shared_by_the_exchanged_part() {
     let mut borrower = secured_borrower();
@@ -312,6 +332,24 @@ fn steps_that_do_not_fit_the_group_are_rejected() {
                 exchange("loan", 0.5, 1.0, "b"),
             ])],
             "twice",
+        ),
+        (
+            vec![uptier(vec![exchange("loan", 1.0, 1.0, "loan")])],
+            "duplicate claim",
+        ),
+        (
+            vec![uptier(vec![
+                exchange("loan", 1.0, 1.0, "new"),
+                exchange("notes", 1.0, 1.0, "new"),
+            ])],
+            "duplicate claim",
+        ),
+        (
+            vec![
+                uptier(vec![exchange("loan", 1.0, 1.0, "new loan")]),
+                uptier(vec![exchange("notes", 1.0, 1.0, "loan")]),
+            ],
+            "duplicate claim",
         ),
         (vec![drop_down("OpCo", 1, &[])], "itself"),
         (vec![drop_down("New", 31, &[])], "between zero"),

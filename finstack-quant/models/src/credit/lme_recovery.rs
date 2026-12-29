@@ -195,7 +195,15 @@ pub fn lme_recovery(structure: &RecoveryStructure, steps: &[LmeStep]) -> Result<
         ));
     }
     let before = entity_recovery(structure)?;
+    let mut original = structure.clone();
+    for entity in &mut original.entities {
+        entity.assets = in_minor_units(entity.assets);
+    }
+    for claim in &mut original.claims {
+        round_claim(claim);
+    }
     let mut exercise = Exercise {
+        claim_ids: before.claims.iter().map(|claim| claim.id.clone()).collect(),
         holders: before
             .claims
             .iter()
@@ -205,12 +213,14 @@ pub fn lme_recovery(structure: &RecoveryStructure, steps: &[LmeStep]) -> Result<
                 amount: claim.amount,
             })
             .collect(),
-        structure: structure.clone(),
+        structure: original,
     };
     for step in steps {
         exercise.apply(step)?;
     }
-    let Exercise { structure, holders } = exercise;
+    let Exercise {
+        structure, holders, ..
+    } = exercise;
     let after = entity_recovery(&structure)?;
 
     let mut claims = Vec::with_capacity(after.claims.len());
@@ -273,9 +283,24 @@ fn share_before(before: &EntityRecovery, holders: &[Holder], holder: &Holder) ->
         .map_or(zero, |(_, share)| share))
 }
 
+/// Round as [`entity_recovery`] does, so that an amount can be split and still add up.
+fn in_minor_units(amount: Money) -> Money {
+    amount.round(RoundingMode::Bankers)
+}
+
+fn round_claim(claim: &mut EntityClaim) {
+    claim.amount = in_minor_units(claim.amount);
+    for obligor in &mut claim.obligors {
+        obligor.cap = obligor.cap.map(in_minor_units);
+    }
+}
+
 struct Exercise {
+    /// The group so far. Assets, claims and guarantee caps are in whole minor units.
     structure: RecoveryStructure,
     holders: Vec<Holder>,
+    /// Every claim id used so far, those of claims exchanged in full included.
+    claim_ids: Vec<String>,
 }
 
 impl Exercise {
@@ -294,7 +319,10 @@ impl Exercise {
                 cash_kept,
             } => {
                 self.keep_cash(borrower, *cash_kept, claim.amount)?;
-                self.structure.claims.push(claim.clone());
+                self.add_claim_id(&claim.id)?;
+                let mut claim = claim.clone();
+                round_claim(&mut claim);
+                self.structure.claims.push(claim);
                 Ok(())
             }
             LmeStep::DoubleDip {
@@ -320,12 +348,15 @@ impl Exercise {
                     cap: None,
                 }];
                 obligors.extend(guarantors.iter().cloned());
-                self.structure.claims.push(EntityClaim {
+                self.add_claim_id(claim)?;
+                let mut new = EntityClaim {
                     id: claim.clone(),
                     amount: *amount,
                     liens: Vec::new(),
                     obligors,
-                });
+                };
+                round_claim(&mut new);
+                self.structure.claims.push(new);
                 self.structure.intercompany.push(IntercompanyClaim {
                     id: claim.clone(),
                     lender: finance_entity.clone(),
@@ -346,6 +377,17 @@ impl Exercise {
             .ok_or_else(|| invalid_input(format!("the exercise names an unknown entity '{id}'")))
     }
 
+    /// Take the id of a new claim, which no earlier claim may have had.
+    fn add_claim_id(&mut self, id: &str) -> Result<()> {
+        if self.claim_ids.iter().any(|used| used == id) {
+            return Err(invalid_input(format!(
+                "duplicate claim id '{id}': a new claim needs an id that no claim before it had"
+            )));
+        }
+        self.claim_ids.push(id.to_string());
+        Ok(())
+    }
+
     /// Add the unspent part of a new loan to the borrower's assets.
     fn keep_cash(&mut self, borrower: &str, kept: Money, borrowed: Money) -> Result<()> {
         if kept.amount_decimal() < Decimal::ZERO
@@ -357,7 +399,7 @@ impl Exercise {
             )));
         }
         let entity = self.entity(borrower)?;
-        entity.assets = entity.assets.checked_add(kept)?;
+        entity.assets = entity.assets.checked_add(in_minor_units(kept))?;
         Ok(())
     }
 
@@ -374,11 +416,12 @@ impl Exercise {
             )));
         }
         let giver = self.entity(from)?;
-        let moved = assets.unwrap_or_else(|| Money::zero(giver.assets.currency()));
+        let asked = assets.unwrap_or_else(|| Money::zero(giver.assets.currency()));
+        let moved = in_minor_units(asked);
         let left = giver.assets.checked_sub(moved)?;
-        if moved.amount_decimal() < Decimal::ZERO || left.amount_decimal() < Decimal::ZERO {
+        if asked.amount_decimal() < Decimal::ZERO || left.amount_decimal() < Decimal::ZERO {
             return Err(invalid_input(format!(
-                "a drop-down can move between zero and the {} that '{from}' has, got {moved}",
+                "a drop-down can move between zero and the {} that '{from}' has, got {asked}",
                 giver.assets
             )));
         }
@@ -448,6 +491,7 @@ impl Exercise {
                 )));
             }
             old.push(position);
+            self.add_claim_id(&exchange.new_claim)?;
         }
 
         // Old claims and their ranks at each pool and entity, before anything moves.
@@ -473,16 +517,14 @@ impl Exercise {
         let mut new_claims = Vec::with_capacity(exchanges.len());
         for ((exchange, claim), &position) in exchanges.iter().zip(&given).zip(&old) {
             let part = |amount: Money| -> Result<Money> {
-                Ok(amount
-                    .checked_mul_f64(exchange.participation)?
-                    .round(RoundingMode::Bankers))
+                Ok(in_minor_units(
+                    amount.checked_mul_f64(exchange.participation)?,
+                ))
             };
             let given_up = part(claim.amount)?;
             let mut new = claim.clone();
             new.id.clone_from(&exchange.new_claim);
-            new.amount = given_up
-                .checked_mul_f64(exchange.exchange_rate)?
-                .round(RoundingMode::Bankers);
+            new.amount = in_minor_units(given_up.checked_mul_f64(exchange.exchange_rate)?);
             for lien in &mut new.liens {
                 lien.rank = best_lien(&lien.pool).unwrap_or(lien.rank);
             }
@@ -540,10 +582,7 @@ impl Exercise {
         else {
             return Ok(());
         };
-        let moved = stays
-            .amount
-            .checked_mul_f64(exchange.participation)?
-            .round(RoundingMode::Bankers);
+        let moved = in_minor_units(stays.amount.checked_mul_f64(exchange.participation)?);
         stays.amount = stays.amount.checked_sub(moved)?;
         let original = stays.original.clone();
         self.holders.push(Holder {
