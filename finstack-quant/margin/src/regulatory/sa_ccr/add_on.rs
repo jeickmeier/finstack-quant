@@ -179,36 +179,6 @@ fn trade_supervisory_duration(config: &SaCcrNettingSetConfig, trade: &SaCcrTrade
     )
 }
 
-/// Supervisory duration per Basel CRE52.34 / CRE52.54.
-///
-/// `SD = max((exp(-r * S) - exp(-r * E)) / r, 10 / 250)` with `r = 0.05`,
-/// evaluated as `exp(-r * S) * (-expm1(-r * (E - S))) / r` and floored at
-/// ten business days (`0.04` years) in both margined and unmargined sets.
-///
-/// # Arguments
-///
-/// * `start_years` - Forward-start offset in years, floored at zero.
-/// * `end_years` - Maturity offset in years, floored at `start_years`.
-///
-/// # Returns
-///
-/// Supervisory duration in years (at least `0.04`), or `f64::NAN` if either
-/// input is non-finite.
-///
-/// # References
-///
-/// - BCBS 279 SA-CCR: `docs/REFERENCES.md#bcbs-279-saccr`
-#[cfg(test)]
-#[must_use]
-fn supervisory_duration(start_years: f64, end_years: f64) -> f64 {
-    if !start_years.is_finite() || !end_years.is_finite() {
-        return f64::NAN;
-    }
-    let s = floor_zero_preserving_nan(start_years);
-    let e = max_or_nan(end_years, s);
-    supervisory_duration_span(s, e - s)
-}
-
 /// Aggregate credit/equity by reference entity and commodities within each
 /// hedging set; commodity hedging sets and FX currency pairs receive no offset.
 fn non_ir_add_on(
@@ -288,7 +258,7 @@ mod tests {
     #[test]
     fn supervisory_duration_matches_analytic_formula() {
         // SD for E=5y, S=0 = (1 - e^{-0.25}) / 0.05
-        let sd = supervisory_duration(0.0, 5.0);
+        let sd = supervisory_duration_span(0.0, 5.0);
         let expected = 4.423984338571902;
         assert!(
             (sd - expected).abs() < 1e-12,
@@ -299,7 +269,7 @@ mod tests {
     #[test]
     fn supervisory_duration_handles_forward_starting() {
         // Forward-starting 1Yx4Y: S=1, E=5. SD = (e^{-0.05} - e^{-0.25})/0.05
-        let sd = supervisory_duration(1.0, 5.0);
+        let sd = supervisory_duration_span(1.0, 4.0);
         let expected = 3.4485728285861827;
         assert!(
             (sd - expected).abs() < 1e-12,
@@ -310,21 +280,21 @@ mod tests {
     #[test]
     fn supervisory_duration_applies_ten_business_day_floor() {
         // 1-day residual: SD_raw = 0.0027395... floored to 10/250 = 0.04.
-        assert_eq!(supervisory_duration(0.0, 1.0 / 365.0), 0.04);
-        // Zero span and swapped inputs also floor at 10/250 = 0.04.
-        assert_eq!(supervisory_duration(0.0, 0.0), 0.04);
-        assert_eq!(supervisory_duration(5.0, 1.0), 0.04);
+        assert_eq!(supervisory_duration_span(0.0, 1.0 / 365.0), 0.04);
+        // Zero span floors at 10/250 = 0.04; negative/reversed spans are rejected with NaN.
+        assert_eq!(supervisory_duration_span(0.0, 0.0), 0.04);
+        assert!(supervisory_duration_span(5.0, -4.0).is_nan());
         // 1Y-forward 15-day span: E - S = 0.04109589 > 0.04, but discounted
         // SD_raw = 0.039051485... < 0.04 -> proves floor applies to SD_raw.
-        assert_eq!(supervisory_duration(1.0, 1.0 + 15.0 / 365.0), 0.04);
+        assert_eq!(supervisory_duration_span(1.0, 15.0 / 365.0), 0.04);
         // 15-day spot span is above the 0.04 floor.
-        let sd_15d = supervisory_duration(0.0, 15.0 / 365.0);
+        let sd_15d = supervisory_duration_span(0.0, 15.0 / 365.0);
         assert!(
             (sd_15d - 0.041_053_697_509_937_25).abs() < 1e-14,
             "SD(0, 15/365) = {sd_15d}"
         );
         // 1Y-forward 16-day span is just above the 0.04 floor.
-        let sd_fwd_16d = supervisory_duration(1.0, 1.0 + 16.0 / 365.0);
+        let sd_fwd_16d = supervisory_duration_span(1.0, 16.0 / 365.0);
         assert!(
             (sd_fwd_16d - 0.041_652_065_423_824_25).abs() < 1e-14,
             "SD(1, 1+16/365) = {sd_fwd_16d}"
@@ -517,9 +487,11 @@ mod tests {
 
         #[test]
         fn supervisory_duration_propagates_nan() {
-            assert!(supervisory_duration(f64::NAN, 5.0).is_nan());
-            assert!(supervisory_duration(0.0, f64::NAN).is_nan());
-            assert!(supervisory_duration(f64::INFINITY, 5.0).is_nan());
+            assert!(supervisory_duration_span(f64::NAN, 5.0).is_nan());
+            assert!(supervisory_duration_span(0.0, f64::NAN).is_nan());
+            assert!(supervisory_duration_span(f64::INFINITY, 5.0).is_nan());
+            assert!(supervisory_duration_span(0.0, f64::INFINITY).is_nan());
+            assert!(supervisory_duration_span(0.0, -0.01).is_nan());
         }
 
         #[test]
