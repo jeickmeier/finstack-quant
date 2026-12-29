@@ -28,9 +28,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if any(root.is_relative_to((config.invocation_params.dir / arg).resolve()) for arg in config.args):
         from .golden.conftest import check_golden_inventory
 
-        paths = []
+        executions = []
         for item in items:
             callspec = getattr(item, "callspec", None)
             if callspec is not None and "golden_path" in callspec.params:
-                paths.append(callspec.params["golden_path"])
-        check_golden_inventory(paths)
+                executions.append((callspec.params["golden_path"], callspec.id))
+        check_golden_inventory([path for path, _ in executions])
+        for relative_path, case_id in executions:
+            if case_id != relative_path:
+                raise pytest.UsageError(f"golden ID {case_id!r} must be the fixture path {relative_path!r}")

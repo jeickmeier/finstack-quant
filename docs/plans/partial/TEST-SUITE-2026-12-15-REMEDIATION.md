@@ -1,7 +1,7 @@
 # Test suite remediation plan
 
 **Historical plan.** See the [runner and gate closeouts](../complete/CI-AND-TEST-SUITE-CLOSEOUTS.md)
-and [remaining test-suite work](../todo/TEST-SUITE-REMAINDER.md).
+and [test-suite closeout](../complete/TEST-SUITE-REMAINDER.md).
 
 **Proposed · 15 December 2026 · Finstack Quant · `master` at `5b77a55109a82836d3d6bbf7e98b1616bf1ce0ac`**
 

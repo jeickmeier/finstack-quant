@@ -1,23 +1,27 @@
-# Test-suite remediation: remaining work
+# Test-suite remediation closeout
 
-**Status:** Open. The [closeouts](../complete/CI-AND-TEST-SUITE-CLOSEOUTS.md)
-record the landed runner, assertion and suite changes and the retired
-lesson generator.
-Use the [original audit plan](../partial/TEST-SUITE-2026-12-15-REMEDIATION.md)
-for the exact case IDs, assertions and historical measurements, not as a
-second implementation queue. Re-baseline against the current tree before
-crediting a cleanup or dropping a test.
+**Status:** Complete as of 29 December 2026.
 
-Checked 2026-12-27: every row below is still open. Items 03 and 23 are closed.
-Items 02, 04–09, 12–14, 21 and 22 are closed only for the specific changes in
-the closeouts. The audit's file and line links are anchored to the tree at
-`78b7eb9926^` (`git show 78b7eb9926^:<path>`) and have since drifted. For
-example, A10's survivor `recovery/constant.rs` was deleted in `b41883df00`, and
-its constant-recovery check now lives in
-`models/src/correlation/recovery/tests.rs`. Resolve each case at that commit
-and then by name in the current tree; do not follow the line numbers.
+The [qualification report](../../qualification/test-suite/README.md) records
+the runner results, [golden comparisons](../../qualification/test-suite/goldens.csv),
+[keyword coverage](../../qualification/test-suite/keywords.csv) and
+[74 removal decisions](../../qualification/test-suite/removals.md).
+All 742 golden comparisons matched across the measured runs. The 135
+documented discrepancies remain unresolved. Both release profiles remain in place.
 
-| Original items | Open work and exit evidence |
+**Verification limits.** OSV connectivity blocked the full gate. Jupyter IPC
+restrictions blocked ten Python tests and one documentation-site test.
+See the [gate results](../../qualification/test-suite/README.md#gate-status-and-remaining-limits)
+for the standalone checks and rerun requirements.
+
+## Original scope
+
+The table preserves the acceptance criteria from the
+[original audit plan](../partial/TEST-SUITE-2026-12-15-REMEDIATION.md)
+at `78b7eb9926^`. The [earlier closeouts](CI-AND-TEST-SUITE-CLOSEOUTS.md)
+cover items 03 and 23 and the first implementation changes.
+
+| Original items | Acceptance criteria |
 | --- | --- |
 | 01, 02 · comparable inventory and runner wiring evidence | Pin build and runner identities, commands, selectors and required hook coverage. Reconcile per-runner collected IDs, tier, time and failures; confirm the delivered pydoc and CCM harnesses propagate failures on the relevant paths. Do not resurrect removed lessons. |
 | 04–05 · golden coverage evidence | Compare actual collected paths, tiers, metric keys and warning dispositions under full, focused, parallel and marker-filtered selections. Use the landed inventory and one pricing driver; verify negative controls and match the original scope, not the historical file count. Measure elapsed time at equivalent work. |
@@ -31,4 +35,4 @@ and then by name in the current tree; do not follow the line numbers.
 
 Follow [ADR 0039](../../decisions/standards/0039-behavior-and-invariant-tests.md)
 for every test and fixture. Keep CI infrastructure measurements in the
-[Tier 3 closeout](../complete/CI-SPEEDUP-TIER3-REMAINDER.md).
+[Tier 3 closeout](CI-SPEEDUP-TIER3-REMAINDER.md).

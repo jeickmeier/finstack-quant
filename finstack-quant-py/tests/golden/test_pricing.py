@@ -36,6 +36,8 @@ if TYPE_CHECKING:
         else path
         for path in pricing_fixtures()
     ],
+    # Automatic pytest IDs replace paths over 100 characters with a positional index.
+    ids=str,
 )
 def test_pricing(golden_path: str) -> None:
     run_golden(golden_path)

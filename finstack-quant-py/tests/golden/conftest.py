@@ -27,7 +27,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.valuations.instruments import list_models
 
 from .pricing_validation import requested_metrics, validate_requested_metrics, validated_instrument_json
-from .schema import SCHEMA, GoldenFixture
+from .schema import SCHEMA, GoldenFixture, ToleranceEntry
 from .tolerance import compare
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
@@ -339,16 +339,25 @@ def run_golden(relative_path: str) -> None:
 
     runner = _load_runner(fixture.metadata.domain)
     actuals = runner.run(fixture)
+    _compare_metrics(relative_path, fixture.expected, fixture.tolerances, actuals, unresolved)
 
+
+def _compare_metrics(
+    relative_path: str,
+    references: dict[str, float],
+    tolerances: dict[str, ToleranceEntry],
+    actuals: dict[str, float],
+    unresolved: dict[str, UnresolvedMetric],
+) -> None:
+    """Record the runner's observations before failing any unapproved differences."""
+    path = fixture_path(relative_path)
     failures = []
     results = []
-    for metric in sorted(fixture.expected):
-        expected = fixture.expected[metric]
+    for metric, expected in sorted(references.items()):
         if metric not in actuals:
             failures.append(f"{path}: runner did not produce metric '{metric}'")
             continue
-        tolerance = fixture.tolerances[metric]
-        result = compare(metric, actuals[metric], expected, tolerance)
+        result = compare(metric, actuals[metric], expected, tolerances[metric])
         results.append(result)
         unresolved_entry = unresolved.get(metric)
         if result.passed and unresolved_entry is not None:
@@ -368,7 +377,7 @@ def run_golden(relative_path: str) -> None:
                 f"{unresolved_entry.reason} Evidence: {unresolved_entry.evidence}\n"
                 f"{result.failure_message(str(path))}",
                 ExpectedUnresolvedWarning,
-                stacklevel=2,
+                stacklevel=3,
             )
         elif not result.passed:
             failures.append(result.failure_message(str(path)))

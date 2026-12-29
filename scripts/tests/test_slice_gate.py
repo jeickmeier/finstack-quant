@@ -93,6 +93,29 @@ def test_generated_artifact_adds_gen_check() -> None:
     assert list(slice_gate.select([path], frozenset({path}))) == ["lint", "gen-check", "python-test"]
 
 
+def test_pydoc_sources_reach_the_standalone_rust_harness() -> None:
+    """A Rust-only edit must reach python-lint through the changed-file hook."""
+    config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    (hook,) = [hook for repo in config["repos"] for hook in repo["hooks"] if hook["id"] == "python-lint"]
+    assert "pre-commit" in hook.get("stages", config["default_stages"])
+    assert hook["entry"] == "mise run python-lint"
+    harness = "finstack-quant-py/build/pydoc.rs"
+    for path in ("finstack-quant-py/build.rs", harness):
+        assert "lint" in slice_gate.select([path])
+        assert re.search(hook["files"], path)
+        assert not re.search(hook.get("exclude", r"^$"), path)
+    assert TASKS["python-lint"]["run"].count(harness) == 1
+
+
+def test_ccm_harness_reaches_the_contract_check() -> None:
+    """A script test under tests/ must reach its Node runner through gen-check."""
+    path = "finstack-quant-wasm/tests/scripts/ccm_benchmarks.test.mjs"
+    assert "gen-check" in slice_gate.select([path])
+    assert "gen-check-contracts" in TASKS["gen-check"]["run"].split()
+    assert "gen-check-contracts-ts" in TASKS["gen-check-contracts"]["run"][0]["tasks"]
+    assert TASKS["gen-check-contracts-ts"]["run"].split().count(path) == 1
+
+
 def test_selection_is_the_union_in_run_order_with_reasons() -> None:
     """Several paths select the union of their stages, each with its first cause."""
     selected = slice_gate.select(["finstack-quant-wasm/tests/facade/a.test.mjs", "finstack-quant-py/tests/test_a.py"])

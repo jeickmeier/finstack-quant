@@ -1,0 +1,253 @@
+callable,unchanged,audit_only,current_only
+finstack_quant.calibration.VolQuote.cap_floor_vol,expiry id is_cap quote_type strike vol,,include_first_coupon
+finstack_quant.calibration.hull_white.CapFloorQuote.__init__,is_cap is_normal_vol maturity strike volatility,,include_first_coupon
+finstack_quant.calibration.quote_coordinates,,,curve_id market
+finstack_quant.cashflows.aggregation.aggregate_cashflows_checked,,flows target,
+finstack_quant.cashflows.aggregation.calendar_year_ladder,,amounts dates kinds pvs,flows
+finstack_quant.cashflows.aggregation.cash_total,,,currency flows
+finstack_quant.cashflows.builder.CashFlowBuilder.build,market,,as_of
+finstack_quant.cashflows.builder.CashFlowBuilder.build_as_of,,as_of market,
+finstack_quant.cashflows.builder.CashFlowSchedule.calendar_year_ladder,,pvs,
+finstack_quant.cashflows.builder.CashFlowSchedule.with_notional,,notional,
+finstack_quant.cashflows.builder.CashFlowSchedule.with_representation,,representation,
+finstack_quant.cashflows.builder.FloatingRateSpec.euribor_3m,,spread_bp,
+finstack_quant.cashflows.builder.FloatingRateSpec.overnight_fixings,,,accrual_end accrual_start as_of market
+finstack_quant.cashflows.builder.FloatingRateSpec.sofr,,spread_bp,
+finstack_quant.cashflows.builder.FloatingRateSpec.sonia,,spread_bp,
+finstack_quant.core.market_data.CreditIndexState.__init__,,,base_correlation_curve_id id index_credit_curve_id num_constituents recovery_rate
+finstack_quant.core.market_data.CreditIndexState.from_json,,,json
+finstack_quant.core.market_data.DiscountCurve.rate_change_table,,,compounding moved times
+finstack_quant.core.market_data.DiscountCurve.rate_table,,,compounding times
+finstack_quant.core.market_data.ForwardCurve.rate_change_table,,,day_count moved periods
+finstack_quant.core.market_data.HazardCurve.default_prob,,t1 t2,end start
+finstack_quant.core.market_data.HazardCurve.rate_change_table,,,moved times
+finstack_quant.core.market_data.MarketContext.set_hierarchy,,,hierarchy
+finstack_quant.core.market_data.PriceCurve.flat,,,base_date day_count id kind level
+finstack_quant.core.market_data.PriceCurve.net_convenience_yield,,,discount t
+finstack_quant.core.market_data.ScalarTimeSeries.__init__,currency extrapolation id interpolation observations,,authority
+finstack_quant.core.math.Compounding.convert_rate,,,rate t to
+finstack_quant.core.math.Compounding.df_from_rate,,,rate t
+finstack_quant.core.math.Compounding.rate_from_df,,,df t
+finstack_quant.core.money.Money.round,mode,scale,
+finstack_quant.core.money.Money.round_to_scale,,,mode scale
+finstack_quant.covenants.BatchCovenantForecast.from_json,,,json
+finstack_quant.covenants.ComparisonRounding.__init__,,,mode scale
+finstack_quant.covenants.ComparisonRounding.from_json,,,json
+finstack_quant.covenants.ConsequenceConflictPolicy.__init__,,,accelerate_maturity cash_sweep cash_trap rate_increase
+finstack_quant.covenants.ConsequenceConflictPolicy.from_json,,,json
+finstack_quant.covenants.Covenant.__init__,covenant_type label,,cure_period_days is_active scope test_frequency
+finstack_quant.covenants.Covenant.with_comparison_rounding,,,rounding
+finstack_quant.covenants.Covenant.with_consequences,,,consequences
+finstack_quant.covenants.Covenant.with_cure_period,,days,
+finstack_quant.covenants.Covenant.with_indeterminate_policy,,,policy
+finstack_quant.covenants.Covenant.with_scope,,scope,
+finstack_quant.covenants.Covenant.with_test_frequency,,test_frequency,
+finstack_quant.covenants.CovenantEngine.add_window,,,window
+finstack_quant.covenants.CovenantEngine.evaluate,as_of metrics,,scope
+finstack_quant.covenants.CovenantEngine.evaluate_and_track,as_of metrics scope,,action_id occurrence_date
+finstack_quant.covenants.CovenantEngine.evaluate_series,date_col metrics,,is_actual_col scope
+finstack_quant.covenants.CovenantEngine.record_cure,,,episode_id record
+finstack_quant.covenants.CovenantForecastConfig.__init__,,antithetic breach_probability_threshold num_paths random_seed reference_date scope stochastic volatility,
+finstack_quant.covenants.CovenantForecastConfig.analytic,,,breach_probability_cutoff reference_date scope volatility
+finstack_quant.covenants.CovenantForecastConfig.deterministic,,,scope
+finstack_quant.covenants.CovenantForecastConfig.monte_carlo,,,antithetic breach_probability_cutoff num_paths reference_date scope seed volatility
+finstack_quant.covenants.CovenantForecastConfig.with_scope,,scope,
+finstack_quant.covenants.CovenantSpec.__init__,,covenant metric_id,
+finstack_quant.covenants.CovenantSpec.qualitative,,,covenant
+finstack_quant.covenants.CovenantSpec.with_metric,,,covenant metric_id
+finstack_quant.covenants.CovenantTemplate.cov_lite,,max_leverage max_senior_leverage,conflict_policy negative_restriction senior_leverage total_leverage
+finstack_quant.covenants.CovenantTemplate.lbo_standard,fixed_charge_coverage interest_coverage max_capex,initial_leverage,conflict_policy debt_to_ebitda
+finstack_quant.covenants.CovenantTemplate.project_finance,max_net_leverage min_liquidity,distribution_lockup_dscr min_dscr,conflict_policy dscr_tiers
+finstack_quant.covenants.CovenantTemplate.real_estate,max_ltv min_debt_yield min_dscr,,conflict_policy
+finstack_quant.covenants.CovenantWindow.__init__,,,covenants end start
+finstack_quant.covenants.CovenantWindow.from_json,,,json
+finstack_quant.covenants.CureRecord.__init__,,,basis cured_date evidence observed_value
+finstack_quant.covenants.CureRecord.from_json,,,json
+finstack_quant.covenants.forecast_breaches,config date_col engine metrics,,is_actual_col
+finstack_quant.covenants.forecast_covenant,config date_col metrics spec,,is_actual_col
+finstack_quant.covenants.schema.get,,,profile selector
+finstack_quant.covenants.schema.validate,,,payload selector
+finstack_quant.econ.ardl,,,periods spec x y
+finstack_quant.econ.ardl_simulation_table,,,simulation
+finstack_quant.econ.balance_table,,,fit
+finstack_quant.econ.combine_forecasts,,,spec
+finstack_quant.econ.conditional_var,,,spec
+finstack_quant.econ.conditional_var_table,,,fit
+finstack_quant.econ.dcc_scores_table,,,fit
+finstack_quant.econ.dynamic_factor_table,,,fit
+finstack_quant.econ.encompassing_table,,,fit
+finstack_quant.econ.equilibrium_table,,,fit
+finstack_quant.econ.event_reviews_table,,,evaluation
+finstack_quant.econ.event_study_table,,,fit
+finstack_quant.econ.explain_forecast_table,,,fit
+finstack_quant.econ.fama_macbeth_table,,,fit
+finstack_quant.econ.forecast,,spec,
+finstack_quant.econ.forecast_errors_table,,,evaluation
+finstack_quant.econ.forecast_scores_table,,,evaluation
+finstack_quant.econ.joint_metric_table,,,fit
+finstack_quant.econ.markov_switching,,y,
+finstack_quant.econ.mixed_effects_table,,,fit
+finstack_quant.econ.model_confidence_set_table,,,fit
+finstack_quant.econ.news_table,,,fit
+finstack_quant.econ.nowcast,,,spec
+finstack_quant.econ.nowcast_table,,,fit
+finstack_quant.econ.panel_iv,,controls instruments spec treatment y,
+finstack_quant.econ.pca_table,,,fit
+finstack_quant.econ.penalized_table,,,fit
+finstack_quant.econ.predict_ardl,,,fit spec
+finstack_quant.econ.predictive_table,,,fit
+finstack_quant.econ.quantile_table,,,fit
+finstack_quant.econ.releases_as_of,,,spec
+finstack_quant.econ.reversion_table,,,report
+finstack_quant.econ.signal_study_table,,,study
+finstack_quant.econ.signals_table,,,fit
+finstack_quant.econ.simulate_ardl,,,spec
+finstack_quant.econ.splice_drivers,,,spec
+finstack_quant.econ.trial_std_dev,,,returns
+finstack_quant.econ.var_fevd_table,,,fit
+finstack_quant.econ.variance_ratio_table,,,test
+finstack_quant.econ.vecm_table,,,fit
+finstack_quant.features.combine_columns,,,columns params
+finstack_quant.features.neutralize,exposures params time_key values,,groups weights
+finstack_quant.features.neutralize_and_zscore,,exposures time_key values,
+finstack_quant.features.rank_to_weights,,time_key values,
+finstack_quant.features.rolling_regression,,,entity factors order params values
+finstack_quant.features.rolling_regression_residual,,entity exposures order params values,
+finstack_quant.features.transform_cross_sectional,op params time_key values,,groups
+finstack_quant.features.transform_cross_sectional_grouped,,groups op params time_key values,
+finstack_quant.margin.CsaSpec.eur_regulatory,,,collateral_curve_id
+finstack_quant.margin.CsaSpec.regulatory,config currency id,collateral_curve,collateral_curve_id
+finstack_quant.margin.CsaSpec.usd_regulatory,,,collateral_curve_id
+finstack_quant.margin.CsaSpecBuilder.vm_rounding,,,rounding
+finstack_quant.margin.OtcMarginSpec.cleared,ccp currency,,collateral_curve_id
+finstack_quant.margin.OtcMarginSpec.usd_bilateral,,,collateral_curve_id
+finstack_quant.margin.SimmCalculator.with_mpor,,,days
+finstack_quant.models.DeltaHedgeLedger.from_json,,,json
+finstack_quant.models.DeltaHedgeRow.from_json,,,json
+finstack_quant.models.capture.PathDataset.statistics,,,quantiles
+finstack_quant.models.correlation.Copula.conditional_default_curve,,,correlation factor_values marginal_pd other_factors
+finstack_quant.models.correlation.CreditExposure.one_factor,,,asset_correlation default_probability id lgd notional
+finstack_quant.models.correlation.LatentTwoFactor.credit_loadings,,,asset_correlation
+finstack_quant.models.correlation.RecoveryModel.conditional_recovery_curve,,,market_factors
+finstack_quant.models.credit.SimulatedPaths.statistics,,,quantiles
+finstack_quant.models.credit.entity_recovery.EntityRecovery.from_json,,,json
+finstack_quant.models.credit.entity_recovery.entity_recovery,,,structure
+finstack_quant.models.credit.recovery_waterfall.RecoveryAllocation.from_json,,json,
+finstack_quant.models.credit.recovery_waterfall.RecoveryClaim.__init__,,accrued collateral_haircut collateral_value id penalties principal priority seniority,
+finstack_quant.models.credit.recovery_waterfall.RecoveryClaim.from_json,,json,
+finstack_quant.models.credit.recovery_waterfall.RecoveryWaterfallResult.from_json,,json,
+finstack_quant.models.credit.recovery_waterfall.allocate_recovery,,claims estate_value,
+finstack_quant.models.delta_hedge,,,as_of closes market quantity
+finstack_quant.models.factor.FactorModelConfig.__init__,,,bump_config covariance factors matching risk_measure unmatched_policy
+finstack_quant.models.factor.credit.decompose_levels,as_of model observed_generic observed_spreads,runtime_tags,proxies
+finstack_quant.models.factor.risk.PositionRiskSource.historical,pnls,,scenario_ids
+finstack_quant.models.liquidity.TradingLiquidity.from_json,,,json
+finstack_quant.models.liquidity.TradingLiquidity.units_for_value,,,value
+finstack_quant.models.liquidity.liquidation_table,,,daily_volumes participation_rate position_ids quantities tier_thresholds
+finstack_quant.models.liquidity.lvar_bangia_from_return_var,,,position_value stressed_spread var_return
+finstack_quant.models.liquidity.lvar_bangia_table,,,position_ids position_values stressed_spreads var_returns
+finstack_quant.models.liquidity.trading_liquidity,,,closes volumes
+finstack_quant.models.monte_carlo.PathSummary.statistics,,,quantiles
+finstack_quant.models.monte_carlo.PathSummary.strong_error,,,factor reference
+finstack_quant.models.monte_carlo.estimate_panel,,,estimates reference
+finstack_quant.models.monte_carlo.strong_error_table,,,factor schemes spec steps
+finstack_quant.models.rates.dtsm.YieldPca.fit_yield_changes,yield_changes,,tenors
+finstack_quant.models.rates.hull_white.hw_bond_vol,,expiry kappa maturity sigma t,
+finstack_quant.models.volatility.SviParams.smile_table,,,forward strikes t
+finstack_quant.portfolio.CreditAllocation.from_json,,,json
+finstack_quant.portfolio.FiReportingBasis.__init__,,benchmark_series_id fees fx portfolio_series_id return_policy valuation,
+finstack_quant.portfolio.FiReportingBasis.from_json,,json,
+finstack_quant.portfolio.PortfolioAttribution.compare,,,attributions
+finstack_quant.portfolio.PortfolioMetrics.bucketed_table,,base,
+finstack_quant.portfolio.PortfolioMetrics.to_bucketed_table,,,base orient
+finstack_quant.portfolio.PortfolioMetrics.to_position_metrics_table,,,metrics
+finstack_quant.portfolio.ReportingBasis.__init__,,,benchmark_series_id fees fx portfolio_series_id return_policy valuation
+finstack_quant.portfolio.ReportingBasis.from_json,,,json
+finstack_quant.portfolio.ScenarioPnlBatchItem.concat,,,items
+finstack_quant.portfolio.ScenarioPnlBatchItem.concat_warnings,,,items
+finstack_quant.portfolio.WeightAllocationSpec.__init__,covariance scheme strategies total_capital,money_decimal_places,capital_decimal_places risk_budget_controls sample
+finstack_quant.portfolio.brinson_fachler,sectors,,config
+finstack_quant.portfolio.brinson_linked,periods,,configs
+finstack_quant.portfolio.credit_policies,,,spec
+finstack_quant.portfolio.grid_attribution,benchmark portfolio,,config
+finstack_quant.portfolio.historical_risk_source,,,batch position_ids
+finstack_quant.portfolio.mwr_xirr_from_period,,,period
+finstack_quant.portfolio.primitive_exposures,market metrics portfolio,,config
+finstack_quant.portfolio.twrr_linked,returns,horizon_years,valuation_dates
+finstack_quant.scenarios.HorizonBreakeven.from_json,,,json
+finstack_quant.scenarios.HorizonResult.compare,,,results
+finstack_quant.scenarios.OperationSpec.prepay_default_correlation_pts,,delta_pts,
+finstack_quant.scenarios.OperationSpec.structured_credit_assumptions,,,default_spec prepayment_spec recovery_spec
+finstack_quant.scenarios.ScenarioSpec.retarget,,,bindings
+finstack_quant.scenarios.horizon_breakeven,,,as_of calendar_id config instrument market scenario shift
+finstack_quant.statements.EcfSweepSpec.__init__,cash_measure credits deductions facilities payment_lag_days step_down sweep_fraction,,price
+finstack_quant.statements.ModelBuilder.default_rate,,,default_rate
+finstack_quant.statements.ModelBuilder.from_dataframe,df node_id_column,,currency scale
+finstack_quant.statements.ModelBuilder.pricing_grid,,,grid
+finstack_quant.statements.ModelBuilder.refinancing,,,refinancing
+finstack_quant.statements.SourceMapping.__init__,,,mapping
+finstack_quant.statements.SourceMapping.from_suggestions,,,decisions mapping suggestions
+finstack_quant.statements.StatementResult.to_arrow_dated,,,nodes periods
+finstack_quant.statements.normalization_adjustments_table,,,walk
+finstack_quant.statements.normalization_table,,,walk
+finstack_quant.statements.suggestions_table,,,rows
+finstack_quant.statements_analytics.CorkscrewConfig.__init__,accounts fail_on_error tolerance,,articulation
+finstack_quant.statements_analytics.CreditScoringModel.ohlson_o,,,price_level_index
+finstack_quant.statements_analytics.DcfGoalSeekResult.from_json,,,json
+finstack_quant.statements_analytics.DcfGoalSeekSpec.__init__,,,driver driver_tolerance max_iterations search target target_tolerance target_value
+finstack_quant.statements_analytics.DcfGoalSeekSpec.from_json,,,json
+finstack_quant.statements_analytics.DcfScenarioResults.from_json,,,json
+finstack_quant.statements_analytics.Exposure.__init__,ccf consecutive_performing_periods current_rating days_past_due ead ead_schedule eir id lgd origination_rating previous_stage qualitative_flags remaining_maturity_years segments undrawn,,currency
+finstack_quant.statements_analytics.ThreeStatementPolicy.__init__,config opening_cash opening_retained_earnings,,opening_dividends_payable
+finstack_quant.statements_analytics.covenant_bridge,,,after before binding
+finstack_quant.statements_analytics.covenant_cushions_table,,,rows
+finstack_quant.statements_analytics.credit_downside_table,,,downside
+finstack_quant.statements_analytics.credit_watchlist,,,spec
+finstack_quant.statements_analytics.dcf_goal_seek,,,market model request spec
+finstack_quant.statements_analytics.evaluate_dcf_scenarios,,,market model request scenario_set
+finstack_quant.statements_analytics.financial_review_flags_table,,,review
+finstack_quant.statements_analytics.financial_review_table,,,review
+finstack_quant.statements_analytics.financial_review_variance_table,,,review
+finstack_quant.statements_analytics.run_checks,model results spec,,observation_cutoff
+finstack_quant.statements_analytics.run_credit_underwriting_checks,model policy results,,observation_cutoff
+finstack_quant.statements_analytics.run_three_statement_checks,model policy results,,observation_cutoff
+finstack_quant.statements_analytics.score_series_table,,,periods scores
+finstack_quant.valuations.calculate_schedule_im,,,as_of currency instruments market
+finstack_quant.valuations.instruments.AgencyCmoBuilder.collateral_issue_loan_age_months,,,value
+finstack_quant.valuations.instruments.AgencyMbsPassthroughBuilder.issue_loan_age_months,,,value
+finstack_quant.valuations.instruments.BasketBuilder.discount_curve_id,,value,
+finstack_quant.valuations.instruments.BondFutureBasis.from_json,,,json
+finstack_quant.valuations.instruments.BondFutureBasisRow.from_json,,,json
+finstack_quant.valuations.instruments.BondFutureBuilder.contract_specs,,value,
+finstack_quant.valuations.instruments.BondFutureBuilder.ctd_bond,,value,
+finstack_quant.valuations.instruments.BondFutureBuilder.ctd_bond_id,,value,
+finstack_quant.valuations.instruments.BondFutureBuilder.repo_day_count,,,value
+finstack_quant.valuations.instruments.CdsOptionBuilder.num_constituents,,,value
+finstack_quant.valuations.instruments.CdsOptionBuilder.spread_model,,,value
+finstack_quant.valuations.instruments.ConvertibleBondBuilder.quote_compounding,,,value
+finstack_quant.valuations.instruments.ConvertibleSpotLadder.change_from,,,base
+finstack_quant.valuations.instruments.EquityOption.european,,currency expiry id option_type quantity strike ticker,params
+finstack_quant.valuations.instruments.EquityOption.option_market_params,,,as_of market
+finstack_quant.valuations.instruments.FxVarianceSwapBuilder.fixing_value_lag_days,,,value
+finstack_quant.valuations.instruments.FxVarianceSwapBuilder.payment,,,value
+finstack_quant.valuations.instruments.FxVarianceSwapBuilder.publication,,,value
+finstack_quant.valuations.instruments.InstrumentCashflowEnvelope.cash_amount,,,end kinds start
+finstack_quant.valuations.instruments.InterestRateFutureOption.rate_shifted,,,shift_bp
+finstack_quant.valuations.instruments.MarketHistory.__init__,base_date scenarios,window_days,
+finstack_quant.valuations.instruments.MarketScenario.__init__,,,date shifts unshifted_hazard_policies
+finstack_quant.valuations.instruments.MarketScenario.from_json,,,json
+finstack_quant.valuations.instruments.RiskFactorShift.__init__,,,factor shift
+finstack_quant.valuations.instruments.RiskFactorShift.from_json,,,json
+finstack_quant.valuations.instruments.RiskFactorType.credit_spread,,,curve_id tenor_years
+finstack_quant.valuations.instruments.RiskFactorType.discount_rate,,,curve_id grid_years tenor_years
+finstack_quant.valuations.instruments.RiskFactorType.equity_spot,,,ticker
+finstack_quant.valuations.instruments.RiskFactorType.forward_rate,,,curve_id grid_years tenor_years
+finstack_quant.valuations.instruments.RiskFactorType.from_json,,,json
+finstack_quant.valuations.instruments.RiskFactorType.fx_spot,,,base quote
+finstack_quant.valuations.instruments.RiskFactorType.implied_vol,,,expiry_years strike vol_surface_id
+finstack_quant.valuations.instruments.StructuredCredit.enable_stochastic,,granularity,
+finstack_quant.valuations.instruments.StructuredCreditBuilder.quote_compounding,,,value
+finstack_quant.valuations.instruments.VarianceSwapBuilder.payment,,,value
+finstack_quant.valuations.instruments.VarianceSwapBuilder.publication,,,value
+finstack_quant.valuations.instruments.bond_future_basis,,,as_of future market
+finstack_quant.valuations.instruments.ust_conversion_factor,,,bond contract delivery_month

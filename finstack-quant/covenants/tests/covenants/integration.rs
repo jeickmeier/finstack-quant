@@ -42,7 +42,7 @@ fn covenant_report_passed_with_all_fields() {
         actual_value: Some(CovenantValue::Scalar(2.5)),
         threshold: Some(CovenantValue::Scalar(1.5)),
         threshold_source: Some(ThresholdSource::Static),
-        headroom: Some(2.0 / 3.0),
+        headroom: Some(0.666_666_666_666_666_6),
         headroom_raw: Some(CovenantValue::Scalar(1.0)),
         headroom_overflow: None,
         indeterminate_reason: None,
@@ -62,6 +62,7 @@ fn covenant_report_passed_with_all_fields() {
 
 #[test]
 fn covenant_report_breached_with_negative_headroom() {
+    // A reported breach is still a breach when the optional distances are absent.
     let report = CovenantReport {
         covenant_id: "max_lev".to_owned(),
         covenant_type: "Debt/EBITDA <= 5.00x".to_owned(),
@@ -72,8 +73,8 @@ fn covenant_report_breached_with_negative_headroom() {
         actual_value: Some(CovenantValue::Scalar(5.5)),
         threshold: Some(CovenantValue::Scalar(5.0)),
         threshold_source: Some(ThresholdSource::Static),
-        headroom: Some(-0.10),
-        headroom_raw: Some(CovenantValue::Scalar(-0.5)),
+        headroom: None,
+        headroom_raw: None,
         headroom_overflow: None,
         indeterminate_reason: None,
         missing_metric: None,
@@ -85,7 +86,19 @@ fn covenant_report_breached_with_negative_headroom() {
     };
     report.validate().expect("valid breached report");
     assert_eq!(report.passed(), Some(false));
-    assert_eq!(report.headroom, Some(-0.10));
+
+    // A 5.5x observation exceeds the 5x ceiling by 0.5x, or 10% of the ceiling.
+    let engine = CovenantEngine::new(vec![leverage_spec("max_lev", 5.0)]);
+    let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.5), ("ebitda", 100.0)])
+        .expect("valid leverage inputs");
+    let reports = engine
+        .evaluate(&metrics, test_date(), CovenantScope::Maintenance)
+        .expect("evaluate leverage");
+    let evaluated = &reports["max_lev"];
+    evaluated.validate().expect("valid breach with headroom");
+    assert_eq!(evaluated.passed(), Some(false));
+    assert_eq!(evaluated.headroom, Some(-0.10));
+    assert_eq!(evaluated.headroom_raw, Some(CovenantValue::Scalar(-0.5)));
 }
 
 #[test]

@@ -524,17 +524,20 @@ fn test_metrics_with_missing_credit_index() {
         finstack_quant_valuations::instruments::PricingOptions::default(),
     );
 
+    let tranche_id = tranche.id.to_string();
+    let assert_identities = |message: &str| {
+        assert!(
+            message.contains("CDX.NA.IG.42"),
+            "missing index identity: {message}"
+        );
+        assert!(
+            message.contains(&tranche_id),
+            "missing tranche identity: {message}"
+        );
+    };
     let err = result.expect_err("missing credit index must reject metric pricing");
     assert_eq!(err.kind(), finstack_quant_core::ErrorKind::NotFound);
-    let message = err.to_string();
-    assert!(
-        message.contains("CDX.NA.IG.42"),
-        "missing index identity: {message}"
-    );
-    assert!(
-        message.contains(&tranche.id.to_string()),
-        "tranche identity: {message}"
-    );
+    assert_identities(&err.to_string());
 
     // Base pricing can fail before any calculator runs. Supply the base PV
     // from the complete market and exercise each calculator independently.
@@ -560,10 +563,7 @@ fn test_metrics_with_missing_credit_index() {
         };
         assert_eq!(metric_id, metric.as_str());
         assert_eq!(cause.kind(), finstack_quant_core::ErrorKind::NotFound);
-        assert!(
-            cause.to_string().contains("CDX.NA.IG.42"),
-            "{metric}: {cause}"
-        );
+        assert_identities(&cause.to_string());
     }
 }
 

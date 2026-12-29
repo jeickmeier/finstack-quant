@@ -9,7 +9,7 @@ from tests.golden.conftest import DATA_ROOTS, discover_fixtures, run_golden, val
 from tests.golden.schema import GoldenFixture
 
 
-@pytest.mark.parametrize("golden_path", discover_fixtures("market_data/sabr"))
+@pytest.mark.parametrize("golden_path", discover_fixtures("market_data/sabr"), ids=str)
 def test_volatility_sabr_smile(golden_path: str) -> None:
     """Run every SABR smile fixture through the Python bindings."""
     run_golden(golden_path)

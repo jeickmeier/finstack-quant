@@ -1,8 +1,8 @@
 # CI and test-suite closeouts
 
-**Status:** Complete for the specific changes below. Performance,
-coverage and release policy that still need evidence are tracked in the
-[test-suite remainder](../todo/TEST-SUITE-REMAINDER.md). The
+**Status:** Complete for the specific changes below. The
+[test-suite closeout](TEST-SUITE-REMAINDER.md) records performance,
+coverage, release policy and verification limits. The
 [Tier 3 CI closeout](CI-SPEEDUP-TIER3-REMAINDER.md) records the final CI
 dispositions and measurement limits.
 
