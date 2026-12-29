@@ -228,9 +228,12 @@ paths. Stage 2/3 DPD
 backstops fire at `days_past_due >= 30` / `>= 90` (bank / CECL alignment);
 the display contract is `dpd_stage2 (dpd=30 >= 30)` /
 `dpd_stage3 (dpd=90 >= 90)`. `Exposure` priced EAD is
-`drawn + undrawn × ccf` via models `EadCalculator::new` (`undrawn` default `0.0`,
-`ccf` default `0.75` / `DEFAULT_REVOLVER_CCF`). `EclConfig`, `StagingConfig` and
+`drawn + undrawn × ccf` via models `EadCalculator::new`. `undrawn` defaults
+to `0.0`; a positive undrawn commitment requires an explicit `ccf`.
+`EclConfig`, `StagingConfig` and
 `CeclConfig` defaults come from the embedded `ecl_policy.v1.json` registry.
+A supplied `CeclConfig` must give all required policy settings; omitting the
+whole policy in Python or WASM selects the embedded policy.
 `classify_stage(exposure, current_pd, origination_pd, config)` compares the
 reporting-date lifetime PD with the initial-recognition PD over the same
 remaining window, even when the rating label is unchanged. Weighted
@@ -238,8 +241,9 @@ IFRS 9 and CECL calculations define scenario IDs, weights, and LGD overrides
 only in the `MacroScenario` values paired with `pd_sources`; configuration
 objects contain calculation policy and no duplicate scenario list.
 `StagingConfig.pd_delta_relative` defaults to `Some(2.0)`; `None` disables
-relative PD staging and serializes as JSON `null`. Enabled thresholds must
-be finite and non-negative.
+relative PD staging and serializes as JSON `null`. An exact zero origination
+PD also makes the relative trigger inapplicable; it does not disable the
+absolute trigger. Enabled thresholds must be finite and non-negative.
 
 **Templates.** Build-time free functions over `ModelBuilder`:
 `roll_forward::add_roll_forward` (beginning + increases − decreases =

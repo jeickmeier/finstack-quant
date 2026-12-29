@@ -16,14 +16,6 @@ use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_models::credit::lgd::{CreditConversionFactor, EadCalculator};
 use serde::{Deserialize, Serialize};
 
-/// Basel IRB standardized credit-conversion factor for revolving facilities
-/// (75%). Default [`Exposure::ccf`].
-pub const DEFAULT_REVOLVER_CCF: f64 = 0.75;
-
-fn default_revolver_ccf() -> f64 {
-    DEFAULT_REVOLVER_CCF
-}
-
 /// IFRS 9 impairment stage for a credit exposure.
 ///
 /// Under IFRS 9, financial instruments are classified into three stages that
@@ -202,10 +194,9 @@ pub struct Exposure {
     pub undrawn: f64,
 
     /// Credit-conversion factor applied to [`Self::undrawn`], as a decimal
-    /// in `[0, 1]`. Default [`DEFAULT_REVOLVER_CCF`] (0.75, Basel IRB
-    /// revolver). Unused when `undrawn` is zero.
-    #[serde(default = "default_revolver_ccf")]
-    pub ccf: f64,
+    /// in `[0, 1]`. Required when `undrawn` is positive; may be omitted
+    /// when nothing is undrawn.
+    pub ccf: Option<f64>,
 
     /// Effective interest rate (annualized, decimal). Used as the IFRS 9
     /// discount rate. Example: 0.05 = 5%.
@@ -277,7 +268,7 @@ impl Exposure {
             ),
             float("ead", self.ead),
             float("undrawn", self.undrawn),
-            float("ccf", self.ccf),
+            TableColumn::new("ccf", TableColumnData::NullableFloat64(vec![self.ccf])),
             float("lgd", self.lgd),
             float("eir", self.eir),
             float("remaining_maturity_years", self.remaining_maturity_years),
@@ -330,12 +321,7 @@ impl Exposure {
                 self.id, self.undrawn
             )));
         }
-        if !self.ccf.is_finite() || !(0.0..=1.0).contains(&self.ccf) {
-            return Err(Error::Validation(format!(
-                "Exposure '{}': CCF must be finite and in [0, 1] (got {})",
-                self.id, self.ccf
-            )));
-        }
+        self.conversion_factor()?;
         if !self.eir.is_finite() || self.eir < 0.0 {
             return Err(Error::Validation(format!(
                 "Exposure '{}': EIR must be finite and non-negative (got {})",
@@ -441,7 +427,22 @@ impl Exposure {
             }
             _ => self.ead,
         };
-        EadCalculator::new(drawn, self.undrawn, CreditConversionFactor::new(self.ccf)?)?.ead()
+        self.ead_from_drawn(drawn)
+    }
+
+    pub(super) fn ead_from_drawn(&self, drawn: f64) -> Result<f64> {
+        EadCalculator::new(drawn, self.undrawn, self.conversion_factor()?)?.ead()
+    }
+
+    fn conversion_factor(&self) -> Result<CreditConversionFactor> {
+        match self.ccf {
+            Some(ccf) => CreditConversionFactor::new(ccf),
+            None if self.undrawn == 0.0 => CreditConversionFactor::new(0.0),
+            None => Err(Error::Validation(format!(
+                "Exposure '{}': an explicit CCF is required for an undrawn commitment",
+                self.id
+            ))),
+        }
     }
 }
 
@@ -804,7 +805,7 @@ mod tests {
         let exposure: Exposure = serde_json::from_str(json).unwrap();
         assert!(exposure.ead_schedule.is_none());
         assert_eq!(exposure.undrawn, 0.0);
-        assert!((exposure.ccf - DEFAULT_REVOLVER_CCF).abs() < 1e-12);
+        assert_eq!(exposure.ccf, None);
 
         // The currency has no default.
         let no_currency = json.replacen("\"currency\": \"USD\", ", "", 1);
@@ -834,7 +835,7 @@ mod tests {
             previous_stage: None,
             ead_schedule: None,
             undrawn: 0.0,
-            ccf: DEFAULT_REVOLVER_CCF,
+            ccf: None,
         };
         assert!(exposure.validate().is_ok());
 
@@ -866,9 +867,16 @@ mod tests {
         exposure.undrawn = -1.0;
         assert!(exposure.validate().is_err());
         exposure.undrawn = 400_000.0;
-        exposure.ccf = 1.5;
+        assert!(
+            exposure
+                .ead_at(0.0)
+                .unwrap_err()
+                .to_string()
+                .contains("explicit CCF is required")
+        );
+        exposure.ccf = Some(1.5);
         assert!(exposure.validate().is_err());
-        exposure.ccf = 0.75;
+        exposure.ccf = Some(0.75);
         assert!(exposure.validate().is_ok());
     }
 
@@ -880,7 +888,7 @@ mod tests {
             segments: vec![],
             ead: 1_000_000.0,
             undrawn: 400_000.0,
-            ccf: 0.75,
+            ccf: Some(0.75),
             eir: 0.0,
             remaining_maturity_years: 1.0,
             lgd: 0.4,
@@ -904,7 +912,7 @@ mod tests {
             segments: vec![],
             ead: 1.0,
             undrawn: 0.0,
-            ccf: DEFAULT_REVOLVER_CCF,
+            ccf: None,
             eir: 0.0,
             remaining_maturity_years: 10.0,
             lgd: 0.4,

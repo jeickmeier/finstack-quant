@@ -107,9 +107,9 @@ pub struct ScenarioDefinition {
     ///
     /// A per-period override applies only to the named forecast period and
     /// takes precedence over a model-wide `overrides` entry for the same node
-    /// in that period. Across a parent chain the child's per-period value wins
-    /// for that (node, period), but a child's model-wide override does not
-    /// clear a parent's per-period overrides for other periods.
+    /// in that period within the same scenario. A child's model-wide override
+    /// replaces all inherited overrides for that node; the child's per-period
+    /// entries may then override particular forecast periods.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub period_overrides: IndexMap<String, IndexMap<PeriodId, AmountOrScalar>>,
 
@@ -685,6 +685,7 @@ impl ScenarioSet {
             if let Some(def) = self.scenarios.get(scenario_name.as_str()) {
                 for (node_id, value) in &def.overrides {
                     merged.insert(node_id.clone(), *value);
+                    merged_periods.shift_remove(node_id);
                 }
                 for (node_id, by_period) in &def.period_overrides {
                     let entry = merged_periods.entry(node_id.clone()).or_default();

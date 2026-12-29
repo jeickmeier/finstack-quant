@@ -265,12 +265,12 @@ def test_check_summary_distinguishes_missing_evidence_and_failed_checks() -> Non
     b.value("total_liabilities", [("2024Q1", 61), ("2024Q2", 60)])
     b.value("total_equity", [("2024Q1", 20), ("2024Q2", 40)])
     model = b.build()
-    result = run_three_statement_checks(model)
+    result = run_three_statement_checks(model, "full_snapshot")
     ax = Figure().subplots()
     assert result.plot(ax=ax) is ax
     assert [tick.get_text() for tick in ax.get_yticklabels()] == ["Passed", "Failed", "Incomplete", "Unevaluated"]
     assert [bar.get_width() for bar in ax.patches] == [2, 1, 2, 7]
     assert result.total_checks == 12
-    empty = run_checks(model, {"name": "empty", "builtin_checks": [], "formula_checks": []})
+    empty = run_checks(model, "full_snapshot", {"name": "empty", "builtin_checks": [], "formula_checks": []})
     with pytest.raises(ValueError, match="no checks"):
         empty.plot(ax=ax)

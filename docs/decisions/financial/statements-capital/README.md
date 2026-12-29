@@ -21,8 +21,8 @@ Coupon settlements net within each instrument and reporting period. The
 evaluator aggregates the resulting expense and income separately.
 [Accepted coupon netting decision](02-cashflow-classification.md#accepted-decision-for-per-instrument-coupon-netting).
 
-The accepted distress policy reports identified settlements separately from
-scheduled debt service. Implementation is pending.
+Distress cash is reported separately from scheduled debt service in the
+instrument, native-currency and consolidated breakdowns.
 [Accepted distress reporting decision](02-cashflow-classification.md#accepted-decision-for-separate-distress-reporting).
 
 The complete cashflow classification contract was accepted on 2026-11-15. It
@@ -63,14 +63,16 @@ payment quantum.
 
 The prepayment and ECF sweep contract governs agreement elections, eligible
 facilities, dated sizing and payment caps. The same-period contract is
-implemented and qualified, with a dated payment lag and carried arrears; a
-separately elected principal-effective date remains open.
+implemented and qualified, with a dated payment lag and carried arrears.
+The model applies principal at the close of the payment period; a separate
+principal-effective date election is unsupported.
 [Accepted prepayment and ECF decision](07-prepayments-and-ecf.md#accepted-decision-for-agreement-defined-prepayments-and-ecf-sweeps).
 
 The PIK contract governs dated coupon elections, coupon-period duration,
 capitalization and separate arrears. The modeled forecast exercise is
-implemented and qualified, with notice periods; amendments, authorized
-capitalization of arrears and payoff terms remain open.
+implemented and qualified, with notice periods. Amendments and separate
+arrears capitalization are unsupported. The waterfall rejects full
+prepayment with uncapitalized earned PIK rather than assuming payoff terms.
 [Accepted PIK decision](08-pik-and-carry-state.md#accepted-decision-for-contractual-pik-elections-and-carried-claims).
 
 The reporting contract covers native and consolidated views, explicit

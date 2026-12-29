@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-CREDIT-03: Direct and balance-implied interest checks
 
 - Decision status: **Accepted for the full interest-reconciliation contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
+- Implementation status: **Partially reconciled.** An explicit reference node uses zero default tolerance, checks units, and fails on a discrepancy. The automatic capital-structure comparison is also an identity: it uses the check configuration tolerance (exact by default), checks units and fails on a discrepancy. Only the balance-times-rate estimate remains advisory. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
 - Validation status: **Existing evidence mapped. Independent qualification pending**.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

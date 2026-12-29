@@ -890,7 +890,7 @@
   "description": "A single credit exposure for ECL computation.",
   "examples": [
     {
-      "ccf": 0.75,
+      "ccf": null,
       "consecutive_performing_periods": 0,
       "currency": "USD",
       "current_rating": "BBB",
@@ -921,10 +921,12 @@
   ],
   "properties": {
     "ccf": {
-      "default": 0.75,
-      "description": "Credit-conversion factor applied to [`Self::undrawn`], as a decimal\nin `[0, 1]`. Default [`DEFAULT_REVOLVER_CCF`] (0.75, Basel IRB\nrevolver). Unused when `undrawn` is zero.",
+      "description": "Credit-conversion factor applied to [`Self::undrawn`], as a decimal\nin `[0, 1]`. Required when `undrawn` is positive; may be omitted\nwhen nothing is undrawn.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "consecutive_performing_periods": {
       "default": 0,

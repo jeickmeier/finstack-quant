@@ -1696,6 +1696,10 @@
                   "amount": "20000000",
                   "currency": "USD"
                 },
+                "distress_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
                 "fee_rebates": {
                   "amount": "0",
                   "currency": "USD"
@@ -1779,11 +1783,15 @@
               },
               "2025Q2": {
                 "accrued_interest": {
-                  "amount": "596666.6666666666",
+                  "amount": "600000",
                   "currency": "USD"
                 },
                 "debt_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "distress_cash": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "fee_rebates": {
@@ -1869,11 +1877,15 @@
               },
               "2025Q3": {
                 "accrued_interest": {
-                  "amount": "296666.6666666667",
+                  "amount": "300000",
                   "currency": "USD"
                 },
                 "debt_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "distress_cash": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "fee_rebates": {
@@ -1964,6 +1976,10 @@
                 },
                 "debt_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "distress_cash": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "fee_rebates": {
@@ -2060,6 +2076,10 @@
                 "amount": "20000000",
                 "currency": "USD"
               },
+              "distress_cash": {
+                "amount": "0",
+                "currency": "USD"
+              },
               "fee_rebates": {
                 "amount": "0",
                 "currency": "USD"
@@ -2143,11 +2163,15 @@
             },
             "2025Q2": {
               "accrued_interest": {
-                "amount": "596666.6666666666",
+                "amount": "600000",
                 "currency": "USD"
               },
               "debt_balance": {
                 "amount": "20000000",
+                "currency": "USD"
+              },
+              "distress_cash": {
+                "amount": "0",
                 "currency": "USD"
               },
               "fee_rebates": {
@@ -2233,11 +2257,15 @@
             },
             "2025Q3": {
               "accrued_interest": {
-                "amount": "296666.6666666667",
+                "amount": "300000",
                 "currency": "USD"
               },
               "debt_balance": {
                 "amount": "20000000",
+                "currency": "USD"
+              },
+              "distress_cash": {
+                "amount": "0",
                 "currency": "USD"
               },
               "fee_rebates": {
@@ -2328,6 +2356,10 @@
               },
               "debt_balance": {
                 "amount": "20000000",
+                "currency": "USD"
+              },
+              "distress_cash": {
+                "amount": "0",
                 "currency": "USD"
               },
               "fee_rebates": {
@@ -2423,6 +2455,10 @@
                   "amount": "20000000",
                   "currency": "USD"
                 },
+                "distress_cash": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
                 "fee_rebates": {
                   "amount": "0",
                   "currency": "USD"
@@ -2506,11 +2542,15 @@
               },
               "2025Q2": {
                 "accrued_interest": {
-                  "amount": "596666.6666666666",
+                  "amount": "600000",
                   "currency": "USD"
                 },
                 "debt_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "distress_cash": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "fee_rebates": {
@@ -2596,11 +2636,15 @@
               },
               "2025Q3": {
                 "accrued_interest": {
-                  "amount": "296666.6666666667",
+                  "amount": "300000",
                   "currency": "USD"
                 },
                 "debt_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "distress_cash": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "fee_rebates": {
@@ -2691,6 +2735,10 @@
                 },
                 "debt_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "distress_cash": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "fee_rebates": {

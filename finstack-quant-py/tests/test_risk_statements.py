@@ -110,7 +110,7 @@ def test_ifrs9_and_cecl_midpoint_discount() -> None:
     # control with a 5% effective annual discount rate and mid-year loss.
     loan = sa.Exposure(id="one-year", currency="USD", ead=1_000_000.0, lgd=0.45, eir=0.05, remaining_maturity_years=1.0)
     schedule = [(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)]
-    config = sa.EclConfig(bucket_width_years=1.0)
+    config = sa.EclConfig(bucket_width_years=1.0, lgd_type="point_in_time")
     ifrs = sa.compute_ecl(loan, schedule, "stage1", config)
     (scenario,) = ifrs.scenario_breakdown
     assert scenario.result is not None
@@ -122,7 +122,17 @@ def test_ifrs9_and_cecl_midpoint_discount() -> None:
     assert abs(ifrs.ecl - 8783.100656536799) < 1e-10
     base = sa.EclScenario(id="base", weight="1.0", pd_schedule=schedule)
     for discount, expected in ((True, 8783.100656536799), (False, 9000.0)):
-        cecl = sa.CeclConfig(bucket_width_years=1.0, discount_expected_losses=discount)
+        cecl = sa.CeclConfig(
+            bucket_width_years=1.0,
+            forecast_horizon_years=2.0,
+            reversion_method="immediate",
+            historical_annual_pd=0.02,
+            impaired_dpd_threshold=90,
+            impaired_qualitative_triggers_enabled=True,
+            impaired_time_to_recovery_years=1.0,
+            discount_expected_losses=discount,
+            methodology="pd_lgd_ead",
+        )
         result = sa.compute_cecl(loan, [base], cecl)
         assert result.horizon == 1.0
         assert abs(result.ecl - expected) < 1e-10
@@ -132,4 +142,4 @@ def test_ifrs9_and_cecl_midpoint_discount() -> None:
     with pytest.raises(ValueError, match="Exposure 'one-year': EIR must be finite and non-negative"):
         sa.compute_ecl(invalid, schedule, "stage1", config)
     with pytest.raises(ValueError, match="Exposure 'one-year': EIR must be finite and non-negative"):
-        sa.compute_cecl(invalid, [base], sa.CeclConfig(bucket_width_years=1.0))
+        sa.compute_cecl(invalid, [base])

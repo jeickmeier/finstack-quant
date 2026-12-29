@@ -106,9 +106,27 @@ def test_dataframe_constructor_returns_peer_set() -> None:
     assert result.peers[0].get("custom_value") == 5.0
 
 
+_EMBEDDED_STAGING_FIELDS: dict[str, object] = {
+    "pd_delta_absolute": 0.01,
+    "pd_delta_relative": 2.0,
+    "rating_downgrade_notches": 3,
+    "rating_scale_labels": None,
+    "dpd_stage2_threshold": 30,
+    "dpd_stage3_threshold": 90,
+    "qualitative_triggers_enabled": True,
+    "stage3_qualitative_triggers_enabled": True,
+    "cure_periods_stage2_to_1": 3,
+    "cure_periods_stage3_to_2": 12,
+}
+
+
+def _staging(**changes: object) -> StagingConfig:
+    """Complete explicit staging policy with the embedded values and ``changes``."""
+    return StagingConfig(**{**_EMBEDDED_STAGING_FIELDS, **changes})  # type: ignore[arg-type]
+
+
 def test_disabled_relative_staging_threshold_round_trips() -> None:
-    assert StagingConfig().pd_delta_relative == 2.0
-    config = StagingConfig(pd_delta_relative=None)
+    config = _staging(pd_delta_relative=None)
     assert config.pd_delta_relative is None
     assert json.loads(config.to_json())["pd_delta_relative"] is None
     assert StagingConfig.from_json(config.to_json()).pd_delta_relative is None
@@ -120,17 +138,17 @@ def test_disabled_relative_staging_threshold_round_trips() -> None:
 @pytest.mark.parametrize("threshold", [float("nan"), float("inf"), -float("inf"), -1.0])
 def test_staging_rejects_invalid_enabled_relative_threshold(threshold: float) -> None:
     with pytest.raises(ValueError, match=r"finite|non-negative"):
-        StagingConfig(pd_delta_relative=threshold)
+        _staging(pd_delta_relative=threshold)
 
 
 def test_staging_json_rejects_invalid_enabled_relative_threshold() -> None:
-    document = json.loads(StagingConfig().to_json())
+    document = json.loads(_staging().to_json())
     document["pd_delta_relative"] = -1.0
     with pytest.raises(ValueError, match="non-negative"):
         StagingConfig.from_json(json.dumps(document))
 
 
-def test_relative_staging_rejects_positive_pd_from_zero_origination() -> None:
+def test_zero_origination_pd_keeps_absolute_staging_test() -> None:
     exposure = Exposure(
         id="zero-origin",
         currency="USD",
@@ -139,8 +157,8 @@ def test_relative_staging_rejects_positive_pd_from_zero_origination() -> None:
         eir=0.06,
         remaining_maturity_years=3.0,
     )
-    with pytest.raises(ValueError, match="ratio"):
-        classify_stage(exposure, 0.005, 0.0)
+    assert classify_stage(exposure, 0.005, 0.0).stage == Stage.STAGE_1
+    assert classify_stage(exposure, 0.02, 0.0).stage == Stage.STAGE_2
 
 
 def test_relative_staging_keeps_both_zero_pds_in_stage_one() -> None:
@@ -164,9 +182,9 @@ def test_disabled_relative_staging_uses_absolute_trigger_from_zero_origination()
         eir=0.06,
         remaining_maturity_years=3.0,
     )
-    config = StagingConfig(pd_delta_relative=None)
+    config = _staging(pd_delta_relative=None)
     assert classify_stage(exposure, 0.005, 0.0, config).stage == Stage.STAGE_1
-    config = StagingConfig(pd_delta_absolute=0.001, pd_delta_relative=None)
+    config = _staging(pd_delta_absolute=0.001, pd_delta_relative=None)
     assert classify_stage(exposure, 0.005, 0.0, config).stage == Stage.STAGE_2
 
 

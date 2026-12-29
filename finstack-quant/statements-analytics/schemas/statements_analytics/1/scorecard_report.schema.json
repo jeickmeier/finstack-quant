@@ -46,7 +46,7 @@
   "properties": {
     "data": {
       "additionalProperties": true,
-      "description": "Structured output (rating, total_score, metric_scores, rating_scale).\nWith no usable positive-weight evidence, rating and total_score are\nnull, partial is true, and status is Failed.",
+      "description": "Structured output (rating, total_score, metric_scores, rating_scale).\nWith incomplete positive-weight evidence or a metric execution failure,\nrating and total_score are null, partial is true, and status is Failed.",
       "type": "object"
     },
     "errors": {

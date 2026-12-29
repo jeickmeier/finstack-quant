@@ -2,6 +2,84 @@
 
 ## Itemized changes
 
+### Statements: hedge settlements, distress totals and typed analytics cells
+
+- **Hedge settlements:** a hedge's `DerivativeSettlement` row is netted into
+  its signed coupon cash, so a receipt is interest income and a payment is
+  interest expense. The same row on a borrowing is rejected; before, every
+  such row failed as an unknown kind.
+- **Distress cash in totals:** `CashflowBreakdown.distress_cash` (Rust,
+  Python, WASM and the schema) is the signed company cash of recoveries,
+  accrual paid on default and protection payments. The native-currency and
+  reporting-currency totals carry it, and `cs.distress_cash.<scope>` reads it.
+  It stays outside interest, principal, fees and waterfall claims. The dated
+  `distress_cash` rows are unchanged.
+- **PIK payoff:** a full prepayment with earned, uncapitalized PIK is
+  rejected when contractual payoff terms are unavailable.
+- **Typed analytics cells:** statements analytics no longer reads a masked or
+  unavailable cell as `NaN`. Capital-structure summaries, sensitivity paths,
+  introspection and the DCF equity bridge fail with the cell's status and
+  reason (for example `is unavailable (missing_input)`); an absent cell is
+  still skipped or reported as having no cell. `SensitivityResult.get_value`
+  (WASM `sensitivityResultGetValue`) raises `KeyError` (`not_found`) for a
+  case cell without a value and returns `None` only when the cell is absent.
+
+### Statements analytics: incomplete evidence and exposure coverage
+
+- Cash dividends no longer stand in for declared dividends in the retained
+  earnings check. Working-capital comparisons with a missing balance are
+  incomplete; out-of-tolerance comparisons fail.
+- A non-passing required statement check suite blocks corporate valuation
+  and credit outputs. Credit scorecards with incomplete positive-weight
+  evidence or metric errors withhold the grade.
+- Relative-value composites require every positive-weight dimension.
+  Roll-forwards check opening-to-prior-close continuity, and lenient mode
+  no longer reports success for a broken identity.
+- A child scenario's model-wide override replaces inherited per-period
+  overrides for that node. The child's own per-period entries still win.
+- Lifetime IFRS 9 ECL rejects a cumulative PD curve ending before the
+  measurement horizon. CECL WARM integrates exposure across its dated
+  knots rather than depending on the loss bucket width.
+- A positive undrawn commitment requires an explicit credit-conversion
+  factor. Linear CECL reversion requires `lookback_years` and splits
+  measurement at curve knots and regime boundaries.
+- A supplied CECL policy must specify all required settings. Omitting the
+  entire policy still selects the embedded policy. At zero origination PD,
+  IFRS 9 staging applies the absolute increase without taking a PD ratio.
+- Bundled interest coverage aligns trailing-year EBITDA and interest expense.
+  Negative cash fails the runway check even if cash burn is nonpositive.
+- Comparable-company runs reject repeated peer IDs. An explicit minimum
+  rating now fails the scorecard when a complete grade falls below it.
+
+### Statements analytics: impairment policies, dividends and interest checks (breaking)
+
+- **IFRS 9 staging policy:** a supplied `StagingConfig` must state every
+  field; an explicit `null` still disables the relative PD trigger or selects
+  the core rating scale. Omitting the whole policy selects the embedded one.
+  With the notch trigger enabled, a rating missing from the staging scale, or
+  only one of the two ratings, is an error rather than no deterioration.
+- **Dividends payable:** `DividendReconciliation` takes an optional
+  `dividends_payable` node with a dated first-period opening. Cash paid is
+  compared with opening payable plus declared dividends less closing payable.
+  A difference beyond tolerance is now an `Error`, not a `Warning`. The
+  corporate taxonomy adds `dividends_payable` (48 items), and
+  `ThreeStatementPolicy.opening_dividends_payable` (Rust, Python, WASM) carries
+  the opening for the bundled three-statement suite.
+- **Capital-structure interest:** the automatic comparison against
+  capital-structure interest is an identity. It uses the check configuration
+  tolerance (exact by default), checks units, and reports a difference as an
+  `Error`. The balance-times-rate estimate remains an advisory `Warning`.
+
+### Statements: interest accrued at a period close includes the last day
+
+- Accrued interest at a capital-structure period close now runs through the
+  end of the period's last day, and a coupon settling on the exclusive end
+  date counts as unpaid accrual. Before, each close omitted one day of
+  interest: a 1,000,000 loan at 5% 30/360 accrued 12,361.11 instead of
+  12,500 at a 90-day quarter close. A coupon whose accrual runs past the
+  period end on its payment date is an error. Balances, covenants and FX still
+  use the `end − 1 day` snapshot.
+
 ### Core conventions: calendar metadata, private periods and CDS dates (breaking)
 
 - **Calendar metadata:** `CalendarMetadata` carries a `purpose`
@@ -1818,10 +1896,11 @@ Breaking changes (Rust, Python and WASM):
   `all_nodes`, WASM `threeStatementMappingAllNodes`) is removed.
 - `three_statement_checks(&model, policy)`, `credit_underwriting_checks(&model,
   policy)` and `lbo_model_checks(&model, policy, credit)` take the model.
-  Python `run_three_statement_checks(model, policy=None, results=None)` and
-  `run_credit_underwriting_checks(model, policy=None, results=None)`; WASM
-  `runThreeStatementChecks(modelJson, policyJson?, resultsJson?)` and
-  `runCreditUnderwritingChecks(modelJson, policyJson?, resultsJson?)`.
+  Python `run_three_statement_checks(model, observation_cutoff, policy=None, results=None)` and
+  `run_credit_underwriting_checks(model, observation_cutoff, policy=None, results=None)`; WASM
+  `runThreeStatementChecks(modelJson, observationCutoff, policyJson?, resultsJson?)` and
+  `runCreditUnderwritingChecks(modelJson, observationCutoff, policyJson?, resultsJson?)`.
+  `run_checks` / `runChecks` likewise take an explicit observation cutoff after the model.
 - Every check of a suite is always listed in the report. One whose items the
   model lacks, or whose dated opening the policy does not state, reports
   `unevaluated` with one informational finding whose `nodes` are the missing

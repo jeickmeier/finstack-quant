@@ -1048,9 +1048,11 @@ export interface CapitalStructureCashflows {
    * protection payments, each with its instrument, native currency and
    * actual payment date, in schedule order.
    *
-   * These amounts are outside scheduled debt service: they are in no
-   * breakdown, total or waterfall claim, and they change no principal.
-   * Only periods with a distress row have an entry.
+   * These amounts are outside scheduled debt service: they are no
+   * interest, principal or fee amount and no waterfall claim, and they
+   * change no principal. Their signed sum per instrument and period is the
+   * breakdown's `distress_cash`, which the native-currency and reporting
+   * totals carry. Only periods with a distress row have an entry.
    */
   distress_cash?: {
     [k: string]: DistressCashflow[];
@@ -1186,6 +1188,16 @@ export interface CashflowBreakdown {
    * Outstanding debt balance at period end
    */
   debt_balance: _common.Money;
+  /**
+   * Signed distress cash that settled in the period: recoveries, accrual
+   * paid on default and protection payments, in the company's cash
+   * perspective (a receipt positive, a payment negative). It is outside
+   * scheduled debt service: it is no interest, principal or fee amount,
+   * no waterfall claim, and changes no principal. The dated rows are in
+   * [`CapitalStructureCashflows::distress_cash`]. `Some` on
+   * evaluator-produced breakdowns.
+   */
+  distress_cash?: _common.Money | null;
   /**
    * Fee cash the company received in the period: a rebate of a fee it
    * paid. A receipt, reported apart from `fees` and never a waterfall

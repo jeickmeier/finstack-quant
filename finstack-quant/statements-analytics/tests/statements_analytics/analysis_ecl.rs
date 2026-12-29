@@ -26,7 +26,7 @@ fn exposure(id: &str) -> Exposure {
         previous_stage: None,
         ead_schedule: None,
         undrawn: 0.0,
-        ccf: 0.75,
+        ccf: Some(0.75),
     }
 }
 
@@ -72,6 +72,16 @@ fn annual_effective_midpoint_discount_is_shared_by_ifrs9_and_cecl() {
         let result = engine.compute_cecl(&loan).unwrap();
         assert!((result.ecl - expected).abs() < 1e-10);
     }
+}
+
+#[test]
+fn lifetime_ecl_requires_pd_coverage_to_maturity() {
+    let curve = bbb_curve();
+    let mut loan = exposure("outside-curve");
+    loan.remaining_maturity_years = 6.0;
+    let error = compute_ecl_from_curve(&loan, Stage::Stage2, &curve, &EclConfig::default())
+        .expect_err("the five-year PD curve cannot measure a six-year lifetime");
+    assert!(error.to_string().contains("must cover 6 years"));
 }
 
 #[test]
@@ -130,6 +140,26 @@ fn cecl_warm_end_to_end() {
         .compute_cecl(&exposure("warm-001"))
         .expect("warm ecl");
     assert!((result.ecl - 25_000.0).abs() < 1e-9);
+}
+
+#[test]
+fn warm_integrates_an_exposure_knot_between_bucket_edges() {
+    // CREDIT-18's worked example: USD 125 exposure-years at 2% is USD 2.50.
+    let mut loan = exposure("stepped-amortization");
+    loan.ead = 100.0;
+    loan.remaining_maturity_years = 3.0;
+    loan.ead_schedule = Some(vec![(0.0, 100.0), (1.0, 50.0), (3.0, 0.0)]);
+    for bucket_width_years in [0.5, 2.0] {
+        let config = CeclConfig {
+            methodology: CeclMethodology::Warm,
+            warm_annual_loss_rate: Some(0.02),
+            bucket_width_years,
+            ..CeclConfig::default()
+        };
+        let engine = CeclEngine::new(config, vec![]).expect("valid WARM config");
+        let result = engine.compute_cecl(&loan).expect("valid exposure");
+        assert!((result.ecl - 2.50).abs() < 1e-12);
+    }
 }
 
 #[test]
@@ -211,6 +241,7 @@ fn cecl_linear_reversion_does_not_query_forecast_after_rs_horizon() {
         forecast_horizon_years: 1.0,
         reversion_method: finstack_quant_statements_analytics::analysis::ReversionMethod::Linear {
             reversion_years: 1.0,
+            lookback_years: 0.25,
         },
         historical_annual_pd: 0.03,
         ..CeclConfig::default()
@@ -307,7 +338,7 @@ fn undrawn_ccf_scales_stage1_ecl() {
     let mut exp = exposure("revolver");
     exp.ead = 1_000_000.0;
     exp.undrawn = 400_000.0;
-    exp.ccf = 0.75;
+    exp.ccf = Some(0.75);
     exp.eir = 0.0;
     exp.remaining_maturity_years = 1.0;
     exp.lgd = 0.45;

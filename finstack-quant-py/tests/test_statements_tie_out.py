@@ -30,7 +30,7 @@ def model(document: str = DOCUMENT, mapping: str = MAPPING) -> s.FinancialModelS
 
 
 def outcomes(spec: s.FinancialModelSpec) -> tuple[str, dict[str, str]]:
-    report = json.loads(run_checks(spec, s.taxonomy_checks(spec)).to_json())
+    report = json.loads(run_checks(spec, "full_snapshot", s.taxonomy_checks(spec)).to_json())
     return report["outcome"], {result["check_id"]: result["outcome"] for result in report["results"]}
 
 
@@ -61,7 +61,7 @@ def test_a_wrong_sign_is_listed_by_the_named_derivation_tie_out() -> None:
     overall, by_check = outcomes(spec)
     assert overall != "fail"
     assert by_check["tie_out.derived.gross_profit"] == "pass"
-    report = run_checks(spec, s.taxonomy_checks(spec))
+    report = run_checks(spec, "full_snapshot", s.taxonomy_checks(spec))
     listed = [f for f in report.findings if f.check_id == "tie_out.derived.gross_profit"]
     assert [f.period for f in listed] == ["2024Q2", "2025Q2"]
     assert {f.severity for f in listed} == {"warning"}
@@ -72,7 +72,7 @@ def test_a_misread_digit_fails_the_total_tie_out_naming_the_cell() -> None:
     misread = DOCUMENT.replace("| Total current assets | 1,330 |", "| Total current assets | 1,380 |")
     assert misread != DOCUMENT
     spec = model(document=misread)
-    report = run_checks(spec, s.taxonomy_checks(spec))
+    report = run_checks(spec, "full_snapshot", s.taxonomy_checks(spec))
     findings = [f for f in report.findings if f.check_id == "tie_out.total.src.balance.total_current_assets"]
     assert len(findings) == 1
     assert findings[0].period == "2025Q2"

@@ -65,21 +65,22 @@ fn test_accrued_interest_semi_annual_bond() -> Result<(), Box<dyn std::error::Er
             .expect("cash");
         (accrued, cash)
     };
-    // US corporate 30/360, USD 25,000 semiannual coupon. At month end the
-    // first six numerators are 30, 57, 90, 119, 150, 179. A July 1 payment
-    // belongs to July. The second half starts a new 180-day accrual.
+    // US corporate 30/360, USD 25,000 semiannual coupon. Each close earns
+    // through its last day, so the first numerators are 30, 60, 90, 120 and
+    // 150 days. The coupon paid on July 1 is unpaid at the June close, which
+    // carries all 180 days; July pays it and starts the next accrual.
     for (month, accrued, paid) in [
         (1, 4166.666666666667, 0.),
-        (2, 7916.666666666667, 0.),
+        (2, 8333.333333333334, 0.),
         (3, 12500., 0.),
-        (4, 16527.777777777777, 0.),
+        (4, 16666.666666666668, 0.),
         (5, 20833.333333333332, 0.),
-        (6, 24861.11111111111, 0.),
+        (6, 25000., 0.),
         (7, 4166.666666666667, 25000.),
         (8, 8333.333333333334, 0.),
-        (9, 12361.111111111111, 0.),
+        (9, 12500., 0.),
         (10, 16666.666666666668, 0.),
-        (11, 20694.444444444445, 0.),
+        (11, 20833.333333333332, 0.),
         (12, 25000., 0.),
     ] {
         for scope in ["BOND-AUDIT", "total"] {

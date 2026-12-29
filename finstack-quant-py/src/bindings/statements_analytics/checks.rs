@@ -11,10 +11,11 @@
 use crate::bindings::json_bridge::{extract_typed_or_serde, fields_from_py};
 use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::statements::checks::{PyCheckReport, PyCheckSuiteSpec};
-use crate::bindings::statements::evaluator::PyStatementResult;
+use crate::bindings::statements::evaluator::{PyStatementResult, extract_observation_cutoff};
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::statements_to_py;
 use finstack_quant_statements::checks::{CheckReport, CheckSuite, CheckSuiteSpec};
+use finstack_quant_statements::evaluator::{ObservationCutoff, StatementResult};
 use finstack_quant_statements_analytics::analysis::{CreditPolicy, ThreeStatementPolicy};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -57,7 +58,7 @@ impl PyThreeStatementPolicy {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, opening_cash=None, opening_retained_earnings=None, config=None)"
+        text_signature = "(*, opening_cash=None, opening_retained_earnings=None, opening_dividends_payable=None, config=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         Ok(Self {
@@ -79,6 +80,10 @@ py_py_getters!(PyThreeStatementPolicy("ThreeStatementPolicy", module = "finstack
     opening_retained_earnings -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
         .inner
         .opening_retained_earnings
+        .as_ref());
+    opening_dividends_payable -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s
+        .inner
+        .opening_dividends_payable
         .as_ref());
 });
 
@@ -176,15 +181,12 @@ fn run_check_suite(
     py: Python<'_>,
     model: &finstack_quant_statements::types::FinancialModelSpec,
     suite: CheckSuite,
-    results: Option<&finstack_quant_statements::evaluator::StatementResult>,
+    cutoff: ObservationCutoff,
+    results: Option<&StatementResult>,
 ) -> PyResult<PyCheckReport> {
     py.detach(move || {
         suite
-            .run_model(
-                model,
-                &finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot,
-                results,
-            )
+            .run_model(model, &cutoff, results)
             .map(PyCheckReport::from_inner)
             .map_err(statements_to_py)
     })
@@ -192,10 +194,11 @@ fn run_check_suite(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "run_checks")]
 #[pyfunction]
-#[pyo3(signature = (model, spec, results=None))]
+#[pyo3(signature = (model, observation_cutoff, spec, results=None))]
 fn run_checks(
     py: Python<'_>,
     model: PyRef<'_, PyFinancialModelSpec>,
+    observation_cutoff: &Bound<'_, PyAny>,
     spec: &Bound<'_, PyAny>,
     results: Option<PyRef<'_, PyStatementResult>>,
 ) -> PyResult<PyCheckReport> {
@@ -203,15 +206,22 @@ fn run_checks(
     let spec = extract_check_suite_spec(spec)?;
     let suite = spec.resolve().map_err(statements_to_py)?;
     let results = results.as_ref().map(|results| &results.inner);
-    run_check_suite(py, model, suite, results)
+    run_check_suite(
+        py,
+        model,
+        suite,
+        extract_observation_cutoff(observation_cutoff)?,
+        results,
+    )
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "run_three_statement_checks")]
 #[pyfunction]
-#[pyo3(signature = (model, policy=None, results=None))]
+#[pyo3(signature = (model, observation_cutoff, policy=None, results=None))]
 fn run_three_statement_checks(
     py: Python<'_>,
     model: PyRef<'_, PyFinancialModelSpec>,
+    observation_cutoff: &Bound<'_, PyAny>,
     policy: Option<&Bound<'_, PyAny>>,
     results: Option<PyRef<'_, PyStatementResult>>,
 ) -> PyResult<PyCheckReport> {
@@ -221,15 +231,22 @@ fn run_three_statement_checks(
         finstack_quant_statements_analytics::analysis::three_statement_checks(model, policy)
             .map_err(statements_to_py)?;
     let results = results.as_ref().map(|results| &results.inner);
-    run_check_suite(py, model, suite, results)
+    run_check_suite(
+        py,
+        model,
+        suite,
+        extract_observation_cutoff(observation_cutoff)?,
+        results,
+    )
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "run_credit_underwriting_checks")]
 #[pyfunction]
-#[pyo3(signature = (model, policy=None, results=None))]
+#[pyo3(signature = (model, observation_cutoff, policy=None, results=None))]
 fn run_credit_underwriting_checks(
     py: Python<'_>,
     model: PyRef<'_, PyFinancialModelSpec>,
+    observation_cutoff: &Bound<'_, PyAny>,
     policy: Option<&Bound<'_, PyAny>>,
     results: Option<PyRef<'_, PyStatementResult>>,
 ) -> PyResult<PyCheckReport> {
@@ -239,7 +256,13 @@ fn run_credit_underwriting_checks(
         finstack_quant_statements_analytics::analysis::credit_underwriting_checks(model, policy)
             .map_err(statements_to_py)?;
     let results = results.as_ref().map(|results| &results.inner);
-    run_check_suite(py, model, suite, results)
+    run_check_suite(
+        py,
+        model,
+        suite,
+        extract_observation_cutoff(observation_cutoff)?,
+        results,
+    )
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements_analytics._checks", "render_check_report_text")]

@@ -159,7 +159,7 @@ test('IFRS 9 and CECL apply the annual effective rate at mid-year', () => {
     [2, 0.04],
     [5, 0.1],
   ];
-  const config = { bucket_width_years: 1 };
+  const config = { bucket_width_years: 1, lgd_type: 'point_in_time' };
   const ifrs = sa.computeEcl(loan, schedule, 'stage1', config);
   assert.equal(ifrs.scenario_breakdown.length, 1);
   const { measurement } = ifrs.scenario_breakdown[0];
@@ -175,14 +175,24 @@ test('IFRS 9 and CECL apply the annual effective rate at mid-year', () => {
     [true, 8783.100656536799],
     [false, 9000],
   ]) {
-    const result = sa.computeCecl(loan, [base], { ...config, discount_expected_losses: discount });
+    const result = sa.computeCecl(loan, [base], {
+      bucket_width_years: 1,
+      forecast_horizon_years: 2,
+      reversion_method: 'immediate',
+      historical_annual_pd: 0.02,
+      impaired_dpd_threshold: 90,
+      impaired_qualitative_triggers_enabled: true,
+      impaired_time_to_recovery_years: 1,
+      discount_expected_losses: discount,
+      methodology: 'pd_lgd_ead',
+    });
     assert.equal(result.horizon, 1);
     assert.ok(Math.abs(result.ecl - expected) < 1e-10);
   }
   const invalid = { ...loan, eir: -0.01 };
   for (const call of [
     () => sa.computeEcl(invalid, schedule, 'stage1', config),
-    () => sa.computeCecl(invalid, [base], config),
+    () => sa.computeCecl(invalid, [base]),
   ]) {
     assert.throws(call, {
       name: 'FinstackError',

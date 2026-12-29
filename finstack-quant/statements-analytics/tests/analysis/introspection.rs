@@ -578,10 +578,10 @@ fn test_explain_calculated_node() {
     assert_eq!(explanation.breakdown.len(), 2);
 }
 
-/// A `lag` node has no value at the first period; the explanation keeps
-/// the NaN as the `"nan"` sentinel so its serde form round-trips.
+/// A `lag` node has no value at the first period. Explaining it names the
+/// cell's status and reason instead of reporting a NaN value.
 #[test]
-fn test_explain_non_finite_value_round_trips() {
+fn test_explain_cell_without_value_names_its_status() {
     let period = PeriodId::quarter(2025, 1).expect("valid period fixture");
     let period2 = PeriodId::quarter(2025, 2).expect("valid period fixture");
     let model = {
@@ -604,14 +604,12 @@ fn test_explain_non_finite_value_round_trips() {
     let results = Evaluator::new()
         .evaluate(&model)
         .expect("test should succeed");
-    let explanation =
-        explain_formula(&model, &results, "lagged", &period).expect("test should succeed");
-    assert!(explanation.final_value.is_nan());
-
-    let json = serde_json::to_value(&explanation).expect("serialize");
-    assert_eq!(json["final_value"], serde_json::json!("nan"));
-    let back: Explanation = serde_json::from_value(json).expect("sentinel round-trips");
-    assert!(back.final_value.is_nan());
+    let error = explain_formula(&model, &results, "lagged", &period)
+        .expect_err("an unavailable cell has no value to explain");
+    assert!(
+        error.to_string().contains("is unavailable (missing_input)"),
+        "{error}"
+    );
 
     let step: ExplanationStep =
         serde_json::from_str(r#"{"component": "x", "value": "inf"}"#).expect("sentinel step");

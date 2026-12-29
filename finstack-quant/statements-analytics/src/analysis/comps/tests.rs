@@ -405,7 +405,7 @@ fn peer_set_excludes_subject() {
     let filter = PeerFilter::default();
 
     let (peer_set, excluded) =
-        PeerSet::from_universe(subject, &universe, &filter, PeriodBasis::Ltm);
+        PeerSet::from_universe(subject, &universe, &filter, PeriodBasis::Ltm).unwrap();
 
     // Subject should not appear in peers, nor count as excluded
     assert!(!peer_set.peers.iter().any(|p| p.id.as_str() == "A"));
@@ -424,7 +424,7 @@ fn peer_set_with_filter() {
     };
 
     let (peer_set, excluded) =
-        PeerSet::from_universe(subject, &universe, &filter, PeriodBasis::Ltm);
+        PeerSet::from_universe(subject, &universe, &filter, PeriodBasis::Ltm).unwrap();
     // Energy + BB: A, B, D, F, I
     assert_eq!(peer_set.peer_count(), 5);
     assert_eq!(excluded, 5);
@@ -550,7 +550,7 @@ fn compute_multiple_negative_denominator() {
 fn scoring_single_dimension_univariate() {
     let universe = make_universe();
     let subject = energy_subject(330.0);
-    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
+    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm).unwrap();
 
     let dimensions = vec![ScoringDimension {
         label: "Spread Level".to_string(),
@@ -582,7 +582,7 @@ fn scoring_regression_positive_residual_is_cheap() {
         energy_peer("C", 3.0, 310.0),
     ];
     let subject = energy_peer("SUBJECT", 2.0, 250.0);
-    let peer_set = PeerSet::new(subject, peers, PeriodBasis::Ltm);
+    let peer_set = PeerSet::new(subject, peers, PeriodBasis::Ltm).unwrap();
 
     let dimensions = vec![ScoringDimension {
         label: "Spread vs Leverage".to_string(),
@@ -604,7 +604,7 @@ fn scoring_regression_positive_residual_is_cheap() {
 #[test]
 fn scoring_empty_dimensions_error() {
     let subject = energy_subject(330.0);
-    let peer_set = PeerSet::new(subject, vec![], PeriodBasis::Ltm);
+    let peer_set = PeerSet::new(subject, vec![], PeriodBasis::Ltm).unwrap();
 
     let result = score_relative_value(&peer_set, &[]);
     assert!(result.is_err());
@@ -614,7 +614,7 @@ fn scoring_empty_dimensions_error() {
 fn scoring_multi_dimension_weights() {
     let universe = make_universe();
     let subject = energy_subject(330.0);
-    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
+    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm).unwrap();
 
     let dimensions = vec![
         ScoringDimension {
@@ -635,15 +635,14 @@ fn scoring_multi_dimension_weights() {
             label: "EV/EBITDA".to_string(),
             y_extractor: MetricExtractor::Multiple(Multiple::EvEbitda),
             x_extractor: None,
-            weight: 0.2,
+            weight: 0.0,
             direction: ScoreDirection::default(),
         },
     ];
 
     let result = score_relative_value(&peer_set, &dimensions).expect("scoring should succeed");
 
-    // Every fixture has EV/EBITDA = 10, so that dimension has no
-    // dispersion and contributes no usable scoring evidence.
+    // EV/EBITDA is disabled: all peers have the same multiple.
     assert_eq!(result.dimensions.len(), 2);
     // Verify weights are preserved
     assert!((result.dimensions[0].weight - 0.5).abs() < 1e-10);
@@ -680,7 +679,7 @@ fn serde_company_metrics_roundtrip() {
 fn serde_peer_set_roundtrip() {
     let universe = make_universe();
     let subject = energy_subject(330.0);
-    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
+    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm).unwrap();
 
     let json = serde_json::to_string(&peer_set).expect("serialize PeerSet");
     let deserialized: PeerSet = serde_json::from_str(&json).expect("deserialize PeerSet");
@@ -708,7 +707,7 @@ fn serde_peer_filter_roundtrip() {
 fn serde_relative_value_result_roundtrip() {
     let universe = make_universe();
     let subject = energy_subject(330.0);
-    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm);
+    let peer_set = PeerSet::new(subject, universe, PeriodBasis::Ltm).unwrap();
 
     let dimensions = vec![ScoringDimension {
         label: "Spread vs Leverage".to_string(),
@@ -770,7 +769,7 @@ fn scoring_regression_aligns_pairs_when_peer_missing_one_metric() {
     peers[4].leverage = None;
 
     let subject = energy_peer("SUBJECT", 2.5, 300.0);
-    let peer_set = PeerSet::new(subject, peers, PeriodBasis::Ltm);
+    let peer_set = PeerSet::new(subject, peers, PeriodBasis::Ltm).unwrap();
 
     let dimensions = vec![ScoringDimension {
         label: "Spread vs Leverage".to_string(),
@@ -804,7 +803,7 @@ fn scoring_composite_is_standardized_residual() {
         energy_peer("P4", 4.0, 380.0),
     ];
     let subject = energy_peer("SUBJECT", 2.5, 300.0);
-    let peer_set = PeerSet::new(subject, peers, PeriodBasis::Ltm);
+    let peer_set = PeerSet::new(subject, peers, PeriodBasis::Ltm).unwrap();
 
     let dimensions = vec![ScoringDimension {
         label: "Spread vs Leverage".to_string(),
@@ -840,7 +839,7 @@ fn scoring_direction_flag_flips_sign_consistently() {
             11.765400464434949,
         ),
     ] {
-        let peer_set = PeerSet::new(subject.clone(), universe.clone(), PeriodBasis::Ltm);
+        let peer_set = PeerSet::new(subject.clone(), universe.clone(), PeriodBasis::Ltm).unwrap();
         let dims_cheap = vec![ScoringDimension {
             label: "dim".to_string(),
             y_extractor: MetricExtractor::Named("oas_bp".to_string()),

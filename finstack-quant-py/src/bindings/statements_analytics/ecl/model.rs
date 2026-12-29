@@ -29,7 +29,7 @@ impl PyExposure {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, id, currency, ead, lgd, eir, remaining_maturity_years, days_past_due=0, undrawn=0.0, ccf=0.75, current_rating=None, origination_rating=None, qualitative_flags=..., previous_stage=None, consecutive_performing_periods=0, ead_schedule=None, segments=[])"
+        text_signature = "(*, id, currency, ead, lgd, eir, remaining_maturity_years, days_past_due=0, undrawn=0.0, ccf=None, current_rating=None, origination_rating=None, qualitative_flags=..., previous_stage=None, consecutive_performing_periods=0, ead_schedule=None, segments=[])"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         Ok(Self {
@@ -43,7 +43,7 @@ py_getters!(PyExposure("Exposure", module = "finstack_quant.statements_analytics
     currency -> String = s.inner.currency.to_string();
     ead -> f64 = s.inner.ead;
     undrawn -> f64 = s.inner.undrawn;
-    ccf -> f64 = s.inner.ccf;
+    ccf -> Option<f64> = s.inner.ccf;
     lgd -> f64 = s.inner.lgd;
     eir -> f64 = s.inner.eir;
     remaining_maturity_years -> f64 = s.inner.remaining_maturity_years;
@@ -363,7 +363,7 @@ impl PyEclConfig {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, bucket_width_years=0.25, lgd_type='point_in_time', ttc_lgd=None, downturn_lgd=None)"
+        text_signature = "(*, bucket_width_years, lgd_type, ttc_lgd=None, downturn_lgd=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         let inner: rust_ecl::EclConfig =

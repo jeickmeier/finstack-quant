@@ -721,7 +721,7 @@ fn rejects_a_cash_node_with_no_value_at_the_period() {
         .expect("cash")
         .shift_remove(&q(4));
     let message = error_of(&results, &model, &config(q(4), Some("cash")));
-    assert!(message.contains("no value in period"), "{message}");
+    assert!(message.contains("has no cell in period"), "{message}");
 }
 
 #[test]
@@ -753,7 +753,7 @@ fn rejects_an_instrument_in_no_class_when_classes_are_declared() {
 }
 
 #[test]
-fn rejects_non_finite_ebitda_and_cash() {
+fn rejects_unavailable_ebitda_and_cash_with_their_reason() {
     let (mut results, model) = fixture();
     results.cells.get_mut("ebitda").expect("ebitda").insert(
         q(2),
@@ -762,7 +762,10 @@ fn rejects_non_finite_ebitda_and_cash() {
         ),
     );
     let message = error_of(&results, &model, &config(q(4), None));
-    assert!(message.contains("non-finite"), "{message}");
+    assert!(
+        message.contains("is unavailable (missing_input)"),
+        "{message}"
+    );
 
     let (mut results, model) = fixture();
     results.cells.get_mut("cash").expect("cash").insert(
@@ -772,7 +775,10 @@ fn rejects_non_finite_ebitda_and_cash() {
         ),
     );
     let message = error_of(&results, &model, &config(q(4), Some("cash")));
-    assert!(message.contains("non-finite"), "{message}");
+    assert!(
+        message.contains("is unavailable (missing_input)"),
+        "{message}"
+    );
 }
 
 #[test]

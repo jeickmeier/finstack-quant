@@ -69,13 +69,13 @@ fn an_isma_bond_accrues_its_contractual_coupon_mid_period() {
     };
 
     // The first coupon of 20,000 runs 15 January to 15 July, 181 days. The
-    // Q1 close is 31 March, 75 days in; the Q2 close is 30 June, 166 days in.
-    // July 15 to September 30 contributes 77 days of the next 184-day period.
-    // The comparison tolerance is one USD cent.
+    // Q1 close earns through 31 March, 76 days; the Q2 close through 30 June,
+    // 167 days. July 15 through September 30 is 78 days of the next 184-day
+    // period. The comparison tolerance is one USD cent.
     for (quarter, expected) in [
-        (1, 8287.292817679558),
-        (2, 18342.54143646409),
-        (3, 8369.565217391304),
+        (1, 8397.790055248619),
+        (2, 18453.03867403315),
+        (3, 8478.260869565218),
     ] {
         let amount = accrued(quarter);
         assert!((amount - expected).abs() < 0.01, "Q{quarter}: {amount}");
@@ -153,20 +153,20 @@ fn an_unpaid_coupon_moves_from_accrued_to_arrears_at_its_due_date() {
     };
     // ACT/360 at 5% on USD 10m. All ledger amounts below are in USD.
 
-    // March closes the day before the first coupon is due: 89 days earned,
-    // nothing overdue.
-    close(get("accrued", 3), 123611.11111111111);
+    // March closes the day before the first coupon is due, earning through
+    // 31 March: all 90 days, nothing overdue.
+    close(get("accrued", 3), 125000.);
     close(get("arrears", 3), 0.0);
     // The 90-day coupon falls due on 1 April with no cash to pay it. It is
-    // arrears, and the accrual holds only April's own 29 days.
+    // arrears, and the accrual holds only April's own 30 days.
     close(get("paid", 4), 0.0);
     close(get("arrears", 4), 125000.);
-    close(get("accrued", 4), 40277.77777777778);
+    close(get("accrued", 4), 41666.66666666667);
     // May pays the carried coupon: no arrears remain and the accrual is the
-    // 60 days earned since 1 April.
+    // 61 days earned since 1 April.
     close(get("paid", 5), 125000.);
     close(get("arrears", 5), 0.0);
-    close(get("accrued", 5), 83333.33333333333);
+    close(get("accrued", 5), 84722.22222222222);
 }
 
 /// Newly issued and redrawn debt closes on the dated schedule: every
@@ -425,9 +425,10 @@ fn sofr_loan_reporting_excludes_rates_after_the_period_close() {
     loan.rate = RateSpec::Floating(spec);
     loan.notional_limit = usd(100_000_000.0);
     let cutoff = date!(2025 - 03 - 17);
-    // The reporting day [2025-03-17, 2025-03-18) closes at the cutoff.
+    // The reporting day [2025-03-16, 2025-03-17) closes the day before the
+    // cutoff and earns through March 16, on the published fixings alone.
     let period = Period::new(
-        PeriodId::day(2025, 76).expect("March 17"),
+        PeriodId::day(2025, 75).expect("March 16"),
         finstack_quant_core::dates::PeriodCalendar::Gregorian,
         false,
     )
@@ -453,7 +454,7 @@ fn sofr_loan_reporting_excludes_rates_after_the_period_close() {
             .expect("publication");
         let (flows, _, _) =
             calculate_period_flows(&loan, &period, loan.notional_limit, &market, cutoff, None)
-                .expect("March 17 period close");
+                .expect("March 16 period close");
         assert!(
             (flows.accrued_interest.amount() - 77_804.02).abs() < 0.005,
             "earned {} at forward {future}",

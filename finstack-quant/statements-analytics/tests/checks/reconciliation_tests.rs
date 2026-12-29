@@ -4,11 +4,11 @@
 
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::checks::{Check, CheckContext};
+use finstack_quant_statements::checks::{Check, CheckContext, DatedOpening, Severity};
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::{AmountOrScalar, NodeId};
 use finstack_quant_statements_analytics::analysis::{
-    CapexReconciliation, DepreciationReconciliation, DividendReconciliation,
+    CapexReconciliation, DepreciationReconciliation, DividendReconciliation, DividendsPayable,
     InterestExpenseReconciliation,
 };
 
@@ -57,7 +57,7 @@ fn depreciation_reconciles_passes() {
 }
 
 #[test]
-fn depreciation_mismatch_flags_warning() {
+fn depreciation_mismatch_fails() {
     // Q2 actual PPE = 1200, expected = 1000 + 200 - 50 = 1150 → diff = 50
     let model = {
         let mut model_builder = ModelBuilder::new("test");
@@ -86,6 +86,7 @@ fn depreciation_mismatch_flags_warning() {
     assert_eq!(result.findings.len(), 1);
     let f = &result.findings[0];
     assert_eq!(f.period, Some(q(2)));
+    assert_eq!(f.severity, Severity::Error);
     let mat = f.materiality.as_ref().unwrap();
     assert!((mat.absolute - 50.0).abs() < 0.01);
 }
@@ -132,13 +133,13 @@ fn interest_cs_matches_passes() {
 }
 
 #[test]
-fn interest_cs_mismatch_flags_warning() {
-    // Interest = 30, CS interest = 25 → 20% diff > 5% default tolerance
+fn interest_cs_mismatch_fails_with_zero_default_tolerance() {
+    // The 1% difference must not pass on an implicit 5% tolerance.
     let model = {
         let mut model_builder = ModelBuilder::new("test");
         model_builder.periods("2025Q1..Q1", None).unwrap();
-        model_builder.value("interest", &[(q(1), s(30.0))]);
-        model_builder.value("cs_interest", &[(q(1), s(25.0))]);
+        model_builder.value("interest", &[(q(1), s(101.0))]);
+        model_builder.value("cs_interest", &[(q(1), s(100.0))]);
         model_builder.build().unwrap()
     };
 
@@ -157,6 +158,7 @@ fn interest_cs_mismatch_flags_warning() {
 
     assert_eq!(result.findings.len(), 1);
     assert_eq!(result.findings[0].period, Some(q(1)));
+    assert_eq!(result.findings[0].severity, Severity::Error);
 }
 
 #[test]
@@ -264,7 +266,7 @@ fn capex_reconciles_passes() {
 }
 
 #[test]
-fn capex_mismatch_flags_warning() {
+fn capex_mismatch_fails() {
     // CF capex = 100, but PPE add = 60, intangible add = 20 → expected = 80, diff = 20
     let model = {
         let mut model_builder = ModelBuilder::new("test");
@@ -290,6 +292,7 @@ fn capex_mismatch_flags_warning() {
     let result = check.execute(&ctx).unwrap();
 
     assert_eq!(result.findings.len(), 1);
+    assert_eq!(result.findings[0].severity, Severity::Error);
     let mat = result.findings[0].materiality.as_ref().unwrap();
     assert!((mat.absolute - 20.0).abs() < 0.01);
 }
@@ -344,6 +347,7 @@ fn dividends_reconcile_passes() {
     let check = DividendReconciliation {
         dividends_cf_node: NodeId::new("div_cf"),
         dividends_equity_node: NodeId::new("div_eq"),
+        dividends_payable: None,
         tolerance: None,
         sign_convention: Default::default(),
     };
@@ -356,7 +360,7 @@ fn dividends_reconcile_passes() {
 }
 
 #[test]
-fn dividends_mismatch_flags_warning() {
+fn dividends_mismatch_fails() {
     let model = {
         let mut model_builder = ModelBuilder::new("test");
         model_builder.periods("2025Q1..Q1", None).unwrap();
@@ -371,6 +375,7 @@ fn dividends_mismatch_flags_warning() {
     let check = DividendReconciliation {
         dividends_cf_node: NodeId::new("div_cf"),
         dividends_equity_node: NodeId::new("div_eq"),
+        dividends_payable: None,
         tolerance: None,
         sign_convention: Default::default(),
     };
@@ -379,8 +384,81 @@ fn dividends_mismatch_flags_warning() {
     let result = check.execute(&ctx).unwrap();
 
     assert_eq!(result.findings.len(), 1);
+    assert_eq!(result.findings[0].severity, Severity::Error);
+    assert!(!result.passed());
     let mat = result.findings[0].materiality.as_ref().unwrap();
-    assert!((mat.absolute - 5.0).abs() < 0.01);
+    assert_eq!(mat.absolute, 5.0);
+}
+
+/// Cash paid is declared dividends plus opening payable less closing
+/// payable: 5 + 30 - 12 = 23 in Q1, then 12 + 10 - 0 = 22 in Q2.
+fn payable_model(paid_q2: f64) -> finstack_quant_statements::types::FinancialModelSpec {
+    let mut model_builder = ModelBuilder::new("test");
+    model_builder.periods("2025Q1..Q2", None).unwrap();
+    model_builder.value("div_cf", &[(q(1), s(23.0)), (q(2), s(paid_q2))]);
+    model_builder.value("div_eq", &[(q(1), s(30.0)), (q(2), s(10.0))]);
+    model_builder.value("div_payable", &[(q(1), s(12.0)), (q(2), s(0.0))]);
+    model_builder.build().unwrap()
+}
+
+fn payable_check(opening: Option<f64>) -> DividendReconciliation {
+    DividendReconciliation {
+        dividends_cf_node: NodeId::new("div_cf"),
+        dividends_equity_node: NodeId::new("div_eq"),
+        dividends_payable: Some(DividendsPayable {
+            node: NodeId::new("div_payable"),
+            opening: opening.map(|value| DatedOpening {
+                date: finstack_quant_core::dates::Date::from_calendar_date(
+                    2025,
+                    time::Month::January,
+                    1,
+                )
+                .unwrap(),
+                value: s(value),
+            }),
+        }),
+        tolerance: None,
+        sign_convention: Default::default(),
+    }
+}
+
+#[test]
+fn dividends_payable_bridges_declaration_and_payment() {
+    let model = payable_model(22.0);
+    let results = Evaluator::new().evaluate(&model).unwrap();
+    let ctx = CheckContext::new(&model, &results);
+
+    let result = payable_check(Some(5.0)).execute(&ctx).unwrap();
+    assert!(result.passed(), "{:?}", result.findings);
+    assert!(result.findings.is_empty());
+    assert_eq!(result.comparisons.len(), 2);
+}
+
+#[test]
+fn dividends_payable_mismatch_fails_and_missing_opening_is_incomplete() {
+    let model = payable_model(10.0);
+    let results = Evaluator::new().evaluate(&model).unwrap();
+    let ctx = CheckContext::new(&model, &results);
+
+    // Q2 paid 10 against an expected 22.
+    let result = payable_check(Some(5.0)).execute(&ctx).unwrap();
+    assert_eq!(result.findings.len(), 1);
+    assert_eq!(result.findings[0].severity, Severity::Error);
+    assert_eq!(result.findings[0].period, Some(q(2)));
+    assert_eq!(
+        result.findings[0].materiality.as_ref().unwrap().absolute,
+        12.0
+    );
+
+    // Without the opening payable, Q1 is not compared.
+    let result = payable_check(None).execute(&ctx).unwrap();
+    assert!(
+        result
+            .findings
+            .iter()
+            .any(|f| f.coverage && f.period == Some(q(1)))
+    );
+    assert_eq!(result.comparisons.len(), 1);
 }
 
 #[test]
@@ -406,6 +484,7 @@ fn dividends_nan_operand_warns_and_skips() {
     let check = DividendReconciliation {
         dividends_cf_node: NodeId::new("div_cf"),
         dividends_equity_node: NodeId::new("div_eq"),
+        dividends_payable: None,
         tolerance: None,
         sign_convention: Default::default(),
     };

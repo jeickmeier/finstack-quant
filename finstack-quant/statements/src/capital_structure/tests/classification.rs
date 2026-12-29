@@ -3,7 +3,7 @@
 use crate::capital_structure::calculate_period_flows;
 
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
-use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
+use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Period, build_periods};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -116,13 +116,13 @@ fn distress_cash_is_reported_outside_scheduled_debt_service() {
     assert_eq!(flows.interest_expense_cash, usd(0.0));
     assert_eq!(close, usd(60.0));
     // The settlement is reported on its own, as company cash of -15.
+    assert_eq!(flows.distress_cash, Some(usd(-15.0)));
     let distress = crate::capital_structure::period_flows::period_distress_cash(
         "TL",
         true,
         crate::capital_structure::SuppliedSchedule::holder(&instrument),
         &period,
-    )
-    .expect("distress");
+    );
     assert_eq!(distress.len(), 1);
     assert_eq!(distress[0].amount, usd(-15.0));
     assert_eq!(distress[0].payment_date, date!(2025 - 02 - 20));
@@ -141,8 +141,7 @@ fn distress_rows_are_dated_and_signed_for_the_company() {
     ]);
     let february = months("2025M2..2025M2").remove(0);
     let borrower =
-        period_distress_cash("TL", true, SuppliedSchedule::holder(&instrument), &february)
-            .expect("distress");
+        period_distress_cash("TL", true, SuppliedSchedule::holder(&instrument), &february);
     assert_eq!(borrower.len(), 1, "March cash is not February's");
     assert_eq!(
         (
@@ -159,19 +158,42 @@ fn distress_rows_are_dated_and_signed_for_the_company() {
         false,
         SuppliedSchedule::holder(&instrument),
         &march,
-    )
-    .expect("distress");
+    );
     assert_eq!(hedge[0].amount, usd(7.0));
 }
 
-/// A borrowing schedule cannot arrive in an unstated or company perspective.
+/// The borrower ledger pays 3 coupon and 100 face and receives a 2 fee rebate.
 #[test]
-fn perspectives_are_admitted_before_schedules_are_read() {
+fn company_borrowing_schedule_preserves_cash_signs_and_face_effects() {
     use crate::capital_structure::{SchedulePerspective, SuppliedSchedule};
-    let instrument = debt(vec![]);
+    let on = date!(2025 - 02 - 10);
+    let schedule = debt(vec![
+        CashFlowParams::new(
+            on,
+            None,
+            usd(-3.0),
+            CFKind::Fixed,
+            0.109_589_041_095_890_4,
+            None,
+        )
+        .with_accrual(
+            CashFlowAccrual::new(
+                date!(2025 - 01 - 01),
+                on,
+                DayCount::Act365F,
+                None,
+                Default::default(),
+            )
+            .expect("coupon period"),
+        )
+        .build()
+        .expect("fixed coupon"),
+        row(CFKind::Fee, on, 2.0, None),
+        row(CFKind::Notional, on, -100.0, Some((-100.0, on))),
+    ]);
     let market = MarketContext::new();
     let period = months("2025M2..2025M2").remove(0);
-    let error = calculate_period_flows(
+    let (flows, close, funding) = calculate_period_flows(
         &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
             .expect("valid bond"),
         &period,
@@ -179,13 +201,17 @@ fn perspectives_are_admitted_before_schedules_are_read() {
         &market,
         date!(2025 - 01 - 01),
         Some(SuppliedSchedule {
-            schedule: &instrument,
+            schedule: &schedule,
             perspective: SchedulePerspective::Company,
         }),
     )
-    .expect_err("company-perspective borrowing schedule");
-    assert!(error.to_string().contains("holder perspective"), "{error}");
-    // The native currency is established for a zero opening too.
+    .expect("company-perspective borrowing schedule");
+    assert_eq!(flows.interest_expense_cash, usd(3.0));
+    assert_eq!(flows.fee_rebates, Some(usd(2.0)));
+    assert_eq!(flows.principal_payment, usd(100.0));
+    assert_eq!(close, usd(0.0));
+    assert_eq!(funding, usd(0.0));
+
     let error = calculate_period_flows(
         &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
             .expect("valid bond"),
@@ -193,9 +219,10 @@ fn perspectives_are_admitted_before_schedules_are_read() {
         Money::new(0.0, Currency::EUR).expect("valid money"),
         &market,
         date!(2025 - 01 - 01),
-        Some(crate::capital_structure::SuppliedSchedule::holder(
-            &instrument,
-        )),
+        Some(SuppliedSchedule {
+            schedule: &schedule,
+            perspective: SchedulePerspective::Company,
+        }),
     )
     .expect_err("foreign zero opening");
     assert!(
@@ -236,7 +263,7 @@ fn every_kind_is_classified_with_its_sign() {
             None,
         )
         .with_accrual(
-            finstack_quant_core::cashflow::CashFlowAccrual::new(
+            CashFlowAccrual::new(
                 date!(2025 - 01 - 01),
                 on,
                 DayCount::Act365F,
@@ -282,4 +309,56 @@ fn every_kind_is_classified_with_its_sign() {
     ])
     .expect("pik rows");
     assert_eq!(pik.interest_expense_pik, usd(4.0));
+}
+
+/// A hedge's net settlement is its signed coupon cash: a receipt of 4 is
+/// interest income and a payment of 6 is interest expense. The same row on a
+/// borrowing has no classification.
+#[test]
+fn hedge_settlements_are_net_coupon_cash_and_borrowings_reject_them() {
+    use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
+    let period = months("2025M2..2025M2").remove(0);
+    let on = date!(2025 - 02 - 10);
+    let swap = InterestRateSwap::example().expect("example swap");
+    let hedge = |cash: f64| {
+        let schedule = debt(vec![row(CFKind::DerivativeSettlement, on, cash, None)]);
+        let (flows, _, _) = calculate_period_flows(
+            &swap,
+            &period,
+            usd(0.0),
+            &MarketContext::new(),
+            date!(2025 - 01 - 01),
+            Some(crate::capital_structure::SuppliedSchedule::holder(
+                &schedule,
+            )),
+        )
+        .expect("hedge settlement");
+        flows
+    };
+    let receipt = hedge(4.0);
+    assert_eq!(receipt.interest_income_cash, Some(usd(4.0)));
+    assert_eq!(receipt.interest_expense_cash, usd(0.0));
+    let payment = hedge(-6.0);
+    assert_eq!(payment.interest_expense_cash, usd(6.0));
+    assert_eq!(payment.interest_income_cash, Some(usd(0.0)));
+    assert_eq!(payment.principal_payment, usd(0.0));
+
+    let error = calculate_period_flows(
+        &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
+            .expect("valid bond"),
+        &period,
+        usd(100.0),
+        &MarketContext::new(),
+        date!(2025 - 01 - 01),
+        Some(crate::capital_structure::SuppliedSchedule::holder(&debt(
+            vec![row(CFKind::DerivativeSettlement, on, 4.0, None)],
+        ))),
+    )
+    .expect_err("settlement on a borrowing");
+    assert!(
+        error
+            .to_string()
+            .contains("derivative settlement on a borrowing"),
+        "{error}"
+    );
 }

@@ -18,6 +18,11 @@
           "type": "string"
         },
         {
+          "const": "incomplete_dimensions",
+          "description": "Some but not all positive-weight dimensions supplied usable evidence.",
+          "type": "string"
+        },
+        {
           "const": "non_finite_score",
           "description": "Usable dimensions combine to a value too large to represent.",
           "type": "string"

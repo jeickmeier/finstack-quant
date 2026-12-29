@@ -211,8 +211,8 @@ impl ParameterSpec {
                 "`pct_range` requires a single forecast cell",
             ));
         };
-        let actual = crate::cell_float(baseline, node_id, period_id)
-            .filter(|value| value.is_finite() && *value != 0.0)
+        let actual = crate::cell_value(baseline, node_id, period_id)
+            .filter(|value| *value != 0.0)
             .ok_or_else(|| Error::invalid_input(format!(
                 "Sensitivity `pct_range` for '{node_id}@{period_id}' requires a finite, nonzero evaluated cell"
             )))?;
@@ -593,18 +593,22 @@ impl SensitivityResult {
     ///
     /// # Errors
     ///
-    /// Returns an invalid-input error when `scenario_index` is out of range.
+    /// Returns an invalid-input error when `scenario_index` is out of range,
+    /// and a missing-data error naming the cell's status and reason when the
+    /// cell is present without a value (missing, masked or unavailable).
     pub fn get_value(
         &self,
         scenario_index: usize,
         node_id: &str,
         period: &PeriodId,
     ) -> finstack_quant_statements::Result<Option<f64>> {
-        Ok(crate::cell_float(
-            &self.scenario(scenario_index)?.results,
-            node_id,
-            period,
-        ))
+        match crate::cell_amount(&self.scenario(scenario_index)?.results, node_id, period) {
+            Ok(value) => Ok(Some(value.value())),
+            Err(crate::CellGap::Absent) => Ok(None),
+            Err(gap) => Err(finstack_quant_statements::Error::missing_data(format!(
+                "Scenario {scenario_index} node '{node_id}' {gap} in period {period}"
+            ))),
+        }
     }
 }
 

@@ -1147,13 +1147,14 @@ fn the_capital_table_reports_exact_amounts() {
         ("repayment_refunds", "0", 0.),
         ("funding_proceeds", "1000", 1000.),
         ("funding_principal", "0", 0.),
+        ("distress_cash", "0", 0.),
     ];
-    assert_eq!(table.row_count, 44);
-    assert_eq!(amounts.len(), 44);
-    assert_eq!(values.len(), 44);
+    assert_eq!(table.row_count, 46);
+    assert_eq!(amounts.len(), 46);
+    assert_eq!(values.len(), 46);
     for (instrument, currency) in [("euro", "EUR"), ("dollar", "USD")] {
         for (component, expected_text, expected_amount) in entries {
-            let row = (0..44)
+            let row = (0..46)
                 .find(|&i| {
                     strings("instrument")[i] == instrument && strings("flow_type")[i] == component
                 })

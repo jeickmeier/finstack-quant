@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-CREDIT-02: Capex, PPE, dividends and working-capital identities
 
 - Decision status: **Accepted for the full CapEx, PPE, dividends and working-capital contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
+- Implementation status: **Partially reconciled.** Working-capital, CapEx and PP&E discrepancies fail their checks. A missing working-capital balance is incomplete, and the PP&E bridge does not substitute total CapEx for PP&E additions. The dividend check bridges cash paid through an optional dividends-payable node (opening plus declared less closing payable, with a dated opening for the first period), and a discrepancy fails the check. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
 - Validation status: **Existing evidence mapped. Independent qualification pending**.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

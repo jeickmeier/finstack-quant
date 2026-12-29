@@ -118,10 +118,10 @@ test('a seed is its wire text and a bigint seed is rejected', () => {
       },
     ],
   };
-  const report = statements_analytics.runChecks(seeded('9007199254740993'), suite);
+  const report = statements_analytics.runChecks(seeded('9007199254740993'), 'full_snapshot', suite);
   assert.equal(report.summary.passed, 1);
   assert.throws(
-    () => statements_analytics.runChecks(seeded(9007199254740993n), suite),
+    () => statements_analytics.runChecks(seeded(9007199254740993n), 'full_snapshot', suite),
     rejectsBigInt
   );
 

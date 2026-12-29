@@ -24,6 +24,9 @@ use finstack_quant_statements::types::NodeId;
 /// period the capital structure has no total for is a coverage finding. The
 /// first period is not compared when debt was outstanding before it, because
 /// the interest accrued at the model's start is not on record.
+///
+/// Both capital-structure comparisons are identities: a difference beyond
+/// the tolerance is an error. Only the advisory debt-balance estimate warns.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InterestExpenseReconciliation {
@@ -33,7 +36,10 @@ pub struct InterestExpenseReconciliation {
     pub debt_balance_nodes: Vec<(NodeId, Option<NodeId>)>,
     /// Optional capital-structure interest node for direct comparison.
     pub cs_interest_node: Option<NodeId>,
-    /// Tolerance expressed as a fraction (default 0.05 = 5 %).
+    /// Tolerance as a fraction of the reference amount. Without it, an
+    /// explicit `cs_interest_node` compares exactly, the capital-structure
+    /// comparison uses the check configuration's tolerance (exact by
+    /// default), and the advisory debt-balance estimate allows 5%.
     pub tolerance_fraction: Option<f64>,
 }
 
@@ -52,6 +58,11 @@ impl Check for InterestExpenseReconciliation {
 
     fn execute(&self, context: &CheckContext) -> Result<CheckResult> {
         let tol = self.tolerance_fraction.unwrap_or(0.05);
+        if !tol.is_finite() || tol < 0.0 {
+            return Err(finstack_quant_statements::Error::invalid_input(
+                "interest reconciliation tolerance must be finite and nonnegative",
+            ));
+        }
         let mut findings = Vec::new();
         let periods = context.periods();
 
@@ -76,23 +87,39 @@ impl Check for InterestExpenseReconciliation {
                     continue;
                 };
 
-                let reference = cs_interest.abs().max(1.0);
-                let diff = (interest - cs_interest).abs();
-                let relative = diff / reference;
+                if crate::analysis::checks::currency_of(context, &self.interest_expense_node, pid)
+                    != crate::analysis::checks::currency_of(context, cs_node, pid)
+                {
+                    return Err(finstack_quant_statements::Error::invalid_input(format!(
+                        "interest expense and reference use different units in {pid}"
+                    )));
+                }
 
-                if relative > tol {
+                let reference = cs_interest.abs();
+                let diff = (interest - cs_interest).abs();
+                let allowance = reference * self.tolerance_fraction.unwrap_or(0.0);
+                if !diff.is_finite() || !allowance.is_finite() {
+                    return Err(finstack_quant_statements::Error::invalid_input(format!(
+                        "interest reconciliation comparison overflowed in {pid}"
+                    )));
+                }
+
+                if diff > allowance {
+                    let relative = (reference > 0.0)
+                        .then(|| diff / reference)
+                        .filter(|ratio| ratio.is_finite());
                     findings.push(CheckFinding {
                         check_id: self.id().to_string(),
-                        severity: Severity::Warning,
+                        severity: Severity::Error,
                         message: format!(
                             "Interest expense ({interest:.2}) differs from capital-structure \
-                             interest ({cs_interest:.2}) in {pid} by {:.1}%",
-                            relative * 100.0,
+                             interest ({cs_interest:.2}) in {pid}; absolute difference {diff:.2} \
+                             exceeds tolerance {allowance:.2}",
                         ),
                         period: Some(*pid),
                         materiality: Some(Materiality {
                             absolute: diff,
-                            relative: Some(relative),
+                            relative,
                             reference_value: cs_interest,
                             reference_label: "cs_interest".to_string(),
                         }),
@@ -155,20 +182,38 @@ impl Check for InterestExpenseReconciliation {
                     ));
                     continue;
                 };
-                let relative = (interest - cs_interest).abs() / cs_interest.abs().max(1.0);
-                if relative > tol {
+                // The capital structure is the model's own record of
+                // interest earned: compare it like any other identity.
+                let reference = cs_interest.abs();
+                let diff = (interest - cs_interest).abs();
+                let allowance = match self.tolerance_fraction {
+                    Some(fraction) => reference * fraction,
+                    None => context
+                        .config
+                        .default_tolerance
+                        .max(context.config.default_relative_tolerance * reference),
+                };
+                if !diff.is_finite() || !allowance.is_finite() {
+                    return Err(finstack_quant_statements::Error::invalid_input(format!(
+                        "interest reconciliation comparison overflowed in {pid}"
+                    )));
+                }
+                if diff > allowance {
+                    let relative = (reference > 0.0)
+                        .then(|| diff / reference)
+                        .filter(|ratio| ratio.is_finite());
                     findings.push(CheckFinding {
                         check_id: self.id().to_string(),
-                        severity: Severity::Warning,
+                        severity: Severity::Error,
                         message: format!(
                             "Interest expense ({interest:.2}) differs from capital-structure \
-                             interest ({cs_interest:.2}) in {pid} by {:.1}%",
-                            relative * 100.0,
+                             interest ({cs_interest:.2}) in {pid}; absolute difference {diff:.2} \
+                             exceeds tolerance {allowance:.2}",
                         ),
                         period: Some(*pid),
                         materiality: Some(Materiality {
-                            absolute: (interest - cs_interest).abs(),
-                            relative: Some(relative),
+                            absolute: diff,
+                            relative,
                             reference_value: cs_interest,
                             reference_label: "cs_interest".to_string(),
                         }),
