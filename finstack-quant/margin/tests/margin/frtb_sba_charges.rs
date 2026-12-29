@@ -780,3 +780,56 @@ fn fx_vega_two_level_per_pair_aggregation_and_mar21_6_retry_via_engine() {
         "FX vega MAR21.6 retry (Medium)",
     );
 }
+
+#[test]
+fn fx_vega_high_scenario_near_offset_preserves_unit_charge_via_engine() {
+    // EUR/USD 1Y and 5Y have base decay correlation exp(-0.04) ≈ 0.9607894391523232,
+    // so High scenario caps rho_high = min(1.25 * rho, 1.0) = 1.0.
+    // With vegas +1_000_000_000 and -999_999_999 (RW = 100%), High charge must be
+    // exact 1.0 instead of cancelling to 0.0 from per-product rounding.
+    let mut sens = FrtbSensitivities::new(Currency::USD);
+    sens.add_fx_vega(Currency::EUR, Currency::USD, "1Y", 1_000_000_000.0)
+        .expect("EUR/USD 1Y");
+    sens.add_fx_vega(Currency::EUR, Currency::USD, "5Y", -999_999_999.0)
+        .expect("EUR/USD 5Y");
+
+    let high = FrtbSbaEngine::new(vec![CorrelationScenario::High], vec![FrtbRiskClass::Fx])
+        .expect("valid high-only engine")
+        .calculate(&sens)
+        .expect("high-scenario FX vega calculates");
+    assert_eq!(high.total, 1.0);
+    assert_eq!(vega_charge_of(&high, FrtbRiskClass::Fx), 1.0);
+
+    let full = FrtbSbaEngine::new(
+        vec![
+            CorrelationScenario::Low,
+            CorrelationScenario::Medium,
+            CorrelationScenario::High,
+        ],
+        vec![FrtbRiskClass::Fx],
+    )
+    .expect("valid full engine")
+    .calculate(&sens)
+    .expect("full FX vega calculates");
+    assert_eq!(
+        full.scenario_charges
+            .get(&CorrelationScenario::High)
+            .copied(),
+        Some(1.0)
+    );
+    assert_charge(
+        full.scenario_charges[&CorrelationScenario::Medium],
+        280_037_714.633_105_2,
+        "FX vega near-offset medium",
+    );
+    assert_charge(
+        full.scenario_charges[&CorrelationScenario::Low],
+        396_033_134.010_103_9,
+        "FX vega near-offset low",
+    );
+    assert_charge(
+        full.total,
+        396_033_134.010_103_9,
+        "FX vega near-offset total (Low binding)",
+    );
+}

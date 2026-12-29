@@ -4,7 +4,11 @@
 //! SA-CCR (`regulatory::sa_ccr`), and sensitivity summary helpers so numerical
 //! scaling, compensated summation, and `NaN` propagation live in one place.
 
+use finstack_quant_core::math::scaled::{ScaledFloat, scaled_float_sum};
+use finstack_quant_core::math::stats::exact;
 use finstack_quant_core::math::summation::scaled_sum;
+use num_bigint::{BigInt, Sign};
+use num_rational::BigRational;
 
 /// One bucket's intra-bucket result: `(K_b, S_b_uncapped)`.
 ///
@@ -101,54 +105,95 @@ pub(crate) fn canonical_scaled_sum_or_nan(values: &mut [f64]) -> f64 {
     canonical_scaled_sum(values).unwrap_or(f64::NAN)
 }
 
-fn push_scaled_correlated_terms(
-    ws: &[f64],
-    rho: &impl Fn(usize, usize) -> f64,
-    scale: f64,
-) -> Option<Vec<f64>> {
-    let n = ws.len();
-    let inv_scale = scale.recip();
-    let use_recip = inv_scale.is_normal() && scale.is_normal();
-    let norm = |v: f64| if use_recip { v * inv_scale } else { v / scale };
-    if n <= 64 {
-        let mut terms = Vec::with_capacity(n * n);
-        for (i, &ws_i) in ws.iter().enumerate() {
-            let si = norm(ws_i);
-            for (j, &ws_j) in ws.iter().enumerate() {
-                let r = if i == j { 1.0 } else { rho(i, j) };
-                if !r.is_finite() {
-                    return None;
-                }
-                terms.push(r * si * norm(ws_j));
-            }
+const CANCELLATION_BITS: i32 = 26;
+
+fn push_weighted_product(
+    r: f64,
+    a: ScaledFloat,
+    b: ScaledFloat,
+    terms: &mut Vec<ScaledFloat>,
+    max_term_exp: &mut i32,
+) {
+    if r == 0.0 || a.is_zero() || b.is_zero() {
+        return;
+    }
+    let [p_hi, p_lo] = a.mul_exact(b);
+    if r.to_bits() == 1.0_f64.to_bits() {
+        *max_term_exp = (*max_term_exp).max(p_hi.exponent());
+        terms.push(p_hi);
+        if !p_lo.is_zero() {
+            terms.push(p_lo);
         }
-        Some(terms)
+    } else if r.to_bits() == (-1.0_f64).to_bits() {
+        *max_term_exp = (*max_term_exp).max(p_hi.exponent());
+        terms.push(p_hi.neg_scaled());
+        if !p_lo.is_zero() {
+            terms.push(p_lo.neg_scaled());
+        }
     } else {
-        let mut row_sums = Vec::with_capacity(n);
-        let mut row_terms = Vec::with_capacity(n);
-        for (i, &ws_i) in ws.iter().enumerate() {
-            let si = norm(ws_i);
-            row_terms.clear();
-            for (j, &ws_j) in ws.iter().enumerate() {
-                let r = if i == j { 1.0 } else { rho(i, j) };
-                if !r.is_finite() {
-                    return None;
-                }
-                row_terms.push(r * norm(ws_j));
-            }
-            let inner = scaled_sum(&row_terms).ok()?;
-            row_sums.push(si * inner);
+        let r_sf = ScaledFloat::new(r);
+        let [q_hi, q_lo] = r_sf.mul_exact(p_hi);
+        *max_term_exp = (*max_term_exp).max(q_hi.exponent());
+        terms.push(q_hi);
+        if !q_lo.is_zero() {
+            terms.push(q_lo);
         }
-        Some(row_sums)
+        if !p_lo.is_zero() {
+            let e = r_sf.mul_scaled(p_lo);
+            if !e.is_zero() {
+                terms.push(e);
+            }
+        }
+    }
+}
+
+fn correlated_norm_exact(ws: &[f64], rho: &impl Fn(usize, usize) -> f64) -> f64 {
+    let mut qs = Vec::with_capacity(ws.len());
+    for &w in ws {
+        let Ok(q) = exact::rational(w) else {
+            return f64::NAN;
+        };
+        qs.push(q);
+    }
+    let mut total = BigRational::from_integer(BigInt::from(0_u8));
+    for (i, q_i) in qs.iter().enumerate() {
+        let mut row = q_i.clone();
+        for (j, q_j) in qs.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let r = rho(i, j);
+            if !r.is_finite() {
+                return f64::NAN;
+            }
+            if r == 0.0 {
+                continue;
+            }
+            if r.to_bits() == 1.0_f64.to_bits() {
+                row += q_j;
+            } else if r.to_bits() == (-1.0_f64).to_bits() {
+                row -= q_j;
+            } else {
+                let Ok(r_q) = exact::rational(r) else {
+                    return f64::NAN;
+                };
+                row += r_q * q_j;
+            }
+        }
+        total += q_i * row;
+    }
+    match total.numer().sign() {
+        Sign::NoSign | Sign::Minus => 0.0,
+        Sign::Plus => exact::rational_sqrt(&total).unwrap_or(f64::NAN),
     }
 }
 
 /// Correlated quadratic-form norm `sqrt(max(0, Σ_i Σ_j ρ(i, j) · ws_i · ws_j))`.
 ///
 /// The diagonal is always taken as `1`; `rho` is only consulted for `i != j`.
-/// The reduction runs in index order (`i` outer, `j` inner, diagonal included
-/// in sequence), so callers that need bit-reproducible numbers must pass `ws`
-/// in a canonical order.
+/// Uses error-free [`ScaledFloat::mul_exact`] product splitting with
+/// [`scaled_float_sum`] and falls back to exact [`BigRational`] evaluation on
+/// heavy cancellation so near-offsetting products never lose surviving bits.
 ///
 /// # Arguments
 ///
@@ -158,28 +203,149 @@ pub(crate) fn correlated_norm(ws: &[f64], rho: impl Fn(usize, usize) -> f64) -> 
     if ws.iter().any(|v| !v.is_finite()) {
         return f64::NAN;
     }
+    if ws.is_empty() {
+        return 0.0;
+    }
     if let [v] = *ws {
         return v.abs();
     }
-    let scale = ws.iter().fold(0.0_f64, |acc, &v| acc.max(v.abs()));
-    if scale == 0.0 {
+    if ws.iter().all(|&v| v == 0.0) {
         return 0.0;
     }
-    let Some(terms) = push_scaled_correlated_terms(ws, &rho, scale) else {
+    let ws_sf: Vec<ScaledFloat> = ws.iter().copied().map(ScaledFloat::new).collect();
+    let n = ws_sf.len();
+    if n <= 64 {
+        let mut terms = Vec::with_capacity(n * n * 2);
+        let mut max_term_exp = i32::MIN;
+        for (i, &w_i) in ws_sf.iter().enumerate() {
+            for (j, &w_j) in ws_sf.iter().enumerate() {
+                let r = if i == j { 1.0 } else { rho(i, j) };
+                if !r.is_finite() {
+                    return f64::NAN;
+                }
+                push_weighted_product(r, w_i, w_j, &mut terms, &mut max_term_exp);
+            }
+        }
+        if max_term_exp == i32::MIN {
+            return 0.0;
+        }
+        let Ok(total) = scaled_float_sum(terms) else {
+            return f64::NAN;
+        };
+        if !total.is_zero() && total.exponent() > max_term_exp.saturating_sub(CANCELLATION_BITS) {
+            if total.significand() <= 0.0 {
+                0.0
+            } else {
+                total
+                    .sqrt()
+                    .and_then(ScaledFloat::to_f64)
+                    .unwrap_or(f64::NAN)
+            }
+        } else {
+            correlated_norm_exact(ws, &rho)
+        }
+    } else {
+        let mut outer_terms = Vec::with_capacity(n * 2);
+        let mut row_terms = Vec::with_capacity(n * 2);
+        let mut max_term_exp = i32::MIN;
+        let mut row_cancelled = false;
+        for (i, &w_i) in ws_sf.iter().enumerate() {
+            row_terms.clear();
+            let mut row_max_exp = i32::MIN;
+            for (j, &w_j) in ws_sf.iter().enumerate() {
+                let r = if i == j { 1.0 } else { rho(i, j) };
+                if !r.is_finite() {
+                    return f64::NAN;
+                }
+                if r == 0.0 || w_j.is_zero() {
+                    continue;
+                }
+                if r.to_bits() == 1.0_f64.to_bits() {
+                    row_max_exp = row_max_exp.max(w_j.exponent());
+                    row_terms.push(w_j);
+                } else if r.to_bits() == (-1.0_f64).to_bits() {
+                    row_max_exp = row_max_exp.max(w_j.exponent());
+                    row_terms.push(w_j.neg_scaled());
+                } else {
+                    let [q_hi, q_lo] = ScaledFloat::new(r).mul_exact(w_j);
+                    row_max_exp = row_max_exp.max(q_hi.exponent());
+                    row_terms.push(q_hi);
+                    if !q_lo.is_zero() {
+                        row_terms.push(q_lo);
+                    }
+                }
+            }
+            if row_max_exp == i32::MIN {
+                continue;
+            }
+            let Ok(inner) = scaled_float_sum(row_terms.iter().copied()) else {
+                return f64::NAN;
+            };
+            if !w_i.is_zero() {
+                if inner.is_zero()
+                    || inner.exponent() <= row_max_exp.saturating_sub(CANCELLATION_BITS)
+                {
+                    row_cancelled = true;
+                }
+                max_term_exp = max_term_exp.max(w_i.exponent().saturating_add(row_max_exp));
+                let [p_hi, p_lo] = w_i.mul_exact(inner);
+                outer_terms.push(p_hi);
+                if !p_lo.is_zero() {
+                    outer_terms.push(p_lo);
+                }
+            }
+        }
+        if max_term_exp == i32::MIN {
+            return 0.0;
+        }
+        let Ok(total) = scaled_float_sum(outer_terms) else {
+            return f64::NAN;
+        };
+        if !row_cancelled
+            && !total.is_zero()
+            && total.exponent() > max_term_exp.saturating_sub(CANCELLATION_BITS)
+        {
+            if total.significand() <= 0.0 {
+                0.0
+            } else {
+                total
+                    .sqrt()
+                    .and_then(ScaledFloat::to_f64)
+                    .unwrap_or(f64::NAN)
+            }
+        } else {
+            correlated_norm_exact(ws, &rho)
+        }
+    }
+}
+
+fn equicorrelated_norm_exact(ws: &[f64], rho: f64) -> f64 {
+    let Ok(rho_q) = exact::rational(rho) else {
         return f64::NAN;
     };
-    let Ok(scaled_total) = scaled_sum(&terms) else {
-        return f64::NAN;
-    };
-    scale * non_negative_sqrt(scaled_total)
+    let one_minus_rho = BigRational::from_integer(BigInt::from(1_u8)) - &rho_q;
+    let mut sum_q = BigRational::from_integer(BigInt::from(0_u8));
+    let mut sum_sq_q = BigRational::from_integer(BigInt::from(0_u8));
+    for &w in ws {
+        let Ok(q) = exact::rational(w) else {
+            return f64::NAN;
+        };
+        sum_sq_q += &q * &q;
+        sum_q += q;
+    }
+    let total = one_minus_rho * sum_sq_q + rho_q * (&sum_q * &sum_q);
+    match total.numer().sign() {
+        Sign::NoSign | Sign::Minus => 0.0,
+        Sign::Plus => exact::rational_sqrt(&total).unwrap_or(f64::NAN),
+    }
 }
 
 /// O(n) scaled equicorrelation norm `sqrt(max(0, (1 - rho) * Σ ws_i² + rho * (Σ ws_i)²))`.
 ///
-/// Normalizes `ws` by `max_i |ws_i|` prior to squaring and sums via
-/// [`scaled_sum`] so large inputs do not spuriously overflow at `sqrt(f64::MAX)`
-/// and cancelling terms retain accuracy. Rejects non-finite `ws`, non-finite
-/// `rho`, or `rho` outside `[-1.0, 1.0]` by returning `f64::NAN`.
+/// Uses exponent-separated [`ScaledFloat`] arithmetic with error-free product
+/// splitting and falls back to exact O(n) [`BigRational`] evaluation on heavy
+/// cancellation. Rejects non-finite `ws`, non-finite `rho`, or `rho` outside
+/// `[-1.0, 1.0]` by returning `f64::NAN`.
 ///
 /// # Arguments
 ///
@@ -195,30 +361,120 @@ pub(crate) fn equicorrelated_norm(ws: &[f64], rho: f64) -> f64 {
     if let [v] = *ws {
         return v.abs();
     }
-    let scale = ws.iter().fold(0.0_f64, |acc, &v| acc.max(v.abs()));
-    if scale == 0.0 {
+    if ws.iter().all(|&v| v == 0.0) {
         return 0.0;
     }
-    let inv_scale = scale.recip();
-    let use_recip = inv_scale.is_normal() && scale.is_normal();
-    let norm = |v: f64| if use_recip { v * inv_scale } else { v / scale };
-    let mut scaled_ws = Vec::with_capacity(ws.len());
-    let mut scaled_sq = Vec::with_capacity(ws.len());
+    let mut ws_sf = Vec::with_capacity(ws.len());
+    let mut sq_terms = Vec::with_capacity(ws.len() * 2);
+    let mut max_w_exp = i32::MIN;
     for &v in ws {
-        let u = norm(v);
-        scaled_ws.push(u);
-        scaled_sq.push(u * u);
+        let w = ScaledFloat::new(v);
+        if !w.is_zero() {
+            max_w_exp = max_w_exp.max(w.exponent());
+            let [s_hi, s_lo] = w.mul_exact(w);
+            sq_terms.push(s_hi);
+            if !s_lo.is_zero() {
+                sq_terms.push(s_lo);
+            }
+        }
+        ws_sf.push(w);
     }
-    let Ok(sum_u) = scaled_sum(&scaled_ws) else {
+    let Ok(sum_sq) = scaled_float_sum(sq_terms) else {
         return f64::NAN;
     };
-    let Ok(sum_u_sq) = scaled_sum(&scaled_sq) else {
+    if rho == 0.0 {
+        return sum_sq
+            .sqrt()
+            .and_then(ScaledFloat::to_f64)
+            .unwrap_or(f64::NAN);
+    }
+    let Ok(sum_w) = scaled_float_sum(ws_sf) else {
         return f64::NAN;
     };
-    let Ok(quad) = scaled_sum(&[(1.0 - rho) * sum_u_sq, rho * (sum_u * sum_u)]) else {
-        return f64::NAN;
-    };
-    scale * non_negative_sqrt(quad)
+    let sum_w_cancelled =
+        sum_w.is_zero() || sum_w.exponent() <= max_w_exp.saturating_sub(CANCELLATION_BITS);
+    if !sum_w_cancelled {
+        let mut quad_terms = Vec::with_capacity(6);
+        let mut max_quad_exp = i32::MIN;
+        let one = ScaledFloat::new(1.0);
+        push_weighted_product(1.0 - rho, sum_sq, one, &mut quad_terms, &mut max_quad_exp);
+        push_weighted_product(rho, sum_w, sum_w, &mut quad_terms, &mut max_quad_exp);
+        if max_quad_exp == i32::MIN {
+            return 0.0;
+        }
+        let Ok(quad) = scaled_float_sum(quad_terms) else {
+            return f64::NAN;
+        };
+        if !quad.is_zero() && quad.exponent() > max_quad_exp.saturating_sub(CANCELLATION_BITS) {
+            return if quad.significand() <= 0.0 {
+                0.0
+            } else {
+                quad.sqrt()
+                    .and_then(ScaledFloat::to_f64)
+                    .unwrap_or(f64::NAN)
+            };
+        }
+    }
+    equicorrelated_norm_exact(ws, rho)
+}
+
+/// Sign-preserving outcome of an inter-bucket quadratic form evaluation.
+pub(crate) enum InterBucketQuadratic {
+    /// Non-negative quadratic form, already converted to its square-root norm.
+    NonNegative(f64),
+    /// Strictly negative quadratic form (triggers MAR21.6 capped-S fallback).
+    Negative,
+    /// Non-finite input, correlation, or out-of-range result.
+    Invalid,
+}
+
+fn inter_bucket_quadratic_exact(
+    bucket_results: &[BucketResult],
+    gamma: &impl Fn(usize, usize) -> f64,
+) -> InterBucketQuadratic {
+    let mut s_qs = Vec::with_capacity(bucket_results.len());
+    let mut total = BigRational::from_integer(BigInt::from(0_u8));
+    for &(k, s) in bucket_results {
+        let (Ok(k_q), Ok(s_q)) = (exact::rational(k), exact::rational(s)) else {
+            return InterBucketQuadratic::Invalid;
+        };
+        total += &k_q * &k_q;
+        s_qs.push(s_q);
+    }
+    for (i, s_i) in s_qs.iter().enumerate() {
+        let mut row = BigRational::from_integer(BigInt::from(0_u8));
+        for (j, s_j) in s_qs.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let g = gamma(i, j);
+            if !g.is_finite() {
+                return InterBucketQuadratic::Invalid;
+            }
+            if g == 0.0 {
+                continue;
+            }
+            if g.to_bits() == 1.0_f64.to_bits() {
+                row += s_j;
+            } else if g.to_bits() == (-1.0_f64).to_bits() {
+                row -= s_j;
+            } else {
+                let Ok(g_q) = exact::rational(g) else {
+                    return InterBucketQuadratic::Invalid;
+                };
+                row += g_q * s_j;
+            }
+        }
+        total += s_i * row;
+    }
+    match total.numer().sign() {
+        Sign::Minus => InterBucketQuadratic::Negative,
+        Sign::NoSign => InterBucketQuadratic::NonNegative(0.0),
+        Sign::Plus => exact::rational_sqrt(&total).map_or(
+            InterBucketQuadratic::Invalid,
+            InterBucketQuadratic::NonNegative,
+        ),
+    }
 }
 
 /// Inter-bucket quadratic form `sqrt(max(0, Σ_b K_b² + Σ_{b≠c} γ(b, c) · S_b · S_c))`.
@@ -233,57 +489,77 @@ pub(crate) fn inter_bucket_pairwise(
     bucket_results: &[BucketResult],
     gamma: impl Fn(usize, usize) -> f64,
 ) -> f64 {
-    let (scaled_total, scale) = inter_bucket_quadratic_scaled(bucket_results, gamma);
-    if !scaled_total.is_finite() || !scale.is_finite() {
-        return f64::NAN;
+    match inter_bucket_quadratic(bucket_results, gamma) {
+        InterBucketQuadratic::NonNegative(norm) => norm,
+        InterBucketQuadratic::Negative => 0.0,
+        InterBucketQuadratic::Invalid => f64::NAN,
     }
-    scale * non_negative_sqrt(scaled_total)
 }
 
-/// Signed (un-floored) scaled inter-bucket quadratic form `(total / scale², scale)`
-/// preserving sign without intermediate `K_b²` or `S_b·S_c` overflow or underflow.
+/// Signed inter-bucket quadratic form evaluated with error-free product
+/// splitting and exact [`BigRational`] fallback on heavy cancellation.
 ///
 /// # Arguments
 ///
 /// * `bucket_results` - `(K_b, S_b)` per bucket in canonical order.
 /// * `gamma` - Inter-bucket correlation (or pairwise weight) for `b != c`.
-pub(crate) fn inter_bucket_quadratic_scaled(
+pub(crate) fn inter_bucket_quadratic(
     bucket_results: &[BucketResult],
     gamma: impl Fn(usize, usize) -> f64,
-) -> (f64, f64) {
-    let mut scale = 0.0_f64;
+) -> InterBucketQuadratic {
     for &(k, s) in bucket_results {
         if !k.is_finite() || !s.is_finite() {
-            return (f64::NAN, f64::NAN);
+            return InterBucketQuadratic::Invalid;
         }
-        scale = scale.max(k.abs()).max(s.abs());
     }
-    if scale == 0.0 {
-        return (0.0, 0.0);
+    if bucket_results.is_empty() {
+        return InterBucketQuadratic::NonNegative(0.0);
+    }
+    if let [(k, _)] = *bucket_results {
+        return InterBucketQuadratic::NonNegative(k.abs());
     }
     let n = bucket_results.len();
-    let inv_scale = scale.recip();
-    let use_recip = inv_scale.is_normal() && scale.is_normal();
-    let norm = |v: f64| if use_recip { v * inv_scale } else { v / scale };
-    let mut terms = Vec::with_capacity(n * n);
-    for (i, &(k_i, s_i)) in bucket_results.iter().enumerate() {
-        let sk = norm(k_i);
-        let ss_i = norm(s_i);
-        terms.push(sk * sk);
-        for (j, &(_, s_j)) in bucket_results.iter().enumerate() {
-            if i != j {
-                let g = gamma(i, j);
-                if !g.is_finite() {
-                    return (f64::NAN, f64::NAN);
-                }
-                terms.push(g * ss_i * norm(s_j));
+    let mut terms = Vec::with_capacity(n * n * 2);
+    let mut max_term_exp = i32::MIN;
+    let ks: Vec<ScaledFloat> = bucket_results
+        .iter()
+        .map(|&(k, _)| ScaledFloat::new(k))
+        .collect();
+    let ss: Vec<ScaledFloat> = bucket_results
+        .iter()
+        .map(|&(_, s)| ScaledFloat::new(s))
+        .collect();
+    for i in 0..n {
+        push_weighted_product(1.0, ks[i], ks[i], &mut terms, &mut max_term_exp);
+        for (j, &s_j) in ss.iter().enumerate() {
+            if i == j {
+                continue;
             }
+            let g = gamma(i, j);
+            if !g.is_finite() {
+                return InterBucketQuadratic::Invalid;
+            }
+            push_weighted_product(g, ss[i], s_j, &mut terms, &mut max_term_exp);
         }
     }
-    let Ok(scaled_total) = scaled_sum(&terms) else {
-        return (f64::NAN, f64::NAN);
+    if max_term_exp == i32::MIN {
+        return InterBucketQuadratic::NonNegative(0.0);
+    }
+    let Ok(total) = scaled_float_sum(terms) else {
+        return InterBucketQuadratic::Invalid;
     };
-    (scaled_total, scale)
+    if !total.is_zero() && total.exponent() > max_term_exp.saturating_sub(CANCELLATION_BITS) {
+        if total.significand() < 0.0 {
+            InterBucketQuadratic::Negative
+        } else {
+            total.sqrt().and_then(ScaledFloat::to_f64).map_or(
+                InterBucketQuadratic::Invalid,
+                InterBucketQuadratic::NonNegative,
+            )
+        }
+    } else {
+        inter_bucket_quadratic_exact(bucket_results, &gamma)
+    }
 }
 
 #[cfg(test)]
@@ -464,5 +740,48 @@ mod tests {
         assert!((corr - expected).abs() / expected < 1e-15, "corr={corr}");
         assert!((equi - expected).abs() / expected < 1e-15, "equi={equi}");
         assert!((inter - expected).abs() / expected < 1e-15, "inter={inter}");
+    }
+
+    #[test]
+    fn near_offset_quadratic_forms_recover_exact_unit_norm() {
+        assert_eq!(
+            correlated_norm(&[1_000_000_000.0, -999_999_999.0], |_, _| 1.0),
+            1.0
+        );
+        assert_eq!(correlated_norm(&[1e16, 1.0, -1e16], |_, _| 1.0), 1.0);
+
+        // Large-n (n > 64) row-factored path.
+        let mut many = vec![0.0; 70];
+        many[0] = 1_000_000_000.0;
+        many[1] = -999_999_999.0;
+        assert_eq!(correlated_norm(&many, |_, _| 1.0), 1.0);
+
+        // Exact f64 integers below 2^53 whose difference is 1.0.
+        assert_eq!(
+            equicorrelated_norm(&[1_000_000_000.0, -999_999_999.0], 1.0),
+            1.0
+        );
+        assert_eq!(
+            equicorrelated_norm(&[3_000_000_000_000_000.0, -2_999_999_999_999_999.0], 1.0),
+            1.0
+        );
+        assert_eq!(
+            equicorrelated_norm(&[1_000_000_000.0, 999_999_999.0], -1.0),
+            1.0
+        );
+
+        assert_eq!(
+            inter_bucket_pairwise(
+                &[
+                    (1_000_000_000.0, 1_000_000_000.0),
+                    (999_999_999.0, -999_999_999.0),
+                ],
+                |_, _| 1.0,
+            ),
+            1.0
+        );
+
+        // Non-finite correlation must still propagate NaN even alongside zero weights.
+        assert!(correlated_norm(&[1.0, 0.0], |_, _| f64::NAN).is_nan());
     }
 }

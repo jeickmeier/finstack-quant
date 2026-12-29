@@ -1,15 +1,15 @@
 //! FRTB-specific MAR21 aggregation helpers.
 //!
 //! Generic quadratic-form primitives (`correlated_norm`, `inter_bucket_pairwise`,
-//! `inter_bucket_quadratic_scaled`, and `NaN`-preserving helpers) live in
+//! `inter_bucket_quadratic`, and `NaN`-preserving helpers) live in
 //! [`crate::aggregation`]. This module layers Basel MAR21.4–21.6 intra-bucket
 //! pairing, alternative-formula fallback, MAR21.71 undiversified bucket
 //! summation, and cross-risk-class SBA summation on top.
 
 use super::types::FrtbRiskClass;
 use crate::aggregation::{
-    BucketResult, correlated_norm, inter_bucket_pairwise, inter_bucket_quadratic_scaled,
-    scaled_sum_or_nan,
+    BucketResult, InterBucketQuadratic, correlated_norm, inter_bucket_pairwise,
+    inter_bucket_quadratic, scaled_sum_or_nan,
 };
 use finstack_quant_core::math::summation::{scaled_norm, scaled_sum};
 use std::collections::BTreeMap;
@@ -62,21 +62,19 @@ pub(super) fn inter_bucket_with(
     bucket_results: &[BucketResult],
     gamma: impl Fn(usize, usize) -> f64,
 ) -> f64 {
-    let (scaled_total, scale) = inter_bucket_quadratic_scaled(bucket_results, &gamma);
-    if !scaled_total.is_finite() || !scale.is_finite() {
-        return f64::NAN;
-    }
-    if scaled_total >= 0.0 {
-        scale * scaled_total.sqrt()
-    } else {
-        let mut capped = Vec::with_capacity(bucket_results.len());
-        for &(k, s) in bucket_results {
-            if !k.is_finite() || k < 0.0 || !s.is_finite() {
-                return f64::NAN;
+    match inter_bucket_quadratic(bucket_results, &gamma) {
+        InterBucketQuadratic::NonNegative(norm) => norm,
+        InterBucketQuadratic::Invalid => f64::NAN,
+        InterBucketQuadratic::Negative => {
+            let mut capped = Vec::with_capacity(bucket_results.len());
+            for &(k, s) in bucket_results {
+                if !k.is_finite() || k < 0.0 || !s.is_finite() {
+                    return f64::NAN;
+                }
+                capped.push((k, s.clamp(-k, k)));
             }
-            capped.push((k, s.clamp(-k, k)));
+            inter_bucket_pairwise(&capped, gamma)
         }
-        inter_bucket_pairwise(&capped, gamma)
     }
 }
 

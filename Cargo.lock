@@ -1053,6 +1053,7 @@ dependencies = [
  "finstack-quant-core",
  "jsonschema",
  "num-bigint 0.4.8",
+ "num-rational",
  "rust_decimal",
  "schemars",
  "serde",
