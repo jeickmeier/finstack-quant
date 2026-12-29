@@ -1,9 +1,9 @@
 # Econ borrower and credit workflow: completed engineering
 
 **Status:** Complete for the delivered software and synthetic controls
-below. Owner acceptance of the pending forecasting conventions, installed
-release qualification for the full pilot and real-data performance are
-tracked in the [remaining work](../todo/ECON-CREDIT-AND-FORECAST-REMAINDER.md).
+below. The owner has since accepted the forecasting conventions, and the
+[follow-up work](ECON-CREDIT-AND-FORECAST-REMAINDER.md) is complete. Real-data
+performance is not established.
 
 - The integrated Econ crate and its baseline policy studies are covered by
   the [initial implementation closeout](ECON-2026-12-13-IMPLEMENTATION-PLAN.md).

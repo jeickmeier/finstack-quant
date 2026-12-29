@@ -1,15 +1,25 @@
-# Econ borrower forecasts and credit pilot: remaining work
+# Econ borrower forecasts and credit pilot: completed work
 
-**Status:** Open, ready to implement once decisions D1 to D5 below are
-answered. Slices 1 and 2 do not wait for them. Reviewed 2026-12-29 against
-`e2e54924`.
+**Status:** Implementation complete, 2026-12-29. The owner approved D1 to D5
+as recommended, and slices 1 to 8 are delivered. The full gate has one
+failure, which is also on `master`, and its doctests were left to the nightly
+run. The [final gate](../../../finstack-quant/econ/tests/golden/EVIDENCE.md#final-gate--2026-12-29)
+lists every result and what was not tested.
 
-This is the live queue for the
+**Part B changed.** The owner asked for a realistic example instead of real
+records. The [pilot notebook](../../../finstack-quant-py/examples/notebooks/10_capstone/credit_pilot.ipynb)
+replaces the real pilot. It uses invented borrowers and is not evidence of time
+saved or loan selection on a real desk. No such evidence has been supplied.
+
+The text below is the plan as it was carried out, reviewed against `e2e54924`.
+Its findings and file descriptions predate the work.
+
+It was the queue for the
 [forecast design](../partial/ECON-2026-12-14-QUARTERLY-BORROWER-FORECAST.md),
 the [28-slice remediation](../partial/ECON-2026-12-14-REMEDIATION.md) and the
 [credit pilot](../partial/ECON-2026-12-14-CREDIT-80-20.md). Those plans are
 history: they name files and entry points that no longer exist. The
-[engineering closeout](../complete/ECON-BORROWER-ENGINEERING-CLOSEOUT.md)
+[engineering closeout](ECON-BORROWER-ENGINEERING-CLOSEOUT.md)
 records what was delivered on synthetic cases.
 
 The work has two parts. **Part A** is engineering and can be finished in this
@@ -96,7 +106,7 @@ was run locally for this review.
 | D4 | Approve the new credit API in slices 4 to 6? | Yes: `covenant_bridge`, `credit_watchlist`, `credit_policies` and a `first_constraint` field. Each fills a gap no existing function covers. | Slices 4 to 6 |
 | D5 | What is a "feasible equal allocation"? | Equal currency amounts across every eligible new facility, reduced by one common factor until the whole book meets the mandate. If that takes any ticket below its minimum, report the policy as infeasible. | Slice 6 |
 
-The [Python refactor draft](2026-12-27-pythonic-refactors.md) would turn Econ
+The [Python refactor draft](../todo/2026-12-27-pythonic-refactors.md) would turn Econ
 dictionaries into classes. Finish this plan first, using today's conventions,
 so the refactor converts one settled surface.
 
@@ -258,8 +268,10 @@ both installed packages complete the case outside the checkout.
 
 ## Part B: pilot evidence that code cannot supply
 
-These stay open after Part A. Real records stay outside the repository;
-publish only aggregate results. Synthetic cases never count.
+**Replaced on 2026-12-29** by the worked example named at the top. The steps
+below describe a real pilot, should the owner want one later. Real records
+stay outside the repository; publish only aggregate results. Synthetic cases
+never count.
 
 | Step | Needed from the owner |
 | --- | --- |
@@ -273,7 +285,8 @@ publish only aggregate results. Synthetic cases never count.
 **Part A** is complete when slices 1 to 8 meet their conditions, the owner has
 answered D1 to D5, and `mise run all --full` passes on the final candidate.
 
-**Part B** is complete when, in both the blind replay and the live shadow:
+**Part B**, for a real pilot, is complete when, in both the blind replay and
+the live shadow:
 
 - independently accepted decisions account for at least 80% of eligible
   baseline minutes, counting shared work once;
@@ -284,5 +297,5 @@ answered D1 to D5, and `mise run all --full` passes on the final candidate.
   funded and committed exposure are reported separately.
 
 Do not infer future performance from the Juniper simulation. The
-[specialist credit backlog](CREDIT-ANALYTICS-DEFERRED-BACKLOG.md) stays
+[specialist credit backlog](../todo/CREDIT-ANALYTICS-DEFERRED-BACKLOG.md) stays
 deferred.

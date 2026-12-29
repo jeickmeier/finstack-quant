@@ -268,6 +268,43 @@ JSON parsing and scoring. The JavaScript run also produces the September study.
 WASM linear memory ended at 12,582,912 bytes. Re-measure on the deployment
 host before setting service limits.
 
+### Final gate · 2026-12-29
+
+Run on a 4-core Linux x86-64 container with development builds. The compiled
+code is that of `9686059e`; the later `fa0c53fd` adds only the pilot notebook,
+its ledger, docs and tests, and is the commit the pull request checks passed on.
+
+| Check | Result |
+| --- | --- |
+| Pull request checks: lint, supply chain, generated files, Rust, Python, WASM | Passed |
+| Rust tests | 19,270 passed |
+| Python tests | 9,243 passed |
+| WASM tests and generated files | Passed |
+| Example notebooks | 146 of 146 passed |
+| Documentation checks | Passed |
+| Python slow suite | 353 passed, 1 failed |
+| Rust slow suite | 203 passed, 1 failed |
+| Both replays with `--full`, in Rust, Python and WASM | Match |
+| Browser pages: credit review, quarterly borrower, vintage forecast, Econ | Passed |
+| Installed wheel and npm package, outside the checkout | Borrower case passed |
+
+Both slow-suite failures are the same reference price,
+`aapl_equity_vol_self_test`: NPV 1,865.0990 against 1,865.1133. The nightly run
+on `master` at `84d6980d` fails on it with the same value, and this work does
+not change its pricing or calibration code.
+
+Not tested or not supported:
+
+- Doctests were left to the nightly run at the owner's request. They include
+  the repaired `CreditAssessment` example.
+- The npm check used a development build, not the optimized release build.
+- The local audit tools were not installed; the supply chain check covers them.
+- Forecast ranges are not calibrated, as the table above shows.
+- The watchlist has no seasonal adjustment, so a seasonal borrower can raise a
+  false alarm. Waivers and amendments still need a specialist.
+- The [credit pilot](../../../../finstack-quant-py/examples/notebooks/10_capstone/credit_pilot.ipynb)
+  uses invented borrowers. It is not evidence of performance on a real desk.
+
 ## Case map
 
 Links on functions lead to Rust tests. A JSON filename identifies a

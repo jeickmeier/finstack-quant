@@ -193,11 +193,10 @@ evidence. It says nothing about time saved or loan selection on a real desk.
 
 ### Run a real study
 
-Freeze the decision definitions, policy version,
-input hashes, as-of dates and original minutes before the holdout.
-Keep confidential records outside this repository. Include rejected,
-unsupported, abandoned and manual work. Assign each unit of exposure
-once per period. A second reviewer must be able to reproduce each
+Freeze the decision definitions, policy version, input hashes, as-of dates
+and original minutes before the holdout. Keep confidential records outside
+this repository. Include rejected, unsupported, abandoned and manual work.
+Assign each unit of exposure once per period. A second reviewer must be able to reproduce each
 accepted decision and explain exceptions. A correct escalation earns
 credit only for an escalation task.
 
@@ -206,6 +205,5 @@ an accepted decision in each of statements, credit and allocation,
 and zero unresolved material failures. Report time savings and funded
 and committed coverage separately. The command checks the supplied
 records. Reviewers must verify sample completeness and attestations.
-The [credit pilot plan](../plans/todo/ECON-CREDIT-AND-FORECAST-REMAINDER.md)
-tracks further work, including real opportunity replay, policy comparisons
-and research conditional on adequate historical outcomes.
+The [completed credit plan](../plans/complete/ECON-CREDIT-AND-FORECAST-REMAINDER.md)
+lists what a real study needs from the desk.
