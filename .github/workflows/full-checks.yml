@@ -138,6 +138,8 @@ jobs:
         with:
           shared-key: test-python
           save-if: ${{ inputs.fast-tests-in-full-tier == true && github.ref == 'refs/heads/master' }}
+          # Pull requests restore this cache, so a failed test must not cost it.
+          cache-on-failure: true
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -346,6 +348,8 @@ jobs:
         with:
           shared-key: test-rust
           save-if: ${{ inputs.fast-tests-in-full-tier == true && github.ref == 'refs/heads/master' }}
+          # Pull requests restore this cache, so a failed test must not cost it.
+          cache-on-failure: true
 
       - name: Run ignored and slow Rust tests
         run: mise run rust-test --slow
