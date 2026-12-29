@@ -24,26 +24,6 @@ use crate::types::PositionId;
 
 use super::results::{NettingSetMargin, PortfolioMarginResult};
 
-/// Minimum absolute Decimal tolerance (`1e-9`) allowed on
-/// `ImCollateralResult.transfer` to accommodate
-/// `finstack-quant-margin::ImParameters::apply_collateral_terms`, which
-/// computes `required - current` in `f64`.
-const IM_TRANSFER_TOLERANCE: Decimal = Decimal::from_parts(1, 0, 0, false, 9);
-
-/// Relative tolerance divisor (`1e12`, yielding `1e-12 * scale` ≈ 4,500
-/// binary64 ULPs) applied to `max(required, current, 1)` on
-/// `ImCollateralResult.transfer`. Division is strictly magnitude-reducing so
-/// it cannot overflow `Decimal` even at `Decimal::MAX`.
-const IM_TRANSFER_REL_TOLERANCE_DIVISOR: u64 = 1_000_000_000_000;
-
-fn im_transfer_tolerance(required: Decimal, current: Decimal) -> Decimal {
-    let scale = required.abs().max(current.abs()).max(Decimal::ONE);
-    let rel_tol = scale
-        .checked_div(Decimal::from(IM_TRANSFER_REL_TOLERANCE_DIVISOR))
-        .unwrap_or(IM_TRANSFER_TOLERANCE);
-    IM_TRANSFER_TOLERANCE.max(rel_tol)
-}
-
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "NettingSetMargin")]
@@ -290,16 +270,10 @@ impl<'de> serde::Deserialize<'de> for PortfolioMarginResult {
                     ));
                 }
             }
-            // `ImParameters::apply_collateral_terms` keeps exact Decimal `gross_initial_margin`
-            // but computes `required_collateral = Money::new((gross.amount() - threshold.amount()).max(0.0), currency)`.
-            // When `threshold == 0` and `gross` rounds up by <= 0.5 ULP in `Decimal -> f64`,
-            // `required_collateral` equals `Money::new(gross.amount(), currency)` even though its
-            // Decimal value slightly exceeds `gross`. Reject every other `required > gross`.
-            let required_exceeds_gross = account.required_collateral.amount_decimal()
-                > account.gross_initial_margin.amount_decimal()
-                && Money::new(account.gross_initial_margin.amount(), currency).ok()
-                    != Some(account.required_collateral);
-            if account.transfer.currency() != currency || required_exceeds_gross {
+            if account.transfer.currency() != currency
+                || account.required_collateral.amount_decimal()
+                    > account.gross_initial_margin.amount_decimal()
+            {
                 return Err(serde::de::Error::custom(
                     "Invalid IM collateral transfer or target",
                 ));
@@ -310,26 +284,11 @@ impl<'de> serde::Deserialize<'de> for PortfolioMarginResult {
                 .map_err(|_| {
                     serde::de::Error::custom("Invalid IM collateral transfer or target")
                 })?;
-            if account.transfer.amount_decimal() != Decimal::ZERO {
-                if account.transfer.amount_decimal().cmp(&Decimal::ZERO)
-                    != difference.amount_decimal().cmp(&Decimal::ZERO)
-                {
-                    return Err(serde::de::Error::custom(
-                        "Invalid IM collateral transfer or target",
-                    ));
-                }
-                let residual = account.transfer.checked_sub(difference).map_err(|_| {
-                    serde::de::Error::custom("Invalid IM collateral transfer or target")
-                })?;
-                let tolerance = im_transfer_tolerance(
-                    account.required_collateral.amount_decimal(),
-                    account.current_collateral.amount_decimal(),
-                );
-                if residual.amount_decimal().abs() > tolerance {
-                    return Err(serde::de::Error::custom(
-                        "Invalid IM collateral transfer or target",
-                    ));
-                }
+            if account.transfer.amount_decimal() != Decimal::ZERO && account.transfer != difference
+            {
+                return Err(serde::de::Error::custom(
+                    "Invalid IM collateral transfer or target",
+                ));
             }
         }
         // FX-dependent account totals cannot be rederived without the valuation

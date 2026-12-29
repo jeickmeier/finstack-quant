@@ -30,7 +30,8 @@ class MarginUtilization:
     Raises
     ------
     ValueError
-        Invalid currency code.
+        If ``currency`` is unrecognized, or either amount is negative,
+        non-finite, or outside the representable monetary range.
 
     Examples
     --------
@@ -60,8 +61,8 @@ class MarginUtilization:
         Raises
         ------
         ValueError
-            If ``currency`` is unrecognized, or either amount is non-finite or
-            outside the representable monetary range.
+            If ``currency`` is unrecognized, or either amount is negative,
+            non-finite, or outside the representable monetary range.
         """
         ...
 
@@ -185,7 +186,7 @@ class MarginUtilization:
 
     def is_adequate(self) -> bool:
         """
-        Whether margin is adequate (ratio >= 1.0).
+        Whether margin is adequate (``posted >= required`` in exact decimal arithmetic).
 
         Returns
         -------
@@ -205,16 +206,18 @@ class MarginUtilization:
 
     def shortfall(self) -> Money:
         """
-        Shortfall amount (if any).
+        Shortfall amount (if any) computed in exact decimal arithmetic.
 
         Returns
         -------
         Money
             Exact shortfall in the utilization currency.
 
-        Notes
-        -----
-        This method does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the currencies mismatch or ``required - posted`` overflows the
+            representable monetary decimal range.
 
         Examples
         --------
@@ -323,7 +326,8 @@ class ExcessCollateral:
     Raises
     ------
     ValueError
-        Invalid currency.
+        If ``currency`` is unrecognized or either amount is negative,
+        non-finite, or outside the representable monetary range.
 
     Examples
     --------
@@ -343,17 +347,17 @@ class ExcessCollateral:
         Parameters
         ----------
         collateral_value : float
-            Current collateral mark, in ``currency`` units.
+            Non-negative current collateral mark, in ``currency`` units.
         required_value : float
-            Required collateral amount in the same currency.
+            Non-negative required collateral amount in the same currency.
         currency : Currency | str
             ISO-4217 code shared by both values.
 
         Raises
         ------
         ValueError
-            If ``currency`` is unrecognized, or either amount is non-finite or
-            outside the representable monetary range.
+            If ``currency`` is unrecognized, or either amount is negative,
+            non-finite, or outside the representable monetary range.
         """
         ...
 
@@ -375,7 +379,10 @@ class ExcessCollateral:
         Raises
         ------
         ValueError
-            If the payload is malformed.
+            If the payload is malformed, contains unknown fields, mixes
+            currencies, has negative collateral or required amounts, or has an
+            ``excess`` value that does not match
+            ``collateral_value - required_value``.
 
         Examples
         --------
@@ -634,7 +641,9 @@ class MarginFundingCost:
     Raises
     ------
     ValueError
-        Invalid currency.
+        If ``currency`` is unrecognized, ``margin_posted`` is negative or
+        non-finite, either rate or the funding spread is non-finite, or the
+        annual cost overflows the representable monetary range.
 
     Examples
     --------
@@ -656,7 +665,7 @@ class MarginFundingCost:
         Parameters
         ----------
         margin_posted : float
-            Posted margin principal, in ``currency`` units.
+            Non-negative posted margin principal, in ``currency`` units.
         funding_rate : float
             Annual funding rate as a decimal, such as ``0.05`` for 5%.
         collateral_rate : float
@@ -667,9 +676,9 @@ class MarginFundingCost:
         Raises
         ------
         ValueError
-            If ``currency`` is unrecognized, ``margin_posted`` or the funding
-            spread is non-finite, or the annual cost is outside the
-            representable monetary range.
+            If ``currency`` is unrecognized, ``margin_posted`` is negative or
+            non-finite, either rate or the funding spread is non-finite, or the
+            annual cost is outside the representable monetary range.
         """
         ...
 
@@ -691,7 +700,10 @@ class MarginFundingCost:
         Raises
         ------
         ValueError
-            If the payload is malformed.
+            If the payload is malformed, contains unknown fields, mixes
+            currencies, has a negative ``margin_posted``, has non-finite rates,
+            or has an ``annual_cost`` inconsistent with
+            ``margin_posted * (funding_rate - collateral_rate)``.
 
         Examples
         --------
@@ -861,7 +873,7 @@ class MarginFundingCost:
         Parameters
         ----------
         year_fraction : float
-            Length of period in years.
+            Non-negative length of period in years.
 
         Returns
         -------
@@ -871,8 +883,8 @@ class MarginFundingCost:
         Raises
         ------
         ValueError
-            If ``year_fraction`` is non-finite or the period cost is outside
-            the representable monetary range.
+            If ``year_fraction`` is negative or non-finite, or the period cost
+            is outside the representable monetary range.
 
         Examples
         --------
@@ -981,7 +993,9 @@ class Haircut01:
     Raises
     ------
     ValueError
-        Invalid currency.
+        If ``currency`` is unrecognized, ``collateral_value`` is negative or
+        non-finite, ``current_haircut`` is non-finite or outside ``[0, 1]``, or
+        the PV change overflows the representable monetary range.
 
     Examples
     --------
@@ -1003,17 +1017,19 @@ class Haircut01:
         Parameters
         ----------
         collateral_value : float
-            Pre-haircut collateral mark, in ``currency`` units.
+            Non-negative pre-haircut collateral mark, in ``currency`` units.
         current_haircut : float
-            Current haircut as a decimal fraction, such as ``0.05`` for 5%.
+            Current haircut as a decimal fraction in ``[0, 1]``, such as ``0.05`` for 5%.
         currency : Currency | str
             ISO-4217 code for the collateral value and PV change.
 
         Raises
         ------
         ValueError
-            If ``currency`` is unrecognized, or ``collateral_value`` is
-            non-finite or outside the representable monetary range.
+            If ``currency`` is unrecognized, ``collateral_value`` is negative
+            or non-finite, ``current_haircut`` is non-finite or outside
+            ``[0, 1]``, or the PV change is outside the representable monetary
+            range.
         """
         ...
 
@@ -1035,7 +1051,10 @@ class Haircut01:
         Raises
         ------
         ValueError
-            If the payload is malformed.
+            If the payload is malformed, contains unknown fields, mixes
+            currencies, has a negative ``collateral_value``, has
+            ``current_haircut`` outside ``[0, 1]``, or has a ``pv_change``
+            inconsistent with ``collateral_value * 0.0001``.
 
         Examples
         --------

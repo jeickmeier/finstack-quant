@@ -4,13 +4,19 @@ from __future__ import annotations
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
-from typing import Any
+from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.margin._types.enums import CollateralAssetClass, ImCollateralResult, ImMethodology, MarginTenor
+from finstack_quant.margin._types.enums import (
+    ClearingStatus,
+    CollateralAssetClass,
+    ImCollateralResult,
+    ImMethodology,
+    MarginTenor,
+)
 from finstack_quant._wire.margin import ImParameters, VmParameters
 
 class CsaSpec(_FactoryOnly):
@@ -25,7 +31,7 @@ class CsaSpec(_FactoryOnly):
 
     Parameters
     ----------
-    (Use regulatory factories, the ``with_*`` builders, or ``from_json``.)
+    (Use regulatory factories, :meth:`builder` / :meth:`to_builder`, or :meth:`from_json`.)
 
     Returns
     -------
@@ -63,9 +69,25 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.margin import CsaSpec
-        >>> type(CsaSpec.builder("CSA-A", "USD", "USD-OIS")).__name__
-        'CsaSpecBuilder'
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.margin import CsaSpec, EligibleCollateralSchedule
+        >>> csa = (
+        ...     CsaSpec
+        ...     .builder("CSA-A", "USD", "USD-OIS")
+        ...     .calendar_id("usny")
+        ...     .vm_params({
+        ...         "threshold": Money(0, "USD"),
+        ...         "mta": Money(500_000, "USD"),
+        ...         "rounding": Money(10_000, "USD"),
+        ...         "independent_amount": Money(0, "USD"),
+        ...         "frequency": "daily",
+        ...         "settlement_lag": 1,
+        ...     })
+        ...     .eligible_collateral(EligibleCollateralSchedule.cash_only())
+        ...     .build()
+        ... )
+        >>> (csa.id, csa.base_currency)
+        ('CSA-A', 'USD')
         """
         ...
 
@@ -154,7 +176,8 @@ class CsaSpec(_FactoryOnly):
         """
         Standard regulatory CSA for any currency (zero VM threshold, daily
         exchange, SIMM IM, BCBS-IOSCO collateral, the currency's default
-        margin calendar).
+        margin calendar, and JFSA JPY regulatory scale for ``"JPY"``:
+        ¥7B IM threshold, ¥70M VM MTA, ¥1M VM rounding).
 
         When ``config`` is supplied, any ``"margin.registry.v1"`` extension in
         ``config`` overlays the embedded margin registry (a deep object merge;
@@ -263,7 +286,7 @@ class CsaSpec(_FactoryOnly):
         Returns
         -------
         str
-            Pretty-printed JSON.
+            Compact JSON string accepted by :meth:`from_json`.
 
         Raises
         ------
@@ -631,7 +654,7 @@ class CsaSpec(_FactoryOnly):
 
     def validate(self) -> None:
         """
-        Validate CSA identifiers and the contractual holiday calendar.
+        Validate CSA identifiers, monetary elections, eligible collateral, and the contractual holiday calendar.
 
         Runs the same Rust-side validation that ``from_json`` applies on
         ingest, so an already-constructed spec can be re-checked in place.
@@ -644,7 +667,10 @@ class CsaSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If an identifier is empty or the calendar id is unknown.
+            If an identifier is empty, VM/IM terms are invalid, any eligible
+            collateral entry fails validation (for example,
+            ``haircut + fx_haircut_addon > 1.0`` or out-of-range ratios), or
+            the calendar id is unknown.
 
         Examples
         --------
@@ -743,6 +769,11 @@ class CsaSpec(_FactoryOnly):
 class CsaSpecBuilder(_FactoryOnly):
     """Author and validate the negotiated terms of a Credit Support Annex.
 
+    Every setter mutates the builder in place and returns the same
+    ``CsaSpecBuilder`` instance (not a copy) for fluent chaining. Calling
+    :meth:`build` consumes the builder; any subsequent setter or ``build``
+    call raises ``ValueError``.
+
     Examples
     --------
     >>> from finstack_quant.core.money import Money
@@ -771,10 +802,14 @@ class CsaSpecBuilder(_FactoryOnly):
     def im_simm(self) -> CsaSpecBuilder:
         """Elect the registry's SIMM initial-margin terms in the agreement currency.
 
+        Mutates the builder in place and returns the same instance. A failed
+        registry lookup leaves the builder unconsumed.
+
         Returns
         -------
         CsaSpecBuilder
-            Active builder carrying the elected SIMM terms.
+            The same builder instance (mutated in place, not a copy) carrying
+            the elected SIMM terms.
 
         Raises
         ------
@@ -796,8 +831,9 @@ class CsaSpecBuilder(_FactoryOnly):
         Returns
         -------
         CsaSpecBuilder
-            Active builder retaining previously elected VM rounding,
-            independent amount, call frequency and settlement lag.
+            The same builder instance (mutated in place, not a copy) retaining
+            previously elected VM rounding, independent amount, call frequency
+            and settlement lag.
 
         Raises
         ------
@@ -820,7 +856,8 @@ class CsaSpecBuilder(_FactoryOnly):
         Returns
         -------
         CsaSpecBuilder
-            Active builder retaining the other elected VM terms.
+            The same builder instance (mutated in place, not a copy) retaining
+            the other elected VM terms.
 
         Raises
         ------
@@ -849,7 +886,8 @@ class CsaSpecBuilder(_FactoryOnly):
         Returns
         -------
         CsaSpecBuilder
-            Active builder carrying the specified terms.
+            The same builder instance (mutated in place, not a copy) carrying
+            the specified calendar id.
 
         Raises
         ------
@@ -869,7 +907,9 @@ class CsaSpecBuilder(_FactoryOnly):
         Returns
         -------
         CsaSpecBuilder
-            Active builder carrying the specified terms.
+            The same builder instance (mutated in place, not a copy) carrying
+            the specified VM terms. Malformed payloads raise before mutating or
+            consuming the builder.
 
         Raises
         ------
@@ -889,7 +929,9 @@ class CsaSpecBuilder(_FactoryOnly):
         Returns
         -------
         CsaSpecBuilder
-            Active builder carrying the specified terms.
+            The same builder instance (mutated in place, not a copy) carrying
+            the specified IM terms. Malformed payloads raise before mutating or
+            consuming the builder.
 
         Raises
         ------
@@ -909,7 +951,8 @@ class CsaSpecBuilder(_FactoryOnly):
         Returns
         -------
         CsaSpecBuilder
-            Active builder carrying the specified terms.
+            The same builder instance (mutated in place, not a copy) carrying
+            the specified collateral schedule.
 
         Raises
         ------
@@ -1048,12 +1091,12 @@ class EligibleCollateralSchedule(_FactoryOnly):
     @staticmethod
     def from_json(json: str) -> EligibleCollateralSchedule:
         """
-        Parse this object from a JSON object or JSON string.
+        Deserialize from the compact JSON string produced by :meth:`to_json`.
 
         Parameters
         ----------
         json : str
-            JSON representation.
+            Compact JSON string representation.
 
         Returns
         -------
@@ -1063,7 +1106,10 @@ class EligibleCollateralSchedule(_FactoryOnly):
         Raises
         ------
         ValueError
-            If JSON is invalid.
+            If JSON is invalid, contains unknown fields, or violates
+            collateral ratio bounds (including
+            ``haircut + fx_haircut_addon <= 1.0``, ``concentration_limit``,
+            and ``default_haircut`` in ``[0, 1]``).
 
         Examples
         --------
@@ -1080,12 +1126,12 @@ class EligibleCollateralSchedule(_FactoryOnly):
 
     def to_json(self) -> str:
         """
-        Serialize this object to a JSON-compatible dict.
+        Serialize to the canonical compact JSON string accepted by :meth:`from_json`.
 
         Returns
         -------
         str
-            Pretty-printed JSON.
+            Compact JSON string.
 
         Raises
         ------
@@ -1232,23 +1278,30 @@ class EligibleCollateralSchedule(_FactoryOnly):
         """
         Check a proposed collateral mix against the concentration limits.
 
+        Duplicate asset classes in ``allocations`` are summed before computing
+        portfolio fractions, and every matching eligibility entry that carries a
+        concentration limit is evaluated in agreement order.
+
         Parameters
         ----------
         allocations : list[tuple[CollateralAssetClass | str, float]]
-            ``(asset_class, amount)`` pairs in one currency; amounts are
-            converted to fractions of their total.
+            ``(asset_class, amount)`` pairs in one common currency; amounts must
+            be finite and non-negative and are summed per asset class before
+            computing fractions of the grand total.
 
         Returns
         -------
         ArrowTable
             Columns ``asset_class``, ``fraction``, ``limit``, ``excess`` (all
-            decimal fractions), one row per breached limit; an empty table
-            means the mix is within limits.
+            decimal fractions), one row per breached schedule entry; an empty
+            table means the mix is within limits (or total collateral is zero).
 
         Raises
         ------
         ValueError
-            If a string label is not a collateral asset class.
+            If a string label is not a collateral asset class, any allocation
+            amount is negative or non-finite, a schedule concentration limit is
+            outside ``[0, 1]``, or allocation summation overflows finite range.
 
         Examples
         --------
@@ -1348,11 +1401,45 @@ class SimmCreditClassification(_FactoryOnly):
 
     Examples
     --------
-    >>> import json
     >>> from finstack_quant.margin import SimmCreditClassification
-    >>> json.loads(SimmCreditClassification.qualifying("financial").to_json())["risk_class"]
-    'qualifying'
+    >>> classification = SimmCreditClassification.qualifying("financial")
+    >>> (classification.risk_class, classification.sector)
+    ('qualifying', 'financial')
     """
+
+    @property
+    def risk_class(self) -> Literal["qualifying", "non_qualifying"]:
+        """SIMM credit risk-class discriminator for this classification.
+
+        Returns
+        -------
+        Literal["qualifying", "non_qualifying"]
+            ``"qualifying"`` for corporate, sovereign, and index credit exposures
+            assigned to a SIMM sector bucket, or ``"non_qualifying"`` for
+            securitizations and non-qualifying exposures.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored classification tag.
+        """
+        ...
+
+    @property
+    def sector(self) -> str | None:
+        """ISDA SIMM credit-qualifying sector bucket label, if qualifying.
+
+        Returns
+        -------
+        str | None
+            Canonical snake-case SIMM credit sector label (for example
+            ``"financial"`` or ``"sovereign"``) when ``risk_class == "qualifying"``,
+            or ``None`` for a non-qualifying classification.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored sector or ``None``.
+        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> SimmCreditClassification:
@@ -1368,7 +1455,7 @@ class SimmCreditClassification(_FactoryOnly):
         Returns
         -------
         SimmCreditClassification
-            Restored a SIMM credit risk classification with its original units and conventions.
+            Restored SIMM credit risk classification with its original risk class and sector.
 
         Raises
         ------
@@ -1377,10 +1464,9 @@ class SimmCreditClassification(_FactoryOnly):
 
         Examples
         --------
-        >>> import json
         >>> from finstack_quant.margin import SimmCreditClassification
         >>> classification = SimmCreditClassification.qualifying("financial")
-        >>> json.loads(SimmCreditClassification.from_json(classification.to_json()).to_json())["risk_class"]
+        >>> SimmCreditClassification.from_json(classification.to_json()).risk_class
         'qualifying'
         """
         ...
@@ -1422,7 +1508,7 @@ class SimmCreditClassification(_FactoryOnly):
         Parameters
         ----------
         sector : str
-            Native SIMM sector label, such as financial or sovereign.
+            Native SIMM sector label, such as ``"financial"`` or ``"sovereign"``.
 
         Returns
         -------
@@ -1436,9 +1522,8 @@ class SimmCreditClassification(_FactoryOnly):
 
         Examples
         --------
-        >>> import json
         >>> from finstack_quant.margin import SimmCreditClassification
-        >>> json.loads(SimmCreditClassification.qualifying("financial").to_json())["sector"]
+        >>> SimmCreditClassification.qualifying("financial").sector
         'financial'
         """
         ...
@@ -1458,10 +1543,10 @@ class SimmCreditClassification(_FactoryOnly):
 
         Examples
         --------
-        >>> import json
         >>> from finstack_quant.margin import SimmCreditClassification
-        >>> json.loads(SimmCreditClassification.non_qualifying().to_json())
-        {'risk_class': 'non_qualifying'}
+        >>> classification = SimmCreditClassification.non_qualifying()
+        >>> (classification.risk_class, classification.sector)
+        ('non_qualifying', None)
         """
         ...
 
@@ -1470,12 +1555,119 @@ class OtcMarginSpec(_FactoryOnly):
 
     Examples
     --------
-    >>> import json
     >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
     >>> spec = OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS"))
-    >>> json.loads(spec.to_json())["csa"]["base_currency"]
-    'USD'
+    >>> (spec.base_currency, spec.is_bilateral, spec.get_im_methodology())
+    ('USD', True, ImMethodology.SIMM)
     """
+
+    @property
+    def csa(self) -> CsaSpec:
+        """Underlying CSA specification governing variation and initial margin terms.
+
+        Returns
+        -------
+        CsaSpec
+            Copy of the contractual CSA terms (for cleared trades, the CCP terms).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored specification.
+        """
+        ...
+
+    @property
+    def clearing_status(self) -> ClearingStatus:
+        """Bilateral or central-counterparty clearing status of the trade.
+
+        Returns
+        -------
+        ClearingStatus
+            Bilateral status or cleared status carrying the CCP identifier.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored clearing status.
+        """
+        ...
+
+    @property
+    def simm_credit_classification(self) -> SimmCreditClassification | None:
+        """Explicit SIMM credit risk-class and sector assignment, if configured.
+
+        Returns
+        -------
+        SimmCreditClassification | None
+            Qualifying-sector or non-qualifying assignment for credit-sensitive
+            SIMM products, or ``None`` when unset.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored classification or ``None``.
+        """
+        ...
+
+    @property
+    def is_cleared(self) -> bool:
+        """Whether this OTC margin specification represents a centrally cleared trade.
+
+        Returns
+        -------
+        bool
+            ``True`` when ``clearing_status`` is cleared through a CCP, otherwise ``False``.
+
+        Notes
+        -----
+        This accessor does not raise; it inspects the stored clearing status.
+        """
+        ...
+
+    @property
+    def is_bilateral(self) -> bool:
+        """Whether this OTC margin specification represents an uncleared bilateral trade.
+
+        Returns
+        -------
+        bool
+            ``True`` when ``clearing_status`` is bilateral, otherwise ``False``.
+
+        Notes
+        -----
+        This accessor does not raise; it inspects the stored clearing status.
+        """
+        ...
+
+    @property
+    def ccp(self) -> str | None:
+        """Central counterparty identifier when cleared, otherwise ``None``.
+
+        Returns
+        -------
+        str | None
+            Clearinghouse identifier (for example ``"LCH"`` or ``"CME"``) for a
+            cleared trade, or ``None`` for a bilateral trade.
+
+        Notes
+        -----
+        This accessor does not raise; it reads the stored clearing status.
+        """
+        ...
+
+    @property
+    def base_currency(self) -> str:
+        """ISO-4217 base currency of the underlying CSA specification.
+
+        Returns
+        -------
+        str
+            Three-letter ISO-4217 currency code (for example ``"USD"`` or ``"EUR"``)
+            used for variation and initial margin amounts.
+
+        Notes
+        -----
+        This accessor does not raise; it reads ``csa.base_currency``.
+        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> OtcMarginSpec:
@@ -1500,11 +1692,9 @@ class OtcMarginSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> import json
-        >>> from finstack_quant.margin import OtcMarginSpec
-        >>> from finstack_quant.margin import CsaSpec
+        >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
         >>> spec = OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS"))
-        >>> json.loads(OtcMarginSpec.from_json(spec.to_json()).to_json())["csa"]["base_currency"]
+        >>> OtcMarginSpec.from_json(spec.to_json()).base_currency
         'USD'
         """
         ...
@@ -1560,11 +1750,8 @@ class OtcMarginSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> import json
         >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
-        >>> json.loads(OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS")).to_json())["csa"][
-        ...     "base_currency"
-        ... ]
+        >>> OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS")).base_currency
         'USD'
         """
         ...
@@ -1590,12 +1777,9 @@ class OtcMarginSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> import json
         >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
-        >>> json.loads(OtcMarginSpec.bilateral_schedule(CsaSpec.usd_regulatory("USD-OIS")).to_json())["csa"][
-        ...     "base_currency"
-        ... ]
-        'USD'
+        >>> OtcMarginSpec.bilateral_schedule(CsaSpec.usd_regulatory("USD-OIS")).get_im_methodology()
+        ImMethodology.SCHEDULE
         """
         ...
 
@@ -1606,7 +1790,7 @@ class OtcMarginSpec(_FactoryOnly):
         Parameters
         ----------
         ccp : str
-            Clearinghouse identifier, such as LCH.
+            Clearinghouse identifier, such as ``"LCH"``.
         currency : Currency | str
             Settlement and collateral reporting currency or ISO-4217 code.
         collateral_curve_id : str
@@ -1617,19 +1801,51 @@ class OtcMarginSpec(_FactoryOnly):
         Returns
         -------
         OtcMarginSpec
-            Cleared terms with the embedded collateral schedule and timing.
+            Cleared terms with zero VM MTA, whole-unit VM rounding, T+0
+            settlement, and the embedded collateral schedule.
 
         Raises
         ------
         ValueError
-            If the currency is invalid or the native registry cannot be resolved.
+            If ``ccp`` or ``collateral_curve_id`` is empty or whitespace-only,
+            the currency is invalid, or the native registry cannot be resolved.
 
         Examples
         --------
-        >>> import json
         >>> from finstack_quant.margin import OtcMarginSpec
-        >>> json.loads(OtcMarginSpec.cleared("LCH", "USD", "USD-OIS").to_json())["csa"]["base_currency"]
-        'USD'
+        >>> spec = OtcMarginSpec.cleared("LCH", "USD", "USD-OIS")
+        >>> (spec.ccp, spec.base_currency)
+        ('LCH', 'USD')
+        """
+        ...
+
+    @staticmethod
+    def usd_bilateral(collateral_curve_id: str) -> OtcMarginSpec:
+        """Create a USD bilateral SIMM spec on the standard regulatory CSA.
+
+        Parameters
+        ----------
+        collateral_curve_id : str
+            Exact identifier of the discount curve that values USD collateral
+            (for example ``"USD-OIS"``). No curve id is inferred from the currency code.
+
+        Returns
+        -------
+        OtcMarginSpec
+            Bilateral USD regulatory CSA specification with ISDA SIMM initial margin.
+
+        Raises
+        ------
+        ValueError
+            If ``collateral_curve_id`` is empty or whitespace-only, or the
+            embedded margin registry cannot be loaded.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import OtcMarginSpec
+        >>> spec = OtcMarginSpec.usd_bilateral(collateral_curve_id="USD-OIS")
+        >>> (spec.base_currency, spec.is_bilateral)
+        ('USD', True)
         """
         ...
 
@@ -1649,5 +1865,42 @@ class OtcMarginSpec(_FactoryOnly):
         Notes
         -----
         This method does not raise.
+        """
+        ...
+
+    def validate(self) -> None:
+        """Validate CSA terms and their compatibility with clearing status.
+
+        Raises
+        ------
+        ValueError
+            If the underlying CSA fails validation, a cleared spec has a blank
+            CCP identifier, or clearing status conflicts with the IM methodology.
+        """
+        ...
+
+    def validate_for_credit(self) -> None:
+        """Validate OTC margin terms required by credit-sensitive instruments.
+
+        Raises
+        ------
+        ValueError
+            If general OTC margin validation fails or ISDA SIMM is selected
+            without an explicit ``simm_credit_classification``.
+        """
+        ...
+
+    def get_im_methodology(self) -> ImMethodology | None:
+        """Return the initial-margin methodology elected on the CSA, if any.
+
+        Returns
+        -------
+        ImMethodology | None
+            Elected initial-margin methodology (``SIMM``, ``SCHEDULE``,
+            ``HAIRCUT``, or ``CLEARING_HOUSE``), or ``None`` when no IM is required.
+
+        Notes
+        -----
+        This method does not raise; it inspects ``csa.im_methodology``.
         """
         ...

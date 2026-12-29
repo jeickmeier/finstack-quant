@@ -1,8 +1,29 @@
 //! Curve admission and normalization for dated valuation-adjustment grids.
+//!
+//! Curve currency compatibility is enforced strictly whenever structured
+//! currency metadata is carried on the curve (`DiscountCurve::rate_calibration()`,
+//! `HazardCurve::currency()`, and `HazardCurve::hazard_calibration()`).
+//! Identifier-prefix guessing is intentionally omitted in line with accepted
+//! core-market ADRs (`core-market/discount-evaluation.md`, `rate-shocks.md`,
+//! `hazard-quotes-and-risk.md`).
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+
+fn validate_dated_grid(origin: Date, dates: &[Date]) -> finstack_quant_core::Result<()> {
+    if dates.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(
+            "XVA curve sampling requires a non-empty date grid".into(),
+        ));
+    }
+    if let Some(&before) = dates.iter().find(|&&d| d < origin) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA observation date {before} precedes the valuation cut {origin}"
+        )));
+    }
+    Ok(())
+}
 
 pub(super) fn discount_factors(
     origin: Date,
@@ -10,15 +31,22 @@ pub(super) fn discount_factors(
     dates: &[Date],
     curve: &DiscountCurve,
 ) -> finstack_quant_core::Result<Vec<f64>> {
-    if curve.base_date() > origin
-        || curve
-            .rate_calibration()
-            .is_some_and(|recipe| recipe.currency != currency)
+    validate_dated_grid(origin, dates)?;
+    if curve.base_date() > origin {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA discount curve '{}' base date ({}) begins after the valuation cut ({origin})",
+            curve.id(),
+            curve.base_date()
+        )));
+    }
+    if let Some(recipe) = curve.rate_calibration()
+        && recipe.currency != currency
     {
-        return Err(finstack_quant_core::Error::Validation(
-            "XVA discount curve has an incompatible currency or begins after the valuation cut"
-                .into(),
-        ));
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA discount curve '{}' currency ({}) does not match profile currency ({currency})",
+            curve.id(),
+            recipe.currency
+        )));
     }
     let anchor = curve.df_on_date(origin)?;
     if !anchor.is_finite() || anchor <= 0.0 {
@@ -40,20 +68,40 @@ pub(super) fn discount_factors(
         .collect()
 }
 
+fn hazard_curve_currency(curve: &HazardCurve) -> Option<Currency> {
+    curve.currency().or_else(|| {
+        curve
+            .hazard_calibration()
+            .and_then(|recipe| recipe.hazard_params().get("currency"))
+            .and_then(serde_json::Value::as_str)
+            .and_then(|code| code.parse::<Currency>().ok())
+    })
+}
+
 pub(super) fn survival_factors(
     origin: Date,
     currency: Currency,
     dates: &[Date],
     curve: Option<&HazardCurve>,
 ) -> finstack_quant_core::Result<Vec<f64>> {
+    validate_dated_grid(origin, dates)?;
     let Some(curve) = curve else {
         return Ok(vec![1.0; dates.len()]);
     };
-    if curve.base_date() > origin || curve.currency().is_some_and(|ccy| ccy != currency) {
-        return Err(finstack_quant_core::Error::Validation(
-            "XVA survival curve has an incompatible currency or begins after the valuation cut"
-                .into(),
-        ));
+    if curve.base_date() > origin {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA survival curve '{}' base date ({}) begins after the valuation cut ({origin})",
+            curve.id(),
+            curve.base_date()
+        )));
+    }
+    if let Some(curve_currency) = hazard_curve_currency(curve)
+        && curve_currency != currency
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA survival curve '{}' currency ({curve_currency}) does not match profile currency ({currency})",
+            curve.id()
+        )));
     }
     let anchor = curve.sp_on_date(origin)?;
     if !anchor.is_finite() || anchor <= 0.0 || anchor > 1.0 {

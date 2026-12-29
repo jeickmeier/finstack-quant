@@ -213,7 +213,7 @@ fn margin_schema_preserves_canonical_metadata_and_nested_types() {
         "https://finstack_quant.dev/schemas/common/1/money.schema.json",
         "Money amounts reference the published common artifact"
     );
-    for shared in ["Currency", "DecimalWire", "Id", "Money"] {
+    for shared in ["Currency", "DateWire", "DecimalWire", "Id", "Money"] {
         assert!(
             schema["$defs"].get(shared).is_none(),
             "{shared} must be referenced from common/1, not duplicated locally"
@@ -248,15 +248,34 @@ fn margin_schema_preserves_canonical_metadata_and_nested_types() {
 #[test]
 fn margin_schema_applies_canonical_decimal_and_date_normalization() {
     let schema = margin_schema();
+    let date_ref = json!("https://finstack_quant.dev/schemas/common/1/date.schema.json");
 
     assert_eq!(
         common_schema("money.schema.json").pointer("/$defs/DecimalWire/pattern"),
         Some(&json!(CANONICAL_DECIMAL_PATTERN))
     );
     assert_eq!(
-        schema.pointer("/$defs/MarginCall/properties/call_date/format"),
+        common_schema("date.schema.json").pointer("/format"),
         Some(&json!("date"))
     );
+    assert_eq!(
+        schema.pointer("/$defs/MarginCall/properties/call_date/$ref"),
+        Some(&date_ref)
+    );
+    assert_eq!(
+        schema.pointer("/$defs/MarginCall/properties/settlement_date/$ref"),
+        Some(&date_ref)
+    );
+
+    let vm_schema = registered_schema("VmResult");
+    assert_eq!(vm_schema.pointer("/properties/date/$ref"), Some(&date_ref));
+    assert_eq!(
+        vm_schema.pointer("/properties/settlement_date/$ref"),
+        Some(&date_ref)
+    );
+
+    let im_schema = registered_schema("ImResult");
+    assert_eq!(im_schema.pointer("/properties/as_of/$ref"), Some(&date_ref));
 }
 
 #[test]
@@ -334,9 +353,9 @@ fn constrained_public_margin_values_serialize_and_round_trip() {
     .expect("embedded margin registry should load");
 
     assert_round_trip(&maturity);
-    assert_round_trip(&MaturityConstraints::max_maturity(10.0));
+    assert_round_trip(&MaturityConstraints::max_maturity(10.0).expect("valid max maturity"));
     assert_round_trip(&eligibility);
-    assert_round_trip(&CollateralEligibility::government_bonds(0.02));
+    assert_round_trip(&CollateralEligibility::government_bonds(0.02).expect("valid haircut"));
     assert_round_trip(&schedule);
     assert_round_trip(&im);
 }
@@ -344,7 +363,10 @@ fn constrained_public_margin_values_serialize_and_round_trip() {
 #[test]
 fn constrained_public_margin_values_fail_serialization_with_field_names() {
     assert_serialization_rejects(
-        &MaturityConstraints::max_maturity(-0.01),
+        &MaturityConstraints {
+            min_remaining_years: None,
+            max_remaining_years: Some(-0.01),
+        },
         "max_remaining_years",
     );
 
@@ -354,12 +376,28 @@ fn constrained_public_margin_values_fail_serialization_with_field_names() {
     };
     assert_serialization_rejects(&maturity, "min_remaining_years");
 
-    let mut eligibility = CollateralEligibility::government_bonds(-0.01);
+    let inverted = MaturityConstraints {
+        min_remaining_years: Some(5.0),
+        max_remaining_years: Some(1.0),
+    };
+    assert_serialization_rejects(&inverted, "min_remaining_years");
+    assert!(
+        serde_json::from_str::<MaturityConstraints>(
+            r#"{"min_remaining_years":5.0,"max_remaining_years":1.0}"#
+        )
+        .is_err()
+    );
+
+    let mut eligibility = CollateralEligibility::government_bonds(0.02).expect("valid haircut");
+    eligibility.haircut = -0.01;
     assert_serialization_rejects(&eligibility, "haircut");
     eligibility.haircut = 0.02;
     eligibility.fx_haircut_addon = 1.01;
     assert_serialization_rejects(&eligibility, "fx_haircut_addon");
     eligibility.fx_haircut_addon = 0.08;
+    eligibility.haircut = 0.95;
+    assert_serialization_rejects(&eligibility, "fx_haircut_addon");
+    eligibility.haircut = 0.02;
     eligibility.concentration_limit = Some(-0.01);
     assert_serialization_rejects(&eligibility, "concentration_limit");
 
@@ -560,7 +598,7 @@ fn assert_wire_matches_registered_schema<T: Serialize + DeserializeOwned>(
 
 #[test]
 fn schedule_asset_class_schema_matches_its_string_wire() {
-    use finstack_quant_margin::calculators::im::schedule::ScheduleAssetClass;
+    use finstack_quant_margin::calculators::im::ScheduleAssetClass;
 
     for class in [
         ScheduleAssetClass::InterestRate,
@@ -582,10 +620,18 @@ fn frtb_sensitivities_schema_matches_its_sorted_tuple_wire() {
     sensitivities
         .add_girr_delta(Currency::USD, "USD-OIS", "5Y", 1_250.0)
         .expect("valid GIRR delta");
-    sensitivities.add_csr_nonsec_delta("ACME", 3, "5Y", "bond", -400.0);
-    sensitivities.add_equity_delta("SPX", 11, 900.0);
-    sensitivities.add_fx_delta(Currency::EUR, Currency::USD, 50.0);
-    sensitivities.add_girr_curvature(Currency::USD, 10.0, -12.0);
+    sensitivities
+        .add_csr_nonsec_delta("ACME", 3, "5Y", "bond", -400.0)
+        .expect("valid CSR delta");
+    sensitivities
+        .add_equity_delta("SPX", 11, 900.0)
+        .expect("valid equity delta");
+    sensitivities
+        .add_fx_delta(Currency::EUR, Currency::USD, 50.0)
+        .expect("valid FX delta");
+    sensitivities
+        .add_girr_curvature(Currency::USD, 10.0, -12.0)
+        .expect("valid GIRR curvature");
     let wire = assert_wire_matches_registered_schema("FrtbSensitivities", &sensitivities);
     assert_eq!(
         wire["girr_delta"],
@@ -630,4 +676,395 @@ fn csa_spec_artifact_is_the_envelope_csa_branch_standing_alone() {
     let mut unknown_field = schema["examples"][0].clone();
     unknown_field["unexpected"] = json!(true);
     assert!(validate_fixture(&schema, &unknown_field).is_err());
+}
+
+#[test]
+fn h10_all_seven_wire_types_reject_unknown_fields_in_serde_and_schema() {
+    use finstack_quant_margin::metrics::{ExcessCollateral, Haircut01, MarginFundingCost};
+    use finstack_quant_margin::regulatory::frtb::{
+        FrtbSbaEngine, FrtbSbaResult, FrtbSensitivities, RraoPosition,
+    };
+    use finstack_quant_margin::regulatory::sa_ccr::{EadResult, SaCcrEngine};
+    use finstack_quant_margin::types::ClearingStatus;
+
+    // 1. ExcessCollateral
+    let excess_schema = registered_schema("ExcessCollateral");
+    let mut excess = serde_json::to_value(
+        ExcessCollateral::new(
+            Money::from((120_i64, Currency::USD)),
+            Money::from((100_i64, Currency::USD)),
+        )
+        .expect("valid excess"),
+    )
+    .expect("serialize excess");
+    excess["unknown_field"] = json!(1);
+    assert!(validate_fixture(&excess_schema, &excess).is_err());
+    assert!(
+        serde_json::from_value::<ExcessCollateral>(excess)
+            .expect_err("unknown field rejected")
+            .to_string()
+            .contains("unknown field")
+    );
+
+    // 2. MarginFundingCost
+    let funding_schema = registered_schema("MarginFundingCost");
+    let mut funding = serde_json::to_value(
+        MarginFundingCost::calculate(Money::from((10_000_000_i64, Currency::USD)), 0.05, 0.03)
+            .expect("valid funding cost"),
+    )
+    .expect("serialize funding cost");
+    funding["unknown_field"] = json!(1);
+    assert!(validate_fixture(&funding_schema, &funding).is_err());
+    assert!(
+        serde_json::from_value::<MarginFundingCost>(funding)
+            .expect_err("unknown field rejected")
+            .to_string()
+            .contains("unknown field")
+    );
+
+    // 3. Haircut01
+    let h01_schema = registered_schema("Haircut01");
+    let mut h01 = serde_json::to_value(
+        Haircut01::calculate(Money::from((5_000_000_i64, Currency::USD)), 0.02)
+            .expect("valid haircut01"),
+    )
+    .expect("serialize haircut01");
+    h01["unknown_field"] = json!(1);
+    assert!(validate_fixture(&h01_schema, &h01).is_err());
+    assert!(
+        serde_json::from_value::<Haircut01>(h01)
+            .expect_err("unknown field rejected")
+            .to_string()
+            .contains("unknown field")
+    );
+
+    // 4. RraoPosition (direct serde + embedded in FrtbSensitivities schema)
+    let rrao_bad = json!({
+        "instrument_id": "EXOTIC-1",
+        "notional": 1_000_000.0,
+        "is_exotic": true,
+        "unknown_field": 1
+    });
+    assert!(
+        serde_json::from_value::<RraoPosition>(rrao_bad.clone())
+            .expect_err("unknown field on RraoPosition rejected")
+            .to_string()
+            .contains("unknown field")
+    );
+    let frtb_sens_schema = registered_schema("FrtbSensitivities");
+    let frtb_with_bad_rrao = json!({
+        "base_currency": "USD",
+        "rrao_exotic_notionals": [rrao_bad]
+    });
+    assert!(validate_fixture(&frtb_sens_schema, &frtb_with_bad_rrao).is_err());
+    assert!(serde_json::from_value::<FrtbSensitivities>(frtb_with_bad_rrao).is_err());
+
+    // 5. FrtbSbaResult
+    let frtb_res_schema = registered_schema("FrtbSbaResult");
+    let mut frtb_res = serde_json::to_value(
+        FrtbSbaEngine::default()
+            .calculate(&FrtbSensitivities::new(Currency::USD))
+            .expect("empty FRTB"),
+    )
+    .expect("serialize FRTB result");
+    frtb_res["unknown_field"] = json!(1);
+    assert!(validate_fixture(&frtb_res_schema, &frtb_res).is_err());
+    assert!(
+        serde_json::from_value::<FrtbSbaResult>(frtb_res)
+            .expect_err("unknown field on FrtbSbaResult rejected")
+            .to_string()
+            .contains("unknown field")
+    );
+
+    // 6. EadResult
+    let ead_schema = registered_schema("EadResult");
+    let ns_cfg = finstack_quant_margin::regulatory::sa_ccr::SaCcrNettingSetConfig::unmargined(
+        finstack_quant_margin::types::NettingSetId::bilateral("CPTY", "CSA"),
+        0.0,
+        date!(2025 - 01 - 15),
+    );
+    let mut ead_res = serde_json::to_value(
+        SaCcrEngine::default()
+            .calculate_ead(&[], &ns_cfg)
+            .expect("empty SA-CCR"),
+    )
+    .expect("serialize EadResult");
+    ead_res["unknown_field"] = json!(1);
+    assert!(validate_fixture(&ead_schema, &ead_res).is_err());
+    assert!(
+        serde_json::from_value::<EadResult>(ead_res)
+            .expect_err("unknown field on EadResult rejected")
+            .to_string()
+            .contains("unknown field")
+    );
+
+    // 7. ClearingStatus::Cleared { ccp } (direct serde + embedded in margin.schema.json)
+    let bad_status = json!({ "cleared": { "ccp": "LCH", "unknown_field": 1 } });
+    assert!(
+        serde_json::from_value::<ClearingStatus>(bad_status.clone())
+            .expect_err("unknown field on ClearingStatus rejected")
+            .to_string()
+            .contains("unknown field")
+    );
+    let mut otc = serde_json::to_value(OtcMarginSpec::bilateral_simm(
+        CsaSpec::usd_regulatory("USD-OIS").expect("USD CSA"),
+    ))
+    .expect("serialize OTC spec");
+    otc["clearing_status"] = bad_status;
+    let otc_envelope = json!({
+        "schema": "finstack_quant.margin/1",
+        "otc_margin_spec": otc
+    });
+    assert!(validate_fixture(&margin_schema(), &otc_envelope).is_err());
+    assert!(serde_json::from_value::<MarginEnvelope>(otc_envelope).is_err());
+}
+
+#[test]
+fn f15_partial_frtb_sensitivities_and_date_wire_schema_contracts() {
+    use finstack_quant_margin::regulatory::frtb::FrtbSensitivities;
+
+    let frtb_schema = registered_schema("FrtbSensitivities");
+
+    // Minimal payload with only base_currency succeeds in both schema and serde.
+    let minimal = json!({ "base_currency": "USD" });
+    validate_fixture(&frtb_schema, &minimal).expect("minimal FRTB payload valid against schema");
+    let parsed_min: FrtbSensitivities =
+        serde_json::from_value(minimal).expect("minimal FRTB payload deserializes");
+    assert_eq!(parsed_min, FrtbSensitivities::new(Currency::USD));
+
+    // Partial payload with one populated array matches builder output.
+    let partial = json!({
+        "base_currency": "USD",
+        "girr_delta": [["USD", "USD-OIS", "5Y", 100.0]],
+        "equity_delta": [["AAPL", 1, 250.0]]
+    });
+    validate_fixture(&frtb_schema, &partial).expect("partial FRTB payload valid against schema");
+    let parsed_partial: FrtbSensitivities =
+        serde_json::from_value(partial).expect("partial FRTB payload deserializes");
+    let mut expected = FrtbSensitivities::new(Currency::USD);
+    expected
+        .add_girr_delta(Currency::USD, "USD-OIS", "5Y", 100.0)
+        .expect("valid GIRR delta");
+    expected
+        .add_equity_delta("AAPL", 1, 250.0)
+        .expect("valid equity delta");
+    assert_eq!(parsed_partial, expected);
+
+    // Missing base_currency, unknown field, duplicate key, and invalid tenor still fail.
+    for bad in [
+        json!({}),
+        json!({ "base_currency": "USD", "unknown_field": [] }),
+        json!({
+            "base_currency": "USD",
+            "equity_delta": [["AAPL", 1, 100.0], ["AAPL", 1, 200.0]]
+        }),
+        json!({
+            "base_currency": "USD",
+            "girr_delta": [["USD", "USD-OIS", "7Y", 100.0]]
+        }),
+    ] {
+        assert!(
+            serde_json::from_value::<FrtbSensitivities>(bad).is_err(),
+            "invalid partial FRTB payload must fail"
+        );
+    }
+
+    // VmResult and ImResult schemas reject non-ISO dates via common/1/date.schema.json.
+    let vm_schema = registered_schema("VmResult");
+    let mut vm_bad = vm_schema["examples"][0].clone();
+    vm_bad["date"] = json!("not-a-date");
+    assert!(validate_fixture(&vm_schema, &vm_bad).is_err());
+
+    let mut vm_bad_settle = vm_schema["examples"][0].clone();
+    vm_bad_settle["settlement_date"] = json!("07/31/2026");
+    assert!(validate_fixture(&vm_schema, &vm_bad_settle).is_err());
+
+    let im_schema = registered_schema("ImResult");
+    let mut im_bad = im_schema["examples"][0].clone();
+    im_bad["as_of"] = json!("not-a-date");
+    assert!(validate_fixture(&im_schema, &im_bad).is_err());
+}
+
+#[test]
+fn f18_trait_parity_derives_and_simm_credit_sector_display() {
+    use finstack_quant_margin::SimmVersion;
+    use finstack_quant_margin::regulatory::frtb::{
+        CorrelationScenario, FrtbRiskClass, FrtbSbaEngine,
+    };
+    use finstack_quant_margin::regulatory::sa_ccr::SaCcrEngine;
+    use finstack_quant_margin::types::{NettingSetId, SimmCreditSector};
+    use finstack_quant_margin::xva::mva::{
+        ImDecayProfile, ImProfile, ImProjectionBasis, ImProjectionSpec, MarginFundingSpread,
+        MvaInterval, MvaPoint, MvaResult,
+    };
+    use finstack_quant_margin::xva::types::{
+        ExposureBasis, ExposureDiagnostics, ExposureProfile, FundingConfig, XvaResult,
+    };
+
+    // FrtbSbaEngine: Clone
+    let frtb_engine =
+        FrtbSbaEngine::new(vec![CorrelationScenario::Medium], vec![FrtbRiskClass::Girr])
+            .expect("valid FRTB engine");
+    let frtb_cloned = frtb_engine.clone();
+    assert_eq!(frtb_cloned.scenarios(), frtb_engine.scenarios());
+    assert_eq!(frtb_cloned.risk_classes(), frtb_engine.risk_classes());
+
+    // SaCcrEngine: Clone + Copy
+    fn assert_copy_clone<T: Copy + Clone>(v: T) -> T {
+        v
+    }
+    let saccr_engine = SaCcrEngine::with_alpha(1.5).expect("valid alpha");
+    let saccr_copied = assert_copy_clone(saccr_engine);
+    let saccr_second = saccr_engine;
+    assert_eq!(saccr_copied.alpha(), 1.5);
+    assert_eq!(saccr_second.alpha(), 1.5);
+
+    // All 12 XVA/MVA types derive PartialEq.
+    let basis = ImProjectionBasis::SimmDecay {
+        source_id: "src-1".to_string(),
+        netting_set: NettingSetId::bilateral("CPTY", "CSA"),
+        version: SimmVersion::V2_6,
+        decay: ImDecayProfile::Constant,
+    };
+    assert_eq!(basis, basis.clone());
+
+    let im_profile = ImProfile {
+        as_of: date!(2025 - 01 - 15),
+        currency: Currency::USD,
+        basis,
+        dates: vec![date!(2025 - 01 - 15), date!(2026 - 01 - 15)],
+        im_values: vec![1_000_000.0, 1_000_000.0],
+    };
+    assert_eq!(im_profile, im_profile.clone());
+
+    let im_spec = ImProjectionSpec {
+        as_of: date!(2025 - 01 - 15),
+        currency: Currency::USD,
+        netting_set: NettingSetId::bilateral("CPTY", "CSA"),
+        scope_source: "run-1".to_string(),
+        dates: vec![date!(2025 - 01 - 15), date!(2026 - 01 - 15)],
+        decay: ImDecayProfile::Constant,
+    };
+    assert_eq!(im_spec, im_spec.clone());
+
+    let spread = MarginFundingSpread::Flat { spread_bp: 50.0 };
+    assert_eq!(spread, spread.clone());
+
+    let mva_point = MvaPoint {
+        date: date!(2025 - 01 - 15),
+        expected_im: 1_000_000.0,
+        spread_bp: 50.0,
+        discount_factor: 1.0,
+        own_survival: 1.0,
+        counterparty_survival: 1.0,
+    };
+    assert_eq!(mva_point, mva_point.clone());
+
+    let mva_interval = MvaInterval {
+        start: mva_point.clone(),
+        end: mva_point,
+        years: 1.0,
+        contribution: 5_000.0,
+    };
+    assert_eq!(mva_interval, mva_interval.clone());
+
+    let mva_result = MvaResult {
+        mva: 5_000.0,
+        average_im: 1_000_000.0,
+        im_profile: im_profile.clone(),
+        intervals: vec![mva_interval],
+    };
+    assert_eq!(mva_result, mva_result.clone());
+
+    let funding_cfg = FundingConfig {
+        funding_spread_bp: 50.0,
+        funding_benefit_bp: Some(25.0),
+        im_profile: Some(im_profile),
+        margin_funding_spread: Some(spread),
+    };
+    assert_eq!(funding_cfg, funding_cfg.clone());
+
+    let xva_result = XvaResult {
+        cva: 100.0,
+        dva: Some(20.0),
+        fva: Some(10.0),
+        mva: Some(5_000.0),
+        mva_detail: Some(mva_result),
+        total_xva: 5_090.0,
+        epe_profile: vec![(0.0, 1000.0)],
+        ene_profile: vec![(0.0, 500.0)],
+        max_epe: 1000.0,
+        effective_epe_profile: vec![(0.0, 1000.0)],
+        effective_epe: 1000.0,
+        cva_rows: vec![],
+        dva_rows: None,
+        fva_rows: None,
+        meta: finstack_quant_core::config::ResultsMeta::default(),
+    };
+    assert_eq!(xva_result, xva_result.clone());
+
+    let diagnostics = ExposureDiagnostics::default();
+    assert_eq!(diagnostics, diagnostics.clone());
+
+    let exp_basis = ExposureBasis::External {
+        source_id: "src".to_string(),
+        policy_id: "pol".to_string(),
+    };
+    assert_eq!(exp_basis, exp_basis.clone());
+
+    let exp_profile = ExposureProfile {
+        as_of: date!(2025 - 01 - 15),
+        currency: Currency::USD,
+        basis: exp_basis,
+        dates: vec![date!(2025 - 01 - 15), date!(2026 - 01 - 15)],
+        times: vec![0.0, 1.0],
+        mtm_values: vec![0.0, 0.0],
+        epe: vec![100.0, 100.0],
+        ene: vec![0.0, 0.0],
+        diagnostics,
+    };
+    assert_eq!(exp_profile, exp_profile.clone());
+
+    // Exhaustive 13-variant SimmCreditSector Display <-> FromStr <-> serde round-trip.
+    let all_sectors = [
+        (SimmCreditSector::Sovereign, "sovereign"),
+        (SimmCreditSector::Financial, "financial"),
+        (SimmCreditSector::BasicMaterials, "basic_materials"),
+        (SimmCreditSector::ConsumerGoods, "consumer_goods"),
+        (SimmCreditSector::TechnologyMedia, "technology_media"),
+        (SimmCreditSector::HealthCare, "health_care"),
+        (SimmCreditSector::HighYieldSovereign, "high_yield_sovereign"),
+        (SimmCreditSector::HighYieldFinancial, "high_yield_financial"),
+        (
+            SimmCreditSector::HighYieldBasicMaterials,
+            "high_yield_basic_materials",
+        ),
+        (
+            SimmCreditSector::HighYieldConsumerGoods,
+            "high_yield_consumer_goods",
+        ),
+        (
+            SimmCreditSector::HighYieldTechnologyMedia,
+            "high_yield_technology_media",
+        ),
+        (
+            SimmCreditSector::HighYieldHealthCare,
+            "high_yield_health_care",
+        ),
+        (SimmCreditSector::Residual, "residual"),
+    ];
+    for (sector, expected_label) in all_sectors {
+        let rendered = sector.to_string();
+        assert_eq!(rendered, expected_label);
+        assert_eq!(
+            rendered
+                .parse::<SimmCreditSector>()
+                .expect("Display label must parse back"),
+            sector
+        );
+        assert_eq!(
+            serde_json::to_value(sector).expect("sector serializes"),
+            json!(expected_label)
+        );
+    }
 }

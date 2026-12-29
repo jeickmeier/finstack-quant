@@ -22,7 +22,7 @@ pub struct ImResult {
     pub methodology: ImMethodology,
 
     /// Calculation date
-    #[schemars(with = "String")]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
 
     /// Margin Period of Risk in business days used in calculation
@@ -31,12 +31,15 @@ pub struct ImResult {
     /// Breakdown by risk class (if available)
     ///
     /// Keys are methodology-specific component labels. SIMM publishes
-    /// `IR_Delta`, `IR_Vega`, `Credit_Qualifying_Delta`,
-    /// `Credit_Qualifying_Vega`, `Credit_NonQualifying_Delta`,
-    /// `Credit_NonQualifying_Vega`, `Equity_Delta`, `Equity_Vega`, `FX_Delta`,
-    /// `FX_Vega`, `Commodity_Delta`, `Commodity_Vega` and `Curvature`; the
+    /// `IR_Delta`, `IR_Vega`, `IR_Curvature`, `Credit_Qualifying_Delta`,
+    /// `Credit_Qualifying_Vega`, `Credit_Qualifying_Curvature`,
+    /// `Credit_NonQualifying_Delta`, `Credit_NonQualifying_Vega`,
+    /// `Credit_NonQualifying_Curvature`, `Equity_Delta`, `Equity_Vega`,
+    /// `Equity_Curvature`, `FX_Delta`, `FX_Vega`, `FX_Curvature`,
+    /// `Commodity_Delta`, `Commodity_Vega`, and `Commodity_Curvature`; the
     /// schedule calculator publishes the normalised asset class (for example
-    /// `interest_rate`). Values are IM amounts for that component.
+    /// `interest_rate`, or `interest_rate_ngr` for NGR netting-set results).
+    /// Values are IM amounts for that component.
     pub breakdown: std::collections::BTreeMap<String, Money>,
 
     /// Whether the amount is an approximation rather than
@@ -62,6 +65,62 @@ pub struct ImResult {
 }
 
 impl ImResult {
+    /// Create a simple IM result with an empty `breakdown`, `approximation = false`,
+    /// and `simm_detail = None`.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount` - Calculated initial margin amount in the reporting currency.
+    /// * `methodology` - Initial margin methodology used to produce `amount`.
+    /// * `as_of` - Calculation valuation date stamped on the result.
+    /// * `mpor_days` - Margin period of risk expressed in business days.
+    #[must_use]
+    pub fn simple(amount: Money, methodology: ImMethodology, as_of: Date, mpor_days: u32) -> Self {
+        Self {
+            amount,
+            methodology,
+            as_of,
+            mpor_days,
+            breakdown: std::collections::BTreeMap::new(),
+            approximation: false,
+            simm_detail: None,
+        }
+    }
+
+    /// Create an IM result with breakdown by risk class.
+    #[must_use]
+    pub(crate) fn with_breakdown(
+        amount: Money,
+        methodology: ImMethodology,
+        as_of: Date,
+        mpor_days: u32,
+        breakdown: std::collections::BTreeMap<String, Money>,
+    ) -> Self {
+        Self {
+            amount,
+            methodology,
+            as_of,
+            mpor_days,
+            breakdown,
+            approximation: false,
+            simm_detail: None,
+        }
+    }
+
+    /// Create an IM result with a single breakdown entry.
+    #[must_use]
+    pub(crate) fn with_single_breakdown(
+        amount: Money,
+        methodology: ImMethodology,
+        as_of: Date,
+        mpor_days: u32,
+        key: impl Into<String>,
+    ) -> Self {
+        let mut result = Self::simple(amount, methodology, as_of, mpor_days);
+        result.breakdown.insert(key.into(), amount);
+        result
+    }
+
     /// Component labels in lexicographic order.
     pub fn breakdown_keys(&self) -> impl Iterator<Item = &str> {
         self.breakdown.keys().map(String::as_str)
@@ -196,62 +255,12 @@ pub struct SimmWeightedSensitivity {
     pub weighted_sensitivity: f64,
 }
 
-impl ImResult {
-    /// Create a simple IM result with no breakdown.
-    #[must_use]
-    pub fn simple(amount: Money, methodology: ImMethodology, as_of: Date, mpor_days: u32) -> Self {
-        Self {
-            amount,
-            methodology,
-            as_of,
-            mpor_days,
-            breakdown: std::collections::BTreeMap::new(),
-            approximation: false,
-            simm_detail: None,
-        }
-    }
-
-    /// Create an IM result with breakdown by risk class.
-    #[must_use]
-    pub fn with_breakdown(
-        amount: Money,
-        methodology: ImMethodology,
-        as_of: Date,
-        mpor_days: u32,
-        breakdown: finstack_quant_core::FxHashMap<String, Money>,
-    ) -> Self {
-        Self {
-            amount,
-            methodology,
-            as_of,
-            mpor_days,
-            breakdown: breakdown.into_iter().collect(),
-            approximation: false,
-            simm_detail: None,
-        }
-    }
-
-    /// Create an IM result with a single breakdown entry.
-    #[must_use]
-    pub(crate) fn with_single_breakdown(
-        amount: Money,
-        methodology: ImMethodology,
-        as_of: Date,
-        mpor_days: u32,
-        key: impl Into<String>,
-    ) -> Self {
-        let mut result = Self::simple(amount, methodology, as_of, mpor_days);
-        result.breakdown.insert(key.into(), amount);
-        result
-    }
-}
-
 /// Trait for initial margin calculators.
 ///
 /// Implement this trait to provide custom IM calculation logic
 /// for different methodologies or instrument types.
 ///
-/// Use the production [schedule calculator](crate::calculators::im::schedule::ScheduleImCalculator)
+/// Use the production [schedule calculator](crate::calculators::im::ScheduleImCalculator)
 /// for BCBS-IOSCO schedule margin. Implementations must identify the methodology
 /// actually applied and request its required inputs from the instrument.
 /// Return an error when those inputs are unavailable.
@@ -262,7 +271,7 @@ pub trait ImCalculator: Send + Sync {
     ///
     /// * `instrument` - The financial instrument requiring IM
     /// * `context` - Market data context with curves and surfaces
-    /// * `as_of` - Valuation date
+    /// * `as_of` - Valuation date used to evaluate the instrument and stamped on the returned [`ImResult`]
     ///
     /// # Returns
     ///

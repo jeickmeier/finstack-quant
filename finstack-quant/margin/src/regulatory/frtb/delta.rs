@@ -8,7 +8,9 @@ use super::aggregation::{
 };
 use super::params::{self, commodity, csr, equity, fx, girr};
 use super::types::{CorrelationScenario, FrtbRiskClass, FrtbSensitivities};
+use crate::aggregation::{equicorrelated_norm, scaled_sum_or_nan};
 use finstack_quant_core::FxHashMap;
+use finstack_quant_core::currency::Currency;
 use std::collections::BTreeMap;
 
 /// Compute the delta risk charge for a single risk class under one
@@ -105,16 +107,18 @@ fn girr_delta(sens: &FrtbSensitivities, scenario: CorrelationScenario) -> f64 {
         return 0.0;
     }
 
-    // Group by currency (bucket = currency for GIRR).
-    let mut by_currency: FxHashMap<_, Vec<(f64, GirrFactor<'_>)>> = FxHashMap::default();
+    // Group by currency (bucket = currency for GIRR) in canonical currency order.
+    type GirrSortKey<'a> = (u8, &'a str, &'a str);
+    type GirrKeyedEntry<'a> = (GirrSortKey<'a>, (f64, GirrFactor<'a>));
+    let mut by_currency: BTreeMap<Currency, Vec<GirrKeyedEntry<'_>>> = BTreeMap::new();
     for ((ccy, curve_id, tenor), delta) in &sens.girr_delta {
         let rw = girr_risk_weight(tenor);
         let ws = delta * rw;
         let tenor_years = girr::tenor_to_years(tenor).unwrap_or(f64::NAN);
-        by_currency
-            .entry(*ccy)
-            .or_default()
-            .push((ws, GirrFactor::Tenor(tenor_years, curve_id)));
+        by_currency.entry(*ccy).or_default().push((
+            (0, curve_id.as_str(), tenor.as_str()),
+            (ws, GirrFactor::Tenor(tenor_years, curve_id)),
+        ));
     }
 
     for (ccy, delta) in &sens.girr_inflation_delta {
@@ -122,21 +126,23 @@ fn girr_delta(sens: &FrtbSensitivities, scenario: CorrelationScenario) -> f64 {
         by_currency
             .entry(*ccy)
             .or_default()
-            .push((ws, GirrFactor::Inflation));
+            .push(((1, "", ""), (ws, GirrFactor::Inflation)));
     }
     for (ccy, delta) in &sens.girr_xccy_basis_delta {
         let ws = delta * girr::GIRR_XCCY_BASIS_RISK_WEIGHT;
         by_currency
             .entry(*ccy)
             .or_default()
-            .push((ws, GirrFactor::XccyBasis));
+            .push(((2, "", ""), (ws, GirrFactor::XccyBasis)));
     }
 
-    // Intra-bucket aggregation per currency.
+    // Intra-bucket aggregation per currency in canonical factor order.
     let bucket_results: Vec<_> = by_currency
-        .values()
-        .map(|entries| {
-            intra_bucket_pairwise(entries, |&fac_i, &fac_j| {
+        .into_values()
+        .map(|mut keyed| {
+            keyed.sort_by_key(|(a, _)| *a);
+            let entries: Vec<_> = keyed.into_iter().map(|(_, entry)| entry).collect();
+            intra_bucket_pairwise(&entries, |&fac_i, &fac_j| {
                 intra_girr_correlation(fac_i, fac_j, scenario)
             })
         })
@@ -184,36 +190,35 @@ fn equity_delta(sens: &FrtbSensitivities, scenario: CorrelationScenario) -> f64 
             buckets
                 .entry(*bucket)
                 .or_default()
-                .push((delta * weight, (name, repo)));
+                .push((delta * weight, (name.as_str(), repo)));
         }
     }
     let ids: Vec<_> = buckets.keys().copied().collect();
     let results: Vec<_> = buckets
-        .iter()
-        .map(|(b, entries)| {
-            if params::other_bucket(FrtbRiskClass::Equity, *b) {
-                (
-                    entries.iter().map(|(w, _)| w.abs()).sum(),
-                    entries.iter().map(|(w, _)| w).sum(),
-                )
+        .into_iter()
+        .map(|(b, mut entries)| {
+            entries.sort_by(|a, b| a.1.1.cmp(&b.1.1).then_with(|| a.1.0.cmp(b.1.0)));
+            if params::other_bucket(FrtbRiskClass::Equity, b) {
+                let abs_ws: Vec<f64> = entries.iter().map(|(w, _)| w.abs()).collect();
+                let raw_ws: Vec<f64> = entries.iter().map(|(w, _)| *w).collect();
+                (scaled_sum_or_nan(&abs_ws), scaled_sum_or_nan(&raw_ws))
             } else {
-                intra_bucket_pairwise(entries, |(ni, ri), (nj, rj)| {
+                intra_bucket_pairwise(&entries, |(ni, ri), (nj, rj)| {
                     let name_rho = if ni == nj {
                         1.0
                     } else {
-                        params::name_correlation(FrtbRiskClass::Equity, *b)
+                        params::name_correlation(FrtbRiskClass::Equity, b)
                     };
                     scenario.scale_correlation(name_rho * if ri == rj { 1.0 } else { 0.999 })
                 })
             }
         })
         .collect();
-    inter_bucket_with(&results, |i, j| {
-        scenario.scale_correlation(params::bucket_correlation(
-            FrtbRiskClass::Equity,
-            ids[i],
-            ids[j],
-        ))
+    inter_bucket_with(&results, |i, j| match (ids.get(i), ids.get(j)) {
+        (Some(&bi), Some(&bj)) => {
+            scenario.scale_correlation(params::bucket_correlation(FrtbRiskClass::Equity, bi, bj))
+        }
+        _ => f64::NAN,
     })
 }
 
@@ -224,19 +229,18 @@ fn fx_delta(sens: &FrtbSensitivities, scenario: CorrelationScenario) -> f64 {
         return 0.0;
     }
 
-    // FX is a single bucket with a uniform off-diagonal correlation. Use
-    // the closed-form `Σ_ij ρ_ij · ws_i · ws_j = (1-ρ)·Σws² + ρ·(Σws)²`
-    // to compute K_b in O(n) instead of O(n²).
+    // FX is a single bucket with a uniform off-diagonal correlation. Sort pairs
+    // canonically and use the scaled O(n) equicorrelation norm to avoid both
+    // hash-order drift and intermediate `ws * ws` overflow.
     let rho = scenario.scale_correlation(fx::FX_INTER_PAIR_CORRELATION);
-    let mut sum_ws = 0.0;
-    let mut sum_ws_sq = 0.0;
-    for d in sens.fx_delta.values() {
-        let ws = d * fx::FX_DELTA_RISK_WEIGHT;
-        sum_ws += ws;
-        sum_ws_sq += ws * ws;
-    }
-    let k_squared = (1.0 - rho) * sum_ws_sq + rho * sum_ws * sum_ws;
-    k_squared.max(0.0).sqrt()
+    let mut entries: Vec<((Currency, Currency), f64)> =
+        sens.fx_delta.iter().map(|(&pair, &d)| (pair, d)).collect();
+    entries.sort_by_key(|(pair, _)| *pair);
+    let ws: Vec<f64> = entries
+        .into_iter()
+        .map(|(_, d)| d * fx::FX_DELTA_RISK_WEIGHT)
+        .collect();
+    equicorrelated_norm(&ws, rho)
 }
 
 /// GIRR risk weight lookup by tenor label.
@@ -267,26 +271,26 @@ fn csr_bucketed_delta(
 ) -> f64 {
     let mut buckets = BTreeMap::<u8, Vec<(f64, (&str, &str, &str))>>::new();
     for ((name, bucket, tenor, basis), delta) in sensitivities {
-        buckets
-            .entry(*bucket)
-            .or_default()
-            .push((delta * risk_weight_fn(*bucket), (name, tenor, basis)));
+        buckets.entry(*bucket).or_default().push((
+            delta * risk_weight_fn(*bucket),
+            (name.as_str(), tenor.as_str(), basis.as_str()),
+        ));
     }
     let ids: Vec<_> = buckets.keys().copied().collect();
     let results: Vec<_> = buckets
-        .iter()
-        .map(|(b, entries)| {
-            if params::other_bucket(class, *b) {
-                return (
-                    entries.iter().map(|(w, _)| w.abs()).sum(),
-                    entries.iter().map(|(w, _)| w).sum(),
-                );
+        .into_iter()
+        .map(|(b, mut entries)| {
+            entries.sort_by_key(|entry| entry.1);
+            if params::other_bucket(class, b) {
+                let abs_ws: Vec<f64> = entries.iter().map(|(w, _)| w.abs()).collect();
+                let raw_ws: Vec<f64> = entries.iter().map(|(w, _)| *w).collect();
+                return (scaled_sum_or_nan(&abs_ws), scaled_sum_or_nan(&raw_ws));
             }
-            intra_bucket_pairwise(entries, |(ni, ti, bi), (nj, tj, bj)| {
+            intra_bucket_pairwise(&entries, |(ni, ti, bi), (nj, tj, bj)| {
                 let rn = if ni == nj {
                     1.0
                 } else {
-                    params::name_correlation(class, *b)
+                    params::name_correlation(class, b)
                 };
                 let rt = if ti == tj {
                     1.0
@@ -313,7 +317,10 @@ fn csr_bucketed_delta(
     if class == FrtbRiskClass::CsrSecNonCtp {
         return inter_bucket_plus_undiversified(&ids, &results, |b| params::other_bucket(class, b));
     }
-    inter_bucket_with(&results, |i, j| {
-        scenario.scale_correlation(params::bucket_correlation(class, ids[i], ids[j]))
+    inter_bucket_with(&results, |i, j| match (ids.get(i), ids.get(j)) {
+        (Some(&bi), Some(&bj)) => {
+            scenario.scale_correlation(params::bucket_correlation(class, bi, bj))
+        }
+        _ => f64::NAN,
     })
 }

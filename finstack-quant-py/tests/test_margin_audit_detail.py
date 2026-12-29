@@ -166,7 +166,7 @@ def test_xva_rows_and_totals_against_endpoint_controls() -> None:
     )
     counterparty = HazardCurve("CPTY", base, [(1.0, 0.02), (30.0, 0.02)], recovery_rate=0.40, day_count="act_365f")
     own = HazardCurve("OWN", base, [(1.0, 0.03), (30.0, 0.03)], recovery_rate=0.40, day_count="act_365f")
-    times = [0.0, 0.5, 1.0, 2.0, 3.0]
+    times = [0.0, 182.0 / 365.0, 1.0, 2.0, 3.0]
     profile = ExposureProfile(
         as_of=base,
         currency="USD",
@@ -239,7 +239,7 @@ def test_xva_rows_and_totals_against_endpoint_controls() -> None:
             "contribution": [0.0, 2852.466673382783, 2741.936363471266, 5112.707701721526, 4672.663009779699],
         },
         "fva": {
-            "dt": [0, 0.5, 0.5, 1, 1],
+            "dt": [0.0, 182.0 / 365.0, 183.0 / 365.0, 1.0, 1.0],
             "epe_mid": [800000.0, 800000.0, 750000.0, 650000.0, 550000.0],
             "ene_mid": [300000.0, 300000.0, 300000.0, 300000.0, 300000.0],
             "joint_survival_mid": [1.0, 0.9876515249064668, 0.9632667507160486, 0.9278942522073144, 0.882640315524684],
@@ -250,7 +250,13 @@ def test_xva_rows_and_totals_against_endpoint_controls() -> None:
                 0.9419528927694795,
                 0.9050183915518966,
             ],
-            "contribution": [0.0, 1515.7444474623935, 1332.1904983214308, 2053.976786369504, 1477.7905795487648],
+            "contribution": [
+                0.0,
+                1511.5917229487977,
+                1335.8403353031335,
+                2053.976786369504,
+                1477.7905795487648,
+            ],
         },
     }
     assert result.dva_rows is not None
@@ -265,7 +271,7 @@ def test_xva_rows_and_totals_against_endpoint_controls() -> None:
     assert [row["funding_benefit_spread"] for row in result.fva_rows] == [0.003] * 5
     assert result.cva == pytest.approx(20988.596900738044, rel=1e-12)
     assert result.dva == pytest.approx(15379.773748355274, rel=1e-12)
-    assert result.fva == pytest.approx(6379.7023117020935, rel=1e-12)
+    assert result.fva == pytest.approx(6379.1994241702, rel=1e-12)
 
 
 def test_frtb_scenario_breakdown_covers_every_scenario() -> None:

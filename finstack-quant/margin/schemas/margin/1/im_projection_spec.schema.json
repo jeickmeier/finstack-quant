@@ -143,7 +143,7 @@
       "description": "Currency for aggregation and all values in the projection."
     },
     "dates": {
-      "description": "Dated projection grid, including valuation and horizon and any within-horizon runoff date.",
+      "description": "Dated projection grid starting at valuation and ending at the horizon; any within-horizon runoff date is inserted automatically if absent.",
       "items": {
         "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
       },
@@ -155,7 +155,7 @@
     },
     "netting_set": {
       "$ref": "#/$defs/NettingSetId",
-      "description": "Distinct, qualified bilateral netting scope with legal agreement identity."
+      "description": "Distinct, qualified bilateral or cleared netting scope with legal agreement identity."
     },
     "scope_source": {
       "description": "Identity of the admitted margin run or snapshot.",

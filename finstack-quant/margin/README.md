@@ -28,8 +28,8 @@ Consumed by `finstack-quant-valuations`, re-exported from the umbrella crate as
   collateral-haircut IM, and CCP proxy IM.
 - **Regulatory capital** — FRTB sensitivity-based approach and SA-CCR EAD
   (`regulatory::frtb`, `regulatory::sa_ccr`).
-- **XVA** — netting/collateral helpers plus CVA/DVA/FVA/MVA over
-  caller-supplied exposure profiles (`xva::{cva, mva, netting, types}`).
+- **XVA** — CVA/DVA/FVA/MVA over caller-supplied exposure profiles
+  (`xva::{cva, mva, types}`).
 
 ## Public modules
 
@@ -37,17 +37,18 @@ Consumed by `finstack-quant-valuations`, re-exported from the umbrella crate as
 |--------|------|
 | `types` | CSA, collateral, SIMM, netting, margin-call, and threshold types |
 | `calculators` | `VmCalculator` plus the four IM engines and the `ImCalculator` trait |
-| `traits` | `Marginable` — the integration point for consumer crates |
 | `metrics` | `MarginUtilization`, `ExcessCollateral`, `MarginFundingCost`, `Haircut01` — the two-`Money` constructors return `Result` and reject cross-currency inputs |
 | `regulatory` | `frtb` (SBA) and `sa_ccr` (EAD) |
-| `xva` | `types`, `cva`, `mva`, `netting` |
+| `xva` | `types`, `cva`, `mva` |
+| `table` | `SensitivityRow`, `ExposureRow`, and `to_table()`/`to_rows()`/`from_rows()` tabular exports |
 | `schema` | `MarginEnvelope`, `MarginSchema`, and the generated JSON Schema contract |
 | `constants` | Shared heuristics (`ONE_BP`, standard tenor buckets, IG spread threshold, …) |
 
-The registry module is `pub(crate)`. Configured defaults are reached through
-public constructors such as `CsaSpec::regulatory`,
-`SimmCalculator::from_finstack_config`, and
-`ScheduleImCalculator::from_finstack_config`.
+The crate root re-exports [`Marginable`](src/traits.rs) and `SimmVersion`
+(`finstack_quant_margin::{Marginable, SimmVersion}`). The registry module is
+`pub(crate)`. Configured defaults are reached through public constructors such
+as `CsaSpec::regulatory`, `SimmCalculator::from_finstack_config`, and
+`calculators::im::ScheduleImCalculator::from_finstack_config`.
 
 ## Quick examples
 
@@ -134,9 +135,8 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_margin::{Marginable, SimmVersion};
+use finstack_quant_margin::Marginable;
 use finstack_quant_margin::types::{NettingSetId, OtcMarginSpec, SimmSensitivities};
-use finstack_quant_margin::calculators::im::SimmCalculator;
 
 struct ExampleTrade {
     id: String,
@@ -177,13 +177,15 @@ impl Marginable for ExampleTrade {
 ```
 
 Only `id`, `margin_spec`, `netting_set_id`, `simm_sensitivities`, and
-`mtm_for_vm` are required. `im_exposure_base` has a default.
+`mtm_for_vm` are required. Both `im_exposure_base` and `regulatory_notional`
+default to `Ok(None)`.
 
 ## Conventions
 
 - Rates, spreads, and haircuts are decimal fractions unless a field name says
-  otherwise — for example `funding_spread_bp` and `margin_funding_spread_bp` on
-  `xva::types::FundingConfig` are basis points.
+  otherwise — for example `funding_spread_bp` and `funding_benefit_bp` on
+  `xva::types::FundingConfig`, and `spread_bp` / `knots` on
+  `xva::mva::MarginFundingSpread`, are basis points.
 - VM/IM thresholds, MTAs, independent amounts, and all calculator results are
   `Money`. Currency mismatches error rather than converting.
 - `Marginable::simm_sensitivities` expects currency-denominated risk measures
@@ -197,17 +199,22 @@ Only `id`, `margin_spec`, `netting_set_id`, `simm_sensitivities`, and
   remain incomplete. Unclassified equity and non-qualifying credit use the
   published residual parameters. Curvature uses `SimmCurvatureSensitivity` to
   retain risk tenor, factor and option expiry, applying expiry scaling before
-  netting. Curvature no longer accepts a scalar per class. Results carry
-  `approximation = true`; this is not a current regulatory SIMM implementation.
+  netting. Curvature no longer accepts a scalar per class. FX vega and
+  curvature inter-pair correlation is parameterized separately via
+  `fx_vega_correlation` (default `0.50`). `SimmSensitivities::scaled_to_currency`
+  is fallible (`Result<Self>`) and rejects cross-currency scaling when
+  `fx_delta` is populated. Results carry `approximation = true`; this is not a
+  current regulatory SIMM implementation.
 - **FRTB risk weights reproduce the Basel tables as published, so the expected
   sensitivity scale varies by risk class**: GIRR/CSR/equity/commodity/FX delta
   weights are in percent (so feed `$` per 1 percentage-point or 1 % move — GIRR
   delta is 100× DV01), while vega weights are decimal and multiply volatility-scaled vega
   (`sigma * dV/dsigma`). Pre-scale your sensitivity feed; do not edit the weight tables. The full
   table is in the [`regulatory::frtb`](src/regulatory/frtb/mod.rs) module docs.
-- Schedule IM, the cleared-IM proxy, and haircut IM invoked through the
-  `ImCalculator` trait require `Marginable::im_exposure_base`. They fail closed
-  rather than falling back to MtM as a pseudo-notional.
+- Invoked through the `ImCalculator` trait, schedule IM requires
+  `Marginable::regulatory_notional`, whereas the cleared-IM proxy and haircut
+  IM require `Marginable::im_exposure_base`. Both paths fail closed rather than
+  falling back to MtM as a pseudo-notional.
 - `CsaSpec::apply_im_terms` applies the CSA's allocated threshold and MTA once
   to summed gross IM already calculated for the elected MPOR. It returns
   `ImCollateralResult` with gross model IM, target collateral, current balance,
@@ -216,9 +223,11 @@ Only `id`, `margin_spec`, `netting_set_id`, `simm_sensitivities`, and
   remain separate; segregated IM cannot be reused to meet VM. The caller allocates
   any group-wide threshold across CSAs.
 - XVA adjustments are positive when they cost the desk and compose as
-  `total_xva = CVA − DVA + FVA + MVA`. Exposure times are nonnegative, strictly increasing year fractions and
-  may include zero. Exposure is held constant before the first supplied point
-  for CVA/DVA/FVA, consistent with IM extrapolation for MVA.
+  `total_xva = CVA − DVA + FVA + MVA`. `ExposureProfile::validate` requires
+  `dates[0] == as_of`, `times[0] == 0.0`, strictly increasing dates and times,
+  and ACT/365F or ACT/360 reconciliation between `dates` and `times`;
+  `ImProfile::validate` likewise requires at least two strictly increasing dates
+  anchored at `as_of`.
 - Persisted SIMM and FRTB tuple-keyed sensitivities serialize as deterministic
   sorted entry arrays (`SimmSensitivitiesJson`, the FRTB wire type), because
   tuple keys were never representable as JSON object keys.
@@ -230,9 +239,9 @@ currency-safety, and serde rules.
 
 | Calculator | Entry point | Notes |
 |------------|-------------|-------|
-| `VmCalculator` | `calculate(exposure, posted, as_of)` | Applies CSA threshold, MTA, rounding, and settlement dating. `generate_margin_calls` and `margin_call_dates` cover schedules. |
+| `VmCalculator` | `calculate(exposure, posted, as_of)` | Applies CSA threshold, MTA, rounding, and settlement dating. `generate_margin_calls` enforces frequency, strictly increasing dates, and settlement-lag pending transfers; `margin_call_dates` returns inclusive window call dates. |
 | `SimmCalculator` | `calculate_from_sensitivities` | Indicative historical v2.6 parameters from the registry; USD inputs only and results explicitly approximate. Risk-class aggregation reduces in a canonical order so the quadratic form is bit-reproducible. |
-| `ScheduleImCalculator` | `calculate_for_notional` | BCBS-IOSCO grid (`BCBS_IOSCO_SCHEDULE_ID = "bcbs_iosco"`); the `ImCalculator` path uses `im_exposure_base`. |
+| `ScheduleImCalculator` | `calculate_for_notional`, `calculate_netting_set_with_ngr` | Re-exported at `calculators::im::ScheduleImCalculator`. BCBS-IOSCO grid (`BCBS_IOSCO_SCHEDULE_ID = "bcbs_iosco"`); `calculate_netting_set_with_ngr` takes `&[ScheduleNettingPosition]`; the `ImCalculator` path reads `regulatory_notional`. |
 | `ClearingHouseImCalculator` | `calculate_conservative` | Scales an explicit exposure base by registry-backed conservative proxy rates (`lch_swapclear`, `ice_clear_credit`, `cme`, `generic_proxy`). |
 | `HaircutImCalculator` | `calculate_for_collateral` | Uses `with_collateral_terms` to match maturity/rating eligibility and the matching entry’s haircut and FX add-on; rejects ineligible or negative collateral. |
 
@@ -243,17 +252,20 @@ is desk cash received, including returns in either direction.
 ## Regulatory capital
 
 `FrtbSbaEngine::default()` runs all scenarios and risk classes;
-`FrtbSbaEngine::new(scenarios, risk_classes)` restricts either.
+`FrtbSbaEngine::new(scenarios, risk_classes)` and
+`FrtbSbaEngine::with_selection(selection)` restrict either.
 `calculate(&FrtbSensitivities)` returns an
 `FrtbSbaResult` with delta/vega/curvature by risk class, DRC, RRAO, the binding
 correlation scenario, per-scenario charges, and stamped `ResultsMeta`.
 
 `SaCcrEngine::default()` (or `SaCcrEngine::with_alpha(alpha)`) plus
 `calculate_ead(&[SaCcrTrade], &SaCcrNettingSetConfig)` returns an `EadResult`
-with replacement cost, PFE, multiplier, add-on breakdown, alpha, and a reporting
-maturity factor. Note that `EadResult::maturity_factor` is a **reporting summary
-only** for unmargined sets — a tenor-weighted average, not the per-trade factors
-actually used inside the add-on.
+with replacement cost, PFE, multiplier, add-on breakdown, alpha, reporting
+maturity factor, `pre_cap_ead`, `unmargined_cap`, and `is_capped`. Per Basel
+CRE52.10/23, the unmargined cap excludes collected VM while retaining NICA and
+posted collateral. Note that `EadResult::maturity_factor` is a **reporting
+summary only** for unmargined sets — a tenor-weighted average, not the
+per-trade factors actually used inside the add-on.
 
 ## XVA scope
 
@@ -269,20 +281,25 @@ and scenario carry are also out of scope.
 
 ## Embedded data and configuration
 
-Registry JSON is embedded at build time from `data/margin/`:
+Reference data lives in five JSON files under `data/margin/`. Four are embedded
+at build time via `include_str!` (`src/registry/embedded.rs`) and overlayable
+at runtime; `ccp_methodologies.v1.json` and the `asset_class_defaults` array in
+`collateral_schedules.v1.json` are compiled into `const` tables in
+`src/registry/generated_defaults.rs` by
+`scripts/codegen/generate_embedded_defaults.py` (`mise run gen-write`):
 
-| File | Purpose |
-|------|---------|
-| [`data/margin/defaults.v1.json`](data/margin/defaults.v1.json) | Default VM/IM parameters, cleared settlement |
-| [`data/margin/schedule_im.v1.json`](data/margin/schedule_im.v1.json) | Schedule IM grids (e.g. `bcbs_iosco`) |
-| [`data/margin/collateral_schedules.v1.json`](data/margin/collateral_schedules.v1.json) | Eligible collateral and haircuts |
-| [`data/margin/ccp_methodologies.v1.json`](data/margin/ccp_methodologies.v1.json) | CCP proxy rates and MPOR |
-| [`data/margin/simm.v1.json`](data/margin/simm.v1.json) | SIMM weights, correlations, concentration thresholds |
+| File | Loading | Purpose |
+|------|---------|---------|
+| [`data/margin/defaults.v1.json`](data/margin/defaults.v1.json) | Embedded + overlayable | Default VM/IM parameters, `cleared_settlement` (`mta: 0.0`), and `currency_overrides` (e.g. `JPY` JFSA ceilings) |
+| [`data/margin/schedule_im.v1.json`](data/margin/schedule_im.v1.json) | Embedded + overlayable | Schedule IM grids (e.g. `bcbs_iosco`) |
+| [`data/margin/collateral_schedules.v1.json`](data/margin/collateral_schedules.v1.json) | `entries` embedded + overlayable; `asset_class_defaults` codegen-only | Eligible collateral schedules and haircuts |
+| [`data/margin/ccp_methodologies.v1.json`](data/margin/ccp_methodologies.v1.json) | Codegen-only (`generated_defaults.rs`) | CCP proxy rates and MPOR |
+| [`data/margin/simm.v1.json`](data/margin/simm.v1.json) | Embedded + overlayable | SIMM weights, correlations (including `fx_vega_correlation`), concentration thresholds |
 
 Overlays go in the `FinstackConfig` extension key `margin.registry.v1`. The
-overlay is a deep object merge over a root whose sections are `defaults`,
-`schedule_im`, `collateral_schedules`, `ccp`, and `simm` — each
-section mirroring its file, so overriding a VM default nests `defaults` twice:
+overlay is a deep object merge over a root supporting the four sections
+`defaults`, `schedule_im`, `collateral_schedules`, and `simm` — each section
+mirroring its file, so overriding a VM default nests `defaults` twice:
 
 ```json
 {
@@ -298,9 +315,12 @@ section mirroring its file, so overriding a VM default nests `defaults` twice:
 }
 ```
 
-Every wire struct denies unknown fields, so a mis-nested overlay errors instead
-of being silently ignored. Objects merge key-by-key; arrays and scalars are
-replaced wholesale, and `null` replaces rather than deletes.
+Every wire struct denies unknown fields, and top-level overlay keys are
+validated strictly (`ccp`, `collateral_schedules.asset_class_defaults`, and any
+unknown top-level key are explicitly rejected), so a mis-nested or unsupported
+overlay errors instead of being silently ignored. Objects merge key-by-key;
+arrays and scalars are replaced wholesale, and `null` replaces rather than
+deletes.
 
 ## JSON Schema contract
 
@@ -321,29 +341,38 @@ See [`docs/SERDE_STABILITY.md`](../../docs/SERDE_STABILITY.md) and
 
 ## Bindings
 
-- **Python** — `finstack_quant.margin` exposes `CsaSpec`,
-  `EligibleCollateralSchedule`, the domain enums and identifiers
-  (`ImMethodology`, `MarginTenor`, `MarginCallType`, `ClearingStatus`,
-  `CollateralAssetClass`, `NettingSetId`), `VmCalculator`/`VmResult`,
-  `SimmCalculator`/`SimmSensitivities`, `ScheduleImCalculator`,
-  `HaircutImCalculator`, `ImResult`, the XVA surface (`FundingConfig`,
-  `ExposureProfile`, `ExposureDiagnostics`, `XvaResult`,
-  `ImProfile`, `ImDecayProfile`, `MvaResult`,
-  `compute_bilateral_xva`, `compute_mva`, `im_profile_from_simm`), the four
-  metrics types, `FrtbSensitivities`/`FrtbSbaEngine`/`FrtbSbaResult`,
+- **Python** — `finstack_quant.margin` exposes `CsaSpec`, `CsaSpecBuilder`,
+  `OtcMarginSpec`, `EligibleCollateralSchedule`, the domain enums and
+  identifiers (`ImMethodology`, `MarginTenor`, `MarginCallType`,
+  `ClearingStatus`, `CollateralAssetClass`, `NettingSetId`,
+  `SimmCreditClassification`), `VmCalculator`/`VmResult`,
+  `SimmCalculator`/`SimmSensitivities`/`SimmCurvatureSensitivity`,
+  `ScheduleImCalculator`, `HaircutImCalculator`, `ImResult`,
+  `ImCollateralResult`, the XVA surface (`FundingConfig`, `ExposureProfile`,
+  `ExposureDiagnostics`, `XvaResult`, `ImProfile`, `ImDecayProfile`,
+  `ImProjectionSpec`, `MarginFundingSpread`, `MvaResult`, `compute_cva`,
+  `compute_dva`, `compute_fva`, `compute_bilateral_xva`, `compute_mva`,
+  `im_profile_from_simm`), the four metrics types,
+  `FrtbSensitivities`/`DrcPosition`/`FrtbSbaEngine`/`FrtbSbaResult`,
   `SaCcrTrade`/`SaCcrNettingSetConfig`/`SaCcrEngine`/`EadResult`, `CONSTANTS`,
   and a `schema` submodule.
 - **WASM** — the `margin` namespace in
   [`exports/margin.js`](../../finstack-quant-wasm/exports/margin.js) binds the
-  same surface. Engines and builders are classes (`VmCalculator`,
-  `SimmSensitivities`, `SimmCalculator`, `ScheduleImCalculator`,
-  `HaircutImCalculator`, `FrtbSensitivities`, `FrtbSbaEngine`, `SaCcrEngine`).
-  Specs, configs, results and enum labels are plain JSON values typed by the
-  schema-generated TypeScript; the Python factories and methods on those
-  classes are free functions named `<type><Method>` (`csaSpecUsdRegulatory`,
-  `csaSpecToBuilder`, `imDecayProfileFactor`, `marginUtilizationShortfall`, …).
-  `constants()` returns `MarginConstants::current()`, and `computeMva`,
-  `imProfileFromSimm` and `computeBilateralXva` are the module functions. The `schema` submodule is not bound.
+  same surface. Engines and builders are classes (`CsaSpecBuilder`,
+  `VmCalculator`, `SimmSensitivities`, `SimmCalculator`,
+  `ScheduleImCalculator`, `HaircutImCalculator`, `FrtbSensitivities`,
+  `FrtbSbaEngine`, `SaCcrEngine`). Specs, configs, results and enum labels are
+  plain JSON values typed by the schema-generated TypeScript; the Python
+  factories and methods on those classes are free functions named
+  `<type><Method>` (`csaSpecUsdRegulatory`, `csaSpecToBuilder`,
+  `imDecayProfileFactor`, `marginUtilizationShortfall`, …), with
+  money-returning helpers (`vmResultNetMargin`, `imResultBreakdownAmount`,
+  `marginUtilizationShortfall`, `marginFundingCostCostForPeriod`) returning
+  currency-tagged `MoneyValue` objects. `constants()` returns
+  `MarginConstants::current()`, and `computeCva`, `computeDva`, `computeFva`,
+  `computeBilateralXva`, `computeMva`, and `imProfileFromSimm` are the module
+  functions. The `schema` submodule mirrors Python's `schema` API (`index()`,
+  `get()`, `validate()`).
 
 ## Verification
 
@@ -353,13 +382,22 @@ mise run rust-lint-crate -- finstack-quant-margin
 RUSTDOCFLAGS='-D warnings' cargo doc -p finstack-quant-margin --no-deps
 ```
 
-Integration suites in [`tests/`](tests):
+Integration suites in [`tests/margin/`](tests/margin):
 
 | Test | Covers |
 |------|--------|
-| `regulatory_determinism.rs` | Deterministic sorted FRTB wire output |
-| `schema_parity.rs` | Checked-in JSON Schema matches the Rust types |
-| `simm_schedule_parity.rs` | Pins published ISDA SIMM v2.6 weights, correlations, and concentration thresholds against `data/margin/simm.v1.json` |
+| `audit_regressions.rs` | Economic boundary regressions across VM, IM, FRTB, SA-CCR, and XVA |
+| `frtb_engine.rs` | FRTB SBA engine filtering, validation, and risk-class orchestration |
+| `frtb_sba_charges.rs` | End-to-end FRTB SBA charges with hand-written Basel MAR21 derivations |
+| `production_simm_csa_audit.rs` | SIMM v2.6 formula vectors and CSA production audit checks |
+| `regulatory_determinism.rs` | Bit-deterministic FRTB, SA-CCR, and schedule IM wire/aggregation output |
+| `schema_parity.rs` | Checked-in JSON Schema matches the Rust types and examples |
+| `simplification_contracts.rs` | Contract invariants across margin calculators, registry overlays, and metrics |
+| `table_results.rs` | Columnar `TableEnvelope` schemas across all margin result types |
+
+Unit table-pinning tests for ISDA SIMM v2.6 weights, correlations, and
+concentration thresholds live in `src/calculators/im/simm/tests.rs`
+(`simm_schedule_parity_tests`).
 
 The gate is `mise run all`. Do not run `cargo test` directly — it pulls in doc
 tests the gate runs separately.
@@ -380,8 +418,11 @@ Regulatory input boundaries: SA-CCR credit, equity and commodity trades require
 an explicit supervisory category; options require their expiry separately from
 the underlying maturity. MPOR is at least ten business days for bilateral sets
 or five for cleared sets, and the caller must supply any applicable longer
-period. Margined EAD is capped by its unmargined counterpart; reported RC/PFE
-are the components before that cap. FRTB CSR/commodity delta keys include spread
-basis/delivery location; equity repo-rate delta is separate from equity spot.
+period. Margined EAD is capped by its unmargined counterpart (excluding
+collected VM while retaining NICA and posted collateral per Basel CRE52.10/23);
+`EadResult` exposes `pre_cap_ead`, `unmargined_cap`, and `is_capped`, while
+reported RC/PFE are the components before that cap. FRTB CSR/commodity delta
+keys include spread basis/delivery location; equity repo-rate delta is separate
+from equity spot.
 DRC inputs include residual maturity and seniority, with corporate, sovereign
 and local-government buckets. Securitization DRC is explicitly unsupported.

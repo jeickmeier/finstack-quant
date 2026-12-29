@@ -29,6 +29,11 @@ pub enum NettingSetId {
 
 impl NettingSetId {
     /// Create a bilateral netting set ID.
+    ///
+    /// # Arguments
+    ///
+    /// * `counterparty_id` - Counterparty legal entity or trading identifier.
+    /// * `csa_id` - Bilateral Credit Support Annex identifier scoping the netting set.
     #[must_use]
     pub fn bilateral(counterparty_id: impl Into<String>, csa_id: impl Into<String>) -> Self {
         NettingSetId::Bilateral {
@@ -38,6 +43,11 @@ impl NettingSetId {
     }
 
     /// Create a cleared netting set ID.
+    ///
+    /// # Arguments
+    ///
+    /// * `ccp_id` - Central counterparty identifier (for example `"LCH"` or `"ICE"`)
+    ///   used as both the clearing venue and counterparty identifier.
     #[must_use]
     pub fn cleared(ccp_id: impl Into<String>) -> Self {
         NettingSetId::Cleared {

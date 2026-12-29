@@ -24,24 +24,31 @@
 //! ```
 //!
 //! Whichever direction (+/-) gave the larger `K_b` also dictates the
-//! bucket's signed sum `S_b = sum_k CVR_k`, capped by the bucket's own
-//! aggregate: `S_b_capped = max(min(S_b, K_b), -K_b)`.
+//! bucket's raw (uncapped) signed sum `S_b = sum_k CVR_k` (breaking ties by
+//! larger `K_b`, then larger raw `S_b`, and selecting down on exact equality).
+//! Unlike delta and vega, MAR21.5 curvature does not apply a MAR21.6 capped-`S`
+//! retry on a negative quadratic; the finite quadratic is floored at zero.
 //!
-//! Inter-bucket:
+//! Inter-bucket (squaring base correlation `gamma_bc` before scenario scaling
+//! per MAR21.100–101, i.e. `gamma_curv = scenario(gamma_bc^2)`):
 //!
 //! ```text
 //! Curvature = sqrt( max(0, sum_b K_b^2
-//!                   + sum_{b != c} gamma_bc^2 * S_b * S_c * psi(S_b, S_c)) )
+//!                   + sum_{b != c} gamma_curv * S_b * S_c * psi(S_b, S_c)) )
 //! ```
 //!
 //! The `psi` function is `0` when *both* arguments are strictly
 //! negative and `1` otherwise, so a pair of bucket-level gains
 //! cannot reduce the charge from a separate pair of losses.
 
-use super::aggregation::{inter_bucket_pairwise, inter_bucket_plus_undiversified};
+use super::aggregation::inter_bucket_plus_undiversified;
 use super::params::{self, fx, girr};
 use super::types::{CorrelationScenario, FrtbRiskClass, FrtbSensitivities};
+use crate::aggregation::{
+    floor_zero_preserving_nan, inter_bucket_pairwise, max_or_nan, scaled_sum_or_nan,
+};
 use finstack_quant_core::FxHashMap;
+use finstack_quant_core::currency::Currency;
 use std::collections::BTreeMap;
 
 /// Compute the curvature risk charge for a single risk class.
@@ -98,13 +105,16 @@ fn girr_curvature(sens: &FrtbSensitivities, scenario: CorrelationScenario) -> f6
     }
 
     // GIRR curvature: one risk factor per currency, so each bucket holds
-    // exactly one `(up, down)` pair. `intra_rho` is irrelevant for a
-    // single-factor bucket — the diagonal K_b is max(CVR_plus, 0) or
-    // max(CVR_minus, 0), and the direction picks the larger.
-    let bucket_results: Vec<(f64, f64)> = sens
+    // exactly one `(up, down)` pair in canonical currency order.
+    let mut keyed: Vec<(Currency, (f64, f64))> = sens
         .girr_curvature
-        .values()
-        .map(|&(up, down)| bucket_k_and_s(&[(up, down)], 0.0))
+        .iter()
+        .map(|(&ccy, &pair)| (ccy, pair))
+        .collect();
+    keyed.sort_by_key(|(ccy, _)| *ccy);
+    let bucket_results: Vec<(f64, f64)> = keyed
+        .into_iter()
+        .map(|(_, (up, down))| bucket_k_and_s(&[(up, down)], 0.0))
         .collect();
 
     let gamma = scenario.scale_correlation(girr::GIRR_INTER_BUCKET_CORRELATION.powi(2));
@@ -115,16 +125,20 @@ fn fx_curvature(sens: &FrtbSensitivities, scenario: CorrelationScenario) -> f64 
     if sens.fx_curvature.is_empty() {
         return 0.0;
     }
-    // FX curvature factors live in a single (implicit) bucket; inter-pair
-    // correlation drives the intra-bucket aggregation.
-    let pairs: Vec<(f64, f64)> = sens
+    // MAR21.5 / MAR21.97: one bucket per canonical FX currency pair so each
+    // pair selects its up/down shock direction independently before
+    // inter-bucket aggregation with scenario(0.60^2).
+    let by_pair: BTreeMap<(Currency, Currency), (f64, f64)> = sens
         .fx_curvature
-        .values()
-        .map(|&(up, down)| (up, down))
+        .iter()
+        .map(|(&pair, &cvr)| (pair, cvr))
         .collect();
-    let rho = scenario.scale_correlation(fx::FX_INTER_PAIR_CORRELATION.powi(2));
-    let (k_b, s_b) = bucket_k_and_s(&pairs, rho);
-    curvature_inter_bucket(&[(k_b, s_b)], rho)
+    let bucket_results: Vec<(f64, f64)> = by_pair
+        .into_values()
+        .map(|(up, down)| bucket_k_and_s(&[(up, down)], 0.0))
+        .collect();
+    let gamma = scenario.scale_correlation(fx::FX_INTER_PAIR_CORRELATION.powi(2));
+    curvature_inter_bucket(&bucket_results, gamma)
 }
 
 // Generic bucketed curvature
@@ -134,22 +148,36 @@ fn generic_curvature_bucketed(
     class: FrtbRiskClass,
     scenario: CorrelationScenario,
 ) -> f64 {
-    let mut buckets = BTreeMap::<u8, Vec<(f64, f64)>>::new();
-    for ((_, bucket), pair) in curvatures {
-        buckets.entry(*bucket).or_default().push(*pair);
+    let mut buckets = BTreeMap::<u8, Vec<(&str, (f64, f64))>>::new();
+    for ((name, bucket), pair) in curvatures {
+        buckets
+            .entry(*bucket)
+            .or_default()
+            .push((name.as_str(), *pair));
     }
     let ids: Vec<_> = buckets.keys().copied().collect();
     let results: Vec<_> = buckets
-        .iter()
-        .map(|(b, pairs)| {
-            if params::other_bucket(class, *b) {
-                let up: f64 = pairs.iter().map(|p| p.0.max(0.0)).sum();
-                let down: f64 = pairs.iter().map(|p| p.1.max(0.0)).sum();
-                return (up.max(down), up.max(down));
+        .into_iter()
+        .map(|(b, mut keyed)| {
+            keyed.sort_by_key(|(a, _)| *a);
+            let pairs: Vec<(f64, f64)> = keyed.into_iter().map(|(_, p)| p).collect();
+            if params::other_bucket(class, b) {
+                let up_terms: Vec<f64> = pairs
+                    .iter()
+                    .map(|p| floor_zero_preserving_nan(p.0))
+                    .collect();
+                let down_terms: Vec<f64> = pairs
+                    .iter()
+                    .map(|p| floor_zero_preserving_nan(p.1))
+                    .collect();
+                let up = scaled_sum_or_nan(&up_terms);
+                let down = scaled_sum_or_nan(&down_terms);
+                let best = max_or_nan(up, down);
+                return (best, best);
             }
             bucket_k_and_s(
-                pairs,
-                scenario.scale_correlation(params::name_correlation(class, *b).powi(2)),
+                &pairs,
+                scenario.scale_correlation(params::name_correlation(class, b).powi(2)),
             )
         })
         .collect();
@@ -157,8 +185,13 @@ fn generic_curvature_bucketed(
         return inter_bucket_plus_undiversified(&ids, &results, |b| params::other_bucket(class, b));
     }
     inter_bucket_pairwise(&results, |i, j| {
-        scenario.scale_correlation(params::bucket_correlation(class, ids[i], ids[j]).powi(2))
-            * psi(results[i].1, results[j].1)
+        match (ids.get(i), ids.get(j), results.get(i), results.get(j)) {
+            (Some(&bi), Some(&bj), Some(ri), Some(rj)) => {
+                scenario.scale_correlation(params::bucket_correlation(class, bi, bj).powi(2))
+                    * psi(ri.1, rj.1)
+            }
+            _ => f64::NAN,
+        }
     })
 }
 
@@ -167,11 +200,16 @@ fn generic_curvature_bucketed(
 /// Psi indicator per MAR21.5.
 ///
 /// Returns `0` when *both* arguments are strictly negative; returns `1`
-/// otherwise. Used to prevent a pair of net-negative CVRs from
-/// contributing negative off-diagonal mass that would reduce the charge.
+/// otherwise, propagating `NaN` if either operand is `NaN`.
 #[inline]
 fn psi(x: f64, y: f64) -> f64 {
-    if x < 0.0 && y < 0.0 { 0.0 } else { 1.0 }
+    if x.is_nan() || y.is_nan() {
+        f64::NAN
+    } else if x < 0.0 && y < 0.0 {
+        0.0
+    } else {
+        1.0
+    }
 }
 
 /// Compute `(K_b, S_b)` for a curvature bucket.
@@ -189,6 +227,14 @@ fn bucket_k_and_s(pairs: &[(f64, f64)], intra_rho: f64) -> (f64, f64) {
         one_side_k(&pairs.iter().map(|p| p.0).collect::<Vec<_>>(), intra_rho);
     let (k_minus, s_minus_raw) =
         one_side_k(&pairs.iter().map(|p| p.1).collect::<Vec<_>>(), intra_rho);
+
+    if !k_plus.is_finite()
+        || !k_minus.is_finite()
+        || !s_plus_raw.is_finite()
+        || !s_minus_raw.is_finite()
+    {
+        return (f64::NAN, f64::NAN);
+    }
 
     if k_plus
         .total_cmp(&k_minus)
@@ -208,11 +254,17 @@ fn bucket_k_and_s(pairs: &[(f64, f64)], intra_rho: f64) -> (f64, f64) {
 /// + sum_{k != l} rho * cvr_k * cvr_l * psi(cvr_k, cvr_l)) )
 /// ```
 ///
-/// Also returns the raw (uncapped) sum of cvr_k for this side.
+/// Also returns the raw (uncapped) compensated sum of cvr_k for this side.
 fn one_side_k(cvrs: &[f64], rho: f64) -> (f64, f64) {
-    let per_factor: Vec<(f64, f64)> = cvrs.iter().map(|&c| (c.max(0.0), c)).collect();
-    let k = inter_bucket_pairwise(&per_factor, |i, j| rho * psi(cvrs[i], cvrs[j]));
-    let s: f64 = cvrs.iter().sum();
+    let per_factor: Vec<(f64, f64)> = cvrs
+        .iter()
+        .map(|&c| (floor_zero_preserving_nan(c), c))
+        .collect();
+    let k = inter_bucket_pairwise(&per_factor, |i, j| match (cvrs.get(i), cvrs.get(j)) {
+        (Some(&ci), Some(&cj)) => rho * psi(ci, cj),
+        _ => f64::NAN,
+    });
+    let s = scaled_sum_or_nan(cvrs);
     (k, s)
 }
 
@@ -220,11 +272,17 @@ fn one_side_k(cvrs: &[f64], rho: f64) -> (f64, f64) {
 ///
 /// ```text
 /// Curvature = sqrt( max(0, sum_b K_b^2
-/// + sum_{b != c} gamma^2 * S_b * S_c * psi(S_b, S_c)) )
+/// + sum_{b != c} gamma * S_b * S_c * psi(S_b, S_c)) )
 /// ```
+///
+/// `gamma` must already be squared and scenario-scaled
+/// (`scenario.scale_correlation(base_gamma.powi(2))`) per MAR21.100–101.
 fn curvature_inter_bucket(bucket_results: &[(f64, f64)], gamma: f64) -> f64 {
     inter_bucket_pairwise(bucket_results, |i, j| {
-        gamma * psi(bucket_results[i].1, bucket_results[j].1)
+        match (bucket_results.get(i), bucket_results.get(j)) {
+            (Some(ri), Some(rj)) => gamma * psi(ri.1, rj.1),
+            _ => f64::NAN,
+        }
     })
 }
 
@@ -306,6 +364,149 @@ mod tests {
         assert!(
             (total - expected).abs() < 1e-10,
             "inter-bucket total = {total}, expected {expected}"
+        );
+    }
+
+    #[test]
+    fn curvature_helpers_propagate_nan_including_negative_nan() {
+        assert!(psi(f64::NAN, -1.0).is_nan());
+        assert!(psi(-1.0, f64::NAN).is_nan());
+
+        let neg_nan = -f64::NAN;
+        let (k1, s1) = bucket_k_and_s(&[(neg_nan, 10.0)], 0.5);
+        assert!(k1.is_nan() && s1.is_nan());
+        let (k2, s2) = bucket_k_and_s(&[(10.0, f64::NAN)], 0.5);
+        assert!(k2.is_nan() && s2.is_nan());
+
+        let mut other_bucket_nan = FxHashMap::default();
+        other_bucket_nan.insert(("OTHER".to_string(), 11), (f64::NAN, 10.0));
+        assert!(
+            generic_curvature_bucketed(
+                &other_bucket_nan,
+                FrtbRiskClass::Equity,
+                CorrelationScenario::Medium
+            )
+            .is_nan()
+        );
+    }
+
+    #[test]
+    fn fx_curvature_buckets_each_canonical_pair_independently() {
+        // Opposite-direction pairs: EUR/USD loses 100 on up shock, USD/JPY loses 100 on down shock.
+        // Each pair selects its own winning direction: (K1=100, S1=100), (K2=100, S2=100).
+        // gamma = scenario(0.60^2) -> Low 0.27, Med 0.36, High 0.45.
+        let mut opposite = FrtbSensitivities::new(Currency::USD);
+        opposite
+            .add_fx_curvature(Currency::EUR, Currency::USD, 100.0, 0.0)
+            .expect("EUR/USD");
+        opposite
+            .add_fx_curvature(Currency::USD, Currency::JPY, 0.0, 100.0)
+            .expect("USD/JPY");
+
+        for (scenario, expected) in [
+            (CorrelationScenario::Low, 159.373_774_505_092_29),
+            (CorrelationScenario::Medium, 164.924_225_024_706_43),
+            (CorrelationScenario::High, 170.293_863_659_264_02),
+        ] {
+            let actual = curvature_charge(FrtbRiskClass::Fx, &opposite, scenario);
+            assert!(
+                (actual - expected).abs() < 1e-10,
+                "opposite FX pairs ({scenario:?}): expected {expected}, got {actual}"
+            );
+        }
+
+        // Loss bucket (100, -20) -> (100, 100) + gain bucket (-50, -80) -> (0, -50).
+        let mut loss_gain = FrtbSensitivities::new(Currency::USD);
+        loss_gain
+            .add_fx_curvature(Currency::EUR, Currency::USD, 100.0, -20.0)
+            .expect("EUR/USD");
+        loss_gain
+            .add_fx_curvature(Currency::USD, Currency::JPY, -50.0, -80.0)
+            .expect("USD/JPY");
+        for (scenario, expected) in [
+            (CorrelationScenario::Low, 85.440_037_453_175_31),
+            (CorrelationScenario::Medium, 80.0),
+            (CorrelationScenario::High, 74.161_984_870_956_63),
+        ] {
+            let actual = curvature_charge(FrtbRiskClass::Fx, &loss_gain, scenario);
+            assert!(
+                (actual - expected).abs() < 1e-10,
+                "loss+gain FX pairs ({scenario:?}): expected {expected}, got {actual}"
+            );
+        }
+
+        // Loss bucket + 2 gain buckets: psi(-50, -40) = 0 blocks gain x gain inflation.
+        let mut psi_blocked = FrtbSensitivities::new(Currency::USD);
+        psi_blocked
+            .add_fx_curvature(Currency::EUR, Currency::USD, 100.0, 0.0)
+            .expect("EUR/USD");
+        psi_blocked
+            .add_fx_curvature(Currency::USD, Currency::JPY, -50.0, -80.0)
+            .expect("USD/JPY");
+        psi_blocked
+            .add_fx_curvature(Currency::GBP, Currency::USD, -40.0, -60.0)
+            .expect("GBP/USD");
+        for (scenario, expected) in [
+            (CorrelationScenario::Low, 71.693_793_315_739_68),
+            (CorrelationScenario::Medium, 59.329_587_896_765_3),
+            (CorrelationScenario::High, 43.588_989_435_406_74),
+        ] {
+            let actual = curvature_charge(FrtbRiskClass::Fx, &psi_blocked, scenario);
+            assert!(
+                (actual - expected).abs() < 1e-10,
+                "loss+2gain FX pairs ({scenario:?}): expected {expected}, got {actual}"
+            );
+        }
+
+        // Negative quadratic floors at 0.0 (no capped-S retry per MAR21.5).
+        let mut floored = FrtbSensitivities::new(Currency::USD);
+        floored
+            .add_fx_curvature(Currency::EUR, Currency::USD, 100.0, 0.0)
+            .expect("EUR/USD");
+        floored
+            .add_fx_curvature(Currency::USD, Currency::JPY, -500.0, -600.0)
+            .expect("USD/JPY");
+        for scenario in [
+            CorrelationScenario::Low,
+            CorrelationScenario::Medium,
+            CorrelationScenario::High,
+        ] {
+            assert_eq!(curvature_charge(FrtbRiskClass::Fx, &floored, scenario), 0.0);
+        }
+    }
+
+    #[test]
+    fn fx_curvature_propagates_nan_and_is_insertion_order_deterministic() {
+        let mut nan_sens = FrtbSensitivities::new(Currency::USD);
+        nan_sens
+            .fx_curvature
+            .insert((Currency::EUR, Currency::USD), (f64::NAN, 10.0));
+        nan_sens
+            .fx_curvature
+            .insert((Currency::USD, Currency::JPY), (50.0, 0.0));
+        assert!(
+            curvature_charge(FrtbRiskClass::Fx, &nan_sens, CorrelationScenario::Medium).is_nan()
+        );
+
+        let mut fwd = FrtbSensitivities::new(Currency::USD);
+        fwd.add_fx_curvature(Currency::EUR, Currency::USD, 100.0, 0.0)
+            .expect("EUR/USD");
+        fwd.add_fx_curvature(Currency::USD, Currency::JPY, 0.0, 100.0)
+            .expect("USD/JPY");
+        fwd.add_fx_curvature(Currency::GBP, Currency::USD, -40.0, -60.0)
+            .expect("GBP/USD");
+
+        let mut rev = FrtbSensitivities::new(Currency::USD);
+        rev.add_fx_curvature(Currency::GBP, Currency::USD, -40.0, -60.0)
+            .expect("GBP/USD");
+        rev.add_fx_curvature(Currency::USD, Currency::JPY, 0.0, 100.0)
+            .expect("USD/JPY");
+        rev.add_fx_curvature(Currency::EUR, Currency::USD, 100.0, 0.0)
+            .expect("EUR/USD");
+
+        assert_eq!(
+            curvature_charge(FrtbRiskClass::Fx, &fwd, CorrelationScenario::Medium).to_bits(),
+            curvature_charge(FrtbRiskClass::Fx, &rev, CorrelationScenario::Medium).to_bits(),
         );
     }
 }

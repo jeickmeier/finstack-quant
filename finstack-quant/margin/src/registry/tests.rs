@@ -29,15 +29,17 @@ fn embedded_registry_loads_successfully() {
         "cash_only collateral schedule should be present"
     );
 
-    assert!(
-        !registry.collateral_asset_class_defaults.is_empty(),
-        "collateral_asset_class_defaults should have entries"
+    assert_eq!(
+        CollateralAssetClass::Cash
+            .standard_haircut()
+            .expect("Cash default haircut should load"),
+        0.0
     );
-    assert!(
-        registry
-            .collateral_asset_class_defaults
-            .contains_key(&CollateralAssetClass::Cash),
-        "Cash default should be present"
+    assert_eq!(
+        CollateralAssetClass::Cash
+            .fx_addon()
+            .expect("Cash default FX addon should load"),
+        0.08
     );
 
     assert!(
@@ -393,10 +395,23 @@ fn v26_overlay_missing_cq_bucket_weights_is_rejected() {
 
 #[test]
 fn generated_compile_time_defaults_match_embedded_json_registry() {
-    use crate::types::CollateralAssetClass;
+    use finstack_quant_core::FxHashMap;
 
-    let reg = embedded_registry().expect("embedded margin registry should load");
-    for asset_class in [
+    let file: super::wire::CollateralSchedulesFile =
+        serde_json::from_str(super::embedded::COLLATERAL_SCHEDULES_PATH)
+            .expect("embedded collateral_schedules.v1.json should parse");
+    let mut parsed_by_class = FxHashMap::default();
+    for def in file.asset_class_defaults {
+        let asset_class: CollateralAssetClass =
+            parse_enum("collateral asset class", &def.asset_class)
+                .expect("asset class name should parse");
+        assert!(
+            parsed_by_class.insert(asset_class, def).is_none(),
+            "duplicate asset_class_defaults entry for {asset_class}"
+        );
+    }
+
+    let all_classes = [
         CollateralAssetClass::Cash,
         CollateralAssetClass::GovernmentBonds,
         CollateralAssetClass::AgencyBonds,
@@ -405,12 +420,20 @@ fn generated_compile_time_defaults_match_embedded_json_registry() {
         CollateralAssetClass::Equity,
         CollateralAssetClass::Gold,
         CollateralAssetClass::MutualFunds,
-    ] {
+    ];
+    assert_eq!(parsed_by_class.len(), all_classes.len());
+
+    for asset_class in all_classes {
         let generated = default_collateral_asset_class(asset_class);
-        let parsed = &reg.collateral_asset_class_defaults[&asset_class];
+        let parsed = &parsed_by_class[&asset_class];
         assert_eq!(generated.standard_haircut, parsed.standard_haircut);
         assert_eq!(generated.fx_addon, parsed.fx_addon);
         assert_eq!(generated.concentration_limit, parsed.concentration_limit);
+        assert_eq!(
+            asset_class.standard_haircut().expect("standard haircut"),
+            parsed.standard_haircut
+        );
+        assert_eq!(asset_class.fx_addon().expect("fx addon"), parsed.fx_addon);
     }
 }
 
@@ -419,4 +442,293 @@ fn overlay_ccp_section_is_rejected() {
     let overlay = serde_json::json!({ "ccp": { "entries": [] } });
     let err = build_registry(Some(&overlay)).expect_err("ccp overlay must be rejected");
     assert!(err.to_string().contains("'ccp' is not supported"), "{err}");
+}
+
+#[test]
+fn overlay_collateral_asset_class_defaults_is_rejected() {
+    let overlay = serde_json::json!({
+        "collateral_schedules": {
+            "asset_class_defaults": [
+                { "asset_class": "cash", "standard_haircut": 0.01, "fx_addon": 0.08 }
+            ]
+        }
+    });
+    let err = build_registry(Some(&overlay))
+        .expect_err("collateral_schedules.asset_class_defaults overlay must be rejected");
+    assert!(
+        err.to_string()
+            .contains("'collateral_schedules.asset_class_defaults' is not supported"),
+        "{err}"
+    );
+}
+
+#[test]
+fn validate_simm_params_rejects_invalid_cq_intra_bucket_correlation() {
+    for bad in [1.5, -1.5, f64::NAN, f64::INFINITY] {
+        let mut params = base_simm_params();
+        params.cq_intra_bucket_correlation = bad;
+        let err = validate_simm_params(&params)
+            .expect_err("out-of-range or non-finite cq_intra_bucket_correlation must be rejected");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("simm.cq_intra_bucket_correlation") && msg.contains("[-1,1]"),
+            "unexpected error for {bad}: {msg}"
+        );
+    }
+}
+
+#[test]
+fn b8_cq_and_concentration_thresholds_reject_zero_and_non_positive() {
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let mut params = base_simm_params();
+        params
+            .cq_concentration_thresholds
+            .insert(SimmCreditSector::Financial, bad);
+        assert!(
+            validate_simm_params(&params).is_err(),
+            "cq_concentration_thresholds={bad} must be rejected"
+        );
+    }
+    let zero_cq = serde_json::json!({ "financial": 0.0 });
+    assert!(parse_cq_concentration_thresholds(&zero_cq).is_err());
+
+    let zero_rc = serde_json::json!({ "interest_rate": 0.0 });
+    assert!(parse_concentration_thresholds(&zero_rc).is_err());
+
+    let mut simm_section =
+        super::embedded::load_embedded_root().expect("embedded root loads")["simm"].clone();
+    simm_section["entries"][0]["record"]["cq_concentration_thresholds"]["financial"] =
+        serde_json::json!(0.0);
+    let overlay = serde_json::json!({ "simm": simm_section });
+    let err = build_registry(Some(&overlay))
+        .expect_err("zero cq_concentration_thresholds overlay must be rejected");
+    assert!(
+        err.to_string().contains("cq_concentration_thresholds"),
+        "expected cq_concentration_thresholds error, got: {err}"
+    );
+}
+
+#[test]
+fn b8_ir_inter_currency_correlation_and_missing_risk_class_pairs_validated() {
+    for bad in [1.5, -1.5, f64::NAN, f64::INFINITY] {
+        let mut params = base_simm_params();
+        params.ir_inter_currency_correlation = bad;
+        let err = validate_simm_params(&params)
+            .expect_err("invalid ir_inter_currency_correlation must be rejected");
+        assert!(
+            err.to_string()
+                .contains("simm.ir_inter_currency_correlation"),
+            "{err}"
+        );
+    }
+
+    // Valid negative scalar in [-1, 1] is admitted at registry validation time.
+    let mut neg_params = base_simm_params();
+    neg_params.ir_inter_currency_correlation = -0.75;
+    validate_simm_params(&neg_params).expect("-0.75 scalar correlation passes");
+
+    // Removing a single risk_class_correlations pair must fail both PSD and full validation.
+    let mut missing_one = base_simm_params();
+    missing_one.risk_class_correlations.remove(&ordered_pair(
+        SimmRiskClass::InterestRate,
+        SimmRiskClass::Equity,
+    ));
+    assert!(validate_simm_correlations_psd(&missing_one).is_err());
+    assert!(validate_simm_params(&missing_one).is_err());
+
+    // Clearing risk_class_correlations completely must fail.
+    let mut empty_rc = base_simm_params();
+    empty_rc.risk_class_correlations.clear();
+    assert!(validate_simm_correlations_psd(&empty_rc).is_err());
+    assert!(validate_simm_params(&empty_rc).is_err());
+}
+
+#[test]
+fn h9_overlay_rejects_non_object_and_unknown_top_level_sections() {
+    assert!(build_registry(Some(&serde_json::json!([]))).is_err());
+    assert!(build_registry(Some(&serde_json::json!("bad"))).is_err());
+    for bad_key in ["default", "unknown", "bogus_section"] {
+        let overlay = serde_json::json!({ bad_key: {} });
+        let err = build_registry(Some(&overlay))
+            .expect_err("unknown top-level overlay key must be rejected");
+        assert!(
+            err.to_string().contains(bad_key),
+            "error should name '{bad_key}': {err}"
+        );
+    }
+}
+
+#[test]
+fn h9_defaults_and_schedule_im_validation_rejects_invalid_fields() {
+    for bad_overlay in [
+        serde_json::json!({ "defaults": { "defaults": { "vm": { "threshold": -1.0 } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "vm": { "mta": -1.0 } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "vm": { "rounding": -1.0 } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "vm": { "independent_amount": -1.0 } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "vm": { "settlement_lag": 3000000000_u64 } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "im": { "simm": { "mpor_days": 0 } } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "im": { "schedule": { "mpor_days": 0 } } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "im": { "cleared": { "mpor_days": 0 } } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "im": { "repo_haircut": { "mpor_days": 0 } } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "im": { "simm": { "threshold": -100.0 } } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "im": { "simm": { "mta": -1.0 } } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "cleared_settlement": { "mta": -1.0 } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "cleared_settlement": { "rounding": -1.0 } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "cleared_settlement": { "settlement_lag": 3000000000_u64 } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "currency_overrides": { "JPY": { "vm_mta": -1.0 } } } } }),
+        serde_json::json!({ "defaults": { "defaults": { "currency_overrides": { "XXX_INVALID": { "vm_mta": 1.0 } } } } }),
+    ] {
+        assert!(
+            build_registry(Some(&bad_overlay)).is_err(),
+            "defaults overlay should be rejected: {bad_overlay}"
+        );
+    }
+
+    for (mpor_days, default_rate, rate) in [(0, 0.04, 0.02), (10, 1.5, 0.02), (10, 0.04, 1.5)] {
+        let val = serde_json::json!({
+            "schema": "finstack_quant.margin.schedule_im.v1",
+            "version": 1,
+            "entries": [{
+                "ids": ["test"],
+                "record": {
+                    "default_rate": default_rate,
+                    "default_asset_class": "interest_rate",
+                    "default_maturity_years": 5.0,
+                    "mpor_days": mpor_days,
+                    "bucket_boundaries_years": {
+                        "short_to_medium": 2.0,
+                        "medium_to_long": 5.0,
+                    },
+                    "rates": [
+                        { "asset_class": "interest_rate", "bucket": "medium", "rate": rate }
+                    ],
+                }
+            }]
+        });
+        assert!(
+            parse_schedule_im(Some(&val)).is_err(),
+            "schedule_im with mpor_days={mpor_days}, default_rate={default_rate}, rate={rate} must be rejected"
+        );
+    }
+}
+
+#[test]
+fn h5_collateral_schedules_validate_combined_haircut_concentration_and_default_haircut() {
+    let make_overlay_section =
+        |haircut: f64, fx_addon: f64, concentration: Option<f64>, default_haircut: Option<f64>| {
+            serde_json::json!({
+                "schema": "finstack_quant.margin.collateral_schedules.v1",
+                "version": 1,
+                "entries": [{
+                    "ids": ["custom"],
+                    "record": {
+                        "eligible": [{
+                            "asset_class": "government_bonds",
+                            "haircut": haircut,
+                            "fx_haircut_addon": fx_addon,
+                            "concentration_limit": concentration
+                        }],
+                        "default_haircut": default_haircut
+                    }
+                }]
+            })
+        };
+    let with_defaults = |mut section: serde_json::Value| {
+        section["asset_class_defaults"] = serde_json::json!([]);
+        section
+    };
+
+    // Boundary 0.92 + 0.08 = 1.00 with valid concentration_limit and default_haircut passes.
+    let valid_overlay = make_overlay_section(0.92, 0.08, Some(1.0), Some(0.0));
+    parse_collateral_schedules(Some(&with_defaults(valid_overlay.clone())))
+        .expect("boundary schedule must pass");
+    build_registry(Some(&serde_json::json!({
+        "collateral_schedules": valid_overlay
+    })))
+    .expect("boundary overlay must pass");
+
+    // Combined haircut > 1.0, sub-ULP 1.0 + 1e-17, invalid concentration_limit, invalid default_haircut must fail.
+    for (label, expected_field, overlay_section) in [
+        (
+            "combined 0.95 + 0.08",
+            "fx_haircut_addon",
+            make_overlay_section(0.95, 0.08, None, None),
+        ),
+        (
+            "combined 1.0 + 1e-17",
+            "fx_haircut_addon",
+            make_overlay_section(1.0, 1e-17, None, None),
+        ),
+        (
+            "negative concentration_limit",
+            "concentration_limit",
+            make_overlay_section(0.02, 0.08, Some(-0.01), None),
+        ),
+        (
+            "excessive concentration_limit",
+            "concentration_limit",
+            make_overlay_section(0.02, 0.08, Some(1.01), None),
+        ),
+        (
+            "negative default_haircut",
+            "default_haircut",
+            make_overlay_section(0.02, 0.08, None, Some(-0.01)),
+        ),
+        (
+            "excessive default_haircut",
+            "default_haircut",
+            make_overlay_section(0.02, 0.08, None, Some(1.01)),
+        ),
+    ] {
+        let parse_err = parse_collateral_schedules(Some(&with_defaults(overlay_section.clone())))
+            .expect_err("parse_collateral_schedules must reject invalid collateral schedule");
+        assert!(
+            parse_err.to_string().contains(expected_field),
+            "parse_collateral_schedules error for {label} must mention {expected_field}: {parse_err}"
+        );
+        let overlay_err = build_registry(Some(&serde_json::json!({
+            "collateral_schedules": overlay_section
+        })))
+        .expect_err("build_registry overlay must reject invalid collateral schedule");
+        assert!(
+            overlay_err.to_string().contains(expected_field),
+            "build_registry overlay error for {label} must mention {expected_field}: {overlay_err}"
+        );
+    }
+}
+
+#[test]
+fn m1_fx_vega_correlation_validates_range_and_required_wire_field() {
+    for bad in [1.5, -1.5, f64::NAN, f64::INFINITY] {
+        let mut params = base_simm_params();
+        params.fx_vega_correlation = bad;
+        let err = validate_simm_params(&params)
+            .expect_err("out-of-range or non-finite fx_vega_correlation must be rejected");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("simm.fx_vega_correlation") && msg.contains("[-1,1]"),
+            "unexpected error for {bad}: {msg}"
+        );
+    }
+
+    // Valid boundary and negative scalar in [-1, 1] pass registry validation.
+    for ok in [-1.0, -0.75, 0.0, 0.5, 1.0] {
+        let mut params = base_simm_params();
+        params.fx_vega_correlation = ok;
+        validate_simm_params(&params).expect("valid fx_vega_correlation passes");
+    }
+
+    // Missing fx_vega_correlation in a SIMM overlay record must fail (required wire field).
+    let mut simm_section =
+        super::embedded::load_embedded_root().expect("embedded root loads")["simm"].clone();
+    simm_section["entries"][0]["record"]
+        .as_object_mut()
+        .expect("record is object")
+        .remove("fx_vega_correlation");
+    let err = build_registry(Some(&serde_json::json!({ "simm": simm_section })))
+        .expect_err("SIMM overlay missing fx_vega_correlation must be rejected");
+    assert!(
+        err.to_string().contains("fx_vega_correlation"),
+        "expected missing fx_vega_correlation error, got: {err}"
+    );
 }

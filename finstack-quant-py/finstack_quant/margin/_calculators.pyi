@@ -426,8 +426,8 @@ class VmResult(_FactoryOnly):
         """
         Export the result as a single-row :class:`~finstack_quant.core.table.ArrowTable`.
 
-        Columns: ``date``, ``settlement_date`` (ISO 8601 strings),
-        ``gross_exposure``, ``threshold``, ``independent_amount``,
+        Columns: ``date``, ``settlement_date`` (civil dates, Arrow ``date32`` /
+        ``datetime.date``), ``gross_exposure``, ``threshold``, ``independent_amount``,
         ``net_exposure``, ``collateral_balance``, ``unrounded_call``, ``mta``,
         ``rounding_increment``, ``post_amount``, ``collect_amount``,
         ``net_margin``, ``requires_call``, ``currency``.
@@ -627,32 +627,44 @@ class VmCalculator:
         """
         Run an exposure time series into a margin-call schedule.
 
+        Enforces the CSA's ``vm_frequency`` call cadence and tracks settled
+        collateral separately from in-flight agreed transfers settling after
+        ``vm_settlement_lag`` business days. Pending agreed calls are credited
+        in the effective collateral balance per ISDA 2016 VM CSA rules so
+        multi-day settlement lags do not double-call or oscillate.
+
         Parameters
         ----------
         exposures : Sequence[tuple[datetime.date | str, float]] | pd.Series | pd.DataFrame | pl.DataFrame | Any
             Dated signed exposures in the CSA base currency (positive = the
-            counterparty owes us), processed in the order given. A ``pandas.Series``
-            contributes its index as the dates; a two-column DataFrame or Arrow
-            table reads dates from the first column and exposures from the
-            second. A date that is not a business day of the CSA calendar is
-            rolled to the next one (Following), so every ``call_date`` is a
-            CSA business day.
+            counterparty owes us) with strictly increasing valuation dates. A
+            ``pandas.Series`` contributes its index as the dates; a two-column
+            DataFrame or Arrow table reads dates from the first column and
+            exposures from the second. Each valuation date is rolled Following
+            on the CSA calendar, and periodic tenors (``daily``, ``weekly``,
+            ``monthly``) evaluate only scheduled call dates from
+            :meth:`margin_call_dates` (at most once per scheduled call date).
         initial_collateral : float
-            Collateral posted before the first date, in the CSA base currency.
+            Initial settled collateral balance before the first date, in the
+            CSA base currency.
 
         Returns
         -------
         ArrowTable
-            One row per call: ``call_date``, ``settlement_date`` (ISO 8601
-            strings), ``call_type`` (``"variation_margin_post"`` or
-            ``"variation_margin_collect"``), ``amount``, ``mtm_trigger``,
-            ``threshold``, ``mta_applied`` (floats in ``currency``) and
-            ``currency``. Dates without a call produce no row.
+            One row per call: ``call_date``, ``settlement_date`` (civil dates,
+            Arrow ``date32`` / ``datetime.date``), ``call_type``
+            (``"variation_margin_post"`` or ``"variation_margin_collect"``),
+            ``amount``, ``mtm_trigger``, ``threshold``, ``mta_applied`` (floats
+            in ``currency``) and ``currency``. Dates without a call produce no
+            row.
 
         Raises
         ------
         ValueError
-            If an amount is non-finite or a date string is not ISO 8601.
+            If dates are not strictly increasing, an amount is non-finite, a
+            date string is not ISO 8601, or the CSA or its calendar is invalid.
+        TypeError
+            If a date entry is neither a string nor date-like.
 
         Examples
         --------
@@ -665,29 +677,33 @@ class VmCalculator:
 
     def margin_call_dates(self, start: datetime.date | str, end: datetime.date | str) -> list[datetime.date]:
         """
-        Contractual margin-call dates between ``start`` and ``end``.
+        Contractual margin-call dates within the inclusive window ``[start, end]``.
 
-        Follows the CSA VM frequency on the CSA calendar: daily lists every
-        business day, weekly/monthly roll from ``start`` with each date
-        adjusted forward, on-demand returns just the adjusted endpoints.
+        Follows the CSA VM frequency on the CSA calendar: every returned date
+        is a CSA business day satisfying ``start <= d <= end``. Daily lists
+        every business day, weekly/monthly roll from ``start`` with each date
+        adjusted Following (omitting any adjusted date past ``end``), and
+        on-demand returns the first (Following) and last (Preceding) business
+        days inside ``[start, end]`` (empty for weekend-only or holiday-only
+        windows).
 
         Parameters
         ----------
         start : datetime.date | str
             First date of the window (inclusive).
         end : datetime.date | str
-            Last date of the window (inclusive).
+            Last date of the window (inclusive); must satisfy ``start <= end``.
 
         Returns
         -------
         list[datetime.date]
-            Call dates in ascending order.
+            Call dates in ascending order within ``[start, end]``.
 
         Raises
         ------
         ValueError
-            If a date string is not ISO 8601 or the CSA calendar is not
-            registered.
+            If ``start > end``, a date string is not ISO 8601, or the CSA
+            calendar is not registered.
 
         Examples
         --------
@@ -703,15 +719,17 @@ class ImResult(_FactoryOnly):
     """
     Initial margin calculation result.
 
-    ``amount`` is a float in ``currency``. ``breakdown_keys`` are
-    methodology-specific component labels: SIMM publishes ``IR_Delta``,
-    ``IR_Vega``, ``Credit_Qualifying_Delta``, ``Credit_Qualifying_Vega``,
-    ``Credit_NonQualifying_Delta``, ``Credit_NonQualifying_Vega``,
-    ``Equity_Delta``, ``Equity_Vega``, ``FX_Delta``, ``FX_Vega``,
-    ``Commodity_Delta``, ``Commodity_Vega`` and ``Curvature``; the schedule
-    calculator publishes the normalised asset class (e.g. ``interest_rate``,
-    or ``interest_rate_ngr`` for the NGR path); the haircut calculator the
-    collateral asset class.
+    ``amount`` is an exact :class:`~finstack_quant.core.money.Money` value.
+    ``breakdown_keys`` are methodology-specific component labels: SIMM
+    publishes ``IR_Delta``, ``IR_Vega``, ``IR_Curvature``,
+    ``Credit_Qualifying_Delta``, ``Credit_Qualifying_Vega``,
+    ``Credit_Qualifying_Curvature``, ``Credit_NonQualifying_Delta``,
+    ``Credit_NonQualifying_Vega``, ``Credit_NonQualifying_Curvature``,
+    ``Equity_Delta``, ``Equity_Vega``, ``Equity_Curvature``, ``FX_Delta``,
+    ``FX_Vega``, ``FX_Curvature``, ``Commodity_Delta``, ``Commodity_Vega``,
+    and ``Commodity_Curvature``; the schedule calculator publishes the
+    normalised asset class (e.g. ``interest_rate``, or ``interest_rate_ngr``
+    for the NGR path); the haircut calculator the collateral asset class.
 
     Parameters
     ----------
@@ -862,7 +880,7 @@ class ImResult(_FactoryOnly):
     @property
     def approximation(self) -> bool:
         """
-        True when the amount is a conservative proxy, not an exact methodology result.
+        True when the amount is an approximation rather than an exact methodology result.
 
         Returns
         -------
@@ -976,7 +994,8 @@ class ImResult(_FactoryOnly):
         ``as_of``, ``approximation``.
 
         ``amount`` is a float in ``currency``; ``mpor_days`` is the margin
-        period of risk in business days; ``as_of`` is an ISO 8601 date string.
+        period of risk in business days; ``as_of`` is a civil date (Arrow
+        ``date32`` / ``datetime.date``).
         ``approximation`` is ``True`` when the amount uses a proxy methodology
         rather than an exact computation under the named methodology - do not
         reconcile an approximated figure against an actual margin call.
@@ -1050,11 +1069,11 @@ class ImResult(_FactoryOnly):
         Export the per-component breakdown as an :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns: ``risk_class``, ``amount``, ``currency``. One row per
-        component label (SIMM: ``IR_Delta``, ``IR_Vega``, ``FX_Delta``,
-        ``IR_Curvature``, ``Equity_Curvature``, ...; schedule: the asset class such as
-        ``interest_rate``), sorted by ``risk_class`` so repeated runs are
-        byte-identical. Methodologies that publish no breakdown yield a
-        zero-row table that still carries all three columns.
+        component label (SIMM: ``IR_Delta``, ``IR_Vega``, ``IR_Curvature``,
+        ``Equity_Curvature``, ``FX_Delta``, ``FX_Curvature``, ...; schedule:
+        the asset class such as ``interest_rate``), sorted by ``risk_class`` so
+        repeated runs are byte-identical. Methodologies that publish no
+        breakdown yield a zero-row table that still carries all three columns.
 
         Breakdown components do not generally sum to ``amount``: SIMM and
         other methodologies aggregate risk classes with correlations.

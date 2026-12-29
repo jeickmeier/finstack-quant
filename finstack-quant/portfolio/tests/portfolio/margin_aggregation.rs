@@ -213,7 +213,7 @@ fn b6_cleared_swap_requires_a_ccp_exposure_base_and_still_marks_vm() {
     // The IRS has no approved CCP scan-risk base. Its MtM cannot supply IM.
     // Independent QuantLib Federal Reserve/SOFR cashflow worksheet for the
     // canonical USD payer on Dec 20 gives $276,204.292821 per swap. The cleared
-    // CSA has a $500k MTA and rounds deliveries up to a whole dollar.
+    // CSA has zero VM MTA and rounds deliveries up to a whole dollar.
     let as_of = date!(2023 - 12 - 20);
     let market = MarketContext::new()
         .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("discount"))
@@ -224,8 +224,8 @@ fn b6_cleared_swap_requires_a_ccp_exposure_base_and_still_marks_vm() {
     swap.margin_spec =
         Some(OtcMarginSpec::cleared("LCH", Currency::USD, "USD-OIS").expect("LCH terms"));
     for (lots, vm) in [
-        (1.0, 0.0),
-        (-1.0, 0.0),
+        (1.0, -276_205.0),
+        (-1.0, 276_205.0),
         (10.0, -2_762_043.0),
         (-10.0, 2_762_043.0),
     ] {

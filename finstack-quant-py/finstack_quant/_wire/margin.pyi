@@ -130,8 +130,9 @@ class CreditXvaRow(TypedDict):
     ```
 
     For CVA the defaulting party is the counterparty and the exposure is EPE;
-    for DVA the defaulting party is the institution and the exposure is ENE
-    net of any posted initial margin, floored at zero.
+    for DVA the defaulting party is the institution and the exposure is the
+    supplied ENE as-is (posted initial margin is not deducted; any collateral
+    adjustment must already be reflected in the input exposure profile).
     """
 
     contribution: float
@@ -198,7 +199,14 @@ class EadResultDict(TypedDict):
     ead: float
     """
     Exposure at Default: `alpha * (RC + PFE)`, capped for margined sets
-    at the same netting set calculated without a margin agreement.
+    at the same netting set calculated on an unmargined basis (excluding
+    collected variation margin while retaining NICA and posted collateral).
+    """
+    is_capped: bool
+    """
+    Whether the unmargined EAD cap strictly reduced `ead` below
+    `pre_cap_ead` (`unmargined_cap < pre_cap_ead`). Always `false` for
+    unmargined netting sets.
     """
     maturity_factor: float
     """
@@ -216,11 +224,23 @@ class EadResultDict(TypedDict):
     """
     pfe: float
     """
-    Potential future exposure component.
+    Potential future exposure component (pre-cap for margined sets).
+    """
+    pre_cap_ead: float
+    """
+    Pre-cap Exposure at Default (`alpha * (RC + PFE)`), equal to `ead` for
+    unmargined netting sets and before applying the unmargined cap for
+    margined netting sets.
     """
     rc: float
     """
-    Replacement cost component.
+    Replacement cost component (pre-cap for margined sets).
+    """
+    unmargined_cap: NotRequired[float | None]
+    """
+    Unmargined EAD cap for margined netting sets (computed without
+    collected variation margin while retaining NICA and posted collateral
+    per Basel CRE52.10/23), or `None` for unmargined netting sets.
     """
 
 class ExcessCollateralDict(TypedDict):
@@ -565,7 +585,7 @@ class ImProjectionSpecDict(TypedDict):
     """
     dates: list[DateWire]
     """
-    Dated projection grid, including valuation and horizon and any within-horizon runoff date.
+    Dated projection grid starting at valuation and ending at the horizon; any within-horizon runoff date is inserted automatically if absent.
     """
     decay: ImDecayProfile
     """
@@ -573,7 +593,7 @@ class ImProjectionSpecDict(TypedDict):
     """
     netting_set: NettingSetId
     """
-    Distinct, qualified bilateral netting scope with legal agreement identity.
+    Distinct, qualified bilateral or cleared netting scope with legal agreement identity.
     """
     scope_source: str
     """
@@ -901,7 +921,7 @@ class VmResultDict(TypedDict):
     """
     Amount to collect from the counterparty, including returned collateral
     """
-    date: str
+    date: DateWire
     """
     Call date: the requested valuation date rolled to the next business
     day of the CSA calendar (Following) when it is not one.
@@ -937,7 +957,7 @@ class VmResultDict(TypedDict):
     `net_exposure` (a delivery), down otherwise (a return). Zero disables
     rounding.
     """
-    settlement_date: str
+    settlement_date: DateWire
     """
     Settlement date for the margin transfer
     """
@@ -1046,7 +1066,7 @@ class MarginCall(TypedDict):
     """
     Nonnegative transfer amount; call_type specifies the desk cashflow direction.
     """
-    call_date: str
+    call_date: DateWire
     """
     Date the margin call is issued
     """
@@ -1066,7 +1086,7 @@ class MarginCall(TypedDict):
     """
     Mark-to-market value that triggered the call
     """
-    settlement_date: str
+    settlement_date: DateWire
     """
     Settlement date for the margin transfer
     """
@@ -1302,7 +1322,9 @@ class XvaResultDict(TypedDict):
 
     cva: float
     """
-    Unilateral CVA (positive = cost to the desk).
+    CVA (positive = cost to the desk): unilateral when produced by
+    [`crate::xva::cva::compute_cva`], or bilateral (weighted by own
+    survival) when produced by [`crate::xva::cva::compute_bilateral_xva`].
 
     Represents the expected loss due to counterparty default,
     discounted to present value.
@@ -1338,12 +1360,15 @@ class XvaResultDict(TypedDict):
     ```
 
     where `M` is the portfolio maturity and `Δtₖ = tₖ - tₖ₋₁`.
-    This is the key input for EAD under SA-CCR.
+    Reported as an XVA exposure diagnostic matching the Basel Internal
+    Models Method (IMM, Basel Framework CRE53) Effective EPE concept;
+    it is distinct from SA-CCR (CRE52 / BCBS 279) and is not consumed by
+    [`crate::regulatory::sa_ccr::SaCcrEngine`].
 
     # References
 
-    - BCBS 279 (2014). "The standardised approach for measuring
-      counterparty credit risk exposures." `docs/REFERENCES.md#bcbs-279-saccr`
+    - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
+    - Basel Framework CRE53 (Internal Models Method for counterparty credit risk)
     """
     effective_epe_profile: list[tuple[float, float] | list[float]]
     """
@@ -1352,10 +1377,15 @@ class XvaResultDict(TypedDict):
     Running maximum of expected positive exposure:
     `Effective_EPE(t_k) = max(Effective_EPE(t_{k-1}), EPE(t_k))`
 
+    Reported as an XVA exposure diagnostic following the Basel Internal
+    Models Method (IMM, Basel Framework CRE53) effective-EE convention;
+    this is distinct from SA-CCR and is not consumed by
+    [`crate::regulatory::sa_ccr::SaCcrEngine`].
+
     # References
 
-    - BCBS 279 (2014). "The standardised approach for measuring
-      counterparty credit risk exposures." `docs/REFERENCES.md#bcbs-279-saccr`
+    - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
+    - Basel Framework CRE53 (Internal Models Method for counterparty credit risk)
     """
     ene_profile: list[tuple[float, float] | list[float]]
     """
@@ -1490,7 +1520,7 @@ class ImResultDict(TypedDict):
     should surface this flag: an approximated IM is suitable for indicative
     funding/capacity analysis, not for reconciling actual CCP margin calls.
     """
-    as_of: str
+    as_of: DateWire
     """
     Calculation date
     """
@@ -1499,12 +1529,15 @@ class ImResultDict(TypedDict):
     Breakdown by risk class (if available)
 
     Keys are methodology-specific component labels. SIMM publishes
-    `IR_Delta`, `IR_Vega`, `Credit_Qualifying_Delta`,
-    `Credit_Qualifying_Vega`, `Credit_NonQualifying_Delta`,
-    `Credit_NonQualifying_Vega`, `Equity_Delta`, `Equity_Vega`, `FX_Delta`,
-    `FX_Vega`, `Commodity_Delta`, `Commodity_Vega` and `Curvature`; the
+    `IR_Delta`, `IR_Vega`, `IR_Curvature`, `Credit_Qualifying_Delta`,
+    `Credit_Qualifying_Vega`, `Credit_Qualifying_Curvature`,
+    `Credit_NonQualifying_Delta`, `Credit_NonQualifying_Vega`,
+    `Credit_NonQualifying_Curvature`, `Equity_Delta`, `Equity_Vega`,
+    `Equity_Curvature`, `FX_Delta`, `FX_Vega`, `FX_Curvature`,
+    `Commodity_Delta`, `Commodity_Vega`, and `Commodity_Curvature`; the
     schedule calculator publishes the normalised asset class (for example
-    `interest_rate`). Values are IM amounts for that component.
+    `interest_rate`, or `interest_rate_ngr` for NGR netting-set results).
+    Values are IM amounts for that component.
     """
     methodology: ImMethodology
     """

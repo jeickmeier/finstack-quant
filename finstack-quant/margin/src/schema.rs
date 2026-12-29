@@ -3,8 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::calculators::im::CcpMethodology;
-use crate::calculators::im::schedule::ScheduleAssetClass;
+use crate::calculators::im::{CcpMethodology, ScheduleAssetClass};
 use crate::calculators::{ImResult, VmResult};
 use crate::regulatory::frtb::{FrtbRiskClass, FrtbSbaResult, FrtbSensitivities};
 use crate::regulatory::sa_ccr::{EadResult, SaCcrNettingSetConfig, SaCcrTrade};
@@ -235,8 +234,8 @@ mod examples {
             "as_of": "2025-01-01",
             "currency": "USD",
             "basis": {"kind": "external", "source_id": "complete-example", "policy_id": "unsecured"},
-            "dates": ["2025-01-01", "2025-07-01", "2026-01-01"],
-            "times": [0.0, 0.5, 1.0],
+            "dates": ["2025-01-01", "2026-01-01", "2027-01-01"],
+            "times": [0.0, 1.0, 2.0],
             "mtm_values": [0.0, 42_000.0, 31_000.0],
             "epe": [0.0, 85_000.0, 64_000.0],
             "ene": [0.0, 43_000.0, 33_000.0],
@@ -253,8 +252,8 @@ mod examples {
         sensitivities.add_girr_delta(Currency::USD, "USD-OIS", "5Y", 12_500.0)?;
         sensitivities.add_girr_delta(Currency::USD, "USD-OIS", "10Y", -8_000.0)?;
         // Equity and FX deltas are P&L per one percent move.
-        sensitivities.add_equity_delta("AAPL", 8, 2_500.0);
-        sensitivities.add_fx_delta(Currency::EUR, Currency::USD, 4_000.0);
+        sensitivities.add_equity_delta("AAPL", 8, 2_500.0)?;
+        sensitivities.add_fx_delta(Currency::EUR, Currency::USD, 4_000.0)?;
         Ok(sensitivities)
     }
 
@@ -380,7 +379,7 @@ mod examples {
     }
 
     pub(super) fn schedule_asset_class() -> Result<Vec<Value>> {
-        example(&crate::calculators::im::schedule::ScheduleAssetClass::InterestRate)
+        example(&crate::calculators::im::ScheduleAssetClass::InterestRate)
     }
 
     pub(super) fn simm_sensitivities_json() -> Result<Vec<Value>> {
@@ -435,6 +434,18 @@ mod examples {
     }
 }
 
+/// Register a margin schema artifact with its canonical examples and packager.
+macro_rules! margin_schema_artifact {
+    ($ty:ident, $name:ident, $kind:ident, $summary:literal) => {
+        margin_schema_artifact!($ty, $name, $kind, $summary, examples::$name)
+    };
+    ($ty:ident, $name:ident, $kind:ident, $summary:literal, $examples:path) => {
+        finstack_quant_core::schema_artifact!($ty, "margin", stringify!($name), $kind, $summary)
+            .with_examples($examples)
+            .with_packager(package_margin_schema)
+    };
+}
+
 /// The crate's complete schema registry.
 ///
 /// This lives in the library, not the generator binary, so the generator, the
@@ -453,247 +464,162 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     )
     .with_examples(margin_examples)
     .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    margin_schema_artifact!(
         CcpMethodology,
-        "margin",
-        "ccp_methodology",
+        ccp_methodology,
         Component,
         "CCP methodology type."
-    )
-    .with_examples(examples::ccp_methodology)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         ConcentrationBreach,
-        "margin",
-        "concentration_breach",
+        concentration_breach,
         Output,
         "A breach of a collateral concentration limit."
-    )
-    .with_examples(examples::concentration_breach)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         EadResult,
-        "margin",
-        "ead_result",
+        ead_result,
         Output,
         "SA-CCR Exposure at Default result."
-    )
-    .with_examples(examples::ead_result)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         CsaSpec,
-        "margin",
-        "csa_spec",
+        csa_spec,
         Input,
-        "Credit Support Annex specification (ISDA standard)."
-    )
-    .with_examples(csa_spec_examples)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+        "Credit Support Annex specification (ISDA standard).",
+        csa_spec_examples
+    ),
+    margin_schema_artifact!(
         ExcessCollateral,
-        "margin",
-        "excess_collateral",
+        excess_collateral,
         Output,
         "Excess collateral result."
-    )
-    .with_examples(examples::excess_collateral)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         ExposureProfile,
-        "margin",
-        "exposure_profile",
+        exposure_profile,
         Input,
         "Exposure profile computed at each time grid point."
-    )
-    .with_examples(examples::exposure_profile)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         FrtbRiskClass,
-        "margin",
-        "frtb_risk_class",
+        frtb_risk_class,
         Component,
         "FRTB risk classes per BCBS d457."
-    )
-    .with_examples(examples::frtb_risk_class)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         FrtbSbaResult,
-        "margin",
-        "frtb_sba_result",
+        frtb_sba_result,
         Output,
         "Complete FRTB SBA capital charge result."
-    )
-    .with_examples(examples::frtb_sba_result)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         FrtbSensitivities,
-        "margin",
-        "frtb_sensitivities",
+        frtb_sensitivities,
         Input,
         "FRTB sensitivity inputs organized by risk class."
-    )
-    .with_examples(examples::frtb_sensitivities)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         FundingConfig,
-        "margin",
-        "funding_config",
+        funding_config,
         Input,
         "Funding cost/benefit configuration for FVA and MVA calculation."
-    )
-    .with_examples(examples::funding_config)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         Haircut01,
-        "margin",
-        "haircut01",
+        haircut01,
         Output,
         "Haircut sensitivity (Haircut01) result."
-    )
-    .with_examples(examples::haircut01)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         ImCollateralResult,
-        "margin",
-        "im_collateral_result",
+        im_collateral_result,
         Output,
         "One-way IM collateral account after applying the CSA's allocated threshold."
-    )
-    .with_examples(examples::im_collateral_result)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         ImDecayProfile,
-        "margin",
-        "im_decay_profile",
+        im_decay_profile,
         Input,
         "Deterministic decay applied to today's SIMM IM to approximate `E[IM(t)]`."
-    )
-    .with_examples(examples::im_decay_profile)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         ImResult,
-        "margin",
-        "im_result",
+        im_result,
         Output,
         "Initial margin calculation result."
-    )
-    .with_examples(examples::im_result)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         MarginConstants,
-        "margin",
-        "margin_constants",
+        margin_constants,
         Output,
         "Margin constants a host needs to interpret inputs and results."
-    )
-    .with_examples(examples::margin_constants)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         MarginFundingCost,
-        "margin",
-        "margin_funding_cost",
+        margin_funding_cost,
         Output,
         "Margin funding cost result."
-    )
-    .with_examples(examples::margin_funding_cost)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         MarginUtilization,
-        "margin",
-        "margin_utilization",
+        margin_utilization,
         Output,
         "Margin utilization result."
-    )
-    .with_examples(examples::margin_utilization)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         ImProjectionSpec,
-        "margin",
-        "im_projection_spec",
+        im_projection_spec,
         Input,
         "Dated admitted SIMM netting scope and deterministic projection election."
-    )
-    .with_examples(examples::im_projection_spec)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         MarginFundingSpread,
-        "margin",
-        "margin_funding_spread",
+        margin_funding_spread,
         Input,
         "Explicit flat or dated basis-point funding spread for posted IM."
-    )
-    .with_examples(examples::margin_funding_spread)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         MvaResult,
-        "margin",
-        "mva_result",
+        mva_result,
         Output,
         "Result of an MVA computation."
-    )
-    .with_examples(examples::mva_result)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         SaCcrNettingSetConfig,
-        "margin",
-        "sa_ccr_netting_set_config",
+        sa_ccr_netting_set_config,
         Input,
         "Netting set configuration for SA-CCR."
-    )
-    .with_examples(examples::sa_ccr_netting_set_config)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         SaCcrTrade,
-        "margin",
-        "sa_ccr_trade",
+        sa_ccr_trade,
         Input,
         "A single derivative trade for SA-CCR EAD computation."
-    )
-    .with_examples(examples::sa_ccr_trade)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         ScheduleAssetClass,
-        "margin",
-        "schedule_asset_class",
+        schedule_asset_class,
         Component,
         "Asset class for schedule-based IM calculation."
-    )
-    .with_examples(examples::schedule_asset_class)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         SimmSensitivitiesJson,
-        "margin",
-        "simm_sensitivities_json",
+        simm_sensitivities_json,
         Input,
         "JSON-friendly representation of `SimmSensitivities`."
-    )
-    .with_examples(examples::simm_sensitivities_json)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         SimmVersion,
-        "margin",
-        "simm_version",
+        simm_version,
         Component,
         "SIMM version identifier."
-    )
-    .with_examples(examples::simm_version)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
+    ),
+    margin_schema_artifact!(
         VmResult,
-        "margin",
-        "vm_result",
+        vm_result,
         Output,
         "Variation margin calculation result."
-    )
-    .with_examples(examples::vm_result)
-    .with_packager(package_margin_schema),
-    finstack_quant_core::schema_artifact!(
-        XvaResult,
-        "margin",
-        "xva_result",
-        Output,
-        "Result of XVA calculations."
-    )
-    .with_examples(examples::xva_result)
-    .with_packager(package_margin_schema),
+    ),
+    margin_schema_artifact!(XvaResult, xva_result, Output, "Result of XVA calculations."),
 ];

@@ -10,8 +10,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 
 use crate::registry::embedded_registry;
-use crate::registry::margin_registry_from_config;
-use finstack_quant_core::config::FinstackConfig;
 
 /// Variation margin parameters.
 ///
@@ -81,11 +79,17 @@ pub struct VmParameters {
 impl VmParameters {
     /// Create VM parameters with zero threshold (regulatory standard).
     ///
+    /// # Arguments
+    ///
+    /// * `currency` - CSA base currency; selects any registry currency
+    ///   overrides (such as JPY UMR limits) and stamps monetary fields in this
+    ///   currency.
+    ///
     /// # Errors
     ///
     /// Returns an error if the embedded margin registry cannot be loaded.
     pub fn regulatory_standard(currency: Currency) -> Result<Self> {
-        embedded_registry()?.defaults.vm.to_vm_params(currency)
+        embedded_registry()?.defaults.vm_params(currency)
     }
 
     /// Create VM parameters with a threshold (bilateral thresholds).
@@ -123,7 +127,7 @@ impl VmParameters {
             ("rounding", self.rounding),
             ("independent amount", self.independent_amount),
         ] {
-            if value.currency() != currency || !value.amount().is_finite() || value.amount() < 0.0 {
+            if value.currency() != currency || value.amount_decimal().is_sign_negative() {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "VM {name} must be finite, nonnegative and denominated in {currency}"
                 )));
@@ -151,6 +155,11 @@ impl VmParameters {
     /// calculation behind [`crate::calculators::VmCalculator::calculate`] to avoid silent
     /// formula drift between the net-exposure reporting field and the
     /// margin-call amount.
+    ///
+    /// # Arguments
+    ///
+    /// * `exposure` - Signed mark-to-market exposure in the CSA base currency
+    ///   (positive means the counterparty owes the desk).
     ///
     /// # Errors
     ///
@@ -267,14 +276,6 @@ impl VmParameters {
         } else {
             rounded
         })
-    }
-
-    /// Build from defaults resolved via a `FinstackConfig`.
-    pub fn from_finstack_config(cfg: &FinstackConfig, currency: Currency) -> Result<Self> {
-        margin_registry_from_config(cfg)?
-            .defaults
-            .vm
-            .to_vm_params(currency)
     }
 }
 
@@ -402,10 +403,7 @@ impl ImParameters {
             ("IM threshold", self.threshold),
             ("IM MTA", self.mta),
         ] {
-            if amount.currency() != currency
-                || !amount.amount().is_finite()
-                || amount.amount() < 0.0
-            {
+            if amount.currency() != currency || amount.amount_decimal().is_sign_negative() {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "{name} must be finite, nonnegative and denominated in {currency}"
                 )));
@@ -416,18 +414,23 @@ impl ImParameters {
                 "IM MPOR must be positive".into(),
             ));
         }
-        let required = (gross_initial_margin.amount() - self.threshold.amount()).max(0.0);
-        let difference = required - current_collateral.amount();
-        let transfer = if difference.abs() < self.mta.amount() {
-            0.0
+        let required_collateral =
+            if gross_initial_margin.amount_decimal() <= self.threshold.amount_decimal() {
+                Money::zero(currency)
+            } else {
+                gross_initial_margin.checked_sub(self.threshold)?
+            };
+        let difference = required_collateral.checked_sub(current_collateral)?;
+        let transfer = if difference.abs().amount_decimal() < self.mta.amount_decimal() {
+            Money::zero(currency)
         } else {
             difference
         };
         Ok(ImCollateralResult {
             gross_initial_margin,
-            required_collateral: Money::new(required, currency)?,
+            required_collateral,
             current_collateral,
-            transfer: Money::new(transfer, currency)?,
+            transfer,
             segregated: self.segregated,
         })
     }
@@ -448,33 +451,13 @@ impl ImParameters {
         Self::from_registry_defaults(methodology, currency, registry)
     }
 
-    /// Create IM parameters using defaults resolved from a config.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the margin registry cannot be loaded from `cfg`.
-    pub fn from_finstack_config(
-        cfg: &FinstackConfig,
-        methodology: ImMethodology,
-        currency: Currency,
-    ) -> Result<Self> {
-        let registry = margin_registry_from_config(cfg)?;
-        Self::from_registry_defaults(methodology, currency, &registry)
-    }
-
     /// Shared construction path for the methodology-keyed constructors.
     pub(crate) fn from_registry_defaults(
         methodology: ImMethodology,
         currency: Currency,
         registry: &crate::registry::MarginRegistry,
     ) -> Result<Self> {
-        let defaults = match methodology {
-            ImMethodology::Simm => &registry.defaults.im.simm,
-            ImMethodology::Schedule => &registry.defaults.im.schedule,
-            ImMethodology::ClearingHouse => &registry.defaults.im.cleared,
-            ImMethodology::Haircut => &registry.defaults.im.repo_haircut,
-        };
-        defaults.to_im_params(methodology, currency)
+        registry.defaults.im_params(methodology, currency)
     }
 }
 
@@ -645,5 +628,62 @@ mod tests {
         assert_eq!(params.mpor_days, 5);
         assert!(!params.segregated);
         assert_eq!(params.threshold, Money::from((0_i64, Currency::USD)));
+    }
+
+    #[test]
+    fn im_apply_collateral_terms_preserves_exact_decimal_precision() {
+        let zero_terms = ImParameters {
+            methodology: ImMethodology::Simm,
+            mpor_days: 10,
+            threshold: Money::zero(Currency::USD),
+            mta: Money::zero(Currency::USD),
+            segregated: true,
+        };
+        let gross = Money::from_decimal_str("10000000000000000.01", Currency::USD).expect("gross");
+        let current = Money::from_decimal_str("0.01", Currency::USD).expect("current");
+        let res = zero_terms
+            .apply_collateral_terms(gross, current)
+            .expect("exact decimal IM terms");
+        assert_eq!(res.required_collateral, gross);
+        assert_eq!(
+            res.transfer,
+            Money::from_decimal_str("10000000000000000", Currency::USD).expect("1e16")
+        );
+
+        let threshold_terms = ImParameters {
+            methodology: ImMethodology::Simm,
+            mpor_days: 10,
+            threshold: Money::from_decimal_str("0.02", Currency::USD).expect("threshold"),
+            mta: Money::from_decimal_str("0.02", Currency::USD).expect("mta"),
+            segregated: true,
+        };
+        let gross_hi =
+            Money::from_decimal_str("10000000000000000.03", Currency::USD).expect("gross");
+        let res_thr = threshold_terms
+            .apply_collateral_terms(gross_hi, current)
+            .expect("exact threshold IM terms");
+        assert_eq!(res_thr.required_collateral, gross);
+        assert_eq!(
+            res_thr.transfer,
+            Money::from_decimal_str("10000000000000000", Currency::USD).expect("1e16")
+        );
+
+        // Difference of $0.01 < $0.02 MTA -> zero transfer; difference of $0.02 == $0.02 MTA -> triggers transfer.
+        let current_near =
+            Money::from_decimal_str("10000000000000000.00", Currency::USD).expect("near");
+        let below_mta = threshold_terms
+            .apply_collateral_terms(gross_hi, current_near)
+            .expect("below MTA");
+        assert_eq!(below_mta.transfer, Money::zero(Currency::USD));
+
+        let current_at_mta =
+            Money::from_decimal_str("9999999999999999.99", Currency::USD).expect("at MTA");
+        let at_mta = threshold_terms
+            .apply_collateral_terms(gross_hi, current_at_mta)
+            .expect("at MTA");
+        assert_eq!(
+            at_mta.transfer,
+            Money::from_decimal_str("0.02", Currency::USD).expect("0.02")
+        );
     }
 }

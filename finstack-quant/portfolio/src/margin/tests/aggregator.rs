@@ -3,6 +3,7 @@ use crate::position::PositionUnit;
 use crate::types::{DUMMY_ENTITY_ID, Entity};
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+use finstack_quant_margin::calculators::im::ScheduleAssetClass;
 use finstack_quant_margin::types::{CsaSpec, OtcMarginSpec, VmParameters};
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
@@ -261,7 +262,7 @@ fn production_schedule_dispatches_and_csa_methodology_conflicts_fail() {
     let schedule = ScheduleImCalculator::from_registry_id("bcbs_iosco").unwrap();
     let im = schedule
         .calculate_netting_set_with_ngr(
-            &[(
+            &[ScheduleNettingPosition::new(
                 Money::from((100_i64, Currency::USD)),
                 Money::from((1_000_000_i64, Currency::USD)),
                 ScheduleAssetClass::InterestRate,

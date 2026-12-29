@@ -8,8 +8,9 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_margin::SimmVersion;
 use finstack_quant_margin::calculators::ImResult;
-use finstack_quant_margin::calculators::im::SimmCalculator;
-use finstack_quant_margin::calculators::im::schedule::{ScheduleAssetClass, ScheduleImCalculator};
+use finstack_quant_margin::calculators::im::{
+    ScheduleAssetClass, ScheduleImCalculator, ScheduleNettingPosition, SimmCalculator,
+};
 use finstack_quant_margin::types::{ClearingStatus, NettingSetId, OtcMarginSpec};
 
 /// Compute approximate SIMM for an explicitly selected netting set of instruments.
@@ -59,10 +60,7 @@ pub fn calculate_simm(
         .collect::<Result<Vec<_>>>()?;
     let mut calculator = SimmCalculator::new(version.unwrap_or_default())?;
     if let Some(days) = mpor_days {
-        if days == 0 {
-            return Err(Error::Validation("SIMM MPOR must be positive".into()));
-        }
-        calculator = calculator.with_mpor(days);
+        calculator = calculator.with_mpor(days)?;
     }
     calculator.calculate_netting_set(marginable, market, as_of, currency)
 }
@@ -181,7 +179,7 @@ pub fn calculate_schedule_im(
                 notional.currency()
             )));
         }
-        inputs.push((mark, notional, class, years));
+        inputs.push(ScheduleNettingPosition::new(mark, notional, class, years));
     }
     ScheduleImCalculator::from_registry_id("bcbs_iosco")?
         .calculate_netting_set_with_ngr(&inputs, as_of)?

@@ -9,7 +9,75 @@ use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, adjust, calendar_by_id_strict,
 };
 use finstack_quant_core::money::Money;
+use std::collections::BTreeSet;
 use tracing::debug;
+
+/// Tracks settled variation-margin collateral separately from agreed in-flight
+/// transfers awaiting settlement on `settlement_date`.
+///
+/// Agreed calls are credited immediately in [`Self::credited_balance`] per
+/// ISDA 2016 VM CSA pending-transfer rules (preventing duplicate calls and
+/// oscillation under `settlement_lag >= 2`), while [`Self::settled_collateral`]
+/// only updates once `settlement_date <= call_date`.
+#[derive(Debug, Clone)]
+struct VmSettlementLedger {
+    settled_collateral: Money,
+    pending_transfers: Vec<(Date, Money)>,
+}
+
+impl VmSettlementLedger {
+    fn new(initial_collateral: Money) -> Self {
+        Self {
+            settled_collateral: initial_collateral,
+            pending_transfers: Vec::new(),
+        }
+    }
+
+    fn settle_due(&mut self, call_date: Date) -> Result<()> {
+        let mut remaining = Vec::with_capacity(self.pending_transfers.len());
+        for (settlement_date, delta) in self.pending_transfers.drain(..) {
+            if settlement_date <= call_date {
+                self.settled_collateral = self.settled_collateral.checked_add(delta)?;
+            } else {
+                remaining.push((settlement_date, delta));
+            }
+        }
+        self.pending_transfers = remaining;
+        Ok(())
+    }
+
+    fn credited_balance(&self) -> Result<Money> {
+        let mut total = self.settled_collateral;
+        for &(_, delta) in &self.pending_transfers {
+            total = total.checked_add(delta)?;
+        }
+        Ok(total)
+    }
+
+    fn record_transfer(
+        &mut self,
+        call_date: Date,
+        settlement_date: Date,
+        signed_delta: Money,
+    ) -> Result<()> {
+        if settlement_date <= call_date {
+            self.settled_collateral = self.settled_collateral.checked_add(signed_delta)?;
+        } else {
+            self.pending_transfers.push((settlement_date, signed_delta));
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn settled_balance(&self) -> Money {
+        self.settled_collateral
+    }
+
+    #[cfg(test)]
+    fn pending_count(&self) -> usize {
+        self.pending_transfers.len()
+    }
+}
 
 /// Variation margin calculation result.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -17,7 +85,7 @@ use tracing::debug;
 pub struct VmResult {
     /// Call date: the requested valuation date rolled to the next business
     /// day of the CSA calendar (Following) when it is not one.
-    #[schemars(with = "String")]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
 
     /// Gross mark-to-market exposure
@@ -33,7 +101,7 @@ pub struct VmResult {
     pub collect_amount: Money,
 
     /// Settlement date for the margin transfer
-    #[schemars(with = "String")]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub settlement_date: Date,
 
     /// CSA threshold applied symmetrically to `|gross_exposure|`, in the CSA
@@ -156,6 +224,12 @@ impl VmCalculator {
     }
 
     /// Create a new VM calculator with the given CSA specification.
+    ///
+    /// # Arguments
+    ///
+    /// * `csa` - CSA specification supplying the base currency, holiday
+    ///   calendar, VM threshold, MTA, rounding increment, independent amount,
+    ///   call frequency, and settlement lag.
     #[must_use]
     pub fn new(csa: CsaSpec) -> Self {
         Self { csa }
@@ -227,30 +301,94 @@ impl VmCalculator {
 
     /// Generate a series of margin calls from an exposure time series.
     ///
+    /// Enforces the CSA's [`MarginTenor`] call frequency and tracks settled
+    /// collateral separately from in-flight agreed transfers settling at
+    /// `call_date + settlement_lag` business days. Pending agreed calls are
+    /// credited in the effective collateral balance per ISDA 2016 VM CSA
+    /// pending-transfer conventions so multi-day settlement lags (`T+2` or
+    /// longer) do not double-call or oscillate before settlement.
+    ///
     /// # Arguments
     ///
-    /// * `exposures` - Time series of (valuation date, exposure) pairs in the
-    ///   CSA base currency, processed in the order given. Each date is rolled
-    ///   Following on the CSA calendar, as in [`Self::calculate`]; two
-    ///   observations that roll onto the same business day each produce
-    ///   their own call, the later netting against the collateral the earlier
-    ///   one moved.
-    /// * `initial_collateral` - Signed collateral balance: positive held, negative posted.
+    /// * `exposures` - Time series of `(valuation_date, exposure)` pairs in the
+    ///   CSA base currency with strictly increasing valuation dates. Each date
+    ///   is rolled Following on the CSA calendar, as in [`Self::calculate`].
+    ///   Under periodic tenors (`Daily`, `Weekly`, `Monthly`), only
+    ///   observations whose effective call date falls on a scheduled call date
+    ///   from [`Self::margin_call_dates`] (at most once per scheduled call
+    ///   date) are evaluated; under [`MarginTenor::OnDemand`], every
+    ///   observation is evaluated.
+    /// * `initial_collateral` - Initial settled signed collateral balance in
+    ///   the CSA base currency: positive held, negative posted.
     ///
     /// # Returns
     ///
     /// Vector of [`MarginCall`] events, each dated on a business day of the
     /// CSA calendar.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the CSA or its calendar is invalid, if
+    /// `initial_collateral` or any exposure (including on off-schedule days)
+    /// is not in the CSA base currency, or if `exposures` dates are not
+    /// strictly increasing.
     pub fn generate_margin_calls(
         &self,
         exposures: &[(Date, Money)],
         initial_collateral: Money,
     ) -> Result<Vec<MarginCall>> {
-        let mut calls = Vec::new();
-        let mut current_collateral = initial_collateral;
+        self.csa.validate()?;
+        self.calendar_for_csa()?;
+        crate::metrics::ensure_same_currency(
+            "VM collateral",
+            self.csa.base_currency,
+            initial_collateral.currency(),
+        )?;
+        let (Some(&(first_date, _)), Some(&(last_val_date, _))) =
+            (exposures.first(), exposures.last())
+        else {
+            return Ok(Vec::new());
+        };
+        for pair in exposures.windows(2) {
+            if pair[1].0 <= pair[0].0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "VM exposures must have strictly increasing valuation dates: {} is not after {}",
+                    pair[1].0, pair[0].0
+                )));
+            }
+        }
+        for &(_, exposure) in exposures {
+            crate::metrics::ensure_same_currency(
+                "VM exposure",
+                self.csa.base_currency,
+                exposure.currency(),
+            )?;
+        }
 
-        for (date, exposure) in exposures {
-            let result = self.calculate(*exposure, current_collateral, *date)?;
+        let mut scheduled = if matches!(self.csa.vm_params.frequency, MarginTenor::OnDemand) {
+            None
+        } else {
+            let last_call_date = self.adjust_to_business_day(last_val_date)?;
+            Some(
+                self.margin_call_dates(first_date, last_call_date)?
+                    .into_iter()
+                    .collect::<BTreeSet<Date>>(),
+            )
+        };
+
+        let mut calls = Vec::new();
+        let mut ledger = VmSettlementLedger::new(initial_collateral);
+
+        for &(val_date, exposure) in exposures {
+            let call_date = self.adjust_to_business_day(val_date)?;
+            if let Some(ref mut dates) = scheduled
+                && !dates.remove(&call_date)
+            {
+                continue;
+            }
+            ledger.settle_due(call_date)?;
+            let credited_collateral = ledger.credited_balance()?;
+            let result = self.calculate(exposure, credited_collateral, val_date)?;
 
             if result.requires_call() {
                 let settlement_date = result.settlement_date;
@@ -261,22 +399,26 @@ impl VmCalculator {
                         result.date,
                         settlement_date,
                         result.post_amount,
-                        *exposure,
+                        exposure,
                         self.csa.vm_params.threshold,
                         self.csa.vm_params.mta,
                     ));
-                    current_collateral = current_collateral.checked_sub(result.post_amount)?;
+                    ledger.record_transfer(
+                        result.date,
+                        settlement_date,
+                        result.post_amount.checked_neg(),
+                    )?;
                 } else if result.collect_amount.amount() > 0.0 {
                     debug!(date = %result.date, amount = result.collect_amount.amount(), "VM collect margin call");
                     calls.push(MarginCall::vm_collect(
                         result.date,
                         settlement_date,
                         result.collect_amount,
-                        *exposure,
+                        exposure,
                         self.csa.vm_params.threshold,
                         self.csa.vm_params.mta,
                     ));
-                    current_collateral = current_collateral.checked_add(result.collect_amount)?;
+                    ledger.record_transfer(result.date, settlement_date, result.collect_amount)?;
                 }
             }
         }
@@ -284,12 +426,43 @@ impl VmCalculator {
         Ok(calls)
     }
 
-    /// Generate margin call dates based on frequency.
+    /// Generate contractual margin call business dates within an inclusive window.
+    ///
+    /// Every returned date is a business day on the CSA calendar satisfying
+    /// `start <= date <= end`. Weekend-only or holiday-only windows return an
+    /// empty vector rather than rolling past `end`.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Inclusive start date of the schedule window (and unadjusted
+    ///   cadence anchor for [`MarginTenor::Weekly`] and [`MarginTenor::Monthly`]).
+    /// * `end` - Inclusive end date of the schedule window; must satisfy
+    ///   `start <= end`.
+    ///
+    /// # Returns
+    ///
+    /// Chronologically ordered business days in `[start, end]` matching the
+    /// CSA's [`MarginTenor`]: every business day for `Daily`, weekly/monthly
+    /// Following-adjusted anchor dates inside `[start, end]` for `Weekly` and
+    /// `Monthly`, or the first (`Following`) and last (`Preceding`) business
+    /// days in `[start, end]` for `OnDemand`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `start > end`, if the CSA holiday
+    /// calendar is not registered, or if calendar arithmetic overflows.
     pub fn margin_call_dates(&self, start: Date, end: Date) -> Result<Vec<Date>> {
+        let cal = self.calendar_for_csa()?;
+        if start > end {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "VM margin_call_dates requires start ({start}) <= end ({end})"
+            )));
+        }
+
         let mut dates = Vec::new();
-        let adjusted_start = self.adjust_to_business_day(start)?;
+        let adjusted_start = adjust(start, BusinessDayConvention::Following, cal)?;
         if matches!(self.csa.vm_params.frequency, MarginTenor::OnDemand) {
-            let adjusted_end = self.adjust_to_business_day(end)?;
+            let adjusted_end = adjust(end, BusinessDayConvention::Preceding, cal)?;
             if adjusted_start > adjusted_end {
                 return Ok(dates);
             }
@@ -303,7 +476,7 @@ impl VmCalculator {
             let mut current = adjusted_start;
             while current <= end {
                 dates.push(current);
-                current = self.add_business_days(current, 1)?;
+                current = current.add_business_days(1, cal)?;
             }
             return Ok(dates);
         }
@@ -314,15 +487,21 @@ impl VmCalculator {
         let mut period = 0_i32;
         loop {
             let contractual = match self.csa.vm_params.frequency {
-                MarginTenor::Weekly => start + time::Duration::weeks(i64::from(period)),
+                MarginTenor::Weekly => {
+                    let Some(date) = start.checked_add(time::Duration::weeks(i64::from(period)))
+                    else {
+                        break;
+                    };
+                    date
+                }
                 MarginTenor::Monthly => start.add_months(period)?,
                 MarginTenor::Daily | MarginTenor::OnDemand => return Ok(dates),
             };
             if contractual > end {
                 break;
             }
-            let adjusted = self.adjust_to_business_day(contractual)?;
-            if dates.last().copied() != Some(adjusted) {
+            let adjusted = adjust(contractual, BusinessDayConvention::Following, cal)?;
+            if adjusted <= end && dates.last().copied() != Some(adjusted) {
                 dates.push(adjusted);
             }
             period = period.checked_add(1).ok_or_else(|| {
@@ -727,6 +906,292 @@ mod tests {
         let calc = VmCalculator::new(csa);
         assert!(
             calc.margin_call_dates(test_date(2025, 1, 17), test_date(2025, 1, 24))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn settlement_ledger_separates_settled_from_pending_until_settlement_date() {
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+        let mut ledger = VmSettlementLedger::new(usd(0));
+
+        // T+0 settles immediately into settled_balance with zero pending transfers.
+        ledger
+            .record_transfer(test_date(2025, 1, 13), test_date(2025, 1, 13), usd(500_000))
+            .expect("t+0 record");
+        assert_eq!(ledger.settled_balance(), usd(500_000));
+        assert_eq!(ledger.credited_balance().expect("credited"), usd(500_000));
+        assert_eq!(ledger.pending_count(), 0);
+
+        // T+2 agreed call on Mon 2025-01-13 settles Wed 2025-01-15:
+        // credited immediately, NOT settled on Mon or Tue, settles on Wed.
+        ledger
+            .record_transfer(
+                test_date(2025, 1, 13),
+                test_date(2025, 1, 15),
+                usd(2_000_000),
+            )
+            .expect("t+2 record");
+        assert_eq!(ledger.settled_balance(), usd(500_000));
+        assert_eq!(ledger.credited_balance().expect("credited"), usd(2_500_000));
+        assert_eq!(ledger.pending_count(), 1);
+
+        ledger.settle_due(test_date(2025, 1, 14)).expect("tue");
+        assert_eq!(ledger.settled_balance(), usd(500_000));
+        assert_eq!(ledger.credited_balance().expect("credited"), usd(2_500_000));
+        assert_eq!(ledger.pending_count(), 1);
+
+        ledger.settle_due(test_date(2025, 1, 15)).expect("wed");
+        assert_eq!(ledger.settled_balance(), usd(2_500_000));
+        assert_eq!(ledger.credited_balance().expect("credited"), usd(2_500_000));
+        assert_eq!(ledger.pending_count(), 0);
+    }
+
+    #[test]
+    fn generate_margin_calls_t0_and_t2_settlement_lags_do_not_double_call() {
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+
+        // T+0: settlement_date equals call_date.
+        let mut csa_t0 = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
+        csa_t0.vm_params.settlement_lag = 0;
+        csa_t0.vm_params.mta = usd(0);
+        let calls_t0 = VmCalculator::new(csa_t0)
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 13), usd(2_000_000)),
+                    (test_date(2025, 1, 14), usd(2_000_000)),
+                ],
+                usd(0),
+            )
+            .expect("t+0 calls");
+        assert_eq!(calls_t0.len(), 1);
+        assert_eq!(calls_t0[0].call_date, test_date(2025, 1, 13));
+        assert_eq!(calls_t0[0].settlement_date, test_date(2025, 1, 13));
+        assert_eq!(calls_t0[0].amount, usd(2_000_000));
+
+        // T+2: flat exposure over 5 days issues exactly 1 call (never double-calls or oscillates),
+        // and incremental step-up on Tuesday issues only the incremental 1M delta.
+        let mut csa_t2 = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
+        csa_t2.vm_params.settlement_lag = 2;
+        csa_t2.vm_params.mta = usd(0);
+        let calc_t2 = VmCalculator::new(csa_t2);
+
+        let flat_calls = calc_t2
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 13), usd(2_000_000)),
+                    (test_date(2025, 1, 14), usd(2_000_000)),
+                    (test_date(2025, 1, 15), usd(2_000_000)),
+                    (test_date(2025, 1, 16), usd(2_000_000)),
+                    (test_date(2025, 1, 17), usd(2_000_000)),
+                ],
+                usd(0),
+            )
+            .expect("flat t+2");
+        assert_eq!(flat_calls.len(), 1);
+        assert_eq!(flat_calls[0].call_date, test_date(2025, 1, 13));
+        assert_eq!(flat_calls[0].settlement_date, test_date(2025, 1, 15));
+        assert_eq!(flat_calls[0].amount, usd(2_000_000));
+
+        let step_calls = calc_t2
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 13), usd(2_000_000)),
+                    (test_date(2025, 1, 14), usd(3_000_000)),
+                    (test_date(2025, 1, 15), usd(3_000_000)),
+                ],
+                usd(0),
+            )
+            .expect("step t+2");
+        assert_eq!(step_calls.len(), 2);
+        assert_eq!(step_calls[0].call_date, test_date(2025, 1, 13));
+        assert_eq!(step_calls[0].settlement_date, test_date(2025, 1, 15));
+        assert_eq!(step_calls[0].amount, usd(2_000_000));
+        assert_eq!(step_calls[1].call_date, test_date(2025, 1, 14));
+        assert_eq!(step_calls[1].settlement_date, test_date(2025, 1, 16));
+        assert_eq!(step_calls[1].amount, usd(1_000_000));
+    }
+
+    #[test]
+    fn generate_margin_calls_enforces_weekly_and_monthly_frequencies() {
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+
+        let mut weekly_csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
+        weekly_csa.vm_params.frequency = MarginTenor::Weekly;
+        weekly_csa.vm_params.mta = usd(0);
+        let weekly_calc = VmCalculator::new(weekly_csa);
+        let weekly_calls = weekly_calc
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 6), usd(1_000_000)),  // Mon (call)
+                    (test_date(2025, 1, 7), usd(2_000_000)),  // Tue (off-schedule)
+                    (test_date(2025, 1, 8), usd(3_000_000)),  // Wed (off-schedule)
+                    (test_date(2025, 1, 13), usd(4_000_000)), // Next Mon (call)
+                    (test_date(2025, 1, 14), usd(5_000_000)), // Tue (off-schedule)
+                ],
+                usd(0),
+            )
+            .expect("weekly calls");
+        assert_eq!(weekly_calls.len(), 2);
+        assert_eq!(weekly_calls[0].call_date, test_date(2025, 1, 6));
+        assert_eq!(weekly_calls[0].amount, usd(1_000_000));
+        assert_eq!(weekly_calls[1].call_date, test_date(2025, 1, 13));
+        assert_eq!(weekly_calls[1].amount, usd(3_000_000));
+
+        // Wrong currency on a skipped off-frequency day must still fail up-front validation.
+        let bad_currency_err = weekly_calc
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 6), usd(1_000_000)),
+                    (
+                        test_date(2025, 1, 7),
+                        Money::from((2_000_000_i64, Currency::EUR)),
+                    ),
+                ],
+                usd(0),
+            )
+            .expect_err("wrong currency on off-frequency day must error");
+        assert!(bad_currency_err.to_string().contains("currency"));
+
+        let mut monthly_csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
+        monthly_csa.vm_params.frequency = MarginTenor::Monthly;
+        monthly_csa.vm_params.mta = usd(0);
+        let monthly_calls = VmCalculator::new(monthly_csa)
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 31), usd(1_000_000)),
+                    (test_date(2025, 2, 14), usd(5_000_000)), // mid-month skipped
+                    (test_date(2025, 2, 28), usd(2_500_000)),
+                    (test_date(2025, 3, 14), usd(6_000_000)), // mid-month skipped
+                    (test_date(2025, 3, 31), usd(1_500_000)),
+                ],
+                usd(0),
+            )
+            .expect("monthly calls");
+        assert_eq!(monthly_calls.len(), 3);
+        assert_eq!(monthly_calls[0].call_date, test_date(2025, 1, 31));
+        assert_eq!(monthly_calls[0].amount, usd(1_000_000));
+        assert_eq!(monthly_calls[1].call_date, test_date(2025, 2, 28));
+        assert_eq!(monthly_calls[1].amount, usd(1_500_000));
+        assert_eq!(monthly_calls[2].call_date, test_date(2025, 3, 31));
+        assert_eq!(
+            monthly_calls[2].call_type,
+            MarginCallType::VariationMarginPost
+        );
+        assert_eq!(monthly_calls[2].amount, usd(1_000_000));
+    }
+
+    #[test]
+    fn generate_margin_calls_validates_dates_and_empty_inputs_up_front() {
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+        let calc = VmCalculator::new(CsaSpec::usd_regulatory("USD-OIS").expect("registry"));
+
+        // Empty exposures with valid CSA and currency succeeds cleanly.
+        assert!(
+            calc.generate_margin_calls(&[], usd(0))
+                .expect("empty exposures")
+                .is_empty()
+        );
+
+        // Empty exposures with wrong initial_collateral currency fails.
+        assert!(
+            calc.generate_margin_calls(&[], Money::from((0_i64, Currency::EUR)))
+                .is_err()
+        );
+
+        // Empty exposures with invalid CSA calendar fails.
+        let mut bad_csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
+        bad_csa.calendar_id = "missing-calendar".to_string();
+        assert!(
+            VmCalculator::new(bad_csa)
+                .generate_margin_calls(&[], usd(0))
+                .is_err()
+        );
+
+        // Duplicate valuation dates fail.
+        let dup_err = calc
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 15), usd(1_000_000)),
+                    (test_date(2025, 1, 15), usd(2_000_000)),
+                ],
+                usd(0),
+            )
+            .expect_err("duplicate dates must fail");
+        assert!(dup_err.to_string().contains("strictly increasing"));
+
+        // Decreasing valuation dates fail.
+        let dec_err = calc
+            .generate_margin_calls(
+                &[
+                    (test_date(2025, 1, 16), usd(1_000_000)),
+                    (test_date(2025, 1, 15), usd(2_000_000)),
+                ],
+                usd(0),
+            )
+            .expect_err("decreasing dates must fail");
+        assert!(dec_err.to_string().contains("strictly increasing"));
+    }
+
+    #[test]
+    fn margin_call_dates_enforces_inclusive_window_and_on_demand_weekends() {
+        let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
+        csa.vm_params.frequency = MarginTenor::OnDemand;
+        let on_demand = VmCalculator::new(csa);
+
+        // Weekend-only window returns empty (never rolls past end).
+        assert_eq!(
+            on_demand
+                .margin_call_dates(test_date(2025, 1, 11), test_date(2025, 1, 12))
+                .expect("Sat..Sun"),
+            Vec::<Date>::new()
+        );
+        // Single USNY holiday returns empty.
+        assert_eq!(
+            on_demand
+                .margin_call_dates(test_date(2025, 7, 4), test_date(2025, 7, 4))
+                .expect("July 4 holiday"),
+            Vec::<Date>::new()
+        );
+        // Fri..Sun returns [Fri]; Sat..Mon returns [Mon]; Fri..Tue returns [Fri, Tue].
+        assert_eq!(
+            on_demand
+                .margin_call_dates(test_date(2025, 1, 10), test_date(2025, 1, 12))
+                .expect("Fri..Sun"),
+            vec![test_date(2025, 1, 10)]
+        );
+        assert_eq!(
+            on_demand
+                .margin_call_dates(test_date(2025, 1, 11), test_date(2025, 1, 13))
+                .expect("Sat..Mon"),
+            vec![test_date(2025, 1, 13)]
+        );
+        assert_eq!(
+            on_demand
+                .margin_call_dates(test_date(2025, 1, 10), test_date(2025, 1, 14))
+                .expect("Fri..Tue"),
+            vec![test_date(2025, 1, 10), test_date(2025, 1, 14)]
+        );
+        // Reversed window is rejected.
+        assert!(
+            on_demand
+                .margin_call_dates(test_date(2025, 1, 15), test_date(2025, 1, 14))
+                .is_err()
+        );
+
+        // Weekly holiday rolling at window end (2025-07-04 -> 2025-07-07) must not exceed end.
+        let mut weekly_csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
+        weekly_csa.vm_params.frequency = MarginTenor::Weekly;
+        let weekly = VmCalculator::new(weekly_csa);
+        assert_eq!(
+            weekly
+                .margin_call_dates(test_date(2025, 6, 27), test_date(2025, 7, 4))
+                .expect("weekly bounded at holiday"),
+            vec![test_date(2025, 6, 27)]
+        );
+        assert!(
+            weekly
+                .margin_call_dates(test_date(2025, 7, 11), test_date(2025, 6, 27))
                 .is_err()
         );
     }

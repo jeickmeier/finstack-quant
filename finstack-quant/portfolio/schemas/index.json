@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/csr_quote_delta.schema.json",
-      "bytes": 58212,
+      "bytes": 58180,
       "kind": "output",
       "path": "schemas/portfolio/1/csr_quote_delta.schema.json",
       "summary": "Ordinary non-securitisation CSR sensitivities and signed issuer CDS quote reprices.",
@@ -218,7 +218,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/girr_quote_delta.schema.json",
-      "bytes": 70224,
+      "bytes": 70192,
       "kind": "output",
       "path": "schemas/portfolio/1/girr_quote_delta.schema.json",
       "summary": "Ordinary GIRR regulatory inputs and their signed position-level quote reprices.",
@@ -317,7 +317,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_frtb_sensitivities_result.schema.json",
-      "bytes": 89973,
+      "bytes": 89941,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_frtb_sensitivities_result.schema.json",
       "summary": "Qualified ordinary portfolio delta grids, evidence and position coverage.",

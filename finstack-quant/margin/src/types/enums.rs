@@ -158,7 +158,7 @@ impl std::str::FromStr for ImMethodology {
     schemars::JsonSchema,
 )]
 #[non_exhaustive]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClearingStatus {
     /// Bilateral (uncleared) trade governed by CSA
     ///
@@ -241,5 +241,21 @@ mod tests {
         assert_eq!(MarginTenor::default(), MarginTenor::Daily);
         assert_eq!(ImMethodology::default(), ImMethodology::Simm);
         assert_eq!(ClearingStatus::default(), ClearingStatus::Bilateral);
+    }
+
+    #[test]
+    fn clearing_status_rejects_unknown_fields() {
+        let err = serde_json::from_str::<ClearingStatus>(r#"{"cleared":{"ccp":"LCH","extra":1}}"#)
+            .expect_err("unknown field in ClearingStatus::Cleared must fail");
+        assert!(err.to_string().contains("unknown field"), "{err}");
+
+        let valid: ClearingStatus =
+            serde_json::from_str(r#"{"cleared":{"ccp":"LCH"}}"#).expect("valid cleared status");
+        assert_eq!(
+            valid,
+            ClearingStatus::Cleared {
+                ccp: "LCH".to_string()
+            }
+        );
     }
 }

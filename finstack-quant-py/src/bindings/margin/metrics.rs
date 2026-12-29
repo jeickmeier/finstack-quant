@@ -5,17 +5,12 @@
 //! each as the class constructor (the documented host idiom for
 //! compute-on-construct value objects).
 
+use super::frame::money;
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::errors::core_to_py;
-use finstack_quant_core::money::Money;
 use pyo3::prelude::*;
-
-fn money(amount: f64, currency: &Bound<'_, PyAny>) -> PyResult<Money> {
-    Money::new(amount, extract_currency(currency)?).map_err(core_to_py)
-}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginUtilization")]
 #[pyclass(name = "MarginUtilization", module = "finstack_quant.margin", frozen)]
@@ -46,10 +41,11 @@ impl PyMarginUtilization {
         required_amount: f64,
         currency: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
+        let ccy = extract_currency(currency)?;
         Ok(Self {
             inner: finstack_quant_margin::metrics::MarginUtilization::new(
-                money(posted_amount, currency)?,
-                money(required_amount, currency)?,
+                money(posted_amount, ccy)?,
+                money(required_amount, ccy)?,
             )
             .map_err(core_to_py)?,
         })
@@ -69,17 +65,11 @@ impl PyMarginUtilization {
     }
 }
 
-impl PyMarginUtilization {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyMarginUtilization,
     "MarginUtilization",
-    module = "finstack_quant.margin._metrics"
+    module = "finstack_quant.margin._metrics",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "ExcessCollateral")]
@@ -111,10 +101,11 @@ impl PyExcessCollateral {
         required_value: f64,
         currency: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
+        let ccy = extract_currency(currency)?;
         Ok(Self {
             inner: finstack_quant_margin::metrics::ExcessCollateral::new(
-                money(collateral_value, currency)?,
-                money(required_value, currency)?,
+                money(collateral_value, ccy)?,
+                money(required_value, ccy)?,
             )
             .map_err(core_to_py)?,
         })
@@ -136,17 +127,11 @@ impl PyExcessCollateral {
     }
 }
 
-impl PyExcessCollateral {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyExcessCollateral,
     "ExcessCollateral",
-    module = "finstack_quant.margin._metrics"
+    module = "finstack_quant.margin._metrics",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "MarginFundingCost")]
@@ -182,7 +167,7 @@ impl PyMarginFundingCost {
     ) -> PyResult<Self> {
         Ok(Self {
             inner: finstack_quant_margin::metrics::MarginFundingCost::calculate(
-                money(margin_posted, currency)?,
+                money(margin_posted, extract_currency(currency)?)?,
                 funding_rate,
                 collateral_rate,
             )
@@ -209,17 +194,11 @@ impl PyMarginFundingCost {
     }
 }
 
-impl PyMarginFundingCost {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyMarginFundingCost,
     "MarginFundingCost",
-    module = "finstack_quant.margin._metrics"
+    module = "finstack_quant.margin._metrics",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._metrics", "Haircut01")]
@@ -253,7 +232,7 @@ impl PyHaircut01 {
     ) -> PyResult<Self> {
         Ok(Self {
             inner: finstack_quant_margin::metrics::Haircut01::calculate(
-                money(collateral_value, currency)?,
+                money(collateral_value, extract_currency(currency)?)?,
                 current_haircut,
             )
             .map_err(core_to_py)?,
@@ -266,17 +245,11 @@ impl PyHaircut01 {
     }
 }
 
-impl PyHaircut01 {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyHaircut01,
     "Haircut01",
-    module = "finstack_quant.margin._metrics"
+    module = "finstack_quant.margin._metrics",
+    table = to_table
 );
 
 /// Register metric classes.

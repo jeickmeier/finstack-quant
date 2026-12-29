@@ -65,11 +65,11 @@ impl std::str::FromStr for MarginCallType {
 #[serde(deny_unknown_fields)]
 pub struct MarginCall {
     /// Date the margin call is issued
-    #[schemars(with = "String", extend("format" = "date"))]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub call_date: Date,
 
     /// Settlement date for the margin transfer
-    #[schemars(with = "String", extend("format" = "date"))]
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub settlement_date: Date,
 
     /// Type of margin call
@@ -94,6 +94,15 @@ pub struct MarginCall {
 
 impl MarginCall {
     /// Create a variation margin payment by the desk.
+    ///
+    /// # Arguments
+    ///
+    /// * `call_date` - CSA business date on which the margin call is issued.
+    /// * `settlement_date` - CSA business date on which the transfer settles.
+    /// * `amount` - Nonnegative cash amount paid by the desk in the CSA currency.
+    /// * `mtm_trigger` - Signed mark-to-market exposure that triggered the call.
+    /// * `threshold` - CSA threshold in effect when the call was computed.
+    /// * `mta` - CSA minimum transfer amount stored in `mta_applied`.
     #[must_use]
     pub fn vm_post(
         call_date: Date,
@@ -116,6 +125,15 @@ impl MarginCall {
     }
 
     /// Create a variation margin collection by the desk.
+    ///
+    /// # Arguments
+    ///
+    /// * `call_date` - CSA business date on which the margin call is issued.
+    /// * `settlement_date` - CSA business date on which the transfer settles.
+    /// * `amount` - Nonnegative cash amount received by the desk in the CSA currency.
+    /// * `mtm_trigger` - Signed mark-to-market exposure that triggered the call.
+    /// * `threshold` - CSA threshold in effect when the call was computed.
+    /// * `mta` - CSA minimum transfer amount stored in `mta_applied`.
     #[must_use]
     pub fn vm_collect(
         call_date: Date,

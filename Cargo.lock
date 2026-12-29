@@ -1051,7 +1051,6 @@ name = "finstack-quant-margin"
 version = "0.11.0"
 dependencies = [
  "finstack-quant-core",
- "finstack-quant-test-utils",
  "jsonschema",
  "schemars",
  "serde",

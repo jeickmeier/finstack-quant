@@ -71,7 +71,7 @@ class SimmSensitivities:
         ----------
         json : str
             JSON string produced by ``to_json`` or by Rust
-            ``SimmSensitivities::to_json_pretty``. Tuple-keyed Rust maps are
+            ``SimmSensitivities::to_json``. Tuple-keyed Rust maps are
             represented as arrays such as ``[currency, tenor, amount]``.
 
         Returns
@@ -98,12 +98,12 @@ class SimmSensitivities:
 
     def to_json(self) -> str:
         """
-        Serialize sensitivities to the canonical pretty-printed JSON shape.
+        Serialize sensitivities to the canonical compact JSON shape.
 
         Returns
         -------
         str
-            JSON string containing all populated buckets and the base currency.
+            Compact JSON string containing all populated buckets and the base currency.
 
         Raises
         ------
@@ -150,8 +150,10 @@ class SimmSensitivities:
         Raises
         ------
         ValueError
-            If a risk class, kind, sector or currency is unknown, a required
-            column or value is missing, or a curvature row is invalid.
+            If a risk class, kind, sector, tenor, commodity bucket or currency
+            is unknown, a required column or value is missing, an FX vega pair
+            repeats the same currency, an identifier is blank, an amount or sum
+            is non-finite, or a curvature row is invalid.
         TypeError
             If ``frame`` is not a pandas/Polars DataFrame or Arrow table.
 
@@ -228,7 +230,8 @@ class SimmSensitivities:
         name : str
             Issuer, index, or reference-entity identifier.
         tenor : str
-            SIMM credit tenor bucket, such as ``"5Y"``.
+            SIMM credit tenor bucket (``"1Y"``, ``"2Y"``, ``"3Y"``, ``"5Y"``,
+            or ``"10Y"``).
         amount : float
             Signed CS01-style currency amount per 1bp move, in
             ``base_currency``.
@@ -252,7 +255,8 @@ class SimmSensitivities:
         name : str
             Issuer, index, or reference-entity identifier.
         tenor : str
-            SIMM credit tenor bucket, such as ``"5Y"``.
+            SIMM credit tenor bucket (``"1Y"``, ``"2Y"``, ``"3Y"``, ``"5Y"``,
+            or ``"10Y"``).
         amount : float
             Signed sigma times dPV/dsigma in base_currency, before HVR, VRW
             and concentration. Non-IR sigma follows SIMM paragraph 10(b).
@@ -280,7 +284,8 @@ class SimmSensitivities:
         name : str
             Securitization or other explicitly non-qualifying exposure identifier.
         tenor : str
-            SIMM credit tenor bucket, such as ``"5Y"``.
+            SIMM credit tenor bucket (``"1Y"``, ``"2Y"``, ``"3Y"``, ``"5Y"``,
+            or ``"10Y"``).
         amount : float
             Signed CS01-style currency amount per 1bp move, in
             ``base_currency``.
@@ -300,7 +305,8 @@ class SimmSensitivities:
         name : str
             Securitization or other explicitly non-qualifying exposure identifier.
         tenor : str
-            SIMM credit tenor bucket, such as ``"5Y"``.
+            SIMM credit tenor bucket (``"1Y"``, ``"2Y"``, ``"3Y"``, ``"5Y"``,
+            or ``"10Y"``).
         amount : float
             Signed sigma times dPV/dsigma in base_currency, before HVR, VRW
             and concentration. Non-IR sigma follows SIMM paragraph 10(b).
@@ -380,9 +386,9 @@ class SimmSensitivities:
         Parameters
         ----------
         ccy1 : Currency | str
-            First currency in the FX pair.
+            First currency in the FX pair; must differ from ``ccy2`` (enforced by ``validate``).
         ccy2 : Currency | str
-            Second currency in the FX pair.
+            Second currency in the FX pair; must differ from ``ccy1`` (enforced by ``validate``).
         amount : float
             Signed sigma times dPV/dsigma in base_currency, before HVR, VRW
             and concentration. Non-IR sigma follows SIMM paragraph 10(b).
@@ -521,9 +527,10 @@ class SimmSensitivities:
         target_currency : Currency | str
             Target currency or ISO-4217 code the amounts should be expressed in.
         fx_rate : float
-            Value of one unit of the current ``base_currency`` in
-            ``target_currency``; every amount is multiplied by it while the
-            risk-factor keys are unchanged.
+            Positive finite value of one unit of the current ``base_currency``
+            in ``target_currency`` (must be ``1.0`` when
+            ``target_currency == base_currency``); every non-``fx_delta`` amount
+            is multiplied by it while risk-factor keys are unchanged.
 
         Returns
         -------
@@ -533,7 +540,13 @@ class SimmSensitivities:
         Raises
         ------
         ValueError
-            If ``target_currency`` is not a known currency code.
+            If ``target_currency`` is not a known currency code, ``fx_rate`` is
+            non-finite or ``<= 0.0``, ``target_currency == base_currency`` with
+            ``fx_rate != 1.0``, any stored amount is non-finite,
+            ``target_currency != base_currency`` with non-empty ``fx_delta``
+            (which requires valuation-level repricing with translation
+            exposure), or scaling overflows to non-finite or underflows a
+            nonzero amount to zero.
 
         Examples
         --------
@@ -606,9 +619,11 @@ class SimmSensitivities:
         Raises
         ------
         ValueError
-            Naming the offending map when a tenor is not a SIMM bucket, a
-            commodity bucket is unknown, an identifier is empty or an amount
-            is non-finite.
+            Naming the offending map when an IR tenor is not a 12-point SIMM
+            bucket, a credit tenor is not one of the 5 SIMM credit buckets
+            (``"1Y"``, ``"2Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``), an FX vega pair
+            repeats the same currency, a commodity bucket is unknown, an
+            identifier is empty, or an amount is non-finite.
 
         Examples
         --------
@@ -668,8 +683,11 @@ class SimmSensitivities:
         ``risk_class`` uses the SIMM labels ``interest_rate``,
         ``credit_qualifying``, ``credit_non_qualifying``, ``equity``,
         ``commodity`` and ``fx``. ``kind`` is ``delta``, ``vega`` or
-        ``curvature``; SIMM curvature is a single signed contribution per risk
-        class, not an up/down pair.
+        ``curvature``; SIMM curvature rows are expiry-resolved per-factor
+        inputs (``issuer`` = factor identity, ``bucket`` = curvature bucket,
+        ``tenor`` = optional risk tenor, ``expiry_tenor`` = option expiry,
+        ``amount`` = signed sigma times dPV/dsigma before scaling), not FRTB
+        up/down shock pairs.
 
         ``issuer`` carries the name axis: a currency code for IR and FX delta,
         a ``"CCY1/CCY2"`` pair for FX vega, an issuer or index for credit, an
@@ -784,7 +802,8 @@ class SimmCalculator:
         Raises
         ------
         ValueError
-            If the version is unknown or registry parameters cannot be loaded.
+            If the version is unknown, ``mpor_days`` is ``0``, or registry
+            parameters cannot be loaded.
         """
         ...
 
@@ -819,6 +838,41 @@ class SimmCalculator:
         >>> from finstack_quant.core.config import FinstackConfig
         >>> SimmCalculator.from_finstack_config("v2_6", FinstackConfig()).mpor_days
         10
+        """
+        ...
+
+    def with_mpor(self, days: int) -> SimmCalculator:
+        """
+        Return a copy of this calculator with a different margin period of risk.
+
+        Overrides the MPOR in business days stamped on results and used to scale
+        SIMM margins by ``sqrt(days / 10)``, preserving any config-overlay
+        parameters loaded via :meth:`from_finstack_config`.
+
+        Parameters
+        ----------
+        days : int
+            Positive margin period of risk in business days (ISDA SIMM standard is 10).
+
+        Returns
+        -------
+        SimmCalculator
+            Independent copy of this calculator with ``mpor_days == days``.
+
+        Raises
+        ------
+        ValueError
+            If ``days`` is ``0``.
+        OverflowError
+            If ``days`` is negative or exceeds the unsigned 32-bit range.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import SimmCalculator
+        >>> base = SimmCalculator("v2_6")
+        >>> scaled = base.with_mpor(days=20)
+        >>> (base.mpor_days, scaled.mpor_days)
+        (10, 20)
         """
         ...
 
@@ -936,8 +990,11 @@ class ScheduleImCalculator(_FactoryOnly):
 
         Raises
         ------
+        KeyError
+            If ``schedule_id`` does not match an entry in the embedded margin
+            registry.
         ValueError
-            If ``schedule_id`` is unknown or registry data is invalid.
+            If the embedded registry data is invalid.
 
         Examples
         --------
@@ -967,9 +1024,10 @@ class ScheduleImCalculator(_FactoryOnly):
 
         Raises
         ------
+        KeyError
+            If the merged registry has no ``bcbs_iosco`` schedule entry.
         ValueError
-            If the overlay is malformed or the merged registry has no
-            ``bcbs_iosco`` schedule.
+            If the config overlay is malformed or fails registry validation.
 
         Examples
         --------
@@ -1081,9 +1139,14 @@ class ScheduleImCalculator(_FactoryOnly):
         """
         Calculate schedule IM for a netting set using NGR.
 
-        Applies the BCBS-IOSCO reduction ``0.4 + 0.6 * NGR`` to the sum of trade-specific gross IM across the netting set. Each tuple
-        specifies ``(signed_mtm, gross_notional, asset_class, maturity_years)``
-        in the common reporting currency.
+        Applies the BCBS-IOSCO reduction ``0.4 + 0.6 * NGR`` to the sum of
+        trade-specific gross IM across the netting set. When gross positive MTM
+        is zero on a nonempty netting set (all positions have zero or negative
+        MTM), ``NGR = 1.0`` and 100% of gross IM is retained; when at least one
+        trade has positive MTM and net MTM is zero or negative, ``NGR = 0.0``
+        (40% of gross IM). Each tuple specifies
+        ``(signed_mtm, gross_notional, asset_class, maturity_years)`` in the
+        common reporting currency.
 
         Parameters
         ----------

@@ -4,6 +4,9 @@
 
 use super::add_on::asset_class_add_on;
 use super::types::{SaCcrAssetClass, SaCcrNettingSetConfig, SaCcrTrade};
+use crate::aggregation::{canonical_scaled_sum, min_or_nan};
+use finstack_quant_core::math::summation::scaled_sum;
+use finstack_quant_core::{Error, Result};
 use std::collections::BTreeMap;
 
 /// PFE multiplier floor per BCBS 279 paragraph 149.
@@ -27,31 +30,50 @@ const MULTIPLIER_FLOOR: f64 = 0.05;
 ///
 /// Tuple of `(multiplier, add_on_aggregate, add_on_by_asset_class)`.
 ///
+/// # Errors
+///
+/// Returns [`Error::Validation`] if any asset-class add-on is non-finite or
+/// negative, or if the aggregate add-on or `V - C` overflows to a non-finite
+/// value.
+///
 /// # References
 ///
 /// - BCBS 279 SA-CCR: `docs/REFERENCES.md#bcbs-279-saccr`
 pub(super) fn pfe(
     config: &SaCcrNettingSetConfig,
     trades: &[SaCcrTrade],
-) -> (f64, f64, BTreeMap<SaCcrAssetClass, f64>) {
+) -> Result<(f64, f64, BTreeMap<SaCcrAssetClass, f64>)> {
     // Compute add-on per asset class.
     let mut add_on_by_class = BTreeMap::new();
-    let mut add_on_aggregate = 0.0;
+    let mut add_on_terms = Vec::new();
     for &ac in SaCcrAssetClass::ALL {
         let ao = asset_class_add_on(ac, trades, config);
+        if !ao.is_finite() || ao < 0.0 {
+            return Err(Error::Validation(format!(
+                "SA-CCR add-on for {ac:?} produced invalid value {ao}"
+            )));
+        }
         if ao > 0.0 {
             add_on_by_class.insert(ac, ao);
-            add_on_aggregate += ao;
+            add_on_terms.push(ao);
         }
     }
+    let add_on_aggregate = scaled_sum(&add_on_terms).map_err(|_| {
+        Error::Validation("SA-CCR aggregate add-on overflowed to non-finite value".into())
+    })?;
 
     // Compute multiplier. Basel 279 para 149: the multiplier input is
     // V - C where C is *total* net collateral, i.e. VM + NICA.
-    let v: f64 = trades.iter().map(|t| t.mtm).sum();
-    let v_minus_c = v - config.collateral - config.nica;
+    let mut v_minus_c_terms = Vec::with_capacity(trades.len() + 2);
+    v_minus_c_terms.extend(trades.iter().map(|t| t.mtm));
+    v_minus_c_terms.push(-config.collateral);
+    v_minus_c_terms.push(-config.nica);
+    let v_minus_c = canonical_scaled_sum(&mut v_minus_c_terms).map_err(|_| {
+        Error::Validation("SA-CCR net exposure (V - C) overflowed to non-finite value".into())
+    })?;
     let mult = multiplier(v_minus_c, add_on_aggregate);
 
-    (mult, add_on_aggregate, add_on_by_class)
+    Ok((mult, add_on_aggregate, add_on_by_class))
 }
 
 /// PFE multiplier per BCBS 279 paragraph 149.
@@ -67,17 +89,23 @@ pub(super) fn pfe(
 ///
 /// # Returns
 ///
-/// PFE multiplier in `[0.05, 1.0]`.
+/// PFE multiplier in `[0.05, 1.0]`, or `f64::NAN` if either input is non-finite.
 ///
 /// # References
 ///
 /// - BCBS 279 SA-CCR: `docs/REFERENCES.md#bcbs-279-saccr`
 pub(super) fn multiplier(v_minus_c: f64, add_on: f64) -> f64 {
+    if !v_minus_c.is_finite() || !add_on.is_finite() {
+        return f64::NAN;
+    }
     if add_on <= 0.0 {
         return MULTIPLIER_FLOOR;
     }
-    let ratio = v_minus_c / (2.0 * (1.0 - MULTIPLIER_FLOOR) * add_on);
-    f64::min(
+    if v_minus_c >= 0.0 {
+        return 1.0;
+    }
+    let ratio = (v_minus_c / add_on) / (2.0 * (1.0 - MULTIPLIER_FLOOR));
+    min_or_nan(
         1.0,
         MULTIPLIER_FLOOR + (1.0 - MULTIPLIER_FLOOR) * ratio.exp(),
     )

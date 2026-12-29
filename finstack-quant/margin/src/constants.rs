@@ -58,8 +58,7 @@ impl MarginConstants {
             tenor_buckets: TenorBucketYears {
                 bucket_3m: tenor_buckets::BUCKET_3M,
             },
-            bcbs_iosco_schedule_id: crate::calculators::im::schedule::BCBS_IOSCO_SCHEDULE_ID
-                .to_string(),
+            bcbs_iosco_schedule_id: crate::calculators::im::BCBS_IOSCO_SCHEDULE_ID.to_string(),
             haircut_mpor_days: crate::calculators::im::HAIRCUT_MPOR_DAYS,
             simm_tenors: crate::types::SIMM_TENORS
                 .iter()

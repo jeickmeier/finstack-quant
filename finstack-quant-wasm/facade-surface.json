@@ -2624,39 +2624,61 @@
       "excessCollateralExcessFraction",
       "excessCollateralHasExcess",
       "excessCollateralHasShortfall",
+      "exposureDiagnostics",
+      "exposureProfile",
       "exposureProfileValidate",
+      "fundingConfig",
       "fundingConfigEffectiveBenefitBp",
       "haircut01",
       "haircut01HaircutBp",
       "imDecayProfileFactor",
       "imDecayProfileLinearToMaturity",
       "imDecayProfileSqrtTime",
+      "imProfile",
       "imProfileFromSimm",
       "imProfileTimes",
       "imProfileValidate",
+      "imProjectionSpec",
+      "imProjectionSpecValidate",
       "imResultBreakdownAmount",
       "imResultBreakdownKeys",
       "marginFundingCost",
       "marginFundingCostCostForPeriod",
       "marginFundingCostSpreadBp",
       "marginFundingCostSpreadRate",
+      "marginFundingSpreadDated",
+      "marginFundingSpreadFlat",
+      "marginFundingSpreadValidate",
       "marginUtilization",
       "marginUtilizationIsAdequate",
       "marginUtilizationRatio",
       "marginUtilizationShortfall",
       "nettingSetIdCounterpartyId",
+      "otcMarginSpecBaseCurrency",
       "otcMarginSpecBilateralSchedule",
       "otcMarginSpecBilateralSimm",
+      "otcMarginSpecCcp",
       "otcMarginSpecCleared",
+      "otcMarginSpecGetImMethodology",
+      "otcMarginSpecIsBilateral",
+      "otcMarginSpecIsCleared",
+      "otcMarginSpecUsdBilateral",
+      "otcMarginSpecValidate",
+      "otcMarginSpecValidateForCredit",
       "saCcrNettingSetConfigMargined",
       "saCcrNettingSetConfigUnmargined",
       "saCcrNettingSetConfigValidate",
+      "saCcrTrade",
       "schema",
+      "simmCurvatureSensitivity",
       "vmResultNetMargin",
       "vmResultRequiresCall"
     ]
   },
   "margin.drcPosition": {
+    "kind": "function"
+  },
+  "margin.otcMarginSpecBaseCurrency": {
     "kind": "function"
   },
   "margin.otcMarginSpecBilateralSimm": {
@@ -2665,7 +2687,28 @@
   "margin.otcMarginSpecBilateralSchedule": {
     "kind": "function"
   },
+  "margin.otcMarginSpecCcp": {
+    "kind": "function"
+  },
   "margin.otcMarginSpecCleared": {
+    "kind": "function"
+  },
+  "margin.otcMarginSpecGetImMethodology": {
+    "kind": "function"
+  },
+  "margin.otcMarginSpecIsBilateral": {
+    "kind": "function"
+  },
+  "margin.otcMarginSpecIsCleared": {
+    "kind": "function"
+  },
+  "margin.otcMarginSpecUsdBilateral": {
+    "kind": "function"
+  },
+  "margin.otcMarginSpecValidate": {
+    "kind": "function"
+  },
+  "margin.otcMarginSpecValidateForCredit": {
     "kind": "function"
   },
   "margin.computeBilateralXva": {
@@ -2749,7 +2792,7 @@
     "kind": "class",
     "constructor": true,
     "statics": ["fromFinstackConfig"],
-    "methods": ["calculateFromSensitivities", "free"],
+    "methods": ["calculateFromSensitivities", "free", "withMpor"],
     "getters": ["mporDays", "version"]
   },
   "margin.SimmSensitivities": {
@@ -2878,7 +2921,16 @@
   "margin.excessCollateralHasShortfall": {
     "kind": "function"
   },
+  "margin.exposureDiagnostics": {
+    "kind": "function"
+  },
+  "margin.exposureProfile": {
+    "kind": "function"
+  },
   "margin.exposureProfileValidate": {
+    "kind": "function"
+  },
+  "margin.fundingConfig": {
     "kind": "function"
   },
   "margin.fundingConfigEffectiveBenefitBp": {
@@ -2899,6 +2951,9 @@
   "margin.imDecayProfileSqrtTime": {
     "kind": "function"
   },
+  "margin.imProfile": {
+    "kind": "function"
+  },
   "margin.imProfileFromSimm": {
     "kind": "function"
   },
@@ -2906,6 +2961,12 @@
     "kind": "function"
   },
   "margin.imProfileValidate": {
+    "kind": "function"
+  },
+  "margin.imProjectionSpec": {
+    "kind": "function"
+  },
+  "margin.imProjectionSpecValidate": {
     "kind": "function"
   },
   "margin.imResultBreakdownAmount": {
@@ -2924,6 +2985,15 @@
     "kind": "function"
   },
   "margin.marginFundingCostSpreadRate": {
+    "kind": "function"
+  },
+  "margin.marginFundingSpreadDated": {
+    "kind": "function"
+  },
+  "margin.marginFundingSpreadFlat": {
+    "kind": "function"
+  },
+  "margin.marginFundingSpreadValidate": {
     "kind": "function"
   },
   "margin.marginUtilization": {
@@ -2948,6 +3018,12 @@
     "kind": "function"
   },
   "margin.saCcrNettingSetConfigValidate": {
+    "kind": "function"
+  },
+  "margin.saCcrTrade": {
+    "kind": "function"
+  },
+  "margin.simmCurvatureSensitivity": {
     "kind": "function"
   },
   "margin.vmResultNetMargin": {

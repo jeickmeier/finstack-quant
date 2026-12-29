@@ -158,7 +158,7 @@ fn bench_expiry_resolved_curvature(c: &mut Criterion) {
             .calculate_from_sensitivities(&sensitivities, Currency::USD, as_of)
             .expect("IR curvature");
         assert!((result.amount.amount() - expected).abs() < 1e-6);
-        assert!((result.breakdown["interest_rate_Curvature"].amount() - expected).abs() < 1e-6);
+        assert!((result.breakdown["IR_Curvature"].amount() - expected).abs() < 1e-6);
         group.bench_with_input(
             BenchmarkId::from_parameter(factor_count),
             &sensitivities,

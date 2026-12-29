@@ -1668,3 +1668,157 @@ fn unilateral_legs_match_closed_forms_on_the_host_fixture() {
     assert!(compute_fva(&profile, &discount, 25.0, 50.0).is_err());
     assert!(compute_cva(&profile, &hazard, &discount, 1.5).is_err());
 }
+
+#[test]
+fn h13c_xva_rejects_mismatched_curve_currency_and_future_base_dates() {
+    let as_of = date!(2025 - 01 - 01);
+    let profile = ExposureProfile {
+        as_of,
+        currency: Currency::USD,
+        basis: crate::xva::types::ExposureBasis::External {
+            source_id: "currency-check".into(),
+            policy_id: "unsecured".into(),
+        },
+        dates: vec![as_of, date!(2026 - 01 - 01)],
+        times: vec![0.0, 1.0],
+        mtm_values: vec![1e6, 1e6],
+        epe: vec![1e6, 1e6],
+        ene: vec![5e5, 5e5],
+        diagnostics: crate::xva::types::ExposureDiagnostics {
+            total_time_points: 2,
+            ..Default::default()
+        },
+    };
+    let usd_discount = DiscountCurve::flat(
+        "USD-OIS",
+        as_of,
+        0.04,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("usd discount");
+    let usd_hazard = HazardCurve::builder("CPTY-USD")
+        .base_date(as_of)
+        .currency(Currency::USD)
+        .knots([(30.0, 0.02)])
+        .recovery_rate(0.40)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .build()
+        .expect("usd hazard");
+    compute_cva(&profile, &usd_hazard, &usd_discount, 0.40).expect("matching USD currency passes");
+
+    // Hazard curve tagged EUR rejected on USD profile with explicit currency diagnostic.
+    let eur_hazard = HazardCurve::builder("CPTY-EUR")
+        .base_date(as_of)
+        .currency(Currency::EUR)
+        .knots([(30.0, 0.02)])
+        .recovery_rate(0.40)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .build()
+        .expect("eur hazard");
+    let err = compute_cva(&profile, &eur_hazard, &usd_discount, 0.40)
+        .expect_err("EUR hazard curve must be rejected on USD profile");
+    assert!(
+        err.to_string().contains("EUR") && err.to_string().contains("USD"),
+        "expected currency mismatch error: {err}"
+    );
+
+    // Discount curve with EUR RateCalibrationRecipe rejected on USD profile.
+    let eur_recipe: finstack_quant_core::market_data::term_structures::RateCalibrationRecipe =
+        serde_json::from_value(serde_json::json!({
+            "currency": "EUR",
+            "method": "bootstrap",
+            "curve_day_count": "act_365f",
+            "ois_compounding": null,
+            "role": { "discount": { "projection_curve_id": "EUR-ESTR" } },
+            "quotes": []
+        }))
+        .expect("rate calibration recipe");
+    let eur_discount = DiscountCurve::builder("EUR-ESTR")
+        .base_date(as_of)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 0.96)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .rate_calibration(eur_recipe)
+        .build()
+        .expect("eur calibrated discount");
+    let err = compute_cva(&profile, &usd_hazard, &eur_discount, 0.40)
+        .expect_err("EUR calibrated discount curve must be rejected on USD profile");
+    assert!(
+        err.to_string().contains("EUR") && err.to_string().contains("USD"),
+        "expected currency mismatch error: {err}"
+    );
+
+    // Future base date yields distinct base-date diagnostic on both curve types.
+    let future_discount = DiscountCurve::flat(
+        "USD-FUTURE",
+        date!(2025 - 02 - 01),
+        0.04,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("future discount");
+    let err = compute_cva(&profile, &usd_hazard, &future_discount, 0.40)
+        .expect_err("future discount curve base date must be rejected");
+    assert!(err.to_string().contains("base date"), "{err}");
+
+    let future_hazard = HazardCurve::flat(
+        "CPTY-FUTURE",
+        date!(2025 - 02 - 01),
+        0.02,
+        0.40,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("future hazard");
+    let err = compute_cva(&profile, &future_hazard, &usd_discount, 0.40)
+        .expect_err("future hazard curve base date must be rejected");
+    assert!(err.to_string().contains("base date"), "{err}");
+}
+
+#[test]
+fn h15_xva_internal_kernels_reject_empty_and_mismatched_slices() {
+    // integrate_credit_leg: empty & mismatched lengths return Err instead of panicking.
+    assert!(integrate_credit_leg(&[], &[], 0.6, &[], &[], &[]).is_err());
+    assert!(
+        integrate_credit_leg(
+            &[0.0, 1.0],
+            &[10.0],
+            0.6,
+            &[1.0, 0.9],
+            &[1.0, 0.9],
+            &[1.0, 1.0]
+        )
+        .is_err()
+    );
+
+    let empty_profile = ExposureProfile {
+        as_of: date!(2025 - 01 - 01),
+        currency: Currency::USD,
+        basis: crate::xva::types::ExposureBasis::External {
+            source_id: "empty".into(),
+            policy_id: "test".into(),
+        },
+        dates: vec![],
+        times: vec![],
+        mtm_values: vec![],
+        epe: vec![],
+        ene: vec![],
+        diagnostics: Default::default(),
+    };
+    let discount = DiscountCurve::flat(
+        "USD-OIS",
+        date!(2025 - 01 - 01),
+        0.04,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("discount");
+    let hazard = HazardCurve::flat(
+        "CPTY",
+        date!(2025 - 01 - 01),
+        0.02,
+        0.40,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("hazard");
+    assert!(compute_cva(&empty_profile, &hazard, &discount, 0.40).is_err());
+    assert!(compute_fva(&empty_profile, &discount, 50.0, 25.0).is_err());
+}

@@ -12,7 +12,7 @@ import { schema } from './margin/schema.js';
  * @param ownSurvival - Own hazard curve, or null to omit survival weighting.
  * @returns The MVA cost, average IM and complete contribution intervals.
  * @throws Error if profile, funding spread, the chosen survival or a curve sample is invalid.
- * @facadeType (imProfile: ImProfile | string, fundingSpread: generated.margin.MarginFundingSpread | string, discountCurve: DiscountCurve, ownSurvival: HazardCurve | null) => MvaResult
+ * @facadeType (imProfile: ImProfile | string, fundingSpread: MarginFundingSpread | string, discountCurve: DiscountCurve, ownSurvival: HazardCurve | null) => MvaResult
  */
 const computeMva = (imProfile, fundingSpread, discountCurve, ownSurvival) => {
   if (ownSurvival === undefined)
@@ -29,16 +29,16 @@ const computeMva = (imProfile, fundingSpread, discountCurve, ownSurvival) => {
  * Regulatory CSA specification for any supported base currency.
  * @param currency - ISO-4217 base currency of the agreement; every CSA amount is in it.
  * @param id - Identifier stamped on the specification; must be non-empty.
- * @param collateralCurve - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
+ * @param collateralCurveId - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
  * @param config - Optional `FinstackConfig` handle whose `"margin.registry.v1"` extension overlays the embedded margin registry.
  * @returns The `CsaSpec` as a plain object.
- * @throws Error if `currency` is unknown, `id` or `collateralCurve` is empty, or the registry/overlay fails validation.
- * @facadeType (currency: string, id: string, collateralCurve: string, config?: FinstackConfig | null) => CsaSpec
+ * @throws Error if `currency` is unknown, `id` or `collateralCurveId` is empty, or the registry/overlay fails validation.
+ * @facadeType (currency: string, id: string, collateralCurveId: string, config?: FinstackConfig | null) => CsaSpec
  */
-const csaSpecRegulatory = (currency, id, collateralCurve, config) =>
+const csaSpecRegulatory = (currency, id, collateralCurveId, config) =>
   config == null
-    ? wasm.csaSpecRegulatory(currency, id, collateralCurve)
-    : wasm.csaSpecRegulatoryWithConfig(currency, id, collateralCurve, config);
+    ? wasm.csaSpecRegulatory(currency, id, collateralCurveId)
+    : wasm.csaSpecRegulatoryWithConfig(currency, id, collateralCurveId, config);
 
 /**
  * Namespaced TypeScript entry points for margin calculations and types.
@@ -55,9 +55,17 @@ const csaSpecRegulatory = (currency, id, collateralCurve, config) =>
  */
 export const margin = {
   drcPosition: wasm.drcPosition,
+  otcMarginSpecBaseCurrency: wasm.otcMarginSpecBaseCurrency,
   otcMarginSpecBilateralSimm: wasm.otcMarginSpecBilateralSimm,
   otcMarginSpecBilateralSchedule: wasm.otcMarginSpecBilateralSchedule,
+  otcMarginSpecCcp: wasm.otcMarginSpecCcp,
   otcMarginSpecCleared: wasm.otcMarginSpecCleared,
+  otcMarginSpecGetImMethodology: wasm.otcMarginSpecGetImMethodology,
+  otcMarginSpecIsBilateral: wasm.otcMarginSpecIsBilateral,
+  otcMarginSpecIsCleared: wasm.otcMarginSpecIsCleared,
+  otcMarginSpecUsdBilateral: wasm.otcMarginSpecUsdBilateral,
+  otcMarginSpecValidate: wasm.otcMarginSpecValidate,
+  otcMarginSpecValidateForCredit: wasm.otcMarginSpecValidateForCredit,
   computeBilateralXva: wasm.computeBilateralXva,
   computeCva: wasm.computeCva,
   computeDva: wasm.computeDva,
@@ -96,22 +104,31 @@ export const margin = {
   excessCollateralExcessFraction: wasm.excessCollateralExcessFraction,
   excessCollateralHasExcess: wasm.excessCollateralHasExcess,
   excessCollateralHasShortfall: wasm.excessCollateralHasShortfall,
+  exposureDiagnostics: wasm.exposureDiagnostics,
+  exposureProfile: wasm.exposureProfile,
   exposureProfileValidate: wasm.exposureProfileValidate,
+  fundingConfig: wasm.fundingConfig,
   fundingConfigEffectiveBenefitBp: wasm.fundingConfigEffectiveBenefitBp,
   haircut01: wasm.haircut01,
   haircut01HaircutBp: wasm.haircut01HaircutBp,
   imDecayProfileFactor: wasm.imDecayProfileFactor,
   imDecayProfileLinearToMaturity: wasm.imDecayProfileLinearToMaturity,
   imDecayProfileSqrtTime: wasm.imDecayProfileSqrtTime,
+  imProfile: wasm.imProfile,
   imProfileFromSimm: wasm.imProfileFromSimm,
   imProfileTimes: wasm.imProfileTimes,
   imProfileValidate: wasm.imProfileValidate,
+  imProjectionSpec: wasm.imProjectionSpec,
+  imProjectionSpecValidate: wasm.imProjectionSpecValidate,
   imResultBreakdownAmount: wasm.imResultBreakdownAmount,
   imResultBreakdownKeys: wasm.imResultBreakdownKeys,
   marginFundingCost: wasm.marginFundingCost,
   marginFundingCostCostForPeriod: wasm.marginFundingCostCostForPeriod,
   marginFundingCostSpreadBp: wasm.marginFundingCostSpreadBp,
   marginFundingCostSpreadRate: wasm.marginFundingCostSpreadRate,
+  marginFundingSpreadDated: wasm.marginFundingSpreadDated,
+  marginFundingSpreadFlat: wasm.marginFundingSpreadFlat,
+  marginFundingSpreadValidate: wasm.marginFundingSpreadValidate,
   marginUtilization: wasm.marginUtilization,
   marginUtilizationIsAdequate: wasm.marginUtilizationIsAdequate,
   marginUtilizationRatio: wasm.marginUtilizationRatio,
@@ -120,6 +137,8 @@ export const margin = {
   saCcrNettingSetConfigMargined: wasm.saCcrNettingSetConfigMargined,
   saCcrNettingSetConfigUnmargined: wasm.saCcrNettingSetConfigUnmargined,
   saCcrNettingSetConfigValidate: wasm.saCcrNettingSetConfigValidate,
+  saCcrTrade: wasm.saCcrTrade,
+  simmCurvatureSensitivity: wasm.simmCurvatureSensitivity,
   vmResultNetMargin: wasm.vmResultNetMargin,
   vmResultRequiresCall: wasm.vmResultRequiresCall,
   schema,

@@ -6,7 +6,7 @@
 //!
 //! # Scale convention (IMPORTANT)
 //!
-//! The prescribed risk weights in [`params`] reproduce the Basel tables
+//! The prescribed risk weights in `params` reproduce the Basel tables
 //! **as published**, which means the scale varies by risk class and
 //! sensitivity type. Callers must provide sensitivities in the matching
 //! scale so that `WS = sensitivity * RW` produces a dollar-denominated
@@ -40,18 +40,19 @@
 //! computes `CVR`, not of the aggregation. Supply `CVR+` / `CVR-` already
 //! shocked and already net of the delta-hedged component, loss-positive.
 
-pub(crate) mod aggregation;
+mod aggregation;
 mod curvature;
 mod delta;
 mod drc;
 pub(crate) mod engine;
-pub mod params;
+pub(crate) mod params;
 mod rrao;
 pub(crate) mod types;
 mod vega;
 mod wire;
 
 pub use engine::FrtbSbaEngine;
+pub use params::girr::GIRR_DELTA_TENORS;
 pub use types::{
     CorrelationScenario, DrcPosition, DrcSector, DrcSeniority, FrtbRiskClass, FrtbSbaResult,
     FrtbScenarioCharges, FrtbSensitivities, RraoPosition,

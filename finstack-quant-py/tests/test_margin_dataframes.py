@@ -1,8 +1,7 @@
-"""Tests for the `margin` pandas ``DataFrame`` accessors.
+"""Tests for the `margin` tabular export accessors (`to_pandas`, `to_arrow`, `to_polars`, `to_pyarrow`).
 
-Covers the newly added exports: `VmResult.to_dataframe`,
-`ImResult.to_dataframe` / `to_breakdown_dataframe`, the three metric types,
-and the two long-format sensitivity exports
+Covers `CsaSpec`, `VmResult`, `ImResult` (including `to_breakdown_table`),
+the margin metric types, and the long-format sensitivity exports
 (`FrtbSensitivities` / `SimmSensitivities`).
 
 Everything is built through public constructors and calculators, so the tests
@@ -110,7 +109,9 @@ def test_csa_arrow_preserves_optional_im_columns() -> None:
     csa.pop("im_params")
     table = CsaSpec.from_json(json.dumps(csa)).to_arrow().to_pyarrow()
 
-    assert all(field.nullable for field in table.schema)
+    optional_im_fields = {"im_methodology", "im_mpor_days", "im_threshold", "im_mta", "im_segregated"}
+    for field in table.schema:
+        assert field.nullable is (field.name in optional_im_fields), field.name
     assert str(table.schema.field("im_segregated").type) == "bool"
     assert table["requires_im"].to_pylist() == [False]
     assert table["im_segregated"].to_pylist() == [None]
@@ -131,9 +132,9 @@ def test_vm_result_to_dataframe_is_one_row() -> None:
     assert list(df.columns) == VM_COLUMNS
     row = df.iloc[0]
     assert row["currency"] == "USD"
-    assert row["date"] == "2025-06-30"
+    assert row["date"] == dt.date(2025, 6, 30)
     assert result.date == dt.date(2025, 6, 30)
-    assert row["settlement_date"] == result.settlement_date.isoformat()
+    assert row["settlement_date"] == result.settlement_date
     assert result.settlement_date > result.date
     assert row["gross_exposure"] == pytest.approx(result.gross_exposure.amount) == pytest.approx(1_000_000.0)
     # 1,000,000 - 300,000 threshold + 100,000 IA: distinct from the gross.
@@ -193,9 +194,52 @@ def test_im_result_to_dataframe_is_one_row() -> None:
     row = df.iloc[0]
     assert row["amount"] == pytest.approx(result.amount.amount)
     assert row["currency"] == "USD"
-    assert row["as_of"] == "2025-06-30"
+    assert row["as_of"] == dt.date(2025, 6, 30)
     assert row["mpor_days"] == result.mpor_days
     assert bool(row["approximation"]) == result.approximation
+
+
+def test_f13_margin_arrow_tables_use_civil_date32_and_exact_nullability() -> None:
+    """F13: VmResult, MarginCall, ImResult, and SaCcrTrade emit date32 civil dates and exact nullability."""
+    from finstack_quant.margin import SaCcrTrade
+
+    vm_pa = _vm_result().to_arrow().to_pyarrow()
+    assert str(vm_pa.schema.field("date").type) == "date32[day]"
+    assert str(vm_pa.schema.field("settlement_date").type) == "date32[day]"
+    assert all(not f.nullable for f in vm_pa.schema)
+
+    calls_pa = VmCalculator(_threshold_csa()).generate_margin_calls([("2025-06-30", 1_000_000.0)], 0.0).to_pyarrow()
+    assert str(calls_pa.schema.field("call_date").type) == "date32[day]"
+    assert str(calls_pa.schema.field("settlement_date").type) == "date32[day]"
+    assert all(not f.nullable for f in calls_pa.schema)
+
+    im_pa = _im_result().to_arrow().to_pyarrow()
+    assert str(im_pa.schema.field("as_of").type) == "date32[day]"
+    assert all(not f.nullable for f in im_pa.schema)
+
+    trade_pa = (
+        SaCcrTrade(
+            trade_id="t1",
+            asset_class="interest_rate",
+            notional=1_000_000.0,
+            start_date="2025-01-01",
+            end_date="2030-01-01",
+            underlier="USD-SOFR",
+            hedging_set="rates",
+            direction=1.0,
+            supervisory_delta=1.0,
+            mtm=0.0,
+            is_option=False,
+        )
+        .to_arrow()
+        .to_pyarrow()
+    )
+    assert str(trade_pa.schema.field("start_date").type) == "date32[day]"
+    assert str(trade_pa.schema.field("end_date").type) == "date32[day]"
+    assert str(trade_pa.schema.field("option_maturity_date").type) == "date32[day]"
+    optional_trade_fields = {"option_type", "supervisory_category", "option_maturity_date"}
+    for field in trade_pa.schema:
+        assert field.nullable is (field.name in optional_trade_fields), field.name
 
 
 def test_im_result_breakdown_dataframe_is_sorted_by_risk_class() -> None:
@@ -502,3 +546,102 @@ def test_margin_utilization_zero_requirement_pickle_roundtrip() -> None:
     ratio = MarginUtilization(10.0, 0.0, "USD")
     restored = pickle.loads(pickle.dumps(ratio))  # noqa: S301
     assert restored.to_json() == ratio.to_json()
+
+
+def test_slice4_from_dataframe_validates_frtb_and_simm_rows() -> None:
+    """Slice 4 (H8): from_dataframe runs full container validation on FRTB and SIMM."""
+    # FRTB accepts commodity 0Y spot delivery.
+    spot_df = pd.DataFrame([
+        {
+            "risk_class": "commodity",
+            "kind": "delta",
+            "issuer": "WTI",
+            "bucket": "2",
+            "tenor": "0Y/cushing",
+            "amount": 1_000.0,
+        }
+    ])
+    parsed = FrtbSensitivities.from_dataframe(spot_df, "USD")
+    assert len(parsed.to_pandas()) == 1
+
+    # FRTB rejects non-grid CSR delta tenor, non-grid vega tenor, self/reciprocal FX, and NaN.
+    for bad_rows, pattern in (
+        (
+            [
+                {
+                    "risk_class": "csr_non_sec",
+                    "kind": "delta",
+                    "issuer": "ACME",
+                    "bucket": "3",
+                    "tenor": "2Y/bond",
+                    "amount": 100.0,
+                }
+            ],
+            "unknown tenor",
+        ),
+        (
+            [
+                {
+                    "risk_class": "equity",
+                    "kind": "vega",
+                    "issuer": "AAPL",
+                    "bucket": "1",
+                    "tenor": "0.25Y",
+                    "amount": 100.0,
+                }
+            ],
+            "unknown tenor",
+        ),
+        (
+            [{"risk_class": "fx", "kind": "delta", "issuer": "USD/USD", "amount": 100.0}],
+            "distinct currencies",
+        ),
+        (
+            [
+                {"risk_class": "fx", "kind": "delta", "issuer": "EUR/USD", "amount": 100.0},
+                {"risk_class": "fx", "kind": "delta", "issuer": "USD/EUR", "amount": 50.0},
+            ],
+            "reciprocal",
+        ),
+        (
+            [{"risk_class": "equity", "kind": "delta", "issuer": "AAPL", "bucket": "1", "amount": float("nan")}],
+            "finite",
+        ),
+    ):
+        with pytest.raises(ValueError, match=pattern):
+            FrtbSensitivities.from_dataframe(pd.DataFrame(bad_rows), "USD")
+
+    # SIMM rejects credit 6M tenor, same-currency FX vega, unknown commodity bucket, blank issuer, and NaN.
+    for bad_simm, pattern in (
+        (
+            [
+                {
+                    "risk_class": "credit_qualifying",
+                    "kind": "delta",
+                    "issuer": "BANK",
+                    "bucket": "financial",
+                    "tenor": "6M",
+                    "amount": 100.0,
+                }
+            ],
+            "credit_qualifying",
+        ),
+        (
+            [{"risk_class": "fx", "kind": "vega", "issuer": "USD/USD", "amount": 100.0}],
+            "fx_vega",
+        ),
+        (
+            [{"risk_class": "commodity", "kind": "delta", "bucket": "bucket 18", "amount": 100.0}],
+            "commodity",
+        ),
+        (
+            [{"risk_class": "equity", "kind": "delta", "issuer": "   ", "amount": 100.0}],
+            "empty|blank",
+        ),
+        (
+            [{"risk_class": "interest_rate", "kind": "delta", "issuer": "USD", "tenor": "5Y", "amount": float("nan")}],
+            "finite",
+        ),
+    ):
+        with pytest.raises(ValueError, match=pattern):
+            SimmSensitivities.from_dataframe(pd.DataFrame(bad_simm), "USD")

@@ -215,8 +215,40 @@ test('CsaSpec twins build, amend, apply and validate plain specifications', () =
     csa.builder_vm_threshold,
     'VM threshold and MTA'
   );
+  const zeroRounding = new core.Money(0, currency);
+  close(
+    margin.csaSpecToBuilder(usd).vmRounding(zeroRounding).build(),
+    csa.builder_vm_rounding,
+    'VM rounding'
+  );
+  const negRounding = new core.Money(-1, currency);
+  throwsKind(
+    () => margin.csaSpecToBuilder(usd).vmRounding(negRounding).build(),
+    'validation',
+    /rounding/
+  );
+  close(
+    margin
+      .csaSpecBuilder('CSA-SIMM', 'USD', 'USD-OIS')
+      .calendarId('usny')
+      .vmParams({
+        threshold: usdMoney(0),
+        mta: usdMoney(500_000),
+        rounding: usdMoney(10_000),
+        independent_amount: usdMoney(0),
+        frequency: 'daily',
+        settlement_lag: 1,
+      })
+      .eligibleCollateral(margin.eligibleCollateralScheduleCashOnly())
+      .imSimm()
+      .build(),
+    csa.builder_im_simm,
+    'builder imSimm'
+  );
   threshold.free();
   mta.free();
+  zeroRounding.free();
+  negRounding.free();
   currency.free();
 
   const imParams = (methodology, mporDays, threshold, mta, segregated) => ({
@@ -275,6 +307,49 @@ test('CsaSpec twins build, amend, apply and validate plain specifications', () =
   throwsKind(
     () => margin.csaSpecToBuilder(usd).imParams(imParams('simm', 10.5, 0, 0, true)),
     'validation'
+  );
+});
+
+test('OtcMarginSpec twins match Python golden', () => {
+  const expected = golden.otc_margin_spec;
+  const usd = margin.csaSpecUsdRegulatory('USD-OIS');
+  const bilateralSimm = margin.otcMarginSpecBilateralSimm(usd);
+  const bilateralSchedule = margin.otcMarginSpecBilateralSchedule(usd);
+  const cleared = margin.otcMarginSpecCleared('LCH', 'EUR', 'EUR-ESTR');
+  const usdBilateral = margin.otcMarginSpecUsdBilateral('USD-OIS');
+  const noImSpec = margin.otcMarginSpecBilateralSimm(
+    margin.csaSpecToBuilder(usd).imParams(null).build()
+  );
+
+  close(bilateralSimm, expected.bilateral_simm, 'bilateral_simm');
+  close(bilateralSchedule, expected.bilateral_schedule, 'bilateral_schedule');
+  close(cleared, expected.cleared, 'cleared');
+  close(usdBilateral, expected.usd_bilateral, 'usd_bilateral');
+  close(
+    {
+      bilateral_simm: margin.otcMarginSpecGetImMethodology(bilateralSimm),
+      bilateral_schedule: margin.otcMarginSpecGetImMethodology(bilateralSchedule),
+      cleared: margin.otcMarginSpecGetImMethodology(cleared),
+      no_im: margin.otcMarginSpecGetImMethodology(noImSpec),
+    },
+    expected.get_im_methodology,
+    'get_im_methodology'
+  );
+  close(
+    {
+      bilateral: margin.otcMarginSpecCcp(usdBilateral),
+      cleared: margin.otcMarginSpecCcp(cleared),
+    },
+    expected.ccp,
+    'ccp'
+  );
+  close(
+    {
+      bilateral: margin.otcMarginSpecBaseCurrency(usdBilateral),
+      cleared: margin.otcMarginSpecBaseCurrency(cleared),
+    },
+    expected.base_currency,
+    'base_currency'
   );
 });
 
@@ -431,14 +506,14 @@ test('FundingConfig, profile and decay twins match Python', () => {
     im_values: [10, 5],
   };
   assert.equal(margin.imProfileValidate(im), undefined);
+  const imTimes = margin.imProfileTimes({
+    ...im,
+    dates: ['2025-01-01', '2025-02-01', '2026-01-01'],
+    im_values: [10, 8, 5],
+  });
+  assert.ok(imTimes instanceof Float64Array);
   assert.deepEqual(
-    Array.from(
-      margin.imProfileTimes({
-        ...im,
-        dates: ['2025-01-01', '2025-02-01', '2026-01-01'],
-        im_values: [10, 8, 5],
-      })
-    ),
+    Array.from(imTimes),
     // ACT/365F ledger at 0, 31 and 365 elapsed days.
     [0, 0.08493150684931507, 1]
   );
@@ -493,7 +568,11 @@ test('SimmSensitivities and SimmCalculator match Python', () => {
   close(sens.totalIrDelta(), simm.total_ir_delta, 'total_ir_delta');
   close(sens.totalEquityDelta(), simm.total_equity_delta, 'total_equity_delta');
   close(sens.scaled(2).totalIrDelta(), simm.scaled_total_ir_delta, 'scaled');
-  const inEur = sens.scaledToCurrency('EUR', 0.9);
+  throwsKind(() => sens.scaledToCurrency('EUR', 0.9), 'validation', /fx_delta/);
+  const nonFxSens = new margin.SimmSensitivities('USD');
+  nonFxSens.addIrDelta('USD', '5Y', 50_000);
+  nonFxSens.addIrDelta('USD', '10Y', -20_000);
+  const inEur = nonFxSens.scaledToCurrency('EUR', 0.9);
   close(
     { base_currency: inEur.baseCurrency, total_ir_delta: inEur.totalIrDelta() },
     simm.eur,
@@ -534,13 +613,15 @@ test('SimmSensitivities and SimmCalculator match Python', () => {
     Credit_NonQualifying_Vega: 152,
     Equity_Delta: 500000,
     Equity_Vega: 216,
-    equity_Curvature: 127.24459234835199,
+    Equity_Curvature: 127.24459234835199,
     Commodity_Delta: 58000,
     Commodity_Vega: 61.05,
     FX_Delta: 37000,
     FX_Vega: 82.08,
   })) {
-    close(margin.imResultBreakdownAmount(im, component), expected, component);
+    const got = margin.imResultBreakdownAmount(im, component);
+    assert.equal(got.currency, 'USD');
+    close(Number(got.amount), expected, component);
   }
   assert.equal(sens.totalIrDelta(), 30000);
   assert.equal(sens.totalEquityDelta(), 10000);
@@ -562,6 +643,77 @@ test('SimmSensitivities and SimmCalculator match Python', () => {
   typo.addIrDelta('USD', '7Y', 1);
   throwsKind(() => typo.validate(), 'validation');
   throwsKind(() => sens.addCurvature({ risk_class: 'equity' }), 'validation');
+
+  const allCurv = new margin.SimmSensitivities('USD');
+  for (const entry of [
+    {
+      risk_class: 'interest_rate',
+      bucket: 'USD',
+      factor: 'OIS',
+      risk_tenor: '5Y',
+      expiry_tenor: '1Y',
+      volatility_weighted_vega: 1_000,
+    },
+    {
+      risk_class: 'credit_qualifying',
+      bucket: 'sovereign',
+      factor: 'ACME',
+      risk_tenor: '5Y',
+      expiry_tenor: '1Y',
+      volatility_weighted_vega: 1_000,
+    },
+    {
+      risk_class: 'credit_non_qualifying',
+      bucket: 'residual',
+      factor: 'RMBS',
+      risk_tenor: '5Y',
+      expiry_tenor: '1Y',
+      volatility_weighted_vega: 1_000,
+    },
+    {
+      risk_class: 'equity',
+      bucket: 'residual',
+      factor: 'AAPL',
+      expiry_tenor: '1Y',
+      volatility_weighted_vega: 1_000,
+    },
+    {
+      risk_class: 'fx',
+      bucket: 'fx',
+      factor: 'EUR/USD',
+      expiry_tenor: '1Y',
+      volatility_weighted_vega: 1_000,
+    },
+    {
+      risk_class: 'commodity',
+      bucket: '1',
+      factor: 'CL',
+      expiry_tenor: '1Y',
+      volatility_weighted_vega: 1_000,
+    },
+  ]) {
+    allCurv.addCurvature(entry);
+  }
+  const allCurvIm = calculator.calculateFromSensitivities(allCurv, 'USD', '2025-01-15');
+  const expectedCurvKeys = [
+    'Commodity_Curvature',
+    'Credit_NonQualifying_Curvature',
+    'Credit_Qualifying_Curvature',
+    'Equity_Curvature',
+    'FX_Curvature',
+    'IR_Curvature',
+  ];
+  assert.deepEqual(margin.imResultBreakdownKeys(allCurvIm), expectedCurvKeys);
+  assert.deepEqual(
+    allCurvIm.simm_detail.components.map((component) => component.component).sort(),
+    expectedCurvKeys
+  );
+  for (const key of expectedCurvKeys) {
+    const componentIm = margin.imResultBreakdownAmount(allCurvIm, key);
+    assert.ok(componentIm !== undefined, `missing breakdown amount for ${key}`);
+    assert.equal(componentIm.currency, 'USD');
+    assert.ok(Number(componentIm.amount) > 0, `expected positive curvature IM for ${key}`);
+  }
 });
 
 test('imProfileFromSimm and computeMva match Python', () => {
@@ -759,6 +911,28 @@ test('VmCalculator and the VmResult twins match Python', () => {
   assert.deepEqual(dates, ['2024-06-17', '2024-06-18', '2024-06-20', '2024-06-21']);
   throwsKind(() => calc.calculate(1_000_000, 0, 'EUR', '2024-06-17'), 'validation');
   throwsKind(() => new margin.VmCalculator({ id: 'x' }), 'validation');
+
+  // H14 VM parity: strictly increasing dates, reversed schedule window, and OnDemand weekend-only window.
+  throwsKind(
+    () =>
+      calc.generateMarginCalls(
+        [
+          ['2025-01-16', 1_000_000],
+          ['2025-01-15', 2_000_000],
+        ],
+        0
+      ),
+    'validation'
+  );
+  throwsKind(() => calc.marginCallDates('2025-01-16', '2025-01-15'), 'validation');
+  const onDemandCsa = {
+    ...calc.csa,
+    vm_params: { ...calc.csa.vm_params, frequency: 'on_demand' },
+  };
+  assert.deepEqual(
+    new margin.VmCalculator(onDemandCsa).marginCallDates('2025-01-11', '2025-01-12'),
+    []
+  );
 });
 
 test('FrtbSensitivities and FrtbSbaEngine match Python', () => {
@@ -962,4 +1136,1015 @@ test('typed margin authoring validates agreement terms and the default-risk posi
   // MAR22, unhedged A-rated senior unsecured, 75% LGD and 3% weight.
   assert.equal(new margin.FrtbSbaEngine().calculate(sens).drc, 22500);
   assert.throws(() => margin.drcPosition({ ...position, maturity_years: -1 }), /maturity/);
+});
+
+test('Slice 3 validation, concentration, cleared CSA, runoff and SIMM boundaries', () => {
+  // B6: split-lot aggregation and negative/NaN rejection
+  const corpSchedule = {
+    eligible: [
+      { asset_class: 'cash', haircut: 0.0, fx_haircut_addon: 0.08 },
+      {
+        asset_class: 'corporate_bonds',
+        min_rating: 'BBB',
+        haircut: 0.04,
+        fx_haircut_addon: 0.08,
+        concentration_limit: 0.3,
+      },
+    ],
+    default_haircut: null,
+  };
+  const breaches = margin.eligibleCollateralScheduleCheckConcentrationLimits(corpSchedule, [
+    ['corporate_bonds', 25],
+    ['cash', 50],
+    ['corporate_bonds', 25],
+  ]);
+  assert.equal(breaches.length, 1);
+  assert.ok(Math.abs(breaches[0].fraction - 0.5) < 1e-12);
+  throwsKind(
+    () =>
+      margin.eligibleCollateralScheduleCheckConcentrationLimits(corpSchedule, [
+        ['cash', 100],
+        ['corporate_bonds', -1],
+      ]),
+    'validation'
+  );
+  throwsKind(
+    () =>
+      margin.eligibleCollateralScheduleCheckConcentrationLimits(corpSchedule, [
+        ['cash', 1e308],
+        ['corporate_bonds', 1e308],
+      ]),
+    'validation',
+    /overflow/
+  );
+  throwsKind(
+    () =>
+      margin.eligibleCollateralScheduleCheckConcentrationLimits(corpSchedule, [
+        ['corporate_bonds', 1e308],
+        ['corporate_bonds', 1e308],
+      ]),
+    'validation',
+    /overflow/
+  );
+
+  // H15: haircutForMaturity rejects NaN/negative remainingYears
+  assert.equal(
+    margin.eligibleCollateralScheduleHaircutForMaturity(corpSchedule, 'cash', NaN),
+    undefined
+  );
+  assert.equal(
+    margin.eligibleCollateralScheduleHaircutForMaturity(corpSchedule, 'cash', -0.01),
+    undefined
+  );
+
+  // H6: cleared spec zero VM MTA & blank ccp/curve rejection; JPY regulatory CSA scale
+  const cleared = margin.otcMarginSpecCleared('LCH', 'USD', 'USD-OIS');
+  assert.equal(cleared.csa.vm_params.mta.amount, '0');
+  throwsKind(() => margin.otcMarginSpecCleared('', 'USD', 'USD-OIS'), 'validation');
+  throwsKind(() => margin.otcMarginSpecCleared('LCH', 'USD', ''), 'validation');
+
+  const jpy = margin.csaSpecRegulatory('JPY', 'JPY-CSA', 'JPY-TONA');
+  assert.equal(jpy.vm_params.mta.amount, '70000000');
+  assert.equal(jpy.vm_params.rounding.amount, '1000000');
+  assert.equal(jpy.im_params.threshold.amount, '7000000000');
+
+  // H9: credit tenors restricted to 5 points and same-currency FX vega rejected
+  const badCredit = new margin.SimmSensitivities('USD');
+  badCredit.addCreditQualifyingDelta('financial', 'BANK_A', '6M', 100);
+  throwsKind(() => badCredit.validate(), 'validation');
+
+  const badFxVega = new margin.SimmSensitivities('USD');
+  badFxVega.addFxVega('USD', 'USD', 100);
+  throwsKind(() => badFxVega.validate(), 'validation');
+
+  // B7: fractional & leap-year maturities succeed via automatic runoff-node insertion
+  const calc = new margin.SimmCalculator('v2_6');
+  const sens = new margin.SimmSensitivities('USD');
+  sens.addIrDelta('USD', '5Y', 50_000);
+  const halfYear = margin.imProfileFromSimm(calc, sens, {
+    as_of: '2025-01-01',
+    currency: 'USD',
+    netting_set: { kind: 'bilateral', counterparty_id: 'dealer', csa_id: 'csa-1' },
+    scope_source: 'simm-b7-wasm',
+    dates: ['2025-01-01', '2028-01-01'],
+    decay: { linear_to_maturity: { maturity_years: 0.5 } },
+  });
+  assert.deepEqual(halfYear.dates, ['2025-01-01', '2025-07-03', '2028-01-01']);
+  assert.deepEqual(halfYear.im_values, [3_000_000, 0, 0]);
+
+  const leap4y = margin.imProfileFromSimm(calc, sens, {
+    as_of: '2025-01-01',
+    currency: 'USD',
+    netting_set: { kind: 'bilateral', counterparty_id: 'dealer', csa_id: 'csa-1' },
+    scope_source: 'simm-b7-leap-wasm',
+    dates: ['2025-01-01', '2029-01-01'],
+    decay: { linear_to_maturity: { maturity_years: 4.0 } },
+  });
+  assert.deepEqual(leap4y.dates, ['2025-01-01', '2028-12-31', '2029-01-01']);
+  assert.deepEqual(leap4y.im_values, [3_000_000, 0, 0]);
+
+  // H13a: ExposureProfile dates/times reconciliation
+  throwsKind(
+    () =>
+      margin.exposureProfileValidate({
+        as_of: '2025-01-01',
+        currency: 'USD',
+        basis: { kind: 'external', source_id: 'mismatch', policy_id: 'unsecured' },
+        dates: ['2025-01-01', '2025-07-01', '2026-01-01'],
+        times: [0.0, 0.5, 1.0],
+        mtm_values: [0, 0, 0],
+        epe: [10, 10, 10],
+        ene: [0, 0, 0],
+        diagnostics: { market_roll_failures: 0, valuation_failures: 0, total_time_points: 3 },
+      }),
+    'validation'
+  );
+
+  // H13b: Cleared NettingSetId accepted on ImProfile
+  assert.equal(
+    margin.imProfileValidate({
+      as_of: '2025-01-01',
+      currency: 'USD',
+      basis: {
+        kind: 'external',
+        source_id: 'ccp',
+        netting_set: { kind: 'cleared', ccp_id: 'LCH' },
+      },
+      dates: ['2025-01-01', '2026-01-01'],
+      im_values: [1_000_000, 1_000_000],
+    }),
+    undefined
+  );
+
+  // H13d: ImDecayProfile factor rejects negative / non-finite t
+  throwsKind(() => margin.imDecayProfileFactor('constant', -1), 'validation');
+  throwsKind(
+    () => margin.imDecayProfileFactor({ linear_to_maturity: { maturity_years: 2 } }, NaN),
+    'validation'
+  );
+});
+
+test('Slice 4 FRTB tenor grids, FX pairs, atomic adders, duplicate JSON keys, and overflow validation', () => {
+  // Commodity 0Y spot accepted (bucket 2 RW = 35%), invalid tenor rejected.
+  const spot = new margin.FrtbSensitivities('USD');
+  spot.addCommodityDelta('WTI', 2, '0Y', 'cushing', 10_000);
+  const spotCharge = new margin.FrtbSbaEngine(['medium'], ['commodity']).calculate(spot);
+  assert.ok(Math.abs(spotCharge.total - 350_000) < 1e-8);
+  throwsKind(() => spot.addCommodityDelta('WTI', 2, '6M', 'cushing', 10_000), 'validation');
+
+  // CSR 5-pt delta grid, 5-pt vega grid, buckets, and RRAO identifiers validated eagerly and atomically.
+  const sens = new margin.FrtbSensitivities('USD');
+  throwsKind(() => sens.addCsrNonsecDelta('ACME', 3, '2Y', 'bond', 100), 'validation');
+  throwsKind(() => sens.addEquityVega('AAPL', 1, '0.25Y', 100), 'validation');
+  throwsKind(() => sens.addEquityDelta('AAPL', 99, 100), 'validation');
+  throwsKind(() => sens.addRraoPosition('   ', 100, true), 'validation');
+  assert.deepEqual(JSON.parse(sens.toJson()).equity_delta, []);
+
+  // FX self-pairs and reciprocal pairs rejected across delta, vega, and curvature.
+  throwsKind(() => sens.addFxDelta('USD', 'USD', 100), 'validation');
+  throwsKind(() => sens.addFxVega('USD', 'USD', '1Y', 100), 'validation');
+  throwsKind(() => sens.addFxCurvature('USD', 'USD', 10, -5), 'validation');
+  sens.addFxDelta('EUR', 'USD', 100);
+  throwsKind(() => sens.addFxDelta('USD', 'EUR', 50), 'validation');
+  sens.addFxVega('EUR', 'USD', '1Y', 100);
+  throwsKind(() => sens.addFxVega('USD', 'EUR', '5Y', 50), 'validation');
+  sens.addFxCurvature('EUR', 'USD', 10, -5);
+  throwsKind(() => sens.addFxCurvature('USD', 'EUR', 5, -2), 'validation');
+
+  // Duplicate JSON wire keys rejected across all keyed maps.
+  const base = JSON.parse(new margin.FrtbSensitivities('USD').toJson());
+  throwsKind(
+    () =>
+      margin.FrtbSensitivities.fromJson(
+        JSON.stringify({
+          ...base,
+          equity_delta: [
+            ['AAPL', 1, 100],
+            ['AAPL', 1, 200],
+          ],
+        })
+      ),
+    'validation',
+    /duplicate FRTB equity_delta/
+  );
+  throwsKind(
+    () =>
+      margin.FrtbSensitivities.fromJson(
+        JSON.stringify({
+          ...base,
+          fx_delta: [
+            ['EUR', 'USD', 100],
+            ['EUR', 'USD', 50],
+          ],
+        })
+      ),
+    'validation',
+    /duplicate FRTB fx_delta/
+  );
+
+  // H1: Scaled FX 1e200 succeeds; 1e308 overflows to validation error.
+  const hugeFx = new margin.FrtbSensitivities('USD');
+  hugeFx.addFxDelta('EUR', 'USD', 1e200);
+  hugeFx.addFxDelta('GBP', 'USD', -1e200);
+  const resHuge = new margin.FrtbSbaEngine(['medium'], ['fx']).calculate(hugeFx);
+  const expectedHuge = 1.341640786499874e201;
+  assert.ok(
+    Number.isFinite(resHuge.total) && Math.abs(resHuge.total - expectedHuge) / expectedHuge < 1e-13
+  );
+
+  const ovfFx = new margin.FrtbSensitivities('USD');
+  ovfFx.addFxDelta('EUR', 'USD', 1e308);
+  throwsKind(() => new margin.FrtbSbaEngine().calculate(ovfFx), 'validation');
+});
+
+test('Slice 4 half-ULP slice-backed reductions are bit-identical across permutations', () => {
+  const f64View = new Float64Array(1);
+  const u64View = new BigUint64Array(f64View.buffer);
+  const f64Bits = (x) => {
+    f64View[0] = x;
+    return u64View[0];
+  };
+
+  const halfUlp = 2 ** -53;
+  const tail = 2 ** -106;
+  const terms = [1.0, halfUlp, tail, tail, tail];
+  const revTerms = [...terms].reverse();
+  const frtbEngine = new margin.FrtbSbaEngine();
+
+  // FRTB DRC same-obligor half-ULP.
+  const makeDrc = (values) => {
+    const sens = new margin.FrtbSensitivities('USD');
+    for (const jtd of values) {
+      sens.addDrcPosition({
+        issuer: 'CO',
+        jtd_amount: jtd,
+        rating_bucket: 9,
+        sector: 'corporate',
+        seniority: 'subordinated',
+        maturity_years: 1.0,
+        pnl_adjustment: 0.0,
+      });
+    }
+    return sens;
+  };
+  const drcFwd = frtbEngine.calculate(makeDrc(terms));
+  const drcRev = frtbEngine.calculate(makeDrc(revTerms));
+  assert.equal(f64Bits(drcFwd.drc), 0x3ff0000000000001n);
+  assert.equal(f64Bits(drcFwd.drc), f64Bits(drcRev.drc));
+
+  // FRTB RRAO exotic half-ULP.
+  const makeRrao = (values) => {
+    const sens = new margin.FrtbSensitivities('USD');
+    values.forEach((v, idx) => sens.addRraoPosition(`EXOTIC_${idx}`, v * 100.0, true));
+    return sens;
+  };
+  const rraoFwd = frtbEngine.calculate(makeRrao(terms));
+  const rraoRev = frtbEngine.calculate(makeRrao(revTerms));
+  assert.equal(f64Bits(rraoFwd.rrao), 0x3ff0000000000001n);
+  assert.equal(f64Bits(rraoFwd.rrao), f64Bits(rraoRev.rrao));
+
+  // SA-CCR FX same-underlier add-on & RC V - C half-ULP.
+  const nettingSet = { kind: 'bilateral', counterparty_id: 'CPTY', csa_id: 'CSA' };
+  const cfg = margin.saCcrNettingSetConfigUnmargined(nettingSet, 0, '2025-01-15');
+  const saccr = new margin.SaCcrEngine();
+
+  const fxTrades = terms.map((v, i) => ({
+    trade_id: `FX_${i}`,
+    asset_class: 'fx',
+    notional: v * 25.0,
+    start_date: '2025-01-15',
+    end_date: '2026-01-15',
+    underlier: 'EURUSD',
+    hedging_set: 'EURUSD',
+    direction: 1.0,
+    supervisory_delta: 1.0,
+    mtm: 0.0,
+    is_option: false,
+  }));
+  const fxFwd = saccr.calculateEad(fxTrades, cfg);
+  const fxRev = saccr.calculateEad([...fxTrades].reverse(), cfg);
+  assert.equal(f64Bits(fxFwd.add_on_aggregate), 0x3ff0000000000001n);
+  assert.equal(f64Bits(fxFwd.add_on_aggregate), f64Bits(fxRev.add_on_aggregate));
+
+  const rcTrades = terms.map((v, i) => ({
+    trade_id: `RC_${i}`,
+    asset_class: 'fx',
+    notional: 1.0,
+    start_date: '2025-01-15',
+    end_date: '2026-01-15',
+    underlier: `PAIR${i}`,
+    hedging_set: `PAIR${i}`,
+    direction: 1.0,
+    supervisory_delta: 1.0,
+    mtm: v,
+    is_option: false,
+  }));
+  const rcFwd = saccr.calculateEad(rcTrades, cfg);
+  const rcRev = saccr.calculateEad([...rcTrades].reverse(), cfg);
+  assert.equal(f64Bits(rcFwd.rc), 0x3ff0000000000001n);
+  assert.equal(f64Bits(rcFwd.rc), f64Bits(rcRev.rc));
+
+  // Schedule IM gross_by_class and NGR half-ULP (prevents $2.00 Decimal drift).
+  const schedule = margin.ScheduleImCalculator.fromRegistryId('bcbs_iosco');
+  const schedVals = [2 ** 53, 1.0, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16];
+  const grossPositions = schedVals.map((v) => [100.0, v * 25.0, 'interest_rate', 10.0]);
+  const grossFwd = schedule.calculateNettingSetWithNgr(grossPositions, 'USD', '2025-01-15');
+  const grossRev = schedule.calculateNettingSetWithNgr(
+    [...grossPositions].reverse(),
+    'USD',
+    '2025-01-15'
+  );
+  assert.equal(grossFwd.amount.amount, '9007199254740994');
+  assert.deepEqual(grossFwd, grossRev);
+
+  const ngrPositions = [
+    ...schedVals.map((v) => [v, 100_000.0, 'equity', 1.0]),
+    [-(2 ** 52), 100_000.0, 'equity', 1.0],
+  ];
+  const ngrFwd = schedule.calculateNettingSetWithNgr(ngrPositions, 'USD', '2025-01-15');
+  const ngrRev = schedule.calculateNettingSetWithNgr(
+    [...ngrPositions].reverse(),
+    'USD',
+    '2025-01-15'
+  );
+  assert.equal(ngrFwd.amount.amount, '94500');
+  assert.deepEqual(ngrFwd, ngrRev);
+});
+
+test('Slice 4 collateral concentration half-ULP split-lot permutation and overflow validation', () => {
+  const f64View = new Float64Array(1);
+  const u64View = new BigUint64Array(f64View.buffer);
+  const f64Bits = (x) => {
+    f64View[0] = x;
+    return u64View[0];
+  };
+
+  const terms = [1.0, 2 ** -53, 2 ** -106, 2 ** -106, 2 ** -106];
+  const fwd = [...terms.map((v) => ['corporate_bonds', v]), ['cash', 1.0]];
+  const rev = [...fwd].reverse();
+  const makeSchedule = (limit) => ({
+    eligible: [
+      { asset_class: 'cash', haircut: 0.0, fx_haircut_addon: 0.08 },
+      {
+        asset_class: 'corporate_bonds',
+        min_rating: 'BBB',
+        haircut: 0.04,
+        fx_haircut_addon: 0.08,
+        concentration_limit: limit,
+      },
+    ],
+    default_haircut: null,
+  });
+
+  for (const limit of [0.5, 0.3]) {
+    const schedule = makeSchedule(limit);
+    const fwdBreaches = margin.eligibleCollateralScheduleCheckConcentrationLimits(schedule, fwd);
+    const revBreaches = margin.eligibleCollateralScheduleCheckConcentrationLimits(schedule, rev);
+    assert.equal(fwdBreaches.length, 1);
+    assert.equal(revBreaches.length, 1);
+    assert.equal(fwdBreaches[0].asset_class, 'corporate_bonds');
+    assert.equal(f64Bits(fwdBreaches[0].fraction), 0x3fe0000000000001n);
+    assert.equal(f64Bits(revBreaches[0].fraction), 0x3fe0000000000001n);
+    assert.deepEqual(fwdBreaches, revBreaches);
+  }
+
+  const overflowSchedule = makeSchedule(0.5);
+  for (const overflowAllocations of [
+    [
+      ['corporate_bonds', Number.MAX_VALUE],
+      ['corporate_bonds', 1e292],
+    ],
+    [
+      ['corporate_bonds', Number.MAX_VALUE],
+      ['corporate_bonds', 5e291],
+      ['corporate_bonds', 5e291],
+    ],
+    [
+      ['cash', Number.MAX_VALUE],
+      ['corporate_bonds', 1e292],
+    ],
+    [
+      ['cash', Number.MAX_VALUE],
+      ['corporate_bonds', 5e291],
+      ['corporate_bonds', 5e291],
+    ],
+  ]) {
+    throwsKind(
+      () =>
+        margin.eligibleCollateralScheduleCheckConcentrationLimits(
+          overflowSchedule,
+          overflowAllocations
+        ),
+      'validation',
+      /overflow/
+    );
+  }
+});
+
+test('Slice 5 strict wire validation (H10), metric precision/bounds (H4), combined haircuts (H5), and partial FRTB JSON (F15)', () => {
+  // H4: metric input bounds & exact Decimal at $1e16 + $0.01.
+  const util1e16 = {
+    posted: { amount: '10000000000000000.00', currency: 'USD' },
+    required: { amount: '10000000000000000.01', currency: 'USD' },
+  };
+  assert.equal(margin.marginUtilizationIsAdequate(util1e16), false);
+  assert.deepEqual(margin.marginUtilizationShortfall(util1e16), {
+    amount: '0.01',
+    currency: 'USD',
+  });
+  // Exact Decimal retention above 2^53 (cannot be represented as a bare f64).
+  const utilAbove2p53 = {
+    posted: { amount: '0', currency: 'USD' },
+    required: { amount: '10000000000000000.01', currency: 'USD' },
+  };
+  assert.deepEqual(margin.marginUtilizationShortfall(utilAbove2p53), {
+    amount: '10000000000000000.01',
+    currency: 'USD',
+  });
+
+  throwsKind(() => margin.excessCollateral(-1, 10, 'USD'), 'validation');
+  throwsKind(() => margin.excessCollateral(10, -1, 'USD'), 'validation');
+  throwsKind(() => margin.marginFundingCost(-1, 0.05, 0.03, 'USD'), 'validation');
+  throwsKind(() => margin.marginFundingCost(100, Number.NaN, 0.03, 'USD'), 'validation');
+  const fc = margin.marginFundingCost(10_000_000, 0.05, 0.03, 'USD');
+  throwsKind(() => margin.marginFundingCostCostForPeriod(fc, -0.25), 'validation');
+  throwsKind(() => margin.haircut01(-1, 0.02, 'USD'), 'validation');
+  throwsKind(() => margin.haircut01(100, 1.05, 'USD'), 'validation');
+  throwsKind(() => margin.haircut01(100, -0.01, 'USD'), 'validation');
+  throwsKind(() => margin.haircut01(100, Number.NaN, 'USD'), 'validation');
+
+  // H10: unknown fields and tampered derived fields on metrics + RraoPosition.
+  const ex = margin.excessCollateral(120, 100, 'USD');
+  throwsKind(() => margin.excessCollateralHasExcess({ ...ex, extra: 1 }), 'validation');
+  throwsKind(
+    () => margin.excessCollateralHasExcess({ ...ex, excess: { amount: '21', currency: 'USD' } }),
+    'validation'
+  );
+  throwsKind(() => margin.marginFundingCostSpreadRate({ ...fc, extra: 1 }), 'validation');
+  throwsKind(
+    () =>
+      margin.marginFundingCostSpreadRate({
+        ...fc,
+        annual_cost: { amount: '199999', currency: 'USD' },
+      }),
+    'validation'
+  );
+  const h01 = margin.haircut01(5_000_000, 0.02, 'USD');
+  throwsKind(() => margin.haircut01HaircutBp({ ...h01, extra: 1 }), 'validation');
+  throwsKind(
+    () => margin.haircut01HaircutBp({ ...h01, pv_change: { amount: '501', currency: 'USD' } }),
+    'validation'
+  );
+
+  // H5: combined haircut 0.92 + 0.08 accepted, 0.95 + 0.08 rejected across schedule, calculator, and CSA.
+  const boundarySchedule = {
+    eligible: [{ asset_class: 'government_bonds', haircut: 0.92, fx_haircut_addon: 0.08 }],
+    default_haircut: null,
+  };
+  assert.equal(
+    margin.eligibleCollateralScheduleIsEligible(boundarySchedule, 'government_bonds'),
+    true
+  );
+  const badSchedule = {
+    eligible: [{ asset_class: 'government_bonds', haircut: 0.95, fx_haircut_addon: 0.08 }],
+    default_haircut: null,
+  };
+  throwsKind(
+    () => margin.eligibleCollateralScheduleIsEligible(badSchedule, 'government_bonds'),
+    'validation'
+  );
+  throwsKind(() => margin.HaircutImCalculator.fromSchedule(badSchedule), 'validation');
+  const baseCsa = margin.csaSpecUsdRegulatory('USD-OIS');
+  const badCsa = {
+    ...baseCsa,
+    eligible_collateral: badSchedule,
+  };
+  throwsKind(() => margin.csaSpecValidate(badCsa), 'validation');
+
+  // H5 (CH2-1): monotonic combined-haircut validation for scale > 28 f64 operands.
+  for (const [haircut, fxAddon] of [
+    [0.9999999999999999, Number.EPSILON],
+    [Number.EPSILON, 0.9999999999999999],
+    [0.9999999999999999, 1.5000000000000002e-16],
+    [1 - 2 ** -52, 3 * 2 ** -53],
+    [1 - 2 ** -44, 2 ** -44 + 2 ** -53],
+    [0.9999999999999999, 1.1102230246251568e-16],
+  ]) {
+    const schedule = {
+      eligible: [{ asset_class: 'government_bonds', haircut, fx_haircut_addon: fxAddon }],
+      default_haircut: null,
+    };
+    throwsKind(
+      () => margin.eligibleCollateralScheduleIsEligible(schedule, 'government_bonds'),
+      'validation'
+    );
+    throwsKind(
+      () => margin.csaSpecValidate({ ...baseCsa, eligible_collateral: schedule }),
+      'validation'
+    );
+  }
+
+  for (const [haircut, fxAddon] of [
+    [0.9999999999999999, 1e-16],
+    [0.9999999999999999, 9.999999999999999e-17],
+    [0.5, 1e-30],
+  ]) {
+    const schedule = {
+      eligible: [{ asset_class: 'government_bonds', haircut, fx_haircut_addon: fxAddon }],
+      default_haircut: null,
+    };
+    assert.equal(margin.eligibleCollateralScheduleIsEligible(schedule, 'government_bonds'), true);
+    assert.equal(margin.csaSpecValidate({ ...baseCsa, eligible_collateral: schedule }), undefined);
+  }
+
+  // F15 & H10: partial FrtbSensitivities JSON accepted while unknown fields, bad RraoPosition, and duplicate keys fail.
+  const emptyFrtb = margin.FrtbSensitivities.fromJson('{"base_currency":"USD"}');
+  const engine = new margin.FrtbSbaEngine();
+  assert.equal(engine.calculate(emptyFrtb).total, 0);
+
+  const partialFrtb = margin.FrtbSensitivities.fromJson(
+    JSON.stringify({
+      base_currency: 'USD',
+      equity_delta: [['AAPL', 1, 1000.0]],
+    })
+  );
+  close(
+    new margin.FrtbSbaEngine(['medium'], ['equity']).calculate(partialFrtb).total,
+    55_000.0,
+    'partial FRTB equity charge'
+  );
+
+  throwsKind(() => margin.FrtbSensitivities.fromJson('{}'), 'validation');
+  throwsKind(
+    () => margin.FrtbSensitivities.fromJson('{"base_currency":"USD","extra":[]}'),
+    'validation'
+  );
+  throwsKind(
+    () =>
+      margin.FrtbSensitivities.fromJson(
+        JSON.stringify({
+          base_currency: 'USD',
+          equity_delta: [
+            ['AAPL', 1, 100.0],
+            ['AAPL', 1, 200.0],
+          ],
+        })
+      ),
+    'validation'
+  );
+  throwsKind(
+    () =>
+      margin.FrtbSensitivities.fromJson(
+        JSON.stringify({
+          base_currency: 'USD',
+          rrao_exotic_notionals: [
+            { instrument_id: 'EXOTIC-1', notional: 1000.0, is_exotic: true, extra: 1 },
+          ],
+        })
+      ),
+    'validation'
+  );
+});
+
+test('Slice 6 factories (H11), MVA validation (H12), F16 shapes, and F17 SIMM/OTC helpers', () => {
+  // F16: drcPosition accepts JSON string as well as plain object.
+  const drcPayload = {
+    issuer: 'ACME',
+    maturity_years: 2.0,
+    jtd_amount: 100_000.0,
+    rating_bucket: 3,
+    sector: 'corporate',
+    seniority: 'senior_unsecured',
+  };
+  assert.deepEqual(margin.drcPosition(JSON.stringify(drcPayload)), margin.drcPosition(drcPayload));
+
+  // H11: bilateral OTC spec constructors validate CSA terms via parse_csa.
+  const invalidCsa = structuredClone(margin.csaSpecUsdRegulatory('USD-OIS'));
+  invalidCsa.calendar_id = 'unknown-calendar';
+  throwsKind(() => margin.otcMarginSpecBilateralSimm(invalidCsa), 'validation');
+  throwsKind(() => margin.otcMarginSpecBilateralSchedule(invalidCsa), 'validation');
+
+  // F17: all 8 OtcMarginSpec helper functions.
+  const bilateral = margin.otcMarginSpecUsdBilateral('USD-OIS');
+  assert.equal(margin.otcMarginSpecValidate(bilateral), undefined);
+  assert.equal(margin.otcMarginSpecIsBilateral(bilateral), true);
+  assert.equal(margin.otcMarginSpecIsCleared(bilateral), false);
+  assert.equal(margin.otcMarginSpecCcp(bilateral), undefined);
+  assert.equal(margin.otcMarginSpecBaseCurrency(bilateral), 'USD');
+  assert.equal(margin.otcMarginSpecGetImMethodology(bilateral), 'simm');
+  throwsKind(() => margin.otcMarginSpecValidateForCredit(bilateral), 'validation');
+  assert.equal(
+    margin.otcMarginSpecValidateForCredit({
+      ...bilateral,
+      simm_credit_classification: { risk_class: 'qualifying', sector: 'financial' },
+    }),
+    undefined
+  );
+  throwsKind(() => margin.otcMarginSpecUsdBilateral('   '), 'validation');
+
+  const cleared = margin.otcMarginSpecCleared('LCH', 'EUR', 'EUR-ESTR');
+  assert.equal(margin.otcMarginSpecIsCleared(cleared), true);
+  assert.equal(margin.otcMarginSpecIsBilateral(cleared), false);
+  assert.equal(margin.otcMarginSpecCcp(cleared), 'LCH');
+  assert.equal(margin.otcMarginSpecBaseCurrency(cleared), 'EUR');
+  assert.equal(margin.otcMarginSpecGetImMethodology(cleared), 'clearing_house');
+  assert.equal(margin.otcMarginSpecValidateForCredit(cleared), undefined);
+
+  const noImCsa = margin
+    .csaSpecToBuilder(margin.csaSpecUsdRegulatory('USD-OIS'))
+    .imParams(null)
+    .build();
+  const noImSpec = margin.otcMarginSpecBilateralSimm(noImCsa);
+  assert.equal(margin.otcMarginSpecGetImMethodology(noImSpec), undefined);
+
+  // F17: SimmCalculator.withMpor copy-on-write, scaling, overlay preservation, and 0-day rejection.
+  const sens = new margin.SimmSensitivities('USD');
+  sens.addIrDelta('USD', '5Y', 50_000.0);
+  const baseCalc = new margin.SimmCalculator('v2_6');
+  const calc20 = baseCalc.withMpor(20);
+  assert.equal(baseCalc.mporDays, 10);
+  assert.equal(calc20.mporDays, 20);
+  close(
+    baseCalc.calculateFromSensitivities(sens, 'USD', '2025-01-15').amount.amount,
+    '3000000',
+    '10d'
+  );
+  close(
+    calc20.calculateFromSensitivities(sens, 'USD', '2025-01-15').amount.amount,
+    '4242640.687119285',
+    '20d'
+  );
+  const calc5 = margin.SimmCalculator.fromFinstackConfig(
+    'v2_6',
+    new core.FinstackConfig()
+  ).withMpor(5);
+  assert.equal(calc5.mporDays, 5);
+  close(
+    calc5.calculateFromSensitivities(sens, 'USD', '2025-01-15').amount.amount,
+    '2121320.3435596424',
+    '5d'
+  );
+  throwsKind(() => baseCalc.withMpor(0), 'validation');
+  throwsKind(() => new margin.SimmCalculator('v2_6', 0), 'validation');
+  throwsKind(() => baseCalc.withMpor(-1), 'invalid_type');
+
+  // H11 & H12: all 7 new validated/defaulted margin data-class factories + MVA spread/projection validators.
+  const curv = margin.simmCurvatureSensitivity({
+    risk_class: 'equity',
+    bucket: 'residual',
+    factor: 'AAPL',
+    expiry_tenor: '1Y',
+    volatility_weighted_vega: 1000.0,
+  });
+  assert.equal(curv.risk_class, 'equity');
+  throwsKind(() => margin.simmCurvatureSensitivity({ risk_class: 'equity' }), 'validation');
+
+  const saTrade = margin.saCcrTrade({
+    trade_id: 't1',
+    asset_class: 'interest_rate',
+    notional: 1_000_000,
+    start_date: '2025-01-15',
+    end_date: '2030-01-15',
+    underlier: 'USD',
+    hedging_set: 'USD',
+    direction: 1,
+    supervisory_delta: 1,
+    mtm: 0,
+    is_option: false,
+  });
+  assert.equal(saTrade.trade_id, 't1');
+  throwsKind(() => margin.saCcrTrade({ ...saTrade, direction: 0 }), 'validation');
+
+  const cfg = margin.fundingConfig({ funding_spread_bp: 50.0, funding_benefit_bp: 25.0 });
+  assert.equal(cfg.funding_spread_bp, 50.0);
+  throwsKind(() => margin.fundingConfig({ funding_spread_bp: -5.0 }), 'validation');
+
+  assert.deepEqual(margin.exposureDiagnostics(), {
+    market_roll_failures: 0,
+    valuation_failures: 0,
+    total_time_points: 0,
+  });
+  assert.deepEqual(margin.exposureDiagnostics(1, null, 12), {
+    market_roll_failures: 1,
+    valuation_failures: 0,
+    total_time_points: 12,
+  });
+  throwsKind(() => margin.exposureDiagnostics(-1), 'invalid_type');
+
+  const exp = margin.exposureProfile({
+    as_of: '2025-01-01',
+    currency: 'USD',
+    basis: { kind: 'external', source_id: 'slice6', policy_id: 'unsecured' },
+    dates: ['2025-01-01', '2026-01-01'],
+    times: [0, 1],
+    mtm_values: [100, 50],
+    epe: [100, 50],
+    ene: [0, 0],
+    diagnostics: margin.exposureDiagnostics(0, 0, 2),
+  });
+  assert.equal(exp.currency, 'USD');
+  throwsKind(() => margin.exposureProfile({ ...exp, epe: [100] }), 'validation');
+
+  const imProf = margin.imProfile({
+    as_of: '2025-01-01',
+    currency: 'USD',
+    basis: {
+      kind: 'external',
+      source_id: 'slice6-im',
+      netting_set: { kind: 'bilateral', counterparty_id: 'bank', csa_id: 'csa' },
+    },
+    dates: ['2025-01-01', '2026-01-01'],
+    im_values: [10, 5],
+  });
+  assert.equal(imProf.currency, 'USD');
+  throwsKind(() => margin.imProfile({ ...imProf, im_values: [-1, 5] }), 'validation');
+
+  const projSpec = margin.imProjectionSpec({
+    as_of: '2025-01-01',
+    currency: 'USD',
+    netting_set: { kind: 'bilateral', counterparty_id: 'bank', csa_id: 'csa' },
+    scope_source: 'slice6-risk',
+    dates: ['2025-01-01', '2026-01-01'],
+    decay: 'constant',
+  });
+  assert.equal(projSpec.scope_source, 'slice6-risk');
+  assert.equal(margin.imProjectionSpecValidate(projSpec), undefined);
+  throwsKind(() => margin.imProjectionSpec({ ...projSpec, scope_source: '   ' }), 'validation');
+  throwsKind(
+    () =>
+      margin.imProjectionSpecValidate({
+        ...projSpec,
+        netting_set: { kind: 'cleared', ccp_id: '' },
+      }),
+    'validation'
+  );
+
+  const flatSpread = margin.marginFundingSpreadFlat(50.0);
+  assert.deepEqual(flatSpread, { kind: 'flat', spread_bp: 50.0 });
+  assert.equal(margin.marginFundingSpreadValidate(flatSpread), undefined);
+  throwsKind(() => margin.marginFundingSpreadFlat(-1.0), 'validation');
+  throwsKind(
+    () => margin.marginFundingSpreadValidate({ kind: 'flat', spread_bp: -1.0 }),
+    'validation'
+  );
+
+  const datedSpread = margin.marginFundingSpreadDated([
+    ['2025-01-01', 35.0],
+    ['2026-01-01', 50.0],
+  ]);
+  assert.equal(datedSpread.kind, 'dated');
+  assert.equal(margin.marginFundingSpreadValidate(datedSpread), undefined);
+  throwsKind(() => margin.marginFundingSpreadDated([]), 'validation');
+  throwsKind(() => margin.marginFundingSpreadDated([['2025-01-01', 35.0]]), 'validation');
+  throwsKind(
+    () =>
+      margin.marginFundingSpreadDated([
+        ['2026-01-01', 50.0],
+        ['2025-01-01', 35.0],
+      ]),
+    'validation'
+  );
+  throwsKind(
+    () =>
+      margin.marginFundingSpreadDated([
+        ['2025-01-01', -1.0],
+        ['2026-01-01', 50.0],
+      ]),
+    'validation'
+  );
+});
+
+test('Slice 7 regulatory engine ADR reconciliations (B1, B2, B3, B4/F12, B5, H7, M1)', () => {
+  // B1: FRTB FX curvature per-pair bucketing across Low / Medium / High scenarios.
+  const fxCurv = new margin.FrtbSensitivities('USD');
+  fxCurv.addFxCurvature('EUR', 'USD', 100.0, 0.0);
+  fxCurv.addFxCurvature('USD', 'JPY', 0.0, 100.0);
+  for (const [scenario, expected] of [
+    ['low', 159.37377450509229],
+    ['medium', 164.92422502470643],
+    ['high', 170.29386365926402],
+  ]) {
+    const res = new margin.FrtbSbaEngine([scenario], ['fx']).calculate(fxCurv);
+    close(res.total, expected, `B1 FX curvature ${scenario}`);
+  }
+
+  // B2: FRTB FX vega 2-level per-pair aggregation + MAR21.6 retry.
+  const fxVega = new margin.FrtbSensitivities('USD');
+  fxVega.addFxVega('EUR', 'USD', '1Y', 100.0);
+  fxVega.addFxVega('USD', 'JPY', '5Y', -100.0);
+  for (const [scenario, expected] of [
+    ['low', 104.88088481701516],
+    ['medium', 89.44271909999159],
+    ['high', 70.71067811865476],
+  ]) {
+    const res = new margin.FrtbSbaEngine([scenario], ['fx']).calculate(fxVega);
+    close(res.total, expected, `B2 FX vega ${scenario}`);
+  }
+
+  const fxVegaRetry = new margin.FrtbSensitivities('USD');
+  for (const [tenor, w] of [
+    ['0.5Y', 50.0],
+    ['1Y', -30.0],
+    ['3Y', -50.0],
+    ['5Y', -25.0],
+    ['10Y', 75.0],
+  ]) {
+    fxVegaRetry.addFxVega('EUR', 'USD', tenor, w);
+    fxVegaRetry.addFxVega('USD', 'JPY', tenor, -w);
+  }
+  close(
+    new margin.FrtbSbaEngine(['medium'], ['fx']).calculate(fxVegaRetry).total,
+    6.56260755583601,
+    'B2 FX vega MAR21.6 retry'
+  );
+
+  // B3: SA-CCR rejects start_date > end_date and applies 10-bd SD floor (0.04).
+  const baseIr = {
+    trade_id: 'IR-1D',
+    asset_class: 'interest_rate',
+    notional: 10_000_000,
+    start_date: '2025-01-15',
+    end_date: '2025-01-16',
+    underlier: 'USD-SOFR',
+    hedging_set: 'USD',
+    direction: 1,
+    supervisory_delta: 1,
+    mtm: 0,
+    is_option: false,
+  };
+  throwsKind(
+    () => margin.saCcrTrade({ ...baseIr, start_date: '2025-01-17', end_date: '2025-01-16' }),
+    'validation',
+    /start_date/
+  );
+  const ns = { kind: 'bilateral', counterparty_id: 'BANK_A', csa_id: 'CSA-S7' };
+  const unmCfg = margin.saCcrNettingSetConfigUnmargined(ns, 0, '2025-01-15');
+  const saccr = new margin.SaCcrEngine();
+  const ir1d = saccr.calculateEad([baseIr], unmCfg);
+  close(ir1d.add_on_aggregate, 400.0, 'B3 1-day IR add-on');
+  close(ir1d.ead, 560.0, 'B3 1-day IR EAD');
+  assert.equal(ir1d.is_capped, false);
+  assert.equal(ir1d.unmargined_cap, undefined);
+
+  // B4 / F12: Unmargined cap excludes collected VM, retains NICA & posted VM, exposes diagnostics.
+  const fxTrade = (mtm) => ({
+    trade_id: 'FX1',
+    asset_class: 'fx',
+    notional: 25_000_000,
+    start_date: '2025-01-15',
+    end_date: '2026-01-15',
+    underlier: 'EURUSD',
+    hedging_set: 'EURUSD',
+    direction: 1,
+    supervisory_delta: 1,
+    mtm,
+    is_option: false,
+  });
+
+  // Case A (REVIEW_REPORT §2 B4): collected VM excluded -> cap = 15.4M, not capped, ead = 8.82M.
+  const cfgA = margin.saCcrNettingSetConfigMargined(
+    ns,
+    10_000_000,
+    5_000_000,
+    1_000_000,
+    0,
+    10,
+    '2025-01-15'
+  );
+  const resA = saccr.calculateEad([fxTrade(10_000_000)], cfgA);
+  close(resA.pre_cap_ead, 8_820_000.0, 'B4 case A pre_cap_ead');
+  close(resA.unmargined_cap, 15_400_000.0, 'B4 case A unmargined_cap');
+  close(resA.ead, 8_820_000.0, 'B4 case A ead');
+  assert.equal(resA.is_capped, false);
+
+  // Case B (binding cap) & Case D (posted VM < 0 retained).
+  const cfgB = margin.saCcrNettingSetConfigMargined(
+    ns,
+    10_000_000,
+    15_000_000,
+    1_000_000,
+    0,
+    10,
+    '2025-01-15'
+  );
+  const resB = saccr.calculateEad([fxTrade(10_000_000)], cfgB);
+  close(resB.pre_cap_ead, 22_820_000.0, 'B4 case B pre_cap_ead');
+  close(resB.unmargined_cap, 15_400_000.0, 'B4 case B unmargined_cap');
+  close(resB.ead, 15_400_000.0, 'B4 case B ead');
+  assert.equal(resB.is_capped, true);
+
+  const cfgD = margin.saCcrNettingSetConfigMargined(
+    ns,
+    -4_000_000,
+    15_000_000,
+    0,
+    0,
+    10,
+    '2025-01-15'
+  );
+  const resD = saccr.calculateEad([fxTrade(-2_000_000)], cfgD);
+  close(resD.unmargined_cap, 4_200_000.0, 'B4 case D posted VM retained');
+  close(resD.ead, 4_200_000.0, 'B4 case D ead');
+  assert.equal(resD.is_capped, true);
+
+  // B5: Schedule IM retains 100% gross IM when positive_mtm == 0; 40% when net <= 0 with a positive mark.
+  const sched = margin.ScheduleImCalculator.fromRegistryId('bcbs_iosco');
+  for (const [m1, m2, expected] of [
+    [-100, -60, '160000'],
+    [0, 0, '160000'],
+    [100, -200, '64000'],
+  ]) {
+    const res = sched.calculateNettingSetWithNgr(
+      [
+        [m1, 1_000_000, 'interest_rate', 1.0],
+        [m2, 1_000_000, 'equity', 1.0],
+      ],
+      'USD',
+      '2025-01-15'
+    );
+    close(res.amount.amount, expected, `B5 schedule (${m1}, ${m2})`);
+  }
+
+  // H7: SimmSensitivities.scaledToCurrency validation cases.
+  const sH7 = new margin.SimmSensitivities('USD');
+  sH7.addIrDelta('USD', '5Y', 1_000);
+  sH7.addFxDelta('EUR', 500);
+  assert.equal(sH7.scaledToCurrency('USD', 1.0).totalIrDelta(), 1_000);
+  throwsKind(() => sH7.scaledToCurrency('EUR', 0.9), 'validation', /fx_delta/);
+  throwsKind(() => sH7.scaledToCurrency('USD', 999.0), 'validation', /fx_rate == 1\.0/);
+  throwsKind(() => sH7.scaledToCurrency('EUR', 0.0), 'validation');
+  throwsKind(() => sH7.scaledToCurrency('EUR', -1.0), 'validation');
+  throwsKind(() => sH7.scaledToCurrency('EUR', Number.NaN), 'validation');
+  const sOvf = new margin.SimmSensitivities('USD');
+  sOvf.addIrDelta('USD', '5Y', 1e308);
+  throwsKind(() => sOvf.scaledToCurrency('EUR', 2.0), 'validation', /overflow/);
+  const sUdf = new margin.SimmSensitivities('USD');
+  sUdf.addIrDelta('USD', '5Y', 1e-300);
+  throwsKind(() => sUdf.scaledToCurrency('EUR', 1e-30), 'validation', /underflow/);
+
+  // M1: Overlay-parameterizable fx_vega_correlation controls FX vega & curvature independently of FX delta.
+  const simmPath = new URL(
+    '../../../finstack-quant/margin/data/margin/simm.v1.json',
+    import.meta.url
+  );
+  const baseSimm = JSON.parse(readFileSync(simmPath, 'utf8'));
+  const makeOverlayCalc = (fxVegaRho, fxDeltaRho = 0.5) => {
+    const sec = structuredClone(baseSimm);
+    sec.entries[0].record.fx_vega_correlation = fxVegaRho;
+    sec.entries[0].record.fx_intra_bucket_correlation = fxDeltaRho;
+    const cfgJson = JSON.parse(new core.FinstackConfig().toJson());
+    cfgJson.extensions = { 'margin.registry.v1': { simm: sec } };
+    return margin.SimmCalculator.fromFinstackConfig(
+      'v2_6',
+      core.FinstackConfig.fromJson(JSON.stringify(cfgJson))
+    );
+  };
+
+  const m1Vega = new margin.SimmSensitivities('USD');
+  m1Vega.addFxVega('EUR', 'USD', 100_000);
+  m1Vega.addFxVega('USD', 'JPY', 100_000);
+  close(
+    makeOverlayCalc(0.8).calculateFromSensitivities(m1Vega, 'USD', '2025-01-15').amount.amount,
+    '51911.950069324106',
+    'M1 FX vega overlay 0.80'
+  );
+  const m1Three = new margin.SimmSensitivities('USD');
+  m1Three.addFxVega('EUR', 'USD', 100_000);
+  m1Three.addFxVega('USD', 'JPY', 100_000);
+  m1Three.addFxVega('GBP', 'USD', 100_000);
+  throwsKind(
+    () => makeOverlayCalc(-0.75).calculateFromSensitivities(m1Three, 'USD', '2025-01-15'),
+    'validation',
+    /positive semi-definite/
+  );
+  const m1Curv = new margin.SimmSensitivities('USD');
+  m1Curv.addCurvature({
+    risk_class: 'fx',
+    bucket: 'fx',
+    factor: 'EUR/USD',
+    expiry_tenor: '2W',
+    volatility_weighted_vega: 1_000,
+  });
+  m1Curv.addCurvature({
+    risk_class: 'fx',
+    bucket: 'fx',
+    factor: 'USD/JPY',
+    expiry_tenor: '2W',
+    volatility_weighted_vega: 1_000,
+  });
+  close(
+    makeOverlayCalc(0.8).calculateFromSensitivities(m1Curv, 'USD', '2025-01-15').amount.amount,
+    '6102.615893582854',
+    'M1 FX curvature overlay 0.80'
+  );
+  const m1Delta = new margin.SimmSensitivities('USD');
+  m1Delta.addFxDelta('EUR', 100);
+  m1Delta.addFxDelta('JPY', -100);
+  close(
+    makeOverlayCalc(0.8, 0.5).calculateFromSensitivities(m1Delta, 'USD', '2025-01-15').amount
+      .amount,
+    '740',
+    'M1 FX delta decoupled from fx_vega_correlation'
+  );
+  throwsKind(() => makeOverlayCalc(1.5), 'validation', /fx_vega_correlation/);
 });

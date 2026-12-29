@@ -318,7 +318,7 @@ TYPED = typed_classes()
 def test_model_data_constructors_have_checked_factories_or_literal_justification() -> None:
     """A wire type alone cannot execute a validated or defaulted model constructor."""
     for module_path, entry in MODULES.items():
-        if not module_path.startswith("finstack_quant.models"):
+        if not (module_path.startswith("finstack_quant.models") or module_path == "finstack_quant.margin"):
             continue
         # PyO3 installs __new__ for #[new]. Result-only wrappers inherit
         # object.__new__ and must not get an independent authoring route.

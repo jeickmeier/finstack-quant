@@ -5,11 +5,14 @@
 //! from the input.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use finstack_quant_margin::calculators::VmCalculator;
-use finstack_quant_margin::calculators::im::schedule::{ScheduleAssetClass, ScheduleImCalculator};
+use finstack_quant_margin::calculators::im::{
+    ScheduleAssetClass, ScheduleImCalculator, ScheduleNettingPosition,
+};
 use finstack_quant_margin::metrics::{
     ExcessCollateral, Haircut01, MarginFundingCost, MarginUtilization,
 };
@@ -23,7 +26,9 @@ use finstack_quant_margin::types::{
     CollateralAssetClass, CollateralEligibility, ConcentrationBreach, CsaSpec,
     EligibleCollateralSchedule, MarginCall, MaturityConstraints, NettingSetId,
 };
-use finstack_quant_margin::xva::mva::{ImProfile, ImProjectionBasis};
+use finstack_quant_margin::xva::mva::{
+    ImProfile, ImProjectionBasis, MarginFundingSpread, compute_mva,
+};
 use finstack_quant_margin::xva::types::{
     ExposureBasis, ExposureDiagnostics, ExposureProfile, XvaResult,
 };
@@ -58,6 +63,10 @@ fn f64s(values: &[f64]) -> TableColumnData {
 
 fn strs(values: &[&str]) -> TableColumnData {
     TableColumnData::String(values.iter().map(|v| (*v).to_owned()).collect())
+}
+
+fn dates_col(values: &[Date]) -> TableColumnData {
+    TableColumnData::Date(values.to_vec())
 }
 
 fn date_of(year: i32, month: time::Month, day: u8) -> Date {
@@ -95,35 +104,32 @@ fn margin_call_table_exports_engine_calls_in_order() {
     );
     assert_eq!(
         *data(&table, "call_date"),
-        nstr(&["2024-06-20", "2024-06-24"])
+        dates_col(&[date!(2024 - 06 - 20), date!(2024 - 06 - 24)])
     );
     assert_eq!(
         *data(&table, "settlement_date"),
-        nstr(&["2024-06-21", "2024-06-25"])
+        dates_col(&[date!(2024 - 06 - 21), date!(2024 - 06 - 25)])
     );
     let types: Vec<String> = calls.iter().map(|c| c.call_type.to_string()).collect();
-    assert_eq!(
-        *data(&table, "call_type"),
-        TableColumnData::NullableString(types.into_iter().map(Some).collect())
-    );
+    assert_eq!(*data(&table, "call_type"), TableColumnData::String(types));
     assert_eq!(
         *data(&table, "amount"),
-        nf64(&calls.iter().map(|c| c.amount.amount()).collect::<Vec<_>>())
+        f64s(&calls.iter().map(|c| c.amount.amount()).collect::<Vec<_>>())
     );
     assert_eq!(
         *data(&table, "mtm_trigger"),
-        nf64(&[1_000_000.0, 3_000_000.0])
+        f64s(&[1_000_000.0, 3_000_000.0])
     );
     assert_eq!(
         *data(&table, "mta_applied"),
-        nf64(
+        f64s(
             &calls
                 .iter()
                 .map(|c| c.mta_applied.amount())
                 .collect::<Vec<_>>()
         )
     );
-    assert_eq!(*data(&table, "currency"), nstr(&["USD", "USD"]));
+    assert_eq!(*data(&table, "currency"), strs(&["USD", "USD"]));
 
     let empty = MarginCall::to_table(&[]).expect("empty");
     assert_eq!(empty.row_count, 0);
@@ -159,8 +165,11 @@ fn vm_result_table_reports_engine_call_as_one_typed_row() {
             "currency",
         ]
     );
-    assert_eq!(*data(&table, "date"), strs(&["2024-06-20"]));
-    assert_eq!(*data(&table, "settlement_date"), strs(&["2024-06-21"]));
+    assert_eq!(*data(&table, "date"), dates_col(&[date!(2024 - 06 - 20)]));
+    assert_eq!(
+        *data(&table, "settlement_date"),
+        dates_col(&[date!(2024 - 06 - 21)])
+    );
     assert_eq!(*data(&table, "gross_exposure"), f64s(&[1_000_000.0]));
     assert_eq!(*data(&table, "collateral_balance"), f64s(&[0.0]));
     assert_eq!(
@@ -182,8 +191,8 @@ fn vm_result_table_reports_engine_call_as_one_typed_row() {
 fn im_result_tables_export_summary_and_breakdown() {
     let as_of = date_of(2025, time::Month::January, 10);
     let trades = [
-        (usd(100.0), usd(1e6), ScheduleAssetClass::InterestRate, 1.0),
-        (usd(-100.0), usd(1e6), ScheduleAssetClass::Equity, 1.0),
+        ScheduleNettingPosition::new(usd(100.0), usd(1e6), ScheduleAssetClass::InterestRate, 1.0),
+        ScheduleNettingPosition::new(usd(-100.0), usd(1e6), ScheduleAssetClass::Equity, 1.0),
     ];
     let result = ScheduleImCalculator::from_registry_id("bcbs_iosco")
         .expect("registry")
@@ -210,7 +219,7 @@ fn im_result_tables_export_summary_and_breakdown() {
         *data(&table, "mpor_days"),
         TableColumnData::Int64(vec![i64::from(result.mpor_days)])
     );
-    assert_eq!(*data(&table, "as_of"), strs(&["2025-01-10"]));
+    assert_eq!(*data(&table, "as_of"), dates_col(&[as_of]));
     assert_eq!(
         *data(&table, "approximation"),
         TableColumnData::Boolean(vec![result.approximation])
@@ -240,7 +249,8 @@ fn frtb_tables_export_totals_components_and_scenarios() {
     let mut sens = FrtbSensitivities::new(Currency::USD);
     sens.add_girr_delta(Currency::USD, "USD-OIS", "5Y", 25_000.0)
         .expect("GIRR delta");
-    sens.add_equity_curvature("ACME", 1, 70.0, -60.0);
+    sens.add_equity_curvature("ACME", 1, 70.0, -60.0)
+        .expect("equity curvature");
     let result = FrtbSbaEngine::default().calculate(&sens).expect("FRTB");
 
     let summary = result.to_table().expect("summary");
@@ -252,37 +262,35 @@ fn frtb_tables_export_totals_components_and_scenarios() {
     // Single factors, MAR21 5Y weighted delta 27,500 plus equity curvature 70.
     // Preserve the exact binary64 wire values. The nearest binary64 to 1.1
     // is slightly above 1.1, so its product with 25,000 rounds one ulp up.
-    assert_eq!(*data(&summary, "total"), nf64(&[27570.000000000004]));
-    assert_eq!(*data(&summary, "drc"), nf64(&[0.0]));
-    assert_eq!(*data(&summary, "rrao"), nf64(&[0.0]));
-    assert_eq!(*data(&summary, "binding_scenario"), nstr(&["low"]));
+    assert_eq!(*data(&summary, "total"), f64s(&[27570.000000000004]));
+    assert_eq!(*data(&summary, "drc"), f64s(&[0.0]));
+    assert_eq!(*data(&summary, "rrao"), f64s(&[0.0]));
+    assert_eq!(*data(&summary, "binding_scenario"), strs(&["low"]));
 
     let breakdown = result.to_breakdown_table().expect("breakdown");
     assert_eq!(names(&breakdown), ["component", "risk_class", "charge"]);
     assert_eq!(breakdown.row_count, 2);
-    let TableColumnData::NullableString(components) = data(&breakdown, "component") else {
+    let TableColumnData::String(components) = data(&breakdown, "component") else {
         panic!("component column type");
     };
-    let TableColumnData::NullableString(classes) = data(&breakdown, "risk_class") else {
+    let TableColumnData::String(classes) = data(&breakdown, "risk_class") else {
         panic!("risk_class column type");
     };
-    let TableColumnData::NullableFloat64(charges) = data(&breakdown, "charge") else {
+    let TableColumnData::Float64(charges) = data(&breakdown, "charge") else {
         panic!("charge column type");
     };
     let row = |component: &str, class: &str| {
         (0..breakdown.row_count)
-            .find(|&i| {
-                components[i].as_deref() == Some(component) && classes[i].as_deref() == Some(class)
-            })
-            .and_then(|i| charges[i])
+            .find(|&i| components[i] == component && classes[i] == class)
+            .map(|i| charges[i])
     };
     assert_eq!(row("delta", "girr"), Some(27500.000000000004));
     assert_eq!(row("curvature", "equity"), Some(70.0));
     // Components appear grouped in delta, vega, curvature order.
-    let rank = |c: &Option<String>| match c.as_deref() {
-        Some("delta") => 0,
-        Some("vega") => 1,
-        Some("curvature") => 2,
+    let rank = |c: &String| match c.as_str() {
+        "delta" => 0,
+        "vega" => 1,
+        "curvature" => 2,
         other => panic!("unexpected component {other:?}"),
     };
     assert!(components.windows(2).all(|w| rank(&w[0]) <= rank(&w[1])));
@@ -292,13 +300,13 @@ fn frtb_tables_export_totals_components_and_scenarios() {
     assert_eq!(scenarios.row_count, 3);
     assert_eq!(
         *data(&scenarios, "scenario"),
-        nstr(&["low", "medium", "high"])
+        strs(&["low", "medium", "high"])
     );
-    assert_eq!(*data(&scenarios, "charge"), nf64(&[27570.000000000004; 3]));
-    let TableColumnData::NullableBoolean(flags) = data(&scenarios, "binding") else {
+    assert_eq!(*data(&scenarios, "charge"), f64s(&[27570.000000000004; 3]));
+    let TableColumnData::Boolean(flags) = data(&scenarios, "binding") else {
         panic!("binding column type");
     };
-    assert_eq!(flags, &[Some(true), Some(false), Some(false)]);
+    assert_eq!(flags, &[true, false, false]);
     assert_eq!(result.total, 27570.000000000004);
 }
 
@@ -346,13 +354,17 @@ fn sa_ccr_trade_and_ead_tables_export_regulatory_vocabulary() {
             "option_maturity_date",
         ]
     );
-    assert_eq!(*data(&table, "trade_id"), nstr(&["POWER"]));
-    assert_eq!(*data(&table, "asset_class"), nstr(&["commodity"]));
-    assert_eq!(*data(&table, "notional"), nf64(&[1e6]));
-    assert_eq!(*data(&table, "end_date"), nstr(&["2026-01-01"]));
+    assert_eq!(*data(&table, "trade_id"), strs(&["POWER"]));
+    assert_eq!(*data(&table, "asset_class"), strs(&["commodity"]));
+    assert_eq!(*data(&table, "notional"), f64s(&[1e6]));
+    assert_eq!(*data(&table, "start_date"), dates_col(&[as_of]));
+    assert_eq!(
+        *data(&table, "end_date"),
+        dates_col(&[date_of(2026, time::Month::January, 1)])
+    );
     assert_eq!(
         *data(&table, "is_option"),
-        TableColumnData::NullableBoolean(vec![Some(false)])
+        TableColumnData::Boolean(vec![false])
     );
     assert_eq!(
         *data(&table, "option_type"),
@@ -364,7 +376,7 @@ fn sa_ccr_trade_and_ead_tables_export_regulatory_vocabulary() {
     );
     assert_eq!(
         *data(&table, "option_maturity_date"),
-        TableColumnData::NullableString(vec![None])
+        TableColumnData::NullableDate(vec![None])
     );
 
     let mut option = trade.clone();
@@ -375,7 +387,7 @@ fn sa_ccr_trade_and_ead_tables_export_regulatory_vocabulary() {
     assert_eq!(*data(&option_table, "option_type"), nstr(&["call_long"]));
     assert_eq!(
         *data(&option_table, "option_maturity_date"),
-        nstr(&["2025-07-01"])
+        TableColumnData::NullableDate(vec![Some(date_of(2025, time::Month::July, 1))])
     );
 
     let config = SaCcrNettingSetConfig::unmargined(NettingSetId::bilateral("A", "CSA"), 0.0, as_of);
@@ -392,23 +404,58 @@ fn sa_ccr_trade_and_ead_tables_export_regulatory_vocabulary() {
             "multiplier",
             "add_on_aggregate",
             "alpha",
-            "maturity_factor"
+            "maturity_factor",
+            "pre_cap_ead",
+            "unmargined_cap",
+            "is_capped",
         ]
     );
-    assert_eq!(*data(&summary, "ead"), nf64(&[ead.ead]));
-    assert_eq!(*data(&summary, "alpha"), nf64(&[1.4]));
-    let TableColumnData::NullableFloat64(add_on) = data(&summary, "add_on_aggregate") else {
+    assert_eq!(*data(&summary, "ead"), f64s(&[ead.ead]));
+    assert_eq!(*data(&summary, "alpha"), f64s(&[1.4]));
+    assert_eq!(*data(&summary, "pre_cap_ead"), f64s(&[ead.pre_cap_ead]));
+    assert_eq!(
+        *data(&summary, "unmargined_cap"),
+        TableColumnData::NullableFloat64(vec![None])
+    );
+    assert_eq!(
+        *data(&summary, "is_capped"),
+        TableColumnData::Boolean(vec![false])
+    );
+    let TableColumnData::Float64(add_on) = data(&summary, "add_on_aggregate") else {
         panic!("add_on column type");
     };
     // Electricity carries a 40% supervisory factor on a one-year adjusted notional.
-    assert!((add_on[0].expect("add-on") - 400_000.0).abs() < 1e-8);
+    assert!((add_on[0] - 400_000.0).abs() < 1e-8);
+
+    // High-threshold margined netting set triggers the unmargined cap.
+    let margined_config = SaCcrNettingSetConfig::margined(
+        NettingSetId::bilateral("A", "CSA"),
+        0.0,
+        2_000_000.0,
+        0.0,
+        0.0,
+        10,
+        as_of,
+    );
+    let capped_ead = SaCcrEngine::default()
+        .calculate_ead(std::slice::from_ref(&trade), &margined_config)
+        .expect("capped EAD");
+    let capped_summary = capped_ead.to_table().expect("capped ead table");
+    assert_eq!(
+        *data(&capped_summary, "unmargined_cap"),
+        nf64(&[capped_ead.unmargined_cap.expect("margined cap present")])
+    );
+    assert_eq!(
+        *data(&capped_summary, "is_capped"),
+        TableColumnData::Boolean(vec![true])
+    );
 
     let add_ons = ead.to_add_on_table().expect("add-on table");
     assert_eq!(names(&add_ons), ["asset_class", "add_on"]);
-    assert_eq!(*data(&add_ons, "asset_class"), nstr(&["commodity"]));
+    assert_eq!(*data(&add_ons, "asset_class"), strs(&["commodity"]));
     assert_eq!(
         *data(&add_ons, "add_on"),
-        nf64(&[ead.add_on_by_asset_class[&SaCcrAssetClass::Commodity]])
+        f64s(&[ead.add_on_by_asset_class[&SaCcrAssetClass::Commodity]])
     );
 }
 
@@ -439,22 +486,22 @@ fn csa_table_exports_vm_terms_and_nulls_missing_im() {
             "im_segregated",
         ]
     );
-    assert_eq!(*data(&table, "id"), nstr(&["USD-REGULATORY-CSA"]));
-    assert_eq!(*data(&table, "base_currency"), nstr(&["USD"]));
-    assert_eq!(*data(&table, "collateral_curve_id"), nstr(&["USD-OIS"]));
-    assert_eq!(*data(&table, "vm_threshold"), nf64(&[0.0]));
-    assert_eq!(*data(&table, "vm_mta"), nf64(&[csa.vm_params.mta.amount()]));
+    assert_eq!(*data(&table, "id"), strs(&["USD-REGULATORY-CSA"]));
+    assert_eq!(*data(&table, "base_currency"), strs(&["USD"]));
+    assert_eq!(*data(&table, "collateral_curve_id"), strs(&["USD-OIS"]));
+    assert_eq!(*data(&table, "vm_threshold"), f64s(&[0.0]));
+    assert_eq!(*data(&table, "vm_mta"), f64s(&[csa.vm_params.mta.amount()]));
     assert_eq!(
         *data(&table, "vm_frequency"),
-        nstr(&[csa.vm_params.frequency.to_string().as_str()])
+        strs(&[csa.vm_params.frequency.to_string().as_str()])
     );
     assert_eq!(
         *data(&table, "vm_settlement_lag"),
-        TableColumnData::NullableInt64(vec![Some(i64::from(csa.vm_params.settlement_lag))])
+        TableColumnData::Int64(vec![i64::from(csa.vm_params.settlement_lag)])
     );
     assert_eq!(
         *data(&table, "requires_im"),
-        TableColumnData::NullableBoolean(vec![Some(true)])
+        TableColumnData::Boolean(vec![true])
     );
     assert_eq!(
         *data(&table, "im_methodology"),
@@ -478,7 +525,7 @@ fn csa_table_exports_vm_terms_and_nulls_missing_im() {
     let table = vm_only.to_table().expect("vm-only table");
     assert_eq!(
         *data(&table, "requires_im"),
-        TableColumnData::NullableBoolean(vec![Some(false)])
+        TableColumnData::Boolean(vec![false])
     );
     assert_eq!(
         *data(&table, "im_methodology"),
@@ -501,9 +548,11 @@ fn csa_table_exports_vm_terms_and_nulls_missing_im() {
 }
 
 fn two_class_schedule() -> EligibleCollateralSchedule {
-    let mut corporate = CollateralEligibility::corporate_bonds(0.08, "BBB");
+    let mut corporate =
+        CollateralEligibility::corporate_bonds(0.08, "BBB").expect("valid corporate haircut");
     corporate.concentration_limit = Some(0.4);
-    corporate.maturity_constraints = Some(MaturityConstraints::max_maturity(10.0));
+    corporate.maturity_constraints =
+        Some(MaturityConstraints::max_maturity(10.0).expect("valid max maturity"));
     EligibleCollateralSchedule {
         eligible: vec![CollateralEligibility::cash(), corporate],
         default_haircut: None,
@@ -529,7 +578,7 @@ fn collateral_schedule_and_breach_tables_follow_agreement_order() {
     );
     assert_eq!(
         *data(&table, "asset_class"),
-        nstr(&["cash", "corporate_bonds"])
+        strs(&["cash", "corporate_bonds"])
     );
     assert_eq!(
         *data(&table, "min_rating"),
@@ -545,30 +594,32 @@ fn collateral_schedule_and_breach_tables_follow_agreement_order() {
     );
     assert_eq!(
         *data(&table, "haircut"),
-        nf64(&[schedule.eligible[0].haircut, 0.08])
+        f64s(&[schedule.eligible[0].haircut, 0.08])
     );
     assert_eq!(
         *data(&table, "concentration_limit"),
         TableColumnData::NullableFloat64(vec![None, Some(0.4)])
     );
 
-    let breaches = schedule.check_concentration_limits(&[
-        (CollateralAssetClass::Cash, 50.0),
-        (CollateralAssetClass::CorporateBonds, 50.0),
-    ]);
+    let breaches = schedule
+        .check_concentration_limits(&[
+            (CollateralAssetClass::Cash, 50.0),
+            (CollateralAssetClass::CorporateBonds, 50.0),
+        ])
+        .expect("valid allocations");
     assert_eq!(breaches.len(), 1);
     let table = ConcentrationBreach::to_table(&breaches).expect("breach table");
     assert_eq!(
         names(&table),
         ["asset_class", "fraction", "limit", "excess"]
     );
-    assert_eq!(*data(&table, "asset_class"), nstr(&["corporate_bonds"]));
-    assert_eq!(*data(&table, "fraction"), nf64(&[0.5]));
-    assert_eq!(*data(&table, "limit"), nf64(&[0.4]));
-    let TableColumnData::NullableFloat64(excess) = data(&table, "excess") else {
+    assert_eq!(*data(&table, "asset_class"), strs(&["corporate_bonds"]));
+    assert_eq!(*data(&table, "fraction"), f64s(&[0.5]));
+    assert_eq!(*data(&table, "limit"), f64s(&[0.4]));
+    let TableColumnData::Float64(excess) = data(&table, "excess") else {
         panic!("excess column type");
     };
-    assert!((excess[0].expect("excess") - 0.1).abs() < 1e-12);
+    assert!((excess[0] - 0.1).abs() < 1e-12);
 
     let none = ConcentrationBreach::to_table(&[]).expect("no breaches");
     assert_eq!(none.row_count, 0);
@@ -611,18 +662,24 @@ fn xva_tables_null_missing_adjustments_and_align_profiles() {
             "effective_epe"
         ]
     );
-    assert_eq!(*data(&table, "cva"), nf64(&[1_200.0]));
+    assert_eq!(*data(&table, "cva"), f64s(&[1_200.0]));
     assert_eq!(
         *data(&table, "dva"),
         TableColumnData::NullableFloat64(vec![None])
     );
-    // A non-finite adjustment is exported as null rather than NaN.
-    assert_eq!(
-        *data(&table, "fva"),
-        TableColumnData::NullableFloat64(vec![None])
+    // Present non-finite floats remain distinct from Arrow null (`None`).
+    assert!(
+        matches!(
+            data(&table, "fva"),
+            TableColumnData::NullableFloat64(vals) if matches!(vals.as_slice(), [Some(x)] if x.is_nan())
+        ),
+        "expected Some(NaN) for present fva, got {:?}",
+        data(&table, "fva")
     );
     assert_eq!(*data(&table, "mva"), nf64(&[300.0]));
-    assert_eq!(*data(&table, "effective_epe"), nf64(&[15.0]));
+    assert_eq!(*data(&table, "total_xva"), f64s(&[1_500.0]));
+    assert_eq!(*data(&table, "max_epe"), f64s(&[20.0]));
+    assert_eq!(*data(&table, "effective_epe"), f64s(&[15.0]));
 
     let profiles = result.to_profiles_table().expect("profiles");
     assert_eq!(names(&profiles), ["times", "epe", "ene", "effective_epe"]);
@@ -632,10 +689,28 @@ fn xva_tables_null_missing_adjustments_and_align_profiles() {
     assert_eq!(*data(&profiles, "ene"), f64s(&[4.0, 6.0]));
     assert_eq!(*data(&profiles, "effective_epe"), f64s(&[10.0, 20.0]));
 
-    let mut ragged = result;
+    let mut ragged = result.clone();
     ragged.ene_profile.pop();
     let err = ragged.to_profiles_table().expect_err("misaligned profiles");
     assert!(err.to_string().contains("column 'ene'"), "{err}");
+
+    let mut misaligned_ene = result.clone();
+    misaligned_ene.ene_profile[1].0 = 1.5;
+    let err = misaligned_ene
+        .to_profiles_table()
+        .expect_err("same-length misaligned ene times must fail");
+    assert!(err.to_string().contains("time-axis mismatch"), "{err}");
+
+    let mut misaligned_eff = result.clone();
+    misaligned_eff.effective_epe_profile[1].0 = 1.5;
+    let err = misaligned_eff
+        .to_profiles_table()
+        .expect_err("same-length misaligned effective_epe times must fail");
+    assert!(err.to_string().contains("time-axis mismatch"), "{err}");
+
+    let mut nan_time = result;
+    nan_time.epe_profile[0].0 = f64::NAN;
+    assert!(nan_time.to_profiles_table().is_err());
 }
 
 #[test]
@@ -898,4 +973,68 @@ fn im_collateral_table_exports_one_account_row() {
         TableColumnData::Boolean(vec![result.segregated])
     );
     assert_eq!(*data(&table, "currency"), strs(&["USD"]));
+}
+
+#[test]
+fn mva_result_table_exports_interval_factors_with_civil_dates() {
+    let as_of = date!(2025 - 01 - 01);
+    let mid = date!(2025 - 07 - 02);
+    let end = date!(2026 - 01 - 01);
+    let discount =
+        DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("flat discount");
+    let spread = MarginFundingSpread::Dated {
+        knots: vec![(as_of, 0.0), (mid, 49.863013698630134), (end, 100.0)],
+    };
+    let im = ImProfile {
+        as_of,
+        currency: Currency::USD,
+        basis: ImProjectionBasis::External {
+            source_id: "simm-run".into(),
+            netting_set: NettingSetId::bilateral("BANK", "CSA-1"),
+        },
+        dates: vec![as_of, end],
+        im_values: vec![100.0, 0.0],
+    };
+    let result = compute_mva(&im, &spread, &discount, None).expect("mva");
+    let table = result.to_table().expect("mva table");
+
+    assert_eq!(table.row_count, 2);
+    assert_eq!(
+        names(&table),
+        [
+            "start_date",
+            "start_expected_im",
+            "start_spread_bp",
+            "start_discount_factor",
+            "start_own_survival",
+            "start_counterparty_survival",
+            "end_date",
+            "end_expected_im",
+            "end_spread_bp",
+            "end_discount_factor",
+            "end_own_survival",
+            "end_counterparty_survival",
+            "years",
+            "contribution",
+        ]
+    );
+    assert_eq!(*data(&table, "start_date"), dates_col(&[as_of, mid]));
+    assert_eq!(*data(&table, "end_date"), dates_col(&[mid, end]));
+    assert_eq!(*data(&table, "start_discount_factor"), f64s(&[1.0, 1.0]));
+    assert_eq!(*data(&table, "start_own_survival"), f64s(&[1.0, 1.0]));
+    assert_eq!(
+        *data(&table, "start_counterparty_survival"),
+        f64s(&[1.0, 1.0])
+    );
+    assert_eq!(*data(&table, "end_discount_factor"), f64s(&[1.0, 1.0]));
+    assert_eq!(*data(&table, "end_own_survival"), f64s(&[1.0, 1.0]));
+    assert_eq!(
+        *data(&table, "end_counterparty_survival"),
+        f64s(&[1.0, 1.0])
+    );
+    let TableColumnData::Float64(contributions) = data(&table, "contribution") else {
+        panic!("contribution column type");
+    };
+    assert!((contributions[0] - 0.08299086843676926).abs() < 1e-15);
+    assert!((contributions[1] - 0.0836757982298974).abs() < 1e-15);
 }

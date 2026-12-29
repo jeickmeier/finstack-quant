@@ -35,7 +35,9 @@
 //! - Rate and credit delta inputs are expected to be DV01 or CS01 style
 //!   currency amounts per 1bp move before they reach this module.
 //! - Tenor keys must match the registry-backed tenor labels exactly.
-//! - The aggregation currency is chosen by the caller to
+//! - The aggregation currency must be USD (matching `sensitivities.base_currency`),
+//!   because SIMM concentration thresholds are denominated in USD; non-USD inputs
+//!   are rejected by
 //!   [`SimmCalculator::calculate_from_sensitivities`](crate::calculators::im::SimmCalculator::calculate_from_sensitivities).
 //!
 //! # References

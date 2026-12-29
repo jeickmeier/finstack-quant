@@ -23,11 +23,7 @@ use wasm_bindgen::prelude::*;
 /// @param collateral - Net variation margin held, excluding NICA, in the reporting currency; positive means the bank holds collateral.
 /// @param asOf - ISO-8601 valuation date for forward-start and remaining-maturity calculations.
 /// @returns The `SaCcrNettingSetConfig` as a plain object.
-///
-/// # Errors
-///
-/// Throws if `netting_set_id` is malformed, `collateral` is non-finite, or
-/// the date is not ISO 8601.
+/// @throws FinstackError if `nettingSetId` is malformed, `collateral` is non-finite, or the date is not ISO 8601.
 #[wasm_bindgen(js_name = saCcrNettingSetConfigUnmargined, unchecked_return_type = "SaCcrNettingSetConfig")]
 pub fn sa_ccr_netting_set_config_unmargined(
     #[wasm_bindgen(
@@ -57,12 +53,7 @@ pub fn sa_ccr_netting_set_config_unmargined(
 /// @param mporDays - Margin period of risk in business days; at least 10 bilateral or 5 cleared.
 /// @param asOf - ISO-8601 valuation date for forward-start and remaining-maturity calculations.
 /// @returns The `SaCcrNettingSetConfig` as a plain object.
-///
-/// # Errors
-///
-/// Throws if `netting_set_id` is malformed, an amount is non-finite, the
-/// threshold or MTA is negative, `mpor_days` is below the applicable floor,
-/// or the date is not ISO 8601.
+/// @throws FinstackError if `nettingSetId` is malformed, an amount is non-finite, the threshold or MTA is negative, `mporDays` is below the applicable floor, or the date is not ISO 8601.
 #[wasm_bindgen(js_name = saCcrNettingSetConfigMargined, unchecked_return_type = "SaCcrNettingSetConfig")]
 pub fn sa_ccr_netting_set_config_margined(
     #[wasm_bindgen(
@@ -93,18 +84,26 @@ pub fn sa_ccr_netting_set_config_margined(
 
 /// Validate an SA-CCR netting-set configuration.
 /// @param config - `SaCcrNettingSetConfig` (object or JSON).
-///
-/// # Errors
-///
-/// Throws if `config` is malformed, an amount is non-finite, the threshold
-/// or MTA is negative, or a margined `mpor_days` is below the applicable
-/// floor.
+/// @throws FinstackError if `config` is malformed, an amount is non-finite, the threshold or MTA is negative, or a margined `mpor_days` is below the applicable floor.
 #[wasm_bindgen(js_name = saCcrNettingSetConfigValidate)]
 pub fn sa_ccr_netting_set_config_validate(
     #[wasm_bindgen(unchecked_param_type = "SaCcrNettingSetConfig | string")] config: JsValue,
 ) -> Result<(), JsValue> {
     let config: SaCcrNettingSetConfig = from_js_json(&config, "config")?;
     config.validate().map_err(to_js_err)
+}
+
+/// Construct a validated SA-CCR trade record for EAD aggregation.
+/// @param trade - `SaCcrTrade` (object or JSON) with trade id, asset class, notional, start/end dates, underlier, hedging set, direction, supervisory delta, MTM, and option fields.
+/// @returns The validated `SaCcrTrade` as a plain object.
+/// @throws Error if `trade` is malformed, has unknown fields, has `start_date > end_date`, or fails SA-CCR validation (inconsistent option type, invalid direction or supervisory delta, or non-finite amounts).
+#[wasm_bindgen(js_name = saCcrTrade, unchecked_return_type = "SaCcrTrade")]
+pub fn sa_ccr_trade(
+    #[wasm_bindgen(unchecked_param_type = "SaCcrTrade | string")] trade: JsValue,
+) -> Result<JsValue, JsValue> {
+    let trade: SaCcrTrade = from_js_json(&trade, "trade")?;
+    trade.validate().map_err(to_js_err)?;
+    to_js_value(&trade)
 }
 
 // ---------------------------------------------------------------------------
@@ -139,10 +138,7 @@ pub struct JsSaCcrEngine {
 impl JsSaCcrEngine {
     /// Configure the supervisory multiplier for SA-CCR.
     /// @param alpha - Supervisory alpha multiplier, finite and at least `1.0`; omitted uses the regulatory `1.4`.
-    ///
-    /// # Errors
-    ///
-    /// Throws if a supplied `alpha` is non-finite or below `1.0`.
+    /// @throws FinstackError if a supplied `alpha` is non-finite or below `1.0`.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_optional_param_type = "number | null")] alpha: Option<JsValue>,
@@ -161,15 +157,10 @@ impl JsSaCcrEngine {
     }
 
     /// Calculate SA-CCR EAD for a netting set and its trades.
-    /// @param config - `SaCcrNettingSetConfig` (object or JSON) with the valuation date and collateral terms.
     /// @param trades - Array (or JSON) of `SaCcrTrade` objects in the netting set; empty gives zero EAD.
-    /// @returns The `EadResult` as a plain object: `ead`, `rc`, `pfe`, `multiplier`, the aggregate and per-asset-class add-ons, `alpha` and `maturity_factor`.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `config` or a trade is malformed or fails validation: a
-    /// non-finite amount, a negative threshold or MTA, or inconsistent
-    /// direction, supervisory delta and option type.
+    /// @param config - `SaCcrNettingSetConfig` (object or JSON) with the valuation date and collateral terms.
+    /// @returns The `EadResult` as a plain object: `ead`, pre-cap `rc`, `pfe`, `multiplier`, the aggregate and per-asset-class add-ons, `alpha`, `maturity_factor`, `pre_cap_ead`, `unmargined_cap` (when margined), and `is_capped`.
+    /// @throws FinstackError if `config` or a trade is malformed or fails validation: a non-finite amount, a negative threshold or MTA, a trade with `start_date > end_date`, or inconsistent direction, supervisory delta and option type.
     #[wasm_bindgen(js_name = calculateEad, unchecked_return_type = "EadResult")]
     pub fn calculate_ead(
         &self,

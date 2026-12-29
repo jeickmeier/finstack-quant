@@ -37,6 +37,15 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.margin._regulatory.frtb",
     validate
 );
+py_getters!(PyDrcPosition("DrcPosition", module = "finstack_quant.margin._regulatory.frtb") |s| {
+    issuer -> &str = &s.inner.issuer;
+    maturity_years -> f64 = s.inner.maturity_years;
+    jtd_amount -> f64 = s.inner.jtd_amount;
+    rating_bucket -> u8 = s.inner.rating_bucket;
+    sector -> PyResult<String> = label(&s.inner.sector);
+    seniority -> PyResult<String> = label(&s.inner.seniority);
+    pnl_adjustment -> f64 = s.inner.pnl_adjustment;
+});
 
 #[pymethods]
 impl PyDrcPosition {
@@ -91,8 +100,7 @@ macro_rules! frtb_adders {
                 #[pyo3(signature = (currency, amount))]
                 fn $ca_fn(&mut self, currency: &Bound<'_, PyAny>, amount: f64) -> PyResult<()> {
                     let ccy = extract_currency(currency)?;
-                    self.inner.$ca_fn(ccy, amount);
-                    Ok(())
+                    self.inner.$ca_fn(ccy, amount).map_err(core_to_py)
                 }
             )+
             $(
@@ -101,8 +109,17 @@ macro_rules! frtb_adders {
                     concat!("FrtbSensitivities.", stringify!($d5_fn))
                 )]
                 #[pyo3(signature = ($d5_id, bucket, tenor, basis, amount))]
-                fn $d5_fn(&mut self, $d5_id: &str, bucket: u8, tenor: &str, basis: &str, amount: f64) {
-                    self.inner.$d5_fn($d5_id, bucket, tenor, basis, amount);
+                fn $d5_fn(
+                    &mut self,
+                    $d5_id: &str,
+                    bucket: u8,
+                    tenor: &str,
+                    basis: &str,
+                    amount: f64,
+                ) -> PyResult<()> {
+                    self.inner
+                        .$d5_fn($d5_id, bucket, tenor, basis, amount)
+                        .map_err(core_to_py)
                 }
             )+
             $(
@@ -111,8 +128,16 @@ macro_rules! frtb_adders {
                     concat!("FrtbSensitivities.", stringify!($v4_fn))
                 )]
                 #[pyo3(signature = ($v4_id, bucket, maturity, amount))]
-                fn $v4_fn(&mut self, $v4_id: &str, bucket: u8, maturity: &str, amount: f64) {
-                    self.inner.$v4_fn($v4_id, bucket, maturity, amount);
+                fn $v4_fn(
+                    &mut self,
+                    $v4_id: &str,
+                    bucket: u8,
+                    maturity: &str,
+                    amount: f64,
+                ) -> PyResult<()> {
+                    self.inner
+                        .$v4_fn($v4_id, bucket, maturity, amount)
+                        .map_err(core_to_py)
                 }
             )+
             $(
@@ -121,8 +146,16 @@ macro_rules! frtb_adders {
                     concat!("FrtbSensitivities.", stringify!($c4_fn))
                 )]
                 #[pyo3(signature = ($c4_id, bucket, cvr_up, cvr_down))]
-                fn $c4_fn(&mut self, $c4_id: &str, bucket: u8, cvr_up: f64, cvr_down: f64) {
-                    self.inner.$c4_fn($c4_id, bucket, cvr_up, cvr_down);
+                fn $c4_fn(
+                    &mut self,
+                    $c4_id: &str,
+                    bucket: u8,
+                    cvr_up: f64,
+                    cvr_down: f64,
+                ) -> PyResult<()> {
+                    self.inner
+                        .$c4_fn($c4_id, bucket, cvr_up, cvr_down)
+                        .map_err(core_to_py)
                 }
             )+
             $(
@@ -131,8 +164,10 @@ macro_rules! frtb_adders {
                     concat!("FrtbSensitivities.", stringify!($e3_fn))
                 )]
                 #[pyo3(signature = (underlier, bucket, amount))]
-                fn $e3_fn(&mut self, underlier: &str, bucket: u8, amount: f64) {
-                    self.inner.$e3_fn(underlier, bucket, amount);
+                fn $e3_fn(&mut self, underlier: &str, bucket: u8, amount: f64) -> PyResult<()> {
+                    self.inner
+                        .$e3_fn(underlier, bucket, amount)
+                        .map_err(core_to_py)
                 }
             )+
         }
@@ -226,8 +261,7 @@ impl PyFrtbSensitivities {
     ) -> PyResult<()> {
         let c1 = extract_currency(ccy1)?;
         let c2 = extract_currency(ccy2)?;
-        self.inner.add_fx_delta(c1, c2, amount);
-        Ok(())
+        self.inner.add_fx_delta(c1, c2, amount).map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_girr_vega")]
@@ -241,8 +275,8 @@ impl PyFrtbSensitivities {
     ) -> PyResult<()> {
         let ccy = extract_currency(currency)?;
         self.inner
-            .add_girr_vega(ccy, option_maturity, underlying_tenor, amount);
-        Ok(())
+            .add_girr_vega(ccy, option_maturity, underlying_tenor, amount)
+            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_fx_vega")]
@@ -256,8 +290,9 @@ impl PyFrtbSensitivities {
     ) -> PyResult<()> {
         let c1 = extract_currency(ccy1)?;
         let c2 = extract_currency(ccy2)?;
-        self.inner.add_fx_vega(c1, c2, maturity, amount);
-        Ok(())
+        self.inner
+            .add_fx_vega(c1, c2, maturity, amount)
+            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_girr_curvature")]
@@ -269,8 +304,9 @@ impl PyFrtbSensitivities {
         cvr_down: f64,
     ) -> PyResult<()> {
         let ccy = extract_currency(currency)?;
-        self.inner.add_girr_curvature(ccy, cvr_up, cvr_down);
-        Ok(())
+        self.inner
+            .add_girr_curvature(ccy, cvr_up, cvr_down)
+            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_fx_curvature")]
@@ -284,8 +320,9 @@ impl PyFrtbSensitivities {
     ) -> PyResult<()> {
         let c1 = extract_currency(ccy1)?;
         let c2 = extract_currency(ccy2)?;
-        self.inner.add_fx_curvature(c1, c2, cvr_up, cvr_down);
-        Ok(())
+        self.inner
+            .add_fx_curvature(c1, c2, cvr_up, cvr_down)
+            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_drc_position")]
@@ -294,16 +331,20 @@ impl PyFrtbSensitivities {
         let position = extract_typed_or_serde(position, "position", |position: &PyDrcPosition| {
             position.inner.clone()
         })?;
-        position.validate().map_err(core_to_py)?;
-        self.inner.add_drc_position(position);
-        Ok(())
+        self.inner.add_drc_position(position).map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities.add_rrao_position")]
     #[pyo3(signature = (instrument_id, notional, is_exotic))]
-    fn add_rrao_position(&mut self, instrument_id: &str, notional: f64, is_exotic: bool) {
+    fn add_rrao_position(
+        &mut self,
+        instrument_id: &str,
+        notional: f64,
+        is_exotic: bool,
+    ) -> PyResult<()> {
         self.inner
-            .add_rrao_position(instrument_id, notional, is_exotic);
+            .add_rrao_position(instrument_id, notional, is_exotic)
+            .map_err(core_to_py)
     }
 
     fn __repr__(&self) -> String {
@@ -341,17 +382,11 @@ impl PyFrtbSensitivities {
     }
 }
 
-impl PyFrtbSensitivities {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyFrtbSensitivities,
     "FrtbSensitivities",
-    module = "finstack_quant.margin._regulatory.frtb"
+    module = "finstack_quant.margin._regulatory.frtb",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaEngine")]
@@ -495,15 +530,9 @@ impl PyFrtbSbaResult {
     }
 }
 
-impl PyFrtbSbaResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyFrtbSbaResult,
     "FrtbSbaResult",
-    module = "finstack_quant.margin._regulatory.frtb"
+    module = "finstack_quant.margin._regulatory.frtb",
+    table = to_table
 );

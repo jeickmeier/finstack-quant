@@ -21,8 +21,8 @@
 /// - BCBS 279 SA-CCR: `docs/REFERENCES.md#bcbs-279-saccr`
 #[must_use]
 pub(super) fn maturity_factor_unmargined(remaining_maturity_years: f64) -> f64 {
-    let m = f64::max(remaining_maturity_years, 10.0 / 250.0); // 10 business days floor
-    f64::min(m, 1.0).sqrt()
+    let m = crate::aggregation::max_or_nan(remaining_maturity_years, 10.0 / 250.0); // 10 business days floor
+    crate::aggregation::min_or_nan(m, 1.0).sqrt()
 }
 
 /// Compute the maturity factor for a margined netting set.

@@ -59,8 +59,8 @@
       "description": "Amount to collect from the counterparty, including returned collateral"
     },
     "date": {
-      "description": "Call date: the requested valuation date rolled to the next business\nday of the CSA calendar (Following) when it is not one.",
-      "type": "string"
+      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "description": "Call date: the requested valuation date rolled to the next business\nday of the CSA calendar (Following) when it is not one."
     },
     "gross_exposure": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
@@ -87,8 +87,8 @@
       "description": "CSA rounding increment in the CSA base currency. A transfer that\npasses the MTA test has its magnitude rounded to a multiple of this\nincrement: up when `unrounded_call` has the same sign as\n`net_exposure` (a delivery), down otherwise (a return). Zero disables\nrounding."
     },
     "settlement_date": {
-      "description": "Settlement date for the margin transfer",
-      "type": "string"
+      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "description": "Settlement date for the margin transfer"
     },
     "threshold": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",

@@ -1,15 +1,16 @@
 //! ISDA SIMM initial-margin calculator implementation.
 
 use super::params::{
-    BucketSink, DetailCollector, IrTenorCorrelationMatrix, SimmVersion, concentration, fx_category,
-    fx_high_volatility, ir_currency_group, resolve_simm_params, sector_label, single_bucket,
+    BucketSink, DetailCollector, IrTenorCorrelationMatrix, SimmVersion, clamp_signed_sum,
+    concentration, concentration_ratio, curvature_component_label, fx_category, fx_high_volatility,
+    ir_currency_group, resolve_simm_params, sector_label, single_bucket,
 };
 use crate::Marginable;
+use crate::aggregation::{correlated_norm, inter_bucket_pairwise};
 use crate::calculators::traits::{
     ImCalculator, ImResult, SimmBucketDetail, SimmWeightedSensitivity,
 };
 use crate::registry::{MarginRegistry, SimmParams, embedded_registry, margin_registry_from_config};
-use crate::regulatory::frtb::aggregation::{correlated_norm, inter_bucket_pairwise};
 use crate::types::ImMethodology;
 use crate::types::{SimmCreditSector, SimmRiskClass, SimmSensitivities};
 use finstack_quant_core::FxHashMap;
@@ -38,13 +39,6 @@ pub struct SimmCalculator {
 }
 
 impl SimmCalculator {
-    /// Inspect the validated parameters resolved when this calculator was built.
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn get_params(&self) -> &SimmParams {
-        &self.params
-    }
-
     /// Create a new SIMM calculator with the specified version.
     ///
     /// # Arguments
@@ -92,7 +86,7 @@ impl SimmCalculator {
         registry: &MarginRegistry,
     ) -> Result<Self> {
         let params = resolve_simm_params(version, registry)?.clone();
-        let ir_corr_matrix = IrTenorCorrelationMatrix::build(&params);
+        let ir_corr_matrix = IrTenorCorrelationMatrix::build(&params)?;
         Ok(Self {
             params,
             ir_corr_matrix,
@@ -115,15 +109,23 @@ impl SimmCalculator {
     ///
     /// # Arguments
     ///
-    /// * `days` - Margin period of risk in business days (ISDA SIMM standard is 10)
+    /// * `days` - Positive margin period of risk in business days (ISDA SIMM standard is 10).
     ///
     /// # Returns
     ///
     /// The updated calculator.
-    #[must_use]
-    pub fn with_mpor(mut self, days: u32) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `days` is zero.
+    pub fn with_mpor(mut self, days: u32) -> Result<Self> {
+        if days == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM MPOR must be positive".into(),
+            ));
+        }
         self.params.mpor_days = days;
-        self
+        Ok(self)
     }
 
     /// Calculate IR delta or vega margin with multi-currency aggregation.
@@ -138,7 +140,7 @@ impl SimmCalculator {
         sensitivities: &FxHashMap<(Currency, String), f64>,
         vega: bool,
         mut detail: BucketSink<'_>,
-    ) -> f64 {
+    ) -> Result<f64> {
         let mut by_currency: std::collections::BTreeMap<Currency, Vec<(&str, f64)>> =
             std::collections::BTreeMap::new();
         for ((currency, tenor), amount) in sensitivities {
@@ -147,90 +149,156 @@ impl SimmCalculator {
                 .or_default()
                 .push((tenor, *amount));
         }
-        let buckets: Vec<_> = by_currency
-            .into_iter()
-            .map(|(currency, mut entries)| {
-                entries.sort_by(|a, b| a.0.cmp(b.0));
-                let group = ir_currency_group(currency);
-                let thresholds = if vega {
-                    &self.params.ir_vega_concentration_thresholds
+        let mut buckets = Vec::with_capacity(by_currency.len());
+        for (currency, mut entries) in by_currency {
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+            let group = ir_currency_group(currency);
+            let thresholds = if vega {
+                &self.params.ir_vega_concentration_thresholds
+            } else {
+                &self.params.ir_delta_concentration_thresholds
+            };
+            let threshold = thresholds.get(group).copied().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "SIMM params missing IR concentration threshold for group '{group}'"
+                ))
+            })?;
+            let cf = concentration(entries.iter().map(|(_, v)| v).sum(), threshold)?;
+            let weights = match group {
+                "low" => &self.params.ir_delta_weights_low,
+                "high" => &self.params.ir_delta_weights_high,
+                _ => &self.params.ir_delta_weights,
+            };
+            let mut rows: Vec<(usize, &str, f64, f64)> = Vec::with_capacity(entries.len());
+            for &(tenor, amount) in &entries {
+                let &index = self.ir_corr_matrix.tenor_to_idx.get(tenor).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "SIMM IR correlation matrix missing tenor '{tenor}'"
+                    ))
+                })?;
+                let weight = if vega {
+                    self.params.ir_vega_weight
                 } else {
-                    &self.params.ir_delta_concentration_thresholds
+                    weights.get(tenor).copied().ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "SIMM params missing IR delta weight for group '{group}' tenor '{tenor}'"
+                        ))
+                    })?
                 };
-                let cf = concentration(entries.iter().map(|(_, v)| v).sum(), thresholds[group]);
-                let weights = match group {
-                    "low" => &self.params.ir_delta_weights_low,
-                    "high" => &self.params.ir_delta_weights_high,
-                    _ => &self.params.ir_delta_weights,
-                };
-                let rows: Vec<(usize, &str, f64, f64)> = entries
-                    .iter()
-                    .filter_map(|(tenor, amount)| {
-                        let index = *self.ir_corr_matrix.tenor_to_idx.get(*tenor)?;
-                        let weight = if vega {
-                            self.params.ir_vega_weight
-                        } else {
-                            weights[*tenor]
-                        };
-                        Some((index, *tenor, *amount, weight))
-                    })
-                    .collect();
-                let weighted: Vec<_> = rows
-                    .iter()
-                    .map(|(index, _, amount, weight)| (*index, amount * weight * cf))
-                    .collect();
-                let k = self.ir_tenor_norm(&weighted);
-                let signed = weighted.iter().map(|(_, ws)| ws).sum::<f64>().clamp(-k, k);
-                if let Some(sink) = detail.as_deref_mut() {
-                    sink.push(SimmBucketDetail {
-                        bucket: currency.to_string(),
-                        weighted_sensitivities: rows
-                            .iter()
-                            .zip(&weighted)
-                            .map(
-                                |((_, tenor, amount, weight), (_, ws))| SimmWeightedSensitivity {
-                                    risk_factor: currency.to_string(),
-                                    tenor: Some((*tenor).to_owned()),
-                                    sensitivity: *amount,
-                                    risk_weight: *weight,
-                                    concentration_factor: cf,
-                                    weighted_sensitivity: *ws,
-                                },
-                            )
-                            .collect(),
-                        k,
-                        signed_sum: signed,
-                    });
-                }
-                (k, signed, cf)
-            })
-            .collect();
+                rows.push((index, tenor, amount, weight));
+            }
+            let weighted: Vec<_> = rows
+                .iter()
+                .map(|(index, _, amount, weight)| (*index, amount * weight * cf))
+                .collect();
+            let k = self.ir_tenor_norm(&weighted)?;
+            let signed = clamp_signed_sum(weighted.iter().map(|(_, ws)| ws).sum(), k)?;
+            if let Some(sink) = detail.as_deref_mut() {
+                sink.push(SimmBucketDetail {
+                    bucket: currency.to_string(),
+                    weighted_sensitivities: rows
+                        .iter()
+                        .zip(&weighted)
+                        .map(
+                            |((_, tenor, amount, weight), (_, ws))| SimmWeightedSensitivity {
+                                risk_factor: currency.to_string(),
+                                tenor: Some((*tenor).to_owned()),
+                                sensitivity: *amount,
+                                risk_weight: *weight,
+                                concentration_factor: cf,
+                                weighted_sensitivity: *ws,
+                            },
+                        )
+                        .collect(),
+                    k,
+                    signed_sum: signed,
+                });
+            }
+            buckets.push((k, signed, cf));
+        }
         self.aggregate_ir_currencies(&buckets)
     }
 
     /// `sqrt(Σ ρ_ij ws_i ws_j)` over `(tenor_idx, ws)` pairs with the SIMM IR
     /// tenor correlation matrix. `indexed` must already be in canonical
     /// tenor order.
-    pub(super) fn ir_tenor_norm(&self, indexed: &[(usize, f64)]) -> f64 {
+    pub(super) fn ir_tenor_norm(&self, indexed: &[(usize, f64)]) -> Result<f64> {
+        for &(idx, _) in indexed {
+            if idx >= self.ir_corr_matrix.n {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SIMM IR tenor index {idx} out of bounds for matrix size {}",
+                    self.ir_corr_matrix.n
+                )));
+            }
+        }
         let ws: Vec<f64> = indexed.iter().map(|(_, ws)| *ws).collect();
-        correlated_norm(&ws, |i, j| {
-            self.ir_corr_matrix.correlation(indexed[i].0, indexed[j].0)
-        })
+        let norm = correlated_norm(&ws, |i, j| {
+            let (Some(&(idx_i, _)), Some(&(idx_j, _))) = (indexed.get(i), indexed.get(j)) else {
+                return f64::NAN;
+            };
+            self.ir_corr_matrix
+                .correlation(idx_i, idx_j)
+                .unwrap_or(f64::NAN)
+        });
+        if !norm.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM IR tenor aggregation produced a non-finite margin".into(),
+            ));
+        }
+        Ok(norm)
     }
 
     /// Combine per-currency IR margins with the SIMM inter-currency
     /// correlation `γ` (uniform off-diagonal).
-    pub(super) fn aggregate_ir_currencies(&self, buckets: &[(f64, f64, f64)]) -> f64 {
-        let pairs: Vec<(f64, f64)> = buckets.iter().map(|&(k, s, _)| (k, s)).collect();
-        inter_bucket_pairwise(&pairs, |i, j| {
-            let cr_i = buckets[i].2;
-            let cr_j = buckets[j].2;
-            if !cr_i.is_finite() || !cr_j.is_finite() || cr_i <= 0.0 || cr_j <= 0.0 {
-                f64::NAN
-            } else {
-                self.params.ir_inter_currency_correlation * (cr_i.min(cr_j) / cr_i.max(cr_j))
+    pub(super) fn aggregate_ir_currencies(&self, buckets: &[(f64, f64, f64)]) -> Result<f64> {
+        for &(_, _, cr) in buckets {
+            if !cr.is_finite() || cr <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SIMM IR currency concentration factor must be finite and positive, got {cr}"
+                )));
             }
-        })
+        }
+        let gamma = self.params.ir_inter_currency_correlation;
+        if !gamma.is_finite() || !(-1.0..=1.0).contains(&gamma) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "simm.ir_inter_currency_correlation must be in [-1,1], got {gamma}"
+            )));
+        }
+        if gamma < 0.0 && buckets.len() >= 2 {
+            let n = buckets.len();
+            let mut matrix = Vec::with_capacity(n * n);
+            for (i, &(_, _, cr_i)) in buckets.iter().enumerate() {
+                for (j, &(_, _, cr_j)) in buckets.iter().enumerate() {
+                    if i == j {
+                        matrix.push(1.0);
+                    } else {
+                        matrix.push(gamma * concentration_ratio(cr_i, cr_j));
+                    }
+                }
+            }
+            finstack_quant_core::math::linalg::validate_correlation_matrix(&matrix, n).map_err(
+                |_| {
+                    finstack_quant_core::Error::Validation(
+                        "SIMM IR effective inter-currency correlation matrix is not positive semi-definite"
+                            .into(),
+                    )
+                },
+            )?;
+        }
+        let pairs: Vec<(f64, f64)> = buckets.iter().map(|&(k, s, _)| (k, s)).collect();
+        let margin = inter_bucket_pairwise(&pairs, |i, j| {
+            let (Some(&(_, _, cr_i)), Some(&(_, _, cr_j))) = (buckets.get(i), buckets.get(j))
+            else {
+                return f64::NAN;
+            };
+            gamma * concentration_ratio(cr_i, cr_j)
+        });
+        if !margin.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM IR inter-currency aggregation produced a non-finite margin".into(),
+            ));
+        }
+        Ok(margin)
     }
 
     /// Credit-qualifying delta or vega aggregation with concentration netted by issuer before weighting.
@@ -240,10 +308,10 @@ impl SimmCalculator {
     pub(super) fn aggregate_credit_qualifying(
         &self,
         bucketed: &FxHashMap<(SimmCreditSector, String, String), f64>,
-        weight_for: impl Fn(SimmCreditSector) -> f64,
+        weight_for: impl Fn(SimmCreditSector) -> Result<f64>,
         delta: bool,
         detail: BucketSink<'_>,
-    ) -> f64 {
+    ) -> Result<f64> {
         let mut by_sector: FxHashMap<SimmCreditSector, Vec<(&str, &str, f64)>> =
             FxHashMap::default();
         for ((sector, issuer, tenor), amount) in bucketed {
@@ -262,30 +330,61 @@ impl SimmCalculator {
                 *raw_by_name.entry(name).or_default() += raw;
             }
             let threshold = if delta {
-                self.params.cq_concentration_thresholds[&sector]
+                self.params
+                    .cq_concentration_thresholds
+                    .get(&sector)
+                    .copied()
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "SIMM params missing cq_concentration_thresholds for {sector:?}"
+                        ))
+                    })?
             } else {
-                self.params.vega_concentration_thresholds[&SimmRiskClass::CreditQualifying]
+                self.params
+                    .vega_concentration_thresholds
+                    .get(&SimmRiskClass::CreditQualifying)
+                    .copied()
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "SIMM params missing vega_concentration_thresholds for CreditQualifying"
+                                .into(),
+                        )
+                    })?
             };
-            let factors: Vec<_> = entries
-                .iter()
-                .map(|(name, _, _)| concentration(raw_by_name[name], threshold))
-                .collect();
+            let weight = weight_for(sector)?;
+            let mut factors = Vec::with_capacity(entries.len());
+            for &(name, _, _) in &entries {
+                let raw_net = raw_by_name.get(name).copied().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "SIMM credit qualifying missing raw sum for issuer '{name}'"
+                    ))
+                })?;
+                factors.push(concentration(raw_net, threshold)?);
+            }
             let ws: Vec<_> = entries
                 .iter()
                 .zip(&factors)
-                .map(|((_, _, raw), cf)| raw * weight_for(sector) * cf)
+                .map(|((_, _, raw), cf)| raw * weight * cf)
                 .collect();
             let k = correlated_norm(&ws, |i, j| {
+                let (Some(&(name_i, ..)), Some(&(name_j, ..)), Some(&cf_i), Some(&cf_j)) = (
+                    entries.get(i),
+                    entries.get(j),
+                    factors.get(i),
+                    factors.get(j),
+                ) else {
+                    return f64::NAN;
+                };
                 let rho = if sector == SimmCreditSector::Residual {
                     self.params.credit_residual_correlation
-                } else if entries[i].0 == entries[j].0 {
+                } else if name_i == name_j {
                     self.params.cq_same_issuer_correlation
                 } else {
                     self.params.cq_intra_bucket_correlation
                 };
-                rho * factors[i].min(factors[j]) / factors[i].max(factors[j])
+                rho * concentration_ratio(cf_i, cf_j)
             });
-            let signed = ws.iter().sum::<f64>().clamp(-k, k);
+            let signed = clamp_signed_sum(ws.iter().sum(), k)?;
             if detail.is_some() {
                 bucket_details.push((
                     sector,
@@ -298,7 +397,7 @@ impl SimmCalculator {
                                 risk_factor: (*name).to_owned(),
                                 tenor: Some((*tenor).to_owned()),
                                 sensitivity: *raw,
-                                risk_weight: weight_for(sector),
+                                risk_weight: weight,
                                 concentration_factor: *cf,
                                 weighted_sensitivity: *ws,
                             })
@@ -319,12 +418,28 @@ impl SimmCalculator {
             sink.extend(bucket_details.into_iter().map(|(_, bucket)| bucket));
         }
         buckets.sort_by_key(|(sector, _, _)| *sector as u8);
+        for (i, &(sec_i, ..)) in buckets.iter().enumerate() {
+            for &(sec_j, ..) in buckets.iter().skip(i + 1) {
+                self.params.cq_inter_bucket_correlation(sec_i, sec_j)?;
+            }
+        }
         let values: Vec<_> = buckets.iter().map(|(_, k, s)| (*k, *s)).collect();
-        residual
+        let total = residual
             + inter_bucket_pairwise(&values, |i, j| {
+                let (Some(&(sec_i, ..)), Some(&(sec_j, ..))) = (buckets.get(i), buckets.get(j))
+                else {
+                    return f64::NAN;
+                };
                 self.params
-                    .cq_inter_bucket_correlation(buckets[i].0, buckets[j].0)
-            })
+                    .cq_inter_bucket_correlation(sec_i, sec_j)
+                    .unwrap_or(f64::NAN)
+            });
+        if !total.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM credit qualifying aggregation produced a non-finite margin".into(),
+            ));
+        }
+        Ok(total)
     }
 
     /// Calculate equity delta margin.
@@ -336,10 +451,10 @@ impl SimmCalculator {
     /// # Returns
     ///
     /// The weighted equity delta margin contribution.
-    pub(super) fn calculate_equity_delta(&self, equity_delta: f64) -> (f64, f64, f64) {
+    pub(super) fn calculate_equity_delta(&self, equity_delta: f64) -> Result<(f64, f64, f64)> {
         let weight = self.params.equity_delta_weight;
-        let cf = self.concentration_factor(SimmRiskClass::Equity, equity_delta);
-        (weight, cf, equity_delta * weight * cf)
+        let cf = self.concentration_factor(SimmRiskClass::Equity, equity_delta)?;
+        Ok((weight, cf, equity_delta * weight * cf))
     }
 
     /// Equity delta or vega margin across names (zero inter-name correlation).
@@ -352,18 +467,16 @@ impl SimmCalculator {
         by_name: &FxHashMap<String, f64>,
         vega: bool,
         detail: BucketSink<'_>,
-    ) -> f64 {
-        let mut rows: Vec<(&str, f64, (f64, f64, f64))> = by_name
-            .iter()
-            .map(|(name, amount)| {
-                let weighted = if vega {
-                    self.calculate_equity_vega(*amount)
-                } else {
-                    self.calculate_equity_delta(*amount)
-                };
-                (name.as_str(), *amount, weighted)
-            })
-            .collect();
+    ) -> Result<f64> {
+        let mut rows: Vec<(&str, f64, (f64, f64, f64))> = Vec::with_capacity(by_name.len());
+        for (name, amount) in by_name {
+            let weighted = if vega {
+                self.calculate_equity_vega(*amount)?
+            } else {
+                self.calculate_equity_delta(*amount)?
+            };
+            rows.push((name.as_str(), *amount, weighted));
+        }
         rows.sort_by(|a, b| {
             a.2.2
                 .abs()
@@ -389,7 +502,13 @@ impl SimmCalculator {
                     }),
             );
         }
-        correlated_norm(&margins, |_, _| 0.0)
+        let margin = correlated_norm(&margins, |_, _| 0.0);
+        if !margin.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM equity aggregation produced a non-finite margin".into(),
+            ));
+        }
+        Ok(margin)
     }
 
     /// Calculate FX delta margin across currency risk factors.
@@ -402,36 +521,51 @@ impl SimmCalculator {
         &self,
         fx_delta: &FxHashMap<Currency, f64>,
         detail: BucketSink<'_>,
-    ) -> f64 {
-        let mut entries: Vec<_> = fx_delta
-            .iter()
-            .filter(|(currency, _)| **currency != Currency::USD)
-            .map(|(currency, raw)| {
-                let weight = if fx_high_volatility(*currency) {
-                    self.params.fx_high_delta_weight
-                } else {
-                    self.params.fx_delta_weight
-                };
-                let cf = concentration(
-                    *raw,
-                    self.params.fx_delta_concentration_thresholds[fx_category(*currency)],
-                );
-                (*currency, raw * weight * cf, cf, *raw, weight)
-            })
-            .collect();
+    ) -> Result<f64> {
+        let mut entries = Vec::with_capacity(fx_delta.len());
+        for (currency, raw) in fx_delta {
+            if *currency == Currency::USD {
+                continue;
+            }
+            let weight = if fx_high_volatility(*currency) {
+                self.params.fx_high_delta_weight
+            } else {
+                self.params.fx_delta_weight
+            };
+            let cat = fx_category(*currency);
+            let threshold = self
+                .params
+                .fx_delta_concentration_thresholds
+                .get(cat)
+                .copied()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "SIMM params missing fx_delta_concentration_thresholds for category '{cat}'"
+                    ))
+                })?;
+            let cf = concentration(*raw, threshold)?;
+            entries.push((*currency, raw * weight * cf, cf, *raw, weight));
+        }
         entries.sort_by_key(|(currency, ..)| *currency);
         let ws: Vec<_> = entries.iter().map(|(_, ws, ..)| *ws).collect();
         let margin = correlated_norm(&ws, |i, j| {
-            let rho = match (
-                fx_high_volatility(entries[i].0),
-                fx_high_volatility(entries[j].0),
-            ) {
+            let (Some(&(ccy_i, _, cf_i, ..)), Some(&(ccy_j, _, cf_j, ..))) =
+                (entries.get(i), entries.get(j))
+            else {
+                return f64::NAN;
+            };
+            let rho = match (fx_high_volatility(ccy_i), fx_high_volatility(ccy_j)) {
                 (true, true) => self.params.fx_high_high_correlation,
                 (false, false) => self.params.fx_intra_bucket_correlation,
                 _ => self.params.fx_regular_high_correlation,
             };
-            rho * entries[i].2.min(entries[j].2) / entries[i].2.max(entries[j].2)
+            rho * concentration_ratio(cf_i, cf_j)
         });
+        if !margin.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM FX delta aggregation produced a non-finite margin".into(),
+            ));
+        }
         if let Some(sink) = detail {
             let rows = entries
                 .iter()
@@ -444,9 +578,9 @@ impl SimmCalculator {
                     weighted_sensitivity: *ws,
                 })
                 .collect();
-            sink.push(single_bucket("fx", rows, margin));
+            sink.push(single_bucket("fx", rows, margin)?);
         }
-        margin
+        Ok(margin)
     }
 
     /// Shared commodity bucket aggregation for the delta and vega risk classes.
@@ -458,7 +592,7 @@ impl SimmCalculator {
         by_bucket: &FxHashMap<String, f64>,
         vega: bool,
         detail: BucketSink<'_>,
-    ) -> f64 {
+    ) -> Result<f64> {
         let mut canonical: std::collections::BTreeMap<u8, Vec<f64>> =
             std::collections::BTreeMap::new();
         for (bucket, amount) in by_bucket {
@@ -466,32 +600,59 @@ impl SimmCalculator {
                 canonical.entry(id).or_default().push(*amount);
             }
         }
-        let entries: Vec<_> = canonical
-            .into_iter()
-            .map(|(bucket, mut amounts)| {
-                amounts.sort_by(f64::total_cmp);
-                let key = bucket.to_string();
-                let net = amounts.iter().sum::<f64>();
-                let raw = net
-                    * if vega {
-                        self.params.commodity_historical_volatility_ratio
-                    } else {
-                        1.0
-                    };
-                let threshold = if vega {
-                    self.params.commodity_vega_concentration_thresholds[&key]
+        let mut entries = Vec::with_capacity(canonical.len());
+        for (bucket, mut amounts) in canonical {
+            amounts.sort_by(f64::total_cmp);
+            let key = bucket.to_string();
+            let net = amounts.iter().sum::<f64>();
+            let raw = net
+                * if vega {
+                    self.params.commodity_historical_volatility_ratio
                 } else {
-                    self.params.commodity_delta_concentration_thresholds[&key]
+                    1.0
                 };
-                let weight = if vega {
-                    self.params.commodity_vega_weight
-                } else {
-                    self.params.commodity_bucket_weights[&key]
-                };
-                let cf = concentration(raw, threshold);
-                (bucket, raw * weight * cf, net, weight, cf)
-            })
-            .collect();
+            let threshold = if vega {
+                self.params
+                    .commodity_vega_concentration_thresholds
+                    .get(&key)
+                    .copied()
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "SIMM params missing commodity_vega_concentration_thresholds for bucket '{key}'"
+                        ))
+                    })?
+            } else {
+                self.params
+                    .commodity_delta_concentration_thresholds
+                    .get(&key)
+                    .copied()
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "SIMM params missing commodity_delta_concentration_thresholds for bucket '{key}'"
+                        ))
+                    })?
+            };
+            let weight = if vega {
+                self.params.commodity_vega_weight
+            } else {
+                self.params
+                    .commodity_bucket_weights
+                    .get(&key)
+                    .copied()
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "SIMM params missing commodity_bucket_weights for bucket '{key}'"
+                        ))
+                    })?
+            };
+            let cf = concentration(raw, threshold)?;
+            entries.push((bucket, raw * weight * cf, net, weight, cf));
+        }
+        for (i, &(b_i, ..)) in entries.iter().enumerate() {
+            for &(b_j, ..) in entries.iter().skip(i + 1) {
+                self.params.commodity_inter_bucket_correlation(b_i, b_j)?;
+            }
+        }
         let ws: Vec<_> = entries.iter().map(|(_, ws, ..)| *ws).collect();
         if let Some(sink) = detail {
             sink.extend(
@@ -512,29 +673,46 @@ impl SimmCalculator {
                     }),
             );
         }
-        correlated_norm(&ws, |i, j| {
+        let margin = correlated_norm(&ws, |i, j| {
+            let (Some(&(b_i, ..)), Some(&(b_j, ..))) = (entries.get(i), entries.get(j)) else {
+                return f64::NAN;
+            };
             self.params
-                .commodity_inter_bucket_correlation(entries[i].0, entries[j].0)
-        })
+                .commodity_inter_bucket_correlation(b_i, b_j)
+                .unwrap_or(f64::NAN)
+        });
+        if !margin.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM commodity aggregation produced a non-finite margin".into(),
+            ));
+        }
+        Ok(margin)
     }
 
     /// Weighted equity vega sensitivity from a signed currency vega amount,
     /// as `(risk weight, concentration factor, weighted sensitivity)`.
-    pub(super) fn calculate_equity_vega(&self, total_vega: f64) -> (f64, f64, f64) {
+    pub(super) fn calculate_equity_vega(&self, total_vega: f64) -> Result<(f64, f64, f64)> {
         let raw = total_vega * self.params.equity_historical_volatility_ratio;
         let weight = self.params.equity_vega_weight;
-        let cf = concentration(
-            raw,
-            self.params.vega_concentration_thresholds[&SimmRiskClass::Equity],
-        );
-        (weight, cf, raw * weight * cf)
+        let threshold = self
+            .params
+            .vega_concentration_thresholds
+            .get(&SimmRiskClass::Equity)
+            .copied()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "SIMM params missing vega_concentration_thresholds for Equity".into(),
+                )
+            })?;
+        let cf = concentration(raw, threshold)?;
+        Ok((weight, cf, raw * weight * cf))
     }
 
     pub(super) fn fx_vega_bucketed(
         &self,
         inputs: &FxHashMap<(Currency, Currency), f64>,
         detail: BucketSink<'_>,
-    ) -> f64 {
+    ) -> Result<f64> {
         let mut pairs: std::collections::BTreeMap<(Currency, Currency), Vec<f64>> =
             std::collections::BTreeMap::new();
         for ((a, b), value) in inputs {
@@ -543,22 +721,66 @@ impl SimmCalculator {
                 .or_default()
                 .push(*value);
         }
-        let entries: Vec<_> = pairs
-            .into_iter()
-            .map(|((a, b), mut amounts)| {
-                amounts.sort_by(f64::total_cmp);
-                let net = amounts.iter().sum::<f64>();
-                let raw = net * self.params.fx_historical_volatility_ratio;
-                let (cat_a, cat_b) = (fx_category(a), fx_category(b));
-                let key = format!("{}_{}", cat_a.min(cat_b), cat_a.max(cat_b));
-                let cf = concentration(raw, self.params.fx_vega_concentration_thresholds[&key]);
-                (raw * self.params.fx_vega_weight * cf, cf, (a, b), net)
-            })
-            .collect();
+        let mut entries = Vec::with_capacity(pairs.len());
+        for ((a, b), mut amounts) in pairs {
+            amounts.sort_by(f64::total_cmp);
+            let net = amounts.iter().sum::<f64>();
+            let raw = net * self.params.fx_historical_volatility_ratio;
+            let (cat_a, cat_b) = (fx_category(a), fx_category(b));
+            let key = format!("{}_{}", cat_a.min(cat_b), cat_a.max(cat_b));
+            let threshold = self
+                .params
+                .fx_vega_concentration_thresholds
+                .get(&key)
+                .copied()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "SIMM params missing fx_vega_concentration_thresholds for '{key}'"
+                    ))
+                })?;
+            let cf = concentration(raw, threshold)?;
+            entries.push((raw * self.params.fx_vega_weight * cf, cf, (a, b), net));
+        }
+        let rho = self.params.fx_vega_correlation;
+        if !rho.is_finite() || !(-1.0..=1.0).contains(&rho) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "simm.fx_vega_correlation must be in [-1,1], got {rho}"
+            )));
+        }
+        if rho < 0.0 && entries.len() >= 2 {
+            let n = entries.len();
+            let mut matrix = Vec::with_capacity(n * n);
+            for (i, &(_, cf_i, ..)) in entries.iter().enumerate() {
+                for (j, &(_, cf_j, ..)) in entries.iter().enumerate() {
+                    if i == j {
+                        matrix.push(1.0);
+                    } else {
+                        matrix.push(rho * concentration_ratio(cf_i, cf_j));
+                    }
+                }
+            }
+            finstack_quant_core::math::linalg::validate_correlation_matrix(&matrix, n).map_err(
+                |_| {
+                    finstack_quant_core::Error::Validation(
+                        "SIMM FX vega effective pair correlation matrix is not positive semi-definite"
+                            .into(),
+                    )
+                },
+            )?;
+        }
         let ws: Vec<_> = entries.iter().map(|(ws, ..)| *ws).collect();
         let margin = correlated_norm(&ws, |i, j| {
-            0.5 * entries[i].1.min(entries[j].1) / entries[i].1.max(entries[j].1)
+            let (Some(&(_, cf_i, ..)), Some(&(_, cf_j, ..))) = (entries.get(i), entries.get(j))
+            else {
+                return f64::NAN;
+            };
+            rho * concentration_ratio(cf_i, cf_j)
         });
+        if !margin.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM FX vega aggregation produced a non-finite margin".into(),
+            ));
+        }
         if let Some(sink) = detail {
             let rows = entries
                 .iter()
@@ -571,9 +793,9 @@ impl SimmCalculator {
                     weighted_sensitivity: *ws,
                 })
                 .collect();
-            sink.push(single_bucket("fx", rows, margin));
+            sink.push(single_bucket("fx", rows, margin)?);
         }
-        margin
+        Ok(margin)
     }
 
     pub(super) fn non_qualifying_margin(
@@ -581,7 +803,7 @@ impl SimmCalculator {
         inputs: &FxHashMap<(String, String), f64>,
         vega: bool,
         detail: BucketSink<'_>,
-    ) -> f64 {
+    ) -> Result<f64> {
         let mut entries: Vec<_> = inputs.iter().collect();
         entries.sort_by(|a, b| a.0.cmp(b.0));
         let mut raw_by_name: FxHashMap<&str, f64> = FxHashMap::default();
@@ -589,27 +811,58 @@ impl SimmCalculator {
             *raw_by_name.entry(name).or_default() += **amount;
         }
         let threshold = if vega {
-            self.params.vega_concentration_thresholds[&SimmRiskClass::CreditNonQualifying]
+            self.params
+                .vega_concentration_thresholds
+                .get(&SimmRiskClass::CreditNonQualifying)
+                .copied()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "SIMM params missing vega_concentration_thresholds for CreditNonQualifying"
+                            .into(),
+                    )
+                })?
         } else {
-            self.params.concentration_thresholds[&SimmRiskClass::CreditNonQualifying]
+            self.params
+                .concentration_thresholds
+                .get(&SimmRiskClass::CreditNonQualifying)
+                .copied()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "SIMM params missing concentration_thresholds for CreditNonQualifying"
+                            .into(),
+                    )
+                })?
         };
         let weight = if vega {
             self.params.cnq_vega_weight
         } else {
             self.params.cnq_delta_weight
         };
-        let cf: Vec<_> = entries
-            .iter()
-            .map(|((name, _), _)| concentration(raw_by_name[name.as_str()], threshold))
-            .collect();
+        let mut cf = Vec::with_capacity(entries.len());
+        for ((name, _), _) in &entries {
+            let raw_net = raw_by_name.get(name.as_str()).copied().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "SIMM credit non-qualifying missing raw sum for issuer '{name}'"
+                ))
+            })?;
+            cf.push(concentration(raw_net, threshold)?);
+        }
         let ws: Vec<_> = entries
             .iter()
             .zip(&cf)
             .map(|((_, raw), cf)| **raw * weight * cf)
             .collect();
         let margin = correlated_norm(&ws, |i, j| {
-            self.params.credit_residual_correlation * cf[i].min(cf[j]) / cf[i].max(cf[j])
+            let (Some(&cf_i), Some(&cf_j)) = (cf.get(i), cf.get(j)) else {
+                return f64::NAN;
+            };
+            self.params.credit_residual_correlation * concentration_ratio(cf_i, cf_j)
         });
+        if !margin.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM credit non-qualifying aggregation produced a non-finite margin".into(),
+            ));
+        }
         if let Some(sink) = detail {
             let rows = entries
                 .iter()
@@ -623,9 +876,9 @@ impl SimmCalculator {
                     weighted_sensitivity: *ws,
                 })
                 .collect();
-            sink.push(single_bucket("residual", rows, margin));
+            sink.push(single_bucket("residual", rows, margin)?);
         }
-        margin
+        Ok(margin)
     }
 
     /// Calculate concentration add-on for a risk class.
@@ -639,13 +892,18 @@ impl SimmCalculator {
         &self,
         risk_class: SimmRiskClass,
         net_sensitivity: f64,
-    ) -> f64 {
-        self.params
+    ) -> Result<f64> {
+        let threshold = self
+            .params
             .concentration_thresholds
             .get(&risk_class)
             .copied()
-            .filter(|&threshold| threshold > 0.0)
-            .map_or(1.0, |threshold| concentration(net_sensitivity, threshold))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "SIMM params missing concentration_thresholds for {risk_class}"
+                ))
+            })?;
+        concentration(net_sensitivity, threshold)
     }
 
     /// Calculate indicative historical SIMM v2.6 from explicit sensitivities.
@@ -696,11 +954,11 @@ impl SimmCalculator {
         let mut detail = DetailCollector::new(currency);
 
         if !sensitivities.ir_delta.is_empty() {
-            let m = self.aggregate_ir(&sensitivities.ir_delta, false, detail.sink());
+            let m = self.aggregate_ir(&sensitivities.ir_delta, false, detail.sink())?;
             detail.record("IR_Delta", SimmRiskClass::InterestRate, 1.0, m)?;
         }
         if !sensitivities.ir_vega.is_empty() {
-            let m = self.aggregate_ir(&sensitivities.ir_vega, true, detail.sink());
+            let m = self.aggregate_ir(&sensitivities.ir_vega, true, detail.sink())?;
             detail.record("IR_Vega", SimmRiskClass::InterestRate, 1.0, m)?;
         }
         if !sensitivities.credit_qualifying_delta.is_empty() {
@@ -709,7 +967,7 @@ impl SimmCalculator {
                 |sector| self.params.cq_bucket_weight(sector),
                 true,
                 detail.sink(),
-            );
+            )?;
             detail.record(
                 "Credit_Qualifying_Delta",
                 SimmRiskClass::CreditQualifying,
@@ -721,10 +979,10 @@ impl SimmCalculator {
             let cq_vega_weight = self.params.cq_vega_weight;
             let m = self.aggregate_credit_qualifying(
                 &sensitivities.credit_qualifying_vega,
-                |_| cq_vega_weight,
+                |_| Ok(cq_vega_weight),
                 false,
                 detail.sink(),
-            );
+            )?;
             detail.record(
                 "Credit_Qualifying_Vega",
                 SimmRiskClass::CreditQualifying,
@@ -738,7 +996,7 @@ impl SimmCalculator {
             &sensitivities.credit_non_qualifying_delta,
             false,
             detail.sink(),
-        );
+        )?;
         detail.record(
             "Credit_NonQualifying_Delta",
             SimmRiskClass::CreditNonQualifying,
@@ -749,7 +1007,7 @@ impl SimmCalculator {
             &sensitivities.credit_non_qualifying_vega,
             true,
             detail.sink(),
-        );
+        )?;
         detail.record(
             "Credit_NonQualifying_Vega",
             SimmRiskClass::CreditNonQualifying,
@@ -757,9 +1015,9 @@ impl SimmCalculator {
             m,
         )?;
 
-        let m = self.equity_margin(&sensitivities.equity_delta, false, detail.sink());
+        let m = self.equity_margin(&sensitivities.equity_delta, false, detail.sink())?;
         detail.record("Equity_Delta", SimmRiskClass::Equity, 1.0, m)?;
-        let m = self.equity_margin(&sensitivities.equity_vega, true, detail.sink());
+        let m = self.equity_margin(&sensitivities.equity_vega, true, detail.sink())?;
         detail.record(
             "Equity_Vega",
             SimmRiskClass::Equity,
@@ -767,9 +1025,9 @@ impl SimmCalculator {
             m,
         )?;
 
-        let m = self.calculate_fx_delta_bucketed(&sensitivities.fx_delta, detail.sink());
+        let m = self.calculate_fx_delta_bucketed(&sensitivities.fx_delta, detail.sink())?;
         detail.record("FX_Delta", SimmRiskClass::Fx, 1.0, m)?;
-        let m = self.fx_vega_bucketed(&sensitivities.fx_vega, detail.sink());
+        let m = self.fx_vega_bucketed(&sensitivities.fx_vega, detail.sink())?;
         detail.record(
             "FX_Vega",
             SimmRiskClass::Fx,
@@ -778,11 +1036,12 @@ impl SimmCalculator {
         )?;
 
         if !sensitivities.commodity_delta.is_empty() {
-            let m = self.aggregate_commodity(&sensitivities.commodity_delta, false, detail.sink());
+            let m =
+                self.aggregate_commodity(&sensitivities.commodity_delta, false, detail.sink())?;
             detail.record("Commodity_Delta", SimmRiskClass::Commodity, 1.0, m)?;
         }
         if !sensitivities.commodity_vega.is_empty() {
-            let m = self.aggregate_commodity(&sensitivities.commodity_vega, true, detail.sink());
+            let m = self.aggregate_commodity(&sensitivities.commodity_vega, true, detail.sink())?;
             detail.record(
                 "Commodity_Vega",
                 SimmRiskClass::Commodity,
@@ -795,16 +1054,33 @@ impl SimmCalculator {
         for (class, margin) in
             self.curvature_by_risk_class(&sensitivities.curvature, Some(&mut detail.curvature))?
         {
+            let label = curvature_component_label(class);
+            if !margin.is_finite() || margin < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SIMM curvature component '{label}' produced invalid margin {margin}"
+                )));
+            }
             if margin > 0.0 {
                 detail
                     .breakdown
-                    .insert(format!("{class}_Curvature"), Money::new(margin, currency)?);
-                *detail.risk_class_margins.entry(class).or_insert(0.0) += margin;
+                    .insert(label.to_owned(), Money::new(margin, currency)?);
+                let total = detail.risk_class_margins.entry(class).or_insert(0.0);
+                *total += margin;
+                if !total.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "SIMM risk-class margin overflowed for {class}"
+                    )));
+                }
             }
         }
 
         let mpor_scale = (f64::from(self.mpor_days()) / 10.0).sqrt();
-        let total_im = self.aggregate_risk_classes(&detail.risk_class_margins) * mpor_scale;
+        let total_im = self.aggregate_risk_classes(&detail.risk_class_margins)? * mpor_scale;
+        if !total_im.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM total initial margin overflowed".into(),
+            ));
+        }
         let (breakdown, simm_detail) = detail.finish(mpor_scale)?;
         let mut result = ImResult::with_breakdown(
             Money::new(total_im, currency)?,
@@ -865,17 +1141,31 @@ impl SimmCalculator {
     pub(super) fn aggregate_risk_classes(
         &self,
         risk_class_margins: &FxHashMap<SimmRiskClass, f64>,
-    ) -> f64 {
+    ) -> Result<f64> {
         // Reduce in a canonical risk-class order so the f64 quadratic form is
         // bit-reproducible across runs, independent of `FxHashMap` iteration order
         // (mirrors `calculate_curvature`).
         let mut margins: Vec<(SimmRiskClass, f64)> =
             risk_class_margins.iter().map(|(rc, m)| (*rc, *m)).collect();
         margins.sort_by_key(|(rc, _)| *rc as u8);
+        for (i, &(rc_i, _)) in margins.iter().enumerate() {
+            for &(rc_j, _) in margins.iter().skip(i + 1) {
+                self.params.correlation(rc_i, rc_j)?;
+            }
+        }
         let ks: Vec<f64> = margins.iter().map(|(_, m)| *m).collect();
-        correlated_norm(&ks, |i, j| {
-            self.params.correlation(margins[i].0, margins[j].0)
-        })
+        let total = correlated_norm(&ks, |i, j| {
+            let (Some(&(rc_i, _)), Some(&(rc_j, _))) = (margins.get(i), margins.get(j)) else {
+                return f64::NAN;
+            };
+            self.params.correlation(rc_i, rc_j).unwrap_or(f64::NAN)
+        });
+        if !total.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM risk-class aggregation produced a non-finite margin".into(),
+            ));
+        }
+        Ok(total)
     }
 }
 

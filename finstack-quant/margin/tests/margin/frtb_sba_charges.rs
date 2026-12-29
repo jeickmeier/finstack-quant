@@ -99,10 +99,13 @@ fn commodity_delta_matches_mar21_derivation() {
 
     let mut sens = FrtbSensitivities::new(Currency::USD);
     // Bucket 1 = solid combustibles, RW = 30% (MAR21.82, Table 11).
-    sens.add_commodity_delta("COAL_A", 1, "1Y", "location", 100_000.0);
-    sens.add_commodity_delta("COAL_B", 1, "1Y", "location", 50_000.0);
+    sens.add_commodity_delta("COAL_A", 1, "1Y", "location", 100_000.0)
+        .expect("valid commodity delta");
+    sens.add_commodity_delta("COAL_B", 1, "1Y", "location", 50_000.0)
+        .expect("valid commodity delta");
     // Bucket 3 = electricity and carbon trading, RW = 60% (MAR21.82, Table 11).
-    sens.add_commodity_delta("POWER", 3, "1Y", "location", 50_000.0);
+    sens.add_commodity_delta("POWER", 3, "1Y", "location", 50_000.0)
+        .expect("valid commodity delta");
 
     let result = engine.calculate(&sens).expect("commodity delta calculates");
 
@@ -455,9 +458,12 @@ fn commodity_delta_scenario_maximum_binds_at_high_correlation() {
     .expect("default-scenario engine builds");
 
     let mut sens = FrtbSensitivities::new(Currency::USD);
-    sens.add_commodity_delta("COAL_A", 1, "1Y", "location", 100_000.0);
-    sens.add_commodity_delta("COAL_B", 1, "1Y", "location", 50_000.0);
-    sens.add_commodity_delta("POWER", 3, "1Y", "location", 50_000.0);
+    sens.add_commodity_delta("COAL_A", 1, "1Y", "location", 100_000.0)
+        .expect("valid commodity delta");
+    sens.add_commodity_delta("COAL_B", 1, "1Y", "location", 50_000.0)
+        .expect("valid commodity delta");
+    sens.add_commodity_delta("POWER", 3, "1Y", "location", 50_000.0)
+        .expect("valid commodity delta");
 
     let result = engine.calculate(&sens).expect("commodity delta calculates");
 
@@ -526,9 +532,12 @@ fn previously_uncovered_risk_classes_contribute_additively() {
     .expect("engine builds");
 
     let mut sens = FrtbSensitivities::new(Currency::USD);
-    sens.add_commodity_delta("COAL_A", 1, "1Y", "location", 100_000.0);
-    sens.add_commodity_delta("COAL_B", 1, "1Y", "location", 50_000.0);
-    sens.add_commodity_delta("POWER", 3, "1Y", "location", 50_000.0);
+    sens.add_commodity_delta("COAL_A", 1, "1Y", "location", 100_000.0)
+        .expect("valid commodity delta");
+    sens.add_commodity_delta("COAL_B", 1, "1Y", "location", 50_000.0)
+        .expect("valid commodity delta");
+    sens.add_commodity_delta("POWER", 3, "1Y", "location", 50_000.0)
+        .expect("valid commodity delta");
     sens.csr_sec_ctp_vega
         .insert(("CTP_A".to_string(), 1, "1Y".to_string()), 300_000.0);
     sens.csr_sec_ctp_vega
@@ -660,7 +669,8 @@ fn csr_sec_nonctp_derived_buckets_scale_from_the_base_row() {
 fn csr_nonsec_bucket_8_covered_bonds_uses_the_published_weight() {
     let engine = medium_engine(FrtbRiskClass::CsrNonSec);
     let mut sens = FrtbSensitivities::new(Currency::USD);
-    sens.add_csr_nonsec_delta("COVERED_A", 8, "5Y", "bond", 1_000_000.0);
+    sens.add_csr_nonsec_delta("COVERED_A", 8, "5Y", "bond", 1_000_000.0)
+        .expect("valid CSR delta");
 
     let result = engine.calculate(&sens).expect("bucket 8 delta calculates");
 
@@ -669,5 +679,104 @@ fn csr_nonsec_bucket_8_covered_bonds_uses_the_published_weight() {
         delta_charge_of(&result, FrtbRiskClass::CsrNonSec),
         2_500_000.0,
         "CSR non-sec bucket 8 delta (MAR21.53 Table 4)",
+    );
+}
+
+#[test]
+fn fx_curvature_per_pair_bucketing_across_scenarios_via_engine() {
+    let mut sens = FrtbSensitivities::new(Currency::USD);
+    sens.add_fx_curvature(Currency::EUR, Currency::USD, 100.0, 0.0)
+        .expect("EUR/USD");
+    sens.add_fx_curvature(Currency::USD, Currency::JPY, 0.0, 100.0)
+        .expect("USD/JPY");
+
+    // Full 3-scenario engine selects High = 170.29386365926402 (gamma = 0.45).
+    let full = FrtbSbaEngine::new(
+        vec![
+            CorrelationScenario::Low,
+            CorrelationScenario::Medium,
+            CorrelationScenario::High,
+        ],
+        vec![FrtbRiskClass::Fx],
+    )
+    .expect("valid engine")
+    .calculate(&sens)
+    .expect("FX curvature calculates");
+    assert_charge(
+        curvature_charge_of(&full, FrtbRiskClass::Fx),
+        170.293_863_659_264_02,
+        "FX curvature worst scenario (High)",
+    );
+    assert_charge(full.total, 170.293_863_659_264_02, "FX curvature total");
+
+    // Medium scenario individually matches sqrt(100^2 + 100^2 + 2*0.36*100*100).
+    let med = medium_engine(FrtbRiskClass::Fx)
+        .calculate(&sens)
+        .expect("FX curvature medium calculates");
+    assert_charge(
+        curvature_charge_of(&med, FrtbRiskClass::Fx),
+        164.924_225_024_706_43,
+        "FX curvature medium",
+    );
+}
+
+#[test]
+fn fx_vega_two_level_per_pair_aggregation_and_mar21_6_retry_via_engine() {
+    let mut sens = FrtbSensitivities::new(Currency::USD);
+    sens.add_fx_vega(Currency::EUR, Currency::USD, "1Y", 100.0)
+        .expect("EUR/USD 1Y");
+    sens.add_fx_vega(Currency::USD, Currency::JPY, "5Y", -100.0)
+        .expect("USD/JPY 5Y");
+
+    // Opposite-signed pairs peak under Low correlation (gamma = 0.45 -> sqrt(11000)).
+    let full = FrtbSbaEngine::new(
+        vec![
+            CorrelationScenario::Low,
+            CorrelationScenario::Medium,
+            CorrelationScenario::High,
+        ],
+        vec![FrtbRiskClass::Fx],
+    )
+    .expect("valid engine")
+    .calculate(&sens)
+    .expect("FX vega calculates");
+    assert_charge(
+        vega_charge_of(&full, FrtbRiskClass::Fx),
+        104.880_884_817_015_16,
+        "FX vega worst scenario (Low)",
+    );
+
+    let med = medium_engine(FrtbRiskClass::Fx)
+        .calculate(&sens)
+        .expect("FX vega medium calculates");
+    assert_charge(
+        vega_charge_of(&med, FrtbRiskClass::Fx),
+        89.442_719_099_991_59,
+        "FX vega medium",
+    );
+
+    // MAR21.6 non-zero capped-S retry under Medium on valid 5-tenor grid.
+    let mut retry_sens = FrtbSensitivities::new(Currency::USD);
+    for (tenor, w) in [
+        ("0.5Y", 50.0),
+        ("1Y", -30.0),
+        ("3Y", -50.0),
+        ("5Y", -25.0),
+        ("10Y", 75.0),
+    ] {
+        retry_sens
+            .add_fx_vega(Currency::EUR, Currency::USD, tenor, w)
+            .expect("EUR/USD");
+        retry_sens
+            .add_fx_vega(Currency::USD, Currency::JPY, tenor, -w)
+            .expect("USD/JPY");
+    }
+    let retry_med = medium_engine(FrtbRiskClass::Fx)
+        .calculate(&retry_sens)
+        .expect("FX vega retry calculates");
+    assert_charge(
+        vega_charge_of(&retry_med, FrtbRiskClass::Fx),
+        6.562_607_555_836_01,
+        "FX vega MAR21.6 retry (Medium)",
     );
 }

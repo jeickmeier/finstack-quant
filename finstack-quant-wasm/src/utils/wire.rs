@@ -7,7 +7,9 @@
 //! same document as JSON text, and always parses through `serde_json`, so the
 //! Rust type's `deny_unknown_fields` and validating `Deserialize` apply.
 
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::money::Money;
 use finstack_quant_core::wire::DecimalWire;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -176,6 +178,23 @@ pub fn js_decimal(value: &JsValue, label: &str) -> Result<DecimalWire, JsValue> 
             "{label}: {error}"
         )))
     })
+}
+
+/// A numeric amount argument in major units of `currency`.
+///
+/// # Arguments
+///
+/// * `value` - The JavaScript numeric argument.
+/// * `label` - The camelCase argument name, used in the type-error message.
+/// * `currency` - ISO-4217 currency attached to the resulting [`Money`].
+///
+/// # Errors
+///
+/// Throws a `TypeError` (`kind: "invalid_type"`) when `value` is not a number
+/// and a validation error when the number is non-finite or outside the
+/// monetary decimal range.
+pub fn js_money(value: &JsValue, label: &str, currency: Currency) -> Result<Money, JsValue> {
+    Money::new(super::input::js_f64(value, label)?, currency).map_err(to_js_err)
 }
 
 /// Parse a serde wire label (`"total_variance"`) into a unit enum (Rust

@@ -1,14 +1,15 @@
 //! Resolved margin registry data types and default-conversion helpers.
 
 use finstack_quant_core::FxHashMap;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use serde::Deserialize;
 
 use crate::SimmVersion;
-use crate::calculators::im::schedule::{MaturityBucket, ScheduleAssetClass};
+use crate::calculators::im::{MaturityBucket, ScheduleAssetClass};
 use crate::types::{
-    CollateralAssetClass, EligibleCollateralSchedule, ImMethodology, ImParameters, MarginTenor,
-    SimmCreditSector, SimmRiskClass, VmParameters,
+    EligibleCollateralSchedule, ImMethodology, ImParameters, MarginTenor, SimmCreditSector,
+    SimmRiskClass, VmParameters,
 };
 
 /// Fully resolved, ready-to-use margin registry.
@@ -21,8 +22,6 @@ pub(crate) struct MarginRegistry {
     pub(crate) defaults: MarginDefaults,
     /// Regulatory schedule IM grids keyed by registry id such as `"bcbs_iosco"`.
     pub(crate) schedule_im: FxHashMap<String, ScheduleImSchedule>,
-    /// Default collateral haircuts keyed by collateral asset class.
-    pub(crate) collateral_asset_class_defaults: FxHashMap<CollateralAssetClass, AssetClassDefault>,
     /// Eligible collateral schedules keyed by registry id.
     pub(crate) collateral_schedules: FxHashMap<String, EligibleCollateralSchedule>,
     /// SIMM parameter sets keyed by registry id such as `"v2_6"`.
@@ -38,6 +37,21 @@ pub(crate) struct MarginDefaults {
     pub(crate) im: ImDefaults,
     /// Settlement defaults for cleared margin flows.
     pub(crate) cleared_settlement: ClearedSettlementDefaults,
+    /// Currency-specific regulatory scale overrides (e.g., JFSA JPY UMR terms).
+    pub(crate) currency_overrides: FxHashMap<Currency, CurrencyDefaultOverrides>,
+}
+
+/// Optional currency-specific overrides for regulatory VM and bilateral IM defaults.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CurrencyDefaultOverrides {
+    /// Variation-margin MTA override in major currency units.
+    pub(crate) vm_mta: Option<f64>,
+    /// Variation-margin rounding increment override in major currency units.
+    pub(crate) vm_rounding: Option<f64>,
+    /// Bilateral IM threshold override in major currency units (SIMM / Schedule only).
+    pub(crate) im_threshold: Option<f64>,
+    /// Bilateral IM MTA override in major currency units (SIMM / Schedule only).
+    pub(crate) im_mta: Option<f64>,
 }
 
 /// Default variation-margin parameters stored in raw numeric form.
@@ -89,6 +103,8 @@ pub(crate) struct ImMethodDefaults {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClearedSettlementDefaults {
+    /// Variation-margin MTA in base-currency units before conversion to [`finstack_quant_core::money::Money`].
+    pub(crate) mta: f64,
     /// Settlement rounding amount in base-currency units before conversion to [`finstack_quant_core::money::Money`].
     pub(crate) rounding: f64,
     /// Settlement lag in business days.
@@ -200,6 +216,12 @@ pub(crate) struct SimmParams {
     pub fx_regular_high_correlation: f64,
     /// FX delta correlation between two distinct high-volatility currencies against USD.
     pub fx_high_high_correlation: f64,
+    /// Uniform off-diagonal correlation for FX vega and FX curvature across distinct currency pairs.
+    ///
+    /// Historical ISDA SIMM v2.6 §I.2 specifies `0.50` across all FX pairs,
+    /// distinct from the three FX delta correlations (`fx_intra_bucket_correlation`,
+    /// `fx_regular_high_correlation`, `fx_high_high_correlation`).
+    pub fx_vega_correlation: f64,
     /// Credit qualifying correlation across tenors of the same issuer; paragraph 42.
     pub cq_same_issuer_correlation: f64,
     /// Credit residual-bucket correlation for distinct risk factors; paragraphs 42 and 48.
@@ -279,6 +301,53 @@ impl VmDefaults {
     }
 }
 
+impl MarginDefaults {
+    /// Build regulatory [`VmParameters`] for `currency`, applying any
+    /// currency-specific regulatory scale override.
+    pub(crate) fn vm_params(
+        &self,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<VmParameters> {
+        let mut params = self.vm.to_vm_params(currency)?;
+        if let Some(ov) = self.currency_overrides.get(&currency) {
+            if let Some(mta) = ov.vm_mta {
+                params.mta = Money::new(mta, currency)?;
+            }
+            if let Some(rounding) = ov.vm_rounding {
+                params.rounding = Money::new(rounding, currency)?;
+            }
+        }
+        Ok(params)
+    }
+
+    /// Build [`ImParameters`] for `methodology` and `currency`, applying any
+    /// currency-specific bilateral UMR overrides for SIMM and Schedule only.
+    pub(crate) fn im_params(
+        &self,
+        methodology: ImMethodology,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<ImParameters> {
+        let defaults = match methodology {
+            ImMethodology::Simm => &self.im.simm,
+            ImMethodology::Schedule => &self.im.schedule,
+            ImMethodology::ClearingHouse => &self.im.cleared,
+            ImMethodology::Haircut => &self.im.repo_haircut,
+        };
+        let mut params = defaults.to_im_params(methodology, currency)?;
+        if matches!(methodology, ImMethodology::Simm | ImMethodology::Schedule)
+            && let Some(ov) = self.currency_overrides.get(&currency)
+        {
+            if let Some(threshold) = ov.im_threshold {
+                params.threshold = Money::new(threshold, currency)?;
+            }
+            if let Some(mta) = ov.im_mta {
+                params.mta = Money::new(mta, currency)?;
+            }
+        }
+        Ok(params)
+    }
+}
+
 impl ImMethodDefaults {
     /// Convert raw IM defaults into currency-tagged [`ImParameters`].
     ///
@@ -293,7 +362,7 @@ impl ImMethodDefaults {
     pub(crate) fn to_im_params(
         &self,
         methodology: ImMethodology,
-        currency: finstack_quant_core::currency::Currency,
+        currency: Currency,
     ) -> finstack_quant_core::Result<ImParameters> {
         Ok(ImParameters {
             methodology,

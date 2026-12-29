@@ -5,21 +5,25 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 
 use finstack_quant_core::config::FinstackConfig;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::validation::{
+    validate_f64_non_negative, validate_f64_positive, validate_f64_unit_interval,
+};
 use finstack_quant_core::{Error, FxHashMap, Result};
 use serde_json::Value;
 use tracing::{debug, info};
 
 use super::simm_validation::validate_simm_params;
 use super::types::{
-    AssetClassDefault, MarginDefaults, MarginRegistry, ScheduleImSchedule, SimmParams, VmDefaults,
+    CurrencyDefaultOverrides, MarginDefaults, MarginRegistry, ScheduleImSchedule, SimmParams,
+    VmDefaults,
 };
-use super::validation::{to_validation, validate_haircut, validate_non_negative};
 use super::{embedded, wire};
 use crate::SimmVersion;
-use crate::calculators::im::schedule::MaturityBucket;
+use crate::calculators::im::MaturityBucket;
 use crate::types::{
-    CollateralAssetClass, CollateralEligibility, EligibleCollateralSchedule, SimmCreditSector,
-    SimmRiskClass, ordered_pair, ordered_tenor_pair,
+    CollateralEligibility, EligibleCollateralSchedule, SimmCreditSector, SimmRiskClass,
+    ordered_pair, ordered_tenor_pair,
 };
 
 static EMBEDDED_REGISTRY: OnceLock<Result<MarginRegistry>> = OnceLock::new();
@@ -61,7 +65,10 @@ pub(crate) fn embedded_registry() -> Result<&'static MarginRegistry> {
 pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> {
     let mut root = embedded::load_embedded_root()?;
     if let Some(ov) = overlay {
-        if ov.get("ccp").is_some() {
+        let ov_obj = ov.as_object().ok_or_else(|| {
+            Error::Validation("margin registry overlay must be a JSON object".to_string())
+        })?;
+        if ov_obj.contains_key("ccp") {
             return Err(Error::Validation(
                 "margin registry overlay section 'ccp' is not supported: CCP conservative \
                  parameters are compile-time constants generated from \
@@ -69,13 +76,35 @@ pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> 
                     .to_string(),
             ));
         }
+        if ov_obj
+            .get("collateral_schedules")
+            .and_then(|section| section.get("asset_class_defaults"))
+            .is_some()
+        {
+            return Err(Error::Validation(
+                "margin registry overlay section 'collateral_schedules.asset_class_defaults' \
+                 is not supported: collateral asset-class defaults are compile-time constants \
+                 generated from collateral_schedules.v1.json"
+                    .to_string(),
+            ));
+        }
+        for key in ov_obj.keys() {
+            if !matches!(
+                key.as_str(),
+                "schedule_im" | "collateral_schedules" | "defaults" | "simm"
+            ) {
+                return Err(Error::Validation(format!(
+                    "unknown margin registry overlay section '{key}'; expected one of \
+                     'schedule_im', 'collateral_schedules', 'defaults', 'simm'"
+                )));
+            }
+        }
         debug!("Applying margin registry overlay");
         finstack_quant_core::wire::merge_json(&mut root, ov);
     }
 
     let schedule_im = parse_schedule_im(root.get("schedule_im"))?;
-    let (collateral_defaults, collateral_schedules) =
-        parse_collateral_schedules(root.get("collateral_schedules"))?;
+    let collateral_schedules = parse_collateral_schedules(root.get("collateral_schedules"))?;
     let defaults = parse_defaults(root.get("defaults"))?;
     let simm = parse_simm(root.get("simm"))?;
 
@@ -90,7 +119,6 @@ pub(crate) fn build_registry(overlay: Option<&Value>) -> Result<MarginRegistry> 
     Ok(MarginRegistry {
         defaults,
         schedule_im,
-        collateral_asset_class_defaults: collateral_defaults,
         collateral_schedules,
         simm,
     })
@@ -141,7 +169,12 @@ pub(super) fn parse_schedule_im(
     let mut map = FxHashMap::default();
     for entry in file.entries {
         let record = entry.record;
-        validate_non_negative("default_rate", record.default_rate)?;
+        if record.mpor_days == 0 {
+            return Err(Error::Validation(
+                "schedule_im mpor_days must be greater than zero".to_string(),
+            ));
+        }
+        validate_f64_unit_interval(record.default_rate, "default_rate")?;
         let boundaries = record.bucket_boundaries_years;
         if !boundaries.short_to_medium.is_finite() || !boundaries.medium_to_long.is_finite() {
             return Err(Error::Validation(
@@ -168,7 +201,7 @@ pub(super) fn parse_schedule_im(
         let default_asset_class = parse_enum("schedule asset class", &record.default_asset_class)?;
         let mut rates = FxHashMap::default();
         for rate in record.rates {
-            validate_non_negative("schedule_im.rate", rate.rate)?;
+            validate_f64_unit_interval(rate.rate, "schedule_im.rate")?;
             let asset_class = parse_enum("schedule asset class", &rate.asset_class)?;
             let bucket = parse_maturity_bucket(&rate.bucket)?;
             rates.insert((asset_class, bucket), rate.rate);
@@ -194,10 +227,7 @@ pub(super) fn parse_schedule_im(
 
 pub(super) fn parse_collateral_schedules(
     value: Option<&Value>,
-) -> Result<(
-    FxHashMap<CollateralAssetClass, AssetClassDefault>,
-    FxHashMap<String, EligibleCollateralSchedule>,
-)> {
+) -> Result<FxHashMap<String, EligibleCollateralSchedule>> {
     let Some(val) = value else {
         return Err(Error::Validation(
             "collateral_schedules section missing".to_string(),
@@ -211,30 +241,10 @@ pub(super) fn parse_collateral_schedules(
         "finstack_quant.margin.collateral_schedules.v1",
     )?;
 
-    let mut defaults = FxHashMap::default();
-    for def in file.asset_class_defaults {
-        let asset = parse_enum("collateral asset class", &def.asset_class)?;
-        validate_haircut("standard_haircut", def.standard_haircut)?;
-        validate_haircut("fx_addon", def.fx_addon)?;
-        if let Some(concentration_limit) = def.concentration_limit {
-            validate_haircut("concentration_limit", concentration_limit)?;
-        }
-        defaults.insert(
-            asset,
-            AssetClassDefault {
-                standard_haircut: def.standard_haircut,
-                fx_addon: def.fx_addon,
-                concentration_limit: def.concentration_limit,
-            },
-        );
-    }
-
     let mut schedules = FxHashMap::default();
     for entry in file.entries {
         let mut eligible = Vec::new();
         for elig in entry.record.eligible {
-            validate_haircut("haircut", elig.haircut)?;
-            validate_haircut("fx_haircut_addon", elig.fx_haircut_addon)?;
             let asset_class = parse_enum("collateral asset class", &elig.asset_class)?;
             eligible.push(CollateralEligibility {
                 asset_class,
@@ -250,6 +260,7 @@ pub(super) fn parse_collateral_schedules(
             eligible,
             default_haircut: entry.record.default_haircut,
         };
+        schedule.validate()?;
         for id in entry.ids {
             if schedules.insert(id.clone(), schedule.clone()).is_some() {
                 return Err(Error::Validation(format!(
@@ -259,7 +270,7 @@ pub(super) fn parse_collateral_schedules(
         }
     }
 
-    Ok((defaults, schedules))
+    Ok(schedules)
 }
 
 pub(super) fn parse_defaults(value: Option<&Value>) -> Result<MarginDefaults> {
@@ -273,6 +284,18 @@ pub(super) fn parse_defaults(value: Option<&Value>) -> Result<MarginDefaults> {
         "finstack_quant.margin.defaults.v1",
     )?;
 
+    validate_f64_non_negative(file.defaults.vm.threshold, "defaults.vm.threshold")?;
+    validate_f64_non_negative(file.defaults.vm.mta, "defaults.vm.mta")?;
+    validate_f64_non_negative(file.defaults.vm.rounding, "defaults.vm.rounding")?;
+    validate_f64_non_negative(
+        file.defaults.vm.independent_amount,
+        "defaults.vm.independent_amount",
+    )?;
+    if file.defaults.vm.settlement_lag > i32::MAX as u32 {
+        return Err(Error::Validation(
+            "defaults.vm.settlement_lag exceeds supported range".to_string(),
+        ));
+    }
     let vm_frequency = parse_enum("margin frequency", &file.defaults.vm.frequency)?;
     let vm = VmDefaults {
         threshold: file.defaults.vm.threshold,
@@ -283,10 +306,89 @@ pub(super) fn parse_defaults(value: Option<&Value>) -> Result<MarginDefaults> {
         settlement_lag: file.defaults.vm.settlement_lag,
     };
 
+    for (name, method) in [
+        ("simm", &file.defaults.im.simm),
+        ("schedule", &file.defaults.im.schedule),
+        ("cleared", &file.defaults.im.cleared),
+        ("repo_haircut", &file.defaults.im.repo_haircut),
+    ] {
+        if method.mpor_days == 0 {
+            return Err(Error::Validation(format!(
+                "defaults.im.{name}.mpor_days must be greater than zero"
+            )));
+        }
+        validate_f64_non_negative(method.threshold, &format!("defaults.im.{name}.threshold"))?;
+        validate_f64_non_negative(method.mta, &format!("defaults.im.{name}.mta"))?;
+    }
+
+    validate_f64_non_negative(
+        file.defaults.cleared_settlement.mta,
+        "defaults.cleared_settlement.mta",
+    )?;
+    validate_f64_non_negative(
+        file.defaults.cleared_settlement.rounding,
+        "defaults.cleared_settlement.rounding",
+    )?;
+    if file.defaults.cleared_settlement.settlement_lag > i32::MAX as u32 {
+        return Err(Error::Validation(
+            "defaults.cleared_settlement.settlement_lag exceeds supported range".to_string(),
+        ));
+    }
+
+    let mut currency_overrides = FxHashMap::default();
+    for (code, ov) in file.defaults.currency_overrides {
+        let currency = code.parse::<Currency>().map_err(|e| {
+            Error::Validation(format!(
+                "invalid currency '{code}' in defaults.currency_overrides: {e}"
+            ))
+        })?;
+        if let Some(vm_mta) = ov.vm_mta {
+            validate_f64_non_negative(
+                vm_mta,
+                &format!("defaults.currency_overrides.{code}.vm_mta"),
+            )?;
+        }
+        if let Some(vm_rounding) = ov.vm_rounding {
+            validate_f64_non_negative(
+                vm_rounding,
+                &format!("defaults.currency_overrides.{code}.vm_rounding"),
+            )?;
+        }
+        if let Some(im_threshold) = ov.im_threshold {
+            validate_f64_non_negative(
+                im_threshold,
+                &format!("defaults.currency_overrides.{code}.im_threshold"),
+            )?;
+        }
+        if let Some(im_mta) = ov.im_mta {
+            validate_f64_non_negative(
+                im_mta,
+                &format!("defaults.currency_overrides.{code}.im_mta"),
+            )?;
+        }
+        if currency_overrides
+            .insert(
+                currency,
+                CurrencyDefaultOverrides {
+                    vm_mta: ov.vm_mta,
+                    vm_rounding: ov.vm_rounding,
+                    im_threshold: ov.im_threshold,
+                    im_mta: ov.im_mta,
+                },
+            )
+            .is_some()
+        {
+            return Err(Error::Validation(format!(
+                "duplicate currency '{currency}' in defaults.currency_overrides"
+            )));
+        }
+    }
+
     Ok(MarginDefaults {
         vm,
         im: file.defaults.im,
         cleared_settlement: file.defaults.cleared_settlement,
+        currency_overrides,
     })
 }
 
@@ -310,16 +412,6 @@ pub(super) fn parse_simm(value: Option<&Value>) -> Result<FxHashMap<String, Simm
             "simm.commodity_bucket_weights",
         )?;
 
-        validate_non_negative("simm.cnq_delta_weight", record.cnq_delta_weight)?;
-        validate_non_negative("simm.equity_delta_weight", record.equity_delta_weight)?;
-        validate_non_negative("simm.fx_delta_weight", record.fx_delta_weight)?;
-        let fx_intra_bucket_correlation = record.fx_intra_bucket_correlation;
-        if !(-1.0..=1.0).contains(&fx_intra_bucket_correlation) {
-            return Err(Error::Validation(
-                "simm.fx_intra_bucket_correlation must be in [-1,1]".to_string(),
-            ));
-        }
-
         let mut correlations: FxHashMap<(SimmRiskClass, SimmRiskClass), f64> = FxHashMap::default();
         for cor in record.risk_class_correlations {
             let a = parse_enum("SIMM risk class", &cor.a)?;
@@ -334,24 +426,6 @@ pub(super) fn parse_simm(value: Option<&Value>) -> Result<FxHashMap<String, Simm
         }
 
         let ir_tenor_correlations = parse_ir_tenor_correlations(&record.ir_tenor_correlations)?;
-        // ISDA SIMM v2.6 default vega weights and curvature scale factor
-        // (used when an overlay omits the field). Values are validated
-        // through `validate_non_negative` immediately after assignment so
-        // a future typo in either the default or an explicit overlay
-        // value is caught at parse time, before the SimmParams escapes
-        // this function.
-        let ir_vega_weight = record.ir_vega_weight;
-        let cq_vega_weight = record.cq_vega_weight;
-        let cnq_vega_weight = record.cnq_vega_weight;
-        let equity_vega_weight = record.equity_vega_weight;
-        let fx_vega_weight = record.fx_vega_weight;
-        let commodity_vega_weight = record.commodity_vega_weight;
-        validate_non_negative("simm.ir_vega_weight", ir_vega_weight)?;
-        validate_non_negative("simm.cq_vega_weight", cq_vega_weight)?;
-        validate_non_negative("simm.cnq_vega_weight", cnq_vega_weight)?;
-        validate_non_negative("simm.equity_vega_weight", equity_vega_weight)?;
-        validate_non_negative("simm.fx_vega_weight", fx_vega_weight)?;
-        validate_non_negative("simm.commodity_vega_weight", commodity_vega_weight)?;
         let concentration_thresholds =
             parse_concentration_thresholds(&record.concentration_thresholds)?;
 
@@ -361,12 +435,6 @@ pub(super) fn parse_simm(value: Option<&Value>) -> Result<FxHashMap<String, Simm
         // per-bucket thresholds collapsed to the aggregate), producing
         // confident margin numbers that match no ISDA calibration.
         let cq_bucket_weights = parse_cq_bucket_weights(&record.cq_bucket_weights)?;
-        let cq_intra_bucket_correlation = record.cq_intra_bucket_correlation;
-        if !(-1.0..=1.0).contains(&cq_intra_bucket_correlation) {
-            return Err(Error::Validation(
-                "simm.cq_intra_bucket_correlation must be in [-1,1]".to_string(),
-            ));
-        }
         let cq_inter_bucket_correlations =
             parse_cq_inter_bucket_correlations(&record.cq_inter_bucket_correlations)?;
         let cq_concentration_thresholds =
@@ -386,17 +454,17 @@ pub(super) fn parse_simm(value: Option<&Value>) -> Result<FxHashMap<String, Simm
             cnq_delta_weight: record.cnq_delta_weight,
             equity_delta_weight: record.equity_delta_weight,
             fx_delta_weight: record.fx_delta_weight,
-            fx_intra_bucket_correlation,
+            fx_intra_bucket_correlation: record.fx_intra_bucket_correlation,
             risk_class_correlations: correlations,
             commodity_bucket_weights,
             ir_tenor_correlations,
             ir_inter_currency_correlation: record.ir_inter_currency_correlation,
-            ir_vega_weight,
-            cq_vega_weight,
-            cnq_vega_weight,
-            equity_vega_weight,
-            fx_vega_weight,
-            commodity_vega_weight,
+            ir_vega_weight: record.ir_vega_weight,
+            cq_vega_weight: record.cq_vega_weight,
+            cnq_vega_weight: record.cnq_vega_weight,
+            equity_vega_weight: record.equity_vega_weight,
+            fx_vega_weight: record.fx_vega_weight,
+            commodity_vega_weight: record.commodity_vega_weight,
             ir_subcurve_correlation: record.ir_subcurve_correlation,
             commodity_intra_bucket_correlations: parse_number_map(
                 &record.commodity_intra_bucket_correlations,
@@ -409,6 +477,7 @@ pub(super) fn parse_simm(value: Option<&Value>) -> Result<FxHashMap<String, Simm
             fx_high_delta_weight: record.fx_high_delta_weight,
             fx_regular_high_correlation: record.fx_regular_high_correlation,
             fx_high_high_correlation: record.fx_high_high_correlation,
+            fx_vega_correlation: record.fx_vega_correlation,
             cq_same_issuer_correlation: record.cq_same_issuer_correlation,
             credit_residual_correlation: record.credit_residual_correlation,
             ir_delta_weights_low: parse_number_map(
@@ -448,7 +517,7 @@ pub(super) fn parse_simm(value: Option<&Value>) -> Result<FxHashMap<String, Simm
             )?,
             concentration_thresholds,
             cq_bucket_weights,
-            cq_intra_bucket_correlation,
+            cq_intra_bucket_correlation: record.cq_intra_bucket_correlation,
             cq_inter_bucket_correlations,
             cq_concentration_thresholds,
             commodity_inter_bucket_correlations,
@@ -490,6 +559,10 @@ pub(crate) fn margin_registry_from_config(cfg: &FinstackConfig) -> Result<Margin
 }
 
 // Conversions and validations
+
+fn to_validation(err: serde_json::Error) -> Error {
+    Error::Validation(format!("Failed to parse margin registry: {err}"))
+}
 
 pub(super) fn parse_enum<T>(label: &str, value: &str) -> Result<T>
 where
@@ -546,7 +619,14 @@ pub(super) fn parse_cq_bucket_weights(value: &Value) -> Result<FxHashMap<SimmCre
 pub(super) fn parse_cq_concentration_thresholds(
     value: &Value,
 ) -> Result<FxHashMap<SimmCreditSector, f64>> {
-    parse_credit_sector_number_map(value, "simm.cq_concentration_thresholds")
+    let map = parse_credit_sector_number_map(value, "simm.cq_concentration_thresholds")?;
+    for (&sector, &threshold) in &map {
+        validate_f64_positive(
+            threshold,
+            &format!("simm.cq_concentration_thresholds[{sector:?}]"),
+        )?;
+    }
+    Ok(map)
 }
 
 pub(super) fn parse_credit_sector_number_map(
@@ -568,7 +648,7 @@ pub(super) fn parse_credit_sector_number_map(
         // Reject NaN / ±infinity / negatives at the trust boundary;
         // bucket weights and concentration thresholds are always
         // non-negative finite quantities.
-        validate_non_negative(&format!("{context}[{k}]"), num)?;
+        validate_f64_non_negative(num, &format!("{context}[{k}]"))?;
         out.insert(sector, num);
     }
     Ok(out)
@@ -669,7 +749,7 @@ pub(super) fn parse_concentration_thresholds(
                 "concentration_thresholds value for '{k}' must be a number"
             ))
         })?;
-        validate_non_negative(&format!("concentration_thresholds[{k}]"), threshold)?;
+        validate_f64_positive(threshold, &format!("concentration_thresholds[{k}]"))?;
         out.insert(rc, threshold);
     }
     Ok(out)

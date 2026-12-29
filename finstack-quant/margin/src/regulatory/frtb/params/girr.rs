@@ -8,13 +8,15 @@
 //! | Publication date | 14 January 2019; corrected version published 25 February 2019 |
 //! | Consolidated as | Basel Framework chapter **MAR21**, "Standardised approach: sensitivities-based method" |
 //! | MAR21 version | Effective 1 January 2023 (implementation date revised 27 March 2020); text incorporates the FAQs published 5 July 2024 and 23 March 2026 |
-//! | Paragraphs used | MAR21.42 (Table 1), MAR21.43, MAR21.46 (Table 2), MAR21.48, MAR21.49, MAR21.50, MAR21.92 (Table 13) |
+//! | Paragraphs used | MAR21.42 (Table 1), MAR21.43, MAR21.45, MAR21.46 (Table 2), MAR21.47, MAR21.48, MAR21.49, MAR21.50, MAR21.92 (Table 13) |
 //! | Primary sources verified | <https://www.bis.org/bcbs/publ/d457.pdf> and the BIS consolidated-framework PDF export <https://www.bis.org/baselframework/BaselFramework.pdf> |
 //! | Last reviewed | 2026-08-20 |
 //! | Review procedure | See `data/margin/README.md`, "FRTB parameter review" |
 //!
 //! Every numeric parameter in this module was checked line by line against
 //! both primary sources on the review date and found identical in the two.
+//! Cross-curve basis correlation (`99.90%`, MAR21.45/MAR21.47) is applied
+//! directly in `delta.rs` across distinct `CurveId` curves within a currency.
 //!
 //! # Known deviations from MAR21
 //!
@@ -26,17 +28,25 @@
 //!   `sqrt(2)` for EUR, USD, GBP, AUD, JPY, SEK, CAD and the bank's own
 //!   domestic reporting currency. This module exposes only the unrelieved
 //!   weights, which is conservative (overstates capital for those currencies).
-//! - **Cross-curve basis correlation not implemented** (MAR21.45, MAR21.47).
-//!   Sensitivities to the same tenor on *different* curves within a currency
-//!   correlate at 99.90%, and different-tenor/different-curve pairs take the
-//!   Table 2 value multiplied by 99.90%. The sensitivity map carries no curve
-//!   dimension, so this factor is always 1 here.
 //! - **Curvature risk weight** (MAR21.99). GIRR curvature uses a parallel
 //!   shift sized by the **highest prescribed delta risk weight in the bucket**
 //!   (for GIRR, the 0.25-year weight, applied to every tenor at once). This
 //!   module deliberately exposes no curvature risk-weight constant: the
 //!   engine consumes caller-supplied, already-shocked `CVR+`/`CVR-` values.
 //!   See the `regulatory::frtb` module docs for the input convention.
+
+/// Prescribed Basel MAR21.42 Table 1 GIRR delta tenor vertex labels,
+/// in ascending maturity order.
+///
+/// Every ordinary GIRR yield-curve delta vertex must match one of these
+/// ten case-sensitive labels (`0.25Y` through `30Y`).
+pub const GIRR_DELTA_TENORS: &[&str] = &[
+    "0.25Y", "0.5Y", "1Y", "2Y", "3Y", "5Y", "10Y", "15Y", "20Y", "30Y",
+];
+
+/// Prescribed Basel MAR21.8(4) / MAR21.9–14 FRTB vega option-maturity and
+/// underlying-tenor vertex labels, in ascending maturity order.
+pub(crate) const FRTB_VEGA_TENORS: &[&str] = &["0.5Y", "1Y", "3Y", "5Y", "10Y"];
 
 /// GIRR delta risk weights by tenor bucket (MAR21.42, Table 1).
 ///
@@ -47,7 +57,7 @@
 /// for the input-unit convention.
 ///
 /// Tenor labels: 0.25Y, 0.5Y, 1Y, 2Y, 3Y, 5Y, 10Y, 15Y, 20Y, 30Y.
-pub const GIRR_DELTA_RISK_WEIGHTS: &[(&str, f64)] = &[
+pub(crate) const GIRR_DELTA_RISK_WEIGHTS: &[(&str, f64)] = &[
     ("0.25Y", 1.7),
     ("0.5Y", 1.7),
     ("1Y", 1.6),
@@ -61,10 +71,10 @@ pub const GIRR_DELTA_RISK_WEIGHTS: &[(&str, f64)] = &[
 ];
 
 /// GIRR inflation delta risk weight, percent of notional (MAR21.43).
-pub const GIRR_INFLATION_RISK_WEIGHT: f64 = 1.6;
+pub(crate) const GIRR_INFLATION_RISK_WEIGHT: f64 = 1.6;
 
 /// GIRR cross-currency basis risk weight, percent of notional (MAR21.43).
-pub const GIRR_XCCY_BASIS_RISK_WEIGHT: f64 = 1.6;
+pub(crate) const GIRR_XCCY_BASIS_RISK_WEIGHT: f64 = 1.6;
 
 /// GIRR vega risk weight after liquidity-horizon scaling (MAR21.92).
 ///
@@ -74,26 +84,26 @@ pub const GIRR_XCCY_BASIS_RISK_WEIGHT: f64 = 1.6;
 /// **60 days**, so `0.55 * sqrt(60/10) = 0.55 * sqrt(6) = 1.3466`, which
 /// binds at the 100% cap. Table 13 publishes the resulting **100%**
 /// directly, so this constant is the published value and not a placeholder.
-pub const GIRR_VEGA_RISK_WEIGHT: f64 = 1.00;
+pub(crate) const GIRR_VEGA_RISK_WEIGHT: f64 = 1.00;
 
 /// Decay parameter `theta` in the GIRR intra-bucket tenor correlation
 /// (MAR21.46, Table 2 footnote 13).
-pub const GIRR_TENOR_CORRELATION_THETA: f64 = 0.03;
+pub(crate) const GIRR_TENOR_CORRELATION_THETA: f64 = 0.03;
 
 /// Floor on the GIRR intra-bucket tenor correlation (MAR21.46, Table 2).
-pub const GIRR_TENOR_CORRELATION_FLOOR: f64 = 0.40;
+pub(crate) const GIRR_TENOR_CORRELATION_FLOOR: f64 = 0.40;
 
 /// Inter-bucket (cross-currency) delta correlation for GIRR (MAR21.50).
-pub const GIRR_INTER_BUCKET_CORRELATION: f64 = 0.50;
+pub(crate) const GIRR_INTER_BUCKET_CORRELATION: f64 = 0.50;
 
 /// Correlation between a GIRR yield-curve tenor and inflation within the
 /// same currency (MAR21.48).
-pub const GIRR_INFLATION_CORRELATION: f64 = 0.40;
+pub(crate) const GIRR_INFLATION_CORRELATION: f64 = 0.40;
 
 /// Correlation between a GIRR cross-currency basis factor and any other
 /// GIRR factor (MAR21.49): 0% against yield-curve tenors, against the
 /// inflation curve, and against another cross-currency basis curve.
-pub const GIRR_XCCY_BASIS_CORRELATION: f64 = 0.0;
+pub(crate) const GIRR_XCCY_BASIS_CORRELATION: f64 = 0.0;
 
 /// Compute the GIRR intra-bucket tenor correlation (MAR21.46, Table 2).
 ///
@@ -121,17 +131,20 @@ pub const GIRR_XCCY_BASIS_CORRELATION: f64 = 0.0;
 /// * `tenor_l_years` - Second GIRR risk-factor tenor, expressed as a positive
 ///   number of years; equal tenors return correlation 1.0.
 #[must_use]
-pub fn girr_tenor_correlation(tenor_k_years: f64, tenor_l_years: f64) -> f64 {
+pub(crate) fn girr_tenor_correlation(tenor_k_years: f64, tenor_l_years: f64) -> f64 {
+    if !tenor_k_years.is_finite() || !tenor_l_years.is_finite() {
+        return f64::NAN;
+    }
     if (tenor_k_years - tenor_l_years).abs() < 1e-12 {
         return 1.0;
     }
-    let min_tenor = f64::min(tenor_k_years, tenor_l_years);
+    let min_tenor = crate::aggregation::min_or_nan(tenor_k_years, tenor_l_years);
     if min_tenor <= 0.0 {
         return GIRR_TENOR_CORRELATION_FLOOR;
     }
     let diff = (tenor_k_years - tenor_l_years).abs();
     let rho = (-GIRR_TENOR_CORRELATION_THETA * diff / min_tenor).exp();
-    f64::max(rho, GIRR_TENOR_CORRELATION_FLOOR)
+    crate::aggregation::max_or_nan(rho, GIRR_TENOR_CORRELATION_FLOOR)
 }
 
 /// Convert a standard tenor label to years.
@@ -141,7 +154,7 @@ pub fn girr_tenor_correlation(tenor_k_years: f64, tenor_l_years: f64) -> f64 {
 /// * `tenor` - Exact BCBS standard tenor label, such as `"0.25Y"` or `"10Y"`;
 ///   unsupported labels return `None`.
 #[must_use]
-pub fn tenor_to_years(tenor: &str) -> Option<f64> {
+pub(crate) fn tenor_to_years(tenor: &str) -> Option<f64> {
     match tenor {
         "0.25Y" => Some(0.25),
         "0.5Y" => Some(0.5),
