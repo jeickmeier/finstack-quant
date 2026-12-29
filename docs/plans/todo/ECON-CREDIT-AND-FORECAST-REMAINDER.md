@@ -67,4 +67,4 @@ capstone to extend is
   look-ahead or mandate failures.
 - Keep missing real outcomes, product approvals and unsupported cases open
   rather than substituting synthetic records. The
-  [specialist credit backlog](CREDIT-ANALYTICS-DEFERRED-BACKLOG.md) is deferred.
+  [specialist credit plan](CREDIT-ANALYTICS-DEFERRED-BACKLOG.md) is separate work.
