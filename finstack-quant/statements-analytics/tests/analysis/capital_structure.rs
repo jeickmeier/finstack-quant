@@ -107,6 +107,8 @@ fn model_of(
             ..WaterfallSpec::default()
         }),
         covenants: None,
+        pricing_grids: Vec::new(),
+        default_rate: None,
     });
     model
 }

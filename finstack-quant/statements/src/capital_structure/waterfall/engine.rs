@@ -102,7 +102,7 @@ pub(crate) struct WaterfallPeriodResult {
 /// `warnings`. The expression runs against a scratch copy of the context, so
 /// without this they would be dropped with the copy: an expression that guards
 /// its own bad arithmetic (`coalesce(a / 0, 0)`) would otherwise hide it.
-pub(super) fn eval_input(
+pub(crate) fn eval_input(
     context: &EvaluationContext,
     expr: &str,
     warnings: &mut Vec<EvalWarning>,

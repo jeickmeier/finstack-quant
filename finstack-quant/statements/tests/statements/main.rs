@@ -24,6 +24,7 @@ mod finance_temporal_regressions;
 mod forecast_all;
 mod functions_all;
 mod integration_all;
+mod loan_pricing;
 mod market_standards_tests;
 mod monte_carlo_capital_structure;
 mod normalization_bridges;

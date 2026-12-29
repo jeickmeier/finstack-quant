@@ -52,7 +52,9 @@ mod tests;
 pub(crate) use cash_distribution::CallCost;
 #[cfg(test)]
 use engine::WaterfallPeriodResult;
-pub(crate) use engine::{InstrumentWaterfallMeta, WaterfallRuntimeMeta, execute_waterfall};
+pub(crate) use engine::{
+    InstrumentWaterfallMeta, WaterfallRuntimeMeta, eval_input, execute_waterfall,
+};
 use engine::{eval_money, eval_number};
 #[cfg(test)]
 pub(crate) use test_support::{march_claim, q1_2025, run_waterfall};

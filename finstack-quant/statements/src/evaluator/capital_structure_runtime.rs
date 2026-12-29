@@ -6,12 +6,13 @@
 
 use super::engine::PeriodEval;
 use super::{EvaluationContext, Evaluator};
+use crate::capital_structure::{LoanPricingChange, LoanPricingSource};
 use crate::error::Result;
 use crate::evaluator::DependencyGraph;
 use crate::types::{FinancialModelSpec, NodeId};
 use finstack_quant_core::dates::{Date, Period, PeriodId};
 use finstack_quant_core::money::Money;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -211,31 +212,70 @@ impl Evaluator {
             )?;
         }
 
+        // All statement and `cs.*` values of the period are final. Covenant
+        // consequences and loan pricing read them here and act from the next
+        // period, so same-period DAG acyclicity is preserved.
+        let mut breaches = Vec::new();
+        let mut pricing_changes = Vec::new();
+        if let Some(cs_spec) = &model.capital_structure {
+            let mut changed = IndexSet::new();
+            if let Some(covenants_spec) = &cs_spec.covenants {
+                let enforced = evaluate_and_enforce_covenants(
+                    cs_state,
+                    covenants_spec,
+                    instruments,
+                    (context, self.node_value_types.as_ref()),
+                    period,
+                )?;
+                breaches = enforced.breaches;
+                pricing_changes = enforced.pricing_changes;
+                changed = enforced.changed_instruments;
+            }
+            let forecast_start = model
+                .periods
+                .iter()
+                .find(|period| !period.is_actual())
+                .map(Period::get_start);
+            pricing_changes.extend(super::loan_pricing::update_loan_pricing(
+                cs_state,
+                cs_spec,
+                instruments,
+                context,
+                period,
+                forecast_start,
+            )?);
+            changed.extend(
+                pricing_changes
+                    .iter()
+                    .map(|change| change.instrument_id.clone()),
+            );
+            for instrument_id in changed {
+                if let Some(instrument) = instruments.get(&instrument_id) {
+                    let schedule = rebuild_instrument_schedule(
+                        cs_state,
+                        &instrument_id,
+                        instrument.as_ref(),
+                        market_ctx,
+                        as_of,
+                    )?;
+                    cs_state.residual_schedules.insert(instrument_id, schedule);
+                }
+            }
+        }
+
         let mut period_cs_cashflows = context
             .capital_structure_cashflows
             .take()
             .unwrap_or_default();
-
-        // Post-Pass-2 closed-loop maintenance covenant evaluation.
-        // All statement and `cs.*` metrics for this period are final; any
-        // consequences take effect starting at `period.get_end()` (period t + 1) so
-        // same-period DAG acyclicity is preserved.
-        if let Some(cs_spec) = &model.capital_structure
-            && let Some(covenants_spec) = &cs_spec.covenants
-        {
-            let breaches = evaluate_and_enforce_covenants(
-                cs_state,
-                covenants_spec,
-                instruments,
-                (context, self.node_value_types.as_ref()),
-                period,
-                (market_ctx, as_of),
-            )?;
-            if !breaches.is_empty() {
-                period_cs_cashflows
-                    .covenant_breaches
-                    .insert(period_id, breaches);
-            }
+        if !breaches.is_empty() {
+            period_cs_cashflows
+                .covenant_breaches
+                .insert(period_id, breaches);
+        }
+        if !pricing_changes.is_empty() {
+            period_cs_cashflows
+                .pricing_changes
+                .insert(period_id, pricing_changes);
         }
 
         // The second `evaluate_nodes_in_order` pass re-evaluates cs-affected
@@ -691,6 +731,10 @@ fn rebuild_instrument_schedule(
             .margin_steps
             .get(instrument_id)
             .map_or(&[][..], Vec::as_slice),
+        fee_steps: state
+            .fee_steps
+            .get(instrument_id)
+            .map_or(&[][..], Vec::as_slice),
         draw_stop: state.draw_stops.get(instrument_id).copied(),
         accelerated_maturity: state.accelerated_maturities.get(instrument_id).copied(),
     };
@@ -700,6 +744,16 @@ fn rebuild_instrument_schedule(
         as_of,
         &adjustments,
     )
+}
+
+/// What a period close's covenant tests recorded and changed.
+struct CovenantEnforcement {
+    /// Every breach recorded so far, cured or not.
+    breaches: Vec<finstack_quant_covenants::CovenantBreach>,
+    /// Rate increases imposed or lifted.
+    pricing_changes: Vec<LoanPricingChange>,
+    /// Instruments whose schedule the caller must rebuild.
+    changed_instruments: IndexSet<String>,
 }
 
 /// Evaluate maintenance covenants at period close after Pass 2 and apply any
@@ -713,11 +767,7 @@ fn evaluate_and_enforce_covenants(
         &IndexMap<crate::types::NodeId, crate::types::NodeValueType>,
     ),
     period: &Period,
-    (market_ctx, as_of): (
-        &finstack_quant_core::market_data::context::MarketContext,
-        Date,
-    ),
-) -> Result<Vec<finstack_quant_covenants::CovenantBreach>> {
+) -> Result<CovenantEnforcement> {
     use crate::capital_structure::CovenantStatementUnit;
     use crate::evaluator::value::Value;
     use crate::types::NodeValueType;
@@ -726,7 +776,6 @@ fn evaluate_and_enforce_covenants(
         CovenantConsequence, CovenantMetricId, CovenantMetricSource, CovenantValue,
         MaturityConflictRule, RateConflictRule, SweepConflictRule, TrackingScope,
     };
-    use finstack_quant_valuations::instruments::fixed_income::loan_terms::MarginStep;
     use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
     use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
     use rust_decimal::Decimal;
@@ -789,8 +838,14 @@ fn evaluate_and_enforce_covenants(
     }
 
     let Some(mut engine) = state.covenant_engine.take() else {
-        return Ok(Vec::new());
+        return Ok(CovenantEnforcement {
+            breaches: Vec::new(),
+            pricing_changes: Vec::new(),
+            changed_instruments: IndexSet::new(),
+        });
     };
+    let mut pricing_changes = Vec::new();
+    let mut changed_instruments = IndexSet::new();
     let close = crate::capital_structure::period_flows::period_snapshot_date(period);
     let source = ContextMetricSource {
         context,
@@ -884,6 +939,7 @@ fn evaluate_and_enforce_covenants(
         }
 
         let mut block_distributions = false;
+        let mut in_default = false;
         let mut sweep_floor_dec = Decimal::ZERO;
         let mut apply_draw_stop = false;
         let mut trapped_reserves_dec: IndexMap<Option<String>, Decimal> = IndexMap::new();
@@ -894,6 +950,7 @@ fn evaluate_and_enforce_covenants(
             for consequence in consequences {
                 match consequence {
                     CovenantConsequence::Default => {
+                        in_default = true;
                         block_distributions = true;
                         apply_draw_stop = true;
                     }
@@ -961,6 +1018,7 @@ fn evaluate_and_enforce_covenants(
             }
         }
 
+        state.active_covenant_flags.default = in_default;
         state.active_covenant_flags.block_distributions = block_distributions;
         state.active_covenant_flags.covenant_sweep_floor = decimal_to_f64_nearest(sweep_floor_dec);
         state.active_covenant_flags.trapped_reserves = trapped_reserves_dec
@@ -970,7 +1028,6 @@ fn evaluate_and_enforce_covenants(
 
         // Apply instrument-level adjustments (margin step-up, draw stops,
         // and accelerated maturity) to targeted loans and revolvers.
-        let mut changed_instruments: Vec<String> = Vec::new();
         for (instrument_id, instrument) in instruments {
             if !spec.consequence_targets.includes(instrument_id) {
                 continue;
@@ -997,32 +1054,15 @@ fn evaluate_and_enforce_covenants(
             }
 
             let mut changed = false;
-            let prev_penalty = state
-                .active_covenant_flags
-                .active_rate_penalties
-                .get(instrument_id)
-                .copied()
-                .unwrap_or(Decimal::ZERO);
-            let diff = desired_penalty_bp
-                .checked_sub(prev_penalty)
-                .ok_or_else(|| {
-                    crate::error::Error::capital_structure(format!(
-                        "covenant rate penalty delta overflowed for instrument '{instrument_id}'"
-                    ))
-                })?;
-            if !diff.is_zero() {
-                state
-                    .margin_steps
-                    .entry(instrument_id.clone())
-                    .or_default()
-                    .push(MarginStep {
-                        date: period.get_end(),
-                        delta_bp: diff,
-                    });
-                state
-                    .active_covenant_flags
-                    .active_rate_penalties
-                    .insert(instrument_id.clone(), desired_penalty_bp);
+            let rate_increase = state.set_pricing(LoanPricingChange {
+                instrument_id: instrument_id.clone(),
+                source: LoanPricingSource::Covenant,
+                effective_date: period.get_end(),
+                margin_delta_bp: desired_penalty_bp,
+                commitment_fee_delta_bp: Decimal::ZERO,
+            })?;
+            if let Some(change) = rate_increase {
+                pricing_changes.push(change);
                 changed = true;
             }
 
@@ -1047,27 +1087,18 @@ fn evaluate_and_enforce_covenants(
             }
 
             if changed {
-                changed_instruments.push(instrument_id.clone());
-            }
-        }
-
-        for instrument_id in changed_instruments {
-            if let Some(instrument) = instruments.get(&instrument_id) {
-                let schedule = rebuild_instrument_schedule(
-                    state,
-                    &instrument_id,
-                    instrument.as_ref(),
-                    market_ctx,
-                    as_of,
-                )?;
-                state.residual_schedules.insert(instrument_id, schedule);
+                changed_instruments.insert(instrument_id.clone());
             }
         }
     }
 
-    let snapshot = engine.breach_history.clone();
+    let breaches = engine.breach_history.clone();
     state.covenant_engine = Some(engine);
-    Ok(snapshot)
+    Ok(CovenantEnforcement {
+        breaches,
+        pricing_changes,
+        changed_instruments,
+    })
 }
 
 pub(crate) fn resolve_opening_balance(
@@ -1588,6 +1619,8 @@ mod fx_policy_tests {
             fx_policy: None,
             waterfall: None,
             covenants: None,
+            pricing_grids: Vec::new(),
+            default_rate: None,
         });
 
         let market_ctx = MarketContext::new();

@@ -2,6 +2,21 @@
 
 ## Itemized changes
 
+### Statements capital: pricing grids and default interest
+
+- **Pricing grids:** `ModelBuilder.pricing_grid` (WASM `pricingGrid`) moves a
+  loan's margin and a revolver's commitment fee with a metric such as leverage.
+  The metric is read at each period close, and the new tier starts with the
+  next interest period after the compliance certificate is due.
+- **Default interest:** `ModelBuilder.default_rate` (WASM `defaultRate`) adds a
+  margin while a facility has unpaid amounts due or, if elected, while a
+  covenant default is uncured. It adds to grids and covenant rate increases.
+- **Reporting:** `CapitalStructureCashflows.pricing_changes` lists every change
+  with its source and effective date, covenant rate increases included.
+- **Rust:** `CapitalStructureSpec` literals need `pricing_grids` and
+  `default_rate`. `LoanScheduleAdjustments` gains `fee_steps`, and
+  `RevolvingCredit::coupon_period_starts` is new.
+
 ### Statements capital: issue discount and upfront fees are amortized
 
 - **Three new components:** `cs.oid_amortization`, `cs.oid_write_off` and

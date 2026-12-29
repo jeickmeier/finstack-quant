@@ -47,6 +47,11 @@
       "id": "STATEMENTS-CAPITAL-009",
       "title": "Cashflow reporting, accumulation and FX boundary",
       "path": "09-reporting-and-fx.md"
+    },
+    {
+      "id": "STATEMENTS-CAPITAL-010",
+      "title": "Pricing grids and default interest",
+      "path": "10-loan-repricing.md"
     }
   ],
   "files": [

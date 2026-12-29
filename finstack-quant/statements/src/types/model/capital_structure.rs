@@ -101,6 +101,15 @@ pub struct CapitalStructureSpec {
     /// Optional closed-loop maintenance covenant package evaluated at period close
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covenants: Option<crate::capital_structure::CapitalStructureCovenantsSpec>,
+
+    /// Margin grids that reprice loans on a metric of the borrower, read at each
+    /// period close. A facility can be in one grid only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pricing_grids: Vec<crate::capital_structure::PricingGridSpec>,
+
+    /// Optional extra margin while a facility is in default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_rate: Option<crate::capital_structure::DefaultRateSpec>,
 }
 
 impl CapitalStructureSpec {
@@ -311,7 +320,99 @@ impl CapitalStructureSpec {
                 }
             }
         }
+        self.validate_loan_pricing()
+    }
+
+    /// Validate `pricing_grids` and `default_rate` against the instruments and
+    /// the covenants.
+    fn validate_loan_pricing(&self) -> Result<()> {
+        let mut priced = std::collections::HashSet::new();
+        for grid in &self.pricing_grids {
+            grid.validate()?;
+            for id in self.repriced_facilities("pricing_grids", &grid.facilities)? {
+                if !priced.insert(id) {
+                    return Err(Error::build(format!(
+                        "PricingGridSpec: '{id}' is in more than one of `pricing_grids`; a \
+                         facility follows one grid."
+                    )));
+                }
+            }
+        }
+        let Some(default_rate) = &self.default_rate else {
+            return Ok(());
+        };
+        default_rate.validate()?;
+        let facilities = self.repriced_facilities("default_rate", &default_rate.facilities)?;
+        if default_rate.on_covenant_default
+            && !self.covenants.as_ref().is_some_and(|covenants| {
+                covenants.enforce_consequences
+                    && covenants.specs.iter().any(|spec| {
+                        spec.covenant
+                            .consequences
+                            .contains(&finstack_quant_covenants::CovenantConsequence::Default)
+                    })
+                    && facilities
+                        .iter()
+                        .any(|id| covenants.consequence_targets.includes(id))
+            })
+        {
+            return Err(Error::build(
+                "DefaultRateSpec: `on_covenant_default` needs `covenants` that enforce their \
+                 consequences on one of its facilities and include a `default` consequence.",
+            ));
+        }
         Ok(())
+    }
+
+    /// Ids under `facilities` that loan pricing terms can reprice. A named
+    /// facility that cannot be repriced is an error, and so is an empty result.
+    fn repriced_facilities(
+        &self,
+        owner: &str,
+        facilities: &crate::capital_structure::FacilitySelection,
+    ) -> Result<Vec<&str>> {
+        if let crate::capital_structure::FacilitySelection::Named(ids) = facilities
+            && let Some(id) = ids
+                .iter()
+                .find(|id| !self.debt_instruments.iter().any(|debt| &debt.id == *id))
+        {
+            return Err(Error::build(format!(
+                "CapitalStructureSpec: `{owner}.facilities` names '{id}', which is not a debt \
+                 instrument of the capital structure."
+            )));
+        }
+        let mut repriced = Vec::new();
+        for debt in &self.debt_instruments {
+            if !facilities.includes(&debt.id) {
+                continue;
+            }
+            let eligible = match &debt.spec {
+                FinancialStatementInstrument::TermLoan(_) => true,
+                FinancialStatementInstrument::RevolvingCredit(revolver) => {
+                    revolver.is_deterministic()
+                }
+                _ => false,
+            };
+            if eligible {
+                repriced.push(debt.id.as_str());
+            } else if matches!(
+                facilities,
+                crate::capital_structure::FacilitySelection::Named(_)
+            ) {
+                return Err(Error::build(format!(
+                    "CapitalStructureSpec: `{owner}.facilities` names '{}', which is neither a \
+                     term loan nor a deterministic revolving credit facility.",
+                    debt.id
+                )));
+            }
+        }
+        if repriced.is_empty() {
+            return Err(Error::build(format!(
+                "CapitalStructureSpec: `{owner}.facilities` covers no term loan or deterministic \
+                 revolving credit facility."
+            )));
+        }
+        Ok(repriced)
     }
 }
 

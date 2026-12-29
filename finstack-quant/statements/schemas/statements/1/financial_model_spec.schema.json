@@ -1684,6 +1684,17 @@
           },
           "type": "array"
         },
+        "default_rate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefaultRateSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional extra margin while a facility is in default."
+        },
         "fx_policy": {
           "anyOf": [
             {
@@ -1699,6 +1710,13 @@
           "additionalProperties": true,
           "description": "Additional metadata",
           "type": "object"
+        },
+        "pricing_grids": {
+          "description": "Margin grids that reprice loans on a metric of the borrower, read at each\nperiod close. A facility can be in one grid only.",
+          "items": {
+            "$ref": "#/$defs/PricingGridSpec"
+          },
+          "type": "array"
         },
         "reporting_currency": {
           "anyOf": [
@@ -4911,6 +4929,30 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "DefaultRateSpec": {
+      "additionalProperties": false,
+      "description": "Extra margin while a facility is in default.\n\nA facility is in default at a period close when the waterfall leaves fees,\ninterest or principal of its own due and unpaid, or, if elected, when an\nuncured covenant breach has the `default` consequence. The margin applies to\nthe whole principal from the next day and ends the day after a close at which\nthe default is cured. On a term loan each change waits for the next interest\nperiod. It adds to a pricing grid and to a covenant's rate increase.",
+      "properties": {
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "Term loans and deterministic revolvers that charge default interest."
+        },
+        "margin_step_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Extra margin in basis points, positive (`200` is 2%)."
+        },
+        "on_covenant_default": {
+          "default": false,
+          "description": "Whether an uncured breach with the `default` consequence also charges it.\nNeeds covenants that enforce their consequences on the facility.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "facilities",
+        "margin_step_bp"
+      ],
+      "type": "object"
+    },
     "DilutionEvent": {
       "additionalProperties": false,
       "description": "A dilutive event that triggers anti-dilution adjustment.",
@@ -7855,6 +7897,21 @@
       },
       "type": "object"
     },
+    "MissingMetric": {
+      "description": "Pricing when the metric of a [`PricingGridSpec`] has no value.",
+      "oneOf": [
+        {
+          "const": "error",
+          "description": "The evaluation fails and names the grid and the period.",
+          "type": "string"
+        },
+        {
+          "const": "highest_tier",
+          "description": "The last tier applies, as agreements provide when a borrower delivers no\ncompliance certificate.",
+          "type": "string"
+        }
+      ]
+    },
     "ModelConfig": {
       "additionalProperties": false,
       "description": "Model selection and tree pricing parameters.",
@@ -9116,6 +9173,73 @@
         "threshold_pct",
         "observation_days",
         "required_days_above"
+      ],
+      "type": "object"
+    },
+    "PricingGridSpec": {
+      "additionalProperties": false,
+      "description": "Margin and commitment fee that follow a metric of the borrower, such as its\nleverage.\n\nThe metric is read at each period close. The first tier with\n`metric <= max_threshold` applies, so a metric exactly on a threshold gets\nthat threshold's tier. The new pricing starts with the first interest period\nthat begins on or after the close plus `delivery_days`, and holds until a later\nclose selects another tier.\n\nA tier takes effect only on a date in the forecast. Interest of actual periods\nfollows the loan's own terms.\n\n# Examples\n\n```rust\nuse finstack_quant_statements::capital_structure::{\n    FacilitySelection, MissingMetric, PricingGridSpec, PricingTier,\n};\nuse rust_decimal::Decimal;\n\n// 50 bp less margin at 3.0x or below, nothing up to 4.0x, 50 bp more above.\nlet tier = |max_threshold, margin_bp: i64| PricingTier {\n    max_threshold,\n    margin_delta_bp: Decimal::from(margin_bp),\n    commitment_fee_delta_bp: Decimal::ZERO,\n};\nlet grid = PricingGridSpec {\n    facilities: FacilitySelection::AllEligible,\n    metric: \"leverage\".to_string(),\n    tiers: vec![tier(Some(3.0), -50), tier(Some(4.0), 0), tier(None, 50)],\n    delivery_days: 45,\n    missing_metric: MissingMetric::Error,\n};\ngrid.validate()?;\nassert_eq!(grid.tier(4.0).map(|tier| tier.margin_delta_bp), Some(Decimal::ZERO));\n# Ok::<(), finstack_quant_statements::error::Error>(())\n```",
+      "properties": {
+        "delivery_days": {
+          "default": 0,
+          "description": "Calendar days from the period close until the borrower delivers its\ncompliance certificate. The new tier cannot start earlier.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "Term loans and deterministic revolvers the grid prices. A facility can be\nin one grid only."
+        },
+        "metric": {
+          "description": "Node or formula, in the units of the thresholds (for example `4.2` for 4.2x\nleverage). It may read this period's `cs.*` amounts. A ratio written with\n`ratio(...)` has no value for a non-positive denominator; one written with\n`/` turns negative and selects the lowest tier.",
+          "type": "string"
+        },
+        "missing_metric": {
+          "$ref": "#/$defs/MissingMetric",
+          "default": "error",
+          "description": "What to do when the metric has no value at a close."
+        },
+        "tiers": {
+          "description": "Tiers in ascending order of `max_threshold`. The last tier has no\nthreshold and takes every higher value.",
+          "items": {
+            "$ref": "#/$defs/PricingTier"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "facilities",
+        "metric",
+        "tiers"
+      ],
+      "type": "object"
+    },
+    "PricingTier": {
+      "additionalProperties": false,
+      "description": "One tier of a [`PricingGridSpec`].",
+      "properties": {
+        "commitment_fee_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "default": "0",
+          "description": "Change to a revolver's commitment fee on undrawn amounts, in basis points\nper annum. The resulting fee is floored at zero. Term loans ignore it."
+        },
+        "margin_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Change to the margin the loan states, in basis points (`-25` is 0.25% less).\nIt is measured against the loan's own margin, not the previous tier."
+        },
+        "max_threshold": {
+          "description": "Highest metric value of the tier, inclusive. `None` on the last tier only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "margin_delta_bp"
       ],
       "type": "object"
     },

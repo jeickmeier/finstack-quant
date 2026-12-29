@@ -624,6 +624,14 @@ charge, `cs.oid_write_off` what a prepayment or early end writes off, and
 evenly to maturity. Other instruments do not record these components, and a
 revolver's upfront fee is not in `cs.fees`.
 
+`pricing_grids` moves a loan's margin, and a revolver's commitment fee, with a
+metric such as leverage. The metric is read at each period close, and the tier
+applies from the first interest period that starts after the compliance
+certificate is due. `default_rate` adds a margin while a facility has unpaid
+amounts due or, if elected, while a covenant default is uncured. Grids, default
+interest and covenant rate increases add up, and `pricing_changes` lists each
+change. Actual periods keep the loan's own terms.
+
 ## Checks
 
 `CheckSuite` runs validation against a model plus its `StatementResult` and

@@ -1211,6 +1211,11 @@ ItemStatus: TypeAlias = Literal["reported", "derived", "defined", "no_data", "mi
 Where a taxonomy item's figures come from.
 """
 
+LoanPricingSource: TypeAlias = Literal["pricing_grid", "default_interest", "covenant"]
+"""
+What moved a facility's pricing.
+"""
+
 class MappedColumn(TypedDict):
     """
     What one column of the table is: a period, or ignored with a reason.
@@ -1283,6 +1288,11 @@ class MissingInput(TypedDict):
     when `id` has no definition to fall back on and must be defined
     itself.
     """
+
+MissingMetric: TypeAlias = Literal["error", "highest_tier"]
+"""
+Pricing when the metric of a [`PricingGridSpec`] has no value.
+"""
 
 class ModelEditRemoveNode(TypedDict):
     """
@@ -1870,6 +1880,26 @@ class PricingFlowSelection(TypedDict):
     Sign convention of the node's amounts.
     """
 
+class PricingTier(TypedDict):
+    """
+    One tier of a [`PricingGridSpec`].
+    """
+
+    commitment_fee_delta_bp: NotRequired[DecimalWire]
+    """
+    Change to a revolver's commitment fee on undrawn amounts, in basis points
+    per annum. The resulting fee is floored at zero. Term loans ignore it.
+    """
+    margin_delta_bp: DecimalWire
+    """
+    Change to the margin the loan states, in basis points (`-25` is 0.25% less).
+    It is measured against the loan's own margin, not the previous tier.
+    """
+    max_threshold: NotRequired[float | None]
+    """
+    Highest metric value of the tier, inclusive. `None` on the last tier only.
+    """
+
 class ReserveTargetSpecFixed(TypedDict):
     """
     Fixed target reserve balance in the waterfall currency.
@@ -2283,131 +2313,6 @@ A cap on the magnitude of one adjustment. The adjustment keeps its sign.
 Each cap applies to its own adjustment only; it is not a shared basket.
 """
 
-class CapitalStructureCashflowsDict(TypedDict):
-    """
-    Aggregated cashflows from capital structure instruments by period.
-
-    Instances of this type are produced by the evaluator and exposed to the DSL
-    via the `cs.*` namespace. It keeps both per-instrument details and totals so
-    that downstream consumers can drill down or report aggregates.
-
-    Monetary fields are stored as [`Money`] to preserve currency identity. The
-    component accessor returns raw `f64` amounts in the instrument's native
-    currency or the reporting currency for totals. Callers that need currency
-    metadata should inspect the underlying maps directly.
-    """
-
-    available_cash: NotRequired[dict[str, Money]]
-    """
-    Cash the waterfall had to allocate in each period: the value of
-    `WaterfallSpec.available_cash_node`, floored at zero (a negative pool
-    is reported as a `NegativeAvailableCashFloored` warning), in the
-    waterfall's currency.
-
-    Only populated for periods in which a waterfall ran; empty for models
-    without a waterfall and for JSON written before this field existed.
-    Reconciles the period's uses:
-    `fees + cash interest + principal + prepayment premium + reserve funding +
-    equity_distribution + retained_cash == available_cash`.
-    """
-    by_instrument: dict[str, dict[str, CashflowBreakdown]]
-    """
-    Map of instrument_id → (period_id → cashflow_type → amount)
-    """
-    consolidation_unavailable: NotRequired[dict[str, str]]
-    """
-    Why a period has no consolidated `totals`, when consolidation was
-    requested and could not be completed (for example a missing FX quote).
-    Per-instrument and native-currency values of the period are
-    unaffected.
-    """
-    covenant_breaches: NotRequired[dict[str, list[CovenantBreach]]]
-    """
-    Covenant breach snapshots recorded at the close of each evaluated period
-    when `CapitalStructureSpec::covenants` is configured.
-    """
-    distress_cash: NotRequired[dict[str, list[DistressCashflow]]]
-    """
-    Distress cash by period: recoveries, accrual paid on default and
-    protection payments, each with its instrument, native currency and
-    actual payment date, in schedule order.
-
-    These amounts are outside scheduled debt service: they are no
-    interest, principal or fee amount and no waterfall claim, and they
-    change no principal. Their signed sum per instrument and period is the
-    breakdown's `distress_cash`, which the native-currency and reporting
-    totals carry. Only periods with a distress row have an entry.
-    """
-    equity_distribution: NotRequired[dict[str, Money]]
-    """
-    Residual cash distributed to equity per period: the cash left after
-    fees, interest and principal when `Equity` is the waterfall's terminal
-    priority, and zero when it is not.
-
-    Only populated for periods in which a waterfall ran. With the
-    per-period allocations,
-    `fees + cash interest + principal + prepayment premium + reserve funding +
-    equity + retained == available cash` exactly.
-    """
-    fx_conversions: NotRequired[dict[str, list[FxConversionRecord]]]
-    """
-    Every FX conversion applied to form the consolidated `totals`, by
-    period: the currency pair, the rate, the date it was read on and how
-    it was obtained. Empty when every instrument is in the reporting
-    currency.
-    """
-    prepayments: NotRequired[dict[str, list[PrepaymentOutcome]]]
-    """
-    What each configured prepayment requested, paid and left unpaid in
-    each period, in the waterfall's priority order.
-
-    Only populated for periods in which a waterfall with a prepayment
-    priority ran. An unpaid amount is not carried forward: a prepayment
-    request is not a dated contractual obligation.
-    """
-    reporting_currency: NotRequired[Currency | None]
-    """
-    Reporting currency used for `totals` (if populated)
-    """
-    reserve_balances: NotRequired[dict[str, dict[str, Money]]]
-    """
-    Closing reserve account balances by reserve id and period (for example
-    `"dsra"`). Populated only when `WaterfallSpec::reserves` is non-empty.
-    """
-    reserve_funding: NotRequired[dict[str, Money]]
-    """
-    Total cash deposited into reserve accounts (replenishment plus trapped
-    cash retained in reserves) in each period, in the waterfall currency.
-    """
-    reserve_release: NotRequired[dict[str, Money]]
-    """
-    Total cash released from reserve accounts (debt-service draws plus
-    excess releases) in each period, in the waterfall currency.
-    """
-    retained_cash: NotRequired[dict[str, Money]]
-    """
-    Residual cash the company retains per period: the cash left after the
-    payment stack when `Equity` is not a priority, and zero when it is.
-
-    Only populated for periods in which a waterfall ran.
-    """
-    revolver_draws: NotRequired[dict[str, Money]]
-    """
-    Total dynamic revolving-credit liquidity draws funded by the waterfall
-    in each period, in the waterfall currency.
-
-    Populated only for periods in which a waterfall with
-    `revolver_liquidity` ran; zero when no draw was needed.
-    """
-    totals: NotRequired[dict[str, CashflowBreakdown]]
-    """
-    Total cashflows across all instruments in the reporting currency (if available)
-    """
-    totals_by_currency: NotRequired[dict[str, dict[str, CashflowBreakdown]]]
-    """
-    Totals bucketed by native instrument currency
-    """
-
 class CapitalStructureCovenantsSpec(TypedDict):
     """
     Closed-loop maintenance covenant package attached to a [`CapitalStructureSpec`](crate::types::CapitalStructureSpec).
@@ -2478,6 +2383,32 @@ class DebtInstrumentSpec(TypedDict):
     spec: FinancialStatementInstrument
     """
     Tagged instrument payload: `{"type": "...", "spec": {...}}`.
+    """
+
+class DefaultRateSpec(TypedDict):
+    """
+    Extra margin while a facility is in default.
+
+    A facility is in default at a period close when the waterfall leaves fees,
+    interest or principal of its own due and unpaid, or, if elected, when an
+    uncured covenant breach has the `default` consequence. The margin applies to
+    the whole principal from the next day and ends the day after a close at which
+    the default is cured. On a term loan each change waits for the next interest
+    period. It adds to a pricing grid and to a covenant's rate increase.
+    """
+
+    facilities: FacilitySelection
+    """
+    Term loans and deterministic revolvers that charge default interest.
+    """
+    margin_step_bp: DecimalWire
+    """
+    Extra margin in basis points, positive (`200` is 2%).
+    """
+    on_covenant_default: NotRequired[bool]
+    """
+    Whether an uncured breach with the `default` consequence also charges it.
+    Needs covenants that enforce their consequences on the facility.
     """
 
 class DistributionGateSpec(TypedDict):
@@ -2654,6 +2585,35 @@ class ItemCoverage(TypedDict):
     status: ItemStatus
     """
     Where the item's figures come from.
+    """
+
+class LoanPricingChange(TypedDict):
+    """
+    Pricing one source sets on a facility from a date, until its next change.
+
+    The amounts of different sources add up.
+    """
+
+    commitment_fee_delta_bp: DecimalWire
+    """
+    Commitment fee this source adds to a revolver's own, in basis points.
+    """
+    effective_date: DateWire
+    """
+    First day of the new pricing.
+    """
+    instrument_id: str
+    """
+    Capital-structure identifier of the facility.
+    """
+    margin_delta_bp: DecimalWire
+    """
+    Margin this source adds to the loan's own, in basis points. Zero once the
+    source no longer applies.
+    """
+    source: LoanPricingSource
+    """
+    What moved the pricing.
     """
 
 class MappingFinding(TypedDict):
@@ -2965,6 +2925,48 @@ class NormalizationResultDict(TypedDict):
     Unit and currency shared by the base, adjustments, and final value.
     """
 
+class PricingGridSpec(TypedDict):
+    """
+    Margin and commitment fee that follow a metric of the borrower, such as its
+    leverage.
+
+    The metric is read at each period close. The first tier with
+    `metric <= max_threshold` applies, so a metric exactly on a threshold gets
+    that threshold's tier. The new pricing starts with the first interest period
+    that begins on or after the close plus `delivery_days`, and holds until a later
+    close selects another tier.
+
+    A tier takes effect only on a date in the forecast. Interest of actual periods
+    follows the loan's own terms.
+    """
+
+    delivery_days: NotRequired[int]
+    """
+    Calendar days from the period close until the borrower delivers its
+    compliance certificate. The new tier cannot start earlier.
+    """
+    facilities: FacilitySelection
+    """
+    Term loans and deterministic revolvers the grid prices. A facility can be
+    in one grid only.
+    """
+    metric: str
+    """
+    Node or formula, in the units of the thresholds (for example `4.2` for 4.2x
+    leverage). It may read this period's `cs.*` amounts. A ratio written with
+    `ratio(...)` has no value for a non-positive denominator; one written with
+    `/` turns negative and selects the lowest tier.
+    """
+    missing_metric: NotRequired[MissingMetric]
+    """
+    What to do when the metric has no value at a close.
+    """
+    tiers: list[PricingTier]
+    """
+    Tiers in ascending order of `max_threshold`. The last tier has no
+    threshold and takes every higher value.
+    """
+
 class ReserveSpec(TypedDict):
     """
     Multi-period waterfall reserve account (for example a DSRA or cash-trap account).
@@ -3253,6 +3255,137 @@ class AdjustmentBasketCap(TypedDict):
     Which adjustments share this basket's cap headroom.
     """
 
+class CapitalStructureCashflowsDict(TypedDict):
+    """
+    Aggregated cashflows from capital structure instruments by period.
+
+    Instances of this type are produced by the evaluator and exposed to the DSL
+    via the `cs.*` namespace. It keeps both per-instrument details and totals so
+    that downstream consumers can drill down or report aggregates.
+
+    Monetary fields are stored as [`Money`] to preserve currency identity. The
+    component accessor returns raw `f64` amounts in the instrument's native
+    currency or the reporting currency for totals. Callers that need currency
+    metadata should inspect the underlying maps directly.
+    """
+
+    available_cash: NotRequired[dict[str, Money]]
+    """
+    Cash the waterfall had to allocate in each period: the value of
+    `WaterfallSpec.available_cash_node`, floored at zero (a negative pool
+    is reported as a `NegativeAvailableCashFloored` warning), in the
+    waterfall's currency.
+
+    Only populated for periods in which a waterfall ran; empty for models
+    without a waterfall and for JSON written before this field existed.
+    Reconciles the period's uses:
+    `fees + cash interest + principal + prepayment premium + reserve funding +
+    equity_distribution + retained_cash == available_cash`.
+    """
+    by_instrument: dict[str, dict[str, CashflowBreakdown]]
+    """
+    Map of instrument_id → (period_id → cashflow_type → amount)
+    """
+    consolidation_unavailable: NotRequired[dict[str, str]]
+    """
+    Why a period has no consolidated `totals`, when consolidation was
+    requested and could not be completed (for example a missing FX quote).
+    Per-instrument and native-currency values of the period are
+    unaffected.
+    """
+    covenant_breaches: NotRequired[dict[str, list[CovenantBreach]]]
+    """
+    Covenant breach snapshots recorded at the close of each evaluated period
+    when `CapitalStructureSpec::covenants` is configured.
+    """
+    distress_cash: NotRequired[dict[str, list[DistressCashflow]]]
+    """
+    Distress cash by period: recoveries, accrual paid on default and
+    protection payments, each with its instrument, native currency and
+    actual payment date, in schedule order.
+
+    These amounts are outside scheduled debt service: they are no
+    interest, principal or fee amount and no waterfall claim, and they
+    change no principal. Their signed sum per instrument and period is the
+    breakdown's `distress_cash`, which the native-currency and reporting
+    totals carry. Only periods with a distress row have an entry.
+    """
+    equity_distribution: NotRequired[dict[str, Money]]
+    """
+    Residual cash distributed to equity per period: the cash left after
+    fees, interest and principal when `Equity` is the waterfall's terminal
+    priority, and zero when it is not.
+
+    Only populated for periods in which a waterfall ran. With the
+    per-period allocations,
+    `fees + cash interest + principal + prepayment premium + reserve funding +
+    equity + retained == available cash` exactly.
+    """
+    fx_conversions: NotRequired[dict[str, list[FxConversionRecord]]]
+    """
+    Every FX conversion applied to form the consolidated `totals`, by
+    period: the currency pair, the rate, the date it was read on and how
+    it was obtained. Empty when every instrument is in the reporting
+    currency.
+    """
+    prepayments: NotRequired[dict[str, list[PrepaymentOutcome]]]
+    """
+    What each configured prepayment requested, paid and left unpaid in
+    each period, in the waterfall's priority order.
+
+    Only populated for periods in which a waterfall with a prepayment
+    priority ran. An unpaid amount is not carried forward: a prepayment
+    request is not a dated contractual obligation.
+    """
+    pricing_changes: NotRequired[dict[str, list[LoanPricingChange]]]
+    """
+    Loan pricing changes decided at the close of each period: pricing-grid
+    tiers, default interest and covenant rate increases. Each takes effect
+    on its own later date. Only periods with a change have an entry.
+    """
+    reporting_currency: NotRequired[Currency | None]
+    """
+    Reporting currency used for `totals` (if populated)
+    """
+    reserve_balances: NotRequired[dict[str, dict[str, Money]]]
+    """
+    Closing reserve account balances by reserve id and period (for example
+    `"dsra"`). Populated only when `WaterfallSpec::reserves` is non-empty.
+    """
+    reserve_funding: NotRequired[dict[str, Money]]
+    """
+    Total cash deposited into reserve accounts (replenishment plus trapped
+    cash retained in reserves) in each period, in the waterfall currency.
+    """
+    reserve_release: NotRequired[dict[str, Money]]
+    """
+    Total cash released from reserve accounts (debt-service draws plus
+    excess releases) in each period, in the waterfall currency.
+    """
+    retained_cash: NotRequired[dict[str, Money]]
+    """
+    Residual cash the company retains per period: the cash left after the
+    payment stack when `Equity` is not a priority, and zero when it is.
+
+    Only populated for periods in which a waterfall ran.
+    """
+    revolver_draws: NotRequired[dict[str, Money]]
+    """
+    Total dynamic revolving-credit liquidity draws funded by the waterfall
+    in each period, in the waterfall currency.
+
+    Populated only for periods in which a waterfall with
+    `revolver_liquidity` ran; zero when no draw was needed.
+    """
+    totals: NotRequired[dict[str, CashflowBreakdown]]
+    """
+    Total cashflows across all instruments in the reporting currency (if available)
+    """
+    totals_by_currency: NotRequired[dict[str, dict[str, CashflowBreakdown]]]
+    """
+    Totals bucketed by native instrument currency
+    """
+
 class CapitalStructureSpec(TypedDict):
     """
     Capital structure specification.
@@ -3266,6 +3399,10 @@ class CapitalStructureSpec(TypedDict):
     """
     Debt instruments (bonds, loans, swaps)
     """
+    default_rate: NotRequired[DefaultRateSpec | None]
+    """
+    Optional extra margin while a facility is in default.
+    """
     fx_policy: NotRequired[CapitalFxPolicy | None]
     """
     Optional FX conversion policy override.
@@ -3277,6 +3414,11 @@ class CapitalStructureSpec(TypedDict):
     meta: NotRequired[dict[str, Any]]
     """
     Additional metadata
+    """
+    pricing_grids: NotRequired[list[PricingGridSpec]]
+    """
+    Margin grids that reprice loans on a metric of the borrower, read at each
+    period close. A facility can be in one grid only.
     """
     reporting_currency: NotRequired[Currency | None]
     """
@@ -3870,6 +4012,7 @@ __all__ = [
     "DdtlSpec",
     "DebtInstrumentSpec",
     "DecimalWire",
+    "DefaultRateSpec",
     "DilutionEvent",
     "DistressCashflow",
     "DistributionGateSpec",
@@ -3932,6 +4075,8 @@ __all__ = [
     "LoanCall",
     "LoanCallSchedule",
     "LoanCallType",
+    "LoanPricingChange",
+    "LoanPricingSource",
     "MakeWholeSpec",
     "MappedColumn",
     "MappedRow",
@@ -3956,6 +4101,7 @@ __all__ = [
     "MetricRegistry",
     "MetricStatus",
     "MissingInput",
+    "MissingMetric",
     "MissingValueCheck",
     "ModelConfig",
     "ModelEdit",
@@ -4015,6 +4161,8 @@ __all__ = [
     "PrepaymentSpec",
     "PriceTrigger",
     "PricingFlowSelection",
+    "PricingGridSpec",
+    "PricingTier",
     "ProceedsEvent",
     "ProceedsSource",
     "ProceedsSweepRule",

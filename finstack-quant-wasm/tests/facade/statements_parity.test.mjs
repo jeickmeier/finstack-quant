@@ -423,6 +423,22 @@ test('ModelBuilder capital-structure and registry steps build a valid model', ()
     available_cash_node: 'cash',
   });
   const debtModel = withDebt.build();
+  // Pricing terms reach the engine, which refuses to reprice a bond.
+  for (const [method, terms, setting] of [
+    ['pricingGrid', { metric: 'cash', tiers: [{ margin_delta_bp: '25' }] }, /pricing_grids/],
+    ['defaultRate', { margin_step_bp: '200' }, /default_rate/],
+  ]) {
+    const repriced = new statements.ModelBuilder('repriced');
+    repriced.periods('2025Q1..Q2');
+    repriced.addDebt('BOND-3', {
+      schema: 'finstack_quant.instrument/1',
+      instrument: model.capital_structure.debt_instruments[0].spec,
+    });
+    repriced.valueScalar('cash', { [Q1]: 1000.0 });
+    assert.throws(() => repriced[method]({ facilities: 'all_eligible', typo: 1, ...terms }));
+    repriced[method]({ facilities: 'all_eligible', ...terms });
+    assert.throws(() => repriced.build(), setting);
+  }
   assert.equal(debtModel.capital_structure.debt_instruments[0].id, 'BOND-3');
   // The whole catalogue is offered: build adds the metrics this model can
   // compute, over the subtotals its taxonomy derives, and leaves the rest out.

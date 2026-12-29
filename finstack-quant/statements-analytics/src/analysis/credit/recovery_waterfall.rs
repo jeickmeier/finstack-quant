@@ -971,6 +971,8 @@ mod tests {
                 ..WaterfallSpec::default()
             }),
             covenants: None,
+            pricing_grids: Vec::new(),
+            default_rate: None,
         });
 
         let qs = [q(1), q(2), q(3), q(4)];

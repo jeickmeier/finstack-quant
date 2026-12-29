@@ -86,6 +86,10 @@ maturity, and a two-currency structure across four period-close rates
 ([independent qualification](../../../../finstack-quant/statements/src/capital_structure/tests/independent_qualification.rs)).
 [Accepted capital reporting decision](09-reporting-and-fx.md#accepted-decision-for-capital-reporting-and-fx).
 
+Loan margins can follow a pricing grid and carry default interest from the
+interest period after the close that triggers them.
+[Accepted loan repricing decision](10-loan-repricing.md).
+
 | Calculation / supported instruments | Implemented method / material variants | Actual selection | Decision record | Implementation / validation | Scope limits and tracking |
 |---|---|---|---|---|---|
 | Bond and swap construction | Canonical Valuations instrument, with authored terms or a selected dated convention, attached through `add_debt` / `addDebt` | No Statements construction helper | [001 — construction](01-instrument-construction.md) | Reconciled 2026-11-17; attachment and wire replay of terms, convention and schedule executed in Rust, Python and WASM | Independent schedule qualification is tracked with the capital evidence entry |
@@ -109,5 +113,6 @@ maturity, and a two-currency structure across four period-close rates
 | Reporting components and scopes | Typed components: gross and net interest, the four parts of principal, balances, arrears and reserves; three exact scopes: instrument, native-currency total and consolidated total | `cs.<component>.<id>`, `.total.<CCY>` and `.total`; an unrecorded amount is an error, never zero | [009 — reporting/FX](09-reporting-and-fx.md) | Reconciled 2026-11-17; each selector parsed, rendered, compiled and evaluated | Host accessors return floats |
 | Period replacement and order | A period is cleared and replaced as a whole; a conflicting reporting currency is rejected first; periods read chronologically | Reporting currency fixed for the run | [009](09-reporting-and-fx.md) | Reconciled 2026-11-17; a stale row, a conflict and out-of-order arrival executed | Long-table amounts are floats |
 | Reporting FX boundary | One period-close rate per native currency, with pair, rate, date and source retained; a missing quote leaves only the consolidated scope unavailable | Explicit `period_end` policy and reporting currency; no default | [009](09-reporting-and-fx.md) | Reconciled 2026-11-17; the record's EUR/USD example and a missing quote executed | None |
+| Pricing grids and default interest | Tier by inclusive metric threshold, over the loan's own margin and commitment fee; extra margin while arrears or an elected covenant default stand; sources add up | Read at the close; from the next interest period after the certificate is due | [010 — repricing](10-loan-repricing.md) | Implemented 2026-12-29; tiers, delay, arrears and stacked sources executed | Term loans and deterministic revolvers; no separate charge on overdue amounts |
 
 The records distinguish confirmed static contracts/discrepancies from numerical impacts that still need reproduction. Tests named here are internal formula, routing, state and regression evidence; they were **not executed**. The [statement-capital follow-ups](../FOLLOW_UPS.md#statements-capital-structure) track scoped findings; [central follow-ups](../../FOLLOW_UPS.md#financial-methodology-audit) coordinate cross-scope decisions; this audit changes no runtime code, tests, fixtures or adopted model policy.

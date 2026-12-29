@@ -954,8 +954,35 @@ impl FinancialModelSpec {
                     )?;
                 }
             }
+            for grid in &cs.pricing_grids {
+                self.validate_pricing_metric(&grid.metric, units)?;
+            }
         }
 
         Ok(SemanticAnalysis { compiled, graph })
+    }
+
+    /// Check that a pricing-grid metric is a number built from known nodes and
+    /// `cs.*` amounts.
+    fn validate_pricing_metric(
+        &self,
+        metric: &str,
+        units: crate::dsl::compiler::UnitContext<'_>,
+    ) -> Result<()> {
+        let invalid = |error: &dyn std::fmt::Display| {
+            Error::build(format!("PricingGridSpec: `metric` '{metric}': {error}"))
+        };
+        let ast = crate::dsl::parse_formula(metric).map_err(|error| invalid(&error))?;
+        for id in crate::utils::formula::extract_direct_dependencies(&ast) {
+            if !id.as_str().starts_with("cs.") && !self.nodes.contains_key(&id) {
+                return Err(invalid(&format!("'{id}' is not a node of the model")));
+            }
+        }
+        crate::dsl::compiler::check_capital_references(&ast, units, true)
+            .map_err(|error| invalid(&error))?;
+        if crate::dsl::compiler::is_boolean(&ast, units).map_err(|error| invalid(&error))? {
+            return Err(invalid(&"it is a condition, not a number"));
+        }
+        Ok(())
     }
 }

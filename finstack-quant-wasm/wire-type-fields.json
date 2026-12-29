@@ -1126,6 +1126,7 @@
     "equity_distribution",
     "fx_conversions",
     "prepayments",
+    "pricing_changes",
     "reporting_currency",
     "reserve_balances",
     "reserve_funding",
@@ -1146,8 +1147,10 @@
   "CapitalStructureSpec": [
     "covenants",
     "debt_instruments",
+    "default_rate",
     "fx_policy",
     "meta",
+    "pricing_grids",
     "reporting_currency",
     "waterfall"
   ],
@@ -2919,6 +2922,7 @@
   "DecompositionMethod": [],
   "DecompositionSpec": ["base", "breakdown", "current", "factors", "method"],
   "DefaultModelSpec": ["curve"],
+  "DefaultRateSpec": ["facilities", "margin_step_bp", "on_covenant_default"],
   "DefaultedValuation": [],
   "DeflatedSharpe": [
     "kurtosis",
@@ -5813,6 +5817,14 @@
   "LoanCall": ["call_type", "date", "price_pct_of_par"],
   "LoanCallSchedule": ["calls"],
   "LoanCallType": [],
+  "LoanPricingChange": [
+    "commitment_fee_delta_bp",
+    "effective_date",
+    "instrument_id",
+    "margin_delta_bp",
+    "source"
+  ],
+  "LoanPricingSource": [],
   "LocalProjectionSpec": ["rows", "spec"],
   "LocalVolGridKind": [],
   "LocalVolParams": ["q", "r", "surface"],
@@ -6240,6 +6252,7 @@
   "MigrationSimulator": ["generator", "horizon"],
   "MigrationSpec": ["as_of", "grades", "names", "ridge", "rows"],
   "MissingInput": ["id", "needs"],
+  "MissingMetric": [],
   "MissingMetricPolicy": [],
   "MissingValueCheck": ["required_nodes", "scope"],
   "MixedAlternative": ["criterion_gap", "issuer", "offset", "variance_ratio", "weight"],
@@ -7297,6 +7310,8 @@
   "PricingCapture": ["error", "events", "paths", "source", "streamed_paths", "tree"],
   "PricingEvent": ["continuation", "exercise", "kind", "step", "time", "value"],
   "PricingFlowSelection": ["currency", "date_convention", "node_id", "periods", "sign"],
+  "PricingGridSpec": ["delivery_days", "facilities", "metric", "missing_metric", "tiers"],
+  "PricingTier": ["commitment_fee_delta_bp", "margin_delta_bp", "max_threshold"],
   "PrimitiveAggregate": [
     "gross_measures",
     "gross_quantity",

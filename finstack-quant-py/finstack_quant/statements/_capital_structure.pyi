@@ -1398,6 +1398,32 @@ class CapitalStructureCashflows(_FactoryOnly):
         ...
 
     @property
+    def pricing_changes(self) -> dict[str, list[dict[str, Any]]]:
+        """
+        Loan pricing changes decided at each period close.
+
+        Covers pricing-grid tiers, default interest and covenant rate
+        increases. A change takes effect on its own later date, and the amounts
+        of different sources add up.
+
+        Returns
+        -------
+        dict[str, list[dict[str, Any]]]
+            Period id to its changes. Each has ``instrument_id``, ``source``
+            (``"pricing_grid"``, ``"default_interest"`` or ``"covenant"``),
+            ``effective_date`` (ISO date), and ``margin_delta_bp`` and
+            ``commitment_fee_delta_bp``: the decimal-string basis points the source
+            now adds to the loan's own terms. Only periods with a change have an
+            entry.
+
+        Raises
+        ------
+        ValueError
+            If the stored changes cannot be serialized.
+        """
+        ...
+
+    @property
     def distress_cash(self) -> dict[str, list[dict[str, Any]]]:
         """
         Distress cash by period id: recoveries, accrual paid on default and protection payments.

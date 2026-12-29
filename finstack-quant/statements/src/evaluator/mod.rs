@@ -42,6 +42,7 @@ mod formula_aggregates;
 mod formula_dispatch;
 mod formula_ewm;
 mod formula_timeseries;
+mod loan_pricing;
 pub(crate) mod monte_carlo;
 mod period_history;
 mod precedence;

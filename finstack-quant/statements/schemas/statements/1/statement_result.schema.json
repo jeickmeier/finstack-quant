@@ -490,6 +490,16 @@
           "description": "What each configured prepayment requested, paid and left unpaid in\neach period, in the waterfall's priority order.\n\nOnly populated for periods in which a waterfall with a prepayment\npriority ran. An unpaid amount is not carried forward: a prepayment\nrequest is not a dated contractual obligation.",
           "type": "object"
         },
+        "pricing_changes": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/LoanPricingChange"
+            },
+            "type": "array"
+          },
+          "description": "Loan pricing changes decided at the close of each period: pricing-grid\ntiers, default interest and covenant rate increases. Each takes effect\non its own later date. Only periods with a change have an entry.",
+          "type": "object"
+        },
         "reporting_currency": {
           "anyOf": [
             {
@@ -3014,6 +3024,60 @@
         {
           "const": "negative_gross_leverage_and_non_positive_denominator",
           "description": "Supplied gross leverage ratio was negative and denominator was non-positive.",
+          "type": "string"
+        }
+      ]
+    },
+    "LoanPricingChange": {
+      "additionalProperties": false,
+      "description": "Pricing one source sets on a facility from a date, until its next change.\n\nThe amounts of different sources add up.",
+      "properties": {
+        "commitment_fee_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Commitment fee this source adds to a revolver's own, in basis points."
+        },
+        "effective_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First day of the new pricing."
+        },
+        "instrument_id": {
+          "description": "Capital-structure identifier of the facility.",
+          "type": "string"
+        },
+        "margin_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Margin this source adds to the loan's own, in basis points. Zero once the\nsource no longer applies."
+        },
+        "source": {
+          "$ref": "#/$defs/LoanPricingSource",
+          "description": "What moved the pricing."
+        }
+      },
+      "required": [
+        "instrument_id",
+        "source",
+        "effective_date",
+        "margin_delta_bp",
+        "commitment_fee_delta_bp"
+      ],
+      "type": "object"
+    },
+    "LoanPricingSource": {
+      "description": "What moved a facility's pricing.",
+      "oneOf": [
+        {
+          "const": "pricing_grid",
+          "description": "A [`PricingGridSpec`] tier.",
+          "type": "string"
+        },
+        {
+          "const": "default_interest",
+          "description": "Default interest under a [`DefaultRateSpec`].",
+          "type": "string"
+        },
+        {
+          "const": "covenant",
+          "description": "The `rate_increase` consequence of a covenant breach.",
           "type": "string"
         }
       ]

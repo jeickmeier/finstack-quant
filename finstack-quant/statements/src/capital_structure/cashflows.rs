@@ -3,6 +3,7 @@
 //! This module holds the aggregated cashflow DTOs produced by the evaluator
 //! and exposed to the DSL via the `cs.*` namespace.
 
+use crate::capital_structure::LoanPricingChange;
 use crate::error::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
@@ -247,6 +248,13 @@ pub struct CapitalStructureCashflows {
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     #[schemars(with = "IndexMap<String, Vec<finstack_quant_covenants::CovenantBreach>>")]
     pub covenant_breaches: IndexMap<PeriodId, Vec<finstack_quant_covenants::CovenantBreach>>,
+
+    /// Loan pricing changes decided at the close of each period: pricing-grid
+    /// tiers, default interest and covenant rate increases. Each takes effect
+    /// on its own later date. Only periods with a change have an entry.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(with = "IndexMap<String, Vec<LoanPricingChange>>")]
+    pub pricing_changes: IndexMap<PeriodId, Vec<LoanPricingChange>>,
 }
 
 /// One distress cash amount of a capital-structure instrument.
@@ -1043,6 +1051,9 @@ impl CapitalStructureCashflows {
                 .covenant_breaches
                 .insert(period_id, breaches.clone());
         }
+        if let Some(changes) = self.pricing_changes.get(&period_id) {
+            snapshot.pricing_changes.insert(period_id, changes.clone());
+        }
         if let Some(rows) = self.fx_conversions.get(&period_id) {
             snapshot.fx_conversions.insert(period_id, rows.clone());
         }
@@ -1108,6 +1119,7 @@ impl CapitalStructureCashflows {
             .chain(period_cs.reserve_funding.keys().copied())
             .chain(period_cs.reserve_release.keys().copied())
             .chain(period_cs.covenant_breaches.keys().copied())
+            .chain(period_cs.pricing_changes.keys().copied())
             .chain(period_cs.fx_conversions.keys().copied())
             .chain(period_cs.consolidation_unavailable.keys().copied())
             .collect();
@@ -1133,6 +1145,7 @@ impl CapitalStructureCashflows {
             self.reserve_funding.shift_remove(period);
             self.reserve_release.shift_remove(period);
             self.covenant_breaches.shift_remove(period);
+            self.pricing_changes.shift_remove(period);
             self.fx_conversions.shift_remove(period);
             self.consolidation_unavailable.shift_remove(period);
         }
@@ -1171,6 +1184,7 @@ impl CapitalStructureCashflows {
         self.reserve_funding.extend(period_cs.reserve_funding);
         self.reserve_release.extend(period_cs.reserve_release);
         self.covenant_breaches.extend(period_cs.covenant_breaches);
+        self.pricing_changes.extend(period_cs.pricing_changes);
         self.fx_conversions.extend(period_cs.fx_conversions);
         self.consolidation_unavailable
             .extend(period_cs.consolidation_unavailable);
@@ -1197,6 +1211,7 @@ impl CapitalStructureCashflows {
         self.reserve_funding.sort_keys();
         self.reserve_release.sort_keys();
         self.covenant_breaches.sort_keys();
+        self.pricing_changes.sort_keys();
         self.fx_conversions.sort_keys();
         self.consolidation_unavailable.sort_keys();
         Ok(())

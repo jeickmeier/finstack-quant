@@ -411,6 +411,7 @@ serde_getters!(
             consolidation_unavailable = &s.inner.consolidation_unavailable;
             distress_cash = &s.inner.distress_cash;
             covenant_breaches = &s.inner.covenant_breaches;
+            pricing_changes = &s.inner.pricing_changes;
         }
 );
 

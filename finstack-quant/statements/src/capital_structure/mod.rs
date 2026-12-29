@@ -111,6 +111,7 @@ mod covenants;
 pub(crate) mod integration;
 pub(crate) mod oid;
 pub(crate) mod period_flows;
+mod pricing;
 mod principal;
 pub(crate) mod residual_schedule;
 mod selector;
@@ -131,6 +132,10 @@ pub use covenants::{
 pub use integration::build_instrument_from_spec;
 pub use period_flows::{
     SchedulePerspective, SuppliedSchedule, calculate_period_flows, scheduled_opening_principal,
+};
+pub use pricing::{
+    DefaultRateSpec, LoanPricingChange, LoanPricingSource, MissingMetric, PricingGridSpec,
+    PricingTier,
 };
 pub(crate) use principal::PrincipalClaim;
 pub use selector::{CsComponent, CsScope};

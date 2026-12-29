@@ -532,6 +532,32 @@ impl PyModelBuilder {
         Ok(slf)
     }
 
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.pricing_grid")]
+    #[pyo3(text_signature = "($self, grid)")]
+    fn pricing_grid<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        py: Python<'py>,
+        grid: &Bound<'py, PyAny>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        let spec: finstack_quant_statements::capital_structure::PricingGridSpec =
+            crate::bindings::json_bridge::py_to_serde(py, grid, "grid")?;
+        slf.builder_mut()?.pricing_grid(spec);
+        Ok(slf)
+    }
+
+    #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.default_rate")]
+    #[pyo3(text_signature = "($self, default_rate)")]
+    fn default_rate<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        py: Python<'py>,
+        default_rate: &Bound<'py, PyAny>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        let spec: finstack_quant_statements::capital_structure::DefaultRateSpec =
+            crate::bindings::json_bridge::py_to_serde(py, default_rate, "default_rate")?;
+        slf.builder_mut()?.default_rate(spec);
+        Ok(slf)
+    }
+
     #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.build")]
     #[pyo3(text_signature = "($self)")]
     fn build(&mut self) -> PyResult<PyFinancialModelSpec> {

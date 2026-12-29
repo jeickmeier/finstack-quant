@@ -5,17 +5,18 @@
 //! sequential evaluation and is therefore the runtime counterpart to the
 //! static [`WaterfallSpec`](super::WaterfallSpec).
 
-use crate::capital_structure::CashflowBreakdown;
 use crate::capital_structure::principal::{
     PeriodPrincipalFlows, PrincipalAllocation, PrincipalClaim,
 };
+use crate::capital_structure::{CashflowBreakdown, LoanPricingChange, LoanPricingSource};
 use crate::error::Result;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Period};
+use finstack_quant_core::decimal::decimal_to_f64_nearest;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::fixed_income::loan_terms::{
-    CouponElection, MarginStep, PrincipalPosting, ProceedsSource,
+    CouponElection, FeeStep, MarginStep, PrincipalPosting, ProceedsSource,
 };
 use indexmap::IndexMap;
 use rust_decimal::Decimal;
@@ -29,8 +30,8 @@ pub(crate) struct ActiveCovenantFlags {
     pub(crate) covenant_sweep_floor: f64,
     /// Active covenant cash-trap fractions keyed by optional target reserve id.
     pub(crate) trapped_reserves: IndexMap<Option<String>, f64>,
-    /// Currently active covenant penalty margin (in basis points) applied per instrument id.
-    pub(crate) active_rate_penalties: IndexMap<String, Decimal>,
+    /// Whether an uncured breach with the `Default` consequence is enforced.
+    pub(crate) default: bool,
 }
 
 /// Capital structure state tracking for dynamic evaluation.
@@ -103,8 +104,16 @@ pub(crate) struct CapitalStructureState {
     /// Live reserve account balances carried across periods (keyed by `ReserveSpec::id`).
     pub(crate) reserve_balances: IndexMap<String, Money>,
 
-    /// Dynamic margin steps applied per instrument (covenant step-ups and PIK toggle steps).
+    /// Dynamic margin steps applied per instrument (pricing grids, default
+    /// interest and covenant step-ups).
     pub(crate) margin_steps: IndexMap<String, Vec<MarginStep>>,
+
+    /// Dynamic commitment-fee steps applied per revolver by pricing grids.
+    pub(crate) fee_steps: IndexMap<String, Vec<FeeStep>>,
+
+    /// Margin and commitment fee each source last set on an instrument, in
+    /// basis points over its own terms. The steps above hold the differences.
+    pub(crate) pricing_levels: IndexMap<(String, LoanPricingSource), (Decimal, Decimal)>,
 
     /// Active dynamic draw-stop date per instrument.
     pub(crate) draw_stops: IndexMap<String, Date>,
@@ -123,6 +132,49 @@ impl CapitalStructureState {
     /// Create a new empty state.
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// Set the pricing `change.source` contributes to its instrument from
+    /// `change.effective_date`. Only the difference from its last level is
+    /// posted, so sources add up and each can end on its own.
+    ///
+    /// Returns the change, or `None` when the level is already in force.
+    pub(crate) fn set_pricing(
+        &mut self,
+        change: LoanPricingChange,
+    ) -> Result<Option<LoanPricingChange>> {
+        let id = &change.instrument_id;
+        let level = self
+            .pricing_levels
+            .entry((id.clone(), change.source))
+            .or_default();
+        let (Some(margin), Some(fee)) = (
+            change.margin_delta_bp.checked_sub(level.0),
+            change.commitment_fee_delta_bp.checked_sub(level.1),
+        ) else {
+            return Err(crate::error::Error::capital_structure(format!(
+                "pricing change of instrument '{id}' overflowed"
+            )));
+        };
+        *level = (change.margin_delta_bp, change.commitment_fee_delta_bp);
+        if !margin.is_zero() {
+            self.margin_steps
+                .entry(id.clone())
+                .or_default()
+                .push(MarginStep {
+                    date: change.effective_date,
+                    delta_bp: margin,
+                });
+        }
+        if !fee.is_zero() {
+            self.fee_steps.entry(id.clone()).or_default().push(FeeStep {
+                date: change.effective_date,
+                commitment_delta_bp: decimal_to_f64_nearest(fee),
+                usage_delta_bp: 0.0,
+                facility_delta_bp: 0.0,
+            });
+        }
+        Ok((!margin.is_zero() || !fee.is_zero()).then_some(change))
     }
 
     /// Get opening balance for an instrument, defaulting to zero if not present.

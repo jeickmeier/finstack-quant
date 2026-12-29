@@ -652,7 +652,7 @@ impl RevolvingCredit {
     ///   this date and the commitment date, and cashflows paid on or before
     ///   it are excluded.
     /// * `adjustments` - Off-schedule principal postings, dynamic margin
-    ///   steps, draw-stop date, and accelerated maturity date. `elections`
+    ///   steps, fee steps, draw-stop date, and accelerated maturity date. `elections`
     ///   must be empty because revolvers do not carry PIK toggle terms.
     ///
     /// # Errors
@@ -675,7 +675,27 @@ impl RevolvingCredit {
                 self.id
             )));
         }
-        let path_schedule = CashflowEngine::deterministic(self, market, as_of, adjustments)?;
+        let mut stepped = std::borrow::Cow::Borrowed(self);
+        if !adjustments.fee_steps.is_empty() {
+            stepped
+                .to_mut()
+                .fees
+                .steps
+                .extend_from_slice(adjustments.fee_steps);
+        }
+        let path_schedule = CashflowEngine::deterministic(&stepped, market, as_of, adjustments)?;
         Ok(path_schedule.schedule)
+    }
+
+    /// Unadjusted start date of each interest period, in order.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the payment schedule's construction error.
+    pub fn coupon_period_starts(
+        &self,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_core::dates::Date>> {
+        let periods = crate::revolving_credit::schedule_projection::build_payment_periods(self)?;
+        Ok(periods.iter().map(|period| period.accrual_start).collect())
     }
 }

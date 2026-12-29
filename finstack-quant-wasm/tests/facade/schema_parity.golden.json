@@ -4328,7 +4328,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 497694
+            "bytes": 504106
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4461,7 +4461,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 143853
+            "bytes": 146120
           },
           {
             "path": "schemas/statements/1/taxonomy.schema.json",
@@ -4562,6 +4562,7 @@
           "DdtlSpec",
           "DebtInstrumentSpec",
           "DecimalWire",
+          "DefaultRateSpec",
           "DilutionEvent",
           "DistributionGateSpec",
           "DistributionParams",
@@ -4623,6 +4624,7 @@
           "MertonMcConfig",
           "MertonModel",
           "MetricPricingOverrides",
+          "MissingMetric",
           "ModelConfig",
           "Money",
           "NodeSpec",
@@ -4658,6 +4660,8 @@
           "PrepaymentPrice",
           "PrepaymentSpec",
           "PriceTrigger",
+          "PricingGridSpec",
+          "PricingTier",
           "ProceedsEvent",
           "ProceedsSource",
           "ProceedsSweepRule",
@@ -4812,6 +4816,7 @@
           "DdtlSpec",
           "DebtInstrumentSpec",
           "DecimalWire",
+          "DefaultRateSpec",
           "DilutionEvent",
           "DistributionGateSpec",
           "DistributionParams",
@@ -4873,6 +4878,7 @@
           "MertonMcConfig",
           "MertonModel",
           "MetricPricingOverrides",
+          "MissingMetric",
           "ModelConfig",
           "Money",
           "NodeSpec",
@@ -4908,6 +4914,8 @@
           "PrepaymentPrice",
           "PrepaymentSpec",
           "PriceTrigger",
+          "PricingGridSpec",
+          "PricingTier",
           "ProceedsEvent",
           "ProceedsSource",
           "ProceedsSweepRule",
@@ -10271,7 +10279,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 497694
+            "bytes": 504106
           },
           {
             "domain": "statements",
@@ -10423,7 +10431,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 143853
+            "bytes": 146120
           },
           {
             "domain": "statements",

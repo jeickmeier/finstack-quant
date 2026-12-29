@@ -358,6 +358,10 @@ export type PaymentPriority =
   | "sweep"
   | "equity";
 /**
+ * What moved a facility's pricing.
+ */
+export type LoanPricingSource = "pricing_grid" | "default_interest" | "covenant";
+/**
  * The facilities a prepayment may repay.
  *
  * Eligibility is elected, never implied: either every eligible facility of
@@ -405,6 +409,10 @@ export type FinancialStatementInstrument =
       spec: _common.Swaption;
       type: "swaption";
     };
+/**
+ * Pricing when the metric of a [`PricingGridSpec`] has no value.
+ */
+export type MissingMetric = "error" | "highest_tier";
 /**
  * What a prepayment costs the borrower.
  */
@@ -1096,6 +1104,14 @@ export interface CapitalStructureCashflows {
     [k: string]: PrepaymentOutcome[];
   };
   /**
+   * Loan pricing changes decided at the close of each period: pricing-grid
+   * tiers, default interest and covenant rate increases. Each takes effect
+   * on its own later date. Only periods with a change have an entry.
+   */
+  pricing_changes?: {
+    [k: string]: LoanPricingChange[];
+  };
+  /**
    * Reporting currency used for `totals` (if populated)
    */
   reporting_currency?: _common.Currency | null;
@@ -1470,6 +1486,34 @@ export interface PrepaymentOutcome {
   unpaid: _common.Money;
 }
 /**
+ * Pricing one source sets on a facility from a date, until its next change.
+ *
+ * The amounts of different sources add up.
+ */
+export interface LoanPricingChange {
+  /**
+   * Commitment fee this source adds to a revolver's own, in basis points.
+   */
+  commitment_fee_delta_bp: _common.DecimalWire;
+  /**
+   * First day of the new pricing.
+   */
+  effective_date: _common.DateWire;
+  /**
+   * Capital-structure identifier of the facility.
+   */
+  instrument_id: string;
+  /**
+   * Margin this source adds to the loan's own, in basis points. Zero once the
+   * source no longer applies.
+   */
+  margin_delta_bp: _common.DecimalWire;
+  /**
+   * What moved the pricing.
+   */
+  source: LoanPricingSource;
+}
+/**
  * Closed-loop maintenance covenant package attached to a [`CapitalStructureSpec`](crate::types::CapitalStructureSpec).
  *
  * Each period is evaluated in two DAG-safe passes (pre-waterfall, waterfall,
@@ -1524,6 +1568,10 @@ export interface CapitalStructureSpec {
    */
   debt_instruments?: DebtInstrumentSpec[];
   /**
+   * Optional extra margin while a facility is in default.
+   */
+  default_rate?: DefaultRateSpec | null;
+  /**
    * Optional FX conversion policy override.
    *
    * Required to consolidate instruments of more than one currency: there
@@ -1537,6 +1585,11 @@ export interface CapitalStructureSpec {
   meta?: {
     [k: string]: unknown;
   };
+  /**
+   * Margin grids that reprice loans on a metric of the borrower, read at each
+   * period close. A facility can be in one grid only.
+   */
+  pricing_grids?: PricingGridSpec[];
   /**
    * Optional reporting currency override for capital structure totals
    */
@@ -1560,6 +1613,93 @@ export interface DebtInstrumentSpec {
    * Tagged instrument payload: `{"type": "...", "spec": {...}}`.
    */
   spec: FinancialStatementInstrument;
+}
+/**
+ * Extra margin while a facility is in default.
+ *
+ * A facility is in default at a period close when the waterfall leaves fees,
+ * interest or principal of its own due and unpaid, or, if elected, when an
+ * uncured covenant breach has the `default` consequence. The margin applies to
+ * the whole principal from the next day and ends the day after a close at which
+ * the default is cured. On a term loan each change waits for the next interest
+ * period. It adds to a pricing grid and to a covenant's rate increase.
+ */
+export interface DefaultRateSpec {
+  /**
+   * Term loans and deterministic revolvers that charge default interest.
+   */
+  facilities: FacilitySelection;
+  /**
+   * Extra margin in basis points, positive (`200` is 2%).
+   */
+  margin_step_bp: _common.DecimalWire;
+  /**
+   * Whether an uncured breach with the `default` consequence also charges it.
+   * Needs covenants that enforce their consequences on the facility.
+   */
+  on_covenant_default?: boolean;
+}
+/**
+ * Margin and commitment fee that follow a metric of the borrower, such as its
+ * leverage.
+ *
+ * The metric is read at each period close. The first tier with
+ * `metric <= max_threshold` applies, so a metric exactly on a threshold gets
+ * that threshold's tier. The new pricing starts with the first interest period
+ * that begins on or after the close plus `delivery_days`, and holds until a later
+ * close selects another tier.
+ *
+ * A tier takes effect only on a date in the forecast. Interest of actual periods
+ * follows the loan's own terms.
+ */
+export interface PricingGridSpec {
+  /**
+   * Calendar days from the period close until the borrower delivers its
+   * compliance certificate. The new tier cannot start earlier.
+   */
+  delivery_days?: number;
+  /**
+   * Term loans and deterministic revolvers the grid prices. A facility can be
+   * in one grid only.
+   */
+  facilities: FacilitySelection;
+  /**
+   * Node or formula, in the units of the thresholds (for example `4.2` for 4.2x
+   * leverage). It may read this period's `cs.*` amounts. A ratio written with
+   * `ratio(...)` has no value for a non-positive denominator; one written with
+   * `/` turns negative and selects the lowest tier.
+   */
+  metric: string;
+  /**
+   * What to do when the metric has no value at a close.
+   */
+  missing_metric?: MissingMetric;
+  /**
+   * Tiers in ascending order of `max_threshold`. The last tier has no
+   * threshold and takes every higher value.
+   *
+   * @minItems 1
+   */
+  tiers: [PricingTier, ...PricingTier[]];
+}
+/**
+ * One tier of a [`PricingGridSpec`].
+ */
+export interface PricingTier {
+  /**
+   * Change to a revolver's commitment fee on undrawn amounts, in basis points
+   * per annum. The resulting fee is floored at zero. Term loans ignore it.
+   */
+  commitment_fee_delta_bp?: _common.DecimalWire;
+  /**
+   * Change to the margin the loan states, in basis points (`-25` is 0.25% less).
+   * It is measured against the loan's own margin, not the previous tier.
+   */
+  margin_delta_bp: _common.DecimalWire;
+  /**
+   * Highest metric value of the tier, inclusive. `None` on the last tier only.
+   */
+  max_threshold?: number | null;
 }
 /**
  * Waterfall specification for dynamic cash flow allocation.

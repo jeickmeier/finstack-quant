@@ -559,3 +559,82 @@ def test_upfront_fee_amortizes_outside_interest() -> None:
         actual = [flows.get_component(component, "TL", period) for period in ("2025Q1", "2025Q2")]
         assert actual == pytest.approx(amounts, abs=0.01), component
     assert result.get("book_interest", "2025Q2") == pytest.approx(57_663.08, abs=0.01)
+
+
+def _quarterly_loan() -> TermLoan:
+    # 10m at 6% on 30/360: 150,000 a quarter, and 12,500 for each 50 bp.
+    return (
+        TermLoan
+        .builder()
+        .id("TL")
+        .currency("USD")
+        .notional_limit(Money(10_000_000.0, "USD"))
+        .issue_date(date(2025, 1, 1))
+        .maturity(date(2030, 1, 1))
+        .rate(0.06)
+        .frequency("3M")
+        .quote_compounding("periodic(4)")
+        .day_count("30_360")
+        .yield_basis("act_365f")
+        .business_day_convention("unadjusted")
+        .stub("none")
+        .amortization("none")
+        .coupon_type("cash")
+        .settlement_days(0)
+        .discount_curve_id("USD-OIS")
+        .build()
+    )
+
+
+def test_pricing_grid_and_default_interest_reprice_a_loan() -> None:
+    quarters = ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+    builder = statements.ModelBuilder("pricing").periods("2025Q1..Q4", None)
+    builder.value("leverage", list(zip(quarters, [4.5, 4.0, 4.0, 4.0], strict=True)))
+    builder.value("cash", list(zip(quarters, [0.0, 100_000.0, 500_000.0, 500_000.0], strict=True)))
+    builder.add_debt("TL", _quarterly_loan())
+    builder.pricing_grid(
+        grid={
+            "facilities": "all_eligible",
+            "metric": "leverage",
+            "tiers": [
+                {"max_threshold": 4.0, "margin_delta_bp": "0"},
+                {"margin_delta_bp": "50"},
+            ],
+        }
+    )
+    builder.default_rate(default_rate={"facilities": {"named": ["TL"]}, "margin_step_bp": "200"})
+    builder.waterfall(
+        statements.WaterfallSpec(
+            priority_of_payments=["fees", "interest", "amortization", "equity"],
+            available_cash_node="cash",
+        )
+    )
+    flows = statements.Evaluator().evaluate(builder.build()).cs_cashflows
+
+    # 6.0%, 6.5% on the grid, then 8.0% while 50,000 is in arrears.
+    due = [flows.get_component("scheduled_cash_interest_due", "TL", period) for period in quarters]
+    assert due == pytest.approx([0.0, 150_000.0, 162_500.0, 200_000.0], abs=0.01)
+    assert flows.pricing_changes["2025Q1"] == [
+        {
+            "instrument_id": "TL",
+            "source": "pricing_grid",
+            "effective_date": "2025-04-01",
+            "margin_delta_bp": "50",
+            "commitment_fee_delta_bp": "0",
+        }
+    ]
+    sources = [(row["source"], row["margin_delta_bp"]) for row in flows.pricing_changes["2025Q2"]]
+    assert sources == [("pricing_grid", "0"), ("default_interest", "200")]
+
+
+def test_pricing_grid_without_an_open_last_tier_is_rejected() -> None:
+    builder = statements.ModelBuilder("pricing").periods("2025Q1..Q2", None)
+    builder.value("leverage", [("2025Q1", 4.0), ("2025Q2", 4.0)])
+    builder.add_debt("TL", _quarterly_loan())
+    builder.pricing_grid({
+        "facilities": "all_eligible",
+        "metric": "leverage",
+        "tiers": [{"max_threshold": 4.0, "margin_delta_bp": "0"}],
+    })
+    with pytest.raises(ValueError, match="last tier"):
+        builder.build()

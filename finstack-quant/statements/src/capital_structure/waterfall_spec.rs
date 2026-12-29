@@ -588,7 +588,7 @@ impl FacilitySelection {
         };
         if ids.is_empty() {
             return Err(Error::build(format!(
-                "WaterfallSpec: `{owner}.facilities` names no facility; list at least one \
+                "FacilitySelection: `{owner}.facilities` names no facility; list at least one \
                  instrument or elect `all_eligible`."
             )));
         }
@@ -596,7 +596,7 @@ impl FacilitySelection {
         for id in ids {
             if id.trim().is_empty() || !seen.insert(id.as_str()) {
                 return Err(Error::build(format!(
-                    "WaterfallSpec: `{owner}.facilities` lists an empty or repeated \
+                    "FacilitySelection: `{owner}.facilities` lists an empty or repeated \
                      instrument id '{id}'."
                 )));
             }

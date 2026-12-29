@@ -745,6 +745,8 @@ fn from_spec_roundtrip_preserves_complete_model_state() {
         fx_policy: None,
         waterfall: None,
         covenants: None,
+        pricing_grids: Vec::new(),
+        default_rate: None,
     });
     let expected = serde_json::to_value(&spec).unwrap();
 

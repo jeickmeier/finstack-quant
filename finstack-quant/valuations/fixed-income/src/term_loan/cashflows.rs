@@ -94,6 +94,13 @@ fn build_schedule(
         )));
     }
 
+    if !adjustments.fee_steps.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "term loan '{}': running-fee steps apply to revolving credit facilities only",
+            loan.id
+        )));
+    }
+
     let mut principal_events: Vec<PrincipalEventSpec> = Vec::new();
     for posting in adjustments.postings {
         if posting.delta.currency() != loan.currency {
