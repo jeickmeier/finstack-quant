@@ -211,7 +211,7 @@ impl CsaSpec {
             }
             None => embedded_registry()?,
         };
-        let vm_params = registry.defaults.vm.to_vm_params(currency)?;
+        let vm_params = registry.defaults.vm_params(currency)?;
         let im_params =
             ImParameters::from_registry_defaults(ImMethodology::Simm, currency, registry)?;
         let eligible_collateral = registry
@@ -254,14 +254,20 @@ impl CsaSpec {
         self.im_params.as_ref().map(|p| &p.threshold)
     }
 
-    /// Validate CSA identifiers and the contractual holiday calendar.
+    /// Validate CSA identifiers, monetary elections, eligible collateral, and the contractual holiday calendar.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] if VM or IM terms are
+    /// negative, cross-currency, or have zero MPOR, if `eligible_collateral`
+    /// fails [`EligibleCollateralSchedule::validate`], if `id` or
+    /// `collateral_curve_id` is blank, or if `calendar_id` is unregistered.
     pub fn validate(&self) -> Result<()> {
         self.vm_params.validate(self.base_currency)?;
         if let Some(im) = &self.im_params {
             for (name, amount) in [("threshold", im.threshold), ("MTA", im.mta)] {
                 if amount.currency() != self.base_currency
-                    || !amount.amount().is_finite()
-                    || amount.amount() < 0.0
+                    || amount.amount_decimal().is_sign_negative()
                 {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "IM {name} must be finite, nonnegative and denominated in {}",
@@ -275,6 +281,7 @@ impl CsaSpec {
                 ));
             }
         }
+        self.eligible_collateral.validate()?;
         if self.id.trim().is_empty() {
             return Err(finstack_quant_core::Error::Validation(
                 "CSA id must not be empty".into(),
@@ -637,5 +644,60 @@ mod tests {
                 "{methodology:?}"
             );
         }
+    }
+
+    #[test]
+    fn regulatory_jpy_csa_uses_jfsa_umr_scale() {
+        let jpy = CsaSpec::regulatory(Currency::JPY, "JPY-CSA", "JPY-TONA", None)
+            .expect("JPY regulatory CSA");
+        assert_eq!(jpy.calendar_id, "jpto");
+        assert_eq!(jpy.vm_params.threshold, Money::from((0_i64, Currency::JPY)));
+        assert_eq!(
+            jpy.vm_params.mta,
+            Money::from((70_000_000_i64, Currency::JPY))
+        );
+        assert_eq!(
+            jpy.vm_params.rounding,
+            Money::from((1_000_000_i64, Currency::JPY))
+        );
+        let im = jpy.im_params.as_ref().expect("SIMM IM");
+        assert_eq!(
+            im.threshold,
+            Money::from((7_000_000_000_i64, Currency::JPY))
+        );
+        assert_eq!(im.mta, Money::from((0_i64, Currency::JPY)));
+
+        // Non-bilateral IM methodologies keep zero threshold in JPY.
+        let cleared_im = ImParameters::for_methodology(ImMethodology::ClearingHouse, Currency::JPY)
+            .expect("cleared JPY IM");
+        assert_eq!(cleared_im.threshold, Money::from((0_i64, Currency::JPY)));
+        let haircut_im = ImParameters::for_methodology(ImMethodology::Haircut, Currency::JPY)
+            .expect("haircut JPY IM");
+        assert_eq!(haircut_im.threshold, Money::from((0_i64, Currency::JPY)));
+    }
+
+    #[test]
+    fn csa_validate_enforces_eligible_collateral_bounds() {
+        let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("USD CSA");
+        csa.eligible_collateral.eligible[0].haircut = 0.92;
+        csa.eligible_collateral.eligible[0].fx_haircut_addon = 0.08;
+        csa.validate()
+            .expect("boundary combined haircut 0.92 + 0.08 must pass");
+
+        csa.eligible_collateral.eligible[0].haircut = 0.95;
+        let err = csa
+            .validate()
+            .expect_err("combined haircut 0.95 + 0.08 must fail CsaSpec::validate");
+        assert!(
+            err.to_string().contains("haircut") && err.to_string().contains("fx_haircut_addon")
+        );
+
+        csa.eligible_collateral.eligible[0].haircut = 0.0;
+        csa.eligible_collateral.eligible[0].concentration_limit = Some(1.05);
+        assert!(csa.validate().is_err());
+
+        csa.eligible_collateral.eligible[0].concentration_limit = None;
+        csa.eligible_collateral.default_haircut = Some(-0.01);
+        assert!(csa.validate().is_err());
     }
 }

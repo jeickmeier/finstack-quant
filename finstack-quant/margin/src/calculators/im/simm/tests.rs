@@ -78,7 +78,9 @@ mod unit_tests {
         .into_iter()
         .collect();
 
-        let ir_margin = calc.aggregate_ir(&usd_tenors(&dv01_by_tenor), false, None);
+        let ir_margin = calc
+            .aggregate_ir(&usd_tenors(&dv01_by_tenor), false, None)
+            .expect("valid IR delta");
 
         // ISDA SIMM v2.6 D.1 p14: regular-currency 5Y weight is 60bp.
         assert!(
@@ -92,7 +94,9 @@ mod unit_tests {
         let calc = SimmCalculator::new(SimmVersion::V2_6).expect("registry should load");
 
         let cs01 = 50_000.0;
-        let cnq_margin = calc.non_qualifying_margin(&single_credit(cs01), false, None);
+        let cnq_margin = calc
+            .non_qualifying_margin(&single_credit(cs01), false, None)
+            .expect("valid CNQ delta");
 
         // ISDA SIMM v2.6 F.1 p18: unclassified non-qualifying credit
         // uses the 1300bp residual weight, below the USD500K/bp threshold.
@@ -109,7 +113,9 @@ mod unit_tests {
         fx_delta.insert(Currency::EUR, 100.0);
         fx_delta.insert(Currency::JPY, -100.0);
 
-        let actual = calc.calculate_fx_delta_bucketed(&fx_delta, None);
+        let actual = calc
+            .calculate_fx_delta_bucketed(&fx_delta, None)
+            .expect("valid FX delta");
         let expected = 740.0; // I, 7.4 regular weight with 50% correlation.
 
         assert!(
@@ -141,7 +147,9 @@ mod unit_tests {
         .into_iter()
         .collect();
 
-        let total = calc.aggregate_risk_classes(&risk_class_margins);
+        let total = calc
+            .aggregate_risk_classes(&risk_class_margins)
+            .expect("valid risk-class aggregation");
 
         // ISDA v2.6 K: IR/CQ correlation is 4%.
         let expected = 1135781.6691600548;
@@ -189,7 +197,9 @@ mod unit_tests {
         .into_iter()
         .collect();
 
-        let ir_margin = calc.aggregate_ir(&usd_tenors(&dv01_by_tenor), false, None);
+        let ir_margin = calc
+            .aggregate_ir(&usd_tenors(&dv01_by_tenor), false, None)
+            .expect("valid multi-tenor IR delta");
 
         // D.1-D.2, 60 bp weights on both tenors, 95% correlation.
         assert!(
@@ -205,7 +215,9 @@ mod unit_tests {
         let vega_by_tenor: FxHashMap<String, f64> =
             [("5Y".to_string(), 500_000.0)].into_iter().collect();
 
-        let ir_vega_margin = calc.aggregate_ir(&usd_tenors(&vega_by_tenor), true, None);
+        let ir_vega_margin = calc
+            .aggregate_ir(&usd_tenors(&vega_by_tenor), true, None)
+            .expect("valid IR vega");
         // D.1 paragraph 35: single tenor uses VRW 0.23; no IR vega HVR.
         assert!((ir_vega_margin - 115_000.0).abs() < 1.0);
     }
@@ -266,12 +278,11 @@ mod unit_tests {
                 .calculate_from_sensitivities(&sens, Currency::USD, test_date())
                 .expect("curvature");
             assert!(
-                (result.breakdown["interest_rate_Curvature"].amount() - 15017.873700817596).abs()
-                    < 1e-9,
+                (result.breakdown["IR_Curvature"].amount() - 15017.873700817596).abs() < 1e-9,
                 "Amount differs from the SIMM v2.6 worksheet"
             );
             assert!(
-                (result.breakdown["equity_Curvature"].amount() - 1658.7241502553034).abs() < 1e-9,
+                (result.breakdown["Equity_Curvature"].amount() - 1658.7241502553034).abs() < 1e-9,
                 "Amount differs from the SIMM v2.6 worksheet"
             );
             assert!(
@@ -283,6 +294,86 @@ mod unit_tests {
     }
 
     #[test]
+    fn simm_curvature_breakdown_keys_match_all_six_risk_classes() {
+        let calc = SimmCalculator::new(SimmVersion::V2_6).expect("registry should load");
+        let mut sens = SimmSensitivities::new(Currency::USD);
+        sens.curvature = vec![
+            SimmCurvatureSensitivity {
+                risk_class: SimmRiskClass::InterestRate,
+                bucket: "USD".into(),
+                factor: "OIS".into(),
+                risk_tenor: Some("5Y".into()),
+                expiry_tenor: "1Y".into(),
+                volatility_weighted_vega: 1_000.0,
+            },
+            SimmCurvatureSensitivity {
+                risk_class: SimmRiskClass::CreditQualifying,
+                bucket: "sovereign".into(),
+                factor: "ACME".into(),
+                risk_tenor: Some("5Y".into()),
+                expiry_tenor: "1Y".into(),
+                volatility_weighted_vega: 1_000.0,
+            },
+            SimmCurvatureSensitivity {
+                risk_class: SimmRiskClass::CreditNonQualifying,
+                bucket: "residual".into(),
+                factor: "RMBS".into(),
+                risk_tenor: Some("5Y".into()),
+                expiry_tenor: "1Y".into(),
+                volatility_weighted_vega: 1_000.0,
+            },
+            SimmCurvatureSensitivity {
+                risk_class: SimmRiskClass::Equity,
+                bucket: "residual".into(),
+                factor: "AAPL".into(),
+                risk_tenor: None,
+                expiry_tenor: "1Y".into(),
+                volatility_weighted_vega: 1_000.0,
+            },
+            SimmCurvatureSensitivity {
+                risk_class: SimmRiskClass::Fx,
+                bucket: "fx".into(),
+                factor: "EUR/USD".into(),
+                risk_tenor: None,
+                expiry_tenor: "1Y".into(),
+                volatility_weighted_vega: 1_000.0,
+            },
+            SimmCurvatureSensitivity {
+                risk_class: SimmRiskClass::Commodity,
+                bucket: "1".into(),
+                factor: "CL".into(),
+                risk_tenor: None,
+                expiry_tenor: "1Y".into(),
+                volatility_weighted_vega: 1_000.0,
+            },
+        ];
+
+        let result = calc
+            .calculate_from_sensitivities(&sens, Currency::USD, test_date())
+            .expect("all-class curvature");
+        let keys: Vec<&str> = result.breakdown_keys().collect();
+        assert_eq!(
+            keys,
+            vec![
+                "Commodity_Curvature",
+                "Credit_NonQualifying_Curvature",
+                "Credit_Qualifying_Curvature",
+                "Equity_Curvature",
+                "FX_Curvature",
+                "IR_Curvature",
+            ]
+        );
+        let detail = result.simm_detail.as_ref().expect("simm detail");
+        let mut detail_components: Vec<&str> = detail
+            .components
+            .iter()
+            .map(|c| c.component.as_str())
+            .collect();
+        detail_components.sort_unstable();
+        assert_eq!(detail_components, keys);
+    }
+
+    #[test]
     fn commodity_delta_uses_bucket_correlations() {
         let calc = SimmCalculator::new(SimmVersion::V2_6).expect("registry should load");
         let delta_by_bucket: FxHashMap<String, f64> =
@@ -290,7 +381,9 @@ mod unit_tests {
                 .into_iter()
                 .collect();
 
-        let actual = calc.aggregate_commodity(&delta_by_bucket, false, None);
+        let actual = calc
+            .aggregate_commodity(&delta_by_bucket, false, None)
+            .expect("valid commodity delta");
         let expected = 1300461.4565607086; // H, weights 29 and 33 at rho 92%.
 
         assert!(
@@ -659,11 +752,13 @@ mod unit_tests {
         assert!(!with_zero.breakdown.contains_key("Commodity_Vega"));
 
         assert_eq!(
-            calc.non_qualifying_margin(&single_credit(0.0), true, None),
+            calc.non_qualifying_margin(&single_credit(0.0), true, None)
+                .expect("zero CNQ vega"),
             0.0
         );
         assert_eq!(
-            calc.aggregate_commodity(&FxHashMap::default(), true, None),
+            calc.aggregate_commodity(&FxHashMap::default(), true, None)
+                .expect("empty commodity vega"),
             0.0
         );
     }
@@ -682,11 +777,18 @@ mod unit_tests {
         assert_eq!(result.amount.amount(), 19_000.0);
         let expected_cnq = 11_400.0;
         assert!(
-            (calc.non_qualifying_margin(&single_credit(15_000.0), true, None) - expected_cnq).abs()
+            (calc
+                .non_qualifying_margin(&single_credit(15_000.0), true, None)
+                .expect("CNQ vega")
+                - expected_cnq)
+                .abs()
                 < 1e-6
         );
         assert!(
-            (calc.non_qualifying_margin(&single_credit(-15_000.0), true, None) - expected_cnq)
+            (calc
+                .non_qualifying_margin(&single_credit(-15_000.0), true, None)
+                .expect("CNQ vega negative")
+                - expected_cnq)
                 .abs()
                 < 1e-6,
             "vega margin is sign-insensitive, matching the delta path"
@@ -696,7 +798,12 @@ mod unit_tests {
         commodity.insert("Crude".to_string(), 20_000.0);
         let expected_commodity = 8_140.0;
         assert!(
-            (calc.aggregate_commodity(&commodity, true, None) - expected_commodity).abs() < 1e-6
+            (calc
+                .aggregate_commodity(&commodity, true, None)
+                .expect("commodity vega")
+                - expected_commodity)
+                .abs()
+                < 1e-6
         );
     }
 
@@ -794,7 +901,14 @@ mod unit_tests {
     fn simm_detail_matches_independent_v26_worksheet() {
         let calc = SimmCalculator::new(SimmVersion::V2_6)
             .expect("registry should load")
-            .with_mpor(20);
+            .with_mpor(20)
+            .expect("positive mpor");
+        assert!(
+            SimmCalculator::new(SimmVersion::V2_6)
+                .expect("registry should load")
+                .with_mpor(0)
+                .is_err()
+        );
         let sens = detail_fixture();
         let as_of = Date::from_calendar_date(2025, time::Month::January, 15).expect("date");
         let result = calc
@@ -894,6 +1008,390 @@ mod unit_tests {
                 .contains("simm_detail")
         );
     }
+
+    #[test]
+    fn b8_zero_cq_concentration_threshold_returns_err_without_clamp_panic() {
+        let mut calc = SimmCalculator::new(SimmVersion::V2_6).expect("registry");
+        calc.params
+            .cq_concentration_thresholds
+            .insert(SimmCreditSector::Financial, 0.0);
+
+        // Nonzero net issuer previously triggered a runtime panic inside clamp(-k, k).
+        let mut nonzero = SimmSensitivities::new(Currency::USD);
+        nonzero.add_credit_qualifying_delta(SimmCreditSector::Financial, "BANK_A", "5Y", 100.0);
+        assert!(
+            calc.calculate_from_sensitivities(&nonzero, Currency::USD, test_date())
+                .is_err()
+        );
+
+        // Zero-net issuer previously masked 0.0 / 0.0 -> NaN.max(1.0) = 1.0.
+        let mut zero_net = SimmSensitivities::new(Currency::USD);
+        zero_net.add_credit_qualifying_delta(SimmCreditSector::Financial, "BANK_A", "5Y", 100.0);
+        zero_net.add_credit_qualifying_delta(SimmCreditSector::Financial, "BANK_A", "10Y", -100.0);
+        assert!(
+            calc.calculate_from_sensitivities(&zero_net, Currency::USD, test_date())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn b8_negative_ir_inter_currency_correlation_enforces_effective_matrix_psd() {
+        let mut calc = SimmCalculator::new(SimmVersion::V2_6).expect("registry");
+        calc.params.ir_inter_currency_correlation = -0.75;
+
+        // Two equally concentrated regular currencies (USD & EUR 5Y DV01 = 100, weight = 60 -> ws = 6000):
+        // effective matrix [[1, -0.75], [-0.75, 1]] is PSD (eigenvalues 1.75, 0.25),
+        // analytic IM = 6000 * sqrt(2 + 2*(-0.75)) = 6000 * sqrt(0.5) = 4242.640687119285.
+        let mut two_currencies = SimmSensitivities::new(Currency::USD);
+        two_currencies.add_ir_delta(Currency::USD, "5Y", 100.0);
+        two_currencies.add_ir_delta(Currency::EUR, "5Y", 100.0);
+        let res = calc
+            .calculate_from_sensitivities(&two_currencies, Currency::USD, test_date())
+            .expect("2-currency negative correlation is PSD");
+        assert!(
+            (res.amount.amount() - 4242.640687119285).abs() < 1e-9,
+            "expected 4242.640687119285, got {}",
+            res.amount.amount()
+        );
+
+        // Three equally concentrated regular currencies: variance factor 3 + 6*(-0.75) = -1.5 < 0 (non-PSD).
+        let mut three_currencies = two_currencies;
+        three_currencies.add_ir_delta(Currency::GBP, "5Y", 100.0);
+        let err = calc
+            .calculate_from_sensitivities(&three_currencies, Currency::USD, test_date())
+            .expect_err("non-PSD 3-currency effective IR matrix must return Validation error");
+        assert!(
+            err.to_string().contains("positive semi-definite"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn b8_detail_collector_and_clamp_signed_sum_reject_invalid_values() {
+        use super::super::params::{DetailCollector, clamp_signed_sum};
+
+        let mut collector = DetailCollector::new(Currency::USD);
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0] {
+            assert!(
+                collector
+                    .record("IR_Delta", SimmRiskClass::InterestRate, 1.0, bad)
+                    .is_err(),
+                "DetailCollector::record must reject {bad}"
+            );
+        }
+
+        assert!(clamp_signed_sum(10.0, f64::NAN).is_err());
+        assert!(clamp_signed_sum(10.0, -1.0).is_err());
+        assert!(clamp_signed_sum(10.0, f64::INFINITY).is_err());
+        assert!(clamp_signed_sum(f64::NAN, 10.0).is_err());
+        assert!(clamp_signed_sum(f64::INFINITY, 10.0).is_err());
+        assert_eq!(clamp_signed_sum(15.0, 10.0).expect("valid clamp"), 10.0);
+        assert_eq!(clamp_signed_sum(-15.0, 10.0).expect("valid clamp"), -10.0);
+    }
+
+    #[test]
+    fn h15_missing_simm_params_and_oob_indices_return_err_without_panic() {
+        let base = SimmCalculator::new(SimmVersion::V2_6).expect("registry");
+
+        // OOB index on IrTenorCorrelationMatrix
+        assert!(base.ir_corr_matrix.correlation(999, 0).is_err());
+        assert!(base.ir_corr_matrix.correlation(0, 999).is_err());
+        assert!(base.ir_tenor_norm(&[(999, 100.0)]).is_err());
+
+        // Missing IR concentration threshold & weight
+        let mut c = base.clone();
+        c.params
+            .ir_delta_concentration_thresholds
+            .remove("regular_well_traded");
+        let mut s = SimmSensitivities::new(Currency::USD);
+        s.add_ir_delta(Currency::USD, "5Y", 100.0);
+        assert!(
+            c.calculate_from_sensitivities(&s, Currency::USD, test_date())
+                .is_err()
+        );
+
+        let mut c = base.clone();
+        c.params.ir_delta_weights.remove("5Y");
+        assert!(
+            c.calculate_from_sensitivities(&s, Currency::USD, test_date())
+                .is_err()
+        );
+
+        // Missing CQ threshold & weight
+        let mut c = base.clone();
+        c.params
+            .cq_concentration_thresholds
+            .remove(&SimmCreditSector::Financial);
+        let mut cq = SimmSensitivities::new(Currency::USD);
+        cq.add_credit_qualifying_delta(SimmCreditSector::Financial, "BANK", "5Y", 100.0);
+        assert!(
+            c.calculate_from_sensitivities(&cq, Currency::USD, test_date())
+                .is_err()
+        );
+
+        let mut c = base.clone();
+        c.params
+            .cq_bucket_weights
+            .remove(&SimmCreditSector::Financial);
+        assert!(
+            c.calculate_from_sensitivities(&cq, Currency::USD, test_date())
+                .is_err()
+        );
+
+        // Missing FX delta & vega thresholds
+        let mut c = base.clone();
+        c.params.fx_delta_concentration_thresholds.remove("1");
+        let mut fx = SimmSensitivities::new(Currency::USD);
+        fx.add_fx_delta(Currency::EUR, 100.0);
+        assert!(
+            c.calculate_from_sensitivities(&fx, Currency::USD, test_date())
+                .is_err()
+        );
+
+        let mut c = base.clone();
+        c.params.fx_vega_concentration_thresholds.remove("1_1");
+        let mut fxv = SimmSensitivities::new(Currency::USD);
+        fxv.add_fx_vega(Currency::EUR, Currency::USD, 100.0);
+        assert!(
+            c.calculate_from_sensitivities(&fxv, Currency::USD, test_date())
+                .is_err()
+        );
+
+        // Missing commodity weights / thresholds / intra-bucket correlation
+        let mut c = base.clone();
+        c.params.commodity_bucket_weights.remove("2");
+        let mut comm = SimmSensitivities::new(Currency::USD);
+        comm.add_commodity_delta("2", 100.0);
+        assert!(
+            c.calculate_from_sensitivities(&comm, Currency::USD, test_date())
+                .is_err()
+        );
+
+        let mut c = base.clone();
+        c.params.commodity_intra_bucket_correlations.remove("2");
+        let mut comm_curv = SimmSensitivities::new(Currency::USD);
+        comm_curv.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::Commodity,
+            bucket: "2".into(),
+            factor: "WTI".into(),
+            risk_tenor: None,
+            expiry_tenor: "1Y".into(),
+            volatility_weighted_vega: 100.0,
+        });
+        comm_curv.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::Commodity,
+            bucket: "2".into(),
+            factor: "BRENT".into(),
+            risk_tenor: None,
+            expiry_tenor: "1Y".into(),
+            volatility_weighted_vega: 100.0,
+        });
+        assert!(
+            c.calculate_from_sensitivities(&comm_curv, Currency::USD, test_date())
+                .is_err()
+        );
+
+        // Missing CNQ & equity vega thresholds
+        let mut c = base.clone();
+        c.params
+            .concentration_thresholds
+            .remove(&SimmRiskClass::CreditNonQualifying);
+        let mut cnq = SimmSensitivities::new(Currency::USD);
+        cnq.add_credit_non_qualifying_delta("RMBS", "5Y", 100.0);
+        assert!(
+            c.calculate_from_sensitivities(&cnq, Currency::USD, test_date())
+                .is_err()
+        );
+
+        let mut c = base.clone();
+        c.params
+            .vega_concentration_thresholds
+            .remove(&SimmRiskClass::Equity);
+        let mut eqv = SimmSensitivities::new(Currency::USD);
+        eqv.add_equity_vega("SPX", 100.0);
+        assert!(
+            c.calculate_from_sensitivities(&eqv, Currency::USD, test_date())
+                .is_err()
+        );
+
+        // Missing risk-class correlation
+        let mut c = base.clone();
+        c.params.risk_class_correlations.clear();
+        let mut two_rc = SimmSensitivities::new(Currency::USD);
+        two_rc.add_ir_delta(Currency::USD, "5Y", 100.0);
+        two_rc.add_equity_delta("SPX", 100.0);
+        assert!(
+            c.calculate_from_sensitivities(&two_rc, Currency::USD, test_date())
+                .is_err()
+        );
+
+        // Missing IR tenor correlation in curvature
+        let mut c = base;
+        c.params.ir_tenor_correlations.clear();
+        let mut ir_curv = SimmSensitivities::new(Currency::USD);
+        ir_curv.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::InterestRate,
+            bucket: "USD".into(),
+            factor: "OIS".into(),
+            risk_tenor: Some("5Y".into()),
+            expiry_tenor: "1Y".into(),
+            volatility_weighted_vega: 100.0,
+        });
+        ir_curv.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::InterestRate,
+            bucket: "USD".into(),
+            factor: "OIS".into(),
+            risk_tenor: Some("10Y".into()),
+            expiry_tenor: "1Y".into(),
+            volatility_weighted_vega: 100.0,
+        });
+        assert!(
+            c.calculate_from_sensitivities(&ir_curv, Currency::USD, test_date())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn m1_fx_vega_correlation_overlay_controls_fx_vega_and_curvature_independently_of_delta() {
+        let make_overlay_calc = |fx_vega_rho: f64, fx_delta_rho: f64| {
+            let mut simm_section: serde_json::Value =
+                serde_json::from_str(include_str!("../../../../data/margin/simm.v1.json"))
+                    .expect("embedded simm.v1.json parses");
+            simm_section["entries"][0]["record"]["fx_vega_correlation"] =
+                serde_json::json!(fx_vega_rho);
+            simm_section["entries"][0]["record"]["fx_intra_bucket_correlation"] =
+                serde_json::json!(fx_delta_rho);
+            let mut cfg = finstack_quant_core::config::FinstackConfig::default();
+            cfg.extensions
+                .insert(
+                    "margin.registry.v1".to_string(),
+                    serde_json::json!({ "simm": simm_section }),
+                )
+                .expect("insert margin registry overlay");
+            SimmCalculator::from_finstack_config(SimmVersion::V2_6, &cfg)
+        };
+
+        // FX vega fixture: EUR/USD = +100k, USD/JPY = +100k (HVR=0.57, VRW=0.48, cf=1 -> ws=27_360 each).
+        let mut vega_sens = SimmSensitivities::new(Currency::USD);
+        vega_sens.add_fx_vega(Currency::EUR, Currency::USD, 100_000.0);
+        vega_sens.add_fx_vega(Currency::USD, Currency::JPY, 100_000.0);
+
+        for (label, rho, expected) in [
+            ("default 0.50", 0.50, 47_388.910_095_084_47),
+            ("overlay 0.80", 0.80, 51_911.950_069_324_106),
+            ("overlay 0.00", 0.00, 38_692.883_066_527_87),
+            ("overlay -0.75 (2-pair PSD)", -0.75, 19_346.441_533_263_933),
+        ] {
+            let calc = make_overlay_calc(rho, 0.50).expect(label);
+            let res = calc
+                .calculate_from_sensitivities(&vega_sens, Currency::USD, test_date())
+                .expect(label);
+            assert!(
+                (res.amount.amount() - expected).abs() < 1e-6,
+                "FX vega ({label}): expected {expected}, got {}",
+                res.amount.amount()
+            );
+        }
+
+        // Negative correlation -0.75 on 3 equally concentrated FX pairs is non-PSD -> rejected.
+        let mut three_pairs = vega_sens.clone();
+        three_pairs.add_fx_vega(Currency::GBP, Currency::USD, 100_000.0);
+        let neg_calc = make_overlay_calc(-0.75, 0.50).expect("valid scalar -0.75");
+        let psd_err = neg_calc
+            .calculate_from_sensitivities(&three_pairs, Currency::USD, test_date())
+            .expect_err("non-PSD 3-pair FX vega matrix must be rejected");
+        assert!(
+            psd_err.to_string().contains("positive semi-definite"),
+            "expected PSD error, got {psd_err}"
+        );
+
+        // FX curvature fixture: EUR/USD 2W +1000, USD/JPY 2W +1000 (SF(2W)=0.5 -> cvr=500 each).
+        let mut curv_sens = SimmSensitivities::new(Currency::USD);
+        curv_sens.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::Fx,
+            bucket: "fx".to_string(),
+            factor: "EUR/USD".to_string(),
+            risk_tenor: None,
+            expiry_tenor: "2W".to_string(),
+            volatility_weighted_vega: 1_000.0,
+        });
+        curv_sens.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::Fx,
+            bucket: "fx".to_string(),
+            factor: "USD/JPY".to_string(),
+            risk_tenor: None,
+            expiry_tenor: "2W".to_string(),
+            volatility_weighted_vega: 1_000.0,
+        });
+
+        for (label, rho, expected) in [
+            ("default 0.50", 0.50, 5_454.776_909_692_029),
+            ("overlay 0.80", 0.80, 6_102.615_893_582_854),
+            ("overlay 0.00", 0.00, 4_984.473_597_867_128),
+        ] {
+            let calc = make_overlay_calc(rho, 0.50).expect(label);
+            let res = calc
+                .calculate_from_sensitivities(&curv_sens, Currency::USD, test_date())
+                .expect(label);
+            assert!(
+                (res.amount.amount() - expected).abs() < 1e-6,
+                "FX curvature ({label}): expected {expected}, got {}",
+                res.amount.amount()
+            );
+        }
+
+        // Anti-aliasing / decoupling: changing fx_vega_correlation leaves FX_Delta untouched,
+        // and changing fx_intra_bucket_correlation leaves FX_Vega and FX_Curvature untouched.
+        let mut delta_sens = SimmSensitivities::new(Currency::USD);
+        delta_sens.add_fx_delta(Currency::EUR, 100.0);
+        delta_sens.add_fx_delta(Currency::JPY, -100.0);
+
+        let vega_bump = make_overlay_calc(0.80, 0.50).expect("vega overlay");
+        let delta_with_vega_bump = vega_bump
+            .calculate_from_sensitivities(&delta_sens, Currency::USD, test_date())
+            .expect("FX delta");
+        assert!(
+            (delta_with_vega_bump.amount.amount() - 740.0).abs() < 1e-8,
+            "FX delta must remain 740.0 when only fx_vega_correlation changes, got {}",
+            delta_with_vega_bump.amount.amount()
+        );
+
+        let delta_bump = make_overlay_calc(0.50, 0.20).expect("delta overlay");
+        let delta_changed = delta_bump
+            .calculate_from_sensitivities(&delta_sens, Currency::USD, test_date())
+            .expect("FX delta bumped");
+        assert!(
+            (delta_changed.amount.amount() - 936.034_187_409_840_2).abs() < 1e-6,
+            "FX delta should change to 936.0341874..., got {}",
+            delta_changed.amount.amount()
+        );
+        let vega_unchanged = delta_bump
+            .calculate_from_sensitivities(&vega_sens, Currency::USD, test_date())
+            .expect("FX vega unchanged");
+        assert!(
+            (vega_unchanged.amount.amount() - 47_388.910_095_084_47).abs() < 1e-6,
+            "FX vega must remain 47388.910... when only fx_intra_bucket_correlation changes, got {}",
+            vega_unchanged.amount.amount()
+        );
+        let curv_unchanged = delta_bump
+            .calculate_from_sensitivities(&curv_sens, Currency::USD, test_date())
+            .expect("FX curvature unchanged");
+        assert!(
+            (curv_unchanged.amount.amount() - 5_454.776_909_692_029).abs() < 1e-6,
+            "FX curvature must remain 5454.776... when only fx_intra_bucket_correlation changes, got {}",
+            curv_unchanged.amount.amount()
+        );
+
+        // Out-of-range overlay values are rejected at construction time.
+        for bad in [1.5, -1.5] {
+            let err = make_overlay_calc(bad, 0.50)
+                .expect_err("out-of-range fx_vega_correlation overlay must fail");
+            assert!(
+                err.to_string().contains("fx_vega_correlation"),
+                "expected fx_vega_correlation error for {bad}: {err}"
+            );
+        }
+    }
 }
 
 /// Independent transcription of historical ISDA SIMM v2.6 tables.
@@ -908,7 +1406,7 @@ mod simm_schedule_parity_tests {
     #[test]
     fn published_ir_weights_and_correlations() {
         let calc = SimmCalculator::new(SimmVersion::V2_6).expect("registry");
-        let p = calc.get_params();
+        let p = &calc.params;
         // D.1 tables 1-3, printed page 14.
         for (table, expected) in [
             (
@@ -969,7 +1467,7 @@ mod simm_schedule_parity_tests {
     #[test]
     fn published_non_ir_weights_and_historical_ratios() {
         let calc = SimmCalculator::new(SimmVersion::V2_6).expect("embedded registry");
-        let p = calc.get_params();
+        let p = &calc.params;
         // E through I: selected supported residual classes and every commodity bucket.
         assert_eq!(p.cnq_delta_weight, 1300.0);
         assert_eq!(p.equity_delta_weight, 50.0);
@@ -989,6 +1487,7 @@ mod simm_schedule_parity_tests {
         assert_eq!(p.fx_intra_bucket_correlation, 0.50);
         assert_eq!(p.fx_regular_high_correlation, 0.25);
         assert_eq!(p.fx_high_high_correlation, -0.05);
+        assert_eq!(p.fx_vega_correlation, 0.50);
         let weights = [
             48., 29., 33., 25., 35., 30., 60., 52., 68., 63., 21., 21., 15., 16., 13., 68., 17.,
         ];
@@ -1006,7 +1505,7 @@ mod simm_schedule_parity_tests {
     #[test]
     fn published_raw_concentration_thresholds() {
         let calc = SimmCalculator::new(SimmVersion::V2_6).expect("embedded registry");
-        let p = calc.get_params();
+        let p = &calc.params;
         // J pp26-28, transcribed as absolute USD (per bp or percent for delta).
         for (key, delta, vega) in [
             ("high", 30_000_000.0, 74_000_000.0),
@@ -1094,7 +1593,7 @@ mod simm_schedule_parity_tests {
     fn published_cross_risk_class_correlations() {
         use SimmRiskClass::*;
         let calc = SimmCalculator::new(SimmVersion::V2_6).expect("embedded registry");
-        let p = calc.get_params();
+        let p = &calc.params;
         let classes = [
             InterestRate,
             CreditQualifying,

@@ -58,12 +58,18 @@ impl std::fmt::Display for CcpMethodology {
 impl CcpMethodology {
     /// Choose a CCP methodology from a CCP display name.
     ///
-    /// The mapping is heuristic and string-based. Unknown names fall back to
-    /// [`CcpMethodology::GenericProxy`].
+    /// The mapping is heuristic and string-based:
+    /// - Bare `"ICE"` and credit-qualified ICE names (`"ICE Clear Credit"`,
+    ///   `"ice_credit"`, `"ICE CDS"`) map to [`CcpMethodology::IceClearCredit`],
+    ///   matching `data/margin/ccp_methodologies.v1.json`.
+    /// - Explicitly US-qualified ICE names without `"credit"`/`"cds"`
+    ///   (`"ICE Clear US"`, `"ice_clear_us"`, `"ice_us"`, `"ICE US"`) map to
+    ///   [`CcpMethodology::IceClearUs`].
+    /// - Unknown names fall back to [`CcpMethodology::GenericProxy`].
     ///
     /// # Arguments
     ///
-    /// * `ccp` - Human-readable CCP name such as `"LCH"` or `"ICE Clear Credit"`
+    /// * `ccp` - Human-readable CCP name such as `"LCH"`, `"ICE"`, or `"ICE Clear US"`
     ///
     /// # Returns
     ///
@@ -80,10 +86,13 @@ impl CcpMethodology {
                 CcpMethodology::LchSwapClear
             }
         } else if normalized.contains("ice") {
-            if is_credit {
-                CcpMethodology::IceClearCredit
-            } else {
+            let is_us = normalized
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|token| token == "us");
+            if is_us && !is_credit {
                 CcpMethodology::IceClearUs
+            } else {
+                CcpMethodology::IceClearCredit
             }
         } else if normalized.contains("cme") {
             CcpMethodology::Cme
@@ -107,7 +116,7 @@ impl CcpMethodology {
 /// # Conventions
 ///
 /// - `conservative_rate` values are decimal fractions, so `0.02` means 2%.
-/// - MPOR is expressed in calendar days.
+/// - MPOR is expressed in business days.
 /// - Calculations use [`Marginable::im_exposure_base`], not current MtM.
 ///
 /// # Example
@@ -181,6 +190,10 @@ impl ClearingHouseImCalculator {
     pub fn calculate_conservative(&self, exposure_base: Money) -> Result<Money> {
         super::conservative_im(exposure_base, self.params().conservative_rate)
     }
+
+    fn params(&self) -> CcpParams {
+        default_ccp_params(&self.methodology)
+    }
 }
 
 impl ImCalculator for ClearingHouseImCalculator {
@@ -216,12 +229,6 @@ impl ImCalculator for ClearingHouseImCalculator {
         );
         result.approximation = true;
         Ok(result)
-    }
-}
-
-impl ClearingHouseImCalculator {
-    fn params(&self) -> CcpParams {
-        default_ccp_params(&self.methodology)
     }
 }
 
@@ -296,9 +303,30 @@ mod tests {
             CcpMethodology::from_ccp_name("LCH CDSClear"),
             CcpMethodology::LchCdsClear
         );
+        for name in [
+            "ICE",
+            "ice",
+            "ICE Clear Credit",
+            "ice_clear_credit",
+            "ice_credit",
+            "ICE CDS",
+        ] {
+            assert_eq!(
+                CcpMethodology::from_ccp_name(name),
+                CcpMethodology::IceClearCredit,
+                "expected IceClearCredit for {name:?}"
+            );
+        }
+        for name in ["ICE Clear US", "ice_clear_us", "ice_us", "ICE US"] {
+            assert_eq!(
+                CcpMethodology::from_ccp_name(name),
+                CcpMethodology::IceClearUs,
+                "expected IceClearUs for {name:?}"
+            );
+        }
         assert_eq!(
-            CcpMethodology::from_ccp_name("ICE Clear Credit"),
-            CcpMethodology::IceClearCredit
+            CcpMethodology::from_ccp_name("UnknownCCP"),
+            CcpMethodology::GenericProxy
         );
     }
 

@@ -157,6 +157,60 @@ test('computeBilateralXva folds MVA into total_xva', () => {
   assert.ok(Math.abs(result.total_xva - 20_000) < 1e-9);
 });
 
+test('computeBilateralXva accepts plain-object funding and null funding', () => {
+  const noDefault = flatHazard(0.0);
+  const fvaOnly = margin.computeBilateralXva(
+    exposure,
+    noDefault,
+    noDefault,
+    flatDiscount(),
+    0.4,
+    0.4,
+    { funding_spread_bp: 50.0 }
+  );
+  assert.ok(Math.abs(fvaOnly.fva - 10_000) < 1e-9);
+  assert.equal(fvaOnly.mva, undefined);
+  assert.ok(Math.abs(fvaOnly.total_xva - 10_000) < 1e-9);
+
+  const withMva = margin.computeBilateralXva(
+    exposure,
+    noDefault,
+    noDefault,
+    flatDiscount(),
+    0.4,
+    0.4,
+    {
+      funding_spread_bp: 50.0,
+      funding_benefit_bp: 30.0,
+      im_profile: expectedIm(exposure.dates, [1e6, 1e6, 1e6]),
+      margin_funding_spread: { kind: 'flat', spread_bp: 50 },
+    }
+  );
+  assert.ok(Math.abs(withMva.mva - 10_000.0) < 1e-6);
+  assert.ok(Math.abs(withMva.total_xva - 20_000) < 1e-9);
+
+  const nullFunding = margin.computeBilateralXva(
+    exposure,
+    noDefault,
+    noDefault,
+    flatDiscount(),
+    0.4,
+    0.4,
+    null
+  );
+  assert.equal(nullFunding.fva, undefined);
+  assert.equal(nullFunding.mva, undefined);
+
+  assert.throws(
+    () =>
+      margin.computeBilateralXva(exposure, noDefault, noDefault, flatDiscount(), 0.4, 0.4, {
+        funding_spread_bp: 50.0,
+        unknown_key: 1,
+      }),
+    /unknown field `unknown_key`/
+  );
+});
+
 test('computeBilateralXva uses the exposed ENE when IM funding is selected', () => {
   const negativeExposureJson = JSON.stringify({
     ...exposure,

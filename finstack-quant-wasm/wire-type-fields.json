@@ -3268,11 +3268,14 @@
     "add_on_by_asset_class",
     "alpha",
     "ead",
+    "is_capped",
     "maturity_factor",
     "meta",
     "multiplier",
     "pfe",
-    "rc"
+    "pre_cap_ead",
+    "rc",
+    "unmargined_cap"
   ],
   "EarlyAmortizationSpec": ["max_cumulative_loss", "min_excess_spread_3m"],
   "EcfStepDownSpec": ["metric", "pre_sweep_leverage", "tiers"],

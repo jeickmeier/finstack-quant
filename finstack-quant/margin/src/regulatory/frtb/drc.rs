@@ -5,7 +5,8 @@
 //! correlation scenarios.
 
 use super::types::{DrcPosition, DrcSector, DrcSeniority};
-use finstack_quant_core::FxHashMap;
+use crate::aggregation::{canonical_scaled_sum, floor_zero_preserving_nan, min_or_nan};
+use finstack_quant_core::math::summation::scaled_sum;
 use std::collections::BTreeMap;
 
 /// Prescribed DRC risk weights by rating bucket.
@@ -32,6 +33,12 @@ pub(super) const DRC_LGD: &[(DrcSeniority, f64)] = &[
     (DrcSeniority::Subordinated, 1.00),
     (DrcSeniority::Equity, 1.00),
 ];
+
+fn drc_overflow_error() -> finstack_quant_core::Error {
+    finstack_quant_core::Error::Validation(
+        "FRTB DRC calculation overflowed to non-finite value".into(),
+    )
+}
 
 /// Compute the Default Risk Charge (MAR22.20-22.24).
 ///
@@ -64,6 +71,12 @@ pub(super) const DRC_LGD: &[(DrcSeniority, f64)] = &[
 ///
 /// The total default risk charge. Returns `0.0` for an empty position set.
 ///
+/// # Errors
+///
+/// Returns a validation error if any position is invalid, an obligor has
+/// conflicting sector/rating assignments, or any intermediate sum overflows
+/// to a non-finite value.
+///
 /// # References
 ///
 /// - BCBS FRTB Minimum Capital Requirements: `docs/REFERENCES.md#bcbs-frtb-minimum-capital-requirements`
@@ -72,8 +85,8 @@ pub(super) fn drc_charge(positions: &[DrcPosition]) -> finstack_quant_core::Resu
     struct Obligor {
         sector: DrcSector,
         rating: u8,
-        longs: [f64; 4],
-        shorts: [f64; 4],
+        longs: [Vec<f64>; 4],
+        shorts: [Vec<f64>; 4],
     }
     let mut obligors = BTreeMap::<&str, Obligor>::new();
     for pos in positions {
@@ -84,11 +97,11 @@ pub(super) fn drc_charge(positions: &[DrcPosition]) -> finstack_quant_core::Resu
             DrcSeniority::Subordinated => 2,
             DrcSeniority::Equity => 3,
         };
-        let entry = obligors.entry(&pos.issuer).or_insert(Obligor {
+        let entry = obligors.entry(&pos.issuer).or_insert_with(|| Obligor {
             sector: pos.sector,
             rating: pos.rating_bucket,
-            longs: [0.0; 4],
-            shorts: [0.0; 4],
+            longs: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
+            shorts: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
         });
         if entry.sector != pos.sector || entry.rating != pos.rating_bucket {
             return Err(finstack_quant_core::Error::Validation(
@@ -96,46 +109,84 @@ pub(super) fn drc_charge(positions: &[DrcPosition]) -> finstack_quant_core::Resu
             ));
         }
         let raw = drc_lgd(pos.seniority) * pos.jtd_amount + pos.pnl_adjustment;
+        if !raw.is_finite() {
+            return Err(drc_overflow_error());
+        }
         let maturity = pos.maturity_years.clamp(0.25, 1.0);
         if pos.jtd_amount > 0.0 {
-            entry.longs[rank] += raw.max(0.0) * maturity;
+            let contrib = floor_zero_preserving_nan(raw) * maturity;
+            if !contrib.is_finite() {
+                return Err(drc_overflow_error());
+            }
+            entry.longs[rank].push(contrib);
         } else if pos.jtd_amount < 0.0 {
-            entry.shorts[rank] += (-raw).max(0.0) * maturity;
+            let contrib = floor_zero_preserving_nan(-raw) * maturity;
+            if !contrib.is_finite() {
+                return Err(drc_overflow_error());
+            }
+            entry.shorts[rank].push(contrib);
         }
     }
     // Rank grows toward junior claims. Shorts can offset only equally senior
     // or more senior longs. Consume the most constrained longs first.
-    let mut buckets = FxHashMap::<DrcSector, [f64; 4]>::default();
+    let mut buckets = BTreeMap::<DrcSector, [Vec<f64>; 4]>::new();
     for entry in obligors.values_mut() {
+        let mut longs = [0.0; 4];
+        let mut shorts = [0.0; 4];
+        for r in 0..4 {
+            longs[r] =
+                canonical_scaled_sum(&mut entry.longs[r]).map_err(|_| drc_overflow_error())?;
+            shorts[r] =
+                canonical_scaled_sum(&mut entry.shorts[r]).map_err(|_| drc_overflow_error())?;
+        }
         for long_rank in (0..4).rev() {
-            for short_rank in long_rank..4 {
-                let offset = entry.longs[long_rank].min(entry.shorts[short_rank]);
-                entry.longs[long_rank] -= offset;
-                entry.shorts[short_rank] -= offset;
+            for short in shorts.iter_mut().skip(long_rank) {
+                let offset = min_or_nan(longs[long_rank], *short);
+                if !offset.is_finite() {
+                    return Err(drc_overflow_error());
+                }
+                longs[long_rank] -= offset;
+                *short -= offset;
             }
         }
-        let long: f64 = entry.longs.iter().sum();
-        let short: f64 = entry.shorts.iter().sum();
+        let long = scaled_sum(&longs).map_err(|_| drc_overflow_error())?;
+        let short = scaled_sum(&shorts).map_err(|_| drc_overflow_error())?;
         let rw = drc_risk_weight(entry.rating);
-        let bucket = buckets.entry(entry.sector).or_default();
-        bucket[0] += long;
-        bucket[1] += short;
-        bucket[2] += long * rw;
-        bucket[3] += short * rw;
+        let w_long = long * rw;
+        let w_short = short * rw;
+        if !rw.is_finite() || !w_long.is_finite() || !w_short.is_finite() {
+            return Err(drc_overflow_error());
+        }
+        let bucket = buckets
+            .entry(entry.sector)
+            .or_insert_with(|| [Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
+        bucket[0].push(long);
+        bucket[1].push(short);
+        bucket[2].push(w_long);
+        bucket[3].push(w_short);
     }
-    Ok(buckets
-        .values()
-        .map(|b| {
-            let hbr = if b[0] + b[1] > 0.0 {
-                b[0] / (b[0] + b[1])
-            } else {
-                0.0
-            };
-            (b[2] - hbr * b[3]).max(0.0)
-        })
-        // `Iterator::sum` for f64 starts from -0.0; fold from +0.0 so a book
-        // without DRC positions reports `0.0`, not `-0.0`.
-        .fold(0.0, |acc, charge| acc + charge))
+
+    let mut bucket_charges = Vec::with_capacity(buckets.len());
+    for b in buckets.values() {
+        let b0 = scaled_sum(&b[0]).map_err(|_| drc_overflow_error())?;
+        let b1 = scaled_sum(&b[1]).map_err(|_| drc_overflow_error())?;
+        let b2 = scaled_sum(&b[2]).map_err(|_| drc_overflow_error())?;
+        let b3 = scaled_sum(&b[3]).map_err(|_| drc_overflow_error())?;
+        let denom = b0 + b1;
+        if !denom.is_finite() {
+            return Err(drc_overflow_error());
+        }
+        let hbr = if denom > 0.0 { b0 / denom } else { 0.0 };
+        if !hbr.is_finite() {
+            return Err(drc_overflow_error());
+        }
+        let charge = floor_zero_preserving_nan(b2 - hbr * b3);
+        if !charge.is_finite() {
+            return Err(drc_overflow_error());
+        }
+        bucket_charges.push(charge);
+    }
+    scaled_sum(&bucket_charges).map_err(|_| drc_overflow_error())
 }
 
 /// Look up DRC risk weight by rating bucket.

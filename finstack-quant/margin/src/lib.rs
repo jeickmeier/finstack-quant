@@ -68,6 +68,8 @@
 //! - SA-CCR: `docs/REFERENCES.md#bcbs-279-saccr`
 //! - XVA: `docs/REFERENCES.md#gregory-xva-challenge`
 
+/// Shared crate-internal quadratic aggregation and NaN-preserving math primitives.
+pub(crate) mod aggregation;
 pub mod calculators;
 /// Shared margin constants and heuristics.
 pub mod constants;

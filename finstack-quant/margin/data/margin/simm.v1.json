@@ -643,6 +643,7 @@
         "fx_intra_bucket_correlation": 0.5,
         "fx_regular_high_correlation": 0.25,
         "fx_high_high_correlation": -0.05,
+        "fx_vega_correlation": 0.5,
         "fx_historical_volatility_ratio": 0.57,
         "commodity_historical_volatility_ratio": 0.74,
         "vega_concentration_thresholds": {

@@ -11448,32 +11448,32 @@ export interface ForwardVarianceCurve {
  */
 export interface FrtbSensitivities {
   base_currency: Currency;
-  commodity_curvature: [string, number, number, number][];
-  commodity_delta: [string, number, string, string, number][];
-  commodity_vega: [string, number, string, number][];
-  csr_nonsec_curvature: [string, number, number, number][];
-  csr_nonsec_delta: [string, number, string, string, number][];
-  csr_nonsec_vega: [string, number, string, number][];
-  csr_sec_ctp_curvature: [string, number, number, number][];
-  csr_sec_ctp_delta: [string, number, string, string, number][];
-  csr_sec_ctp_vega: [string, number, string, number][];
-  csr_sec_nonctp_curvature: [string, number, number, number][];
-  csr_sec_nonctp_delta: [string, number, string, string, number][];
-  csr_sec_nonctp_vega: [string, number, string, number][];
-  drc_positions: DrcPosition[];
-  equity_curvature: [string, number, number, number][];
-  equity_delta: [string, number, number][];
-  equity_repo_delta: [string, number, number][];
-  equity_vega: [string, number, string, number][];
-  fx_curvature: [Currency, Currency, number, number][];
-  fx_delta: [Currency, Currency, number][];
-  fx_vega: [Currency, Currency, string, number][];
-  girr_curvature: [Currency, number, number][];
-  girr_delta: [Currency, Id, string, number][];
-  girr_inflation_delta: [Currency, number][];
-  girr_vega: [Currency, string, string, number][];
-  girr_xccy_basis_delta: [Currency, number][];
-  rrao_exotic_notionals: RraoPosition[];
+  commodity_curvature?: [string, number, number, number][];
+  commodity_delta?: [string, number, string, string, number][];
+  commodity_vega?: [string, number, string, number][];
+  csr_nonsec_curvature?: [string, number, number, number][];
+  csr_nonsec_delta?: [string, number, string, string, number][];
+  csr_nonsec_vega?: [string, number, string, number][];
+  csr_sec_ctp_curvature?: [string, number, number, number][];
+  csr_sec_ctp_delta?: [string, number, string, string, number][];
+  csr_sec_ctp_vega?: [string, number, string, number][];
+  csr_sec_nonctp_curvature?: [string, number, number, number][];
+  csr_sec_nonctp_delta?: [string, number, string, string, number][];
+  csr_sec_nonctp_vega?: [string, number, string, number][];
+  drc_positions?: DrcPosition[];
+  equity_curvature?: [string, number, number, number][];
+  equity_delta?: [string, number, number][];
+  equity_repo_delta?: [string, number, number][];
+  equity_vega?: [string, number, string, number][];
+  fx_curvature?: [Currency, Currency, number, number][];
+  fx_delta?: [Currency, Currency, number][];
+  fx_vega?: [Currency, Currency, string, number][];
+  girr_curvature?: [Currency, number, number][];
+  girr_delta?: [Currency, Id, string, number][];
+  girr_inflation_delta?: [Currency, number][];
+  girr_vega?: [Currency, string, string, number][];
+  girr_xccy_basis_delta?: [Currency, number][];
+  rrao_exotic_notionals?: RraoPosition[];
 }
 /**
  * A position subject to the Residual Risk Add-On.
@@ -11496,7 +11496,6 @@ export interface RraoPosition {
    * Gross notional amount.
    */
   notional: number;
-  [k: string]: unknown;
 }
 /**
  * A projected base-case breach or stochastic probability alert.

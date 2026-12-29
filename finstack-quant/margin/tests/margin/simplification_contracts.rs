@@ -45,12 +45,14 @@ fn container_and_engine_share_complete_drc_validation() {
     for pos in invalid {
         assert!(pos.validate().is_err());
         let mut sens = FrtbSensitivities::new(Currency::USD);
-        sens.add_drc_position(pos);
+        assert!(sens.add_drc_position(pos.clone()).is_err());
+        assert!(sens.drc_positions.is_empty());
+        sens.drc_positions.push(pos);
         assert!(sens.validate().is_err());
         assert!(FrtbSbaEngine::default().calculate(&sens).is_err());
     }
     let mut sens = FrtbSensitivities::new(Currency::USD);
-    sens.add_drc_position(position());
+    sens.add_drc_position(position()).expect("valid DRC");
     assert_eq!(
         FrtbSbaEngine::default()
             .calculate(&sens)

@@ -390,16 +390,6 @@ class ExposureDiagnostics:
 
     def __repr__(self) -> str: ...
 
-class _ExternalExposureBasis(TypedDict):
-    kind: Literal["external"]
-    source_id: str
-    policy_id: str
-
-class _SimulatedExposureBasis(TypedDict):
-    kind: Literal["simulated_uncollateralized", "simulated_cash_vm"]
-    source_id: str
-    path_count: int
-
 class _ExposureDiagnosticsFields(TypedDict):
     market_roll_failures: int
     valuation_failures: int
@@ -408,7 +398,7 @@ class _ExposureDiagnosticsFields(TypedDict):
 class _ExposureProfileFields(TypedDict):
     as_of: date | str
     currency: str
-    basis: _ExternalExposureBasis | _SimulatedExposureBasis
+    basis: ExposureBasis
     dates: Sequence[date | str]
     times: list[float]
     mtm_values: list[float]
@@ -429,8 +419,8 @@ class ExposureProfile:
     ...     as_of="2025-01-01",
     ...     currency="USD",
     ...     basis={"kind": "external", "source_id": "audit-grid", "policy_id": "unsecured"},
-    ...     dates=["2025-01-01", "2025-07-01"],
-    ...     times=[0.0, 0.5],
+    ...     dates=["2025-01-01", "2026-01-01"],
+    ...     times=[0.0, 1.0],
     ...     mtm_values=[20.0, -40.0],
     ...     epe=[20.0, 0.0],
     ...     ene=[0.0, 40.0],
@@ -601,7 +591,8 @@ class ExposureProfile:
         Raises
         ------
         ValueError
-            If observation dates or times are unordered, the opening point
+            If observation dates or times are unordered or fail to reconcile on
+            a single ACT/365F or ACT/360 basis from ``as_of``, the opening point
             or provenance is absent, amounts are malformed, or diagnostics
             record incomplete rolls or valuations.
         """
@@ -656,12 +647,12 @@ class ExposureProfile:
         """
 
     @property
-    def basis(self) -> _ExternalExposureBasis | _SimulatedExposureBasis:
+    def basis(self) -> ExposureBasis:
         """Get the exposure provenance.
 
         Returns
         -------
-        _ExternalExposureBasis | _SimulatedExposureBasis
+        ExposureBasis
             Source identifier and applicable basis.
 
         Notes
@@ -874,12 +865,12 @@ class XvaResult(_FactoryOnly):
     @staticmethod
     def from_json(json: str) -> XvaResult:
         """
-        Parse this object from a JSON object or JSON string.
+        Deserialize from the compact JSON string produced by :meth:`to_json`.
 
         Parameters
         ----------
         json : str
-            JSON string.
+            Compact JSON string.
 
         Returns
         -------
@@ -906,12 +897,12 @@ class XvaResult(_FactoryOnly):
 
     def to_json(self) -> str:
         """
-        Serialize this object to a JSON-compatible dict.
+        Serialize to the canonical compact JSON string accepted by :meth:`from_json`.
 
         Returns
         -------
         str
-            Pretty-printed JSON.
+            Compact JSON string.
 
         Raises
         ------
@@ -947,7 +938,8 @@ class XvaResult(_FactoryOnly):
     @property
     def cva(self) -> float:
         """
-        Unilateral CVA (positive = cost).
+        CVA (positive = cost): unilateral from :func:`compute_cva`, or
+        bilateral (own-survival weighted) from :func:`compute_bilateral_xva`.
 
         Returns
         -------
@@ -1168,9 +1160,11 @@ class XvaResult(_FactoryOnly):
         list[dict[str, float]] | None
             ``None`` when ``dva`` is ``None``. Otherwise rows with the same keys
             as ``cva_rows``, where the defaulting party is the institution,
-            ``exposure_mid`` is the bucket-average ENE net of posted initial
-            margin and ``survival_weight`` is the counterparty's bucket-average
-            survival. The contributions sum to ``dva``.
+            ``exposure_mid`` is the bucket-average supplied ENE (posted initial
+            margin is not deducted; collateral effects must already be reflected
+            in the exposure profile) and ``survival_weight`` is the
+            counterparty's bucket-average survival. The contributions sum to
+            ``dva``.
 
         Notes
         -----
@@ -1337,9 +1331,11 @@ class XvaResult(_FactoryOnly):
         ArrowTable
             Profile table.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If profile series lengths or time grids disagree, any timestamp is
+            non-finite, or the table cannot be constructed.
         """
         ...
 
@@ -1461,17 +1457,19 @@ class ImDecayProfile(_FactoryOnly):
         Parameters
         ----------
         t : float
-            Time in years from the valuation date.
+            Elapsed time in years from the valuation date; must be finite and
+            non-negative.
 
         Returns
         -------
         float
-            Decay factor, always in ``[0, 1]`` for ``t >= 0``.
+            Decay factor in ``[0, 1]``.
 
         Raises
         ------
-        (None)
-            This is a pure arithmetic evaluation; it never raises.
+        ValueError
+            If ``t`` is negative or non-finite, or the decay parameters are
+            invalid.
 
         Examples
         --------
@@ -1483,12 +1481,12 @@ class ImDecayProfile(_FactoryOnly):
     @staticmethod
     def from_json(json: str) -> ImDecayProfile:
         """
-        Parse this object from a JSON object or JSON string.
+        Deserialize from the compact JSON string produced by :meth:`to_json`.
 
         Parameters
         ----------
         json : str
-            JSON representation produced by ``to_json``.
+            Compact JSON string representation produced by ``to_json``.
 
         Returns
         -------
@@ -1509,12 +1507,12 @@ class ImDecayProfile(_FactoryOnly):
 
     def to_json(self) -> str:
         """
-        Serialize this object to a JSON-compatible dict.
+        Serialize to the canonical compact JSON string accepted by :meth:`from_json`.
 
         Returns
         -------
         str
-            Pretty-printed JSON.
+            Compact JSON string.
 
         Raises
         ------
@@ -1553,13 +1551,105 @@ class ImProjectionSpec:
     ...     dates=["2025-01-01", "2026-01-01"],
     ...     decay=ImDecayProfile.constant(),
     ... )
+    >>> (spec.currency, spec.scope_source, len(spec.dates))
+    ('USD', 'admitted-risk', 2)
     """
+
+    @property
+    def as_of(self) -> date:
+        """Opening margin valuation date anchoring the projection grid.
+
+        Returns
+        -------
+        date
+            Calendar valuation date matching ``dates[0]``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored valuation date.
+        """
+        ...
+
+    @property
+    def currency(self) -> str:
+        """ISO-4217 currency code for SIMM aggregation and projected IM amounts.
+
+        Returns
+        -------
+        str
+            Three-letter ISO-4217 currency code (for example ``"USD"``).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored currency code.
+        """
+        ...
+
+    @property
+    def netting_set(self) -> NettingSetId:
+        """Bilateral or cleared legal netting-set identifier admitting the risk.
+
+        Returns
+        -------
+        NettingSetId
+            Copy of the netting-set scope identifier.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored netting-set scope.
+        """
+        ...
+
+    @property
+    def scope_source(self) -> str:
+        """Non-empty provenance identifier for the admitted margin run or snapshot.
+
+        Returns
+        -------
+        str
+            Evidence identifier recorded on the projected profile.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored source identifier.
+        """
+        ...
+
+    @property
+    def dates(self) -> list[date]:
+        """Strictly increasing calendar dates from ``as_of`` through the horizon.
+
+        Returns
+        -------
+        list[date]
+            Ordered projection dates beginning at ``as_of``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns a list of the stored dates.
+        """
+        ...
+
+    @property
+    def decay(self) -> ImDecayProfile:
+        """Deterministic runoff profile applied to opening SIMM margin.
+
+        Returns
+        -------
+        ImDecayProfile
+            Copy of the elected decay curve (constant, linear, or square-root).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored decay profile.
+        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> ImProjectionSpec:
         """Restore a dated SIMM margin projection request from canonical JSON.
 
-        The IM projection checks admissible scope, decay and calendar coverage.
+        The loader validates decay parameters, scope identifiers, and calendar coverage.
 
         Parameters
         ----------
@@ -1569,17 +1659,16 @@ class ImProjectionSpec:
         Returns
         -------
         ImProjectionSpec
-            Restored a dated SIMM margin projection request with its original units and conventions.
+            Restored dated SIMM margin projection request with its original units and conventions.
 
         Raises
         ------
         ValueError
-            If the JSON is malformed or violates the wire contract.
+            If the JSON is malformed or fails projection-spec validation.
 
         Examples
         --------
-        >>> from finstack_quant.margin import ImProjectionSpec
-        >>> from finstack_quant.margin import ImDecayProfile, NettingSetId
+        >>> from finstack_quant.margin import ImDecayProfile, ImProjectionSpec, NettingSetId
         >>> spec = ImProjectionSpec(
         ...     as_of="2025-01-01",
         ...     currency="USD",
@@ -1588,8 +1677,8 @@ class ImProjectionSpec:
         ...     dates=["2025-01-01", "2026-01-01"],
         ...     decay=ImDecayProfile.constant(),
         ... )
-        >>> ImProjectionSpec.from_json(spec.to_json()).to_json() == spec.to_json()
-        True
+        >>> ImProjectionSpec.from_json(spec.to_json()).scope_source
+        'snapshot'
         """
         ...
 
@@ -1633,7 +1722,7 @@ class ImProjectionSpec:
         dates: Sequence[date | str],
         decay: ImDecayProfile,
     ) -> None:
-        """Author the dated runoff specification.
+        """Author and validate the dated runoff specification.
 
         Parameters
         ----------
@@ -1642,12 +1731,14 @@ class ImProjectionSpec:
         currency : Currency | str
             Margin currency or ISO 4217 code.
         netting_set : NettingSetId
-            Bilateral counterparty and agreement admitting the original risk.
+            Bilateral counterparty and agreement, or cleared CCP scope,
+            admitting the original risk.
         scope_source : str
-            Evidence identifier for the risk snapshot and legal scope.
+            Non-empty evidence identifier for the risk snapshot and legal scope.
         dates : sequence of date or str
-            Strictly increasing observations beginning on the valuation date.
-            Include the runoff date whenever it occurs within the horizon.
+            At least two strictly increasing observations beginning on ``as_of``
+            and ending at the horizon. Any within-horizon ACT/365F runoff date
+            is inserted automatically if absent.
         decay : ImDecayProfile
             Constant or explicit maturity-based deterministic runoff, measured
             from valuation on ACT/365 Fixed.
@@ -1655,11 +1746,25 @@ class ImProjectionSpec:
         Raises
         ------
         ValueError
-            If a date or currency cannot be decoded. The calculation checks
-            scope and projection coverage.
+            If a date or currency cannot be decoded, ``scope_source`` or
+            ``netting_set`` identifiers are blank, ``dates`` does not start at
+            ``as_of`` or strictly increase with at least two dates, or ``decay``
+            is invalid.
         TypeError
             If an argument does not have the expected Python type.
         """
+        ...
+
+    def validate(self) -> None:
+        """Validate projection scope, decay parameters, and observation dates.
+
+        Raises
+        ------
+        ValueError
+            If ``decay`` is invalid, ``scope_source`` or ``netting_set`` is
+            blank, or ``dates`` fails to start at ``as_of`` and strictly increase.
+        """
+        ...
 
 class MarginFundingSpread(_FactoryOnly):
     """An explicit flat or dated IM funding spread in basis points.
@@ -1667,15 +1772,64 @@ class MarginFundingSpread(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.margin import MarginFundingSpread
-    >>> isinstance(MarginFundingSpread.flat(50.0), MarginFundingSpread)
-    True
+    >>> spread = MarginFundingSpread.flat(50.0)
+    >>> (spread.kind, spread.spread_bp, spread.knots)
+    ('flat', 50.0, None)
     """
+
+    @property
+    def kind(self) -> Literal["flat", "dated"]:
+        """Funding-spread variant discriminator (``"flat"`` or ``"dated"``).
+
+        Returns
+        -------
+        Literal["flat", "dated"]
+            ``"flat"`` for a constant spread across all dates, or ``"dated"``
+            for a linearly interpolated dated knot schedule.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored variant tag.
+        """
+        ...
+
+    @property
+    def spread_bp(self) -> float | None:
+        """Constant funding spread in basis points when ``kind == "flat"``.
+
+        Returns
+        -------
+        float | None
+            Non-negative basis-point spread for flat schedules, or ``None`` for
+            dated schedules.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the flat spread or ``None``.
+        """
+        ...
+
+    @property
+    def knots(self) -> list[tuple[date, float]] | None:
+        """Dated ``(date, spread_bp)`` schedule when ``kind == "dated"``.
+
+        Returns
+        -------
+        list[tuple[date, float]] | None
+            Strictly increasing ``(date, spread_bp)`` pairs in basis points for
+            dated schedules, or ``None`` for flat schedules.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the knot list or ``None``.
+        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> MarginFundingSpread:
         """Restore an IM funding spread quoted in basis points from canonical JSON.
 
-        The MVA calculation validates nonnegative spreads and coverage for the chosen horizon.
+        The loader validates nonnegative finite spreads and strictly ordered dated knots.
 
         Parameters
         ----------
@@ -1685,19 +1839,20 @@ class MarginFundingSpread(_FactoryOnly):
         Returns
         -------
         MarginFundingSpread
-            Restored an IM funding spread quoted in basis points with its original units and conventions.
+            Restored IM funding spread quoted in basis points with its original units and conventions.
 
         Raises
         ------
         ValueError
-            If the JSON is malformed or violates the wire contract.
+            If the JSON is malformed, contains negative or non-finite spreads,
+            or supplies fewer than two strictly increasing dated knots.
 
         Examples
         --------
         >>> from finstack_quant.margin import MarginFundingSpread
         >>> spread = MarginFundingSpread.flat(50.0)
-        >>> MarginFundingSpread.from_json(spread.to_json()).to_json() == spread.to_json()
-        True
+        >>> MarginFundingSpread.from_json(spread.to_json()).spread_bp
+        50.0
         """
         ...
 
@@ -1733,61 +1888,79 @@ class MarginFundingSpread(_FactoryOnly):
 
     @staticmethod
     def flat(spread_bp: float) -> MarginFundingSpread:
-        """Author one spread over the full admitted margin horizon.
+        """Author one validated spread over the full admitted margin horizon.
 
         Parameters
         ----------
         spread_bp : float
-            Nonnegative finite spread in basis points. The calculation checks
-            this range when it uses the spread.
+            Nonnegative finite spread in basis points (for example ``50.0`` for 0.50%).
 
         Returns
         -------
         MarginFundingSpread
-            Flat funding-spread election.
+            Validated flat funding-spread election.
 
-        Notes
-        -----
-        This member does not raise for typed arguments.
+        Raises
+        ------
+        ValueError
+            If ``spread_bp`` is negative or non-finite.
 
         Examples
         --------
         >>> from finstack_quant.margin import MarginFundingSpread
-        >>> spread = MarginFundingSpread.flat(50.0)
+        >>> MarginFundingSpread.flat(spread_bp=50.0).spread_bp
+        50.0
         """
+        ...
 
     @staticmethod
     def dated(
         knots: Sequence[tuple[date | str, float]] | pd.Series | pd.DataFrame | pl.DataFrame | Any,
     ) -> MarginFundingSpread:
-        """Author linear interpolation across calendar spread observations.
+        """Author validated linear interpolation across calendar spread observations.
 
         Parameters
         ----------
         knots : sequence | pd.Series | pd.DataFrame | pl.DataFrame | Any
-            Strictly ordered calendar dates and nonnegative finite basis-point
-            spreads. A ``pandas.Series`` supplies date objects or ISO strings
-            as its index; two-column DataFrames or Arrow tables read dates
-            from the first column and spreads from the second. The dates must
-            cover the full IM horizon.
+            At least two strictly ordered calendar dates and nonnegative finite
+            basis-point spreads. A ``pandas.Series`` supplies date objects or
+            ISO strings as its index; two-column DataFrames or Arrow tables read
+            dates from the first column and spreads from the second. The dates
+            must cover the full IM horizon when evaluated by :func:`compute_mva`.
 
         Returns
         -------
         MarginFundingSpread
-            Dated funding-spread election. The calculation checks coverage.
+            Validated dated funding-spread election.
 
         Raises
         ------
         ValueError
-            If a calendar date cannot be decoded.
+            If a calendar date cannot be decoded, fewer than two knots are
+            supplied, dates do not strictly increase, or any spread is negative
+            or non-finite.
         TypeError
             If a knot cannot be read as a date and numeric spread pair.
 
         Examples
         --------
         >>> from finstack_quant.margin import MarginFundingSpread
-        >>> spread = MarginFundingSpread.dated([("2025-01-01", 35), ("2026-01-01", 50)])
+        >>> spread = MarginFundingSpread.dated(knots=[("2025-01-01", 35.0), ("2026-01-01", 50.0)])
+        >>> (spread.kind, len(spread.knots or []))
+        ('dated', 2)
         """
+        ...
+
+    def validate(self) -> None:
+        """Validate intrinsic funding-spread invariants independent of an IM horizon.
+
+        Raises
+        ------
+        ValueError
+            If a spread is negative or non-finite, or a dated schedule has fewer
+            than two strictly increasing dates.
+        """
+        ...
 
 class ImProfile:
     """Expected posted IM on a complete dated grid.
@@ -1826,7 +1999,8 @@ class ImProfile:
         currency : Currency | str
             Currency or ISO 4217 code shared by the expected amounts.
         netting_set : NettingSetId
-            Legal bilateral counterparty and agreement measured by the profile.
+            Legal bilateral counterparty and agreement, or cleared CCP scope,
+            measured by the profile.
         source_id : str
             Nonempty evidence identifier for the supplied calculation.
         dates : sequence of date or str
@@ -2203,12 +2377,12 @@ class MvaResult(_FactoryOnly):
     @staticmethod
     def from_json(json: str) -> MvaResult:
         """
-        Parse this object from a JSON object or JSON string.
+        Deserialize from the compact JSON string produced by :meth:`to_json`.
 
         Parameters
         ----------
         json : str
-            JSON representation produced by ``to_json``.
+            Compact JSON string representation produced by ``to_json``.
 
         Returns
         -------
@@ -2235,12 +2409,12 @@ class MvaResult(_FactoryOnly):
 
     def to_json(self) -> str:
         """
-        Serialize this object to a JSON-compatible dict.
+        Serialize to the canonical compact JSON string accepted by :meth:`from_json`.
 
         Returns
         -------
         str
-            Pretty-printed JSON.
+            Compact JSON string.
 
         Raises
         ------
@@ -2311,6 +2485,9 @@ class MvaResult(_FactoryOnly):
             If the numerical evidence cannot be represented as Python data.
         """
 
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
     def __repr__(self) -> str: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and its arguments for pickle.

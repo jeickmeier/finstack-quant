@@ -5,7 +5,8 @@ mod enums;
 
 pub use csa::{PyCsaSpec, PyEligibleCollateralSchedule};
 pub(crate) use csa::{
-    PyCsaSpecBuilder, PyOtcMarginSpec, PySimmCreditClassification, extract_otc_margin_spec,
+    PyCsaSpecBuilder, PyOtcMarginSpec, PySimmCreditClassification, extract_opt_otc_margin_spec,
+    extract_otc_margin_spec,
 };
 pub(crate) use enums::extract_asset_class;
 pub use enums::{

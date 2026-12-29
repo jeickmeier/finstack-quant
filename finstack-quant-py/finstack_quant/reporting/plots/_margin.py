@@ -89,7 +89,12 @@ def vm_calls(calls: ArrowTable, *, ax: Axes | None = None) -> Axes:
     )
     ax.bar(range(len(amounts)), amounts, color=[_MUTED if v > 0 else _COBALT for v in amounts])
     step = max(1, (len(amounts) + 7) // 8)
-    ax.set_xticks(range(0, len(amounts), step), data["settlement_date"][::step], rotation=30, ha="right")
+    ax.set_xticks(
+        range(0, len(amounts), step),
+        [str(d) for d in data["settlement_date"][::step]],
+        rotation=30,
+        ha="right",
+    )
     ax.axhline(0, color=_MUTED, linewidth=0.8)
     return ax
 

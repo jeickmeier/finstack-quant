@@ -2241,7 +2241,9 @@ fn frtb_quote_delta_and_portfolio_tables_delegate_to_sensitivities() {
         .add_girr_delta(Currency::USD, "USD-OIS", "5Y", -12_500.0)
         .expect("girr delta");
     let mut csr_sens = FrtbSensitivities::new(Currency::USD);
-    csr_sens.add_csr_nonsec_delta("ACME", 4, "5Y", "ACME-CDS", 3_250.0);
+    csr_sens
+        .add_csr_nonsec_delta("ACME", 4, "5Y", "ACME-CDS", 3_250.0)
+        .expect("csr delta");
     let mut combined_sens = girr_sens.clone();
     combined_sens.csr_nonsec_delta = csr_sens.csr_nonsec_delta.clone();
 

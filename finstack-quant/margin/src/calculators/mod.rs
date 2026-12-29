@@ -8,7 +8,7 @@
 //! - [`VmCalculator`]: Variation margin calculation per ISDA CSA rules
 //! - [`HaircutImCalculator`](crate::calculators::im::HaircutImCalculator): Haircut-based IM for repos
 //! - [`SimmCalculator`](crate::calculators::im::SimmCalculator): ISDA SIMM for OTC derivatives
-//! - [`ScheduleImCalculator`](crate::calculators::im::schedule::ScheduleImCalculator): BCBS-IOSCO regulatory schedule
+//! - [`ScheduleImCalculator`](crate::calculators::im::ScheduleImCalculator): BCBS-IOSCO regulatory schedule
 //! - [`ClearingHouseImCalculator`](crate::calculators::im::ClearingHouseImCalculator): CCP-specific IM calculation
 
 pub mod im;

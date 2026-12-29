@@ -13,15 +13,17 @@ use super::types::{
     CorrelationScenario, FrtbRiskClass, FrtbSbaResult, FrtbScenarioCharges, FrtbSensitivities,
 };
 use super::vega::vega_charge;
-use finstack_quant_core::FxHashMap;
+use crate::aggregation::floor_zero_preserving_nan;
 use finstack_quant_core::Result;
+use finstack_quant_core::math::summation::scaled_sum;
+use std::collections::BTreeMap;
 
 /// FRTB Sensitivity-Based Approach engine.
 ///
 /// Computes the standardized market risk capital charge per BCBS d457.
 /// Prescribed risk weights and correlations come directly from the fixed
-/// D457 constants in [`super::params`].
-#[derive(Debug)]
+/// D457 constants in `regulatory::frtb::params`.
+#[derive(Debug, Clone)]
 pub struct FrtbSbaEngine {
     /// Which correlation scenarios to evaluate (default: all three).
     scenarios: Vec<CorrelationScenario>,
@@ -111,27 +113,47 @@ impl FrtbSbaEngine {
     ///
     /// Evaluates delta, vega, and curvature charges under each configured
     /// correlation scenario, takes the maximum, then adds DRC and RRAO.
+    ///
+    /// # Arguments
+    ///
+    /// * `sensitivities` - Validated FRTB sensitivity inputs across delta, vega,
+    ///   curvature, DRC, and RRAO components.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `sensitivities` fail validation or if any
+    /// intermediate or total capital charge overflows to a non-finite or
+    /// negative value.
     pub fn calculate(&self, sensitivities: &FrtbSensitivities) -> Result<FrtbSbaResult> {
         sensitivities.validate()?;
-        let mut scenario_charges: FxHashMap<CorrelationScenario, f64> = FxHashMap::default();
-        let mut scenario_breakdown = std::collections::BTreeMap::new();
+        let mut scenario_charges: BTreeMap<CorrelationScenario, f64> = BTreeMap::new();
+        let mut scenario_breakdown = BTreeMap::new();
         let mut best_scenario = CorrelationScenario::Medium;
         let mut max_sba_charge = f64::NEG_INFINITY;
 
         // Charges from the binding (max) scenario are stored for the result.
-        let mut best_delta: FxHashMap<FrtbRiskClass, f64> = FxHashMap::default();
-        let mut best_vega: FxHashMap<FrtbRiskClass, f64> = FxHashMap::default();
-        let mut best_curvature: FxHashMap<FrtbRiskClass, f64> = FxHashMap::default();
+        let mut best_delta: BTreeMap<FrtbRiskClass, f64> = BTreeMap::new();
+        let mut best_vega: BTreeMap<FrtbRiskClass, f64> = BTreeMap::new();
+        let mut best_curvature: BTreeMap<FrtbRiskClass, f64> = BTreeMap::new();
 
         for &scenario in &self.scenarios {
-            let mut delta_charges = FxHashMap::default();
-            let mut vega_charges = FxHashMap::default();
-            let mut curvature_charges = FxHashMap::default();
+            let mut delta_charges: BTreeMap<FrtbRiskClass, f64> = BTreeMap::new();
+            let mut vega_charges: BTreeMap<FrtbRiskClass, f64> = BTreeMap::new();
+            let mut curvature_charges: BTreeMap<FrtbRiskClass, f64> = BTreeMap::new();
 
             for &rc in &self.risk_classes {
-                let d = delta_charge(rc, sensitivities, scenario);
-                let v = vega_charge(rc, sensitivities, scenario);
-                let c = curvature_charge(rc, sensitivities, scenario);
+                let d = validate_non_negative_charge(
+                    delta_charge(rc, sensitivities, scenario),
+                    &format!("{rc} delta charge under {scenario} scenario"),
+                )?;
+                let v = validate_non_negative_charge(
+                    vega_charge(rc, sensitivities, scenario),
+                    &format!("{rc} vega charge under {scenario} scenario"),
+                )?;
+                let c = validate_non_negative_charge(
+                    curvature_charge(rc, sensitivities, scenario),
+                    &format!("{rc} curvature charge under {scenario} scenario"),
+                )?;
 
                 if d > 0.0 {
                     delta_charges.insert(rc, d);
@@ -144,17 +166,17 @@ impl FrtbSbaEngine {
                 }
             }
 
-            let sba_agg = aggregate_sba(&delta_charges, &vega_charges, &curvature_charges);
+            let sba_agg = validate_non_negative_charge(
+                aggregate_sba(&delta_charges, &vega_charges, &curvature_charges),
+                &format!("SBA aggregate charge under {scenario} scenario"),
+            )?;
             scenario_charges.insert(scenario, sba_agg);
             scenario_breakdown.insert(
                 scenario,
                 FrtbScenarioCharges {
-                    delta_by_risk_class: delta_charges.iter().map(|(k, v)| (*k, *v)).collect(),
-                    vega_by_risk_class: vega_charges.iter().map(|(k, v)| (*k, *v)).collect(),
-                    curvature_by_risk_class: curvature_charges
-                        .iter()
-                        .map(|(k, v)| (*k, *v))
-                        .collect(),
+                    delta_by_risk_class: delta_charges.clone(),
+                    vega_by_risk_class: vega_charges.clone(),
+                    curvature_by_risk_class: curvature_charges.clone(),
                 },
             );
 
@@ -168,25 +190,49 @@ impl FrtbSbaEngine {
         }
 
         // DRC and RRAO are not subject to correlation scenarios.
-        let drc = drc_charge(&sensitivities.drc_positions)?;
-        let rrao = rrao_charge(&sensitivities.rrao_exotic_notionals);
+        let drc = validate_non_negative_charge(
+            drc_charge(&sensitivities.drc_positions)?,
+            "default risk charge (DRC)",
+        )?;
+        let rrao = validate_non_negative_charge(
+            rrao_charge(&sensitivities.rrao_exotic_notionals),
+            "residual risk add-on (RRAO)",
+        )?;
 
         // Total = max(SBA across scenarios) + DRC + RRAO.
-        let total = f64::max(max_sba_charge, 0.0) + drc + rrao;
+        let sba = validate_non_negative_charge(
+            floor_zero_preserving_nan(max_sba_charge),
+            "maximum SBA charge",
+        )?;
+        let total = scaled_sum(&[sba, drc, rrao]).map_err(|_| {
+            finstack_quant_core::Error::Validation(
+                "FRTB total capital charge overflowed to non-finite value".into(),
+            )
+        })?;
+        let total = validate_non_negative_charge(total, "total capital charge")?;
 
         Ok(FrtbSbaResult {
             total,
-            delta_by_risk_class: best_delta.into_iter().collect(),
-            vega_by_risk_class: best_vega.into_iter().collect(),
-            curvature_by_risk_class: best_curvature.into_iter().collect(),
+            delta_by_risk_class: best_delta,
+            vega_by_risk_class: best_vega,
+            curvature_by_risk_class: best_curvature,
             drc,
             rrao,
             binding_scenario: best_scenario,
-            scenario_charges: scenario_charges.into_iter().collect(),
+            scenario_charges,
             scenario_breakdown,
             meta: finstack_quant_core::config::results_meta(
                 &finstack_quant_core::config::FinstackConfig::default(),
             ),
         })
     }
+}
+
+fn validate_non_negative_charge(val: f64, context: &str) -> Result<f64> {
+    if !val.is_finite() || val < 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FRTB {context} produced invalid charge {val}"
+        )));
+    }
+    Ok(val)
 }

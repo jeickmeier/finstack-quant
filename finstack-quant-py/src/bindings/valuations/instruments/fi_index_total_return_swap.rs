@@ -53,7 +53,7 @@ py_builder_setters!(PyFiIndexTotalReturnSwapBuilder("FiIndexTotalReturnSwapBuild
         let value = value.map(Into::into);
     } => |b| b.fixing_series_id_opt(value);
     margin_spec(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "margin_spec")?;
+        let value = crate::bindings::margin::types::extract_opt_otc_margin_spec(value)?;
     } => |b| b.margin_spec_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;

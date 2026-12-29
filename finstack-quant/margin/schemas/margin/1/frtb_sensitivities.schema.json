@@ -96,6 +96,7 @@
       ]
     },
     "RraoPosition": {
+      "additionalProperties": false,
       "description": "A position subject to the Residual Risk Add-On.\n\nRRAO applies to exotic instruments whose risks are not adequately\ncaptured by the delta/vega/curvature framework -- instruments with\ngap risk, correlation risk, or behavioral risk.",
       "properties": {
         "instrument_id": {
@@ -185,6 +186,7 @@
       "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json"
     },
     "commodity_curvature": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -212,6 +214,7 @@
       "type": "array"
     },
     "commodity_delta": {
+      "default": [],
       "items": {
         "maxItems": 5,
         "minItems": 5,
@@ -241,6 +244,7 @@
       "type": "array"
     },
     "commodity_vega": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -267,6 +271,7 @@
       "type": "array"
     },
     "csr_nonsec_curvature": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -294,6 +299,7 @@
       "type": "array"
     },
     "csr_nonsec_delta": {
+      "default": [],
       "items": {
         "maxItems": 5,
         "minItems": 5,
@@ -323,6 +329,7 @@
       "type": "array"
     },
     "csr_nonsec_vega": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -349,6 +356,7 @@
       "type": "array"
     },
     "csr_sec_ctp_curvature": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -376,6 +384,7 @@
       "type": "array"
     },
     "csr_sec_ctp_delta": {
+      "default": [],
       "items": {
         "maxItems": 5,
         "minItems": 5,
@@ -405,6 +414,7 @@
       "type": "array"
     },
     "csr_sec_ctp_vega": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -431,6 +441,7 @@
       "type": "array"
     },
     "csr_sec_nonctp_curvature": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -458,6 +469,7 @@
       "type": "array"
     },
     "csr_sec_nonctp_delta": {
+      "default": [],
       "items": {
         "maxItems": 5,
         "minItems": 5,
@@ -487,6 +499,7 @@
       "type": "array"
     },
     "csr_sec_nonctp_vega": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -513,12 +526,14 @@
       "type": "array"
     },
     "drc_positions": {
+      "default": [],
       "items": {
         "$ref": "#/$defs/DrcPosition"
       },
       "type": "array"
     },
     "equity_curvature": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -546,6 +561,7 @@
       "type": "array"
     },
     "equity_delta": {
+      "default": [],
       "items": {
         "maxItems": 3,
         "minItems": 3,
@@ -569,6 +585,7 @@
       "type": "array"
     },
     "equity_repo_delta": {
+      "default": [],
       "items": {
         "maxItems": 3,
         "minItems": 3,
@@ -592,6 +609,7 @@
       "type": "array"
     },
     "equity_vega": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -618,6 +636,7 @@
       "type": "array"
     },
     "fx_curvature": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -642,6 +661,7 @@
       "type": "array"
     },
     "fx_delta": {
+      "default": [],
       "items": {
         "maxItems": 3,
         "minItems": 3,
@@ -662,6 +682,7 @@
       "type": "array"
     },
     "fx_vega": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -685,6 +706,7 @@
       "type": "array"
     },
     "girr_curvature": {
+      "default": [],
       "items": {
         "maxItems": 3,
         "minItems": 3,
@@ -706,6 +728,7 @@
       "type": "array"
     },
     "girr_delta": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -729,6 +752,7 @@
       "type": "array"
     },
     "girr_inflation_delta": {
+      "default": [],
       "items": {
         "maxItems": 2,
         "minItems": 2,
@@ -746,6 +770,7 @@
       "type": "array"
     },
     "girr_vega": {
+      "default": [],
       "items": {
         "maxItems": 4,
         "minItems": 4,
@@ -769,6 +794,7 @@
       "type": "array"
     },
     "girr_xccy_basis_delta": {
+      "default": [],
       "items": {
         "maxItems": 2,
         "minItems": 2,
@@ -786,6 +812,7 @@
       "type": "array"
     },
     "rrao_exotic_notionals": {
+      "default": [],
       "items": {
         "$ref": "#/$defs/RraoPosition"
       },
@@ -793,33 +820,7 @@
     }
   },
   "required": [
-    "base_currency",
-    "girr_delta",
-    "girr_inflation_delta",
-    "girr_xccy_basis_delta",
-    "girr_vega",
-    "girr_curvature",
-    "csr_nonsec_delta",
-    "csr_nonsec_vega",
-    "csr_nonsec_curvature",
-    "csr_sec_ctp_delta",
-    "csr_sec_ctp_vega",
-    "csr_sec_ctp_curvature",
-    "csr_sec_nonctp_delta",
-    "csr_sec_nonctp_vega",
-    "csr_sec_nonctp_curvature",
-    "equity_delta",
-    "equity_repo_delta",
-    "equity_vega",
-    "equity_curvature",
-    "commodity_delta",
-    "commodity_vega",
-    "commodity_curvature",
-    "fx_delta",
-    "fx_vega",
-    "fx_curvature",
-    "drc_positions",
-    "rrao_exotic_notionals"
+    "base_currency"
   ],
   "title": "FrtbSensitivities",
   "type": "object"

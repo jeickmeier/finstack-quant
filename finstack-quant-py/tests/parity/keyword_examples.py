@@ -456,6 +456,10 @@ def _margin(calls: _Calls) -> None:
         margin.OtcMarginSpec.bilateral_simm(csa).with_simm_credit_classification,
         margin.SimmCreditClassification.non_qualifying(),
     )
+    calls(margin.OtcMarginSpec.usd_bilateral, "USD-OIS")
+    calls(margin.SimmCalculator().with_mpor, 20)
+    calls(margin.MarginFundingSpread.flat, 50.0)
+    calls(margin.MarginFundingSpread.dated, [("2025-01-01", 35.0), ("2026-01-01", 50.0)])
     calls(margin.SimmCalculator().calculate_from_sensitivities(simm, "USD", "2025-01-15").breakdown_amount, "IR_Delta")
 
 

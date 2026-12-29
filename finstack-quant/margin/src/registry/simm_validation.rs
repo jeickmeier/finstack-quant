@@ -1,9 +1,9 @@
 //! SIMM parameter-table completeness and PSD correlation validation.
 
+use finstack_quant_core::validation::{validate_f64_non_negative, validate_f64_positive};
 use finstack_quant_core::{Error, FxHashMap, Result};
 
 use super::types::SimmParams;
-use super::validation::validate_non_negative;
 use crate::SimmVersion;
 use crate::types::{SimmCreditSector, SimmRiskClass, ordered_pair, ordered_tenor_pair};
 
@@ -140,13 +140,20 @@ pub(crate) fn validate_simm_params(p: &SimmParams) -> Result<()> {
         }
     }
     for (field, value) in [
+        (
+            "ir_inter_currency_correlation",
+            p.ir_inter_currency_correlation,
+        ),
         ("ir_subcurve_correlation", p.ir_subcurve_correlation),
+        ("fx_intra_bucket_correlation", p.fx_intra_bucket_correlation),
         ("fx_regular_high_correlation", p.fx_regular_high_correlation),
         ("fx_high_high_correlation", p.fx_high_high_correlation),
+        ("fx_vega_correlation", p.fx_vega_correlation),
         ("cq_same_issuer_correlation", p.cq_same_issuer_correlation),
+        ("cq_intra_bucket_correlation", p.cq_intra_bucket_correlation),
         ("credit_residual_correlation", p.credit_residual_correlation),
     ] {
-        if !(-1.0..=1.0).contains(&value) {
+        if !value.is_finite() || !(-1.0..=1.0).contains(&value) {
             return Err(Error::Validation(format!("simm.{field} must be in [-1,1]")));
         }
     }
@@ -200,20 +207,15 @@ pub(crate) fn validate_simm_params(p: &SimmParams) -> Result<()> {
             sample
         )));
     }
-    validate_non_negative("simm.cnq_delta_weight", p.cnq_delta_weight)?;
-    validate_non_negative("simm.equity_delta_weight", p.equity_delta_weight)?;
-    validate_non_negative("simm.fx_delta_weight", p.fx_delta_weight)?;
-    if !(-1.0..=1.0).contains(&p.fx_intra_bucket_correlation) {
-        return Err(Error::Validation(
-            "simm.fx_intra_bucket_correlation must be in [-1,1]".to_string(),
-        ));
-    }
-    validate_non_negative("simm.ir_vega_weight", p.ir_vega_weight)?;
-    validate_non_negative("simm.cq_vega_weight", p.cq_vega_weight)?;
-    validate_non_negative("simm.cnq_vega_weight", p.cnq_vega_weight)?;
-    validate_non_negative("simm.equity_vega_weight", p.equity_vega_weight)?;
-    validate_non_negative("simm.fx_vega_weight", p.fx_vega_weight)?;
-    validate_non_negative("simm.commodity_vega_weight", p.commodity_vega_weight)?;
+    validate_f64_non_negative(p.cnq_delta_weight, "simm.cnq_delta_weight")?;
+    validate_f64_non_negative(p.equity_delta_weight, "simm.equity_delta_weight")?;
+    validate_f64_non_negative(p.fx_delta_weight, "simm.fx_delta_weight")?;
+    validate_f64_non_negative(p.ir_vega_weight, "simm.ir_vega_weight")?;
+    validate_f64_non_negative(p.cq_vega_weight, "simm.cq_vega_weight")?;
+    validate_f64_non_negative(p.cnq_vega_weight, "simm.cnq_vega_weight")?;
+    validate_f64_non_negative(p.equity_vega_weight, "simm.equity_vega_weight")?;
+    validate_f64_non_negative(p.fx_vega_weight, "simm.fx_vega_weight")?;
+    validate_f64_non_negative(p.commodity_vega_weight, "simm.commodity_vega_weight")?;
     validate_cq_tables(p)?;
     validate_simm_correlations_psd(p)?;
     Ok(())
@@ -228,7 +230,7 @@ pub(super) fn validate_cq_tables(p: &SimmParams) -> Result<()> {
                 p.version
             ))
         })?;
-        validate_non_negative(&format!("simm.cq_bucket_weights[{sector:?}]"), weight)?;
+        validate_f64_non_negative(weight, &format!("simm.cq_bucket_weights[{sector:?}]"))?;
 
         let threshold = p
             .cq_concentration_thresholds
@@ -240,9 +242,9 @@ pub(super) fn validate_cq_tables(p: &SimmParams) -> Result<()> {
                     p.version
                 ))
             })?;
-        validate_non_negative(
-            &format!("simm.cq_concentration_thresholds[{sector:?}]"),
+        validate_f64_positive(
             threshold,
+            &format!("simm.cq_concentration_thresholds[{sector:?}]"),
         )?;
     }
 
@@ -283,16 +285,15 @@ pub(super) fn validate_cq_tables(p: &SimmParams) -> Result<()> {
 /// 3. `cq_inter_bucket_correlations` — full credit-qualifying bucket matrix across
 ///    `SimmCreditSector`.
 ///
-/// Missing off-diagonal entries are filled with the calculator's own fallback
-/// value (see `SimmParams::correlation` / `cq_inter_bucket_correlation`) so the
-/// validated matrix is the one the calculator will actually observe at runtime.
+/// Every consumed off-diagonal entry must be explicitly present and finite in
+/// `[-1, 1]`; missing pairs return a typed validation error rather than
+/// falling back to synthetic defaults.
 pub(super) fn validate_simm_correlations_psd(p: &SimmParams) -> Result<()> {
     use crate::types::SimmRiskClass::{
         Commodity, CreditNonQualifying, CreditQualifying, Equity, Fx, InterestRate,
     };
 
-    // 1. Cross-risk-class matrix (6x6). Missing pairs fall back to 1.0 per the
-    //    calculator's `SimmParams::correlation` — validate the effective matrix.
+    // 1. Cross-risk-class matrix (6x6). All 15 unordered pairs are required.
     let risk_classes = [
         InterestRate,
         CreditQualifying,
@@ -307,32 +308,29 @@ pub(super) fn validate_simm_correlations_psd(p: &SimmParams) -> Result<()> {
         p.version,
         |a, b| {
             let key = ordered_pair(*a, *b);
-            p.risk_class_correlations.get(&key).copied().unwrap_or(1.0)
+            p.risk_class_correlations.get(&key).copied().ok_or_else(|| {
+                Error::Validation(format!(
+                    "SIMM registry {:?}: risk_class_correlations missing ({a:?},{b:?})",
+                    p.version
+                ))
+            })
         },
     )?;
 
-    // 2. IR tenor correlations — all pairs are guaranteed present by
-    //    `validate_simm_params`; the fallback keeps this lower-level matrix
-    //    validator independently total.
-    let tenors: Vec<&str> = p
-        .ir_delta_weights
-        .keys()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
-    let mut tenors_sorted = tenors.clone();
-    tenors_sorted.sort_unstable();
-    validate_dense_correlation_matrix(
-        &tenors_sorted,
-        "ir_tenor_correlations",
-        p.version,
-        |a, b| {
-            let key = ordered_tenor_pair(a, b);
-            p.ir_tenor_correlations.get(&key).copied().unwrap_or(1.0)
-        },
-    )?;
+    // 2. IR tenor correlations — all unordered pairs over the IR tenor set are required.
+    let mut tenors: Vec<&str> = p.ir_delta_weights.keys().map(String::as_str).collect();
+    tenors.sort_unstable();
+    validate_dense_correlation_matrix(&tenors, "ir_tenor_correlations", p.version, |a, b| {
+        let key = ordered_tenor_pair(a, b);
+        p.ir_tenor_correlations.get(&key).copied().ok_or_else(|| {
+            Error::Validation(format!(
+                "SIMM registry {:?}: ir_tenor_correlations missing ({a},{b})",
+                p.version
+            ))
+        })
+    })?;
 
-    // 3. CQ inter-bucket correlations over the full v2.6 bucket set.
-    //    Missing legacy pairs are treated as uncorrelated.
+    // 3. CQ inter-bucket correlations over the full v2.6 bucket set (all 78 pairs required).
     let sectors = simm_cq_validation_sectors();
     validate_dense_correlation_matrix(
         &sectors,
@@ -343,7 +341,12 @@ pub(super) fn validate_simm_correlations_psd(p: &SimmParams) -> Result<()> {
             p.cq_inter_bucket_correlations
                 .get(&key)
                 .copied()
-                .unwrap_or(0.0)
+                .ok_or_else(|| {
+                    Error::Validation(format!(
+                        "SIMM registry {:?}: cq_inter_bucket_correlations missing ({a:?},{b:?})",
+                        p.version
+                    ))
+                })
         },
     )?;
 
@@ -389,7 +392,7 @@ pub(super) fn validate_dense_correlation_matrix<T, F>(
     lookup: F,
 ) -> Result<()>
 where
-    F: Fn(&T, &T) -> f64,
+    F: Fn(&T, &T) -> Result<f64>,
 {
     let n = keys.len();
     if n < 2 {
@@ -399,7 +402,12 @@ where
     for (i, a) in keys.iter().enumerate() {
         matrix[i * n + i] = 1.0;
         for (j, b) in keys.iter().enumerate().skip(i + 1) {
-            let rho = lookup(a, b);
+            let rho = lookup(a, b)?;
+            if !rho.is_finite() || !(-1.0..=1.0).contains(&rho) {
+                return Err(Error::Validation(format!(
+                    "SIMM registry {version:?}: {matrix_name} contains out-of-range or non-finite correlation {rho}"
+                )));
+            }
             matrix[i * n + j] = rho;
             matrix[j * n + i] = rho;
         }
@@ -410,7 +418,3 @@ where
         ))
     })
 }
-
-// Generic numeric range validators live in `registry::validation`.
-
-// Convenience helpers for constructing Money amounts from defaults

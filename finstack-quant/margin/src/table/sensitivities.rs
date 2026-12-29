@@ -243,33 +243,67 @@ fn rows_to_table(rows: Vec<SensitivityRow>, layout: Layout) -> Result<TableEnvel
     let mut risk_class = Vec::with_capacity(n);
     let mut bucket = Vec::with_capacity(n);
     let mut tenor = Vec::with_capacity(n);
-    let mut curve_id = Vec::with_capacity(n);
-    let mut expiry_tenor = Vec::with_capacity(n);
     let mut issuer = Vec::with_capacity(n);
     let mut kind = Vec::with_capacity(n);
     let mut amount = Vec::with_capacity(n);
-    let mut sector = Vec::with_capacity(n);
-    let mut seniority = Vec::with_capacity(n);
-    let mut maturity_years = Vec::with_capacity(n);
-    let mut pnl_adjustment = Vec::with_capacity(n);
-    for row in rows {
-        risk_class.push(row.risk_class);
-        bucket.push(row.bucket);
-        tenor.push(row.tenor);
-        curve_id.push(row.curve_id);
-        expiry_tenor.push(row.expiry_tenor);
-        issuer.push(row.issuer);
-        kind.push(row.kind);
-        amount.push(row.amount);
-        sector.push(row.sector);
-        seniority.push(row.seniority);
-        maturity_years.push(row.maturity_years);
-        pnl_adjustment.push(row.pnl_adjustment);
-    }
     let dimension = |name: &str, data: TableColumnData| {
         TableColumn::new(name, data).with_role(TableColumnRole::Dimension)
     };
-    let mut columns = vec![
+    let mut extra_columns = match layout {
+        Layout::Frtb => {
+            let mut curve_id = Vec::with_capacity(n);
+            let mut sector = Vec::with_capacity(n);
+            let mut seniority = Vec::with_capacity(n);
+            let mut maturity_years = Vec::with_capacity(n);
+            let mut pnl_adjustment = Vec::with_capacity(n);
+            for row in rows {
+                risk_class.push(row.risk_class);
+                bucket.push(row.bucket);
+                tenor.push(row.tenor);
+                issuer.push(row.issuer);
+                kind.push(row.kind);
+                amount.push(row.amount);
+                curve_id.push(row.curve_id);
+                sector.push(row.sector);
+                seniority.push(row.seniority);
+                maturity_years.push(row.maturity_years);
+                pnl_adjustment.push(row.pnl_adjustment);
+            }
+            vec![
+                dimension("curve_id", TableColumnData::NullableString(curve_id)),
+                dimension("sector", TableColumnData::NullableString(sector)),
+                dimension("seniority", TableColumnData::NullableString(seniority)),
+                TableColumn::new(
+                    "maturity_years",
+                    TableColumnData::NullableFloat64(maturity_years),
+                )
+                .with_role(TableColumnRole::Measure),
+                TableColumn::new(
+                    "pnl_adjustment",
+                    TableColumnData::NullableFloat64(pnl_adjustment),
+                )
+                .with_role(TableColumnRole::Measure),
+            ]
+        }
+        Layout::Simm => {
+            let mut expiry_tenor = Vec::with_capacity(n);
+            for row in rows {
+                risk_class.push(row.risk_class);
+                bucket.push(row.bucket);
+                tenor.push(row.tenor);
+                issuer.push(row.issuer);
+                kind.push(row.kind);
+                amount.push(row.amount);
+                expiry_tenor.push(row.expiry_tenor);
+            }
+            vec![dimension(
+                "expiry_tenor",
+                TableColumnData::NullableString(expiry_tenor),
+            )]
+        }
+    };
+    let mut columns = Vec::with_capacity(6 + extra_columns.len());
+    columns.extend([
         dimension("risk_class", TableColumnData::String(risk_class)),
         dimension("bucket", TableColumnData::NullableString(bucket)),
         dimension("tenor", TableColumnData::NullableString(tenor)),
@@ -277,40 +311,8 @@ fn rows_to_table(rows: Vec<SensitivityRow>, layout: Layout) -> Result<TableEnvel
         dimension("kind", TableColumnData::String(kind)),
         TableColumn::new("amount", TableColumnData::Float64(amount))
             .with_role(TableColumnRole::Measure),
-    ];
-    match layout {
-        Layout::Frtb => {
-            columns.push(dimension(
-                "curve_id",
-                TableColumnData::NullableString(curve_id),
-            ));
-            columns.push(dimension("sector", TableColumnData::NullableString(sector)));
-            columns.push(dimension(
-                "seniority",
-                TableColumnData::NullableString(seniority),
-            ));
-            columns.push(
-                TableColumn::new(
-                    "maturity_years",
-                    TableColumnData::NullableFloat64(maturity_years),
-                )
-                .with_role(TableColumnRole::Measure),
-            );
-            columns.push(
-                TableColumn::new(
-                    "pnl_adjustment",
-                    TableColumnData::NullableFloat64(pnl_adjustment),
-                )
-                .with_role(TableColumnRole::Measure),
-            );
-        }
-        Layout::Simm => {
-            columns.push(dimension(
-                "expiry_tenor",
-                TableColumnData::NullableString(expiry_tenor),
-            ));
-        }
-    }
+    ]);
+    columns.append(&mut extra_columns);
     TableEnvelope::new(columns, Default::default())
 }
 
@@ -607,13 +609,17 @@ impl FrtbSensitivities {
     /// # Errors
     ///
     /// Returns [`Error::Validation`] for an unknown `(risk_class, kind)`, a
-    /// missing column the row needs, a non-numeric bucket, an unknown
-    /// currency code, a malformed `"A/B"` pair, or an unknown DRC label.
+    /// missing column the row needs, a non-numeric or unsupported bucket, an
+    /// unsupported tenor for the risk class, an unknown currency code, a
+    /// malformed, self-paired, or conflicting reciprocal `"A/B"` FX pair, a
+    /// blank identifier, a non-finite amount or sum, or an invalid DRC/RRAO
+    /// record.
     pub fn from_rows(base_currency: Currency, rows: &[SensitivityRow]) -> Result<Self> {
         let mut sens = Self::new(base_currency);
         for row in rows {
             sens.add_row(row)?;
         }
+        sens.validate()?;
         Ok(sens)
     }
 
@@ -626,18 +632,18 @@ impl FrtbSensitivities {
             "girr" => {
                 let ccy = row.issuer_currency()?;
                 match (row.kind.as_str(), curvature) {
-                    (_, Some((up, down))) => self.add_girr_curvature(ccy, up, down),
+                    (_, Some((up, down))) => self.add_girr_curvature(ccy, up, down)?,
                     ("delta", _) => self.add_girr_delta(
                         ccy,
                         row.need(&row.curve_id, "curve_id")?,
                         row.tenor()?,
                         amount,
                     )?,
-                    ("inflation_delta", _) => self.add_girr_inflation_delta(ccy, amount),
-                    ("xccy_basis_delta", _) => self.add_girr_xccy_basis_delta(ccy, amount),
+                    ("inflation_delta", _) => self.add_girr_inflation_delta(ccy, amount)?,
+                    ("xccy_basis_delta", _) => self.add_girr_xccy_basis_delta(ccy, amount)?,
                     ("vega", _) => {
                         let (option_maturity, underlying_tenor) = row.tenor_pair()?;
-                        self.add_girr_vega(ccy, option_maturity, underlying_tenor, amount);
+                        self.add_girr_vega(ccy, option_maturity, underlying_tenor, amount)?;
                     }
                     _ => return unsupported(),
                 }
@@ -647,44 +653,44 @@ impl FrtbSensitivities {
                 let bucket = row.bucket_index()?;
                 match (row.risk_class.as_str(), row.kind.as_str(), curvature) {
                     ("csr_non_sec", _, Some((up, down))) => {
-                        self.add_csr_nonsec_curvature(name, bucket, up, down);
+                        self.add_csr_nonsec_curvature(name, bucket, up, down)?;
                     }
                     ("csr_sec_ctp", _, Some((up, down))) => {
-                        self.add_csr_sec_ctp_curvature(name, bucket, up, down);
+                        self.add_csr_sec_ctp_curvature(name, bucket, up, down)?;
                     }
                     ("csr_sec_non_ctp", _, Some((up, down))) => {
-                        self.add_csr_sec_nonctp_curvature(name, bucket, up, down);
+                        self.add_csr_sec_nonctp_curvature(name, bucket, up, down)?;
                     }
                     ("commodity", _, Some((up, down))) => {
-                        self.add_commodity_curvature(name, bucket, up, down);
+                        self.add_commodity_curvature(name, bucket, up, down)?;
                     }
                     ("csr_non_sec", "delta", _) => {
                         let (tenor, basis) = row.tenor_pair()?;
-                        self.add_csr_nonsec_delta(name, bucket, tenor, basis, amount);
+                        self.add_csr_nonsec_delta(name, bucket, tenor, basis, amount)?;
                     }
                     ("csr_sec_ctp", "delta", _) => {
                         let (tenor, basis) = row.tenor_pair()?;
-                        self.add_csr_sec_ctp_delta(name, bucket, tenor, basis, amount);
+                        self.add_csr_sec_ctp_delta(name, bucket, tenor, basis, amount)?;
                     }
                     ("csr_sec_non_ctp", "delta", _) => {
                         let (tenor, basis) = row.tenor_pair()?;
-                        self.add_csr_sec_nonctp_delta(name, bucket, tenor, basis, amount);
+                        self.add_csr_sec_nonctp_delta(name, bucket, tenor, basis, amount)?;
                     }
                     ("commodity", "delta", _) => {
                         let (tenor, basis) = row.tenor_pair()?;
-                        self.add_commodity_delta(name, bucket, tenor, basis, amount);
+                        self.add_commodity_delta(name, bucket, tenor, basis, amount)?;
                     }
                     ("csr_non_sec", "vega", _) => {
-                        self.add_csr_nonsec_vega(name, bucket, row.tenor()?, amount);
+                        self.add_csr_nonsec_vega(name, bucket, row.tenor()?, amount)?;
                     }
                     ("csr_sec_ctp", "vega", _) => {
-                        self.add_csr_sec_ctp_vega(name, bucket, row.tenor()?, amount);
+                        self.add_csr_sec_ctp_vega(name, bucket, row.tenor()?, amount)?;
                     }
                     ("csr_sec_non_ctp", "vega", _) => {
-                        self.add_csr_sec_nonctp_vega(name, bucket, row.tenor()?, amount);
+                        self.add_csr_sec_nonctp_vega(name, bucket, row.tenor()?, amount)?;
                     }
                     ("commodity", "vega", _) => {
-                        self.add_commodity_vega(name, bucket, row.tenor()?, amount);
+                        self.add_commodity_vega(name, bucket, row.tenor()?, amount)?;
                     }
                     _ => return unsupported(),
                 }
@@ -693,19 +699,23 @@ impl FrtbSensitivities {
                 let underlier = row.issuer()?;
                 let bucket = row.bucket_index()?;
                 match (row.kind.as_str(), curvature) {
-                    (_, Some((up, down))) => self.add_equity_curvature(underlier, bucket, up, down),
-                    ("delta", _) => self.add_equity_delta(underlier, bucket, amount),
-                    ("repo_delta", _) => self.add_equity_repo_delta(underlier, bucket, amount),
-                    ("vega", _) => self.add_equity_vega(underlier, bucket, row.tenor()?, amount),
+                    (_, Some((up, down))) => {
+                        self.add_equity_curvature(underlier, bucket, up, down)?;
+                    }
+                    ("delta", _) => self.add_equity_delta(underlier, bucket, amount)?,
+                    ("repo_delta", _) => self.add_equity_repo_delta(underlier, bucket, amount)?,
+                    ("vega", _) => {
+                        self.add_equity_vega(underlier, bucket, row.tenor()?, amount)?;
+                    }
                     _ => return unsupported(),
                 }
             }
             "fx" => {
                 let (ccy1, ccy2) = row.issuer_pair()?;
                 match (row.kind.as_str(), curvature) {
-                    (_, Some((up, down))) => self.add_fx_curvature(ccy1, ccy2, up, down),
-                    ("delta", _) => self.add_fx_delta(ccy1, ccy2, amount),
-                    ("vega", _) => self.add_fx_vega(ccy1, ccy2, row.tenor()?, amount),
+                    (_, Some((up, down))) => self.add_fx_curvature(ccy1, ccy2, up, down)?,
+                    ("delta", _) => self.add_fx_delta(ccy1, ccy2, amount)?,
+                    ("vega", _) => self.add_fx_vega(ccy1, ccy2, row.tenor()?, amount)?,
                     _ => return unsupported(),
                 }
             }
@@ -724,7 +734,7 @@ impl FrtbSensitivities {
                     sector: serde_parse(row.need(&row.sector, "sector")?)?,
                     seniority: serde_parse(row.need(&row.seniority, "seniority")?)?,
                     pnl_adjustment: row.pnl_adjustment.unwrap_or(0.0),
-                });
+                })?;
             }
             "rrao" => {
                 let is_exotic = match row.kind.as_str() {
@@ -732,7 +742,7 @@ impl FrtbSensitivities {
                     "other_notional" => false,
                     _ => return unsupported(),
                 };
-                self.add_rrao_position(row.issuer()?, amount, is_exotic);
+                self.add_rrao_position(row.issuer()?, amount, is_exotic)?;
             }
             _ => return unsupported(),
         }
@@ -742,9 +752,10 @@ impl FrtbSensitivities {
     /// Export every sensitivity as one long-format table.
     ///
     /// Columns: `risk_class`, `bucket`, `tenor`, `issuer`, `kind`, `amount`,
-    /// then the DRC columns `sector`, `seniority`,
-    /// `maturity_years`, `pnl_adjustment` (null on non-DRC rows). The rows
-    /// are [`Self::to_rows`]; an empty container still yields every column.
+    /// `curve_id` (null except on ordinary GIRR delta rows), then the DRC
+    /// columns `sector`, `seniority`, `maturity_years`, `pnl_adjustment` (null
+    /// on non-DRC rows). The rows are [`Self::to_rows`]; an empty container
+    /// still yields every column.
     ///
     /// # Errors
     ///
@@ -943,13 +954,17 @@ impl SimmSensitivities {
     ///
     /// Returns [`Error::Validation`] for an unknown `(risk_class, kind)`, a
     /// missing column the row needs, an unknown currency, credit sector or
-    /// risk class label, a malformed `"CCY1/CCY2"` pair, or a curvature row
-    /// that fails [`SimmCurvatureSensitivity::validate`].
+    /// risk class label, a malformed `"CCY1/CCY2"` pair, a curvature row
+    /// that fails [`SimmCurvatureSensitivity::validate`], or any container
+    /// validation failure from [`SimmSensitivities::validate`] (including
+    /// unsupported IR/credit tenors, same-currency FX vega pairs, unknown
+    /// commodity buckets, blank identifiers, or non-finite amounts/sums).
     pub fn from_rows(base_currency: Currency, rows: &[SensitivityRow]) -> Result<Self> {
         let mut sens = Self::new(base_currency);
         for row in rows {
             sens.add_row(row)?;
         }
+        sens.validate()?;
         Ok(sens)
     }
 
@@ -1082,29 +1097,52 @@ mod tests {
         let mut sens = FrtbSensitivities::new(Currency::EUR);
         sens.add_girr_delta(Currency::USD, "USD-OIS", "5Y", 25_000.0)
             .expect("valid GIRR delta");
-        sens.add_girr_inflation_delta(Currency::USD, 1_000.0);
-        sens.add_girr_xccy_basis_delta(Currency::EUR, 500.0);
-        sens.add_girr_vega(Currency::USD, "1Y", "5Y", 2_000.0);
-        sens.add_girr_curvature(Currency::USD, 300.0, -200.0);
-        sens.add_csr_nonsec_delta("ACME", 3, "5Y", "bond", 4_000.0);
-        sens.add_csr_nonsec_vega("ACME", 3, "1Y", 400.0);
-        sens.add_csr_nonsec_curvature("ACME", 3, 50.0, -40.0);
-        sens.add_csr_sec_ctp_delta("CDX-T", 1, "5Y", "bond", 1_000.0);
-        sens.add_csr_sec_ctp_vega("CDX-T", 1, "1Y", 100.0);
-        sens.add_csr_sec_ctp_curvature("CDX-T", 1, 10.0, -8.0);
-        sens.add_csr_sec_nonctp_delta("ABS-1", 1, "5Y", "bond", 1_000.0);
-        sens.add_csr_sec_nonctp_vega("ABS-1", 1, "1Y", 100.0);
-        sens.add_csr_sec_nonctp_curvature("ABS-1", 1, 10.0, -8.0);
-        sens.add_equity_delta("ACME", 1, 12_000.0);
-        sens.add_equity_repo_delta("ACME", 1, 1_000.0);
-        sens.add_equity_vega("ACME", 1, "1Y", 600.0);
-        sens.add_equity_curvature("ACME", 1, 70.0, -60.0);
-        sens.add_commodity_delta("WTI", 2, "1Y", "cushing", 3_000.0);
-        sens.add_commodity_vega("WTI", 2, "1Y", 300.0);
-        sens.add_commodity_curvature("WTI", 2, 30.0, -20.0);
-        sens.add_fx_delta(Currency::EUR, Currency::USD, 9_000.0);
-        sens.add_fx_vega(Currency::EUR, Currency::USD, "1Y", 900.0);
-        sens.add_fx_curvature(Currency::EUR, Currency::USD, 90.0, -80.0);
+        sens.add_girr_inflation_delta(Currency::USD, 1_000.0)
+            .expect("valid GIRR inflation delta");
+        sens.add_girr_xccy_basis_delta(Currency::EUR, 500.0)
+            .expect("valid GIRR xccy basis delta");
+        sens.add_girr_vega(Currency::USD, "1Y", "5Y", 2_000.0)
+            .expect("valid GIRR vega");
+        sens.add_girr_curvature(Currency::USD, 300.0, -200.0)
+            .expect("valid GIRR curvature");
+        sens.add_csr_nonsec_delta("ACME", 3, "5Y", "bond", 4_000.0)
+            .expect("valid CSR non-sec delta");
+        sens.add_csr_nonsec_vega("ACME", 3, "1Y", 400.0)
+            .expect("valid CSR non-sec vega");
+        sens.add_csr_nonsec_curvature("ACME", 3, 50.0, -40.0)
+            .expect("valid CSR non-sec curvature");
+        sens.add_csr_sec_ctp_delta("CDX-T", 1, "5Y", "bond", 1_000.0)
+            .expect("valid CSR sec CTP delta");
+        sens.add_csr_sec_ctp_vega("CDX-T", 1, "1Y", 100.0)
+            .expect("valid CSR sec CTP vega");
+        sens.add_csr_sec_ctp_curvature("CDX-T", 1, 10.0, -8.0)
+            .expect("valid CSR sec CTP curvature");
+        sens.add_csr_sec_nonctp_delta("ABS-1", 1, "5Y", "bond", 1_000.0)
+            .expect("valid CSR sec non-CTP delta");
+        sens.add_csr_sec_nonctp_vega("ABS-1", 1, "1Y", 100.0)
+            .expect("valid CSR sec non-CTP vega");
+        sens.add_csr_sec_nonctp_curvature("ABS-1", 1, 10.0, -8.0)
+            .expect("valid CSR sec non-CTP curvature");
+        sens.add_equity_delta("ACME", 1, 12_000.0)
+            .expect("valid equity delta");
+        sens.add_equity_repo_delta("ACME", 1, 1_000.0)
+            .expect("valid equity repo delta");
+        sens.add_equity_vega("ACME", 1, "1Y", 600.0)
+            .expect("valid equity vega");
+        sens.add_equity_curvature("ACME", 1, 70.0, -60.0)
+            .expect("valid equity curvature");
+        sens.add_commodity_delta("WTI", 2, "1Y", "cushing", 3_000.0)
+            .expect("valid commodity delta");
+        sens.add_commodity_vega("WTI", 2, "1Y", 300.0)
+            .expect("valid commodity vega");
+        sens.add_commodity_curvature("WTI", 2, 30.0, -20.0)
+            .expect("valid commodity curvature");
+        sens.add_fx_delta(Currency::EUR, Currency::USD, 9_000.0)
+            .expect("valid FX delta");
+        sens.add_fx_vega(Currency::EUR, Currency::USD, "1Y", 900.0)
+            .expect("valid FX vega");
+        sens.add_fx_curvature(Currency::EUR, Currency::USD, 90.0, -80.0)
+            .expect("valid FX curvature");
         sens.add_drc_position(DrcPosition {
             maturity_years: 0.5,
             issuer: "ACME".to_string(),
@@ -1113,9 +1151,12 @@ mod tests {
             sector: DrcSector::Corporate,
             seniority: DrcSeniority::SeniorUnsecured,
             pnl_adjustment: -2_500.0,
-        });
-        sens.add_rrao_position("EXOTIC-1", 5_000_000.0, true);
-        sens.add_rrao_position("PLAIN-1", 5_000_000.0, false);
+        })
+        .expect("valid DRC position");
+        sens.add_rrao_position("EXOTIC-1", 5_000_000.0, true)
+            .expect("valid exotic RRAO");
+        sens.add_rrao_position("PLAIN-1", 5_000_000.0, false)
+            .expect("valid other RRAO");
         sens
     }
 
@@ -1153,6 +1194,61 @@ mod tests {
     }
 
     #[test]
+    fn frtb_from_rows_enforces_tenor_grids_fx_pairs_and_validation() {
+        // Commodity delta admits 0Y spot.
+        let spot_cmd = SensitivityRow::new(
+            "commodity",
+            "delta",
+            Some("WTI".into()),
+            Some("2".into()),
+            Some("0Y/cushing".into()),
+            1_000.0,
+        );
+        let parsed = FrtbSensitivities::from_rows(Currency::USD, &[spot_cmd]).expect("0Y spot");
+        assert_eq!(parsed.commodity_delta.len(), 1);
+
+        // CSR delta rejects 2Y; vega rejects 0.25Y; FX rejects USD/USD and reciprocal pairs.
+        let bad_csr = SensitivityRow::new(
+            "csr_non_sec",
+            "delta",
+            Some("ACME".into()),
+            Some("3".into()),
+            Some("2Y/bond".into()),
+            100.0,
+        );
+        assert!(FrtbSensitivities::from_rows(Currency::USD, &[bad_csr]).is_err());
+
+        let bad_vega = SensitivityRow::new(
+            "equity",
+            "vega",
+            Some("ACME".into()),
+            Some("1".into()),
+            Some("0.25Y".into()),
+            100.0,
+        );
+        assert!(FrtbSensitivities::from_rows(Currency::USD, &[bad_vega]).is_err());
+
+        let self_fx = SensitivityRow::new("fx", "delta", Some("USD/USD".into()), None, None, 100.0);
+        assert!(FrtbSensitivities::from_rows(Currency::USD, &[self_fx]).is_err());
+
+        let fx_eur_usd =
+            SensitivityRow::new("fx", "delta", Some("EUR/USD".into()), None, None, 100.0);
+        let fx_usd_eur =
+            SensitivityRow::new("fx", "delta", Some("USD/EUR".into()), None, None, 50.0);
+        assert!(FrtbSensitivities::from_rows(Currency::USD, &[fx_eur_usd, fx_usd_eur]).is_err());
+
+        let nan_eq = SensitivityRow::new(
+            "equity",
+            "delta",
+            Some("ACME".into()),
+            Some("1".into()),
+            None,
+            f64::NAN,
+        );
+        assert!(FrtbSensitivities::from_rows(Currency::USD, &[nan_eq]).is_err());
+    }
+
+    #[test]
     fn simm_from_rows_inverts_to_rows() {
         let mut sens = SimmSensitivities::new(Currency::USD);
         sens.add_ir_delta(Currency::USD, "5Y", 1_000.0);
@@ -1178,5 +1274,56 @@ mod tests {
         let rows = sens.to_rows().expect("rows");
         let restored = SimmSensitivities::from_rows(Currency::USD, &rows).expect("from_rows");
         assert_eq!(restored, sens);
+    }
+
+    #[test]
+    fn simm_from_rows_validates_credit_tenors_fx_vega_buckets_and_amounts() {
+        let bad_credit_tenor = SensitivityRow::new(
+            "credit_qualifying",
+            "delta",
+            Some("BANK".into()),
+            Some("financial".into()),
+            Some("6M".into()),
+            100.0,
+        );
+        assert!(SimmSensitivities::from_rows(Currency::USD, &[bad_credit_tenor]).is_err());
+
+        let bad_cnq_tenor = SensitivityRow::new(
+            "credit_non_qualifying",
+            "delta",
+            Some("RMBS".into()),
+            None,
+            Some("20Y".into()),
+            100.0,
+        );
+        assert!(SimmSensitivities::from_rows(Currency::USD, &[bad_cnq_tenor]).is_err());
+
+        let same_fx_vega =
+            SensitivityRow::new("fx", "vega", Some("USD/USD".into()), None, None, 100.0);
+        assert!(SimmSensitivities::from_rows(Currency::USD, &[same_fx_vega]).is_err());
+
+        let bad_commodity_bucket = SensitivityRow::new(
+            "commodity",
+            "delta",
+            None,
+            Some("bucket 18".into()),
+            None,
+            100.0,
+        );
+        assert!(SimmSensitivities::from_rows(Currency::USD, &[bad_commodity_bucket]).is_err());
+
+        let blank_equity =
+            SensitivityRow::new("equity", "delta", Some("   ".into()), None, None, 100.0);
+        assert!(SimmSensitivities::from_rows(Currency::USD, &[blank_equity]).is_err());
+
+        let nan_ir = SensitivityRow::new(
+            "interest_rate",
+            "delta",
+            Some("USD".into()),
+            None,
+            Some("5Y".into()),
+            f64::NAN,
+        );
+        assert!(SimmSensitivities::from_rows(Currency::USD, &[nan_ir]).is_err());
     }
 }

@@ -1,9 +1,9 @@
 //! Historical SIMM v2.6 paragraph 11: scale expiries before factor netting.
 
 use super::calculator::SimmCalculator;
-use super::params::SIMM_CURVATURE_Z;
+use super::params::{SIMM_CURVATURE_Z, clamp_signed_sum, curvature_component_label};
+use crate::aggregation::{correlated_norm, inter_bucket_pairwise};
 use crate::calculators::traits::{SimmBucketDetail, SimmComponentDetail, SimmWeightedSensitivity};
-use crate::regulatory::frtb::aggregation::{correlated_norm, inter_bucket_pairwise};
 use crate::types::simm_curvature::{fx_pair, tenor_days};
 use crate::types::{SimmCreditSector, SimmRiskClass};
 use crate::types::{SimmCurvatureSensitivity, commodity_bucket_id, ordered_tenor_pair};
@@ -26,12 +26,26 @@ struct BucketMargin {
 }
 
 fn curvature_charge(sum: f64, absolute_sum: f64, norm: f64) -> f64 {
+    if !sum.is_finite() || !absolute_sum.is_finite() || !norm.is_finite() {
+        return f64::NAN;
+    }
     if absolute_sum == 0.0 {
         return 0.0;
     }
-    let theta = (sum / absolute_sum).min(0.0);
+    let ratio = sum / absolute_sum;
+    if !ratio.is_finite() {
+        return f64::NAN;
+    }
+    let theta = ratio.min(0.0);
     let lambda = (SIMM_CURVATURE_Z * SIMM_CURVATURE_Z - 1.0) * (1.0 + theta) - theta;
-    (sum + lambda * norm).max(0.0)
+    let charge = sum + lambda * norm;
+    if !charge.is_finite() {
+        f64::NAN
+    } else if charge <= 0.0 {
+        0.0
+    } else {
+        charge
+    }
 }
 
 impl SimmCalculator {
@@ -102,20 +116,27 @@ impl SimmCalculator {
         let mut by_class: FxHashMap<SimmRiskClass, Vec<BucketMargin>> = FxHashMap::default();
         let mut detail_by_class: FxHashMap<SimmRiskClass, Vec<SimmBucketDetail>> =
             FxHashMap::default();
-        let mut start = 0;
-        while start < factors.len() {
-            let first = &factors[start].0;
-            let end = factors[start..]
-                .iter()
-                .position(|(key, _)| key.class != first.class || key.bucket != first.bucket)
-                .map_or(factors.len(), |offset| start + offset);
-            let entries = &factors[start..end];
+        for entries in factors.chunk_by(|(a, _), (b, _)| a.class == b.class && a.bucket == b.bucket)
+        {
+            let Some((first, _)) = entries.first() else {
+                continue;
+            };
+            for (i, (key_i, _)) in entries.iter().enumerate() {
+                for (key_j, _) in entries.iter().skip(i + 1) {
+                    self.curvature_factor_correlation(key_i, key_j)?;
+                }
+            }
             let amounts: Vec<_> = entries.iter().map(|(_, value)| *value).collect();
             let k = correlated_norm(&amounts, |i, j| {
-                let rho = self.curvature_factor_correlation(&entries[i].0, &entries[j].0);
-                rho * rho
+                let (Some((a, _)), Some((b, _))) = (entries.get(i), entries.get(j)) else {
+                    return f64::NAN;
+                };
+                self.curvature_factor_correlation(a, b)
+                    .map(|rho| rho * rho)
+                    .unwrap_or(f64::NAN)
             });
             let sum = amounts.iter().sum::<f64>();
+            let signed = clamp_signed_sum(sum, k)?;
             if detail.is_some() {
                 detail_by_class
                     .entry(first.class)
@@ -134,17 +155,16 @@ impl SimmCalculator {
                             })
                             .collect(),
                         k,
-                        signed_sum: sum.clamp(-k, k),
+                        signed_sum: signed,
                     });
             }
             by_class.entry(first.class).or_default().push(BucketMargin {
                 bucket: first.bucket.clone(),
                 k,
-                signed: sum.clamp(-k, k),
+                signed,
                 sum,
                 absolute_sum: amounts.iter().map(|v| v.abs()).sum(),
             });
-            start = end;
         }
         let mut result = FxHashMap::default();
         for (class, buckets) in by_class {
@@ -184,8 +204,32 @@ impl SimmCalculator {
                 keys.push(key);
                 pair_inputs.push((bucket.k, bucket.signed));
             }
+            for (i, &key_i) in keys.iter().enumerate() {
+                for &key_j in keys.iter().skip(i + 1) {
+                    match (class, key_i, key_j) {
+                        (
+                            SimmRiskClass::CreditQualifying,
+                            CurvBucketKey::Sector(a),
+                            CurvBucketKey::Sector(b),
+                        ) => {
+                            self.params.cq_inter_bucket_correlation(a, b)?;
+                        }
+                        (
+                            SimmRiskClass::Commodity,
+                            CurvBucketKey::Commodity(a),
+                            CurvBucketKey::Commodity(b),
+                        ) => {
+                            self.params.commodity_inter_bucket_correlation(a, b)?;
+                        }
+                        _ => {}
+                    }
+                }
+            }
             let inter_k = inter_bucket_pairwise(&pair_inputs, |i, j| {
-                let rho = match (class, keys[i], keys[j]) {
+                let (Some(&key_i), Some(&key_j)) = (keys.get(i), keys.get(j)) else {
+                    return f64::NAN;
+                };
+                let rho = match (class, key_i, key_j) {
                     (SimmRiskClass::InterestRate, _, _) => {
                         self.params.ir_inter_currency_correlation
                     }
@@ -193,12 +237,18 @@ impl SimmCalculator {
                         SimmRiskClass::CreditQualifying,
                         CurvBucketKey::Sector(a),
                         CurvBucketKey::Sector(b),
-                    ) => self.params.cq_inter_bucket_correlation(a, b),
+                    ) => self
+                        .params
+                        .cq_inter_bucket_correlation(a, b)
+                        .unwrap_or(f64::NAN),
                     (
                         SimmRiskClass::Commodity,
                         CurvBucketKey::Commodity(a),
                         CurvBucketKey::Commodity(b),
-                    ) => self.params.commodity_inter_bucket_correlation(a, b),
+                    ) => self
+                        .params
+                        .commodity_inter_bucket_correlation(a, b)
+                        .unwrap_or(f64::NAN),
                     _ => 0.0,
                 };
                 rho * rho
@@ -214,7 +264,7 @@ impl SimmCalculator {
             }
             if let Some(sink) = detail.as_deref_mut() {
                 sink.push(SimmComponentDetail {
-                    component: format!("{class}_Curvature"),
+                    component: curvature_component_label(class).to_owned(),
                     risk_class: class,
                     historical_volatility_ratio: if class == SimmRiskClass::InterestRate {
                         self.params.ir_historical_volatility_ratio
@@ -230,37 +280,63 @@ impl SimmCalculator {
         Ok(result)
     }
 
-    fn curvature_factor_correlation(&self, a: &FactorKey, b: &FactorKey) -> f64 {
+    fn curvature_factor_correlation(&self, a: &FactorKey, b: &FactorKey) -> Result<f64> {
         match a.class {
             SimmRiskClass::InterestRate => {
                 let tenor_rho = if a.tenor == b.tenor {
                     1.0
                 } else {
-                    self.params.ir_tenor_correlations[&ordered_tenor_pair(
+                    let pair = ordered_tenor_pair(
                         a.tenor.as_deref().unwrap_or_default(),
                         b.tenor.as_deref().unwrap_or_default(),
-                    )]
+                    );
+                    self.params
+                        .ir_tenor_correlations
+                        .get(&pair)
+                        .copied()
+                        .ok_or_else(|| {
+                            Error::Validation(format!(
+                                "SIMM params missing ir_tenor_correlations for ({}, {})",
+                                pair.0, pair.1
+                            ))
+                        })?
                 };
-                tenor_rho
+                Ok(tenor_rho
                     * if a.factor == b.factor {
                         1.0
                     } else {
                         self.params.ir_subcurve_correlation
-                    }
+                    })
             }
-            SimmRiskClass::CreditQualifying => {
-                if a.bucket == "residual" {
-                    self.params.credit_residual_correlation
-                } else if a.factor == b.factor {
-                    self.params.cq_same_issuer_correlation
-                } else {
-                    self.params.cq_intra_bucket_correlation
+            SimmRiskClass::CreditQualifying => Ok(if a.bucket == "residual" {
+                self.params.credit_residual_correlation
+            } else if a.factor == b.factor {
+                self.params.cq_same_issuer_correlation
+            } else {
+                self.params.cq_intra_bucket_correlation
+            }),
+            SimmRiskClass::CreditNonQualifying => Ok(self.params.credit_residual_correlation),
+            SimmRiskClass::Equity => Ok(0.0),
+            SimmRiskClass::Commodity => self
+                .params
+                .commodity_intra_bucket_correlations
+                .get(&a.bucket)
+                .copied()
+                .ok_or_else(|| {
+                    Error::Validation(format!(
+                        "SIMM params missing commodity_intra_bucket_correlations for bucket '{}'",
+                        a.bucket
+                    ))
+                }),
+            SimmRiskClass::Fx => {
+                let rho = self.params.fx_vega_correlation;
+                if !rho.is_finite() || !(-1.0..=1.0).contains(&rho) {
+                    return Err(Error::Validation(format!(
+                        "simm.fx_vega_correlation must be in [-1,1], got {rho}"
+                    )));
                 }
+                Ok(rho)
             }
-            SimmRiskClass::CreditNonQualifying => self.params.credit_residual_correlation,
-            SimmRiskClass::Equity => 0.0,
-            SimmRiskClass::Commodity => self.params.commodity_intra_bucket_correlations[&a.bucket],
-            SimmRiskClass::Fx => 0.5,
         }
     }
 }

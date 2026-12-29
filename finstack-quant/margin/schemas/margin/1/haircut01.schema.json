@@ -1,6 +1,7 @@
 {
   "$id": "https://finstack_quant.dev/schemas/margin/1/haircut01.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Haircut sensitivity (Haircut01) result.",
   "examples": [
     {
@@ -23,6 +24,8 @@
     "current_haircut": {
       "description": "Current haircut (decimal)",
       "format": "double",
+      "maximum": 1.0,
+      "minimum": 0.0,
       "type": "number"
     },
     "pv_change": {

@@ -135,6 +135,38 @@ fn girr_tenor_correlation_matches_mar21_46_footnote_13() {
 }
 
 #[test]
+fn girr_tenor_correlation_different_tenors() {
+    let rho = girr::girr_tenor_correlation(5.0, 10.0);
+    // exp(-0.03 * |5 - 10| / min(5, 10)) = exp(-0.03) = 0.9704455335485082
+    let expected = 0.970_445_533_548_508_2;
+    assert!(
+        (rho - expected).abs() < 1e-12,
+        "5Y vs 10Y: expected {expected}, got {rho}"
+    );
+    assert!(girr::girr_tenor_correlation(f64::NAN, 5.0).is_nan());
+    assert!(girr::girr_tenor_correlation(5.0, f64::NAN).is_nan());
+    assert!(girr::girr_tenor_correlation(f64::INFINITY, 5.0).is_nan());
+}
+
+#[test]
+fn girr_delta_tenors_and_grid_constants_match_basel_tables() {
+    let table_labels: Vec<&str> = girr::GIRR_DELTA_RISK_WEIGHTS
+        .iter()
+        .map(|(label, _)| *label)
+        .collect();
+    assert_eq!(super::super::GIRR_DELTA_TENORS, table_labels.as_slice());
+    assert_eq!(csr::CSR_DELTA_TENORS, &["0.5Y", "1Y", "3Y", "5Y", "10Y"]);
+    assert_eq!(girr::FRTB_VEGA_TENORS, &["0.5Y", "1Y", "3Y", "5Y", "10Y"]);
+    assert_eq!(
+        commodity::COMMODITY_DELTA_TENORS,
+        &[
+            "0Y", "0.25Y", "0.5Y", "1Y", "2Y", "3Y", "5Y", "10Y", "15Y", "20Y", "30Y"
+        ]
+    );
+    assert!(girr::tenor_to_years("0Y").is_none());
+}
+
+#[test]
 fn girr_tenor_labels_map_to_the_mar21_42_grid() {
     let expected = [
         ("0.25Y", 0.25),

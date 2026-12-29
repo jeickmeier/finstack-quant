@@ -22,8 +22,11 @@ use wasm_bindgen::prelude::*;
 /// GIRR and CSR deltas are base-currency P&L for an absolute one percentage
 /// point increase in the curve rate or credit spread (100 bp). Equity,
 /// commodity and FX deltas use a relative 1% price increase. Vega is
-/// volatility-scaled (sigma * dV/dsigma). Curvature pairs give up and
-/// down shocked P&L. DRC amounts are signed JTD notionals before LGD.
+/// volatility-scaled (sigma * dV/dsigma). Curvature pairs `(cvrUp, cvrDown)`
+/// follow the MAR21.5 loss-positive convention
+/// (`CVR_up = -(V(x + RW) - V(x) - RW * s_k)`,
+/// `CVR_down = -(V(x - RW) - V(x) + RW * s_k)`; positive = excess loss beyond
+/// delta). DRC amounts are signed JTD notionals before LGD.
 /// RRAO amounts are gross notionals. Bucket numbers are 1-based.
 ///
 /// @example
@@ -65,8 +68,7 @@ macro_rules! frtb_wasm_adders {
                 ) -> Result<(), JsValue> {
                     let amount = js_f64(&amount, "amount")?;
                     let currency = js_currency(&currency, "currency")?;
-                    self.inner.$c_method(currency, amount);
-                    Ok(())
+                    self.inner.$c_method(currency, amount).map_err(to_js_err)
                 }
             )*
             $(
@@ -85,8 +87,9 @@ macro_rules! frtb_wasm_adders {
                     let tenor = js_string(&tenor, "tenor")?;
                     let basis = js_string(&basis, "basis")?;
                     let amount = js_f64(&amount, "amount")?;
-                    self.inner.$d_method(&$d_id, bucket, &tenor, &basis, amount);
-                    Ok(())
+                    self.inner
+                        .$d_method(&$d_id, bucket, &tenor, &basis, amount)
+                        .map_err(to_js_err)
                 }
             )*
             $(
@@ -103,8 +106,9 @@ macro_rules! frtb_wasm_adders {
                     let bucket: u8 = js_uint(&bucket, "bucket")?;
                     let maturity = js_string(&maturity, "maturity")?;
                     let amount = js_f64(&amount, "amount")?;
-                    self.inner.$v_method(&$v_id, bucket, &maturity, amount);
-                    Ok(())
+                    self.inner
+                        .$v_method(&$v_id, bucket, &maturity, amount)
+                        .map_err(to_js_err)
                 }
             )*
             $(
@@ -121,8 +125,9 @@ macro_rules! frtb_wasm_adders {
                     let bucket: u8 = js_uint(&bucket, "bucket")?;
                     let cvr_up = js_f64(&cvr_up, "cvrUp")?;
                     let cvr_down = js_f64(&cvr_down, "cvrDown")?;
-                    self.inner.$k_method(&$k_id, bucket, cvr_up, cvr_down);
-                    Ok(())
+                    self.inner
+                        .$k_method(&$k_id, bucket, cvr_up, cvr_down)
+                        .map_err(to_js_err)
                 }
             )*
             $(
@@ -137,8 +142,9 @@ macro_rules! frtb_wasm_adders {
                     let underlier = js_string(&underlier, "underlier")?;
                     let bucket: u8 = js_uint(&bucket, "bucket")?;
                     let amount = js_f64(&amount, "amount")?;
-                    self.inner.$e_method(&underlier, bucket, amount);
-                    Ok(())
+                    self.inner
+                        .$e_method(&underlier, bucket, amount)
+                        .map_err(to_js_err)
                 }
             )*
         }
@@ -148,190 +154,136 @@ macro_rules! frtb_wasm_adders {
 frtb_wasm_adders!(
     ccy1: [
         /// Add a GIRR inflation delta sensitivity.
+        /// @param currency - ISO-4217 currency of the inflation curve.
         /// @param amount - Base-currency P&L per 1 percentage point of inflation shift.
-        /// @param currency - ISO-4217 currency of the inflation curve of the shocked risk factor.
-        ///
-        /// # Errors
-        ///
-        /// Throws if the currency is not a known ISO-4217 code.
+        /// @throws FinstackError if the currency is unknown or if `amount` (or its accumulated sum) is non-finite. Invalid calls leave stored state unchanged.
         (add_girr_inflation_delta, addGirrInflationDelta),
         /// Add a GIRR cross-currency basis delta sensitivity.
+        /// @param currency - ISO-4217 currency whose cross-currency basis moves.
         /// @param amount - Base-currency P&L per 1 percentage point of basis shift.
-        /// @param currency - ISO-4217 currency whose basis moves of the shocked risk factor.
-        ///
-        /// # Errors
-        ///
-        /// Throws if the currency is not a known ISO-4217 code.
+        /// @throws FinstackError if the currency is unknown or if `amount` (or its accumulated sum) is non-finite. Invalid calls leave stored state unchanged.
         (add_girr_xccy_basis_delta, addGirrXccyBasisDelta),
     ],
     delta5: [
         /// Add a CSR non-securitisation delta sensitivity.
         /// @param issuer - Issuer or reference-entity identifier.
-        /// @param bucket - 1-based CSR non-securitisation bucket (MAR21.51).
-        /// @param tenor - Credit-spread tenor label such as `"5Y"`.
-        /// @param basis - Spread curve identifier (bond or CDS) or commodity delivery location; equal labels identify the same basis for correlation.
+        /// @param bucket - 1-based CSR non-securitisation bucket (`1..=18`, MAR21.51).
+        /// @param tenor - Credit-spread tenor on the 5-point MAR21 CSR grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
+        /// @param basis - Spread curve identifier (bond or CDS); equal labels identify the same basis for correlation.
         /// @param amount - Base-currency P&L per 1 percentage point of spread move (`100 * CS01`).
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=18`, unsupported CSR tenors, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_csr_nonsec_delta, addCsrNonsecDelta, issuer),
         /// Add a CSR securitisation (correlation trading portfolio) delta sensitivity.
         /// @param tranche - Tranche or index identifier.
-        /// @param bucket - 1-based CSR securitisation CTP bucket (MAR21.59).
-        /// @param tenor - Credit-spread tenor label such as `"5Y"`.
-        /// @param basis - Spread curve identifier (bond or CDS) or commodity delivery location; equal labels identify the same basis for correlation.
+        /// @param bucket - 1-based CSR securitisation CTP bucket (`1..=16`, MAR21.59).
+        /// @param tenor - Credit-spread tenor on the 5-point MAR21 CSR grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
+        /// @param basis - Spread curve identifier (bond or CDS); equal labels identify the same basis for correlation.
         /// @param amount - Base-currency P&L per 1 percentage point of spread move (`100 * CS01`).
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=16`, unsupported CSR tenors, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_csr_sec_ctp_delta, addCsrSecCtpDelta, tranche),
         /// Add a CSR securitisation (non-CTP) delta sensitivity.
         /// @param tranche - Tranche identifier.
-        /// @param bucket - 1-based CSR securitisation non-CTP bucket (MAR21.64).
-        /// @param tenor - Credit-spread tenor label such as `"5Y"`.
-        /// @param basis - Spread curve identifier (bond or CDS) or commodity delivery location; equal labels identify the same basis for correlation.
+        /// @param bucket - 1-based CSR securitisation non-CTP bucket (`1..=25`, MAR21.64).
+        /// @param tenor - Credit-spread tenor on the 5-point MAR21 CSR grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
+        /// @param basis - Spread curve identifier (bond or CDS); equal labels identify the same basis for correlation.
         /// @param amount - Base-currency P&L per 1 percentage point of spread move (`100 * CS01`).
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=25`, unsupported CSR tenors, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_csr_sec_nonctp_delta, addCsrSecNonctpDelta, tranche),
         /// Add a commodity delta sensitivity.
         /// @param name - Commodity identifier.
-        /// @param bucket - 1-based commodity bucket (MAR21.82).
-        /// @param tenor - Commodity tenor label such as `"1Y"`.
-        /// @param basis - Spread curve identifier (bond or CDS) or commodity delivery location; equal labels identify the same basis for correlation.
+        /// @param bucket - 1-based commodity bucket (`1..=11`, MAR21.82).
+        /// @param tenor - Commodity tenor on the 11-point MAR21.13 grid (`"0Y"` for spot delivery or `"0.25Y"` through `"30Y"`).
+        /// @param basis - Commodity delivery location; equal labels identify the same basis for correlation.
         /// @param amount - Base-currency P&L per a relative 1% move in the commodity price.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=11`, unsupported commodity tenors, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_commodity_delta, addCommodityDelta, name),
     ],
     vega4: [
         /// Add a CSR non-securitisation vega sensitivity.
         /// @param issuer - Issuer or reference-entity identifier.
-        /// @param bucket - 1-based CSR non-securitisation bucket (MAR21.51).
-        /// @param maturity - Option maturity label such as `"1Y"`.
+        /// @param bucket - 1-based CSR non-securitisation bucket (`1..=18`, MAR21.51).
+        /// @param maturity - Option maturity on the 5-point MAR21 vega grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
         /// @param amount - Volatility-scaled vega (sigma times dV/dsigma) in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=18`, unsupported vega maturities, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_csr_nonsec_vega, addCsrNonsecVega, issuer),
         /// Add a CSR securitisation (correlation trading portfolio) vega sensitivity.
         /// @param tranche - Tranche or index identifier.
-        /// @param bucket - 1-based CSR securitisation CTP bucket (MAR21.59).
-        /// @param maturity - Option maturity label such as `"1Y"`.
+        /// @param bucket - 1-based CSR securitisation CTP bucket (`1..=16`, MAR21.59).
+        /// @param maturity - Option maturity on the 5-point MAR21 vega grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
         /// @param amount - Volatility-scaled vega (sigma times dV/dsigma) in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=16`, unsupported vega maturities, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_csr_sec_ctp_vega, addCsrSecCtpVega, tranche),
         /// Add a CSR securitisation (non-CTP) vega sensitivity.
         /// @param tranche - Tranche identifier.
-        /// @param bucket - 1-based CSR securitisation non-CTP bucket (MAR21.64).
-        /// @param maturity - Option maturity label such as `"1Y"`.
+        /// @param bucket - 1-based CSR securitisation non-CTP bucket (`1..=25`, MAR21.64).
+        /// @param maturity - Option maturity on the 5-point MAR21 vega grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
         /// @param amount - Volatility-scaled vega (sigma times dV/dsigma) in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=25`, unsupported vega maturities, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_csr_sec_nonctp_vega, addCsrSecNonctpVega, tranche),
         /// Add a commodity vega sensitivity.
         /// @param name - Commodity identifier.
-        /// @param bucket - 1-based commodity bucket (MAR21.82).
-        /// @param maturity - Option maturity label such as `"1Y"`.
+        /// @param bucket - 1-based commodity bucket (`1..=11`, MAR21.82).
+        /// @param maturity - Option maturity on the 5-point MAR21 vega grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
         /// @param amount - Volatility-scaled vega (sigma times dV/dsigma) in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=11`, unsupported vega maturities, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_commodity_vega, addCommodityVega, name),
         /// Add an equity vega sensitivity.
         /// @param underlier - Equity underlier or index identifier.
-        /// @param bucket - 1-based equity bucket (MAR21.72).
-        /// @param maturity - Option maturity label such as `"1Y"`.
+        /// @param bucket - 1-based equity bucket (`1..=13`, MAR21.72).
+        /// @param maturity - Option maturity on the 5-point MAR21 vega grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
         /// @param amount - Volatility-scaled vega (sigma times dV/dsigma) in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=13`, unsupported vega maturities, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_equity_vega, addEquityVega, underlier),
     ],
     cvr4: [
         /// Add a CSR non-securitisation curvature pair.
         /// @param issuer - Issuer or reference-entity identifier.
-        /// @param bucket - 1-based CSR non-securitisation bucket (MAR21.51).
-        /// @param cvrUp - Curvature risk position under the upward spread shock, in the base currency.
-        /// @param cvrDown - Curvature risk position under the downward spread shock, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @param bucket - 1-based CSR non-securitisation bucket (`1..=18`, MAR21.51).
+        /// @param cvrUp - MAR21.5 loss-positive curvature risk position under the upward spread shock, in the base currency.
+        /// @param cvrDown - MAR21.5 loss-positive curvature risk position under the downward spread shock, in the base currency.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=18`, or non-finite values/sums. Invalid calls leave stored state unchanged.
         (add_csr_nonsec_curvature, addCsrNonsecCurvature, issuer),
         /// Add a CSR securitisation (correlation trading portfolio) curvature pair.
         /// @param tranche - Tranche or index identifier.
-        /// @param bucket - 1-based CSR securitisation CTP bucket (MAR21.59).
-        /// @param cvrUp - Curvature risk position under the upward spread shock, in the base currency.
-        /// @param cvrDown - Curvature risk position under the downward spread shock, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @param bucket - 1-based CSR securitisation CTP bucket (`1..=16`, MAR21.59).
+        /// @param cvrUp - MAR21.5 loss-positive curvature risk position under the upward spread shock, in the base currency.
+        /// @param cvrDown - MAR21.5 loss-positive curvature risk position under the downward spread shock, in the base currency.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=16`, or non-finite values/sums. Invalid calls leave stored state unchanged.
         (add_csr_sec_ctp_curvature, addCsrSecCtpCurvature, tranche),
         /// Add a CSR securitisation (non-CTP) curvature pair.
         /// @param tranche - Tranche identifier.
-        /// @param bucket - 1-based CSR securitisation non-CTP bucket (MAR21.64).
-        /// @param cvrUp - Curvature risk position under the upward spread shock, in the base currency.
-        /// @param cvrDown - Curvature risk position under the downward spread shock, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @param bucket - 1-based CSR securitisation non-CTP bucket (`1..=25`, MAR21.64).
+        /// @param cvrUp - MAR21.5 loss-positive curvature risk position under the upward spread shock, in the base currency.
+        /// @param cvrDown - MAR21.5 loss-positive curvature risk position under the downward spread shock, in the base currency.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=25`, or non-finite values/sums. Invalid calls leave stored state unchanged.
         (add_csr_sec_nonctp_curvature, addCsrSecNonctpCurvature, tranche),
         /// Add a commodity curvature pair.
         /// @param name - Commodity identifier.
-        /// @param bucket - 1-based commodity bucket (MAR21.82).
-        /// @param cvrUp - Curvature risk position under the upward price shock, in the base currency.
-        /// @param cvrDown - Curvature risk position under the downward price shock, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @param bucket - 1-based commodity bucket (`1..=11`, MAR21.82).
+        /// @param cvrUp - MAR21.5 loss-positive curvature risk position under the upward price shock, in the base currency.
+        /// @param cvrDown - MAR21.5 loss-positive curvature risk position under the downward price shock, in the base currency.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=11`, or non-finite values/sums. Invalid calls leave stored state unchanged.
         (add_commodity_curvature, addCommodityCurvature, name),
         /// Add an equity curvature pair.
         /// @param underlier - Equity underlier or index identifier.
-        /// @param bucket - 1-based equity bucket (MAR21.72).
-        /// @param cvrUp - Curvature risk position under the upward price shock, in the base currency.
-        /// @param cvrDown - Curvature risk position under the downward price shock, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @param bucket - 1-based equity bucket (`1..=13`, MAR21.72).
+        /// @param cvrUp - MAR21.5 loss-positive curvature risk position under the upward price shock, in the base currency.
+        /// @param cvrDown - MAR21.5 loss-positive curvature risk position under the downward price shock, in the base currency.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=13`, or non-finite values/sums. Invalid calls leave stored state unchanged.
         (add_equity_curvature, addEquityCurvature, underlier),
     ],
     eq3: [
         /// Add an equity delta sensitivity.
         /// @param underlier - Equity underlier or index identifier.
-        /// @param bucket - 1-based equity bucket (MAR21.72).
+        /// @param bucket - 1-based equity bucket (`1..=13`, MAR21.72).
         /// @param amount - Base-currency P&L per a relative 1% move in the underlier.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=13`, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_equity_delta, addEquityDelta),
         /// Add an equity repo-rate delta sensitivity.
         /// @param underlier - Equity underlier or index identifier.
-        /// @param bucket - 1-based equity bucket (MAR21.72).
+        /// @param bucket - 1-based equity bucket (`1..=13`, MAR21.72).
         /// @param amount - Base-currency P&L per 1 percentage point parallel repo-rate shift.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type, including a bucket that is not an integer in `0..=255`.
+        /// @throws TypeError for mistyped arguments or FinstackError for blank identifiers, buckets outside `1..=13`, or non-finite amounts/sums. Invalid calls leave stored state unchanged.
         (add_equity_repo_delta, addEquityRepoDelta),
     ],
 );
@@ -340,10 +292,7 @@ frtb_wasm_adders!(
 impl JsFrtbSensitivities {
     /// Create an empty FRTB sensitivity set in one reporting currency.
     /// @param baseCurrency - ISO-4217 currency used for all SBA sensitivities and capital amounts.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `base_currency` is not a known ISO-4217 code.
+    /// @throws FinstackError if `baseCurrency` is not a known ISO-4217 code.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "baseCurrency", unchecked_param_type = "string")]
@@ -358,12 +307,7 @@ impl JsFrtbSensitivities {
     ///
     /// The engine runs this automatically; call it directly to check a
     /// container built from external data.
-    ///
-    /// # Errors
-    ///
-    /// Throws a validation error naming the first invalid field when a tenor
-    /// or bucket is unsupported, an identifier is empty, or a value is
-    /// non-finite.
+    /// @throws FinstackError naming the first invalid field when a tenor or bucket is unsupported, an identifier is empty, or a value is non-finite.
     pub fn validate(&self) -> Result<(), JsValue> {
         self.inner.validate().map_err(to_js_err)
     }
@@ -394,12 +338,9 @@ impl JsFrtbSensitivities {
 
     /// Add an FX delta sensitivity for a currency pair.
     /// @param ccy1 - First ISO-4217 currency of the FX pair.
-    /// @param ccy2 - Second ISO-4217 currency of the FX pair.
+    /// @param ccy2 - Second ISO-4217 currency of the FX pair; must differ from `ccy1`.
     /// @param amount - Base-currency P&L per a relative 1% move in the exchange rate.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `ccy1` or `ccy2` is not a known ISO-4217 code.
+    /// @throws FinstackError if `ccy1` or `ccy2` is unknown, `ccy1 == ccy2`, the reciprocal pair `(ccy2, ccy1)` is already recorded, or `amount` (or its accumulated sum) is non-finite. Invalid calls leave stored state unchanged.
     #[wasm_bindgen(js_name = addFxDelta)]
     pub fn add_fx_delta(
         &mut self,
@@ -410,19 +351,17 @@ impl JsFrtbSensitivities {
         let ccy1 = js_currency(&ccy1, "ccy1")?;
         let ccy2 = js_currency(&ccy2, "ccy2")?;
         let amount = js_f64(&amount, "amount")?;
-        self.inner.add_fx_delta(ccy1, ccy2, amount);
-        Ok(())
+        self.inner
+            .add_fx_delta(ccy1, ccy2, amount)
+            .map_err(to_js_err)
     }
 
     /// Add a GIRR vega sensitivity.
-    /// @param optionMaturity - Option maturity label such as `"1Y"`.
-    /// @param underlyingTenor - Underlying swap tenor label such as `"5Y"`.
+    /// @param currency - ISO-4217 currency of the shocked GIRR curve.
+    /// @param optionMaturity - Option maturity on the 5-point MAR21 vega grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
+    /// @param underlyingTenor - Underlying swap tenor on the 5-point MAR21 vega grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
     /// @param amount - Volatility-scaled vega (sigma times dV/dsigma) in the base currency.
-    /// @param currency - ISO-4217 currency of the curve of the shocked risk factor.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the currency is not a known ISO-4217 code.
+    /// @throws FinstackError if the currency is unknown, either tenor is not on the 5-point vega grid, or `amount` (or its accumulated sum) is non-finite. Invalid calls leave stored state unchanged.
     #[wasm_bindgen(js_name = addGirrVega)]
     pub fn add_girr_vega(
         &mut self,
@@ -438,19 +377,16 @@ impl JsFrtbSensitivities {
         let amount = js_f64(&amount, "amount")?;
         let currency = js_currency(&currency, "currency")?;
         self.inner
-            .add_girr_vega(currency, &option_maturity, &underlying_tenor, amount);
-        Ok(())
+            .add_girr_vega(currency, &option_maturity, &underlying_tenor, amount)
+            .map_err(to_js_err)
     }
 
     /// Add an FX vega sensitivity for a currency pair.
     /// @param ccy1 - First ISO-4217 currency of the FX pair.
-    /// @param ccy2 - Second ISO-4217 currency of the FX pair.
-    /// @param maturity - Option maturity label such as `"1Y"`.
+    /// @param ccy2 - Second ISO-4217 currency of the FX pair; must differ from `ccy1`.
+    /// @param maturity - Option maturity on the 5-point MAR21 vega grid (`"0.5Y"`, `"1Y"`, `"3Y"`, `"5Y"`, `"10Y"`).
     /// @param amount - Volatility-scaled vega (sigma times dV/dsigma) in the base currency.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `ccy1` or `ccy2` is not a known ISO-4217 code.
+    /// @throws FinstackError if `ccy1` or `ccy2` is unknown, `ccy1 == ccy2`, the reciprocal pair `(ccy2, ccy1)` is already recorded at any maturity, `maturity` is not on the 5-point vega grid, or `amount` (or its accumulated sum) is non-finite. Invalid calls leave stored state unchanged.
     #[wasm_bindgen(js_name = addFxVega)]
     pub fn add_fx_vega(
         &mut self,
@@ -463,18 +399,16 @@ impl JsFrtbSensitivities {
         let ccy2 = js_currency(&ccy2, "ccy2")?;
         let maturity = js_string(&maturity, "maturity")?;
         let amount = js_f64(&amount, "amount")?;
-        self.inner.add_fx_vega(ccy1, ccy2, &maturity, amount);
-        Ok(())
+        self.inner
+            .add_fx_vega(ccy1, ccy2, &maturity, amount)
+            .map_err(to_js_err)
     }
 
     /// Add a GIRR curvature pair.
-    /// @param cvrUp - Curvature risk position under the upward rate shock, in the base currency.
-    /// @param cvrDown - Curvature risk position under the downward rate shock, in the base currency.
-    /// @param currency - ISO-4217 currency of the curve of the shocked risk factor.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the currency is not a known ISO-4217 code.
+    /// @param currency - ISO-4217 currency of the shocked GIRR curve.
+    /// @param cvrUp - MAR21.5 loss-positive curvature risk position under the upward rate shock, in the base currency.
+    /// @param cvrDown - MAR21.5 loss-positive curvature risk position under the downward rate shock, in the base currency.
+    /// @throws FinstackError if the currency is unknown or either curvature value (or its accumulated sum) is non-finite. Invalid calls leave stored state unchanged.
     #[wasm_bindgen(js_name = addGirrCurvature)]
     pub fn add_girr_curvature(
         &mut self,
@@ -485,19 +419,17 @@ impl JsFrtbSensitivities {
         let cvr_up = js_f64(&cvr_up, "cvrUp")?;
         let cvr_down = js_f64(&cvr_down, "cvrDown")?;
         let currency = js_currency(&currency, "currency")?;
-        self.inner.add_girr_curvature(currency, cvr_up, cvr_down);
-        Ok(())
+        self.inner
+            .add_girr_curvature(currency, cvr_up, cvr_down)
+            .map_err(to_js_err)
     }
 
     /// Add an FX curvature pair for a currency pair.
     /// @param ccy1 - First ISO-4217 currency of the FX pair.
-    /// @param ccy2 - Second ISO-4217 currency of the FX pair.
-    /// @param cvrUp - Curvature risk position under the upward FX shock, in the base currency.
-    /// @param cvrDown - Curvature risk position under the downward FX shock, in the base currency.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `ccy1` or `ccy2` is not a known ISO-4217 code.
+    /// @param ccy2 - Second ISO-4217 currency of the FX pair; must differ from `ccy1`.
+    /// @param cvrUp - MAR21.5 loss-positive curvature risk position under the upward FX shock, in the base currency.
+    /// @param cvrDown - MAR21.5 loss-positive curvature risk position under the downward FX shock, in the base currency.
+    /// @throws FinstackError if `ccy1` or `ccy2` is unknown, `ccy1 == ccy2`, the reciprocal pair `(ccy2, ccy1)` is already recorded, or either curvature value (or its accumulated sum) is non-finite. Invalid calls leave stored state unchanged.
     #[wasm_bindgen(js_name = addFxCurvature)]
     pub fn add_fx_curvature(
         &mut self,
@@ -510,35 +442,28 @@ impl JsFrtbSensitivities {
         let ccy2 = js_currency(&ccy2, "ccy2")?;
         let cvr_up = js_f64(&cvr_up, "cvrUp")?;
         let cvr_down = js_f64(&cvr_down, "cvrDown")?;
-        self.inner.add_fx_curvature(ccy1, ccy2, cvr_up, cvr_down);
-        Ok(())
+        self.inner
+            .add_fx_curvature(ccy1, ccy2, cvr_up, cvr_down)
+            .map_err(to_js_err)
     }
 
     /// Add a canonical non-securitisation DRC position.
     /// @param position - DrcPosition object or JSON: issuer, signed jtd_amount in reporting currency before LGD, rating_bucket 1..9, sector, seniority, non-negative maturity_years and optional pnl_adjustment (default 0). Equity seniority requires corporate sector; securitisations are unsupported.
-    /// @throws Error - If fields are unknown, malformed or fail Rust position validation.
+    /// @throws FinstackError if fields are unknown, malformed or fail Rust position validation.
     #[wasm_bindgen(js_name = addDrcPosition)]
     pub fn add_drc_position(
         &mut self,
-        #[wasm_bindgen(
-            unchecked_param_type = "FrtbSensitivitiesWire['drc_positions'][number] | string"
-        )]
-        position: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "DrcPosition | string")] position: JsValue,
     ) -> Result<(), JsValue> {
         let position: DrcPosition = from_js_json(&position, "position")?;
-        position.validate().map_err(to_js_err)?;
-        self.inner.add_drc_position(position);
-        Ok(())
+        self.inner.add_drc_position(position).map_err(to_js_err)
     }
 
     /// Add a Residual Risk Add-On position.
     /// @param instrumentId - Instrument identifier.
     /// @param notional - Gross notional in the base currency.
     /// @param isExotic - Required: `true` for an exotic underlying (1.0% weight); `false` for other residual risk such as gap, correlation or behavioural risk (0.1% weight).
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` for an argument of the wrong type.
+    /// @throws TypeError for mistyped arguments or FinstackError if `instrumentId` is blank or `notional` is non-finite. Invalid calls leave stored state unchanged.
     #[wasm_bindgen(js_name = addRraoPosition)]
     pub fn add_rrao_position(
         &mut self,
@@ -551,8 +476,8 @@ impl JsFrtbSensitivities {
         let notional = js_f64(&notional, "notional")?;
         let is_exotic = js_bool(&is_exotic, "isExotic")?;
         self.inner
-            .add_rrao_position(&instrument_id, notional, is_exotic);
-        Ok(())
+            .add_rrao_position(&instrument_id, notional, is_exotic)
+            .map_err(to_js_err)
     }
 
     /// ISO-4217 reporting currency of every sensitivity and capital amount.
@@ -595,10 +520,7 @@ impl JsFrtbSbaEngine {
     /// Select the correlation scenarios and risk classes the engine evaluates.
     /// @param scenarios - Lower-case scenario labels (`"low"`, `"medium"`, `"high"`); the charge is the maximum across them. Omitted evaluates all three.
     /// @param riskClasses - Lower-case risk-class labels to include (`"girr"`, `"csr_non_sec"`, `"csr_sec_ctp"`, `"csr_sec_non_ctp"`, `"equity"`, `"commodity"`, `"fx"`); omitted includes all seven.
-    ///
-    /// # Errors
-    ///
-    /// Throws if a label is unknown or either list is empty.
+    /// @throws FinstackError if a label is unknown or either list is empty.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_optional_param_type = "readonly CorrelationScenario[] | null")]
@@ -609,42 +531,22 @@ impl JsFrtbSbaEngine {
         )]
         risk_classes: Option<JsValue>,
     ) -> Result<JsFrtbSbaEngine, JsValue> {
-        let scenarios = js_opt_string_seq(scenarios.as_ref(), "scenarios")?
-            .map(|labels| {
-                labels
-                    .iter()
-                    .map(|label| parse_label::<CorrelationScenario>(label))
-                    .collect::<Result<Vec<_>, JsValue>>()
-            })
-            .transpose()?;
-        let risk_classes = js_opt_string_seq(risk_classes.as_ref(), "riskClasses")?
-            .map(|labels| {
-                labels
-                    .iter()
-                    .map(|label| parse_label::<FrtbRiskClass>(label))
-                    .collect::<Result<Vec<_>, JsValue>>()
-            })
-            .transpose()?;
+        let scenarios = parse_opt_labels::<CorrelationScenario>(scenarios.as_ref(), "scenarios")?;
+        let risk_classes = parse_opt_labels::<FrtbRiskClass>(risk_classes.as_ref(), "riskClasses")?;
         Ok(Self {
             inner: FrtbSbaEngine::with_selection(scenarios, risk_classes).map_err(to_js_err)?,
         })
     }
 
     /// Correlation scenario labels evaluated, in configured order.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the labels cannot be converted to a JavaScript value.
+    /// @throws FinstackError if the labels cannot be converted to a JavaScript value.
     #[wasm_bindgen(getter, unchecked_return_type = "CorrelationScenario[]")]
     pub fn scenarios(&self) -> Result<JsValue, JsValue> {
         to_js_value(&self.inner.scenarios())
     }
 
     /// Risk-class labels included, in configured order.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the labels cannot be converted to a JavaScript value.
+    /// @throws FinstackError if the labels cannot be converted to a JavaScript value.
     #[wasm_bindgen(getter, js_name = riskClasses, unchecked_return_type = "FrtbRiskClass[]")]
     pub fn risk_classes(&self) -> Result<JsValue, JsValue> {
         to_js_value(&self.inner.risk_classes())
@@ -653,11 +555,7 @@ impl JsFrtbSbaEngine {
     /// Calculate the FRTB SBA charge for a sensitivity portfolio.
     /// @param sensitivities - Portfolio of FRTB sensitivities (delta, vega, curvature, DRC, RRAO).
     /// @returns The `FrtbSbaResult` as a plain object: `total`, the per-risk-class delta, vega and curvature breakdown, `drc`, `rrao`, and the per-scenario charges with the binding one named.
-    ///
-    /// # Errors
-    ///
-    /// Throws if a sensitivity has an unsupported tenor or bucket, an empty
-    /// required identifier, or a non-finite value.
+    /// @throws FinstackError if a sensitivity has an unsupported tenor or bucket, an empty required identifier, or a non-finite value.
     #[wasm_bindgen(unchecked_return_type = "FrtbSbaResult")]
     pub fn calculate(&self, sensitivities: &JsFrtbSensitivities) -> Result<JsValue, JsValue> {
         to_js_value(
@@ -669,13 +567,27 @@ impl JsFrtbSbaEngine {
     }
 }
 
+fn parse_opt_labels<T: serde::de::DeserializeOwned>(
+    value: Option<&JsValue>,
+    label: &str,
+) -> Result<Option<Vec<T>>, JsValue> {
+    js_opt_string_seq(value, label)?
+        .map(|labels| {
+            labels
+                .iter()
+                .map(|item| parse_label::<T>(item))
+                .collect::<Result<Vec<_>, JsValue>>()
+        })
+        .transpose()
+}
+
 /// Construct a checked non-securitisation Default Risk Charge position.
-/// @param position - Native issuer, signed JTD basis, residual maturity, rating, sector, seniority and optional signed P&L adjustment.
-/// @returns Independent validated position in the reporting currency designated by the caller.
+/// @param position - `DrcPosition` object or JSON with issuer, signed JTD basis, residual maturity, rating, sector, seniority and optional signed P&L adjustment.
+/// @returns Independent validated `DrcPosition` in the reporting currency designated by the caller.
 /// @throws FinstackError for missing, unknown or invalid position fields.
-#[wasm_bindgen(js_name = drcPosition, unchecked_return_type = "generated.margin.DrcPosition")]
+#[wasm_bindgen(js_name = drcPosition, unchecked_return_type = "DrcPosition")]
 pub fn drc_position(
-    #[wasm_bindgen(unchecked_param_type = "generated.margin.DrcPosition")] position: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "DrcPosition | string")] position: JsValue,
 ) -> Result<JsValue, JsValue> {
     let position: DrcPosition = from_js_json(&position, "position")?;
     position.validate().map_err(to_js_err)?;

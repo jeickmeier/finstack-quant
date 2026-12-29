@@ -13,6 +13,7 @@
           "description": "Trade cleared through a central counterparty (CCP)\n\nMargin requirements set by the CCP. IM is typically VaR-based.\nVM is exchanged daily with no threshold.",
           "properties": {
             "cleared": {
+              "additionalProperties": false,
               "properties": {
                 "ccp": {
                   "description": "CCP identifier (e.g., \"LCH\", \"CME\", \"ICE\", \"JSCC\")",
@@ -282,9 +283,8 @@
           "description": "Nonnegative transfer amount; call_type specifies the desk cashflow direction."
         },
         "call_date": {
-          "description": "Date the margin call is issued",
-          "format": "date",
-          "type": "string"
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Date the margin call is issued"
         },
         "call_type": {
           "$ref": "#/$defs/MarginCallType",
@@ -310,9 +310,8 @@
           "description": "Mark-to-market value that triggered the call"
         },
         "settlement_date": {
-          "description": "Settlement date for the margin transfer",
-          "format": "date",
-          "type": "string"
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Settlement date for the margin transfer"
         },
         "threshold": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",

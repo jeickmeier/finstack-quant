@@ -2,8 +2,10 @@
 
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::date_utils::{date_to_py, dates_from_py, dates_to_pylist, py_to_date};
-use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
+use crate::bindings::date_utils::{
+    date_to_py, dated_values_to_py, dates_from_py, dates_to_pylist, py_to_date,
+};
+use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
     plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
     wire_methods,
@@ -189,121 +191,14 @@ impl PyExposureProfile {
         diagnostics: Option<&Bound<'py, PyAny>>,
         time_col: Option<&str>,
     ) -> PyResult<Self> {
-        use crate::bindings::dataframe_utils::{
-            extract_real_f64, is_dataframe_like, is_pandas_dataframe, materialize_arrow_input,
-            table_column_to_pylist,
-        };
-        let py = frame.py();
-        if !is_dataframe_like(frame)? && !frame.hasattr("attrs")? {
-            return Err(crate::errors::type_error(
-                "expected a pandas DataFrame, Polars DataFrame, or Arrow table",
-            ));
-        }
-        let attrs_meta: Option<Bound<'py, PyDict>> = if frame.hasattr("attrs")? {
-            let attributes = frame.getattr("attrs")?;
-            match attributes.get_item("finstack_exposure") {
-                Ok(metadata) => Some(metadata.cast_into::<PyDict>()?),
-                Err(err) if err.is_instance_of::<pyo3::exceptions::PyKeyError>(py) => None,
-                Err(err) => return Err(err),
-            }
-        } else {
-            None
-        };
-        let meta_or = |explicit: Option<&Bound<'py, PyAny>>,
-                       key: &str|
-         -> PyResult<Option<Bound<'py, PyAny>>> {
-            if let Some(value) = explicit {
-                return Ok(Some(value.clone()));
-            }
-            match attrs_meta.as_ref() {
-                Some(dict) => dict.get_item(key),
-                None => Ok(None),
-            }
-        };
-        let (Some(as_of_obj), Some(currency_obj)) =
-            (meta_or(as_of, "as_of")?, meta_or(currency, "currency")?)
-        else {
-            return Err(crate::errors::value_error(
-                "exposure DataFrame has no finstack_exposure metadata; pass as_of=... and currency=...",
-            ));
-        };
-        let as_of = py_to_date(&as_of_obj)?;
-        let currency = extract_currency(&currency_obj)?;
-        let basis_obj = meta_or(basis, "basis")?.ok_or_else(|| {
-            crate::errors::value_error("ExposureProfile: missing required field 'basis'")
-        })?;
-        let basis: xva::ExposureBasis = py_to_serde(py, &basis_obj, "ExposureBasis")?;
-        let diag_obj = meta_or(diagnostics, "diagnostics")?.ok_or_else(|| {
-            crate::errors::value_error("ExposureProfile: missing required field 'diagnostics'")
-        })?;
-        let diagnostics: xva::ExposureDiagnostics =
-            crate::bindings::json_bridge::extract_typed_or_serde(
-                &diag_obj,
-                "ExposureDiagnostics",
-                |typed: &PyExposureDiagnostics| typed.inner.clone(),
-            )?;
-
-        let frame = &materialize_arrow_input(frame)?;
-        let read_floats = |name: &str| -> PyResult<Vec<f64>> {
-            let items = table_column_to_pylist(frame, name)?.ok_or_else(|| {
-                crate::errors::value_error(format!("exposure DataFrame has no '{name}' column"))
-            })?;
-            items
-                .iter()
-                .map(|item| extract_real_f64(item, name))
-                .collect()
-        };
-        let date_items = table_column_to_pylist(frame, "dates")?.ok_or_else(|| {
-            crate::errors::value_error("exposure DataFrame has no 'dates' column")
-        })?;
-        let dates: Vec<finstack_quant_core::dates::Date> =
-            date_items.iter().map(py_to_date).collect::<PyResult<_>>()?;
-        let mtm_values = read_floats("mtm_values")?;
-        let epe = read_floats("epe")?;
-        let ene = read_floats("ene")?;
-        let time_items: Vec<Bound<'_, PyAny>> = if let Some(col_name) = time_col {
-            table_column_to_pylist(frame, col_name)?.ok_or_else(|| {
-                crate::errors::key_error(format!("exposure DataFrame has no time_col {col_name:?}"))
-            })?
-        } else if let Some(time_items) = table_column_to_pylist(frame, "times")? {
-            time_items
-        } else if is_pandas_dataframe(frame)? {
-            frame
-                .getattr("index")?
-                .call_method0("tolist")?
-                .try_iter()?
-                .collect::<PyResult<Vec<_>>>()?
-        } else {
-            return Err(crate::errors::value_error(
-                "exposure DataFrame has no 'times' column; pass time_col=... or include a 'times' column",
-            ));
-        };
-        let times: Vec<f64> = time_items
-            .iter()
-            .map(|item| extract_real_f64(item, "times"))
-            .collect::<PyResult<_>>()?;
-        let n = times.len();
-        if dates.len() != n || mtm_values.len() != n || epe.len() != n || ene.len() != n {
-            return Err(crate::errors::value_error(format!(
-                "ExposureProfile: column lengths must be equal (dates={}, times={}, mtm={}, epe={}, ene={})",
-                dates.len(),
-                n,
-                mtm_values.len(),
-                epe.len(),
-                ene.len()
-            )));
-        }
-        let rows: Vec<finstack_quant_margin::table::ExposureRow> = (0..n)
-            .map(|i| finstack_quant_margin::table::ExposureRow {
-                time: times[i],
-                date: dates[i],
-                mtm: mtm_values[i],
-                epe: epe[i],
-                ene: ene[i],
-            })
-            .collect();
-        let inner = xva::ExposureProfile::from_rows(as_of, currency, basis, diagnostics, &rows)
-            .map_err(core_to_py)?;
+        let inner = super::frame::exposure_profile_from_dataframe(
+            frame,
+            as_of,
+            currency,
+            basis,
+            diagnostics,
+            time_col,
+        )?;
         Ok(Self::from_inner(inner))
     }
 
@@ -330,17 +225,11 @@ impl PyExposureProfile {
     }
 }
 
-impl PyExposureProfile {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyExposureProfile,
     "ExposureProfile",
     module = "finstack_quant.margin._xva",
+    table = to_table,
     custom_pandas
 );
 
@@ -399,17 +288,11 @@ impl PyXvaResult {
     }
 }
 
-impl PyXvaResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyXvaResult,
     "XvaResult",
-    module = "finstack_quant.margin._xva"
+    module = "finstack_quant.margin._xva",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImDecayProfile")]
@@ -452,8 +335,8 @@ impl PyImDecayProfile {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImDecayProfile.factor")]
-    fn factor(&self, t: f64) -> f64 {
-        self.inner.factor(t)
+    fn factor(&self, t: f64) -> PyResult<f64> {
+        self.inner.factor(t).map_err(core_to_py)
     }
 }
 
@@ -470,8 +353,23 @@ crate::bindings::macros::wire_methods!(
     PyImProjectionSpec,
     mva::ImProjectionSpec,
     "ImProjectionSpec",
-    module = "finstack_quant.margin._xva"
+    module = "finstack_quant.margin._xva",
+    validate
 );
+py_getters!(PyImProjectionSpec("ImProjectionSpec", module = "finstack_quant.margin._xva") |s| {
+    currency -> String = s.inner.currency.to_string();
+    netting_set -> super::types::PyNettingSetId = super::types::PyNettingSetId {
+        inner: s.inner.netting_set.clone(),
+    };
+    scope_source -> &str = &s.inner.scope_source;
+    decay -> PyImDecayProfile = PyImDecayProfile {
+        inner: s.inner.decay.clone(),
+    };
+});
+py_py_getters!(PyImProjectionSpec("ImProjectionSpec", module = "finstack_quant.margin._xva") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
+    dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, &s.inner.dates);
+});
 
 #[pymethods]
 impl PyImProjectionSpec {
@@ -486,16 +384,21 @@ impl PyImProjectionSpec {
         dates: Vec<Bound<'_, PyAny>>,
         decay: &PyImDecayProfile,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: mva::ImProjectionSpec {
-                as_of: py_to_date(as_of)?,
-                currency: extract_currency(currency)?,
-                netting_set: netting_set.inner.clone(),
-                scope_source,
-                dates: dates_from_py(&dates)?,
-                decay: decay.inner.clone(),
-            },
-        })
+        let inner = mva::ImProjectionSpec {
+            as_of: py_to_date(as_of)?,
+            currency: extract_currency(currency)?,
+            netting_set: netting_set.inner.clone(),
+            scope_source,
+            dates: dates_from_py(&dates)?,
+            decay: decay.inner.clone(),
+        };
+        inner.validate().map_err(core_to_py)?;
+        Ok(Self { inner })
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProjectionSpec.validate")]
+    fn validate(&self) -> PyResult<()> {
+        self.inner.validate().map_err(core_to_py)
     }
 }
 
@@ -511,26 +414,50 @@ crate::bindings::macros::wire_methods!(
     PyMarginFundingSpread,
     mva::MarginFundingSpread,
     "MarginFundingSpread",
-    module = "finstack_quant.margin._xva"
+    module = "finstack_quant.margin._xva",
+    validate
 );
+py_getters!(PyMarginFundingSpread("MarginFundingSpread", module = "finstack_quant.margin._xva") |s| {
+    kind -> &'static str = match s.inner {
+        mva::MarginFundingSpread::Flat { .. } => "flat",
+        mva::MarginFundingSpread::Dated { .. } => "dated",
+    };
+    spread_bp -> Option<f64> = match s.inner {
+        mva::MarginFundingSpread::Flat { spread_bp } => Some(spread_bp),
+        mva::MarginFundingSpread::Dated { .. } => None,
+    };
+});
+type DatedValuePairs<'py> = Vec<(Bound<'py, PyAny>, f64)>;
+
+py_py_getters!(PyMarginFundingSpread("MarginFundingSpread", module = "finstack_quant.margin._xva") |s, py, 'py| {
+    knots -> PyResult<Option<DatedValuePairs<'py>>> = match &s.inner {
+        mva::MarginFundingSpread::Flat { .. } => Ok(None),
+        mva::MarginFundingSpread::Dated { knots } => dated_values_to_py(py, knots).map(Some),
+    };
+});
 
 #[pymethods]
 impl PyMarginFundingSpread {
     #[staticmethod]
+    #[pyo3(signature = (spread_bp))]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MarginFundingSpread.flat")]
-    fn flat(spread_bp: f64) -> Self {
-        Self {
-            inner: mva::MarginFundingSpread::Flat { spread_bp },
-        }
+    fn flat(spread_bp: f64) -> PyResult<Self> {
+        let inner = mva::MarginFundingSpread::flat(spread_bp).map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 
     #[staticmethod]
+    #[pyo3(signature = (knots))]
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MarginFundingSpread.dated")]
     fn dated(knots: &Bound<'_, PyAny>) -> PyResult<Self> {
         let knots = super::frame::dated_pairs_from_series_or_list(knots)?;
-        Ok(Self {
-            inner: mva::MarginFundingSpread::Dated { knots },
-        })
+        let inner = mva::MarginFundingSpread::dated(knots).map_err(core_to_py)?;
+        Ok(Self { inner })
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MarginFundingSpread.validate")]
+    fn validate(&self) -> PyResult<()> {
+        self.inner.validate().map_err(core_to_py)
     }
 }
 
@@ -607,17 +534,11 @@ impl PyImProfile {
     }
 }
 
-impl PyImProfile {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyImProfile,
     "ImProfile",
     module = "finstack_quant.margin._xva",
+    table = to_table,
     index = "times"
 );
 
@@ -647,18 +568,12 @@ serde_getters!(
     }
 );
 
-impl PyMvaResult {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 crate::bindings::macros::serde_repr!(PyMvaResult, "MvaResult");
 tabular_methods!(
     PyMvaResult,
     "MvaResult",
-    module = "finstack_quant.margin._xva"
+    module = "finstack_quant.margin._xva",
+    table = to_table
 );
 
 #[pyfunction]

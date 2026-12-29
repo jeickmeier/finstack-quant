@@ -7,6 +7,7 @@ Use repo-native checks first. External scanners are optional only when installed
 - **Iteration (fast):**
   - Lint one crate: `mise run rust-lint-crate -- <package>`
   - Test one crate: `mise run rust-test-crate -- <package>`
+  - To rerun one crate's Rust doctests, run `DOCTEST_PACKAGES=<package> mise run rust-test --doctest`.
   - One integration binary: `mise run rust-test-integration -- <package> <test>`
   - Filter by name: `mise run rust-test-filter -- <package> <filter>`
   - One bench: `mise run rust-bench-crate -- <package> <bench>`

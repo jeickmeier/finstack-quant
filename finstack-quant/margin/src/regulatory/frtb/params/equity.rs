@@ -12,7 +12,7 @@
 /// 11: Other sector
 /// 12: Large-cap advanced-economy equity indices
 /// 13: Other equity indices
-pub const EQUITY_RISK_WEIGHTS: &[(u8, f64)] = &[
+pub(crate) const EQUITY_RISK_WEIGHTS: &[(u8, f64)] = &[
     (1, 55.0),
     (2, 60.0),
     (3, 45.0),
@@ -34,11 +34,8 @@ pub const EQUITY_RISK_WEIGHTS: &[(u8, f64)] = &[
 ///
 /// * `bucket` - Validated Basel bucket number for this risk class.
 #[must_use]
-pub fn equity_risk_weight(bucket: u8) -> f64 {
-    EQUITY_RISK_WEIGHTS
-        .iter()
-        .find(|(b, _)| *b == bucket)
-        .map_or(f64::NAN, |(_, w)| *w)
+pub(crate) fn equity_risk_weight(bucket: u8) -> f64 {
+    super::csr::bucket_weight(EQUITY_RISK_WEIGHTS, bucket)
 }
 
 /// Equity vega weight by liquidity horizon, MAR21.92.
@@ -47,7 +44,7 @@ pub fn equity_risk_weight(bucket: u8) -> f64 {
 ///
 /// * `bucket` - Equity bucket 1 through 13; small-cap/other buckets 9-11 use the 100% cap.
 #[must_use]
-pub fn equity_vega_risk_weight(bucket: u8) -> f64 {
+pub(crate) fn equity_vega_risk_weight(bucket: u8) -> f64 {
     if !(1..=13).contains(&bucket) {
         f64::NAN
     } else if (9..=11).contains(&bucket) {

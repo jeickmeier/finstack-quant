@@ -1,10 +1,13 @@
 //! CSA specification, eligible collateral schedule, SIMM classification, and OTC margin bindings.
 
-use super::enums::{PyImCollateralResult, PyImMethodology, PyMarginTenor, extract_asset_class};
+use super::enums::{
+    PyClearingStatus, PyImCollateralResult, PyImMethodology, PyMarginTenor, extract_asset_class,
+};
 use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::extract::parse_label;
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::repr_support::py_bool;
@@ -240,17 +243,11 @@ impl PyCsaSpec {
     }
 }
 
-impl PyCsaSpec {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyCsaSpec,
     "CsaSpec",
-    module = "finstack_quant.margin._types.csa"
+    module = "finstack_quant.margin._types.csa",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "EligibleCollateralSchedule")]
@@ -343,15 +340,11 @@ impl PyEligibleCollateralSchedule {
             .iter()
             .map(|(asset_class, amount)| Ok((extract_asset_class(asset_class)?, *amount)))
             .collect::<PyResult<_>>()?;
-        let breaches = self.inner.check_concentration_limits(&allocations);
+        let breaches = self
+            .inner
+            .check_concentration_limits(&allocations)
+            .map_err(core_to_py)?;
         let table = fm::types::ConcentrationBreach::to_table(&breaches).map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
-impl PyEligibleCollateralSchedule {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
         PyArrowTable::from_envelope(&table)
     }
 }
@@ -359,7 +352,8 @@ impl PyEligibleCollateralSchedule {
 tabular_methods!(
     PyEligibleCollateralSchedule,
     "EligibleCollateralSchedule",
-    module = "finstack_quant.margin._types.csa"
+    module = "finstack_quant.margin._types.csa",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "SimmCreditClassification")]
@@ -368,6 +362,7 @@ tabular_methods!(
     module = "finstack_quant.margin",
     frozen
 )]
+#[derive(Clone)]
 pub(crate) struct PySimmCreditClassification {
     inner: fm::types::SimmCreditClassification,
 }
@@ -379,14 +374,24 @@ crate::bindings::macros::wire_methods!(
     "SimmCreditClassification",
     module = "finstack_quant.margin._types.csa"
 );
+py_getters!(PySimmCreditClassification("SimmCreditClassification", module = "finstack_quant.margin._types.csa") |s| {
+    risk_class -> PyResult<&'static str> = match s.inner {
+        fm::types::SimmCreditClassification::Qualifying { .. } => Ok("qualifying"),
+        fm::types::SimmCreditClassification::NonQualifying => Ok("non_qualifying"),
+        _ => Err(crate::errors::value_error("unrecognized SIMM credit classification")),
+    };
+    sector -> Option<String> = match s.inner {
+        fm::types::SimmCreditClassification::Qualifying { sector } => Some(sector.to_string()),
+        _ => None,
+    };
+});
 
 #[pymethods]
 impl PySimmCreditClassification {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "SimmCreditClassification.qualifying")]
     #[staticmethod]
-    fn qualifying(sector: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let sector =
-            crate::bindings::json_bridge::py_to_serde(sector.py(), sector, "SIMM credit sector")?;
+    fn qualifying(sector: &str) -> PyResult<Self> {
+        let sector = parse_label(sector, "SIMM credit sector")?;
         Ok(Self {
             inner: fm::types::SimmCreditClassification::qualifying(sector),
         })
@@ -415,6 +420,22 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.margin._types.csa",
     validate
 );
+py_getters!(PyOtcMarginSpec("OtcMarginSpec", module = "finstack_quant.margin._types.csa") |s| {
+    csa -> PyCsaSpec = PyCsaSpec {
+        inner: s.inner.csa.clone(),
+    };
+    clearing_status -> PyClearingStatus = PyClearingStatus {
+        inner: s.inner.clearing_status.clone(),
+    };
+    simm_credit_classification -> Option<PySimmCreditClassification> = s
+        .inner
+        .simm_credit_classification
+        .map(|inner| PySimmCreditClassification { inner });
+    is_cleared -> bool = s.inner.is_cleared();
+    is_bilateral -> bool = s.inner.is_bilateral();
+    ccp -> Option<&str> = s.inner.ccp();
+    base_currency -> String = s.inner.base_currency().to_string();
+});
 
 pub(crate) fn extract_otc_margin_spec(
     value: &Bound<'_, PyAny>,
@@ -422,6 +443,15 @@ pub(crate) fn extract_otc_margin_spec(
     extract_typed_or_serde(value, "margin_spec", |spec: &PyOtcMarginSpec| {
         spec.inner.clone()
     })
+}
+
+pub(crate) fn extract_opt_otc_margin_spec(
+    value: &Bound<'_, PyAny>,
+) -> PyResult<Option<fm::types::OtcMarginSpec>> {
+    if value.is_none() {
+        return Ok(None);
+    }
+    extract_otc_margin_spec(value).map(Some)
 }
 
 #[pymethods]
@@ -459,6 +489,15 @@ impl PyOtcMarginSpec {
         Ok(Self { inner })
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec.usd_bilateral")]
+    #[staticmethod]
+    #[pyo3(signature = (collateral_curve_id))]
+    fn usd_bilateral(collateral_curve_id: &str) -> PyResult<Self> {
+        let inner =
+            fm::types::OtcMarginSpec::usd_bilateral(collateral_curve_id).map_err(core_to_py)?;
+        Ok(Self { inner })
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec.with_simm_credit_classification")]
     fn with_simm_credit_classification(&self, classification: &PySimmCreditClassification) -> Self {
         Self {
@@ -467,5 +506,22 @@ impl PyOtcMarginSpec {
                 .clone()
                 .with_simm_credit_classification(classification.inner),
         }
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec.validate")]
+    fn validate(&self) -> PyResult<()> {
+        self.inner.validate().map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec.validate_for_credit")]
+    fn validate_for_credit(&self) -> PyResult<()> {
+        self.inner.validate_for_credit().map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec.get_im_methodology")]
+    fn get_im_methodology(&self) -> Option<PyImMethodology> {
+        self.inner
+            .get_im_methodology()
+            .map(|inner| PyImMethodology { inner })
     }
 }

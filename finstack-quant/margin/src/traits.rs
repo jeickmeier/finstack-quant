@@ -68,24 +68,38 @@ pub trait Marginable: Send + Sync {
 
     /// Get the current mark-to-market value used for margin calculations.
     ///
-    /// This value is the exposure base for variation margin only. Initial
-    /// margin calculators that require regulatory notional or model exposure
-    /// inputs use [`Self::im_exposure_base`] instead.
+    /// This value is the exposure base for variation margin only. Schedule IM
+    /// reads [`Self::regulatory_notional`], while CCP-proxy and haircut IM
+    /// read [`Self::im_exposure_base`].
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market data context supplying discount curves, surfaces,
+    ///   and quotes required to value the instrument.
+    /// * `as_of` - Valuation date for the mark-to-market snapshot.
     fn mtm_for_vm(&self, market: &MarketContext, as_of: Date) -> Result<Money>;
 
-    /// Get the explicit exposure base for percentage-of-exposure IM methods.
+    /// Get the explicit exposure base for CCP-proxy and haircut IM methods.
     ///
-    /// Schedule IM, CCP conservative-rate proxies, and internal-model fallback
-    /// proxies must scale a regulatory notional, CCP scan-risk base, or another
-    /// methodology-approved exposure amount. Returning `None` makes those paths
-    /// fail closed rather than silently using current MtM as a pseudo-notional.
+    /// CCP conservative-rate proxies and haircut IM scale an explicit CCP
+    /// scan-risk base or collateral exposure amount rather than current MtM,
+    /// whereas schedule IM reads [`Self::regulatory_notional`]. Returning
+    /// `None` makes those proxy paths fail closed rather than silently using
+    /// current MtM as a pseudo-notional.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market data context used if the instrument derives its
+    ///   exposure base from live market data.
+    /// * `as_of` - Valuation date for the exposure-base snapshot.
     ///
     /// # Default behavior
     ///
     /// Returns `Ok(None)` so existing instruments keep compiling but cannot
-    /// accidentally receive non-SIMM percentage IM without supplying a proper
-    /// exposure base or an external IM source.
-    fn im_exposure_base(&self, _market: &MarketContext, _as_of: Date) -> Result<Option<Money>> {
+    /// accidentally receive CCP-proxy or haircut IM without supplying an
+    /// explicit exposure base or an external IM source.
+    fn im_exposure_base(&self, market: &MarketContext, as_of: Date) -> Result<Option<Money>> {
+        let _ = (market, as_of);
         Ok(None)
     }
 

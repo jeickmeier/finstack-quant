@@ -1,5 +1,6 @@
 //! Expiry-resolved SIMM curvature input conversion.
 
+use crate::bindings::extract::parse_label;
 use crate::bindings::macros::py_getters;
 use crate::errors::core_to_py;
 use finstack_quant_margin::types::SimmCurvatureSensitivity;
@@ -39,7 +40,7 @@ impl PySimmCurvatureSensitivity {
         risk_tenor: Option<String>,
     ) -> PyResult<Self> {
         let inner = SimmCurvatureSensitivity {
-            risk_class: risk_class.parse().map_err(crate::errors::value_error)?,
+            risk_class: parse_label(risk_class, "risk_class")?,
             bucket,
             factor,
             risk_tenor,

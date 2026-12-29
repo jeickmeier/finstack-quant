@@ -3375,7 +3375,6 @@ export type ClearingStatus =
          * CCP identifier (e.g., "LCH", "CME", "ICE", "JSCC")
          */
         ccp: string;
-        [k: string]: unknown;
       };
     };
 /**

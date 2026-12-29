@@ -2,7 +2,7 @@
   "$defs": {
     "CreditXvaRow": {
       "additionalProperties": false,
-      "description": "One time bucket of a CVA or DVA sum.\n\nThe bucket ends at `time` and starts at the previous row's `time` (the\nfirst bucket starts at the valuation date, where survival and the discount\nfactor are `1` and the exposure is held flat at the first profile node).\nThe row records the factors exactly as multiplied:\n\n```text\ncontribution = loss_given_default × exposure_mid\n             × marginal_default_probability × discount_factor_mid\n             × survival_weight\n```\n\nFor CVA the defaulting party is the counterparty and the exposure is EPE;\nfor DVA the defaulting party is the institution and the exposure is ENE\nnet of any posted initial margin, floored at zero.",
+      "description": "One time bucket of a CVA or DVA sum.\n\nThe bucket ends at `time` and starts at the previous row's `time` (the\nfirst bucket starts at the valuation date, where survival and the discount\nfactor are `1` and the exposure is held flat at the first profile node).\nThe row records the factors exactly as multiplied:\n\n```text\ncontribution = loss_given_default × exposure_mid\n             × marginal_default_probability × discount_factor_mid\n             × survival_weight\n```\n\nFor CVA the defaulting party is the counterparty and the exposure is EPE;\nfor DVA the defaulting party is the institution and the exposure is the\nsupplied ENE as-is (posted initial margin is not deducted; any collateral\nadjustment must already be reflected in the input exposure profile).",
       "properties": {
         "contribution": {
           "description": "This bucket's term of the adjustment, in the exposure profile's\ncurrency (non-negative).",
@@ -669,7 +669,7 @@
   ],
   "properties": {
     "cva": {
-      "description": "Unilateral CVA (positive = cost to the desk).\n\nRepresents the expected loss due to counterparty default,\ndiscounted to present value.",
+      "description": "CVA (positive = cost to the desk): unilateral when produced by\n[`crate::xva::cva::compute_cva`], or bilateral (weighted by own\nsurvival) when produced by [`crate::xva::cva::compute_bilateral_xva`].\n\nRepresents the expected loss due to counterparty default,\ndiscounted to present value.",
       "format": "double",
       "type": "number"
     },
@@ -699,12 +699,12 @@
       ]
     },
     "effective_epe": {
-      "description": "Time-weighted diagnostic of the right-endpoint running maximum of EPE.\n\nComputed as:\n```text\nEffective_EPE_avg = (1 / min(1, M)) × Σₖ Effective_EPE(tₖ) × Δtₖ\n```\n\nwhere `M` is the portfolio maturity and `Δtₖ = tₖ - tₖ₋₁`.\nThis is the key input for EAD under SA-CCR.\n\n# References\n\n- BCBS 279 (2014). \"The standardised approach for measuring\n  counterparty credit risk exposures.\" `docs/REFERENCES.md#bcbs-279-saccr`",
+      "description": "Time-weighted diagnostic of the right-endpoint running maximum of EPE.\n\nComputed as:\n```text\nEffective_EPE_avg = (1 / min(1, M)) × Σₖ Effective_EPE(tₖ) × Δtₖ\n```\n\nwhere `M` is the portfolio maturity and `Δtₖ = tₖ - tₖ₋₁`.\nReported as an XVA exposure diagnostic matching the Basel Internal\nModels Method (IMM, Basel Framework CRE53) Effective EPE concept;\nit is distinct from SA-CCR (CRE52 / BCBS 279) and is not consumed by\n[`crate::regulatory::sa_ccr::SaCcrEngine`].\n\n# References\n\n- Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`\n- Basel Framework CRE53 (Internal Models Method for counterparty credit risk)",
       "format": "double",
       "type": "number"
     },
     "effective_epe_profile": {
-      "description": "Effective EPE profile: `(time, Effective_EPE(t))`.\n\nRunning maximum of expected positive exposure:\n`Effective_EPE(t_k) = max(Effective_EPE(t_{k-1}), EPE(t_k))`\n\n# References\n\n- BCBS 279 (2014). \"The standardised approach for measuring\n  counterparty credit risk exposures.\" `docs/REFERENCES.md#bcbs-279-saccr`",
+      "description": "Effective EPE profile: `(time, Effective_EPE(t))`.\n\nRunning maximum of expected positive exposure:\n`Effective_EPE(t_k) = max(Effective_EPE(t_{k-1}), EPE(t_k))`\n\nReported as an XVA exposure diagnostic following the Basel Internal\nModels Method (IMM, Basel Framework CRE53) effective-EE convention;\nthis is distinct from SA-CCR and is not consumed by\n[`crate::regulatory::sa_ccr::SaCcrEngine`].\n\n# References\n\n- Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`\n- Basel Framework CRE53 (Internal Models Method for counterparty credit risk)",
       "items": {
         "maxItems": 2,
         "minItems": 2,

@@ -14,9 +14,7 @@ use finstack_quant_core::market_data::term_structures::{
     RateCalibrationCurveRole, RateCalibrationPillar, RateCalibrationQuote, RateCalibrationRecipe,
 };
 use finstack_quant_core::types::CurveId;
-use finstack_quant_margin::regulatory::frtb::{
-    FrtbSensitivities, params::girr::GIRR_DELTA_RISK_WEIGHTS,
-};
+use finstack_quant_margin::regulatory::frtb::{FrtbSensitivities, GIRR_DELTA_TENORS};
 use finstack_quant_valuations::instruments::MarketDependencies;
 use finstack_quant_valuations::recalibration::{
     DiscountCurveRecalibrationRequest, QuoteBump, RateMarketRecalibrationRequest,
@@ -389,10 +387,7 @@ fn validate_targets(targets: &[GirrQuoteTarget]) -> Result<Vec<&GirrQuoteSource>
     let mut groups = Vec::new();
     let mut source_vertices = HashSet::new();
     let mut bindings = HashSet::new();
-    let allowed: BTreeSet<_> = GIRR_DELTA_RISK_WEIGHTS
-        .iter()
-        .map(|(vertex, _)| *vertex)
-        .collect();
+    let allowed: BTreeSet<_> = GIRR_DELTA_TENORS.iter().copied().collect();
     for target in targets {
         if &target.risk_curve_id != target.source.primary_curve()
             || !allowed.contains(target.vertex.as_str())

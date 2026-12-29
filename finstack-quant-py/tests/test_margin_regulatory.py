@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import pickle
+import struct
 
 import pandas as pd
 import pytest
@@ -96,7 +97,7 @@ def test_sa_ccr_trade_dataframe_round_trip() -> None:
     trade = SaCcrTrade.from_json(json.dumps(linear_trade_payload()))
     frame = trade.to_pandas()
     assert list(frame.columns)[:3] == ["trade_id", "asset_class", "notional"]
-    assert frame.iloc[0]["start_date"] == "2025-01-15"
+    assert frame.iloc[0]["start_date"] == dt.date(2025, 1, 15)
     assert trade.to_arrow().column_names()[:3] == ["trade_id", "asset_class", "notional"]
 
     tape = pd.concat([frame, frame.assign(trade_id="IRS-2", direction=-1.0, supervisory_delta=-1.0)])
@@ -177,9 +178,17 @@ def test_ead_result_wire_and_frame_surfaces() -> None:
         "add_on_aggregate",
         "alpha",
         "maturity_factor",
+        "pre_cap_ead",
+        "unmargined_cap",
+        "is_capped",
     ]
     assert len(frame) == 1
     assert str(frame["ead"].dtype) == "float64"
+    assert result.pre_cap_ead == pytest.approx(result.ead)
+    assert result.unmargined_cap is None
+    assert result.is_capped is False
+    assert frame["unmargined_cap"].isna().iloc[0]
+    assert bool(frame["is_capped"].iloc[0]) is False
 
     add_ons = result.to_add_on_table().to_pandas()
     assert list(add_ons.columns) == ["asset_class", "add_on"]
@@ -286,6 +295,27 @@ def test_clearing_status_pickle_preserves_the_variant_and_ccp() -> None:
         restored = pickle.loads(pickle.dumps(status))  # noqa: S301
         assert restored == status
         assert str(restored) == str(status)
+
+
+def test_clearing_status_is_hashable_in_sets_and_dicts() -> None:
+    bilateral = ClearingStatus.bilateral()
+    lch = ClearingStatus.cleared("LCH")
+    cme = ClearingStatus.cleared("CME")
+
+    assert hash(bilateral) == hash(ClearingStatus.bilateral())
+    assert hash(lch) == hash(ClearingStatus.cleared("LCH"))
+    assert hash(cme) == hash(ClearingStatus.cleared("CME"))
+
+    unique = {bilateral, ClearingStatus.bilateral(), lch, ClearingStatus.cleared("LCH"), cme}
+    assert len(unique) == 3
+    assert ClearingStatus.bilateral() in unique
+    assert ClearingStatus.cleared("LCH") in unique
+    assert ClearingStatus.cleared("CME") in unique
+
+    labels = {bilateral: "otc", lch: "lch", cme: "cme"}
+    assert labels[ClearingStatus.bilateral()] == "otc"
+    assert labels[ClearingStatus.cleared("LCH")] == "lch"
+    assert labels[ClearingStatus.cleared("CME")] == "cme"
 
 
 def test_netting_set_id_is_hashable_and_picklable() -> None:
@@ -513,3 +543,401 @@ def test_frtb_sensitivities_from_json_validates_payload() -> None:
     }
     with pytest.raises(ValueError, match="DRC"):
         FrtbSensitivities.from_json(json.dumps(bad_drc))
+
+
+def test_slice4_frtb_and_saccr_validation_determinism_and_overflow() -> None:
+    """Slice 4: tenor grids, FX pair rules, atomic adders, duplicate JSON keys, and overflow."""
+    # H8: commodity 0Y spot accepted (bucket 2 RW = 35%), unknown tenor rejected.
+    spot = FrtbSensitivities("USD")
+    spot.add_commodity_delta("WTI", 2, "0Y", "cushing", 10_000.0)
+    assert FrtbSbaEngine(scenarios=["medium"], risk_classes=["commodity"]).calculate(spot).total == pytest.approx(
+        350_000.0, abs=1e-8
+    )
+    with pytest.raises(ValueError, match="unknown tenor"):
+        spot.add_commodity_delta("WTI", 2, "6M", "cushing", 10_000.0)
+
+    # H8: CSR 5-pt delta grid and 5-pt vega grid enforced eagerly and atomically.
+    sens = FrtbSensitivities("USD")
+    with pytest.raises(ValueError, match="unknown tenor"):
+        sens.add_csr_nonsec_delta("ACME", 3, "2Y", "bond", 100.0)
+    with pytest.raises(ValueError, match="unknown tenor"):
+        sens.add_equity_vega("AAPL", 1, "0.25Y", 100.0)
+    with pytest.raises(ValueError, match="unknown bucket 99"):
+        sens.add_equity_delta("AAPL", 99, 100.0)
+    with pytest.raises(ValueError, match="instrument_id"):
+        sens.add_rrao_position("   ", 100.0, True)
+    assert json.loads(sens.to_json())["equity_delta"] == []
+
+    # H8: FX self-pair and reciprocal-pair rejection across delta, vega, and curvature.
+    with pytest.raises(ValueError, match="distinct currencies"):
+        sens.add_fx_delta("USD", "USD", 100.0)
+    with pytest.raises(ValueError, match="distinct currencies"):
+        sens.add_fx_vega("USD", "USD", "1Y", 100.0)
+    with pytest.raises(ValueError, match="distinct currencies"):
+        sens.add_fx_curvature("USD", "USD", 10.0, -5.0)
+
+    sens.add_fx_delta("EUR", "USD", 100.0)
+    with pytest.raises(ValueError, match="reciprocal"):
+        sens.add_fx_delta("USD", "EUR", 50.0)
+    sens.add_fx_vega("EUR", "USD", "1Y", 100.0)
+    with pytest.raises(ValueError, match="reciprocal"):
+        sens.add_fx_vega("USD", "EUR", "5Y", 50.0)
+    sens.add_fx_curvature("EUR", "USD", 10.0, -5.0)
+    with pytest.raises(ValueError, match="reciprocal"):
+        sens.add_fx_curvature("USD", "EUR", 5.0, -2.0)
+
+    # H8: duplicate JSON wire keys rejected across non-GIRR maps too.
+    base = json.loads(FrtbSensitivities("USD").to_json())
+    dup_eq = base | {"equity_delta": [["AAPL", 1, 100.0], ["AAPL", 1, 200.0]]}
+    with pytest.raises(ValueError, match="duplicate FRTB equity_delta"):
+        FrtbSensitivities.from_json(json.dumps(dup_eq))
+    dup_fx = base | {"fx_delta": [["EUR", "USD", 100.0], ["EUR", "USD", 50.0]]}
+    with pytest.raises(ValueError, match="duplicate FRTB fx_delta"):
+        FrtbSensitivities.from_json(json.dumps(dup_fx))
+
+    # H1: FX 1e200 scales without overflow; 1e308 * RW=15 overflows to ValueError.
+    huge_fx = FrtbSensitivities("USD")
+    huge_fx.add_fx_delta("EUR", "USD", 1e200)
+    huge_fx.add_fx_delta("GBP", "USD", -1e200)
+    res_huge = FrtbSbaEngine(scenarios=["medium"], risk_classes=["fx"]).calculate(huge_fx)
+    assert res_huge.total == pytest.approx(1.3416407864998738e201, rel=1e-13)
+
+    ovf_fx = FrtbSensitivities("USD")
+    ovf_fx.add_fx_delta("EUR", "USD", 1e308)
+    with pytest.raises(ValueError, match="invalid charge"):
+        FrtbSbaEngine().calculate(ovf_fx)
+
+    # H1: SA-CCR rejects MtM overflow as ValueError.
+    t1 = SaCcrTrade.from_json(json.dumps(linear_trade_payload() | {"mtm": 1e308}))
+    t2 = SaCcrTrade.from_json(json.dumps(linear_trade_payload() | {"trade_id": "T2", "mtm": 1e308}))
+    cfg = SaCcrNettingSetConfig.unmargined(NettingSetId.bilateral("BANK", "CSA"), 0.0, dt.date(2025, 1, 15))
+    with pytest.raises(ValueError, match="replacement cost"):
+        SaCcrEngine().calculate_ead([t1, t2], cfg)
+
+
+def _f64_bits(value: float) -> int:
+    return int(struct.unpack("!Q", struct.pack("!d", value))[0])
+
+
+def test_slice4_half_ulp_permutation_bit_determinism() -> None:
+    """H2: slice-backed FRTB DRC/RRAO and SA-CCR reductions are bit-identical across permutations."""
+    half_ulp = 2.0**-53
+    tail = 2.0**-106
+    terms = [1.0, half_ulp, tail, tail, tail]
+    rev_terms = list(reversed(terms))
+    frtb_engine = FrtbSbaEngine()
+
+    # FRTB DRC same-obligor seniority: exact sum rounds to 1 + 2^-52 (0x3ff0000000000001).
+    def _drc_sens(values: list[float]) -> FrtbSensitivities:
+        sens = FrtbSensitivities("USD")
+        for jtd in values:
+            sens.add_drc_position({
+                "issuer": "CO",
+                "jtd_amount": jtd,
+                "rating_bucket": 9,
+                "sector": "corporate",
+                "seniority": "subordinated",
+                "maturity_years": 1.0,
+                "pnl_adjustment": 0.0,
+            })
+        return sens
+
+    drc_fwd = frtb_engine.calculate(_drc_sens(terms))
+    drc_rev = frtb_engine.calculate(_drc_sens(rev_terms))
+    assert _f64_bits(drc_fwd.drc) == 0x3FF0000000000001
+    assert _f64_bits(drc_fwd.drc) == _f64_bits(drc_rev.drc)
+
+    # FRTB RRAO exotic positions (weight 0.01, notional = v * 100.0).
+    def _rrao_sens(values: list[float]) -> FrtbSensitivities:
+        sens = FrtbSensitivities("USD")
+        for idx, val in enumerate(values):
+            sens.add_rrao_position(f"EXOTIC_{idx}", val * 100.0, True)
+        return sens
+
+    rrao_fwd = frtb_engine.calculate(_rrao_sens(terms))
+    rrao_rev = frtb_engine.calculate(_rrao_sens(rev_terms))
+    assert _f64_bits(rrao_fwd.rrao) == 0x3FF0000000000001
+    assert _f64_bits(rrao_fwd.rrao) == _f64_bits(rrao_rev.rrao)
+
+    cfg = unmargined_config("2025-01-15")
+    saccr = SaCcrEngine()
+
+    # SA-CCR IR same-HS / same-bucket half-ULP add-on (recalibrated for exp_m1 SD).
+    ir_notionals = [
+        1.0252083246532944,
+        2.2764197741349398e-16,
+        *[2.5273336469566086e-32] * 8,
+    ]
+    ir_trades = [
+        SaCcrTrade(
+            trade_id=f"IR_{i}",
+            asset_class="interest_rate",
+            notional=notional,
+            start_date="2025-01-15",
+            end_date="2026-01-15",
+            underlier="USD",
+            hedging_set="USD",
+            direction=1.0,
+            supervisory_delta=1.0,
+            mtm=0.0,
+            is_option=False,
+        )
+        for i, notional in enumerate(ir_notionals)
+    ]
+    ir_fwd = saccr.calculate_ead(ir_trades, cfg)
+    ir_rev = saccr.calculate_ead(list(reversed(ir_trades)), cfg)
+    assert _f64_bits(ir_fwd.add_on_aggregate) == 0x3F747AE147AE147C
+    assert _f64_bits(ir_fwd.add_on_aggregate) == _f64_bits(ir_rev.add_on_aggregate)
+    assert _f64_bits(ir_fwd.ead) == _f64_bits(ir_rev.ead)
+
+    # SA-CCR FX same-underlier half-ULP add-on (SF=0.04, notional = v * 25.0).
+    fx_trades = [
+        SaCcrTrade(
+            trade_id=f"FX_{i}",
+            asset_class="fx",
+            notional=val * 25.0,
+            start_date="2025-01-15",
+            end_date="2026-01-15",
+            underlier="EURUSD",
+            hedging_set="EURUSD",
+            direction=1.0,
+            supervisory_delta=1.0,
+            mtm=0.0,
+            is_option=False,
+        )
+        for i, val in enumerate(terms)
+    ]
+    fx_fwd = saccr.calculate_ead(fx_trades, cfg)
+    fx_rev = saccr.calculate_ead(list(reversed(fx_trades)), cfg)
+    assert _f64_bits(fx_fwd.add_on_aggregate) == 0x3FF0000000000001
+    assert _f64_bits(fx_fwd.add_on_aggregate) == _f64_bits(fx_rev.add_on_aggregate)
+
+    # SA-CCR RC V - C half-ULP MtM sum.
+    rc_trades = [
+        SaCcrTrade(
+            trade_id=f"RC_{i}",
+            asset_class="fx",
+            notional=1.0,
+            start_date="2025-01-15",
+            end_date="2026-01-15",
+            underlier=f"PAIR{i}",
+            hedging_set=f"PAIR{i}",
+            direction=1.0,
+            supervisory_delta=1.0,
+            mtm=val,
+            is_option=False,
+        )
+        for i, val in enumerate(terms)
+    ]
+    rc_fwd = saccr.calculate_ead(rc_trades, cfg)
+    rc_rev = saccr.calculate_ead(list(reversed(rc_trades)), cfg)
+    assert _f64_bits(rc_fwd.rc) == 0x3FF0000000000001
+    assert _f64_bits(rc_fwd.rc) == _f64_bits(rc_rev.rc)
+
+    # SA-CCR PFE negative V - C half-ULP MtM sum.
+    pfe_trades = [
+        SaCcrTrade(
+            trade_id=f"PFE_{i}",
+            asset_class="fx",
+            notional=1.0,
+            start_date="2025-01-15",
+            end_date="2026-01-15",
+            underlier=f"PAIR{i}",
+            hedging_set=f"PAIR{i}",
+            direction=1.0,
+            supervisory_delta=1.0,
+            mtm=-val,
+            is_option=False,
+        )
+        for i, val in enumerate(terms)
+    ]
+    pfe_fwd = saccr.calculate_ead(pfe_trades, cfg)
+    pfe_rev = saccr.calculate_ead(list(reversed(pfe_trades)), cfg)
+    assert _f64_bits(pfe_fwd.multiplier) == _f64_bits(pfe_rev.multiplier)
+    assert _f64_bits(pfe_fwd.pfe) == _f64_bits(pfe_rev.pfe)
+    assert _f64_bits(pfe_fwd.ead) == _f64_bits(pfe_rev.ead)
+    assert pfe_fwd.multiplier == pytest.approx(0.1183665067446368, abs=1e-14)
+    assert pfe_fwd.pfe == pytest.approx(0.023673301348927363, abs=1e-14)
+
+
+def test_slice5_regulatory_unknown_fields_and_partial_frtb_json() -> None:
+    """Slice 5 (H10, F15): strict unknown-field rejection and partial FRTB sensitivity payloads."""
+    # F15: minimal and partial FrtbSensitivities JSON succeed.
+    empty = FrtbSensitivities.from_json('{"base_currency": "USD"}')
+    assert empty.base_currency == "USD"
+    assert FrtbSbaEngine().calculate(empty).total == 0.0
+
+    partial = FrtbSensitivities.from_json(
+        json.dumps({
+            "base_currency": "USD",
+            "equity_delta": [["AAPL", 1, 1_000.0]],
+        })
+    )
+    assert partial.base_currency == "USD"
+    partial_res = FrtbSbaEngine(scenarios=["medium"], risk_classes=["equity"]).calculate(partial)
+    assert partial_res.total == pytest.approx(55_000.0, abs=1e-8)
+
+    # F15/H10: missing base_currency, unknown fields, duplicate keys, bad tenors still fail.
+    for bad_payload, pattern in [
+        ("{}", "missing field `base_currency`"),
+        (json.dumps({"base_currency": "USD", "unknown_field": []}), "unknown field"),
+        (
+            json.dumps({"base_currency": "USD", "equity_delta": [["AAPL", 1, 100.0], ["AAPL", 1, 200.0]]}),
+            "duplicate FRTB equity_delta",
+        ),
+        (
+            json.dumps({"base_currency": "USD", "girr_delta": [["USD", "USD-OIS", "7Y", 100.0]]}),
+            "unknown tenor",
+        ),
+        (
+            json.dumps({
+                "base_currency": "USD",
+                "rrao_exotic_notionals": [
+                    {"instrument_id": "EXOTIC-1", "notional": 1000.0, "is_exotic": True, "extra": 1}
+                ],
+            }),
+            "unknown field",
+        ),
+    ]:
+        with pytest.raises(ValueError, match=pattern):
+            FrtbSensitivities.from_json(bad_payload)
+
+    # H10: FrtbSbaResult, EadResult, and ClearingStatus reject unknown fields.
+    frtb_wire = json.loads(partial_res.to_json())
+    frtb_wire["unknown_field"] = 1
+    with pytest.raises(ValueError, match="unknown field"):
+        FrtbSbaResult.from_json(json.dumps(frtb_wire))
+
+    ead_res = SaCcrEngine().calculate_ead([], unmargined_config())
+    ead_wire = json.loads(ead_res.to_json())
+    ead_wire["unknown_field"] = 1
+    with pytest.raises(ValueError, match="unknown field"):
+        EadResult.from_json(json.dumps(ead_wire))
+
+    with pytest.raises(ValueError, match="unknown field"):
+        ClearingStatus.from_json('{"cleared": {"ccp": "LCH", "extra": 1}}')
+    assert ClearingStatus.from_json('{"cleared": {"ccp": "LCH"}}') == ClearingStatus.cleared("LCH")
+
+
+def test_slice7_frtb_fx_curvature_and_vega_and_saccr_reconciliations() -> None:
+    """Slice 7 (B1, B2, B3, B4/F12): FRTB FX bucketing/2-level vega and SA-CCR SD floor/cap diagnostics."""
+    # B1: FRTB FX curvature per-pair bucketing across Low / Medium / High scenarios.
+    fx_curv = FrtbSensitivities("USD")
+    fx_curv.add_fx_curvature("EUR", "USD", 100.0, 0.0)
+    fx_curv.add_fx_curvature("USD", "JPY", 0.0, 100.0)
+    for scenario, expected in [
+        ("low", 159.37377450509229),
+        ("medium", 164.92422502470643),
+        ("high", 170.29386365926402),
+    ]:
+        res = FrtbSbaEngine(scenarios=[scenario], risk_classes=["fx"]).calculate(fx_curv)
+        assert res.total == pytest.approx(expected, abs=1e-10)
+
+    # B1: Loss + 2 gain buckets (psi blocks gain x gain inflation).
+    fx_curv_psi = FrtbSensitivities("USD")
+    fx_curv_psi.add_fx_curvature("EUR", "USD", 100.0, 0.0)
+    fx_curv_psi.add_fx_curvature("USD", "JPY", -50.0, -80.0)
+    fx_curv_psi.add_fx_curvature("GBP", "USD", -40.0, -60.0)
+    assert FrtbSbaEngine(scenarios=["medium"], risk_classes=["fx"]).calculate(fx_curv_psi).total == pytest.approx(
+        59.32958789676530, abs=1e-10
+    )
+
+    # B2: FRTB FX vega 2-level per-pair aggregation (distinct pairs mixed expiries + MAR21.6 retry).
+    fx_vega = FrtbSensitivities("USD")
+    fx_vega.add_fx_vega("EUR", "USD", "1Y", 100.0)
+    fx_vega.add_fx_vega("USD", "JPY", "5Y", -100.0)
+    for scenario, expected in [
+        ("low", 104.88088481701516),
+        ("medium", 89.44271909999159),
+        ("high", 70.71067811865476),
+    ]:
+        res = FrtbSbaEngine(scenarios=[scenario], risk_classes=["fx"]).calculate(fx_vega)
+        assert res.total == pytest.approx(expected, abs=1e-10)
+
+    fx_vega_retry = FrtbSensitivities("USD")
+    for tenor, w in [("0.5Y", 50.0), ("1Y", -30.0), ("3Y", -50.0), ("5Y", -25.0), ("10Y", 75.0)]:
+        fx_vega_retry.add_fx_vega("EUR", "USD", tenor, w)
+        fx_vega_retry.add_fx_vega("USD", "JPY", tenor, -w)
+    assert FrtbSbaEngine(scenarios=["medium"], risk_classes=["fx"]).calculate(fx_vega_retry).total == pytest.approx(
+        6.56260755583601, abs=1e-10
+    )
+
+    # B3: SA-CCR rejects start_date > end_date across constructors and applies 10-bd SD floor (0.04).
+    reversed_payload = linear_trade_payload() | {"start_date": "2030-01-16", "end_date": "2030-01-15"}
+    with pytest.raises(ValueError, match="start_date"):
+        SaCcrTrade(**reversed_payload)
+    with pytest.raises(ValueError, match="start_date"):
+        SaCcrTrade.from_json(json.dumps(reversed_payload))
+
+    one_day_ir = SaCcrTrade(
+        trade_id="IR-1D",
+        asset_class="interest_rate",
+        notional=10_000_000.0,
+        start_date="2025-01-15",
+        end_date="2025-01-16",
+        underlier="USD-SOFR",
+        hedging_set="USD",
+        direction=1.0,
+        supervisory_delta=1.0,
+        mtm=0.0,
+        is_option=False,
+    )
+    unm_1d = SaCcrEngine().calculate_ead([one_day_ir], unmargined_config("2025-01-15"))
+    assert unm_1d.add_on_aggregate == pytest.approx(400.0, abs=1e-10)
+    assert unm_1d.ead == pytest.approx(560.0, abs=1e-10)
+    assert unm_1d.is_capped is False
+    assert unm_1d.unmargined_cap is None
+
+    # B4 / F12: Unmargined cap excludes collected VM, retains NICA & posted VM, exposes diagnostics.
+    ns = NettingSetId.bilateral("BANK_A", "CSA-B4")
+    as_of = "2025-01-15"
+
+    def _fx_trade(mtm: float) -> SaCcrTrade:
+        return SaCcrTrade(
+            trade_id="FX1",
+            asset_class="fx",
+            notional=25_000_000.0,
+            start_date=as_of,
+            end_date="2026-01-15",
+            underlier="EURUSD",
+            hedging_set="EURUSD",
+            direction=1.0,
+            supervisory_delta=1.0,
+            mtm=mtm,
+            is_option=False,
+        )
+
+    # Case A (REVIEW_REPORT §2 B4): collected VM excluded -> unmargined_cap = 15.4M, not capped, ead = 8.82M.
+    cfg_a = SaCcrNettingSetConfig.margined(ns, 10_000_000.0, 5_000_000.0, 1_000_000.0, 0.0, 10, as_of)
+    res_a = SaCcrEngine().calculate_ead([_fx_trade(10_000_000.0)], cfg_a)
+    assert res_a.rc == pytest.approx(6_000_000.0, abs=1e-6)
+    assert res_a.pfe == pytest.approx(300_000.0, abs=1e-6)
+    assert res_a.pre_cap_ead == pytest.approx(8_820_000.0, abs=1e-6)
+    assert res_a.unmargined_cap == pytest.approx(15_400_000.0, abs=1e-6)
+    assert res_a.ead == pytest.approx(8_820_000.0, abs=1e-6)
+    assert res_a.is_capped is False
+
+    # Case B: High TH -> cap binds at 15.4M while rc/pfe/pre_cap_ead retain pre-cap margined values.
+    cfg_b = SaCcrNettingSetConfig.margined(ns, 10_000_000.0, 15_000_000.0, 1_000_000.0, 0.0, 10, as_of)
+    res_b = SaCcrEngine().calculate_ead([_fx_trade(10_000_000.0)], cfg_b)
+    assert res_b.pre_cap_ead == pytest.approx(22_820_000.0, abs=1e-6)
+    assert res_b.unmargined_cap == pytest.approx(15_400_000.0, abs=1e-6)
+    assert res_b.ead == pytest.approx(15_400_000.0, abs=1e-6)
+    assert res_b.is_capped is True
+    assert EadResult.from_json(res_b.to_json()).is_capped is True
+    b_frame = res_b.to_pandas()
+    assert b_frame["unmargined_cap"].iloc[0] == pytest.approx(15_400_000.0, abs=1e-6)
+    assert bool(b_frame["is_capped"].iloc[0]) is True
+
+    # Case C (positive NICA retained) & Case D (posted VM < 0 retained).
+    cfg_c = SaCcrNettingSetConfig.margined(ns, 6_000_000.0, 15_000_000.0, 1_000_000.0, 4_000_000.0, 10, as_of)
+    res_c = SaCcrEngine().calculate_ead([_fx_trade(10_000_000.0)], cfg_c)
+    assert res_c.unmargined_cap == pytest.approx(9_800_000.0, abs=1e-6)
+    assert res_c.ead == pytest.approx(9_800_000.0, abs=1e-6)
+    assert res_c.is_capped is True
+
+    cfg_d = SaCcrNettingSetConfig.margined(ns, -4_000_000.0, 15_000_000.0, 0.0, 0.0, 10, as_of)
+    res_d = SaCcrEngine().calculate_ead([_fx_trade(-2_000_000.0)], cfg_d)
+    assert res_d.unmargined_cap == pytest.approx(4_200_000.0, abs=1e-6)
+    assert res_d.ead == pytest.approx(4_200_000.0, abs=1e-6)
+    assert res_d.is_capped is True

@@ -6,7 +6,7 @@
 
 import type * as wasm from './pkg/finstack_quant_wasm.js';
 import type * as generated from './types/generated/index.js';
-import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, MarketDataHierarchy, Money, MoneyValue, MvaResult, OvernightProjection, PathDataset, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
+import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarginFundingSpread, MarketContext, MarketContextCurve, MarketDataHierarchy, Money, MoneyValue, MvaResult, OvernightProjection, PathDataset, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, imProfile, start } from './pkg/finstack_quant_wasm.js';
 
 export { default } from './pkg/finstack_quant_wasm.js';
 export type * from './pkg/finstack_quant_wasm.js';
@@ -7854,59 +7854,113 @@ export interface MarginSchemaNamespace {
 export interface MarginNamespace {
   /**
    * Construct a checked non-securitisation Default Risk Charge position.
-   * @param position - Native issuer, signed JTD basis, residual maturity, rating, sector, seniority and optional signed P&L adjustment.
-   * @returns Independent validated position in the reporting currency designated by the caller.
+   * @param position - `DrcPosition` object or JSON with issuer, signed JTD basis, residual maturity, rating, sector, seniority and optional signed P&L adjustment.
+   * @returns Independent validated `DrcPosition` in the reporting currency designated by the caller.
    * @throws FinstackError for missing, unknown or invalid position fields.
    */
   readonly drcPosition: typeof wasm.drcPosition;
   /**
+   * Base currency of an OTC margin specification's underlying CSA.
+   * @param spec - `OtcMarginSpec` (object or JSON).
+   * @returns ISO-4217 `Currency` wire code of the CSA base currency.
+   * @throws FinstackError if `spec` is malformed or fails validation.
+   */
+  readonly otcMarginSpecBaseCurrency: typeof wasm.otcMarginSpecBaseCurrency;
+  /**
    * Set ISDA SIMM on a copy of the bilateral agreement.
-   * @param csa - Authored CSA; collateral, variation margin and timing terms are preserved.
+   * @param csa - Authored `CsaSpec` (object or JSON); collateral, variation margin and timing terms are preserved.
    * @returns OTC margin specification with the selected methodology if IM is elected.
-   * @throws FinstackError if the CSA document cannot be decoded.
+   * @throws FinstackError if the CSA document cannot be decoded or fails CSA validation.
    */
   readonly otcMarginSpecBilateralSimm: typeof wasm.otcMarginSpecBilateralSimm;
   /**
    * Set schedule-based initial margin on a copy of the bilateral agreement.
-   * @param csa - Authored CSA; collateral, variation margin and timing terms are preserved.
+   * @param csa - Authored `CsaSpec` (object or JSON); collateral, variation margin and timing terms are preserved.
    * @returns OTC margin specification with the selected methodology if IM is elected.
-   * @throws FinstackError if the CSA document cannot be decoded.
+   * @throws FinstackError if the CSA document cannot be decoded or fails CSA validation.
    */
   readonly otcMarginSpecBilateralSchedule: typeof wasm.otcMarginSpecBilateralSchedule;
   /**
-   * Construct margin terms from the embedded cleared-derivative defaults.
-   * @param ccp - Identified clearinghouse, such as LCH.
+   * Central counterparty identifier of an OTC margin specification when cleared.
+   * @param spec - `OtcMarginSpec` (object or JSON).
+   * @returns Clearinghouse identifier string (for example `"LCH"`), or `undefined` for a bilateral trade.
+   * @throws FinstackError if `spec` is malformed or fails validation.
+   */
+  readonly otcMarginSpecCcp: typeof wasm.otcMarginSpecCcp;
+  /**
+   * Construct margin terms from the embedded cleared-derivative defaults (zero VM MTA, whole-unit rounding, T+0 settlement).
+   * @param ccp - Identified clearinghouse, such as LCH; must be non-empty.
    * @param currency - ISO-4217 settlement and collateral currency.
    * @param collateralCurveId - Exact identifier of the discount curve that values collateral in `currency` (the CCP's price-alignment curve, e.g. `USD-OIS`); no curve id is inferred from the currency code.
    * @returns Native cleared OTC margin specification.
-   * @throws FinstackError if the currency or native margin registry is invalid.
+   * @throws FinstackError if `ccp` or `collateralCurveId` is empty or whitespace-only, the currency is invalid, or the native margin registry cannot be resolved.
    */
   readonly otcMarginSpecCleared: typeof wasm.otcMarginSpecCleared;
+  /**
+   * Initial-margin methodology elected on an OTC margin specification, if any.
+   * @param spec - `OtcMarginSpec` (object or JSON).
+   * @returns The `ImMethodology` wire label (`"simm"`, `"schedule"`, `"haircut"`, or `"clearing_house"`), or `undefined` when no IM is required.
+   * @throws FinstackError if `spec` is malformed or fails validation.
+   */
+  readonly otcMarginSpecGetImMethodology: typeof wasm.otcMarginSpecGetImMethodology;
+  /**
+   * Whether an OTC margin specification represents an uncleared bilateral trade.
+   * @param spec - `OtcMarginSpec` (object or JSON).
+   * @returns `true` when `clearing_status` is bilateral, otherwise `false`.
+   * @throws FinstackError if `spec` is malformed or fails validation.
+   */
+  readonly otcMarginSpecIsBilateral: typeof wasm.otcMarginSpecIsBilateral;
+  /**
+   * Whether an OTC margin specification represents a centrally cleared trade.
+   * @param spec - `OtcMarginSpec` (object or JSON).
+   * @returns `true` when `clearing_status` is cleared through a CCP, otherwise `false`.
+   * @throws FinstackError if `spec` is malformed or fails validation.
+   */
+  readonly otcMarginSpecIsCleared: typeof wasm.otcMarginSpecIsCleared;
+  /**
+   * Construct a USD bilateral SIMM specification on the standard regulatory CSA.
+   * @param collateralCurveId - Exact identifier of the discount curve that values USD collateral (for example `"USD-OIS"`); no curve id is inferred from the currency code.
+   * @returns Bilateral USD regulatory `OtcMarginSpec` with ISDA SIMM initial margin.
+   * @throws FinstackError if `collateralCurveId` is empty or whitespace-only, or if the embedded margin registry cannot be resolved.
+   */
+  readonly otcMarginSpecUsdBilateral: typeof wasm.otcMarginSpecUsdBilateral;
+  /**
+   * Validate an OTC margin specification's CSA terms and clearing-status compatibility.
+   * @param spec - `OtcMarginSpec` (object or JSON) to check.
+   * @throws FinstackError if the CSA fails validation, a cleared spec has a blank CCP id, or clearing status conflicts with IM methodology.
+   */
+  readonly otcMarginSpecValidate: typeof wasm.otcMarginSpecValidate;
+  /**
+   * Validate OTC margin terms required for credit-sensitive instruments.
+   * @param spec - `OtcMarginSpec` (object or JSON) to check.
+   * @throws FinstackError if general OTC margin validation fails or ISDA SIMM is elected without an explicit `simm_credit_classification`.
+   */
+  readonly otcMarginSpecValidateForCredit: typeof wasm.otcMarginSpecValidateForCredit;
   /**
    * Compute bilateral XVA: CVA, DVA, FVA, MVA, and the all-in adjustment.
    *
    * All legs are weighted by joint (first-to-default) survival. MVA is computed
-   * only when `fundingJson` carries an `im_profile`. Bilateral DVA uses the
+   * only when `funding` carries an `im_profile`. Bilateral DVA uses the
    * supplied ENE measured under the elected collateral and close-out terms.
    *
    * The returned object reports the required all-in amount as
    * `total_xva = CVA - DVA + FVA + MVA`. Optional funding legs are absent from
    * the payload when they were not computed.
    *
-   * @param exposureProfile - Strict `ExposureProfile` JSON with `times`,
-   * `mtm_values`, `epe`, and `ene` arrays of equal length and an optional
-   * `diagnostics` object (`market_roll_failures`, `valuation_failures`,
-   * `total_time_points`); unknown fields are rejected.
+   * @param exposureProfile - Strict `ExposureProfile` (object or JSON) with `times`,
+   * `mtm_values`, `epe`, and `ene` arrays of equal length and a `diagnostics`
+   * object (`market_roll_failures`, `valuation_failures`, `total_time_points`);
+   * unknown fields are rejected.
    * @param counterpartyHazardCurve - Hazard curve for the counterparty's credit.
    * @param ownHazardCurve - Hazard curve for the institution's own credit.
    * @param discountCurve - Risk-free discount curve for present-valuing.
    * @param counterpartyRecoveryRate - Recovery on counterparty default, in `[0, 1]`.
    * @param ownRecoveryRate - Recovery on own default, in `[0, 1]`.
-   * @param fundingJson - Optional strict `FundingConfig` JSON driving FVA and,
-   * when it carries `im_profile`, MVA; unknown fields are rejected. Omit for
+   * @param funding - Optional strict `FundingConfig` (plain object or JSON string) driving FVA and,
+   * when it carries `im_profile`, MVA; unknown fields are rejected. Omit or pass `null` for
    * credit legs only.
    * @returns The `XvaResult` as a plain object.
-   * @throws Error - If JSON is malformed or has unknown profile or funding fields, a recovery rate
+   * @throws Error - If input is malformed or has unknown profile or funding fields, a recovery rate
    * is outside `[0, 1]`, a profile is invalid or has a mismatched IM horizon,
    * or a curve evaluation is non-finite.
    *
@@ -7932,7 +7986,7 @@ export interface MarginNamespace {
    *     diagnostics: { market_roll_failures: 0, valuation_failures: 0, total_time_points: 3 },
    *   },
    *   hz, hz, df, 0.4, 0.4,
-   *   JSON.stringify({ funding_spread_bp: 50.0 }),
+   *   { funding_spread_bp: 50.0 },
    * );
    * // Annual default increments, average endpoint discount and survival
    * // factors, 60% LGD and 50bp funding. Allow one microdollar for roundoff.
@@ -7958,7 +8012,7 @@ export interface MarginNamespace {
    *     diagnostics: { market_roll_failures: 0, valuation_failures: 0, total_time_points: 3 },
    *   },
    *   hz, hz, df, 0.4, 0.4,
-   *   JSON.stringify({ funding_spread_bp: 50.0 }),
+   *   { funding_spread_bp: 50.0 },
    * );
    * // Annual default increments, average endpoint discount and survival
    * // factors, 60% LGD and 50bp funding. Allow one microdollar for roundoff.
@@ -8027,14 +8081,12 @@ export interface MarginNamespace {
    * Margin constants needed to interpret inputs and results.
    *
    * The Rust `MarginConstants::current()` value, published as
-   * `margin.constants()` (the twin of Python `margin.CONSTANTS`): year basis, duration factor, one basis point, the SIMM
-   * tenor bucket boundaries and labels, the BCBS-IOSCO schedule id, the
-   * haircut margin period of risk and the SIMM commodity bucket count.
+   * `margin.constants()` (the twin of Python `margin.CONSTANTS`): calendar days
+   * per year, one basis point, tenor bucket thresholds, the BCBS-IOSCO schedule
+   * id, the haircut margin period of risk, SIMM tenor labels, and the SIMM
+   * commodity bucket count.
    * @returns The `MarginConstants` value as a plain object.
-   *
-   * # Errors
-   *
-   * Throws if the value cannot be converted to a JavaScript value.
+   * @throws FinstackError if the value cannot be converted to a JavaScript value.
    */
   readonly constants: typeof wasm.marginConstants;
   /**
@@ -8046,27 +8098,19 @@ export interface MarginNamespace {
    * @returns The MVA cost, average IM and complete contribution intervals.
    * @throws Error if profile, funding spread, the chosen survival or a curve sample is invalid.
    */
-  readonly computeMva: (imProfile: ImProfile | string, fundingSpread: generated.margin.MarginFundingSpread | string, discountCurve: DiscountCurve, ownSurvival: HazardCurve | null) => MvaResult;
+  readonly computeMva: (imProfile: ImProfile | string, fundingSpread: MarginFundingSpread | string, discountCurve: DiscountCurve, ownSurvival: HazardCurve | null) => MvaResult;
   /**
    * Additional haircut applied when collateral and exposure currencies differ.
    * @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
    * @returns The FX add-on as a decimal fraction of collateral value (0.08 is 8%).
-   *
-   * # Errors
-   *
-   * Throws a validation error for an unknown label, or if the embedded margin
-   * registry cannot be loaded.
+   * @throws FinstackError for an unknown label, or if the embedded margin registry cannot be loaded.
    */
   readonly collateralAssetClassFxAddon: typeof wasm.collateralAssetClassFxAddon;
   /**
    * BCBS-IOSCO standard haircut for a collateral asset class.
    * @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
    * @returns The haircut as a decimal fraction of collateral value (0.02 is 2%).
-   *
-   * # Errors
-   *
-   * Throws a validation error for an unknown label, or if the embedded margin
-   * registry cannot be loaded.
+   * @throws FinstackError for an unknown label, or if the embedded margin registry cannot be loaded.
    */
   readonly collateralAssetClassStandardHaircut: typeof wasm.collateralAssetClassStandardHaircut;
   readonly CsaSpecBuilder: typeof wasm.CsaSpecBuilder;
@@ -8095,11 +8139,7 @@ export interface MarginNamespace {
    * @param grossInitialMargin - Gross model IM before contractual terms, in major units of the CSA base currency.
    * @param currentCollateral - Existing balance of this one-way IM account, in major units of the CSA base currency.
    * @returns The `ImCollateralResult` as a plain object (Money amounts as `{amount, currency}`).
-   *
-   * # Errors
-   *
-   * Throws if `csa` is malformed, invalid or has no initial margin terms, or an
-   * amount is non-finite or negative.
+   * @throws FinstackError if `csa` is malformed, invalid or has no initial margin terms, or an amount is non-finite or negative.
    */
   readonly csaSpecApplyImTerms: typeof wasm.csaSpecApplyImTerms;
   /**
@@ -8107,26 +8147,18 @@ export interface MarginNamespace {
    * @param collateralCurveId - Exact id of the discount curve that values EUR collateral, e.g. `"EUR-ESTR"`; no curve is inferred from the currency.
    * @returns The canonical `CsaSpec` as a plain object.
    * @throws FinstackError if the embedded margin registry cannot be loaded or `collateralCurveId` is empty.
-   *
-   * # Arguments
-   *
-   * * `collateral_curve_id` - Exact id of the discount curve that values EUR collateral.
-   *
-   * # Errors
-   *
-   * Throws if the embedded margin registry cannot be loaded or `collateral_curve_id` is empty.
    */
   readonly csaSpecEurRegulatory: typeof wasm.csaSpecEurRegulatory;
   /**
    * Regulatory CSA specification for any supported base currency.
    * @param currency - ISO-4217 base currency of the agreement; every CSA amount is in it.
    * @param id - Identifier stamped on the specification; must be non-empty.
-   * @param collateralCurve - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
+   * @param collateralCurveId - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
    * @param config - Optional `FinstackConfig` handle whose `"margin.registry.v1"` extension overlays the embedded margin registry.
    * @returns The `CsaSpec` as a plain object.
-   * @throws Error if `currency` is unknown, `id` or `collateralCurve` is empty, or the registry/overlay fails validation.
+   * @throws Error if `currency` is unknown, `id` or `collateralCurveId` is empty, or the registry/overlay fails validation.
    */
-  readonly csaSpecRegulatory: (currency: string, id: string, collateralCurve: string, config?: FinstackConfig | null) => CsaSpec;
+  readonly csaSpecRegulatory: (currency: string, id: string, collateralCurveId: string, config?: FinstackConfig | null) => CsaSpec;
   /**
    * Whether the agreement requires initial margin under its CSA terms.
    * @param csa - Canonical `CsaSpec` object or JSON with contractual margin and settlement terms.
@@ -8139,54 +8171,32 @@ export interface MarginNamespace {
    * @param collateralCurveId - Exact id of the discount curve that values USD collateral, e.g. `"USD-OIS"`; no curve is inferred from the currency.
    * @returns The canonical `CsaSpec` as a plain object.
    * @throws FinstackError if the embedded margin registry cannot be loaded or `collateralCurveId` is empty.
-   *
-   * # Arguments
-   *
-   * * `collateral_curve_id` - Exact id of the discount curve that values USD collateral.
-   *
-   * # Errors
-   *
-   * Throws if the embedded margin registry cannot be loaded or `collateral_curve_id` is empty.
    */
   readonly csaSpecUsdRegulatory: typeof wasm.csaSpecUsdRegulatory;
   /**
-   * Validate a CSA specification: currencies, monetary bounds and calendar lookup.
+   * Validate a CSA specification: currencies, monetary bounds, eligible collateral schedule, and calendar lookup.
    * @param csa - `CsaSpec` (object or JSON) to check.
-   *
-   * # Errors
-   *
-   * Throws if `csa` is malformed, has unknown fields, mixes currencies, has a
-   * negative or non-finite amount, or names an unregistered calendar.
+   * @throws FinstackError if `csa` is malformed, has unknown fields, mixes currencies, has a negative or non-finite amount, has invalid eligible collateral terms (such as `haircut + fx_haircut_addon > 1.0` or out-of-range limits), or names an unregistered calendar.
    */
   readonly csaSpecValidate: typeof wasm.csaSpecValidate;
   /**
    * BCBS-IOSCO standard eligible-collateral schedule with regulatory haircuts.
    * @returns The `EligibleCollateralSchedule` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws if the embedded margin registry cannot be loaded.
+   * @throws FinstackError if the embedded margin registry cannot be loaded.
    */
   readonly eligibleCollateralScheduleBcbsStandard: typeof wasm.eligibleCollateralScheduleBcbsStandard;
   /**
    * Eligible-collateral schedule that accepts cash only.
    * @returns The `EligibleCollateralSchedule` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws if the embedded margin registry cannot be loaded.
+   * @throws FinstackError if the embedded margin registry cannot be loaded.
    */
   readonly eligibleCollateralScheduleCashOnly: typeof wasm.eligibleCollateralScheduleCashOnly;
   /**
    * Check a proposed collateral portfolio against a schedule's concentration limits.
    * @param schedule - `EligibleCollateralSchedule` (object or JSON).
-   * @param allocations - Array of `[assetClass, amount]` pairs: a `CollateralAssetClass` wire label and the proposed amount in one common currency.
-   * @returns One `ConcentrationBreach` (`asset_class`, `fraction`, `limit`, `excess`) per asset class over its limit; empty when the total is not positive.
-   *
-   * # Errors
-   *
-   * Throws if `schedule` is malformed, `allocations` is not an array of
-   * `[string, number]` pairs, or an asset class label is unknown.
+   * @param allocations - Array of `[assetClass, amount]` pairs: a `CollateralAssetClass` wire label and a finite non-negative amount in one common currency; duplicate asset classes are summed before computing portfolio fractions.
+   * @returns One `ConcentrationBreach` (`asset_class`, `fraction`, `limit`, `excess`) per breached matching schedule entry in agreement order; empty when total collateral is zero.
+   * @throws FinstackError if `schedule` is malformed, `allocations` is not an array of `[string, number]` pairs, an asset class label is unknown, any allocation amount is negative or non-finite, a schedule `concentration_limit` is outside `[0, 1]`, or allocation summation overflows finite range.
    */
   readonly eligibleCollateralScheduleCheckConcentrationLimits: typeof wasm.eligibleCollateralScheduleCheckConcentrationLimits;
   /**
@@ -8194,10 +8204,7 @@ export interface MarginNamespace {
    * @param config - `FinstackConfig` handle whose `"margin.registry.v1"` extension (if any) overlays the embedded margin registry; configured schedules take precedence.
    * @param scheduleId - Registry id of the schedule, e.g. `"bcbs_standard"`, `"cash_only"`, `"us_treasuries"` or an id the overlay adds.
    * @returns A copy of the merged registry's `EligibleCollateralSchedule` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws if the overlay is malformed or `schedule_id` names no schedule.
+   * @throws FinstackError if the overlay is malformed or `scheduleId` names no schedule.
    */
   readonly eligibleCollateralScheduleFromFinstackConfig: typeof wasm.eligibleCollateralScheduleFromFinstackConfig;
   /**
@@ -8205,10 +8212,7 @@ export interface MarginNamespace {
    * @param schedule - `EligibleCollateralSchedule` (object or JSON).
    * @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
    * @returns The haircut as a decimal fraction, or `undefined` when the asset class is not eligible.
-   *
-   * # Errors
-   *
-   * Throws if `schedule` is malformed or the asset class label is unknown.
+   * @throws FinstackError if `schedule` is malformed or the asset class label is unknown.
    */
   readonly eligibleCollateralScheduleHaircutFor: typeof wasm.eligibleCollateralScheduleHaircutFor;
   /**
@@ -8217,10 +8221,7 @@ export interface MarginNamespace {
    * @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
    * @param remainingYears - Remaining maturity of the collateral in years.
    * @returns The haircut as a decimal fraction, or `undefined` when no entry admits that maturity.
-   *
-   * # Errors
-   *
-   * Throws if `schedule` is malformed or the asset class label is unknown.
+   * @throws FinstackError if `schedule` is malformed or the asset class label is unknown.
    */
   readonly eligibleCollateralScheduleHaircutForMaturity: typeof wasm.eligibleCollateralScheduleHaircutForMaturity;
   /**
@@ -8228,75 +8229,76 @@ export interface MarginNamespace {
    * @param schedule - `EligibleCollateralSchedule` (object or JSON).
    * @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
    * @returns `true` when the asset class is listed or the schedule has a default haircut.
-   *
-   * # Errors
-   *
-   * Throws if `schedule` is malformed or the asset class label is unknown.
+   * @throws FinstackError if `schedule` is malformed or the asset class label is unknown.
    */
   readonly eligibleCollateralScheduleIsEligible: typeof wasm.eligibleCollateralScheduleIsEligible;
   /**
    * Eligible-collateral schedule for US Treasury repo collateral.
    * @returns The `EligibleCollateralSchedule` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws if the embedded margin registry cannot be loaded.
+   * @throws FinstackError if the embedded margin registry cannot be loaded.
    */
   readonly eligibleCollateralScheduleUsTreasuries: typeof wasm.eligibleCollateralScheduleUsTreasuries;
   /**
    * Excess collateral: collateral value against the required value.
    *
    * `excess = collateral_value - required_value`; negative means a shortfall.
-   * @param collateralValue - Collateral market value, in major units of `currency`.
-   * @param requiredValue - Required collateral value, in major units of `currency`.
+   * @param collateralValue - Non-negative collateral market value, in major units of `currency`.
+   * @param requiredValue - Non-negative required collateral value, in major units of `currency`.
    * @param currency - ISO-4217 currency of both amounts.
    * @returns The `ExcessCollateral` (`collateral_value`, `required_value`, `excess`) as a plain object.
-   *
-   * # Errors
-   *
-   * Throws for an unknown currency or a non-finite amount.
+   * @throws FinstackError for an unknown currency, a negative or non-finite amount, or a value outside the Decimal range.
    */
   readonly excessCollateral: typeof wasm.excessCollateral;
   /**
    * Excess as a fraction of the required value.
    * @param excessCollateral - `ExcessCollateral` (object or JSON).
    * @returns `excess / required_value` as a decimal (0.05 is 5% over-collateralized); zero when nothing is required.
-   *
-   * # Errors
-   *
-   * Throws if `excess_collateral` is malformed.
+   * @throws FinstackError if `excessCollateral` is malformed, has unknown fields, mixes currencies, has negative amounts, or has an inconsistent `excess` value.
    */
   readonly excessCollateralExcessFraction: typeof wasm.excessCollateralExcessFraction;
   /**
    * Whether collateral exceeds the requirement.
    * @param excessCollateral - `ExcessCollateral` (object or JSON).
    * @returns `true` when the excess amount is positive.
-   *
-   * # Errors
-   *
-   * Throws if `excess_collateral` is malformed.
+   * @throws FinstackError if `excessCollateral` is malformed, has unknown fields, mixes currencies, has negative amounts, or has an inconsistent `excess` value.
    */
   readonly excessCollateralHasExcess: typeof wasm.excessCollateralHasExcess;
   /**
    * Whether collateral falls short of the requirement.
    * @param excessCollateral - `ExcessCollateral` (object or JSON).
    * @returns `true` when the excess amount is negative.
-   *
-   * # Errors
-   *
-   * Throws if `excess_collateral` is malformed.
+   * @throws FinstackError if `excessCollateral` is malformed, has unknown fields, mixes currencies, has negative amounts, or has an inconsistent `excess` value.
    */
   readonly excessCollateralHasShortfall: typeof wasm.excessCollateralHasShortfall;
   /**
-   * Validate an exposure profile: equal-length arrays on a strictly increasing time grid.
+   * Construct exposure-simulation completeness diagnostics with zero defaults for omitted counts.
+   * @param marketRollFailures - Optional count of market-roll failures (non-negative whole number; defaults to `0`).
+   * @param valuationFailures - Optional count of valuation failures (non-negative whole number; defaults to `0`).
+   * @param totalTimePoints - Optional total number of evaluated time points (non-negative whole number; defaults to `0`).
+   * @returns The `ExposureDiagnostics` plain object.
+   * @throws TypeError if a supplied count is not a non-negative whole number.
+   */
+  readonly exposureDiagnostics: typeof wasm.exposureDiagnostics;
+  /**
+   * Validate and return an exposure profile on a strictly increasing dated time grid.
    * @param exposureProfile - `ExposureProfile` (object or JSON) with valuation cut, reporting currency, dated grid, signed marks, EPE and ENE, and completeness diagnostics.
-   *
-   * # Errors
-   *
-   * Throws if the profile is malformed, has unknown fields, mismatched array
-   * lengths, a non-increasing or non-finite time grid, or invalid exposures.
+   * @returns The validated `ExposureProfile` as a plain object.
+   * @throws FinstackError if the profile is malformed, has unknown fields, mismatched array lengths, a non-increasing or non-finite time grid, `times` inconsistent with `dates`, or invalid exposures.
+   */
+  readonly exposureProfile: typeof wasm.exposureProfile;
+  /**
+   * Validate an exposure profile: equal-length arrays on a strictly increasing time grid reconciled with dates.
+   * @param exposureProfile - `ExposureProfile` (object or JSON) with valuation cut, reporting currency, dated grid, signed marks, EPE and ENE, and completeness diagnostics.
+   * @throws FinstackError if the profile is malformed, has unknown fields, mismatched array lengths, a non-increasing or non-finite time grid, `times` inconsistent with `dates` from `as_of` on ACT/365F or ACT/360, or invalid exposures.
    */
   readonly exposureProfileValidate: typeof wasm.exposureProfileValidate;
+  /**
+   * Validate a funding configuration for FVA and optional MVA calculation.
+   * @param funding - `FundingConfig` (object or JSON) with `funding_spread_bp`, optional `funding_benefit_bp`, and optional paired `im_profile` and `margin_funding_spread`.
+   * @returns The validated `FundingConfig` as a plain object.
+   * @throws Error if `funding` is malformed, has unknown fields, negative/non-finite spreads, `funding_benefit_bp > funding_spread_bp`, or an unpaired or invalid IM profile/spread.
+   */
+  readonly fundingConfig: typeof wasm.fundingConfig;
   /**
    * Funding benefit spread applied to negative exposure.
    *
@@ -8304,71 +8306,59 @@ export interface MarginNamespace {
    * separate benefit spread is set (symmetric funding).
    * @param funding - `FundingConfig` (object or JSON).
    * @returns The benefit spread in basis points.
-   *
-   * # Errors
-   *
-   * Throws if `funding` is malformed, has unknown fields, or fails validation.
+   * @throws FinstackError if `funding` is malformed, has unknown fields, or fails validation.
    */
   readonly fundingConfigEffectiveBenefitBp: typeof wasm.fundingConfigEffectiveBenefitBp;
   /**
    * Haircut01: PV change for a one basis point increase in the haircut.
-   * @param collateralValue - Collateral market value, in major units of `currency`.
-   * @param currentHaircut - Current haircut as a decimal fraction (0.02 is 2%).
+   * @param collateralValue - Non-negative collateral market value, in major units of `currency`.
+   * @param currentHaircut - Current haircut as a decimal fraction in `[0, 1]` (0.02 is 2%).
    * @param currency - ISO-4217 currency of the collateral value.
    * @returns The `Haircut01` (`collateral_value`, `current_haircut`, `pv_change`) as a plain object.
-   *
-   * # Errors
-   *
-   * Throws for an unknown currency, a non-finite collateral value, or a
-   * one-basis-point PV change outside the monetary amount range.
+   * @throws FinstackError for an unknown currency, a negative or non-finite `collateralValue`, a non-finite or out-of-`[0, 1]` `currentHaircut`, or a one-basis-point PV change outside the monetary amount range.
    */
   readonly haircut01: typeof wasm.haircut01;
   /**
    * Current haircut expressed in basis points.
    * @param haircut01 - `Haircut01` (object or JSON).
    * @returns `current_haircut * 10_000` (200 for a 2% haircut).
-   *
-   * # Errors
-   *
-   * Throws if `haircut01` is malformed.
+   * @throws FinstackError if `haircut01` is malformed, has unknown fields, mixes currencies, has a negative `collateral_value`, `current_haircut` outside `[0, 1]`, or an inconsistent `pv_change`.
    */
   readonly haircut01HaircutBp: typeof wasm.haircut01HaircutBp;
   /**
    * Decay factor of an IM decay profile at time `t`.
    * @param decay - `ImDecayProfile` (object or JSON), for example `"constant"` or `{ linear_to_maturity: { maturity_years: 5 } }`.
-   * @param t - Time from today in years.
-   * @returns The factor multiplying today's IM, in `[0, 1]` for `t >= 0`.
-   *
-   * # Errors
-   *
-   * Throws if `decay` is malformed or its maturity is non-positive or non-finite.
+   * @param t - Elapsed time from valuation in years; must be finite and non-negative.
+   * @returns The factor multiplying today's IM, in `[0, 1]`.
+   * @throws FinstackError if `decay` is malformed or has a non-positive/non-finite maturity, or if `t` is negative or non-finite.
    */
   readonly imDecayProfileFactor: typeof wasm.imDecayProfileFactor;
   /**
    * Linear IM decay profile: `factor(t) = max(1 - t/T, 0)`.
    * @param maturityYears - Portfolio maturity `T` in years; positive and finite.
    * @returns The `ImDecayProfile` value `{ linear_to_maturity: { maturity_years } }`.
-   *
-   * # Errors
-   *
-   * Throws if `maturity_years` is non-positive or non-finite.
+   * @throws FinstackError if `maturityYears` is non-positive or non-finite.
    */
   readonly imDecayProfileLinearToMaturity: typeof wasm.imDecayProfileLinearToMaturity;
   /**
    * Square-root IM decay profile: `factor(t) = sqrt(max(1 - t/T, 0))`.
    * @param maturityYears - Portfolio maturity `T` in years; positive and finite.
    * @returns The `ImDecayProfile` value `{ sqrt_time: { maturity_years } }`.
-   *
-   * # Errors
-   *
-   * Throws if `maturity_years` is non-positive or non-finite.
+   * @throws FinstackError if `maturityYears` is non-positive or non-finite.
    */
   readonly imDecayProfileSqrtTime: typeof wasm.imDecayProfileSqrtTime;
+  /**
+   * Validate and return an expected initial-margin profile.
+   * @param imProfile - `ImProfile` (object or JSON) with currency, bilateral or cleared scope, valuation date, calendar observations and expected IM.
+   * @returns The validated `ImProfile` as a plain object.
+   * @throws FinstackError for incomplete scope, invalid `SimmDecay` parameters, unanchored or unordered dates, or non-finite or negative amounts.
+   */
+  readonly imProfile: typeof wasm.imProfile;
   /**
    * Project the opening historical SIMM value over a dated runoff schedule.
    * @param calculator - Elected SIMM parameter version and MPOR.
    * @param sensitivities - Signed risk of the admitted netting set.
-   * @param spec - Dated legal scope, risk snapshot, currency and elected runoff.
+   * @param spec - Dated legal scope, risk snapshot, currency and elected runoff; any within-horizon ACT/365F runoff date is inserted automatically if absent.
    * @returns Complete expected IM at each date, including the opening SIMM.
    * @throws Error if the scope, date grid, decay or sensitivities fail validation.
    */
@@ -8376,92 +8366,102 @@ export interface MarginNamespace {
   /**
    * Derive observation times for expected initial margin.
    * @param imProfile - Canonical `ImProfile` object or JSON with its valuation date and ordered observation dates.
-   * @returns Elapsed ACT/365 Fixed years from the valuation date for each observation in profile order.
+   * @returns Elapsed ACT/365 Fixed years from the valuation date for each observation in profile order as a `Float64Array`.
    * @throws FinstackError for malformed or invalid profile records, or TypeError for a non-JSON argument.
    */
   readonly imProfileTimes: typeof wasm.imProfileTimes;
   /**
    * Validate an expected initial-margin profile.
-   * @param imProfile - `ImProfile` (object or JSON) with currency, scope, valuation date, calendar observations and expected IM.
-   *
-   * # Errors
-   *
-   * Throws for incomplete scope, unanchored or unordered dates and non-finite or negative amounts.
+   * @param imProfile - `ImProfile` (object or JSON) with currency, bilateral or cleared scope, valuation date, calendar observations and expected IM.
+   * @throws FinstackError for incomplete scope, invalid `SimmDecay` parameters, unanchored or unordered dates, or non-finite or negative amounts.
    */
   readonly imProfileValidate: typeof wasm.imProfileValidate;
+  /**
+   * Validate and return a dated SIMM initial-margin projection specification.
+   * @param spec - `ImProjectionSpec` (object or JSON) with valuation date, currency, netting scope, source identifier, strictly increasing dates, and decay profile.
+   * @returns The validated `ImProjectionSpec` as a plain object.
+   * @throws Error if `spec` is malformed, has unknown fields, blank scope or source identifiers, invalid decay parameters, or an unanchored or non-strictly-increasing date grid.
+   */
+  readonly imProjectionSpec: typeof wasm.imProjectionSpec;
+  /**
+   * Validate a dated SIMM initial-margin projection specification.
+   * @param spec - `ImProjectionSpec` (object or JSON) with valuation date, currency, netting scope, source identifier, strictly increasing dates, and decay profile.
+   * @throws Error if `spec` is malformed, has unknown fields, blank scope or source identifiers, invalid decay parameters, or an unanchored or non-strictly-increasing date grid.
+   */
+  readonly imProjectionSpecValidate: typeof wasm.imProjectionSpecValidate;
   /**
    * Breakdown amount of an initial margin result for one component label.
    * @param result - `ImResult` (object or JSON).
    * @param key - Component label, for example `"IR_Delta"`.
-   * @returns The component amount in major units of the result currency, or `undefined` when the label is absent.
-   *
-   * # Errors
-   *
-   * Throws if `result` is malformed or `key` is not a string.
+   * @returns The component amount as a `MoneyValue` (`{amount, currency}`) in the result currency, or `undefined` when the label is absent.
+   * @throws FinstackError if `result` is malformed or `key` is not a string.
    */
   readonly imResultBreakdownAmount: typeof wasm.imResultBreakdownAmount;
   /**
    * Component labels present in an initial margin result's breakdown.
    *
-   * SIMM publishes `IR_Delta`, `IR_Vega`, `FX_Delta`, `Curvature`, …; the
-   * schedule calculator publishes the asset class (for example
-   * `interest_rate`).
+   * SIMM publishes `IR_Delta`, `IR_Vega`, `IR_Curvature`, `Equity_Curvature`,
+   * `FX_Delta`, `FX_Curvature`, …; the schedule calculator publishes the asset
+   * class (for example `interest_rate`).
    * @param result - `ImResult` (object or JSON).
    * @returns The breakdown labels in sorted order.
-   *
-   * # Errors
-   *
-   * Throws if `result` is malformed.
+   * @throws FinstackError if `result` is malformed.
    */
   readonly imResultBreakdownKeys: typeof wasm.imResultBreakdownKeys;
   /**
    * Annualized cost of funding posted margin.
    *
    * `annual_cost = margin_posted * (funding_rate - collateral_rate)`.
-   * @param marginPosted - Margin posted, in major units of `currency`.
+   * @param marginPosted - Non-negative margin posted, in major units of `currency`.
    * @param fundingRate - Unsecured funding rate as an annualized decimal (0.05 is 5%).
    * @param collateralRate - Rate earned on posted collateral as an annualized decimal.
    * @param currency - ISO-4217 currency of the posted margin.
    * @returns The `MarginFundingCost` (`margin_posted`, `funding_rate`, `collateral_rate`, `annual_cost`) as a plain object.
-   *
-   * # Errors
-   *
-   * Throws for an unknown currency, a non-finite margin amount or funding
-   * spread, or an annual cost outside the Decimal range.
+   * @throws FinstackError for an unknown currency, a negative or non-finite `marginPosted`, a non-finite rate or funding spread, or an annual cost outside the Decimal range.
    */
   readonly marginFundingCost: typeof wasm.marginFundingCost;
   /**
    * Funding cost over a period: `annual_cost * year_fraction`.
    * @param fundingCost - `MarginFundingCost` (object or JSON).
-   * @param yearFraction - Length of the period in years.
-   * @returns The cost in major units of the posted margin's currency.
-   *
-   * # Errors
-   *
-   * Throws if `funding_cost` is malformed, `year_fraction` is non-finite, or
-   * the period cost is outside the Decimal range.
+   * @param yearFraction - Non-negative length of the period in years.
+   * @returns The cost as a `MoneyValue` (`{amount, currency}`) in the posted margin's currency.
+   * @throws FinstackError if `fundingCost` is malformed, has unknown fields or inconsistent fields, `yearFraction` is negative or non-finite, or the period cost is outside the Decimal range.
    */
   readonly marginFundingCostCostForPeriod: typeof wasm.marginFundingCostCostForPeriod;
   /**
    * Funding spread: funding rate minus collateral rate.
    * @param fundingCost - `MarginFundingCost` (object or JSON).
    * @returns The spread in annualized basis points.
-   *
-   * # Errors
-   *
-   * Throws if `funding_cost` is malformed.
+   * @throws FinstackError if `fundingCost` is malformed, has unknown fields, mixes currencies, has a negative `margin_posted`, non-finite rates, or an inconsistent `annual_cost`.
    */
   readonly marginFundingCostSpreadBp: typeof wasm.marginFundingCostSpreadBp;
   /**
    * Funding spread: funding rate minus collateral rate.
    * @param fundingCost - `MarginFundingCost` (object or JSON).
    * @returns The spread as an annualized decimal.
-   *
-   * # Errors
-   *
-   * Throws if `funding_cost` is malformed.
+   * @throws FinstackError if `fundingCost` is malformed, has unknown fields, mixes currencies, has a negative `margin_posted`, non-finite rates, or an inconsistent `annual_cost`.
    */
   readonly marginFundingCostSpreadRate: typeof wasm.marginFundingCostSpreadRate;
+  /**
+   * Construct a validated dated initial-margin funding spread schedule in basis points.
+   * @param knots - Array (or JSON) of at least two `[isoDate, spreadBp]` pairs with strictly increasing dates and finite non-negative basis-point spreads.
+   * @returns The validated dated `MarginFundingSpread` as a plain object.
+   * @throws Error if fewer than two knots are supplied, a date is malformed or non-increasing, or any spread is negative or non-finite.
+   */
+  readonly marginFundingSpreadDated: typeof wasm.marginFundingSpreadDated;
+  /**
+   * Construct a validated flat initial-margin funding spread in basis points.
+   * @param spreadBp - Finite non-negative funding spread in basis points (for example `50` for 0.50%).
+   * @returns The validated flat `MarginFundingSpread` as a plain object.
+   * @throws Error if `spreadBp` is negative or non-finite, or `TypeError` if `spreadBp` is not a number.
+   */
+  readonly marginFundingSpreadFlat: typeof wasm.marginFundingSpreadFlat;
+  /**
+   * Validate intrinsic invariants of an initial-margin funding spread schedule.
+   * @param fundingSpread - `MarginFundingSpread` (object or JSON), flat or dated.
+   * @throws Error if `fundingSpread` is malformed, has unknown fields, negative or non-finite spreads, or fewer than two strictly increasing dated knots.
+   */
+  readonly marginFundingSpreadValidate: typeof wasm.marginFundingSpreadValidate;
   /**
    * Margin utilization: posted margin against required margin.
    *
@@ -8471,40 +8471,28 @@ export interface MarginNamespace {
    * @param requiredAmount - Margin required, in major units of `currency`; finite and non-negative.
    * @param currency - ISO-4217 currency of both amounts.
    * @returns The `MarginUtilization` (`posted`, `required`) as a plain object.
-   *
-   * # Errors
-   *
-   * Throws for an unknown currency or a non-finite or negative amount.
+   * @throws FinstackError for an unknown currency or a non-finite or negative amount.
    */
   readonly marginUtilization: typeof wasm.marginUtilization;
   /**
-   * Whether posted margin covers the requirement (`ratio >= 1`).
+   * Whether posted margin covers the requirement (`posted >= required` in exact decimal arithmetic).
    * @param utilization - `MarginUtilization` (object or JSON).
    * @returns `true` when the posted margin is at least the required margin.
-   *
-   * # Errors
-   *
-   * Throws if `utilization` is malformed, mixes currencies, or has a non-finite or negative amount.
+   * @throws FinstackError if `utilization` is malformed, mixes currencies, or has a non-finite or negative amount.
    */
   readonly marginUtilizationIsAdequate: typeof wasm.marginUtilizationIsAdequate;
   /**
    * Utilization ratio `posted / required`.
    * @param utilization - `MarginUtilization` (object or JSON).
    * @returns The ratio as a decimal; with nothing required it is `Infinity` when margin is posted and `1` otherwise.
-   *
-   * # Errors
-   *
-   * Throws if `utilization` is malformed, mixes currencies, or has a non-finite or negative amount.
+   * @throws FinstackError if `utilization` is malformed, mixes currencies, or has a non-finite or negative amount.
    */
   readonly marginUtilizationRatio: typeof wasm.marginUtilizationRatio;
   /**
    * Margin shortfall: `max(required - posted, 0)`.
    * @param utilization - `MarginUtilization` (object or JSON).
-   * @returns The shortfall in major units of the utilization's currency; zero when adequately margined.
-   *
-   * # Errors
-   *
-   * Throws if `utilization` is malformed, mixes currencies, or has a non-finite or negative amount.
+   * @returns The shortfall as a `MoneyValue` (`{amount, currency}`) in the utilization's currency; zero when adequately margined.
+   * @throws FinstackError if `utilization` is malformed, mixes currencies, or has a non-finite or negative amount.
    */
   readonly marginUtilizationShortfall: typeof wasm.marginUtilizationShortfall;
   /**
@@ -8524,12 +8512,7 @@ export interface MarginNamespace {
    * @param mporDays - Margin period of risk in business days; at least 10 bilateral or 5 cleared.
    * @param asOf - ISO-8601 valuation date for forward-start and remaining-maturity calculations.
    * @returns The `SaCcrNettingSetConfig` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws if `netting_set_id` is malformed, an amount is non-finite, the
-   * threshold or MTA is negative, `mpor_days` is below the applicable floor,
-   * or the date is not ISO 8601.
+   * @throws FinstackError if `nettingSetId` is malformed, an amount is non-finite, the threshold or MTA is negative, `mporDays` is below the applicable floor, or the date is not ISO 8601.
    */
   readonly saCcrNettingSetConfigMargined: typeof wasm.saCcrNettingSetConfigMargined;
   /**
@@ -8541,42 +8524,41 @@ export interface MarginNamespace {
    * @param collateral - Net variation margin held, excluding NICA, in the reporting currency; positive means the bank holds collateral.
    * @param asOf - ISO-8601 valuation date for forward-start and remaining-maturity calculations.
    * @returns The `SaCcrNettingSetConfig` as a plain object.
-   *
-   * # Errors
-   *
-   * Throws if `netting_set_id` is malformed, `collateral` is non-finite, or
-   * the date is not ISO 8601.
+   * @throws FinstackError if `nettingSetId` is malformed, `collateral` is non-finite, or the date is not ISO 8601.
    */
   readonly saCcrNettingSetConfigUnmargined: typeof wasm.saCcrNettingSetConfigUnmargined;
   /**
    * Validate an SA-CCR netting-set configuration.
    * @param config - `SaCcrNettingSetConfig` (object or JSON).
-   *
-   * # Errors
-   *
-   * Throws if `config` is malformed, an amount is non-finite, the threshold
-   * or MTA is negative, or a margined `mpor_days` is below the applicable
-   * floor.
+   * @throws FinstackError if `config` is malformed, an amount is non-finite, the threshold or MTA is negative, or a margined `mpor_days` is below the applicable floor.
    */
   readonly saCcrNettingSetConfigValidate: typeof wasm.saCcrNettingSetConfigValidate;
   /**
+   * Construct a validated SA-CCR trade record for EAD aggregation.
+   * @param trade - `SaCcrTrade` (object or JSON) with trade id, asset class, notional, start/end dates, underlier, hedging set, direction, supervisory delta, MTM, and option fields.
+   * @returns The validated `SaCcrTrade` as a plain object.
+   * @throws Error if `trade` is malformed, has unknown fields, has `start_date > end_date`, or fails SA-CCR validation (inconsistent option type, invalid direction or supervisory delta, or non-finite amounts).
+   */
+  readonly saCcrTrade: typeof wasm.saCcrTrade;
+  /**
+   * Validate a SIMM expiry-resolved curvature sensitivity record.
+   * @param sensitivity - `SimmCurvatureSensitivity` (object or JSON) with `risk_class`, `bucket`, `factor`, `expiry_tenor`, `volatility_weighted_vega` and optional `risk_tenor`.
+   * @returns The validated `SimmCurvatureSensitivity` as a plain object.
+   * @throws Error if `sensitivity` is malformed, has unknown fields, or fails validation (unknown risk class or tenor, empty identifier, or non-finite vega).
+   */
+  readonly simmCurvatureSensitivity: typeof wasm.simmCurvatureSensitivity;
+  /**
    * Net desk cash outflow of a variation margin result: post minus collect.
    * @param result - `VmResult` (object or JSON).
-   * @returns The net margin in major units of the CSA base currency; positive means the desk posts.
-   *
-   * # Errors
-   *
-   * Throws if `result` is malformed.
+   * @returns The net margin as a `MoneyValue` (`{amount, currency}`) in the CSA base currency; positive means the desk posts.
+   * @throws FinstackError if `result` is malformed.
    */
   readonly vmResultNetMargin: typeof wasm.vmResultNetMargin;
   /**
    * Whether a variation margin result requires a margin call.
    * @param result - `VmResult` (object or JSON).
    * @returns `true` when a post or collect amount is non-zero.
-   *
-   * # Errors
-   *
-   * Throws if `result` is malformed.
+   * @throws FinstackError if `result` is malformed.
    */
   readonly vmResultRequiresCall: typeof wasm.vmResultRequiresCall;
   readonly schema: MarginSchemaNamespace;

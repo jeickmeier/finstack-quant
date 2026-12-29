@@ -21,31 +21,57 @@ type CurrencyPairCurvature = (Currency, Currency, f64, f64);
 #[serde(deny_unknown_fields)]
 pub(super) struct FrtbSensitivitiesWire {
     base_currency: Currency,
+    #[serde(default)]
     girr_delta: Vec<YieldDelta>,
+    #[serde(default)]
     girr_inflation_delta: Vec<CurrencyValue>,
+    #[serde(default)]
     girr_xccy_basis_delta: Vec<CurrencyValue>,
+    #[serde(default)]
     girr_vega: Vec<CurrencyVega>,
+    #[serde(default)]
     girr_curvature: Vec<CurrencyCurvature>,
+    #[serde(default)]
     csr_nonsec_delta: Vec<LabelBucketBasis>,
+    #[serde(default)]
     csr_nonsec_vega: Vec<LabelBucketTenor>,
+    #[serde(default)]
     csr_nonsec_curvature: Vec<LabelBucketCurvature>,
+    #[serde(default)]
     csr_sec_ctp_delta: Vec<LabelBucketBasis>,
+    #[serde(default)]
     csr_sec_ctp_vega: Vec<LabelBucketTenor>,
+    #[serde(default)]
     csr_sec_ctp_curvature: Vec<LabelBucketCurvature>,
+    #[serde(default)]
     csr_sec_nonctp_delta: Vec<LabelBucketBasis>,
+    #[serde(default)]
     csr_sec_nonctp_vega: Vec<LabelBucketTenor>,
+    #[serde(default)]
     csr_sec_nonctp_curvature: Vec<LabelBucketCurvature>,
+    #[serde(default)]
     equity_delta: Vec<(String, u8, f64)>,
+    #[serde(default)]
     equity_repo_delta: Vec<(String, u8, f64)>,
+    #[serde(default)]
     equity_vega: Vec<LabelBucketTenor>,
+    #[serde(default)]
     equity_curvature: Vec<LabelBucketCurvature>,
+    #[serde(default)]
     commodity_delta: Vec<LabelBucketBasis>,
+    #[serde(default)]
     commodity_vega: Vec<LabelBucketTenor>,
+    #[serde(default)]
     commodity_curvature: Vec<LabelBucketCurvature>,
+    #[serde(default)]
     fx_delta: Vec<CurrencyPairValue>,
+    #[serde(default)]
     fx_vega: Vec<CurrencyPairVega>,
+    #[serde(default)]
     fx_curvature: Vec<CurrencyPairCurvature>,
+    #[serde(default)]
     drc_positions: Vec<DrcPosition>,
+    #[serde(default)]
     rrao_exotic_notionals: Vec<RraoPosition>,
 }
 
@@ -217,47 +243,152 @@ impl TryFrom<FrtbSensitivitiesWire> for FrtbSensitivities {
             }
             value.add_girr_delta(currency, curve_id, &tenor, amount)?;
         }
-        value.girr_inflation_delta.extend(wire.girr_inflation_delta);
-        value
-            .girr_xccy_basis_delta
-            .extend(wire.girr_xccy_basis_delta);
+        for (currency, amount) in wire.girr_inflation_delta {
+            insert_unique(
+                &mut value.girr_inflation_delta,
+                currency,
+                amount,
+                "girr_inflation_delta",
+                |c| c.to_string(),
+            )?;
+        }
+        for (currency, amount) in wire.girr_xccy_basis_delta {
+            insert_unique(
+                &mut value.girr_xccy_basis_delta,
+                currency,
+                amount,
+                "girr_xccy_basis_delta",
+                |c| c.to_string(),
+            )?;
+        }
         for (currency, maturity, tenor, amount) in wire.girr_vega {
-            value.girr_vega.insert((currency, maturity, tenor), amount);
+            insert_unique(
+                &mut value.girr_vega,
+                (currency, maturity, tenor),
+                amount,
+                "girr_vega",
+                |(c, m, t)| format!("{c} {m} {t}"),
+            )?;
         }
         for (currency, up, down) in wire.girr_curvature {
-            value.girr_curvature.insert(currency, (up, down));
+            insert_unique(
+                &mut value.girr_curvature,
+                currency,
+                (up, down),
+                "girr_curvature",
+                |c| c.to_string(),
+            )?;
         }
-        extend_label_bucket_basis(&mut value.csr_nonsec_delta, wire.csr_nonsec_delta);
-        extend_label_bucket_tenor(&mut value.csr_nonsec_vega, wire.csr_nonsec_vega);
-        extend_label_bucket_curvature(&mut value.csr_nonsec_curvature, wire.csr_nonsec_curvature);
-        extend_label_bucket_basis(&mut value.csr_sec_ctp_delta, wire.csr_sec_ctp_delta);
-        extend_label_bucket_tenor(&mut value.csr_sec_ctp_vega, wire.csr_sec_ctp_vega);
-        extend_label_bucket_curvature(&mut value.csr_sec_ctp_curvature, wire.csr_sec_ctp_curvature);
-        extend_label_bucket_basis(&mut value.csr_sec_nonctp_delta, wire.csr_sec_nonctp_delta);
-        extend_label_bucket_tenor(&mut value.csr_sec_nonctp_vega, wire.csr_sec_nonctp_vega);
-        extend_label_bucket_curvature(
+        extend_unique_label_bucket_basis(
+            &mut value.csr_nonsec_delta,
+            wire.csr_nonsec_delta,
+            "csr_nonsec_delta",
+        )?;
+        extend_unique_label_bucket_tenor(
+            &mut value.csr_nonsec_vega,
+            wire.csr_nonsec_vega,
+            "csr_nonsec_vega",
+        )?;
+        extend_unique_label_bucket_curvature(
+            &mut value.csr_nonsec_curvature,
+            wire.csr_nonsec_curvature,
+            "csr_nonsec_curvature",
+        )?;
+        extend_unique_label_bucket_basis(
+            &mut value.csr_sec_ctp_delta,
+            wire.csr_sec_ctp_delta,
+            "csr_sec_ctp_delta",
+        )?;
+        extend_unique_label_bucket_tenor(
+            &mut value.csr_sec_ctp_vega,
+            wire.csr_sec_ctp_vega,
+            "csr_sec_ctp_vega",
+        )?;
+        extend_unique_label_bucket_curvature(
+            &mut value.csr_sec_ctp_curvature,
+            wire.csr_sec_ctp_curvature,
+            "csr_sec_ctp_curvature",
+        )?;
+        extend_unique_label_bucket_basis(
+            &mut value.csr_sec_nonctp_delta,
+            wire.csr_sec_nonctp_delta,
+            "csr_sec_nonctp_delta",
+        )?;
+        extend_unique_label_bucket_tenor(
+            &mut value.csr_sec_nonctp_vega,
+            wire.csr_sec_nonctp_vega,
+            "csr_sec_nonctp_vega",
+        )?;
+        extend_unique_label_bucket_curvature(
             &mut value.csr_sec_nonctp_curvature,
             wire.csr_sec_nonctp_curvature,
-        );
+            "csr_sec_nonctp_curvature",
+        )?;
         for (label, bucket, amount) in wire.equity_delta {
-            value.equity_delta.insert((label, bucket), amount);
+            insert_unique(
+                &mut value.equity_delta,
+                (label, bucket),
+                amount,
+                "equity_delta",
+                |(l, b)| format!("{l} bucket {b}"),
+            )?;
         }
         for (label, bucket, amount) in wire.equity_repo_delta {
-            value.equity_repo_delta.insert((label, bucket), amount);
+            insert_unique(
+                &mut value.equity_repo_delta,
+                (label, bucket),
+                amount,
+                "equity_repo_delta",
+                |(l, b)| format!("{l} bucket {b}"),
+            )?;
         }
-        extend_label_bucket_tenor(&mut value.equity_vega, wire.equity_vega);
-        extend_label_bucket_curvature(&mut value.equity_curvature, wire.equity_curvature);
-        extend_label_bucket_basis(&mut value.commodity_delta, wire.commodity_delta);
-        extend_label_bucket_tenor(&mut value.commodity_vega, wire.commodity_vega);
-        extend_label_bucket_curvature(&mut value.commodity_curvature, wire.commodity_curvature);
+        extend_unique_label_bucket_tenor(&mut value.equity_vega, wire.equity_vega, "equity_vega")?;
+        extend_unique_label_bucket_curvature(
+            &mut value.equity_curvature,
+            wire.equity_curvature,
+            "equity_curvature",
+        )?;
+        extend_unique_label_bucket_basis(
+            &mut value.commodity_delta,
+            wire.commodity_delta,
+            "commodity_delta",
+        )?;
+        extend_unique_label_bucket_tenor(
+            &mut value.commodity_vega,
+            wire.commodity_vega,
+            "commodity_vega",
+        )?;
+        extend_unique_label_bucket_curvature(
+            &mut value.commodity_curvature,
+            wire.commodity_curvature,
+            "commodity_curvature",
+        )?;
         for (base, quote, amount) in wire.fx_delta {
-            value.fx_delta.insert((base, quote), amount);
+            insert_unique(
+                &mut value.fx_delta,
+                (base, quote),
+                amount,
+                "fx_delta",
+                |(a, b)| format!("{a}/{b}"),
+            )?;
         }
         for (base, quote, maturity, amount) in wire.fx_vega {
-            value.fx_vega.insert((base, quote, maturity), amount);
+            insert_unique(
+                &mut value.fx_vega,
+                (base, quote, maturity),
+                amount,
+                "fx_vega",
+                |(a, b, m)| format!("{a}/{b} {m}"),
+            )?;
         }
         for (base, quote, up, down) in wire.fx_curvature {
-            value.fx_curvature.insert((base, quote), (up, down));
+            insert_unique(
+                &mut value.fx_curvature,
+                (base, quote),
+                (up, down),
+                "fx_curvature",
+                |(a, b)| format!("{a}/{b}"),
+            )?;
         }
         value.drc_positions = wire.drc_positions;
         value.rrao_exotic_notionals = wire.rrao_exotic_notionals;
@@ -310,22 +441,50 @@ fn sort_label_bucket_curvature(entries: &mut [LabelBucketCurvature]) {
     entries.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
 }
 
-fn extend_label_bucket_tenor(
-    map: &mut finstack_quant_core::FxHashMap<(String, u8, String), f64>,
-    entries: Vec<LabelBucketTenor>,
-) {
-    for (label, bucket, tenor, amount) in entries {
-        map.insert((label, bucket, tenor), amount);
+fn insert_unique<K, V>(
+    map: &mut finstack_quant_core::FxHashMap<K, V>,
+    key: K,
+    val: V,
+    field: &str,
+    describe: impl FnOnce(&K) -> String,
+) -> finstack_quant_core::Result<()>
+where
+    K: Eq + std::hash::Hash,
+{
+    if map.contains_key(&key) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "duplicate FRTB {field} sensitivity for {}",
+            describe(&key)
+        )));
     }
+    map.insert(key, val);
+    Ok(())
 }
 
-fn extend_label_bucket_curvature(
+fn extend_unique_label_bucket_tenor(
+    map: &mut finstack_quant_core::FxHashMap<(String, u8, String), f64>,
+    entries: Vec<LabelBucketTenor>,
+    field: &str,
+) -> finstack_quant_core::Result<()> {
+    for (label, bucket, tenor, amount) in entries {
+        insert_unique(map, (label, bucket, tenor), amount, field, |(l, b, t)| {
+            format!("{l} bucket {b} {t}")
+        })?;
+    }
+    Ok(())
+}
+
+fn extend_unique_label_bucket_curvature(
     map: &mut finstack_quant_core::FxHashMap<(String, u8), (f64, f64)>,
     entries: Vec<LabelBucketCurvature>,
-) {
+    field: &str,
+) -> finstack_quant_core::Result<()> {
     for (label, bucket, up, down) in entries {
-        map.insert((label, bucket), (up, down));
+        insert_unique(map, (label, bucket), (up, down), field, |(l, b)| {
+            format!("{l} bucket {b}")
+        })?;
     }
+    Ok(())
 }
 
 fn label_bucket_basis(
@@ -340,11 +499,20 @@ fn label_bucket_basis(
     entries.sort_by(|a, b| (&a.0, a.1, &a.2, &a.3).cmp(&(&b.0, b.1, &b.2, &b.3)));
     entries
 }
-fn extend_label_bucket_basis(
+
+fn extend_unique_label_bucket_basis(
     map: &mut finstack_quant_core::FxHashMap<(String, u8, String, String), f64>,
     entries: Vec<LabelBucketBasis>,
-) {
+    field: &str,
+) -> finstack_quant_core::Result<()> {
     for (name, bucket, tenor, basis, amount) in entries {
-        map.insert((name, bucket, tenor, basis), amount);
+        insert_unique(
+            map,
+            (name, bucket, tenor, basis),
+            amount,
+            field,
+            |(n, b, t, basis)| format!("{n} bucket {b} {t} {basis}"),
+        )?;
     }
+    Ok(())
 }

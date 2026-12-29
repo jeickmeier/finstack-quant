@@ -148,6 +148,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/margin/1/ead_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "SA-CCR Exposure at Default result.",
   "examples": [
     {
@@ -157,6 +158,7 @@
       },
       "alpha": 1.4,
       "ead": 162948.475757,
+      "is_capped": false,
       "maturity_factor": 0.3,
       "meta": {
         "fx_policy_applied": null,
@@ -173,7 +175,9 @@
       },
       "multiplier": 1.0,
       "pfe": 66391.7683982,
-      "rc": 50000.0
+      "pre_cap_ead": 162948.475757,
+      "rc": 50000.0,
+      "unmargined_cap": 484828.252525
     }
   ],
   "properties": {
@@ -196,9 +200,13 @@
       "type": "number"
     },
     "ead": {
-      "description": "Exposure at Default: `alpha * (RC + PFE)`, capped for margined sets\nat the same netting set calculated without a margin agreement.",
+      "description": "Exposure at Default: `alpha * (RC + PFE)`, capped for margined sets\nat the same netting set calculated on an unmargined basis (excluding\ncollected variation margin while retaining NICA and posted collateral).",
       "format": "double",
       "type": "number"
+    },
+    "is_capped": {
+      "description": "Whether the unmargined EAD cap strictly reduced `ead` below\n`pre_cap_ead` (`unmargined_cap < pre_cap_ead`). Always `false` for\nunmargined netting sets.",
+      "type": "boolean"
     },
     "maturity_factor": {
       "description": "Maturity factor applied.",
@@ -228,14 +236,27 @@
       "type": "number"
     },
     "pfe": {
-      "description": "Potential future exposure component.",
+      "description": "Potential future exposure component (pre-cap for margined sets).",
+      "format": "double",
+      "type": "number"
+    },
+    "pre_cap_ead": {
+      "description": "Pre-cap Exposure at Default (`alpha * (RC + PFE)`), equal to `ead` for\nunmargined netting sets and before applying the unmargined cap for\nmargined netting sets.",
       "format": "double",
       "type": "number"
     },
     "rc": {
-      "description": "Replacement cost component.",
+      "description": "Replacement cost component (pre-cap for margined sets).",
       "format": "double",
       "type": "number"
+    },
+    "unmargined_cap": {
+      "description": "Unmargined EAD cap for margined netting sets (computed without\ncollected variation margin while retaining NICA and posted collateral\nper Basel CRE52.10/23), or `None` for unmargined netting sets.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     }
   },
   "required": [
@@ -246,7 +267,9 @@
     "add_on_aggregate",
     "add_on_by_asset_class",
     "alpha",
-    "maturity_factor"
+    "maturity_factor",
+    "pre_cap_ead",
+    "is_capped"
   ],
   "title": "EadResult",
   "type": "object"

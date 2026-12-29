@@ -43,6 +43,7 @@ from finstack_quant.margin import (
     MarginTenor,
     MarginUtilization,
     NettingSetId,
+    OtcMarginSpec,
     SaCcrEngine,
     SaCcrNettingSetConfig,
     SaCcrTrade,
@@ -278,6 +279,23 @@ def compute() -> dict[str, Any]:
         "builder_vm_threshold": _wire(
             usd.to_builder().vm_threshold(Money(1_000_000, "USD"), Money(250_000, "USD")).build()
         ),
+        "builder_vm_rounding": _wire(usd.to_builder().vm_rounding(Money(0, "USD")).build()),
+        "builder_im_simm": _wire(
+            CsaSpec
+            .builder("CSA-SIMM", "USD", "USD-OIS")
+            .calendar_id("usny")
+            .vm_params({
+                "threshold": Money(0, "USD"),
+                "mta": Money(500_000, "USD"),
+                "rounding": Money(10_000, "USD"),
+                "independent_amount": Money(0, "USD"),
+                "frequency": "daily",
+                "settlement_lag": 1,
+            })
+            .eligible_collateral(EligibleCollateralSchedule.cash_only())
+            .im_simm()
+            .build()
+        ),
         "builder_schedule_im_params": _wire(
             usd
             .to_builder()
@@ -318,6 +336,32 @@ def compute() -> dict[str, Any]:
         "apply_im_terms": _im_collateral(usd.apply_im_terms(60_000_000.0, 5_000_000.0)),
     }
 
+    bilateral_simm = OtcMarginSpec.bilateral_simm(usd)
+    bilateral_schedule = OtcMarginSpec.bilateral_schedule(usd)
+    cleared_lch = OtcMarginSpec.cleared("LCH", "EUR", "EUR-ESTR")
+    usd_bilateral = OtcMarginSpec.usd_bilateral("USD-OIS")
+    no_im_spec = OtcMarginSpec.bilateral_simm(usd.to_builder().im_params(None).build())
+    out["otc_margin_spec"] = {
+        "bilateral_simm": _wire(bilateral_simm),
+        "bilateral_schedule": _wire(bilateral_schedule),
+        "cleared": _wire(cleared_lch),
+        "usd_bilateral": _wire(usd_bilateral),
+        "get_im_methodology": {
+            "bilateral_simm": str(m) if (m := bilateral_simm.get_im_methodology()) is not None else None,
+            "bilateral_schedule": str(m) if (m := bilateral_schedule.get_im_methodology()) is not None else None,
+            "cleared": str(m) if (m := cleared_lch.get_im_methodology()) is not None else None,
+            "no_im": str(m) if (m := no_im_spec.get_im_methodology()) is not None else None,
+        },
+        "ccp": {
+            "bilateral": usd_bilateral.ccp,
+            "cleared": cleared_lch.ccp,
+        },
+        "base_currency": {
+            "bilateral": usd_bilateral.base_currency,
+            "cleared": cleared_lch.base_currency,
+        },
+    }
+
     bcbs = EligibleCollateralSchedule.bcbs_standard()
     cash_only = EligibleCollateralSchedule.cash_only()
     treasuries = EligibleCollateralSchedule.us_treasuries()
@@ -351,7 +395,7 @@ def compute() -> dict[str, Any]:
             "wire": _wire(utilization),
             "ratio": utilization.ratio,
             "is_adequate": utilization.is_adequate(),
-            "shortfall": utilization.shortfall().amount,
+            "shortfall": _wire(utilization.shortfall()),
         },
         "excess": {
             "wire": _wire(excess),
@@ -362,7 +406,7 @@ def compute() -> dict[str, Any]:
         "funding_cost": {
             "wire": _wire(funding_cost),
             "spread": funding_cost.spread_rate(),
-            "cost_for_period": funding_cost.cost_for_period(0.25).amount,
+            "cost_for_period": _wire(funding_cost.cost_for_period(0.25)),
         },
         "haircut01": {"wire": _wire(haircut01), "haircut_bp": haircut01.haircut_bp()},
     }
@@ -390,7 +434,10 @@ def compute() -> dict[str, Any]:
     calculator = SimmCalculator()
     im = calculator.calculate_from_sensitivities(sens, "USD", "2025-01-15")
     doubled = sens.scaled(2.0)
-    in_eur = sens.scaled_to_currency("EUR", 0.9)
+    non_fx_sens = SimmSensitivities("USD")
+    non_fx_sens.add_ir_delta("USD", "5Y", 50_000.0)
+    non_fx_sens.add_ir_delta("USD", "10Y", -20_000.0)
+    in_eur = non_fx_sens.scaled_to_currency("EUR", 0.9)
     merged = simm_sensitivities()
     merged.merge(sens)
     out["simm"] = {
@@ -406,7 +453,7 @@ def compute() -> dict[str, Any]:
         "calculator_mpor_override": SimmCalculator("v2_6", 5).mpor_days,
         "im": _wire(im),
         "breakdown_keys": im.breakdown_keys(),
-        "breakdown_ir_delta": ir_delta.amount if (ir_delta := im.breakdown_amount("IR_Delta")) is not None else None,
+        "breakdown_ir_delta": _wire(ir_delta) if (ir_delta := im.breakdown_amount("IR_Delta")) is not None else None,
         "breakdown_missing": im.breakdown_amount("nope"),
     }
 
@@ -467,9 +514,11 @@ def compute() -> dict[str, Any]:
     out["vm"] = {
         "csa_id": vm.csa.id,
         "result": _wire(vm_result),
-        "net_margin": vm_result.net_margin.amount,
+        "net_margin": _wire(vm_result.net_margin),
         "requires_call": vm_result.requires_call,
-        "calls": calls.to_records(),
+        "calls": [
+            {k: v.isoformat() if isinstance(v, date) else v for k, v in row.items()} for row in calls.to_records()
+        ],
         "call_dates": [d.isoformat() for d in vm.margin_call_dates("2024-06-17", "2024-06-21")],
     }
 
@@ -530,6 +579,8 @@ def test_python_margin_matches_the_shared_golden() -> None:
 
 def test_validate_twins_reject_what_wasm_rejects() -> None:
     """The error cases the facade test asserts on the WASM side."""
+    with pytest.raises(ValueError, match="fx_delta"):
+        simm_sensitivities().scaled_to_currency("EUR", 0.9)
     with pytest.raises(ValueError, match="strictly increase"):
         ImProfile(
             as_of="2025-01-01",
@@ -565,3 +616,14 @@ def test_validate_twins_reject_what_wasm_rejects() -> None:
         FrtbSbaEngine([], None)
     SaCcrNettingSetConfig.unmargined(NettingSetId.cleared("LCH"), 0.0, "2025-01-15").validate()
     CsaSpec.usd_regulatory("USD-OIS").validate()
+
+    # H14 VM parity: strictly increasing dates, reversed schedule window, and OnDemand weekend-only window.
+    vm = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
+    with pytest.raises(ValueError, match="strictly increasing"):
+        vm.generate_margin_calls([("2025-01-16", 1_000_000.0), ("2025-01-15", 2_000_000.0)], 0.0)
+    with pytest.raises(ValueError, match=r"start.*end"):
+        vm.margin_call_dates("2025-01-16", "2025-01-15")
+    on_demand_csa = json.loads(CsaSpec.usd_regulatory("USD-OIS").to_json())
+    on_demand_csa["vm_params"]["frequency"] = "on_demand"
+    on_demand_vm = VmCalculator(CsaSpec.from_json(json.dumps(on_demand_csa)))
+    assert on_demand_vm.margin_call_dates("2025-01-11", "2025-01-12") == []

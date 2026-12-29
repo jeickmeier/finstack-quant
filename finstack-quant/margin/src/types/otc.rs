@@ -190,7 +190,8 @@ impl OtcMarginSpec {
     ///
     /// # Errors
     ///
-    /// Returns an error if the embedded margin registry cannot be loaded.
+    /// Returns an error if the embedded margin registry cannot be loaded, or if
+    /// `ccp` or `collateral_curve_id` is empty or whitespace-only.
     pub fn cleared(
         ccp: impl Into<String>,
         currency: Currency,
@@ -208,6 +209,7 @@ impl OtcMarginSpec {
             })?;
         let ccp_name = ccp.into();
         let mut vm_params = registry.defaults.vm.to_vm_params(currency)?;
+        vm_params.mta = Money::new(registry.defaults.cleared_settlement.mta, currency)?;
         vm_params.rounding = Money::new(registry.defaults.cleared_settlement.rounding, currency)?;
         vm_params.settlement_lag = registry.defaults.cleared_settlement.settlement_lag;
 
@@ -227,11 +229,13 @@ impl OtcMarginSpec {
             collateral_curve_id: collateral_curve_id.into(),
         };
 
-        Ok(Self {
+        let spec = Self {
             csa,
             clearing_status: ClearingStatus::Cleared { ccp: ccp_name },
             simm_credit_classification: None,
-        })
+        };
+        spec.validate()?;
+        Ok(spec)
     }
 
     /// Create a USD bilateral SIMM spec on the standard regulatory CSA
@@ -272,9 +276,18 @@ impl OtcMarginSpec {
     ///
     /// # Errors
     ///
-    /// Rejects invalid CSA terms, a clearing-house methodology on a bilateral trade (and vice versa).
+    /// Rejects invalid CSA terms, an empty or whitespace-only CCP identifier on
+    /// a cleared spec, or a clearing-house methodology on a bilateral trade (and
+    /// vice versa).
     pub fn validate(&self) -> Result<()> {
         self.csa.validate()?;
+        if let ClearingStatus::Cleared { ccp } = &self.clearing_status
+            && ccp.trim().is_empty()
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "Cleared OTC margin spec requires a non-empty CCP identifier".into(),
+            ));
+        }
         if let Some(methodology) = self.get_im_methodology()
             && self.is_cleared() != (methodology == ImMethodology::ClearingHouse)
         {
@@ -368,7 +381,40 @@ mod tests {
             Some(ImMethodology::ClearingHouse)
         );
         assert_eq!(spec.ccp(), Some("LCH"));
+        assert_eq!(spec.csa.vm_params.mta, Money::from((0_i64, Currency::USD)));
+        assert_eq!(
+            spec.csa.vm_params.rounding,
+            Money::from((1_i64, Currency::USD))
+        );
         assert_eq!(spec.csa.vm_params.settlement_lag, 0);
+    }
+
+    #[test]
+    fn cleared_spec_rejects_blank_ccp_and_blank_curve_id() {
+        assert!(OtcMarginSpec::cleared("", Currency::USD, "USD-OIS").is_err());
+        assert!(OtcMarginSpec::cleared("   ", Currency::USD, "USD-OIS").is_err());
+        assert!(OtcMarginSpec::cleared("LCH", Currency::USD, "").is_err());
+        assert!(OtcMarginSpec::cleared("LCH", Currency::USD, "   ").is_err());
+
+        let mut spec =
+            OtcMarginSpec::cleared("LCH", Currency::USD, "USD-OIS").expect("valid cleared spec");
+        spec.clearing_status = ClearingStatus::Cleared { ccp: "   ".into() };
+        assert!(spec.validate().is_err());
+    }
+
+    #[test]
+    fn cleared_jpy_spec_uses_zero_vm_mta_and_one_yen_rounding() {
+        let spec = OtcMarginSpec::cleared("JSCC", Currency::JPY, "JPY-TONA")
+            .expect("valid cleared JPY spec");
+        assert_eq!(spec.csa.vm_params.mta, Money::from((0_i64, Currency::JPY)));
+        assert_eq!(
+            spec.csa.vm_params.rounding,
+            Money::from((1_i64, Currency::JPY))
+        );
+        assert_eq!(
+            spec.csa.im_params.as_ref().expect("cleared IM").threshold,
+            Money::from((0_i64, Currency::JPY))
+        );
     }
 
     #[test]

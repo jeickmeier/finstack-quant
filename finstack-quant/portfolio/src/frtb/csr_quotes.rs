@@ -469,7 +469,7 @@ pub fn csr_quote_delta(
                         vertex,
                         source.curve_id.as_str(),
                         position.pnl_base_per_pp,
-                    );
+                    )?;
                 }
                 quote_risk.push(CsrQuoteRisk {
                     curve_id: source.curve_id.clone(),
