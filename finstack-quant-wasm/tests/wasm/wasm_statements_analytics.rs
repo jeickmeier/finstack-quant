@@ -174,7 +174,7 @@ fn scoring_accepts_one_optional_predictor_and_rejects_vectors() {
         peer.leverage = Some(x);
         peer
     });
-    let peers = PeerSet::new(subject, peers.to_vec(), PeriodBasis::Ltm);
+    let peers = PeerSet::new(subject, peers.to_vec(), PeriodBasis::Ltm).unwrap();
     // Peer spread mean 203 1/3 bp. Univariate sample SD is 100.16653 bp.
     // OLS slope 100, intercept 3 1/3, sample residual SD 5.77350 bp.
     // The tolerance covers the least-squares solve in binary64.
@@ -227,6 +227,7 @@ fn run_checks_returns_structured_report() {
 
     let value = run_checks(
         JsValue::from(&test_model_json()),
+        JsValue::from_str("full_snapshot"),
         JsValue::from(&spec.to_string()),
         None,
     )

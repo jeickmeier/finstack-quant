@@ -174,18 +174,26 @@ fn a_mapped_borrower_runs_every_consumer_with_no_node_argument() {
     let policy = ThreeStatementPolicy {
         opening_cash: opening(90.0),
         opening_retained_earnings: opening(110.0),
+        opening_dividends_payable: None,
         config: Default::default(),
     };
     let statements = three_statement_checks(&model, policy)
         .expect("valid suite")
         .run(&model, &results)
         .expect("suite should run");
-    assert_eq!(statements.outcome, CheckOutcome::Pass, "{statements:#?}");
+    // Cash dividends are mapped, but the borrower did not report dividends declared.
+    assert_eq!(
+        statements.outcome,
+        CheckOutcome::Incomplete,
+        "{statements:#?}"
+    );
+    assert_eq!(
+        outcome(&statements, "retained_earnings_reconciliation"),
+        CheckOutcome::Incomplete
+    );
     for id in [
         "balance_sheet_articulation",
-        "retained_earnings_reconciliation",
         "cash_reconciliation",
-        "depreciation_reconciliation",
         "working_capital_consistency",
         "effective_tax_rate",
         "growth_rate_consistency",
@@ -197,6 +205,7 @@ fn a_mapped_borrower_runs_every_consumer_with_no_node_argument() {
     // The borrower reports no capex split, declared dividend or capital structure.
     for id in [
         "capex_reconciliation",
+        "depreciation_reconciliation",
         "dividend_reconciliation",
         "interest_expense_reconciliation",
     ] {

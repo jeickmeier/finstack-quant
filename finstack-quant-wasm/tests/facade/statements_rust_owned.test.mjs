@@ -250,8 +250,10 @@ test('non-finite forecast and explanation values are JavaScript numbers', () => 
     },
   };
   const results = new statements.Evaluator().evaluate(model);
-  const explanation = sa.explainFormula(model, JSON.stringify(results), 'lagged', '2025Q1');
-  assert.ok(Number.isNaN(explanation.final_value));
+  assert.throws(
+    () => sa.explainFormula(model, JSON.stringify(results), 'lagged', '2025Q1'),
+    (e) => e.kind === 'not_found' && /is unavailable \(missing_input\)/.test(e.message)
+  );
   // The statement result states the cell as unavailable instead of a number.
   assert.deepEqual(results.cells.lagged['2025Q1'], {
     status: 'unavailable',
@@ -263,21 +265,21 @@ test('non-finite forecast and explanation values are JavaScript numbers', () => 
 test('check policies and variance config reject unknown keys', () => {
   const model = goalSeekModel();
   assert.throws(
-    () => sa.runCreditUnderwritingChecks(model, { coverage_min_warning: 2.0 }),
+    () => sa.runCreditUnderwritingChecks(model, 'full_snapshot', { coverage_min_warning: 2.0 }),
     (e) => e.kind === 'validation' && /coverage_min_warning/.test(e.message)
   );
   // A node key of the removed node mappings is such a key.
   assert.throws(
-    () => sa.runCreditUnderwritingChecks(model, { debt_node: 'revenue' }),
+    () => sa.runCreditUnderwritingChecks(model, 'full_snapshot', { debt_node: 'revenue' }),
     (e) => e.kind === 'validation' && /debt_node/.test(e.message)
   );
   assert.throws(
-    () => sa.runThreeStatementChecks(model, { cash_node: 'cash' }),
+    () => sa.runThreeStatementChecks(model, 'full_snapshot', { cash_node: 'cash' }),
     (e) => e.kind === 'validation' && /cash_node/.test(e.message)
   );
   // No policy is the default policy; a missing item of a core check leaves
   // the suite incomplete.
-  const report = sa.runCreditUnderwritingChecks(model);
+  const report = sa.runCreditUnderwritingChecks(model, 'full_snapshot');
   const coverage = report.results.find((result) => result.check_id === 'coverage_floor');
   assert.equal(coverage.outcome, 'incomplete');
   assert.ok(coverage.findings[0].nodes.includes('interest_expense'));

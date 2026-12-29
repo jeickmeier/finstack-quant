@@ -430,9 +430,10 @@ pub fn render_tree_detailed(
         &mut output,
         "",
         None,
-        &|node| match crate::cell_float(results, &node.node_id, period) {
-            Some(value) => format!("{} = {:.2}", node.node_id, value),
-            None => node.node_id.clone(),
+        &|node| match crate::cell_amount(results, &node.node_id, period) {
+            Ok(value) => format!("{} = {:.2}", node.node_id, value.value()),
+            Err(crate::CellGap::Absent) => node.node_id.clone(),
+            Err(gap) => format!("{} {gap}", node.node_id),
         },
     );
     output
@@ -548,12 +549,13 @@ impl<'a> FormulaExplainer<'a> {
             .get(node_id)
             .ok_or_else(|| Error::node_not_found(node_id))?;
 
-        let final_value = crate::cell_float(self.results, node_id, period).ok_or_else(|| {
-            Error::missing_data(format!(
-                "No result for node '{}' in period '{}'",
-                node_id, period
-            ))
-        })?;
+        let final_value = crate::cell_amount(self.results, node_id, period)
+            .map(|value| value.value())
+            .map_err(|gap| {
+                Error::missing_data(format!(
+                    "No result for node '{node_id}' in period '{period}': the cell {gap}"
+                ))
+            })?;
 
         let source = self.results.get_source(node_id, period);
         // The formula's components explain the value only when the formula
@@ -587,7 +589,7 @@ impl<'a> FormulaExplainer<'a> {
     /// `cs.<component>.<instrument_or_total>` capital-structure component.
     fn component_value(&self, identifier: &str, period: &PeriodId) -> Option<f64> {
         let Some(reference) = identifier.strip_prefix("cs.") else {
-            return crate::cell_float(self.results, identifier, period);
+            return crate::cell_value(self.results, identifier, period);
         };
         let (component, instrument_or_total) = reference.split_once('.')?;
         self.results

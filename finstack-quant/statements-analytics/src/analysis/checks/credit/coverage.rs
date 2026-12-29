@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::analysis::reports::{trailing_sum_at, trailing_window_is_complete};
 use finstack_quant_statements::checks::{
     Check, CheckCategory, CheckContext, CheckFinding, CheckResult, Materiality, Severity,
 };
@@ -41,6 +42,32 @@ impl Check for CoverageFloorCheck {
     }
 
     fn execute(&self, context: &CheckContext) -> Result<CheckResult> {
+        self.execute_window(context, false)
+    }
+}
+
+pub(crate) struct TtmCoverageFloorCheck(pub(crate) CoverageFloorCheck);
+
+impl Check for TtmCoverageFloorCheck {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+
+    fn category(&self) -> CheckCategory {
+        self.0.category()
+    }
+
+    fn execute(&self, context: &CheckContext) -> Result<CheckResult> {
+        self.0.execute_window(context, true)
+    }
+}
+
+impl CoverageFloorCheck {
+    fn execute_window(&self, context: &CheckContext, ttm: bool) -> Result<CheckResult> {
         let mut findings = Vec::new();
 
         for period_spec in context.periods() {
@@ -52,22 +79,36 @@ impl Check for CoverageFloorCheck {
                 pid,
             )?;
 
-            let Some(num) = crate::analysis::checks::required(
-                context,
-                self,
-                &self.numerator_node,
-                pid,
-                &mut findings,
-            ) else {
-                continue;
+            let (num, denom) = if ttm {
+                if !trailing_window_is_complete(context.results, pid)? {
+                    continue;
+                }
+                let mut trailing = |node: &NodeId| -> Result<Option<f64>> {
+                    let value = trailing_sum_at(context.results, node.as_str(), pid)?;
+                    if value.is_none() {
+                        findings.push(finstack_quant_statements::checks::coverage_finding(
+                            self.id(),
+                            self.name(),
+                            *pid,
+                            vec![node.clone()],
+                        ));
+                    }
+                    Ok(value)
+                };
+                (
+                    trailing(&self.numerator_node)?,
+                    trailing(&self.denominator_node)?,
+                )
+            } else {
+                let mut current = |node: &NodeId| {
+                    crate::analysis::checks::required(context, self, node, pid, &mut findings)
+                };
+                (
+                    current(&self.numerator_node),
+                    current(&self.denominator_node),
+                )
             };
-            let Some(denom) = crate::analysis::checks::required(
-                context,
-                self,
-                &self.denominator_node,
-                pid,
-                &mut findings,
-            ) else {
+            let (Some(num), Some(denom)) = (num, denom) else {
                 continue;
             };
 

@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-CREDIT-12: Exposure schedules, raw cumulative PD and conditional default
 
 - Decision status: **Accepted for the full exposure and cumulative default probability contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
+- Implementation status: **Partially reconciled.** Measurement rejects a cumulative PD curve ending before the required horizon and any positive undrawn commitment without an explicit CCF. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
 - Validation status: **Existing evidence mapped. Independent qualification pending**.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

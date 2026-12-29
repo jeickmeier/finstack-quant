@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-CREDIT-01: Mapping-driven check selection and pass semantics
 
 - Decision status: **Accepted for the full mapped check-suite contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
+- Implementation status: **Partially reconciled.** Required retained earnings coverage no longer accepts cash dividends in place of declarations. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
 - Validation status: **Existing evidence mapped. Independent qualification pending**.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

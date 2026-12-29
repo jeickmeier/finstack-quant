@@ -288,6 +288,7 @@ impl CorkscrewExtension {
         let mut validations = Vec::new();
         let mut errors = Vec::new();
         let mut warnings = Vec::new();
+        let mut failed_identities = 0;
 
         for account in &config.accounts {
             match self.validate_account(account, model, results, config.tolerance) {
@@ -296,6 +297,7 @@ impl CorkscrewExtension {
                     // report (and fail it in strict mode), not just sit in
                     // `data.validations[].is_valid`.
                     if !validation.is_valid {
+                        failed_identities += 1;
                         let msg = format!(
                             "Account '{}': roll-forward identity failed (max error {:.6} > tolerance {:.6})",
                             account.node_id, validation.max_error, config.tolerance
@@ -327,6 +329,7 @@ impl CorkscrewExtension {
         match self.check_articulation(model, results, config, config.tolerance) {
             Ok(Some(articulation_result)) => {
                 if !articulation_result.is_balanced {
+                    failed_identities += 1;
                     let msg = format!(
                         "Balance sheet not articulated. Total imbalance: {:.2}",
                         articulation_result.total_imbalance
@@ -347,7 +350,7 @@ impl CorkscrewExtension {
             }
         }
 
-        let (status, message) = if errors.is_empty() {
+        let (status, message) = if errors.is_empty() && failed_identities == 0 {
             (
                 CorkscrewStatus::Success,
                 format!(
@@ -358,7 +361,7 @@ impl CorkscrewExtension {
         } else {
             (
                 CorkscrewStatus::Failed,
-                format!("Corkscrew validation failed with {} errors", errors.len()),
+                "Corkscrew validation failed; see errors and warnings for details".into(),
             )
         };
 
@@ -442,7 +445,7 @@ impl CorkscrewExtension {
             // that period — a genuine modeling error, not a zero balance.
             // Treating it as zero would let an incomplete model pass
             // roll-forward validation.
-            let balance_at = |period| {
+            let balance_at = |period: &finstack_quant_core::dates::PeriodId| {
                 balance_values.get(period).copied().ok_or_else(|| {
                     finstack_quant_statements::Error::missing_data(format!(
                         "Balance account '{}' has no value for period '{period}'",
@@ -466,6 +469,14 @@ impl CorkscrewExtension {
                 }
                 None => balance_at(&periods[i - 1].get_id())?,
             };
+
+            if beginning.is_some() && i > 0 {
+                let prior_close = balance_at(&periods[i - 1].get_id())?;
+                let discontinuity = (expected_balance - prior_close).abs();
+                require_finite(discontinuity)?;
+                validation.max_error = validation.max_error.max(discontinuity);
+                validation.is_valid &= discontinuity <= tolerance;
+            }
 
             // A missing change/decrease node or value is a configuration
             // error: silently skipping it understates the expected balance

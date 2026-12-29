@@ -14,15 +14,19 @@ use wasm_bindgen::prelude::*;
 /// `Exposure` carries the two PDs itself; here they are arguments.
 /// @param exposure - `Exposure` whose days past due, qualitative flags, rating labels and cure state drive the waterfall (object or JSON).
 /// @param currentPd - Current lifetime probability of default as a decimal in `[0, 1]`.
-/// @param originationPd - Lifetime probability of default at initial recognition as a decimal in `[0, 1]`.
-/// @param config - Optional `StagingConfig` thresholds, backstops and curing rules; omitted uses the Rust defaults (object or JSON).
+/// @param originationPd - Initial-recognition PD for the same remaining window, conditional on survival, as a decimal in `[0, 1]`. Zero disables only the relative test.
+/// @param config - Complete `StagingConfig` thresholds, backstops and curing rules (object or JSON); omit the whole argument or pass null to select the embedded Rust policy. Missing required fields in a supplied policy are rejected.
 /// @returns `StageResult`: the assigned `stage`, the ordered `triggers` audit trail and whether the exposure `cured`.
 ///
 /// # Errors
 ///
-/// Throws with kind `validation` if an input is malformed or a PD, maturity
-/// or threshold is non-finite or out of range, and kind `invalid_type` if a
-/// PD is not a number.
+/// Throws with kind `validation` if an input is malformed, a supplied policy
+/// is incomplete, a PD, maturity or threshold is non-finite or out of range,
+/// the DPD backstops are not strictly ordered, or an applicable relative PD
+/// ratio is not representable. With the notch trigger enabled and no other
+/// SICR trigger active, a lone rating or a rating absent from the scale also
+/// throws with kind `validation`. Throws with kind `invalid_type` if a PD is
+/// not a number.
 #[wasm_bindgen(js_name = classifyStage, unchecked_return_type = "generated.statements_analytics.StageResult")]
 pub fn classify_stage(
     #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.Exposure | string")]
@@ -59,7 +63,7 @@ pub fn classify_stage(
 /// @param exposure - `Exposure` supplying EAD, undrawn amount and CCF, LGD, EIR, remaining maturity and any EAD schedule (object or JSON).
 /// @param pdSchedule - Cumulative PD knots as `[timeYears, cumulativePd]` pairs, ascending in time and non-decreasing in PD (decimals).
 /// @param stage - `"stage1"` (12-month horizon), `"stage2"` (lifetime).
-/// @param config - Optional `EclConfig`: integration `bucket_width_years` and the LGD methodology (`lgd_type` `"point_in_time"`, `"through_the_cycle"` with `ttc_lgd`, or `"downturn"` with `downturn_lgd`). Omitted fields, or an omitted config, take the Rust policy defaults (quarterly, point-in-time) (object or JSON).
+/// @param config - Optional `EclConfig`: integration `bucket_width_years` and the LGD methodology (`lgd_type` `"point_in_time"`, `"through_the_cycle"` with `ttc_lgd`, or `"downturn"` with `downturn_lgd`). A supplied config must state `bucket_width_years` and `lgd_type`; omit the whole argument or pass null to select the embedded Rust policy (quarterly, point-in-time) (object or JSON).
 /// @returns `WeightedEclResult`: the ECL in the exposure's currency units, the stage and the per-scenario bucket audit trail.
 ///
 /// # Errors
@@ -99,7 +103,7 @@ pub fn compute_ecl(
 /// @param scenarios - Unique scenario identifiers, exact decimal weights summing to one,
 ///   optional cumulative-PD schedules anchored at (0,0), and optional LGD fractions.
 /// @param stage - Already resolved IFRS 9 impairment stage.
-/// @param config - Optional `EclConfig` with the integration width and LGD methodology; a `"through_the_cycle"` config pins every scenario to `ttc_lgd`, a `"downturn"` config stresses each scenario's base LGD. Omitted uses the Rust policy defaults (object or JSON).
+/// @param config - Optional `EclConfig` with the integration width and LGD methodology; a `"through_the_cycle"` config pins every scenario to `ttc_lgd`, a `"downturn"` config stresses each scenario's base LGD. A supplied config must state `bucket_width_years` and `lgd_type`; omit the whole argument or pass null to select the embedded Rust policy (object or JSON).
 /// @returns Scenario evidence and total allowance. The total is null if required evidence is unavailable.
 /// @throws Validation error for invalid exposure, stage, config, scenario weights, or supplied PD or LGD data, or a `"through_the_cycle"` config combined with a scenario `lgd_override`.
 #[wasm_bindgen(js_name = computeEclWeighted, unchecked_return_type = "generated.statements_analytics.WeightedEclResult")]
@@ -142,12 +146,13 @@ fn ecl_config(config: Option<JsValue>) -> Result<ecl::EclConfig, JsValue> {
 /// `forecast_horizon_years` conditional PDs revert to `historical_annual_pd`
 /// (immediately or linearly). Credit-impaired exposures are measured as
 /// `EAD - (1 - LGD) * EAD * DF(time_to_recovery)`; the `"warm"` methodology
-/// applies `warm_annual_loss_rate` to the EAD-years and reads no scenario.
+/// applies `warm_annual_loss_rate` to the EAD-years of a performing exposure
+/// and reads no scenario.
 /// @param exposure - `Exposure` supplying EAD (drawn plus `undrawn * ccf`), LGD, EIR, remaining maturity (the lifetime horizon), days past due and flags (object or JSON).
 /// @param scenarios - Uniquely named `EclScenario`s with exact decimal weights summing to one; every positive-weight scenario needs a `[timeYears, cumulativePd]` schedule from `(0, 0)` covering `min(maturity, forecast_horizon_years)`. May be empty under `"warm"`.
-/// @param config - Optional `CeclConfig` policy; omitted fields, or an omitted config, take the Rust policy defaults (object or JSON).
+/// @param config - Complete `CeclConfig` policy (object or JSON); omit the whole argument or pass null to select the embedded Rust policy. Missing required fields in a supplied policy are rejected.
 /// @returns `CeclResult`: the lifetime allowance in the exposure's currency units, the horizon in years and the methodology.
-/// @throws Error with kind `validation` if an input is malformed, the config is invalid, the weights do not sum to one, a positive-weight scenario lacks a valid covering schedule, or the exposure fails validation.
+/// @throws Error with kind `validation` if an input is malformed, the config is invalid, the weights do not sum to one, a positive-weight scenario lacks a valid covering schedule, the exposure fails validation, or WARM is requested for a credit-impaired exposure.
 #[wasm_bindgen(js_name = computeCecl, unchecked_return_type = "generated.statements_analytics.CeclResult")]
 pub fn compute_cecl(
     #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.Exposure | string")]

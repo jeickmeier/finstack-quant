@@ -29,7 +29,11 @@ function model(document, mapping, periods = ['2024Q1..2025Q4', '2025Q2']) {
 }
 
 function run(spec) {
-  const report = statements_analytics.runChecks(spec, statements.taxonomyChecks(spec));
+  const report = statements_analytics.runChecks(
+    spec,
+    'full_snapshot',
+    statements.taxonomyChecks(spec)
+  );
   const byCheck = Object.fromEntries(report.results.map((r) => [r.check_id, r.outcome]));
   return { report, byCheck };
 }

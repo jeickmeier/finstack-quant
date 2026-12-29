@@ -1169,11 +1169,11 @@
               "findings": [
                 {
                   "check_id": "depreciation_reconciliation",
-                  "message": "Depreciation Reconciliation skipped: the model has no 'ppe', 'depreciation', 'capex'",
+                  "message": "Depreciation Reconciliation skipped: the model has no 'ppe', 'depreciation', 'ppe_additions'",
                   "nodes": [
                     "ppe",
                     "depreciation",
-                    "capex"
+                    "ppe_additions"
                   ],
                   "severity": "info"
                 }
@@ -1837,31 +1837,8 @@
             ]
           }
         ],
-        "composite": {
-          "company_id": "SUBJ",
-          "composite_score": 3.4023888666641264,
-          "confidence": 0.9923034634414514,
-          "dimensions": [
-            {
-              "label": "Spread vs Leverage",
-              "percentile": 0.6,
-              "r_squared": 0.9923034634414514,
-              "regression_residual": 52.5,
-              "weight": 0.7,
-              "z_score": 0.487666711453614
-            },
-            {
-              "label": "EV/EBITDA",
-              "percentile": 0.5,
-              "r_squared": null,
-              "regression_residual": null,
-              "weight": 0.3,
-              "z_score": 0.0
-            }
-          ],
-          "peer_count": 5
-        },
-        "composite_excluded_reason": null,
+        "composite": null,
+        "composite_excluded_reason": "incomplete_dimensions",
         "dimensions": [
           {
             "direction": "higher_is_cheap",
@@ -2116,31 +2093,8 @@
             ]
           }
         ],
-        "composite": {
-          "company_id": "SUBJ",
-          "composite_score": 3.4023888666641264,
-          "confidence": 0.9923034634414514,
-          "dimensions": [
-            {
-              "label": "Spread vs Leverage",
-              "percentile": 0.6,
-              "r_squared": 0.9923034634414514,
-              "regression_residual": 52.5,
-              "weight": 0.7,
-              "z_score": 0.487666711453614
-            },
-            {
-              "label": "EV/EBITDA",
-              "percentile": 0.5,
-              "r_squared": null,
-              "regression_residual": null,
-              "weight": 0.3,
-              "z_score": 0.0
-            }
-          ],
-          "peer_count": 5
-        },
-        "composite_excluded_reason": null,
+        "composite": null,
+        "composite_excluded_reason": "incomplete_dimensions",
         "dimensions": [
           {
             "direction": "higher_is_cheap",

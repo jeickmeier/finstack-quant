@@ -18,8 +18,8 @@ use finstack_quant_statements::types::NodeId;
 /// months. Daily and weekly models have no fixed month length, so the check
 /// errors on them.
 ///
-/// Periods with non-positive cash burn are skipped (the company is not
-/// burning cash).
+/// Negative cash is a liquidity failure regardless of the burn rate.
+/// Otherwise, periods with non-positive cash burn have no finite runway.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LiquidityRunwayCheck {
     /// Cash balance node.
@@ -60,6 +60,19 @@ impl Check for LiquidityRunwayCheck {
             ) else {
                 continue;
             };
+            if cash < 0.0 {
+                findings.push(CheckFinding {
+                    check_id: self.id().to_string(),
+                    severity: Severity::Error,
+                    message: format!("Negative cash balance in {pid}: {cash}"),
+                    period: Some(*pid),
+                    materiality: None,
+                    nodes: vec![self.cash_node.clone()],
+                    comparison: None,
+                    coverage: false,
+                });
+                continue;
+            }
             let Some(burn) = crate::analysis::checks::required(
                 context,
                 self,

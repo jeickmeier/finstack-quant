@@ -8,8 +8,8 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::checks::CheckSuite;
-use finstack_quant_statements::checks::builtins::NonFiniteCheck;
+use finstack_quant_statements::checks::builtins::{MissingValueCheck, NonFiniteCheck};
+use finstack_quant_statements::checks::{CheckSuite, PeriodScope};
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::AmountOrScalar;
 use finstack_quant_statements_analytics::analysis::{
@@ -84,6 +84,13 @@ fn corporate_analysis_reuses_verified_statement_run_for_equity_and_credit() {
         model_builder
             .compute("ufcf", "ebitda * 0.6")
             .expect("ufcf formula");
+        model_builder.value(
+            "cash_observation",
+            &[(
+                PeriodId::quarter(2025, 1).expect("valid period fixture"),
+                AmountOrScalar::scalar(0.0),
+            )],
+        );
         model_builder.add_debt(
             "SENIOR-BOND",
             fixed_bond(
@@ -154,6 +161,28 @@ fn corporate_analysis_reuses_verified_statement_run_for_equity_and_credit() {
         .analyze()
         .expect_err("financial checks are required");
     assert!(unchecked.to_string().contains("NonFiniteCheck"));
+
+    let incomplete_suite = CheckSuite::builder("incomplete-corporate-inputs")
+        .add_check(NonFiniteCheck {
+            nodes: finstack_quant_statements::checks::builtins::NodeSelection::all(),
+        })
+        .add_check(MissingValueCheck {
+            required_nodes: vec!["cash_observation".into()],
+            scope: PeriodScope::AllPeriods,
+        })
+        .build()
+        .expect("valid suite");
+    let incomplete = CorporateAnalysisBuilder::new(model.clone())
+        .dcf(dcf.clone())
+        .checks(incomplete_suite)
+        .analyze()
+        .expect_err("incomplete required checks must block equity valuation");
+    assert!(
+        incomplete
+            .to_string()
+            .contains("statement check verdict: Incomplete"),
+        "{incomplete}"
+    );
 
     let analysis = CorporateAnalysisBuilder::new(model)
         .market(MarketContext::new())

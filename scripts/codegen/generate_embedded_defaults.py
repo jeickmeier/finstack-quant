@@ -83,7 +83,8 @@ def _fmt_reversion_method(value: Any) -> str:
         return "ReversionMethod::Immediate"
     if isinstance(value, dict) and "linear" in value:
         years = _fmt_f64(value["linear"]["reversion_years"])
-        return f"ReversionMethod::Linear {{ reversion_years: {years} }}"
+        lookback = _fmt_f64(value["linear"]["lookback_years"])
+        return f"ReversionMethod::Linear {{ reversion_years: {years}, lookback_years: {lookback} }}"
     raise ValueError(f"unsupported CECL reversion_method: {value!r}")
 
 
@@ -398,10 +399,10 @@ def render_ecl_defaults(root: Path) -> str:
         f"        forecast_horizon_years: {_fmt_f64(cecl['forecast_horizon_years'])},",
         f"        reversion_method: {reversion},",
         f"        historical_annual_pd: {_fmt_f64(cecl['historical_annual_pd'])},",
-        f"        impaired_dpd_threshold: {int(cecl.get('impaired_dpd_threshold', 90))},",
-        f"        impaired_qualitative_triggers_enabled: {_fmt_bool(cecl.get('impaired_qualitative_triggers_enabled', True))},",
-        f"        impaired_time_to_recovery_years: {_fmt_f64(cecl.get('impaired_time_to_recovery_years', 1.0))},",
-        f"        discount_expected_losses: {_fmt_bool(cecl.get('discount_expected_losses', True))},",
+        f"        impaired_dpd_threshold: {int(cecl['impaired_dpd_threshold'])},",
+        f"        impaired_qualitative_triggers_enabled: {_fmt_bool(cecl['impaired_qualitative_triggers_enabled'])},",
+        f"        impaired_time_to_recovery_years: {_fmt_f64(cecl['impaired_time_to_recovery_years'])},",
+        f"        discount_expected_losses: {_fmt_bool(cecl['discount_expected_losses'])},",
         f"        methodology: {methodology},",
         "        warm_annual_loss_rate: None,",
         "    }",

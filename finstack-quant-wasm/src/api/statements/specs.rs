@@ -345,7 +345,7 @@ pub fn merge_into_results(
 ///   },
 /// );
 /// const model = builder.build();
-/// const report = statements_analytics.runChecks(model, statements.taxonomyChecks(model));
+/// const report = statements_analytics.runChecks(model, "full_snapshot", statements.taxonomyChecks(model));
 /// console.log(report.results[0]?.outcome); // "fail"
 /// ```
 #[wasm_bindgen(js_name = taxonomyChecks, unchecked_return_type = "generated.statements.CheckSuiteSpec")]

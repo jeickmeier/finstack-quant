@@ -445,12 +445,27 @@ fn per_period_overrides_apply_to_one_forecast_period_and_win_over_model_wide() {
         },
     );
 
+    scenarios.insert(
+        "stress".to_string(),
+        ScenarioDefinition {
+            parent: Some("downside".to_string()),
+            overrides: IndexMap::from([("revenue".to_string(), AmountOrScalar::scalar(70_000.0))]),
+            period_overrides: IndexMap::from([(
+                "revenue".to_string(),
+                IndexMap::from([(q1, AmountOrScalar::scalar(65_000.0))]),
+            )]),
+            ..ScenarioDefinition::default()
+        },
+    );
     let set = ScenarioSet { scenarios };
     let results =
         evaluate_scenario_set(&model, &set, None, None, None).expect("evaluation succeeds");
     let downside = results.scenarios.get("downside").expect("downside present");
     assert_eq!(downside.get("revenue", &q1), Some(90_000.0));
     assert_eq!(downside.get("revenue", &q2), Some(80_000.0));
+    let stress = results.scenarios.get("stress").expect("stress present");
+    assert_eq!(stress.get("revenue", &q1), Some(65_000.0));
+    assert_eq!(stress.get("revenue", &q2), Some(70_000.0));
 
     // The legacy wire form (no `period_overrides`) still deserializes.
     let json = serde_json::to_string(&set).expect("serialize");

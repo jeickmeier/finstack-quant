@@ -10,5 +10,5 @@ pub(crate) mod interest;
 
 pub(crate) use capex::CapexReconciliation;
 pub(crate) use depreciation::DepreciationReconciliation;
-pub(crate) use dividends::DividendReconciliation;
+pub(crate) use dividends::{DividendReconciliation, DividendsPayable};
 pub(crate) use interest::InterestExpenseReconciliation;

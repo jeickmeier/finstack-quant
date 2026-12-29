@@ -402,7 +402,8 @@ pub(super) fn validate_dimension_weights(dimensions: &[ScoringDimension]) -> Res
 /// signals are unitless, so configured weights compare like with like.
 /// Each dimension's [`ScoringDimension::direction`] maps its signal onto
 /// the composite sign convention: positive = cheap.
-/// Unusable dimensions are excluded and the remaining weights are normalized.
+/// Every positive-weight dimension must be usable. Zero-weight dimensions
+/// are excluded.
 /// A regression dimension requires a finite fitted residual and positive peer
 /// residual dispersion; it never falls back to a univariate score.
 ///
@@ -415,12 +416,14 @@ pub(super) fn validate_dimension_weights(dimensions: &[ScoringDimension]) -> Res
 ///
 /// # Errors
 ///
-/// Returns validation errors for an empty dimension set, negative/non-finite
-/// weights, no usable positive-weight dimension, or a non-finite composite.
+/// Returns validation errors for duplicate company IDs, an empty dimension
+/// set, negative/non-finite weights, incomplete positive-weight dimension
+/// coverage, or a non-finite composite.
 pub fn score_relative_value(
     peer_set: &PeerSet,
     dimensions: &[ScoringDimension],
 ) -> Result<RelativeValueResult> {
+    peer_set.validate_population()?;
     if dimensions.is_empty() {
         return Err(Error::Validation(
             "at least one scoring dimension is required".into(),
@@ -431,8 +434,11 @@ pub fn score_relative_value(
         .iter()
         .map(|dim| evaluate_dimension(peer_set, dim))
         .collect();
-    let result = composite_score(peer_set, dimensions, &evaluations)
-        .ok_or_else(|| Error::Validation("no usable positive-weight scoring dimension".into()))?;
+    let result = composite_score(peer_set, dimensions, &evaluations).ok_or_else(|| {
+        Error::Validation(
+            "a composite requires usable data for every positive-weight dimension".into(),
+        )
+    })?;
     if !is_finite_score(&result) {
         return Err(Error::Validation(
             "relative value score must be finite".into(),
@@ -459,7 +465,7 @@ pub(super) fn is_finite_score(result: &RelativeValueResult) -> bool {
 ///
 /// # Returns
 ///
-/// `None` when no dimension is usable.
+/// `None` when there is no positive weight or any positive-weight dimension is unavailable.
 pub(super) fn composite_score(
     peer_set: &PeerSet,
     dimensions: &[ScoringDimension],
@@ -474,10 +480,13 @@ pub(super) fn composite_score(
     let mut confidence_scale = 0.0;
 
     for (dim, evaluation) in dimensions.iter().zip(evaluations) {
+        if dim.weight == 0.0 {
+            continue;
+        }
         let (Some(score), Some(pctile), Some(zs)) =
             (evaluation.signal, evaluation.percentile, evaluation.z_score)
         else {
-            continue;
+            return None;
         };
         let reg_residual = evaluation.regression.as_ref().map(|reg| reg.residual);
         let r_sq = evaluation.regression.as_ref().map(|reg| reg.r_squared);
@@ -654,11 +663,14 @@ mod tests {
             company("subject", Some(4.0), Some(40.0)),
             peers,
             PeriodBasis::Ltm,
-        );
+        )
+        .unwrap();
         assert!(score_relative_value(&set, &[dimension(true, 1.0)]).is_err());
-        let result =
-            score_relative_value(&set, &[dimension(true, f64::MAX), dimension(false, 1.0)])
-                .expect("usable univariate evidence");
+        assert!(
+            score_relative_value(&set, &[dimension(true, 1.0), dimension(false, 1.0)]).is_err()
+        );
+        let result = score_relative_value(&set, &[dimension(true, 0.0), dimension(false, 1.0)])
+            .expect("usable univariate evidence");
         assert_eq!(result.dimensions.len(), 1);
         assert_eq!(result.dimensions[0].label, "univariate");
         assert_eq!(result.composite_score, 2.0);
@@ -676,7 +688,7 @@ mod tests {
                 company("b", None, Some(10.0)),
             ],
         ] {
-            let set = PeerSet::new(subject.clone(), peers, PeriodBasis::Ltm);
+            let set = PeerSet::new(subject.clone(), peers, PeriodBasis::Ltm).unwrap();
             assert!(score_relative_value(&set, &[dimension(false, 1.0)]).is_err());
         }
     }
@@ -692,7 +704,8 @@ mod tests {
             company("subject", None, Some(40.0)),
             peers,
             PeriodBasis::Ltm,
-        );
+        )
+        .unwrap();
         assert!(score_relative_value(&set, &[dimension(true, 1.0)]).is_err());
     }
 
@@ -706,7 +719,8 @@ mod tests {
             company("subject", None, Some(30.0)),
             peers,
             PeriodBasis::Ltm,
-        );
+        )
+        .unwrap();
         for weight in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert!(score_relative_value(&set, &[dimension(false, weight)]).is_err());
         }
@@ -734,7 +748,8 @@ mod tests {
             company("subject", Some(4.0), Some(40.0)),
             peers,
             PeriodBasis::Ltm,
-        );
+        )
+        .unwrap();
         let result = score_relative_value(
             &set,
             &[
@@ -762,7 +777,8 @@ mod tests {
             company("subject", None, Some(1e308)),
             vec![company("a", None, Some(1.0)), company("b", None, Some(2.0))],
             PeriodBasis::Ltm,
-        );
+        )
+        .unwrap();
         let unchecked = |set: &PeerSet, dimensions: &[ScoringDimension]| {
             let evaluations: Vec<_> = dimensions
                 .iter()
@@ -789,7 +805,8 @@ mod tests {
             company("subject", None, Some(3.0)),
             vec![company("a", None, Some(1.0)), company("b", None, Some(2.0))],
             PeriodBasis::Ltm,
-        );
+        )
+        .unwrap();
         let dimensions = [dimension(false, 1.0)];
         let finite_score = unchecked(&finite, &dimensions).expect("finite");
         assert!(is_finite_score(&finite_score));

@@ -4448,7 +4448,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 140092
+            "bytes": 140953
           },
           {
             "path": "schemas/statements/1/taxonomy.schema.json",
@@ -10408,7 +10408,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 140092
+            "bytes": 140953
           },
           {
             "domain": "statements",
@@ -10448,7 +10448,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/cecl_config.schema.json",
             "type_name": "CeclConfig",
             "kind": "input",
-            "bytes": 5867
+            "bytes": 6116
           },
           {
             "domain": "statements_analytics",
@@ -10456,7 +10456,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/cecl_result.schema.json",
             "type_name": "CeclResult",
             "kind": "output",
-            "bytes": 2574
+            "bytes": 2568
           },
           {
             "domain": "statements_analytics",
@@ -10480,7 +10480,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
             "type_name": "CorporateAnalysis",
             "kind": "output",
-            "bytes": 88340
+            "bytes": 89718
           },
           {
             "domain": "statements_analytics",
@@ -10664,7 +10664,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
             "type_name": "EclConfig",
             "kind": "input",
-            "bytes": 7862
+            "bytes": 7867
           },
           {
             "domain": "statements_analytics",
@@ -10696,7 +10696,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/exposure.schema.json",
             "type_name": "Exposure",
             "kind": "component",
-            "bytes": 29623
+            "bytes": 29619
           },
           {
             "domain": "statements_analytics",
@@ -10808,7 +10808,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/lbo_request.schema.json",
             "type_name": "LboRequest",
             "kind": "input",
-            "bytes": 67707
+            "bytes": 68125
           },
           {
             "domain": "statements_analytics",
@@ -10920,7 +10920,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/relative_value_report.schema.json",
             "type_name": "RelativeValueReport",
             "kind": "output",
-            "bytes": 26252
+            "bytes": 26442
           },
           {
             "domain": "statements_analytics",
@@ -10968,7 +10968,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_config.schema.json",
             "type_name": "ScorecardConfig",
             "kind": "input",
-            "bytes": 3192
+            "bytes": 3268
           },
           {
             "domain": "statements_analytics",
@@ -10976,7 +10976,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/scorecard_report.schema.json",
             "type_name": "ScorecardReport",
             "kind": "output",
-            "bytes": 2178
+            "bytes": 2209
           },
           {
             "domain": "statements_analytics",
@@ -11008,7 +11008,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/staging_config.schema.json",
             "type_name": "StagingConfig",
             "kind": "input",
-            "bytes": 4651
+            "bytes": 4844
           },
           {
             "domain": "statements_analytics",

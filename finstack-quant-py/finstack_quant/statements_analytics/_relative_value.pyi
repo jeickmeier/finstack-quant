@@ -1141,7 +1141,9 @@ class RelativeValueReport(_FactoryOnly):
         Returns
         -------
         str | None
-            ``"no_dimensions"``, ``"no_usable_dimension"`` or ``"non_finite_score"``; ``None`` when there is a composite.
+            ``"no_dimensions"``, ``"no_usable_dimension"``,
+            ``"incomplete_dimensions"`` (some positive-weight data missing), or
+            ``"non_finite_score"``; ``None`` when there is a composite.
         Notes
         -----
         This accessor does not raise; it returns the stored value.
@@ -1164,8 +1166,7 @@ def relative_value_report(
     and ``composite_excluded_reason`` saying why.
 
     Monetary metrics carry no currency, so every company's must already be in one
-    currency: normalization is the caller's. Rows are reported as supplied, so a
-    duplicated peer id gives two rows.
+    currency: normalization is the caller's. Duplicate peer IDs are rejected.
 
     Parameters
     ----------
@@ -1199,7 +1200,8 @@ def relative_value_report(
     ValueError
         If an argument is malformed or carries an unknown field (a misspelt
         ``CompanyMetrics`` or ``PeerFilter`` key included), both ``dimensions`` and
-        ``multiples`` are empty, or a weight is negative or non-finite.
+        ``multiples`` are empty, a weight is negative or non-finite, or a
+        non-subject candidate ID is repeated.
 
     Examples
     --------

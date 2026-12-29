@@ -351,7 +351,7 @@ pub(super) fn equity_bridge_from_model(
 
     let currency = extract_currency_from_model(model)?;
     let component = |names: [&str; 2]| -> Result<f64> {
-        let node = names.into_iter().find(|name| crate::cell_float(results, name, &selected_period_id).is_some())
+        let node = names.into_iter().find(|name| results.get_cell(name, &selected_period_id).is_some())
             .ok_or_else(|| finstack_quant_statements::Error::Eval(format!(
                 "Net debt requires '{}' or '{}' at period {}; provide the balance-sheet node or net_debt_override",
                 names[0], names[1], selected_period_id
@@ -479,11 +479,18 @@ pub(crate) fn monetary_node_money(
     period: &PeriodId,
     currency: Currency,
 ) -> Result<Money> {
-    let amount = results.get_money(node, period).ok_or_else(|| {
-        finstack_quant_statements::Error::Eval(format!(
-            "Node '{node}' at {period} must be monetary in {currency}"
-        ))
-    })?;
+    let amount = match crate::cell_amount(results, node, period) {
+        Ok(value) => value.as_money().ok_or_else(|| {
+            finstack_quant_statements::Error::Eval(format!(
+                "Node '{node}' at {period} must be monetary in {currency}"
+            ))
+        })?,
+        Err(gap) => {
+            return Err(finstack_quant_statements::Error::Eval(format!(
+                "Node '{node}' at {period} must be monetary in {currency}; the cell {gap}"
+            )));
+        }
+    };
     if amount.currency() != currency || !amount.amount().is_finite() {
         return Err(finstack_quant_statements::Error::Eval(format!(
             "Node '{node}' at {period} must be finite monetary data in {currency}, got {}",

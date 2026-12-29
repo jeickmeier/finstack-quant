@@ -36,7 +36,7 @@ def test_items_say_where_their_figures_come_from() -> None:
     report = imported().coverage(s.Registry.with_builtins())
     assert report.taxonomy == "corporate"
     items = by_id(report.items)
-    assert len(items) == 47
+    assert len(items) == 48
 
     gross_profit = items["gross_profit"]
     assert gross_profit["status"] == "reported"
@@ -122,7 +122,7 @@ def test_the_report_gives_tables_and_round_trips() -> None:
         "needs",
         "blocks",
     ]
-    assert items.height == 47
+    assert items.height == 48
     row = items.filter(items["item"] == "gross_profit").row(0, named=True)
     assert row["reported_periods"] == "2024Q2, 2025Q2"
     assert row["needs"] is None
@@ -137,4 +137,4 @@ def test_the_report_gives_tables_and_round_trips() -> None:
 
     assert s.MappingReport.from_json(report.to_json()) == report
     assert pickle.loads(pickle.dumps(report)) == report  # noqa: S301
-    assert repr(report).startswith("MappingReport(items=47, missing=")
+    assert repr(report).startswith("MappingReport(items=48, missing=")

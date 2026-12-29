@@ -40,10 +40,11 @@ const SCENARIO_RATING: &str = "scenario";
 /// # Errors
 ///
 /// Rejects non-finite or out-of-range PDs, maturity and policy thresholds,
-/// or an unrepresentable relative PD ratio when that trigger is enabled,
-/// including positive `current_pd` against zero `origination_pd`. Both PDs
-/// zero mean no increase; disabling the relative trigger allows an
-/// absolute-only comparison from a zero origination baseline.
+/// unordered DPD backstops, or an unrepresentable relative PD ratio when that
+/// trigger applies. With the notch trigger enabled and no other SICR trigger
+/// active, also rejects a lone rating or a rating absent from the scale.
+/// With zero `origination_pd`, the relative test is inapplicable and the
+/// absolute PD increase is still tested.
 /// Current and origination PDs remain separate even when rating labels match.
 pub fn classify_stage(
     exposure: &Exposure,
@@ -269,7 +270,7 @@ pub fn compute_ecl(
 /// Returns an error when `config` fails [`CeclConfig::validate`], the PD/LGD/EAD
 /// methodology has no scenarios or invalid weights, a positive-weight
 /// scenario lacks a schedule or its schedule is invalid or too short, or the
-/// exposure fails validation.
+/// exposure fails validation or is credit-impaired under the WARM policy.
 pub fn compute_cecl(
     exposure: &Exposure,
     scenarios: &[EclScenario],
@@ -356,7 +357,7 @@ mod tests {
             previous_stage: None,
             ead_schedule: None,
             undrawn: 0.0,
-            ccf: 0.0,
+            ccf: Some(0.0),
         };
         let mut scenarios = [
             EclScenario {
@@ -426,7 +427,7 @@ mod tests {
             previous_stage: None,
             ead_schedule: None,
             undrawn: 0.0,
-            ccf: 0.75,
+            ccf: Some(0.75),
         };
         let config = StagingConfig {
             rating_downgrade_notches: 2,
@@ -477,7 +478,7 @@ mod tests {
             previous_stage: None,
             ead_schedule: None,
             undrawn: 0.0,
-            ccf: 0.75,
+            ccf: Some(0.75),
         };
         let scenarios = [EclScenario {
             id: "only".into(),
@@ -490,7 +491,7 @@ mod tests {
 
         let revolver = Exposure {
             undrawn: 100.0,
-            ccf: 0.5,
+            ccf: Some(0.5),
             ..base
         };
         let priced =
@@ -529,7 +530,7 @@ mod tests {
             previous_stage: None,
             ead_schedule: None,
             undrawn: 0.0,
-            ccf: 0.0,
+            ccf: Some(0.0),
         }
     }
 
@@ -547,8 +548,10 @@ mod tests {
         .unwrap();
         assert!((pit.ecl.unwrap() - 8.0).abs() < 1e-12);
 
-        let ttc: EclConfig =
-            serde_json::from_str(r#"{"lgd_type": "through_the_cycle", "ttc_lgd": 0.5}"#).unwrap();
+        let ttc: EclConfig = serde_json::from_str(
+            r#"{"bucket_width_years": 0.25, "lgd_type": "through_the_cycle", "ttc_lgd": 0.5}"#,
+        )
+        .unwrap();
         let pinned = compute_ecl(&exposure, Stage::Stage2, schedule.clone(), &ttc).unwrap();
         assert!((pinned.ecl.unwrap() - 10.0).abs() < 1e-12);
 
@@ -561,14 +564,17 @@ mod tests {
         assert!(compute_ecl_weighted(&exposure, Stage::Stage2, &overridden, &ttc).is_err());
 
         let downturn: EclConfig = serde_json::from_str(
-            r#"{"lgd_type": "downturn", "downturn_lgd": {"method": {"regulatory_floor": {"add_on": 0.1, "floor": 0.0}}}}"#,
+            r#"{"bucket_width_years": 0.25, "lgd_type": "downturn", "downturn_lgd": {"method": {"regulatory_floor": {"add_on": 0.1, "floor": 0.0}}}}"#,
         )
         .unwrap();
         let stressed = compute_ecl(&exposure, Stage::Stage2, schedule.clone(), &downturn).unwrap();
         assert!((stressed.ecl.unwrap() - 10.0).abs() < 1e-12);
 
-        let missing: EclConfig = serde_json::from_str(r#"{"lgd_type": "downturn"}"#).unwrap();
+        let missing: EclConfig =
+            serde_json::from_str(r#"{"bucket_width_years": 0.25, "lgd_type": "downturn"}"#)
+                .unwrap();
         assert!(compute_ecl(&exposure, Stage::Stage2, schedule, &missing).is_err());
+        assert!(serde_json::from_str::<EclConfig>(r#"{"lgd_type": "point_in_time"}"#).is_err());
     }
 
     /// Golden values pinned identically by the Python and WASM host tests.
@@ -620,9 +626,11 @@ mod tests {
         assert_eq!(result.ecl, direct.ecl);
         assert!((result.ecl - 11.0).abs() < 1e-12, "{}", result.ecl);
 
-        let warm: CeclConfig =
-            serde_json::from_str(r#"{"methodology": "warm", "warm_annual_loss_rate": 0.01}"#)
-                .unwrap();
+        let warm = CeclConfig {
+            methodology: CeclMethodology::Warm,
+            warm_annual_loss_rate: Some(0.01),
+            ..CeclConfig::default()
+        };
         let warm_result = compute_cecl(&exposure, &[], &warm).unwrap();
         assert!((warm_result.ecl - 2.0).abs() < 1e-12);
 

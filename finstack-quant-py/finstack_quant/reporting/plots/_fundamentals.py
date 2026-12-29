@@ -62,7 +62,7 @@ class CheckReportPlots(_ObjectPlots):
     >>> from finstack_quant.statements import ModelBuilder
     >>> from finstack_quant.statements_analytics import run_three_statement_checks
     >>> b = ModelBuilder("balance").periods("2026..2027").value("total_assets", [("2026", 85), ("2027", 95)])
-    >>> report = run_three_statement_checks(b.build())
+    >>> report = run_three_statement_checks(b.build(), "full_snapshot")
     >>> panel = report.plot(ax=Figure().subplots())
 
     The assets-only case runs growth and finite-value checks. The three

@@ -18,7 +18,7 @@ fn base_exposure() -> Exposure {
         previous_stage: None,
         ead_schedule: None,
         undrawn: 0.0,
-        ccf: 0.75,
+        ccf: None,
     }
 }
 
@@ -93,21 +93,33 @@ fn rating_downgrade_custom_scale() {
 }
 
 #[test]
-fn rating_downgrade_skips_unknown_labels_and_zero_threshold() {
-    // Notched label "BBB+" is not on the default 10-state scale: no trigger,
-    // no error (preserves pre-change behavior for unmatched labels).
+fn rating_downgrade_rejects_incomparable_labels_unless_already_triggered() {
     let mut exposure = base_exposure();
     exposure.origination_rating = Some("BBB".to_string());
     exposure.current_rating = Some("BBB".to_string());
-    let mut config = downgrade_config(0); // threshold 0 must never fire
+    let mut config = downgrade_config(0); // threshold 0 disables the notch test
+    config.rating_scale_labels = Some(vec!["AAA".to_string(), "D".to_string()]);
     let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
     assert_eq!(result.stage, Stage::Stage1);
 
-    config = downgrade_config(3);
-    config.rating_scale_labels = Some(vec!["AAA".to_string(), "D".to_string()]);
-    // Ratings absent from the configured scale: skipped.
-    let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
-    assert_eq!(result.stage, Stage::Stage1);
+    config.rating_downgrade_notches = 3;
+    // Ratings absent from the configured scale could change the stage.
+    assert!(classify_stage(&exposure, 0.10, 0.10, &config).is_err());
+    exposure.current_rating = None;
+    assert!(classify_stage(&exposure, 0.10, 0.10, &config).is_err());
+
+    // A PD increase already establishes Stage 2, so the gap cannot change it.
+    let result = classify_stage(&exposure, 0.15, 0.10, &config).unwrap();
+    assert_eq!(result.stage, Stage::Stage2);
+}
+
+#[test]
+fn staging_config_with_ordered_dpd_backstops_only() {
+    let config = StagingConfig {
+        dpd_stage2_threshold: 90,
+        ..StagingConfig::default()
+    };
+    assert!(classify_stage(&base_exposure(), 0.10, 0.10, &config).is_err());
 }
 
 #[test]
@@ -170,18 +182,32 @@ fn staging_trigger_display_is_the_stable_reason_contract() {
 }
 
 #[test]
-fn staging_config_serde_is_additive() {
-    // Pre-change StagingConfig JSON (no rating_scale_labels) must still parse
-    // under deny_unknown_fields.
-    let json = r#"{
-        "pd_delta_absolute": 0.01, "pd_delta_relative": 2.0,
-        "rating_downgrade_notches": 3, "dpd_stage2_threshold": 30,
-        "dpd_stage3_threshold": 90, "qualitative_triggers_enabled": true,
+fn supplied_staging_config_must_state_every_policy_field() {
+    let complete = r#"{
+        "pd_delta_absolute": 0.01, "pd_delta_relative": null,
+        "rating_downgrade_notches": 3, "rating_scale_labels": null,
+        "dpd_stage2_threshold": 30, "dpd_stage3_threshold": 90,
+        "qualitative_triggers_enabled": true,
         "stage3_qualitative_triggers_enabled": true,
         "cure_periods_stage2_to_1": 3, "cure_periods_stage3_to_2": 12
     }"#;
-    let parsed: StagingConfig = serde_json::from_str(json).unwrap();
+    let parsed: StagingConfig = serde_json::from_str(complete).unwrap();
+    assert!(parsed.pd_delta_relative.is_none());
     assert!(parsed.rating_scale_labels.is_none());
+
+    for omitted in [
+        "pd_delta_relative",
+        "rating_scale_labels",
+        "cure_periods_stage3_to_2",
+    ] {
+        let mut partial: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(complete).unwrap();
+        partial.remove(omitted);
+        assert!(
+            serde_json::from_value::<StagingConfig>(serde_json::Value::Object(partial)).is_err(),
+            "{omitted} must be required"
+        );
+    }
 }
 
 #[test]
@@ -433,10 +459,11 @@ fn supplied_ratings_missing_from_snapshot_are_errors() {
 }
 
 #[test]
-fn missing_rating_still_permits_quantitative_and_delinquency_triggers() {
+fn missing_ratings_still_permit_quantitative_and_delinquency_triggers() {
     let config = StagingConfig::default();
     let mut exposure = base_exposure();
     exposure.origination_rating = None;
+    exposure.current_rating = None;
     let higher_pd = classify_stage(&exposure, 0.15, 0.10, &config).unwrap();
     assert_eq!(higher_pd.stage, Stage::Stage2);
     let result = classify_stage(&exposure, 0.10, 0.10, &config).unwrap();
@@ -472,22 +499,19 @@ fn staging_rejects_unrepresentable_relative_pd_ratio() {
 }
 
 #[test]
-fn zero_origination_pd_requires_a_defined_or_disabled_relative_test() {
+fn zero_origination_pd_uses_the_absolute_test_only() {
     let exposure = base_exposure();
-    let mut config = StagingConfig::default();
-    // The 0.1 pp absolute increase is below the default absolute trigger.
-    assert!(classify_stage(&exposure, 0.001, 0.0, &config).is_err());
-    let unchanged = classify_stage(&exposure, 0.0, 0.0, &config).unwrap();
-    assert_eq!(unchanged.stage, Stage::Stage1);
-    assert!(
-        unchanged
-            .triggers
-            .iter()
-            .all(|trigger| !matches!(trigger, StagingTrigger::PdDeltaRelative { .. }))
-    );
-    config.pd_delta_relative = None;
-    let absolute_only = classify_stage(&exposure, 0.001, 0.0, &config).unwrap();
-    assert_eq!(absolute_only.stage, Stage::Stage1);
+    let config = StagingConfig::default();
+    for (current, stage) in [(0.001, Stage::Stage1), (0.02, Stage::Stage2)] {
+        let result = classify_stage(&exposure, current, 0.0, &config).unwrap();
+        assert_eq!(result.stage, stage);
+        assert!(
+            !result
+                .triggers
+                .iter()
+                .any(|trigger| matches!(trigger, StagingTrigger::PdDeltaRelative { .. }))
+        );
+    }
 }
 
 #[test]

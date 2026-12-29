@@ -318,69 +318,88 @@ class StagingConfig:
     IFRS 9 staging policy: SICR thresholds, days-past-due backstops, qualitative
     switches and curing windows.
 
-    Every parameter is keyword-only: Rust reads the keywords as the
-    ``StagingConfig`` serde struct, and an omitted keyword takes the Rust
-    ``StagingConfig::default()`` value (the embedded default IFRS 9 policy), so
-    ``StagingConfig()`` is the standard policy. Explicit ``None`` disables the
-    relative PD trigger; no other field takes ``None``.
+    Every parameter is keyword-only and required. Supply a complete policy
+    rather than combining custom parameters with embedded assumptions. To
+    select the complete embedded policy, omit ``config`` when calling
+    ``classify_stage``. Explicit ``None`` disables the relative PD trigger or
+    selects the default rating scale; no other field takes ``None``.
 
     Raises
     ------
     ValueError
-        If a keyword is unknown, a value does not have its wire form (``None``
-        for a non-optional field, a non-finite float), or the absolute or
-        enabled relative threshold is negative.
+        If a required keyword is missing, a keyword is unknown, a value does
+        not have its wire form (``None`` for a non-optional field, a
+        non-finite float), the absolute or enabled relative threshold is
+        negative, or ``dpd_stage2_threshold`` is not below
+        ``dpd_stage3_threshold``.
     TypeError
         If a positional argument is passed.
 
     Parameters
     ----------
     pd_delta_absolute : float
-        Absolute remaining-window PD increase (decimal, ``0.01`` = 1pp) that fires the
-        Stage 2 SICR trigger. Default ``0.01``.
+        Absolute remaining-window PD increase (decimal, ``0.01`` = 1pp) that
+        fires the Stage 2 SICR trigger. The embedded policy uses ``0.01``.
     pd_delta_relative : float | None
         Finite non-negative relative remaining-window PD multiple that fires
-        Stage 2. Omitted uses ``2.0`` (PD doubled); ``None`` disables the trigger.
+        Stage 2; ``None`` disables the trigger. The embedded policy uses
+        ``2.0`` (PD doubled).
     rating_downgrade_notches : int
         Downgrade notches from origination that fire Stage 2; ``0`` disables
-        the trigger. Default ``3``.
+        the trigger. The embedded policy uses ``3``. With the trigger enabled
+        and no other SICR trigger active, classification rejects a lone
+        rating or a rating absent from the scale.
     rating_scale_labels : list[str] | None
         Ordered best-to-worst rating labels used to count notches; ``None``
-        (default) uses the 10-state S&P/Fitch scale.
+        uses the 10-state S&P/Fitch scale.
     dpd_stage2_threshold : int
-        Days past due at or above which the Stage 2 backstop fires (default 30).
+        Days past due at or above which the Stage 2 backstop fires; must be
+        below ``dpd_stage3_threshold``. The embedded policy uses ``30``.
     dpd_stage3_threshold : int
-        Days past due at or above which Stage 3 is forced (default 90).
+        Days past due at or above which Stage 3 is forced. The embedded
+        policy uses ``90``.
     qualitative_triggers_enabled : bool
-        Whether any active SICR flag fires Stage 2. Default ``True``.
+        Whether any active SICR flag fires Stage 2.
     stage3_qualitative_triggers_enabled : bool
-        Whether default-evidence flags force Stage 3. Default ``True``.
+        Whether default-evidence flags force Stage 3.
     cure_periods_stage2_to_1 : int
         Consecutive performing periods required to cure Stage 2 to Stage 1.
-        Default ``3``.
+        The embedded policy uses ``3``.
     cure_periods_stage3_to_2 : int
         Consecutive performing periods required to cure Stage 3 to Stage 2.
-        Default ``12``.
+        The embedded policy uses ``12``.
 
     Examples
     --------
     >>> from finstack_quant.statements_analytics import StagingConfig
-    >>> StagingConfig(pd_delta_absolute=0.02).pd_delta_absolute
+    >>> policy = StagingConfig(
+    ...     pd_delta_absolute=0.02,
+    ...     pd_delta_relative=None,
+    ...     rating_downgrade_notches=3,
+    ...     rating_scale_labels=None,
+    ...     dpd_stage2_threshold=30,
+    ...     dpd_stage3_threshold=90,
+    ...     qualitative_triggers_enabled=True,
+    ...     stage3_qualitative_triggers_enabled=True,
+    ...     cure_periods_stage2_to_1=3,
+    ...     cure_periods_stage3_to_2=12,
+    ... )
+    >>> policy.pd_delta_absolute
     0.02
     """
     def __init__(
         self,
         *,
-        pd_delta_absolute: float = 0.01,
-        pd_delta_relative: float | None = 2.0,
-        rating_downgrade_notches: int = 3,
-        rating_scale_labels: list[str] | None = None,
-        dpd_stage2_threshold: int = 30,
-        dpd_stage3_threshold: int = 90,
-        qualitative_triggers_enabled: bool = True,
-        stage3_qualitative_triggers_enabled: bool = True,
-        cure_periods_stage2_to_1: int = 3,
-        cure_periods_stage3_to_2: int = 12,
+        pd_delta_absolute: float,
+        pd_delta_relative: float | None,
+        rating_downgrade_notches: int,
+        rating_scale_labels: list[str] | None,
+        dpd_stage2_threshold: int,
+        dpd_stage3_threshold: int,
+        qualitative_triggers_enabled: bool,
+        stage3_qualitative_triggers_enabled: bool,
+        cure_periods_stage2_to_1: int,
+        cure_periods_stage3_to_2: int,
     ) -> None: ...
     @property
     def pd_delta_absolute(self) -> float:
@@ -682,8 +701,9 @@ def classify_stage(
         probabilities ``F``, elapsed years ``a`` and capped horizon ``h``, use
         ``(F(a + h) - F(a)) / (1 - F(a))``.
     config : StagingConfig | None
-        Staging policy. ``None`` uses the canonical Rust defaults
-        (1pp absolute PD delta, 30/90 DPD backstops, qualitative triggers on).
+        Complete staging policy. ``None`` selects the complete embedded
+        policy (1pp absolute PD delta, 2x relative multiple, 3 notches,
+        30/90 DPD backstops, qualitative triggers on, 3/12 cure periods).
 
     Returns
     -------
@@ -697,9 +717,11 @@ def classify_stage(
         If either PD is not a real numeric value.
     ValueError
         If PDs are non-finite or outside [0, 1], maturity or staging thresholds
-        are invalid, or an enabled relative PD ratio is not finite. Zero
-        origination PD with positive current PD raises when PD-delta testing
-        runs; both zero PDs are stable. Stage 3 backstops skip PD-delta testing.
+        are invalid, or an applicable relative PD ratio is not finite. At zero
+        origination PD, only the absolute PD increase is tested. With the
+        notch trigger enabled and no other SICR trigger active, also raised
+        for a lone rating or a rating absent from the scale. Stage 3
+        backstops skip PD-delta testing.
 
     Examples
     --------

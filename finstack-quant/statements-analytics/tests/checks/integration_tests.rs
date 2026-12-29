@@ -24,6 +24,7 @@ fn policy() -> ThreeStatementPolicy {
     ThreeStatementPolicy {
         opening_cash: Some(opening(80.0)),
         opening_retained_earnings: Some(opening(180.0)),
+        opening_dividends_payable: None,
         config: Default::default(),
     }
 }

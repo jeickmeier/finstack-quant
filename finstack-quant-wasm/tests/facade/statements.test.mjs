@@ -164,10 +164,36 @@ test('statements_analytics.runChecks returns a structured CheckReport', () => {
       },
     ],
   });
-  const report = statements_analytics.runChecks(MODEL_JSON, spec);
+  const report = statements_analytics.runChecks(MODEL_JSON, 'full_snapshot', spec);
   assertStructured(report, 'runChecks result');
   assert.equal(report.results[0].check_id, 'revenue_positive');
   assert.equal(report.summary.failed, 0);
+
+  const builder = new statements.ModelBuilder('check-replay');
+  builder.periods('2025Q1..Q2', '2025Q2');
+  builder.valueScalar('revenue', { '2025Q1': 100, '2025Q2': 125 });
+  builder.availabilityDates('revenue', { '2025Q1': '2025-04-25', '2025Q2': '2025-07-25' });
+  builder.sourceSnapshot('quarterly-releases');
+  const snapshot = builder.build();
+  const dated = statements_analytics.runChecks(snapshot, '2025-04-25', spec);
+  assert.equal(dated.outcome, 'incomplete');
+  assert.deepEqual(
+    dated.results[0].findings.map((finding) => finding.period),
+    ['2025Q2']
+  );
+  assert.equal(statements_analytics.runChecks(snapshot, '2025-07-25', spec).outcome, 'pass');
+
+  const evaluator = new statements.Evaluator();
+  try {
+    const full = evaluator.evaluate(snapshot);
+    assert.throws(
+      () => statements_analytics.runChecks(snapshot, '2025-04-25', spec, full),
+      /cutoff/
+    );
+  } finally {
+    evaluator.free();
+    builder.free();
+  }
 });
 
 test('statements_analytics.evaluateScenarioSet returns a structured object', () => {

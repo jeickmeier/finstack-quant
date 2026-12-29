@@ -89,7 +89,11 @@ test('formula residual checks accept the tolerance boundary and reject larger re
       },
     ],
   };
-  const report = statements_analytics.runChecks(JSON.stringify(m), JSON.stringify(suite));
+  const report = statements_analytics.runChecks(
+    JSON.stringify(m),
+    'full_snapshot',
+    JSON.stringify(suite)
+  );
   assert.deepEqual(
     report.results[0].findings.map((finding) => finding.period),
     ['2025Q4']
@@ -99,7 +103,7 @@ test('formula residual checks accept the tolerance boundary and reject larger re
   suite.formula_checks[0].tolerance = null;
   assert.deepEqual(
     statements_analytics
-      .runChecks(JSON.stringify(m), JSON.stringify(suite))
+      .runChecks(JSON.stringify(m), 'full_snapshot', JSON.stringify(suite))
       .results[0].findings.map((f) => f.period),
     ['2025Q4']
   );
@@ -132,7 +136,11 @@ test('retained earnings accepts the elected inflow-positive dividend convention'
       },
     ],
   };
-  const report = statements_analytics.runChecks(JSON.stringify(m), JSON.stringify(suite));
+  const report = statements_analytics.runChecks(
+    JSON.stringify(m),
+    'full_snapshot',
+    JSON.stringify(suite)
+  );
   assert.equal(report.summary.failed, 0);
 });
 

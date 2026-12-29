@@ -221,7 +221,8 @@ class ScorecardConfig:
     metrics : list[ScorecardMetric]
         Weighted metric definitions used to calculate the composite rating.
     min_rating : str or None
-        Optional minimum acceptable rating used by downstream validation.
+        A complete rating below this floor fails the scorecard while retaining
+        the grade for diagnostics. ``None`` imposes no floor.
     period : str or None
         Optional model period to rate; ``None`` chooses the latest available
         actual or model period.
@@ -253,7 +254,8 @@ class ScorecardConfig:
         metrics : list[ScorecardMetric]
             Weighted metric definitions included in the composite rating.
         min_rating : str or None, default None
-            Optional minimum acceptable rating for downstream validation.
+            A complete rating below this floor fails the scorecard. ``None``
+            imposes no floor.
         period : str or None, default None
             Model period to rate; ``None`` selects the latest actual period,
             falling back to the last model period.
@@ -409,7 +411,8 @@ class ScorecardReport(_FactoryOnly):
     ``data`` includes the rated ``period``, the ``partial`` flag, and
     ``weight_coverage`` alongside the per-metric scores and rating.
 
-    With no usable positive-weight evidence, status is ``"failed"`` and the
+    With incomplete positive-weight evidence or a metric execution failure,
+    status is ``"failed"`` and the
     ``rating`` and ``total_score`` data entries are ``None``; ``partial`` is true.
 
     Examples

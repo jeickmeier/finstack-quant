@@ -171,7 +171,7 @@ impl Check for DepreciationReconciliation {
 
                 findings.push(CheckFinding {
                     check_id: self.id().to_string(),
-                    severity: Severity::Warning,
+                    severity: Severity::Error,
                     message: format!(
                         "PP&E does not reconcile in {curr_pid}: \
                          actual ({ppe_curr:.2}) != prior ({ppe_prev:.2}) + capex ({capex:.2}) \

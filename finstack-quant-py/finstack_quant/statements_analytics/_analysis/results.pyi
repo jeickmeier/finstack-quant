@@ -359,10 +359,13 @@ class SensitivityResult(_FactoryOnly):
         -------
         float | None
             Node value in that scenario and period, or ``None`` when the
-            node was not evaluated there.
+            scenario's result has no cell for the node and period.
 
         Raises
         ------
+        KeyError
+            If the cell is present without a value (missing, masked or
+            unavailable); the message names its status and reason.
         ValueError
             If ``scenario_index`` is outside the evaluated scenario range, or
             ``period`` is not a parsable period id.

@@ -664,8 +664,9 @@ fn a_sweep_inside_a_coupon_earns_on_the_dated_principal() {
     assert_close(get("debt_balance", "2025Q1"), 60.0);
     // Earned at the first close on 100, before the sweep takes effect.
     assert_close(get("accrued_interest", "2025Q1"), 2.5);
-    // 2.50 on 100 and 89 of the second quarter's 90 days on 60.
-    assert_close(get("accrued_interest", "2025Q2"), 3.9833333333333334);
+    // 2.50 on 100 and all 90 days of the second quarter on 60: the 1 July
+    // coupon is unpaid at the June close.
+    assert_close(get("accrued_interest", "2025Q2"), 4.0);
     // The 1 July coupon pays 2.50 + 1.50.
     assert_close(get("interest_expense_cash", "2025Q3"), 4.0);
     assert_close(get("debt_balance", "2025Q4"), 60.0);
@@ -694,6 +695,25 @@ fn the_contractual_split_applies_once_to_a_rebuilt_coupon() {
     assert_close(get("scheduled_principal_due", "2025Q1"), 0.0);
     assert_close(get("debt_balance", "2025Q2"), 60.0);
     assert_close(get("debt_balance", "2025Q3"), 61.0);
+}
+
+#[test]
+fn a_full_prepayment_requires_payoff_terms_for_earned_pik() {
+    // The 100 of principal is swept after the first quarter. The semiannual
+    // coupon has earned 2.50 of PIK that is not yet due for capitalization.
+    let error = evaluate_2025(
+        "2025Q1..2025Q4",
+        FinancialStatementInstrument::TermLoan(semiannual_loan(CouponType::Pik)),
+        prepay_then_equity("request"),
+        100.0,
+        &[],
+    )
+    .expect_err("the model cannot infer how to settle earned PIK on a full payoff");
+    assert!(
+        error
+            .to_string()
+            .contains("full prepayment with earned, uncapitalized PIK")
+    );
 }
 
 fn pik_toggle(fraction: Decimal, min_coupon_periods: usize) -> WaterfallSpec {
@@ -796,9 +816,9 @@ fn a_swept_revolver_rebuilds_interest_and_fees_on_actual_days() {
     );
     assert_close(get("fees", "2025M04"), 0.2038888888888889);
     assert_close(get("scheduled_principal_due", "2025M01"), 0.0);
-    // Interest to Jan 31 and Feb 28 on 3,000 and 4,720 dollar-days.
-    assert_close(get("accrued_interest", "2025M01"), 0.6666666666666666);
-    assert_close(get("accrued_interest", "2025M02"), 1.048888888888889);
+    // Interest through Jan 31 and Feb 28 on 3,100 and 4,780 dollar-days.
+    assert_close(get("accrued_interest", "2025M01"), 0.6888888888888889);
+    assert_close(get("accrued_interest", "2025M02"), 1.0622222222222222);
 }
 
 /// The facility's terms survive a zero balance: a contractual redraw after a

@@ -12,7 +12,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict};
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::errors::{display_to_py, value_error};
+use crate::errors::{core_to_py, display_to_py, value_error};
 
 /// Parse a period basis: ``"ltm"``, ``"ntm"`` or any other label as ``custom``.
 fn parse_period_basis(label: &str) -> PeriodBasis {
@@ -235,7 +235,8 @@ impl PyPeerSet {
             crate::errors::key_error(format!("subject_id '{subject_id}' not found in DataFrame"))
         })?;
         Ok(Self {
-            inner: PeerSet::new(subject, peers, parse_period_basis(period_basis)),
+            inner: PeerSet::new(subject, peers, parse_period_basis(period_basis))
+                .map_err(core_to_py)?,
         })
     }
 }
@@ -255,7 +256,8 @@ impl PyPeerSet {
             .map(extract_company_metrics)
             .collect::<PyResult<Vec<_>>>()?;
         Ok(Self {
-            inner: PeerSet::new(subject, peers, parse_period_basis(period_basis)),
+            inner: PeerSet::new(subject, peers, parse_period_basis(period_basis))
+                .map_err(core_to_py)?,
         })
     }
 
@@ -278,7 +280,8 @@ impl PyPeerSet {
             &universe,
             &filter.inner,
             parse_period_basis(period_basis),
-        );
+        )
+        .map_err(core_to_py)?;
         Ok((Self { inner }, excluded_count))
     }
 

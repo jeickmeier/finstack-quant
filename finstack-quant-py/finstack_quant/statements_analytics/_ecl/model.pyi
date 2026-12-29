@@ -52,9 +52,10 @@ class Exposure:
         Days past due. Default ``0`` (performing).
     undrawn : float
         Undrawn commitment in the same currency as ``ead``. Default ``0.0``.
-    ccf : float
+    ccf : float | None
         Credit-conversion factor applied to ``undrawn``, decimal in ``[0, 1]``.
-        Default ``0.75`` (Basel IRB revolver).
+        Defaults to ``None``. Measurement requires a value when ``undrawn`` is
+        positive; otherwise the factor does not affect exposure.
     current_rating : str | None
         Current rating label, used with ``origination_rating`` for the
         rating-downgrade trigger. Default ``None``.
@@ -109,7 +110,7 @@ class Exposure:
         remaining_maturity_years: float,
         days_past_due: int = 0,
         undrawn: float = 0.0,
-        ccf: float = 0.75,
+        ccf: float | None = None,
         current_rating: str | None = None,
         origination_rating: str | None = None,
         qualitative_flags: QualitativeFlags = ...,
@@ -167,7 +168,7 @@ class Exposure:
             Undrawn commitment in the same currency as ``ead``.
         """
     @property
-    def ccf(self) -> float:
+    def ccf(self) -> float | None:
         """
         Credit-conversion factor applied to ``undrawn`` (decimal in ``[0, 1]``).
 
@@ -175,8 +176,8 @@ class Exposure:
 
         Returns
         -------
-        float
-            Credit-conversion factor applied to ``undrawn`` (decimal in ``[0, 1]``).
+        float | None
+            Decimal factor applied to ``undrawn``, or ``None`` if not provided.
         """
     @property
     def lgd(self) -> float:
@@ -1386,11 +1387,11 @@ class EclConfig:
     """
     IFRS 9 ECL measurement policy: integration bucket width and LGD methodology.
 
-    Every parameter is keyword-only: Rust reads the keywords as the
-    ``EclConfig`` serde struct, and an omitted keyword takes the Rust
-    ``EclConfig::default()`` value (quarterly buckets, point-in-time LGD), so
-    ``EclConfig()`` is the canonical policy that ``compute_ecl`` and
-    ``compute_ecl_weighted`` use when ``config`` is ``None``.
+    Every parameter is keyword-only. ``bucket_width_years`` and ``lgd_type``
+    are required; supply a complete policy rather than combining custom
+    parameters with embedded assumptions. To select the complete embedded
+    policy (quarterly buckets, point-in-time LGD), omit ``config`` when
+    calling ``compute_ecl`` or ``compute_ecl_weighted``.
 
     The ``lgd_type`` selects the effective LGD in every bucket:
 
@@ -1403,7 +1404,8 @@ class EclConfig:
     Raises
     ------
     ValueError
-        If a keyword is unknown, a value does not have its wire form, the
+        If a required keyword is missing, a keyword is unknown, a value does
+        not have its wire form, the
         bucket width is non-finite or below ``0.0001`` years, ``lgd_type`` is
         unknown, the companion field of ``lgd_type`` is missing or out of
         range, or a companion field is given for another ``lgd_type``.
@@ -1413,10 +1415,12 @@ class EclConfig:
     Parameters
     ----------
     bucket_width_years : float
-        Integration bucket width in years (``0.25`` = quarterly, the default).
+        Integration bucket width in years (``0.25`` = quarterly, the embedded
+        policy).
         Must be finite and at least ``0.0001``.
     lgd_type : str
-        ``"point_in_time"`` (default), ``"through_the_cycle"`` or ``"downturn"``.
+        ``"point_in_time"`` (the embedded policy), ``"through_the_cycle"`` or
+        ``"downturn"``.
     ttc_lgd : float | None
         Cycle-average LGD as a decimal in ``[0, 1]``; required with, and only
         valid for, ``"through_the_cycle"``. Default ``None``.
@@ -1428,14 +1432,14 @@ class EclConfig:
     Examples
     --------
     >>> from finstack_quant.statements_analytics import EclConfig
-    >>> EclConfig(lgd_type="through_the_cycle", ttc_lgd=0.45).ttc_lgd
+    >>> EclConfig(bucket_width_years=0.25, lgd_type="through_the_cycle", ttc_lgd=0.45).ttc_lgd
     0.45
     """
     def __init__(
         self,
         *,
-        bucket_width_years: float = 0.25,
-        lgd_type: Literal["point_in_time", "through_the_cycle", "downturn"] = "point_in_time",
+        bucket_width_years: float,
+        lgd_type: Literal["point_in_time", "through_the_cycle", "downturn"],
         ttc_lgd: float | None = None,
         downturn_lgd: DownturnLgd | None = None,
     ) -> None: ...
@@ -1511,7 +1515,8 @@ class EclConfig:
         ----------
         json : str
             JSON document produced by :meth:`to_json`, in this type's
-            canonical wire schema. Omitted fields take the policy defaults.
+            canonical wire schema. ``bucket_width_years`` and ``lgd_type``
+            are required; ``ttc_lgd`` and ``downturn_lgd`` may be omitted.
 
         Returns
         -------
@@ -1521,12 +1526,13 @@ class EclConfig:
         Raises
         ------
         ValueError
-            If ``json`` is malformed or the configuration is invalid.
+            If ``json`` is malformed, omits a required field, names an
+            unknown field or the configuration is invalid.
 
         Examples
         --------
         >>> from finstack_quant.statements_analytics import EclConfig
-        >>> EclConfig.from_json('{"bucket_width_years": 0.5}').bucket_width_years
+        >>> EclConfig.from_json('{"bucket_width_years": 0.5, "lgd_type": "point_in_time"}').bucket_width_years
         0.5
         """
 
@@ -1564,8 +1570,8 @@ def compute_ecl(
         the desk's ``StagingConfig`` and pass ``result.stage``. For Stage 3 use ``compute_impaired_ecl``.
     config : EclConfig | None
         Integration bucket width and LGD methodology (point-in-time,
-        through-the-cycle or downturn). ``None`` uses ``EclConfig()``, the
-        canonical policy: quarterly buckets and the exposure's own LGD.
+        through-the-cycle or downturn). ``None`` selects the complete embedded
+        policy: quarterly buckets and the exposure's own LGD.
 
     Returns
     -------
@@ -1596,7 +1602,7 @@ def compute_ecl(
     >>> abs(compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage).ecl - 8742.73217675127) < 1e-8
     True
     >>> from finstack_quant.statements_analytics import EclConfig
-    >>> pinned = EclConfig(lgd_type="through_the_cycle", ttc_lgd=0.9)
+    >>> pinned = EclConfig(bucket_width_years=0.25, lgd_type="through_the_cycle", ttc_lgd=0.9)
     >>> compute_ecl(exp, [(1.0, 0.02), (3.0, 0.06)], stage, pinned).ecl > compute_ecl(
     ...     exp, [(1.0, 0.02), (3.0, 0.06)], stage
     ... ).ecl
@@ -1623,8 +1629,8 @@ def compute_ecl_weighted(
         Measurement stage (required); classify first with ``classify_stage``
         under the desk's ``StagingConfig`` and pass ``result.stage``. For Stage 3 use ``compute_impaired_ecl``.
     config : EclConfig | None
-        Integration bucket width and LGD methodology. ``None`` uses
-        ``EclConfig()``. A ``"through_the_cycle"`` config pins every scenario
+        Integration bucket width and LGD methodology. ``None`` selects the
+        complete embedded policy (quarterly buckets, point-in-time LGD). A ``"through_the_cycle"`` config pins every scenario
         to ``ttc_lgd``; a ``"downturn"`` config stresses each scenario's base
         LGD (its ``lgd_override`` or the exposure ``lgd``).
 

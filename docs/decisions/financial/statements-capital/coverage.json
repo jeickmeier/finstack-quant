@@ -67,7 +67,7 @@
         "STATEMENTS-CAPITAL-009"
       ],
       "reason": "Gross/net component arithmetic, currency checks, optional aggregation, lookup/merge/order and table semantics.",
-      "sha256": "d02e9eb89e13d24eb51f4174cea6c65f50c6cbf5021884a3e1a22de7c3427715"
+      "sha256": "f709484b5f56c3952acf53bc27749e947eb9c6986da38a67b0d61accfef2a826"
     },
     {
       "path": "finstack-quant/statements/src/capital_structure/integration.rs",
@@ -99,7 +99,7 @@
         "STATEMENTS-CAPITAL-004"
       ],
       "reason": "Instrument-kind and schedule dispatch, signed cash classification, funding face, scaling, period balances/accrual and dated claim extraction.",
-      "sha256": "b0c27411538a0c193b842a2192f9ba03783a507c316215623622d2a05ed384fd"
+      "sha256": "2402a9ef76f43bef53182292f2d7716fe29272ff28fe5a304424eede9a9c645a"
     },
     {
       "path": "finstack-quant/statements/src/capital_structure/principal.rs",
@@ -140,7 +140,7 @@
         "STATEMENTS-CAPITAL-008"
       ],
       "reason": "Dedicated residual date, split-coupon, advance and PIK regression fixtures.",
-      "sha256": "6d381e87cdbb268e56cce01aa0cc4146c0f696d4c6b773beb02568fecf974e61"
+      "sha256": "dbbd023b0e000ce34cdd9859d93802f2f1f58d90e12a737adcd1b909f8915619"
     },
     {
       "path": "finstack-quant/statements/src/capital_structure/tests/finance_waterfall_regressions.rs",

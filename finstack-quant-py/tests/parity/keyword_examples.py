@@ -665,7 +665,7 @@ def _statement_analytics(calls: _Calls) -> None:
     )
     calls(sa.PropertyTemplateNodes, rent_roll=sa.RentRollOutputNodes())
     suite = s.CheckSuiteSpec("s", builtin_checks=[{"type": "non_finite", "nodes": "all"}])
-    calls(sa.render_check_report_text, sa.run_checks(model, suite))
+    calls(sa.render_check_report_text, sa.run_checks(model, "full_snapshot", suite))
     import json
 
     from tests.test_statements_wasm_parity import INPUTS, MODEL, RatingScaleRegistry

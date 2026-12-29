@@ -139,6 +139,8 @@ pub enum CompositeExclusion {
     NoDimensions,
     /// Every configured dimension is excluded; each says why.
     NoUsableDimension,
+    /// Some but not all positive-weight dimensions supplied usable evidence.
+    IncompleteDimensions,
     /// Usable dimensions combine to a value too large to represent.
     NonFiniteScore,
 }
@@ -227,8 +229,7 @@ impl RelativeValueReport {
 /// still returns the table, with `composite` set to `None`.
 ///
 /// Monetary metrics carry no currency, so every company's must already be in
-/// one currency: normalization is the caller's. Rows are reported as supplied,
-/// so a duplicated peer id gives two rows.
+/// one currency: normalization is the caller's. Duplicate peer IDs are rejected.
 ///
 /// # Arguments
 ///
@@ -247,7 +248,8 @@ impl RelativeValueReport {
 /// # Errors
 ///
 /// Returns a validation error when `config.dimensions` and `config.multiples`
-/// are both empty, or a dimension weight is negative or non-finite.
+/// are both empty, a dimension weight is negative or non-finite, or a
+/// non-subject candidate ID is repeated.
 ///
 /// # Examples
 ///
@@ -311,7 +313,7 @@ pub fn relative_value_report(
         universe,
         &config.filter,
         config.period_basis.clone(),
-    );
+    )?;
 
     let companies = std::iter::once(subject)
         .chain(&peer_set.peers)
@@ -343,15 +345,28 @@ pub fn relative_value_report(
         .map(|(dim, evaluation)| dimension_row(&peer_set, dim, evaluation))
         .collect();
 
-    let (composite, composite_excluded_reason) = if config.dimensions.is_empty() {
-        (None, Some(CompositeExclusion::NoDimensions))
-    } else {
-        match composite_score(&peer_set, &config.dimensions, &evaluations) {
-            None => (None, Some(CompositeExclusion::NoUsableDimension)),
-            Some(result) if is_finite_score(&result) => (Some(result), None),
-            Some(_) => (None, Some(CompositeExclusion::NonFiniteScore)),
-        }
-    };
+    let (composite, composite_excluded_reason) =
+        if config.dimensions.is_empty() {
+            (None, Some(CompositeExclusion::NoDimensions))
+        } else {
+            match composite_score(&peer_set, &config.dimensions, &evaluations) {
+                None => {
+                    let has_usable_dimension = config.dimensions.iter().zip(&evaluations).any(
+                        |(dimension, evaluation)| {
+                            dimension.weight > 0.0 && evaluation.signal.is_some()
+                        },
+                    );
+                    let reason = if has_usable_dimension {
+                        CompositeExclusion::IncompleteDimensions
+                    } else {
+                        CompositeExclusion::NoUsableDimension
+                    };
+                    (None, Some(reason))
+                }
+                Some(result) if is_finite_score(&result) => (Some(result), None),
+                Some(_) => (None, Some(CompositeExclusion::NonFiniteScore)),
+            }
+        };
 
     Ok(RelativeValueReport {
         subject_id: subject.id.clone(),
