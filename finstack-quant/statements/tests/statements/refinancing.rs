@@ -15,8 +15,9 @@ use finstack_quant_core::types::{CurveId, Rate};
 use finstack_quant_statements::Result;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::capital_structure::{
-    CapitalStructureCashflows, PaymentPriority, RefinancingGate, RefinancingLimit,
-    RefinancingOutcome, RefinancingSpec, RefinancingStatus, WaterfallSpec,
+    CapitalStructureCashflows, FacilitySelection, MissingMetric, PaymentPriority, PricingGridSpec,
+    PricingTier, RefinancingGate, RefinancingLimit, RefinancingOutcome, RefinancingSpec,
+    RefinancingStatus, WaterfallSpec,
 };
 use finstack_quant_statements::evaluator::{Evaluator, MonteCarloConfig, ObservationCutoff};
 use finstack_quant_statements::types::{
@@ -552,48 +553,121 @@ fn a_bond_can_be_the_new_debt() {
     }
 }
 
+/// Loan drawn in the given amounts, all of which the commitment covers.
+fn drawn_on(draws: &[(Date, i64)], oid_policy: OidPolicy) -> DdtlSpec {
+    DdtlSpec {
+        commitment: usd(draws.iter().map(|(_, amount)| amount).sum()),
+        availability_start: draws[0].0,
+        availability_end: draws[draws.len() - 1].0,
+        draws: draws
+            .iter()
+            .map(|(date, amount)| DrawEvent {
+                date: *date,
+                amount: usd(*amount),
+            })
+            .collect(),
+        commitment_steps: Vec::new(),
+        usage_fee_bp: 0.into(),
+        commitment_fee_bp: 0.into(),
+        fee_base: CommitmentFeeBase::Undrawn,
+        oid_policy: Some(oid_policy),
+    }
+}
+
 /// Half of the loan is drawn at issue and half on 1 November, each at a 2%
 /// discount. Repaid in July, it is never drawn again, so only the first 98,000 of
 /// discount is ever expensed.
 #[test]
 fn a_draw_cancelled_by_the_refinancing_has_no_discount() {
-    let mut old = old_loan();
-    old.ddtl = Some(DdtlSpec {
-        commitment: usd(9_800_000),
-        availability_start: ISSUE,
-        availability_end: date!(2025 - 12 - 01),
-        draws: [ISSUE, date!(2025 - 11 - 01)]
-            .map(|date| DrawEvent {
-                date,
-                amount: usd(4_900_000),
-            })
-            .into(),
-        commitment_steps: Vec::new(),
-        usage_fee_bp: 0.into(),
-        commitment_fee_bp: 0.into(),
-        fee_base: CommitmentFeeBase::Undrawn,
-        oid_policy: Some(OidPolicy::WithheldBp(200.into())),
-    });
-    let mut builder = loans(old, new_loan(12_000_000, date!(2025 - 07 - 01)));
-    builder.refinancing(rule());
-    let cs = evaluate(builder).expect("evaluation");
-    let outcome = only_outcome(&cs, 2);
-    assert_eq!(outcome.status, RefinancingStatus::Issued);
-    close(outcome.principal_repaid, 4_900_000.0, "repaid");
-    let expensed = (0..QUARTERS).flat_map(|q| {
-        let row = &cs.by_instrument["OLD"][&quarter(q)];
-        [row.oid_amortization, row.oid_write_off]
-            .into_iter()
-            .flatten()
-    });
-    close(
-        usd(0).checked_sum_exact(expensed).expect("sum"),
-        98_000.0,
-        "expensed",
-    );
-    for q in 3..QUARTERS {
-        close(balance(&cs, "OLD", q), 0.0, "old balance");
+    let half = 4_900_000;
+    // 2% of each draw, or 196,000 shared by the two.
+    for policy in [
+        OidPolicy::WithheldBp(200.into()),
+        OidPolicy::WithheldAmount(usd(196_000)),
+        OidPolicy::SeparateAmount(usd(196_000)),
+    ] {
+        // The second date is in the model's first period.
+        for (on, q) in [(date!(2025 - 07 - 01), 2), (date!(2025 - 03 - 01), 0)] {
+            let mut old = old_loan();
+            old.ddtl = Some(drawn_on(
+                &[(ISSUE, half), (date!(2025 - 11 - 01), half)],
+                policy.clone(),
+            ));
+            let mut builder = loans(old, new_loan(12_000_000, on));
+            builder.refinancing(rule());
+            let cs = evaluate(builder).expect("evaluation");
+            let outcome = only_outcome(&cs, q);
+            assert_eq!(outcome.status, RefinancingStatus::Issued);
+            close(outcome.principal_repaid, 4_900_000.0, "repaid");
+            let expensed = (0..QUARTERS).flat_map(|q| {
+                let row = &cs.by_instrument["OLD"][&quarter(q)];
+                [row.oid_amortization, row.oid_write_off]
+                    .into_iter()
+                    .flatten()
+            });
+            close(
+                usd(0).checked_sum_exact(expensed).expect("sum"),
+                98_000.0,
+                "expensed",
+            );
+            for q in (q + 1)..QUARTERS {
+                close(balance(&cs, "OLD", q), 0.0, "old balance");
+            }
+        }
     }
+}
+
+/// A loan of up to 100 million has a fixed discount of 12 million, so 9.8 million of
+/// cash takes 21.8 million of principal.
+#[test]
+fn a_fixed_discount_adds_to_the_size_of_the_new_debt() {
+    let discount = usd(12_000_000);
+    for policy in [
+        OidPolicy::WithheldAmount(discount),
+        OidPolicy::SeparateAmount(discount),
+    ] {
+        let maximum = 100_000_000;
+        let mut new = term_loan("NEW", maximum, 0.08, MATURITY, date!(2030 - 01 - 01));
+        new.ddtl = Some(drawn_on(&[(MATURITY, maximum)], policy));
+        let mut builder = loans(old_loan(), new);
+        builder.refinancing(rule());
+        let cs = evaluate(builder).expect("evaluation");
+        let outcome = only_outcome(&cs, 4);
+        assert_eq!(outcome.status, RefinancingStatus::Issued);
+        close(outcome.issued, 21_800_000.0, "issued");
+        close(outcome.principal_repaid, 9_800_000.0, "repaid");
+        close(outcome.uncovered, 0.0, "uncovered");
+    }
+}
+
+/// A pricing grid adds 50 bp before the new loan is issued at 8%. Its fee is then
+/// spread as for a loan issued at 8.5%.
+#[test]
+fn the_fee_is_spread_at_the_margin_the_new_loan_starts_on() {
+    let spread = |rate: f64, step_bp: Option<i64>| {
+        let mut new = new_loan(12_000_000, MATURITY);
+        new.rate = RateSpec::Fixed { rate };
+        let mut builder = loans(old_loan(), new);
+        builder.refinancing(rule());
+        if let Some(step_bp) = step_bp {
+            builder.pricing_grid(PricingGridSpec {
+                facilities: FacilitySelection::Named(vec!["NEW".to_string()]),
+                metric: "leverage".to_string(),
+                tiers: vec![PricingTier {
+                    max_threshold: None,
+                    margin_delta_bp: step_bp.into(),
+                    commitment_fee_delta_bp: 0.into(),
+                }],
+                delivery_days: 0,
+                missing_metric: MissingMetric::Error,
+            });
+        }
+        let cs = evaluate(builder).expect("evaluation");
+        [4, 5, 6].map(|q| cs.by_instrument["NEW"][&quarter(q)].oid_amortization)
+    };
+    let expected = spread(0.085, None);
+    assert_ne!(expected, spread(0.08, None));
+    assert_eq!(spread(0.08, Some(50)), expected);
 }
 
 /// The old loan starts on 15 February, so its first coupon on 1 April is for 46 days

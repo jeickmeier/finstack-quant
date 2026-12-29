@@ -25,6 +25,16 @@ pub(crate) struct AccrualGrid {
     pub(crate) periods: Vec<CompiledPeriod>,
     /// Adjusted accrual end of the instrument maturity period, if this leg has it.
     pub(crate) terminal_accrual_end: Option<Date>,
+    /// Full term of the last period when an early end cut it short.
+    pub(super) cut: Option<CutPeriod>,
+}
+
+/// The contractual form of a period that an early end cut short.
+#[derive(Clone, Copy)]
+pub(super) struct CutPeriod {
+    pub(super) period: SchedulePeriod,
+    /// Contractual [`AccrualGrid::terminal_accrual_end`].
+    terminal_accrual_end: Option<Date>,
 }
 
 impl AccrualGrid {
@@ -34,9 +44,13 @@ impl AccrualGrid {
             .periods
             .partition_point(|entry| entry.period.unadjusted_start < end);
         self.periods.truncate(started);
-        self.terminal_accrual_end = None;
+        let terminal_accrual_end = self.terminal_accrual_end.take();
         if let Some(last) = self.periods.last_mut() {
             if last.period.unadjusted_end > end {
+                self.cut = Some(CutPeriod {
+                    period: last.period,
+                    terminal_accrual_end,
+                });
                 last.period = build_schedule_period(
                     last.period.unadjusted_start,
                     end,
@@ -76,7 +90,12 @@ impl AccrualGrid {
             frequency: Some(schedule.frequency),
             bus_basis: None,
             coupon_period: Some(coupon_period),
-            end_is_termination_date: Some(self.terminal_accrual_end == Some(end)),
+            end_is_termination_date: Some(
+                self.terminal_accrual_end == Some(end)
+                    || self
+                        .cut
+                        .is_some_and(|cut| cut.terminal_accrual_end == Some(end)),
+            ),
         })
     }
 

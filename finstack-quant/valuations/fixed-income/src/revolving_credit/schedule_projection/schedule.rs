@@ -344,14 +344,6 @@ pub(crate) fn index_basis_at(
 ///
 /// Returns an error if the schedule builder fails for floating rate facilities.
 pub(crate) fn build_reset_dates(facility: &RevolvingCredit) -> Result<Option<Vec<Date>>> {
-    build_reset_dates_to(facility, facility.maturity)
-}
-
-/// Build the facility's reset schedule dates before `effective_maturity`.
-pub(crate) fn build_reset_dates_to(
-    facility: &RevolvingCredit,
-    effective_maturity: Date,
-) -> Result<Option<Vec<Date>>> {
     match &facility.rate {
         RateSpec::Floating(spec) => {
             use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
@@ -374,7 +366,6 @@ pub(crate) fn build_reset_dates_to(
                 periods
                     .into_iter()
                     .map(|period| period.accrual_start)
-                    .filter(|start| *start < effective_maturity)
                     .collect(),
             ))
         }

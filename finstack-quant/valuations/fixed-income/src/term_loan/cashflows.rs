@@ -133,22 +133,27 @@ fn build_schedule(
 
     // DDTL draws or upfront funding
     if let Some(ddtl) = &loan.ddtl {
-        let valid_draws: Vec<&crate::loan_terms::DrawEvent> = ddtl
+        let contractual_stop = effective_draw_stop(loan);
+        let contractual_draws: Vec<&crate::loan_terms::DrawEvent> = ddtl
             .draws
             .iter()
             .filter(|ev| {
                 ev.date >= ddtl.availability_start
                     && ev.date <= ddtl.availability_end
-                    && ev.date <= effective_maturity
-                    && draw_stop.is_none_or(|ds| ev.date < ds)
+                    && ev.date <= loan.maturity
+                    && contractual_stop.is_none_or(|ds| ev.date < ds)
             })
             .collect();
         // Fixed-amount OID policies apply ONCE per facility, pro-rated across
-        // the valid draws by draw size. Applying the full amount to every draw
-        // would withhold (or charge) N× the contractual OID on a multi-draw
-        // facility.
-        let total_drawn: f64 = valid_draws.iter().map(|ev| ev.amount.amount()).sum();
-        for ev in valid_draws {
+        // the contractual draws by draw size. Applying the full amount to every
+        // draw would withhold (or charge) N× the contractual OID on a multi-draw
+        // facility. A draw cancelled later takes its share with it: the shares of
+        // the draws before it are already paid.
+        let total_drawn: f64 = contractual_draws.iter().map(|ev| ev.amount.amount()).sum();
+        for ev in contractual_draws
+            .into_iter()
+            .filter(|ev| ev.date <= effective_maturity && draw_stop.is_none_or(|ds| ev.date < ds))
+        {
             let draw_share = if total_drawn > 0.0 {
                 ev.amount.amount() / total_drawn
             } else {
@@ -282,7 +287,7 @@ fn build_schedule(
     let mut toggle_events = BTreeMap::<Date, (CouponType, Decimal)>::new();
     if let Some(cov) = &loan.covenants {
         for t in &cov.pik_toggles {
-            if t.date < effective_maturity {
+            if t.date < loan.maturity {
                 toggle_events.insert(
                     t.date,
                     (
@@ -300,7 +305,7 @@ fn build_schedule(
     // A dated election starts at a coupon-period boundary and replaces a
     // contractual toggle of the same date.
     for election in adjustments.elections {
-        if election.effective_date >= effective_maturity {
+        if election.effective_date >= loan.maturity {
             continue;
         }
         if !accrual_starts.contains(&election.effective_date) {
@@ -342,17 +347,18 @@ fn build_schedule(
     }
 
     // Merge static covenant margin steps, dynamic adjustment margin steps
-    // (which may be negative on cure), and paired PIK spread deltas.
+    // (which may be negative on cure), and paired PIK spread deltas. Steps after
+    // an early end stay in: they are part of the rates that size a level payment.
     let mut combined_margin_deltas = BTreeMap::<Date, Decimal>::new();
     if let Some(cov) = &loan.covenants {
         for step in &cov.margin_steps {
-            if step.date <= effective_maturity {
+            if step.date <= loan.maturity {
                 *combined_margin_deltas.entry(step.date).or_default() += step.delta_bp;
             }
         }
     }
     for step in adjustments.margin_steps {
-        if step.date <= effective_maturity {
+        if step.date <= loan.maturity {
             *combined_margin_deltas.entry(step.date).or_default() += step.delta_bp;
         }
     }

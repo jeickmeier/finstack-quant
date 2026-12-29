@@ -18,9 +18,11 @@ use finstack_quant_core::dates::{Date, Period};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::instruments::fixed_income::loan_terms::PrepaymentPurpose;
+use finstack_quant_valuations::instruments::fixed_income::loan_terms::{
+    PrepaymentPurpose, UpfrontFee,
+};
 use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
-use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+use finstack_quant_valuations::instruments::fixed_income::term_loan::{OidPolicy, TermLoan};
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::sync::Arc;
 
@@ -249,9 +251,6 @@ fn refinance_one(
         state.residual_schedules.insert(id.to_string(), ended);
     }
     let replacement = refinancing.replacement.clone();
-    if let Some(ledger) = OidLedger::open(issued.as_ref(), &funding.schedule, period.get_start())? {
-        state.oid.insert(replacement.clone(), ledger);
-    }
     // A pricing grid may have set the margin the new loan starts on.
     let schedule = if state.margin_steps.contains_key(&replacement) {
         rebuild_instrument_schedule(
@@ -264,6 +263,9 @@ fn refinance_one(
     } else {
         funding.schedule
     };
+    if let Some(ledger) = OidLedger::open(issued.as_ref(), &schedule, period.get_start())? {
+        state.oid.insert(replacement.clone(), ledger);
+    }
     state
         .residual_schedules
         .insert(replacement.clone(), schedule);
@@ -357,8 +359,8 @@ impl Funding {
 /// issue when that is less.
 ///
 /// Discount and fees are fixed or proportional to the principal, so the net cash
-/// is linear in it and two readings of the instrument's own schedule give the
-/// answer, up to the rounding of each amount to the minor unit.
+/// is linear in it. The instrument's own schedule at its maximum gives the answer,
+/// up to the rounding of each amount to the minor unit.
 fn size(
     template: &Debt,
     need: Money,
@@ -380,21 +382,14 @@ fn size(
         Ok((debt, funding))
     };
     let up = |amount: Decimal| amount.round_dp_with_strategy(scale, RoundingStrategy::AwayFromZero);
-    let guess = up(need
-        .checked_mul(limit_amount)
-        .and_then(|product| product.checked_div(net_full))
-        .ok_or_else(overflow)?)
-    .min(limit_amount);
-    let mut best = issue(guess)?;
-    let net_guess = best.1.net()?.amount_decimal();
-    if guess < limit_amount && net_guess != need {
-        let principal = (limit_amount - guess)
-            .checked_div(net_full - net_guess)
-            .and_then(|per_unit| per_unit.checked_mul(need - net_guess))
-            .and_then(|change| guess.checked_add(change))
-            .ok_or_else(overflow)?;
-        best = issue(up(principal).min(limit_amount))?;
-    }
+    // Each unit of principal raises the same cash once the fixed costs are paid.
+    let fixed = fixed_costs(template)?;
+    let principal = need
+        .checked_add(fixed)
+        .zip(net_full.checked_add(fixed))
+        .and_then(|(gross, gross_full)| gross.checked_mul(limit_amount)?.checked_div(gross_full))
+        .ok_or_else(overflow)?;
+    let mut best = issue(up(principal).min(limit_amount))?;
     // Separate rounding of discount and fees can leave it a minor unit short.
     let unit = Decimal::new(1, scale);
     for _ in 0..4 {
@@ -410,6 +405,25 @@ fn size(
         )));
     }
     Ok(best)
+}
+
+/// Discount and upfront fee that do not depend on the principal.
+fn fixed_costs(instrument: &Debt) -> Result<Decimal> {
+    let Some(loan) = instrument.as_any().downcast_ref::<TermLoan>() else {
+        return Ok(Decimal::ZERO);
+    };
+    let fee = match &loan.upfront_fee {
+        Some(UpfrontFee::Amount(fee)) => fee.amount_decimal(),
+        _ => Decimal::ZERO,
+    };
+    let discount = match loan.ddtl.as_ref().and_then(|ddtl| ddtl.oid_policy.as_ref()) {
+        Some(OidPolicy::WithheldAmount(oid) | OidPolicy::SeparateAmount(oid)) => {
+            oid.amount_decimal()
+        }
+        _ => Decimal::ZERO,
+    };
+    fee.checked_add(discount)
+        .ok_or_else(|| Error::capital_structure("the fixed costs of the replacement overflowed"))
 }
 
 /// The replacement's maximum principal, or its principal once sized.

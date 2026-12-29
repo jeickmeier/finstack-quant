@@ -476,12 +476,7 @@ impl<'a> CashflowEngine<'a> {
                                             "forward curve required for floating rate".into(),
                                         )
                                     })?;
-                                    self.term_index_rate(
-                                        spec,
-                                        fwd.as_ref(),
-                                        &phase1_periods,
-                                        reset_effective,
-                                    )?
+                                    self.term_index_rate(spec, fwd.as_ref(), reset_effective)?
                                 }
                             };
                             projected_fixings.push(
@@ -787,7 +782,8 @@ impl<'a> CashflowEngine<'a> {
         {
             if step.date <= conversion {
                 base_delta_bp += step.delta_bp;
-            } else if step.date <= self.effective_maturity {
+            } else if step.date <= self.facility.maturity {
+                // Also after an early end: these rates size a level payment.
                 *post_deltas.entry(step.date).or_default() += step.delta_bp;
             }
         }

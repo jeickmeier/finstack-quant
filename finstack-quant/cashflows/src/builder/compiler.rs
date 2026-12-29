@@ -190,6 +190,7 @@ pub(super) fn build_fee_schedules(
                     grid: AccrualGrid {
                         anchor: grid_anchor(&schedule, issue, maturity),
                         terminal_accrual_end: terminal_accrual_end(&periods, maturity),
+                        cut: None,
                         schedule,
                         calendar,
                         periods,
@@ -442,6 +443,7 @@ pub(super) fn compute_coupon_schedules(
                     schedule: schedule.clone(),
                     calendar,
                     terminal_accrual_end: terminal_accrual_end(&periods, maturity),
+                    cut: None,
                     periods,
                 },
                 coupon_type,

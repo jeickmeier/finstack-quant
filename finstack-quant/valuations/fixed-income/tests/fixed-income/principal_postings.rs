@@ -1598,3 +1598,121 @@ fn an_early_end_does_not_move_the_payments_of_a_revolver() {
     assert_eq!(dates, [date!(2025 - 04 - 01), date!(2025 - 07 - 01)]);
     assert_eq!(paid(Some(end)), contractual);
 }
+
+/// A margin step after the early end was part of the rates that set a fixed level
+/// payment, so the instalments before the end do not change.
+#[test]
+fn an_early_end_keeps_a_level_payment_sized_on_later_margin_steps() {
+    use finstack_quant_valuations_fixed_income::revolving_credit::RevolverTermOutSpec;
+
+    let level = AmortizationSpec::LevelPayment {
+        start: None,
+        end: None,
+        final_notional: Some(usd(0.0)),
+        amortization_periods: None,
+        reset_policy: LevelPaymentResetPolicy::FixedPaymentCapZero,
+    };
+    let steps = [MarginStep {
+        date: date!(2027 - 01 - 01),
+        delta_bp: dec!(400),
+    }];
+    let mut loan = semiannual_loan(CouponType::Cash);
+    loan.maturity = date!(2028 - 01 - 01);
+    loan.amortization = level.clone();
+    let mut facility = revolver(Vec::new());
+    facility.maturity = date!(2028 - 01 - 01);
+    facility.term_out = Some(RevolverTermOutSpec {
+        conversion_date: date!(2025 - 07 - 01),
+        amortization: level,
+        term_out_fee_bp: dec!(0),
+        term_out_margin_step_bp: dec!(0),
+    });
+    let end = date!(2026 - 08 - 15);
+    let repaid = |on_loan: bool, accelerated_maturity, margin_steps| -> Vec<(Date, Money)> {
+        let market = MarketContext::new();
+        let adjustments = LoanScheduleAdjustments {
+            margin_steps,
+            accelerated_maturity,
+            ..Default::default()
+        };
+        let schedule = if on_loan {
+            loan.cashflow_schedule_with_adjustments(&market, loan.issue_date, &adjustments)
+        } else {
+            facility.cashflow_schedule_with_adjustments(&market, facility.issue_date, &adjustments)
+        };
+        schedule
+            .expect("schedule")
+            .get_flows()
+            .iter()
+            .filter(|flow| flow.get_kind() == CFKind::Amortization && flow.get_date() < end)
+            .map(|flow| (flow.get_date(), flow.get_amount()))
+            .collect()
+    };
+    for on_loan in [true, false] {
+        let contractual = repaid(on_loan, None, &steps);
+        assert!(contractual.len() >= 3, "{contractual:?}");
+        assert_ne!(contractual, repaid(on_loan, None, &[]));
+        assert_eq!(repaid(on_loan, Some(end), &steps), contractual);
+    }
+}
+
+/// A custom index without a tenor is a deposit for the whole coupon. Ending the
+/// loan inside the coupon does not change the rate that was fixed at its start.
+#[test]
+fn an_early_end_keeps_the_rate_fixed_for_the_whole_period() {
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+
+    let issue = date!(2025 - 01 - 01);
+    let curve = ForwardCurve::builder("CUSTOM-FIXED")
+        .base_date(issue)
+        .day_count(DayCount::Act365F)
+        .knots([
+            (0.0, 1.0),
+            (0.5, 0.99),
+            (0.8, 0.95),
+            (1.0, 0.94),
+            (2.0, 0.85),
+        ])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("curve");
+    let market = MarketContext::new().insert(curve).expect("market");
+    let rate = RateSpec::Floating(FloatingRateSpec {
+        index_id: "CUSTOM-FIXED".into(),
+        forward_curve_id: "CUSTOM-FIXED".into(),
+        reset_frequency: Tenor::semi_annual(),
+        fixing_calendar_id: Some("weekends_only".into()),
+        compounding: Some(FloatingLegCompounding::Simple),
+        overnight_basis: None,
+        ..sofr_rate(dec!(100))
+    });
+    let mut loan = semiannual_loan(CouponType::Cash);
+    loan.rate = rate.clone();
+    let mut facility = revolver(Vec::new());
+    facility.rate = rate;
+    facility.frequency = Tenor::semi_annual();
+    let end = date!(2025 - 10 - 01);
+    let last_rate = |on_loan: bool, accelerated_maturity| -> f64 {
+        let adjustments = LoanScheduleAdjustments {
+            accelerated_maturity,
+            ..Default::default()
+        };
+        let schedule = if on_loan {
+            loan.cashflow_schedule_with_adjustments(&market, issue, &adjustments)
+        } else {
+            facility.cashflow_schedule_with_adjustments(&market, issue, &adjustments)
+        };
+        schedule
+            .expect("schedule")
+            .get_flows()
+            .iter()
+            .rfind(|flow| flow.get_kind() == CFKind::Floating)
+            .and_then(|flow| flow.get_rate())
+            .expect("last coupon rate")
+    };
+    for on_loan in [true, false] {
+        assert_close(last_rate(on_loan, Some(end)), last_rate(on_loan, None));
+    }
+}

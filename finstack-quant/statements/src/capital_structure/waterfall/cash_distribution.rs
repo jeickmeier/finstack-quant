@@ -99,7 +99,6 @@ pub(super) fn apply_prepayment(
         premium: Money::from((0_i64, currency)),
         not_callable: Vec::new(),
     };
-    let has_cash = remaining_cash.amount_decimal() > Decimal::ZERO;
     let mut claims = Vec::with_capacity(staged.len());
     for s in staged.iter() {
         let mut claim = PricedClaim {
@@ -126,12 +125,7 @@ pub(super) fn apply_prepayment(
                     claim.principal = Decimal::ZERO;
                     paid.not_callable.push(s.instrument_id.clone());
                 }
-                CallCost::Unavailable(why) if has_cash => {
-                    return Err(crate::error::Error::capital_structure(format!(
-                        "instrument '{}' has no call price for its prepayment: {why}",
-                        s.instrument_id
-                    )));
-                }
+                // An error only if the prepayment reaches the instrument's class.
                 CallCost::Unavailable(_) => {}
             }
         }
@@ -141,6 +135,20 @@ pub(super) fn apply_prepayment(
     let quantum = payment_quantum(currency);
     let mut request_left = requested.amount_decimal();
     for members in class_members(staged) {
+        let reached =
+            request_left > Decimal::ZERO && remaining_cash.amount_decimal() > Decimal::ZERO;
+        if reached && terms.price == Some(PrepaymentPrice::CallSchedule) {
+            for index in &members {
+                if let CallCost::Unavailable(why) = &staged[*index].call_cost
+                    && claims[*index].principal > Decimal::ZERO
+                {
+                    return Err(crate::error::Error::capital_structure(format!(
+                        "instrument '{}' has no call price for its prepayment: {why}",
+                        staged[*index].instrument_id
+                    )));
+                }
+            }
+        }
         let class: Vec<(&str, PricedClaim)> = members
             .iter()
             .map(|index| (staged[*index].instrument_id.as_str(), claims[*index]))

@@ -200,7 +200,6 @@ impl<'a> CashflowEngine<'a> {
                                             let contractual_index = self.term_index_rate(
                                                 spec,
                                                 fwd.as_ref(),
-                                                &self.payment_periods,
                                                 reset_effective,
                                             )?;
                                             simulated
@@ -216,7 +215,6 @@ impl<'a> CashflowEngine<'a> {
                                                 let contractual_index = self.term_index_rate(
                                                     spec,
                                                     fwd.as_ref(),
-                                                    &self.payment_periods,
                                                     reset_effective,
                                                 )?;
                                                 let reset_time =

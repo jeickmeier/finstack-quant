@@ -302,6 +302,45 @@ fn a_revolver_and_a_called_loan_share_principal_pro_rata() {
     assert_eq!(cs.prepayments[&first][0].premium, usd(100_000.0));
 }
 
+/// The senior loan takes the whole prepayment, so a junior make-whole needs no
+/// reference curve until a payment reaches it.
+#[test]
+fn a_class_the_prepayment_does_not_reach_needs_no_price() {
+    let class = |id: &str, rank: u32, instrument: &str| PaymentClassSpec {
+        id: id.into(),
+        rank,
+        instrument_ids: vec![instrument.into()],
+    };
+    let junior = loan(
+        "JR",
+        &[(
+            ISSUE,
+            101.0,
+            LoanCallType::MakeWhole(MakeWholeSpec {
+                reference_curve_id: CurveId::new("USD-TSY"),
+                spread_bp: 50.0,
+            }),
+        )],
+    );
+    let prepay = |request: f64| {
+        evaluate(
+            vec![term(loan("SR", &[])), term(junior.clone())],
+            WaterfallSpec {
+                payment_classes: vec![class("1L", 1, "SR"), class("2L", 2, "JR")],
+                ..voluntary(CALL_SCHEDULE)
+            },
+            (25_000_000.0, request),
+            &MarketContext::new(),
+        )
+    };
+    let result = prepay(1_000_000.0).expect("the senior loan takes it all");
+    let cs = result.cs_cashflows.as_ref().expect("capital cashflows");
+    assert_eq!(cs.prepayments[&quarter(1)][0].paid, usd(1_000_000.0));
+    // The senior loan is only 20 million.
+    let error = prepay(21_000_000.0).expect_err("no curve").to_string();
+    assert!(error.contains("'JR'"), "{error}");
+}
+
 /// Cash too small to repay one more cent of the senior loan with its premium
 /// is not passed to the junior class.
 #[test]
