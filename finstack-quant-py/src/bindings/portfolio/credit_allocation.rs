@@ -2,15 +2,18 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
-use crate::bindings::json_bridge::py_to_serde;
+use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, portfolio_to_py};
-use finstack_quant_portfolio::credit_decision::{CreditAllocation, CreditAllocationSpec};
+use finstack_quant_portfolio::credit_decision::{
+    CreditAllocation, CreditAllocationSpec, CreditPoliciesSpec,
+};
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
+use serde::de::DeserializeOwned;
 
 #[doc = pydoc!("finstack_quant.portfolio._credit_allocation", "CreditAllocation")]
 #[pyclass(name = "CreditAllocation", module = "finstack_quant.portfolio", frozen)]
@@ -82,25 +85,44 @@ tabular_methods!(
     module = "finstack_quant.portfolio._credit_allocation"
 );
 
+fn from_mapping<'py, T: DeserializeOwned + Send>(
+    py: Python<'py>,
+    spec: &Bound<'py, PyAny>,
+    label: &str,
+) -> PyResult<T> {
+    if !super::parse::is_mapping(spec)? {
+        return Err(crate::errors::type_error("spec must be a mapping"));
+    }
+    let normalized = super::parse::materialize_mappings(py, spec, label)?;
+    py_to_serde(py, &normalized, label)
+}
+
 #[doc = pydoc!("finstack_quant.portfolio._credit_allocation", "credit_allocation")]
 #[pyfunction]
 fn credit_allocation<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyAny>,
 ) -> PyResult<PyCreditAllocation> {
-    if !super::parse::is_mapping(spec)? {
-        return Err(crate::errors::type_error("spec must be a mapping"));
-    }
-    let normalized = super::parse::materialize_mappings(py, spec, "CreditAllocationSpec")?;
-    let spec: CreditAllocationSpec = py_to_serde(py, &normalized, "CreditAllocationSpec")?;
+    let spec: CreditAllocationSpec = from_mapping(py, spec, "CreditAllocationSpec")?;
     py.detach(|| finstack_quant_portfolio::credit_decision::credit_allocation(&spec))
         .map(|inner| PyCreditAllocation { inner })
         .map_err(portfolio_to_py)
 }
 
-/// Register the credit allocation class and entry point on the portfolio submodule.
+#[doc = pydoc!("finstack_quant.portfolio._credit_allocation", "credit_policies")]
+#[pyfunction]
+fn credit_policies<'py>(py: Python<'py>, spec: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let spec: CreditPoliciesSpec = from_mapping(py, spec, "CreditPoliciesSpec")?;
+    let policies = py
+        .detach(|| finstack_quant_portfolio::credit_decision::credit_policies(&spec))
+        .map_err(portfolio_to_py)?;
+    serde_to_py(py, &policies)
+}
+
+/// Register the credit allocation class and entry points on the portfolio submodule.
 pub(crate) fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCreditAllocation>()?;
     m.add_function(wrap_pyfunction!(credit_allocation, m)?)?;
+    m.add_function(wrap_pyfunction!(credit_policies, m)?)?;
     Ok(())
 }

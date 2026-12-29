@@ -20,7 +20,7 @@ JUNIPER = "Juniper Packaging"
 SEED = 20261214
 M = 1_000_000
 DRIVERS = ("output", "cost", "rate")
-# Firms file on different days. Spruce is the out-of-name holdout.
+# Firms file on different days.
 ISSUERS = (
     (JUNIPER, "Packaging", 36),
     ("Alder", "Packaging", 28),
@@ -90,23 +90,6 @@ def _decisions() -> list[dict]:
                 record["previous_cutoff"] = decisions[-1]["cutoff"]
             decisions.append(record)
     return decisions
-
-
-def _members() -> list[dict]:
-    def entry(i: int, day: str, sector: str, active: bool = True) -> dict:
-        return {
-            "id": f"peer-{i}-{day}",
-            "entity": ISSUERS[i][0],
-            "available": _day(day),
-            "sector": sector,
-            "comparable": "large" if i in (4, 8, 11) else "middle",
-            "active": active,
-            "holdout": i == 3,
-        }
-
-    members = [entry(i, "2010-01-01", sector) for i, (_, sector, _) in enumerate(ISSUERS)]
-    members.extend([entry(7, "2024-07-10", "Packaging"), entry(7, "2025-11-02", "Packaging", False)])
-    return members
 
 
 def _release(entity: str, name: str, period: int, day: int, value: float, key: str) -> dict:
@@ -246,6 +229,7 @@ def _accounts(i: int, history: dict, releases: list[dict]) -> None:
 def _guidance() -> list[dict]:
     # Ex-ante seasonal budgets use only a fixed schedule and an independent
     # stream. The one external challenger is supplied for the Q4 review.
+    # Each provider's plan is its own series, such as fcf_management.
     rng = Random(SEED + 100)
     records = []
     for period in range(2018 * 4, PERIODS.stop):
@@ -255,15 +239,8 @@ def _guidance() -> list[dict]:
         levels = [(-0.06, 0.05, 0.03, 0.06)[season], 0.40, 0.225, 5 * M, 2 * M, (6 + season) * M]
         for j, (name, _, _) in enumerate(TARGETS):
             value = levels[j] * rng.uniform(0.9, 1.1)
-            records.append({
-                "id": f"g{period}.{j}",
-                "entity": JUNIPER,
-                "period": period,
-                "name": name,
-                "available": day,
-                "model": "management",
-                "value": round(value, 6) if j < 3 else round(value),
-            })
+            value = round(value, 6) if j < 3 else round(value)
+            records.append(_release(JUNIPER, f"{name}_management", period, day, value, f"g{period}.{j}"))
     for iso, model, name, value in [
         ("2025-01-10", "management", "fcf", 10 * M),
         ("2025-01-10", "management", "ebitda_margin", 28 / 100),
@@ -271,15 +248,8 @@ def _guidance() -> list[dict]:
         ("2025-10-02", "management", "fcf", 8 * M),
         ("2025-10-02", "management", "ebitda_margin", 29 / 125),
     ]:
-        records.append({
-            "id": f"{model}-{iso}" if name == "fcf" else f"{model}-{iso}-margin",
-            "entity": JUNIPER,
-            "period": Q4,
-            "name": name,
-            "available": _day(iso),
-            "model": model,
-            "value": value,
-        })
+        key = f"{model}-{iso}" if name == "fcf" else f"{model}-{iso}-margin"
+        records.append(_release(JUNIPER, f"{name}_{model}", Q4, _day(iso), value, key))
     return records
 
 
@@ -317,22 +287,17 @@ def _spec() -> dict:
         }
         for method in ("equal", "inverse_mse")
     ]
-    combinations.append({
-        "name": "mixture",
-        "spec": {"models": ["dynamic", "pooled"], "method": "equal", "window": 8},
-    })
     return {
         "calendar": [{"period": p, "period_end": _end(p)} for p in PERIODS],
         "decisions": _decisions(),
         "issuers": [JUNIPER],
         "targets": targets,
         "drivers": [{"name": name, "unit": "decimal"} for name in DRIVERS],
-        "models": ["management", "seasonal", "supplied", "dynamic", "arima", "pooled", "within", "quantile"],
+        "models": ["management", "seasonal", "supplied", "dynamic", "arima", "quantile"],
         "combinations": combinations,
         "scenarios": [{"name": "downside", "restrictions": restrictions}],
         "simulation": {"seed": SEED, "replications": 199, "retain_draws": False},
         "max_lags": 2,
-        "membership": _members(),
         "guidance": _guidance(),
         "nowcast": nowcast,
         "releases": releases,
@@ -342,7 +307,7 @@ def _spec() -> dict:
 def _verify(spec: dict) -> None:
     """Pin the September and October decisions without importing the forecast engine."""
     ids = set()
-    for table in [spec["membership"], spec["guidance"], spec["nowcast"]["monthly"], spec["releases"]]:
+    for table in [spec["guidance"], spec["nowcast"]["monthly"], spec["releases"]]:
         for row in table:
             if row["id"] in ids:
                 raise ValueError(f"Duplicate release {row['id']}")
@@ -363,9 +328,9 @@ def _verify(spec: dict) -> None:
         raise ValueError("Juniper first and revised outcomes differ from the credit case")
     for day, expected in [("2025-09-30", [6, 8, 2]), ("2025-10-03", [4, 8, 2])]:
         cutoff = next(row["cutoff"] for row in spec["decisions"] if row["id"] == day)
-        visible = [r for r in spec["guidance"] if r["name"] == "fcf" and r["period"] == Q4 and r["available"] <= cutoff]
-        latest = {r["model"]: r["value"] for r in sorted(visible, key=lambda row: row["available"])}
-        forecasts = [latest["management"], seasonal, latest["supplied"]]
+        visible = [r for r in spec["guidance"] if r["period"] == Q4 and r["available"] <= cutoff]
+        latest = {r["name"]: r["value"] for r in sorted(visible, key=lambda row: row["available"])}
+        forecasts = [latest["fcf_management"], seasonal, latest["fcf_supplied"]]
         for revision, (_, actual) in enumerate(actuals):
             if [value - actual for value in forecasts] != [(error + revision) * M for error in expected]:
                 raise ValueError(f"Incorrect dated forecast errors on {day}")

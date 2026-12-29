@@ -2062,6 +2062,7 @@
       "recalibrate",
       "reconstructPca",
       "regime",
+      "releasesAsOf",
       "reversionReport",
       "reversionTable",
       "riskBacktest",
@@ -2293,6 +2294,9 @@
     "kind": "function"
   },
   "econ.ardlSimulationTable": {
+    "kind": "function"
+  },
+  "econ.releasesAsOf": {
     "kind": "function"
   },
   "econ.spliceDrivers": {
@@ -4396,6 +4400,7 @@
       "constraintExposureMinimum",
       "constraintLabel",
       "creditAllocation",
+      "creditPolicies",
       "csrQuoteDelta",
       "excessReturns",
       "factorBrinsonAttribution",
@@ -4635,6 +4640,9 @@
     "kind": "function"
   },
   "portfolio.creditAllocation": {
+    "kind": "function"
+  },
+  "portfolio.creditPolicies": {
     "kind": "function"
   },
   "portfolio.buildCreditVolReport": {
@@ -5287,11 +5295,13 @@
       "computeImpairedEcl",
       "computeImpairedEclWeighted",
       "computeMultiple",
+      "covenantBridge",
       "covenantCushionsTable",
       "creditAssessment",
       "creditAssessmentToText",
       "creditDownside",
       "creditDownsideTable",
+      "creditWatchlist",
       "dcfGoalSeek",
       "dcfGoalSeekSpec",
       "dcfInputs",
@@ -5462,6 +5472,9 @@
   "statements_analytics.creditDownsideTable": {
     "kind": "function"
   },
+  "statements_analytics.creditWatchlist": {
+    "kind": "function"
+  },
   "statements_analytics.financialReviewTable": {
     "kind": "function"
   },
@@ -5517,6 +5530,9 @@
     "kind": "function"
   },
   "statements_analytics.covenantCushionsTable": {
+    "kind": "function"
+  },
+  "statements_analytics.covenantBridge": {
     "kind": "function"
   },
   "statements_analytics.runChecks": {

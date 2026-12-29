@@ -12,7 +12,7 @@ Start with the quantity you want to estimate. The
 | What changed after groups adopted a policy at different dates? | `did` | Balanced histories, never-treated comparisons, parallel untreated trends and no anticipation. |
 | Is there a jump at an eligibility threshold? | `rd` | Continuity at the cutoff and enough distinct scores in both windows. Supply receipt for a fuzzy design. |
 | What can I forecast from the releases available today? | [Vintage forecast](vintage_forecast.rs) | Use the observations available by the forecast date. Compare ARIMA, VAR and a fixed Kalman system under the same information set. |
-| How does a quarterly borrower forecast compare with management guidance? | [Quarterly borrower workflow](../README.md#quarterly-borrower-forecasts) | Supply a fiscal calendar, dated filings, indicators and guidance. Keep each decision frozen when actuals change. |
+| How does a quarterly borrower forecast compare with management guidance? | [Quarterly borrower replay](quarterly_borrower.rs) and its [guide](../README.md#quarterly-borrower-forecasts) | Supply a fiscal calendar, dated filings, indicators and guidance. Keep each decision frozen when actuals change. |
 
 See the [policy studies](policy_studies.rs) for three causal examples.
 The [comparison notes](../tests/golden/julia/README.md) explain which
@@ -21,10 +21,10 @@ settings to align before comparing to a Julia result.
 ## Compose the forecasting kernels
 
 Run this Python snippet from the checkout root after building the Python
-extension. It composes `nowcast`, `conditional_var`, `ardl`, and
-`predict_ardl` on Juniper Packaging's `2025-09-30` review in
-[quarterly_borrower.json](quarterly_borrower.json), keeping only releases
-available on or before that decision's cutoff.
+extension. It reads the releases visible at Juniper Packaging's `2025-09-30` review from
+[quarterly_borrower.json](quarterly_borrower.json) and composes `nowcast`,
+`conditional_var`, `ardl`, `splice_drivers` and `predict_ardl`. The
+[full replay](quarterly_borrower/replay.rs) repeats these steps at every decision.
 
 ```python
 import json
@@ -39,25 +39,26 @@ names = ["output", "cost", "rate"]
 end = day["origin"] + 1  # Project pending Q3 and target Q4.
 
 
-def visible(entity, name, max_period):
-    latest = {}
-    for r in fx["releases"]:
-        if (
-            r["entity"] == entity
-            and r["name"] == name
-            and r["period"] <= max_period
-            and r["available"] <= day["cutoff"]
-        ):
-            cand = (r["available"], r["id"], r["value"])
-            if r["period"] not in latest or cand[:2] > latest[r["period"]][:2]:
-                latest[r["period"]] = cand
-    return {p: v[2] for p, v in sorted(latest.items())}
-
-
-macro = {n: visible("macro", n, day["origin"] - 1) for n in names}
-periods = sorted(set.intersection(*(set(s) for s in macro.values())))
-last_macro = periods[-1]
-first_pending = min(last_macro + 1, day["origin"])
+macro = [
+    row
+    for row in econ.releases_as_of({
+        "releases": fx["releases"],
+        "entity": "macro",
+        "names": names,
+        "last": end,
+        "cutoff": day["cutoff"],
+    })
+    if None not in row["values"]
+]
+history = [(row["period"], row["values"]) for row in macro]
+fcf = econ.releases_as_of({
+    "releases": fx["releases"],
+    "entity": "Juniper Packaging",
+    "names": ["fcf"],
+    "last": end,
+    "cutoff": day["cutoff"],
+})
+filed = [(row["period"], row["values"][0]) for row in fcf]
 
 bridge = econ.nowcast({
     "entity": "macro",
@@ -66,41 +67,29 @@ bridge = econ.nowcast({
     "monthly": fx["nowcast"]["monthly"],
     "rules": fx["nowcast"]["rules"],
     "calendar": fx["calendar"],
-    "first": first_pending,
+    "first": history[-1][0] + 1,
     "last": day["origin"],
     "period_end": day["period_end"],
     "cutoff": day["cutoff"],
     "min_history": fx["nowcast"]["min_history"],
     "min_errors": fx["nowcast"]["min_errors"],
 })
-initial = (
-    {"mean": bridge["means"], "covariance": bridge["covariance"]}
-    if bridge["covariance"] is not None and all(v is not None for v in bridge["means"])
-    else None
-)
 var_fit = econ.conditional_var({
     "names": names,
-    "history": [(p, [macro[n][p] for n in names]) for p in periods if p < first_pending],
-    "initial": initial,
+    "history": history,
+    "initial": {"mean": bridge["means"], "covariance": bridge["covariance"]},
     "current": day["origin"],
     "end": end,
     "max_lags": fx["max_lags"],
     "scenarios": fx["scenarios"],
 })
 
-fcf = visible("Juniper Packaging", "fcf", last_macro)
-dyn = next(t for t in fx["targets"] if t["name"] == "fcf")["dynamics"]
-fit = econ.ardl(
-    [[macro[n][p] for n in names] for p in periods],
-    [fcf.get(p) for p in periods],
-    periods,
-    {"names": dyn["names"], "orders": dyn["orders"], "seasonal": dyn["seasonal"]},
-)
-base = var_fit["paths"][0]
-drivers = {p: [macro[n][p] for n in names] for p in periods if p < base["first"]}
-for step in range(end - base["first"] + 1):
-    drivers[base["first"] + step] = base["mean"][step * len(names) : (step + 1) * len(names)]
-pred = econ.predict_ardl(fit, {"history": sorted(fcf.items()), "drivers": sorted(drivers.items()), "end": end})
+known = dict(filed)
+periods = [period for period, _ in history]
+dynamics = next(t for t in fx["targets"] if t["name"] == "fcf")["dynamics"]
+fit = econ.ardl([row for _, row in history], [known.get(p) for p in periods], periods, dynamics)
+drivers = econ.splice_drivers({"names": names, "drivers": history, "path": var_fit["paths"][0], "end": end})
+pred = econ.predict_ardl(fit, {"history": filed, "drivers": drivers, "end": end})
 assert pred["periods"] == [day["origin"], day["origin"] + 1]
 assert all(math.isfinite(v) for v in pred["mean"])
 ```

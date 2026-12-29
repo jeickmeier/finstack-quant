@@ -91,6 +91,15 @@
       "type_name": "CorporateDcfRequest"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_bridge.schema.json",
+      "bytes": 28021,
+      "kind": "output",
+      "path": "schemas/statements_analytics/1/covenant_bridge.schema.json",
+      "summary": "One covenant ratio on two dates or filing vintages, split into numerator, denominator and interaction effects.",
+      "title": "CovenantBridge",
+      "type_name": "CovenantBridge"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_cushion_binding.schema.json",
       "bytes": 1236,
       "kind": "input",
@@ -137,7 +146,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
-      "bytes": 48605,
+      "bytes": 51850,
       "kind": "output",
       "path": "schemas/statements_analytics/1/credit_downside.schema.json",
       "summary": "Funding gaps, leverage boundaries, physical losses and priority recoveries by scenario.",
@@ -161,6 +170,15 @@
       "summary": "Elected statistical credit model and any matching market-equity observation.",
       "title": "CreditScoringModel",
       "type_name": "CreditScoringModel"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_watchlist_spec.schema.json",
+      "bytes": 103275,
+      "kind": "input",
+      "path": "schemas/statements_analytics/1/credit_watchlist_spec.schema.json",
+      "summary": "Borrower reviews and covenant tests at one date with the caller's follow-up thresholds.",
+      "title": "CreditWatchlistSpec",
+      "type_name": "CreditWatchlistSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_distribution_result.schema.json",
@@ -737,6 +755,15 @@
       "summary": "Capital-structure inputs of a weighted-average cost of capital calculation.",
       "title": "WaccInputs",
       "type_name": "WaccInputs"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/watchlist_row.schema.json",
+      "bytes": 4517,
+      "kind": "output",
+      "path": "schemas/statements_analytics/1/watchlist_row.schema.json",
+      "summary": "One borrower's follow-up rank with every reason behind it.",
+      "title": "WatchlistRow",
+      "type_name": "WatchlistRow"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/weighted_ecl_result.schema.json",

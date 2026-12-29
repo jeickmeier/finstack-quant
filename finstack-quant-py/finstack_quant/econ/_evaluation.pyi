@@ -31,6 +31,8 @@ from finstack_quant._wire.econ import (
     ForecastExplanation,
     NowcastFit,
     NowcastSpec,
+    ReleaseRow,
+    ReleasesAsOfSpec,
     Sample,
     SampleSpec,
 )
@@ -389,6 +391,59 @@ def conditional_var(spec: ConditionalVarSpec) -> ConditionalVarFit:
     ... })
     >>> [p["name"] for p in fit["paths"]]
     ['base', 'stress']
+    """
+    ...
+
+def releases_as_of(spec: ReleasesAsOfSpec) -> list[ReleaseRow]:
+    """Select the latest release of each series and quarter visible at a cutoff.
+
+    A revision published on the cutoff day replaces earlier versions. Nothing is
+    carried forward: a quarter with no visible release of any requested series has
+    no row, and a series missing from a quarter is ``None`` in that row.
+
+    Parameters
+    ----------
+    spec : ReleasesAsOfSpec
+        ``releases``: unsorted dated releases of any entity and series. ``entity``:
+        entity to select, matched exactly. ``names``: distinct series names in
+        output column order. ``last``: inclusive last fiscal quarter ordinal.
+        ``cutoff``: inclusive information cutoff in whole days since 1970-01-01.
+
+    Returns
+    -------
+    list[ReleaseRow]
+        One row per quarter in increasing order. ``values`` (in series units),
+        ``ids`` (source IDs) and ``available`` (publication days) follow
+        ``names``, with ``None`` where nothing was published by the cutoff.
+
+    Raises
+    ------
+    TypeError
+        ``spec`` is not a dictionary or contains an unserializable value.
+    ValueError
+        The entity is blank; a name is blank or repeated; or the archive holds a
+        blank label, a repeated source ID, a nonfinite value, inconsistent quarter
+        ends or two releases of one series and quarter on the same day. Also when
+        the table of visible quarters by names exceeds the workspace limit.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> first = {
+    ...     "id": "first",
+    ...     "entity": "macro",
+    ...     "name": "output",
+    ...     "period": 8101,
+    ...     "period_end": 20269,
+    ...     "available": 20292,
+    ...     "value": 0.010,
+    ... }
+    >>> revised = {**first, "id": "revised", "available": 20320, "value": 0.012}
+    >>> request = {"releases": [revised, first], "entity": "macro", "names": ["output"], "last": 8101}
+    >>> econ.releases_as_of({**request, "cutoff": 20319})[0]["values"]
+    [0.01]
+    >>> econ.releases_as_of({**request, "cutoff": 20320})[0]["ids"]
+    ['revised']
     """
     ...
 

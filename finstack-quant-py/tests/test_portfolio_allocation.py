@@ -94,6 +94,43 @@ def test_credit_allocation_rejects_stale_facilities_and_invalid_records() -> Non
     assert portfolio.credit_allocation(readonly_spec).to_json() == portfolio.credit_allocation(_credit_book()).to_json()
 
 
+def test_credit_policies_compare_the_ticket_with_simple_rules() -> None:
+    incumbent = {"B": 3_000_000}
+    spec = {"allocation": _credit_book(), "incumbent": incumbent, "realized": {"A": 0.07, "B": -0.4}}
+    result = portfolio.credit_policies(MappingProxyType(spec))
+    assert json.loads(portfolio.schema.validate("credit_policies.schema.json", json.dumps(result))) == []
+    rows = {row["policy"]: row for row in result["policies"]}
+    assert list(rows) == ["no_trade", "equal", "incumbent", "recommended"]
+    ticket = portfolio.credit_allocation(_credit_book())
+    assert (rows["no_trade"]["book"], rows["recommended"]["book"]) == (ticket.before, ticket.after)
+    assert rows["equal"]["feasible"]
+    assert rows["equal"]["book"]["funded"] == pytest.approx(9_500_000)
+
+    broken = rows["incumbent"]
+    assert not broken["feasible"]
+    assert [(b["limit"], b["key"]) for b in broken["breaches"]] == [("parent_cap", "P"), ("stress_limit", None)]
+    # 560k on A less 1.2m on B, less 3k of costs, plus 1.78m on cash.
+    assert broken["realized_return"] == pytest.approx(1_137_000)
+    assert rows["no_trade"]["realized_return"] == pytest.approx(2_400_000)
+    assert rows["recommended"]["realized_return"] == pytest.approx(1_768_500)
+
+    plain = portfolio.credit_policies(spec={"allocation": _credit_book()})
+    assert [row["policy"] for row in plain["policies"]] == ["no_trade", "equal", "recommended"]
+    assert all(row["realized_return"] is None for row in plain["policies"])
+
+
+def test_credit_policies_reject_unknown_facilities_and_text() -> None:
+    book = _credit_book()
+    with pytest.raises(portfolio.PortfolioError, match="unknown facility 'Z'"):
+        portfolio.credit_policies({"allocation": book, "incumbent": {"Z": 1}})
+    with pytest.raises(portfolio.PortfolioError, match="negative"):
+        portfolio.credit_policies({"allocation": book, "incumbent": {"B": -1}})
+    with pytest.raises(ValueError, match="unknown field"):
+        portfolio.credit_policies({"allocation": book, "unexpected": 1})
+    with pytest.raises(TypeError):
+        portfolio.credit_policies(json.dumps({"allocation": book}))
+
+
 def test_empty_numpy_covariance_matches_empty_rows_without_aborting_python() -> None:
     script = """
 import os

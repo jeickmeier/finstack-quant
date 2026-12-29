@@ -1,5 +1,7 @@
 """Check release timing, failed historical refits and attribution on the public forecast API."""
 
+from collections import Counter
+import importlib.util
 import json
 from pathlib import Path
 
@@ -105,3 +107,55 @@ def test_splice_drivers_appends_path_means_in_fit_order() -> None:
         econ.splice_drivers({"names": ["output"], "path": _macro_path(), "end": 13})
     with pytest.raises(ValueError, match="no driver named"):
         econ.splice_drivers({"names": ["cost"], "path": _macro_path(), "end": 10})
+
+
+def test_releases_as_of_selects_versions_visible_on_the_cutoff_day() -> None:
+    def release(key: str, name: str, available: int, value: float) -> dict[str, object]:
+        fields = {"id": key, "entity": "macro", "name": name, "period": 8001}
+        return {**fields, "period_end": 91, "available": available, "value": value}
+
+    releases = [
+        release("b2", "rate", 130, 0.05),
+        release("a1-revised", "output", 121, 0.03),
+        release("a1", "output", 120, 0.02),
+    ]
+    spec = {"releases": releases, "entity": "macro", "names": ["output", "rate"], "last": 8001, "cutoff": 120}
+    assert econ.releases_as_of(spec=spec) == [
+        {"period": 8001, "values": [0.02, None], "ids": ["a1", None], "available": [120, None]}
+    ]
+    assert econ.releases_as_of(spec={**spec, "cutoff": 130}) == [
+        {"period": 8001, "values": [0.03, 0.05], "ids": ["a1-revised", "b2"], "available": [121, 130]}
+    ]
+    with pytest.raises(ValueError, match="duplicate ID"):
+        econ.releases_as_of({**spec, "releases": [*releases, releases[-1]]})
+
+
+def test_quarterly_borrower_replay_records_every_attempt() -> None:
+    path = Path(__file__).resolve().parents[1] / "examples/scripts/quarterly_borrower.py"
+    module = importlib.util.spec_from_file_location("quarterly_borrower", path)
+    assert module is not None
+    assert module.loader is not None
+    example = importlib.util.module_from_spec(module)
+    module.loader.exec_module(example)
+
+    fixture = json.loads(example.FIXTURE.read_text(encoding="utf-8"))
+    decisions = [d for d in fixture["decisions"] if d["id"] >= "2023-01-01"]
+    simulation = {**fixture["simulation"], "replications": 49}
+    schedule, forecasts = example.replay(example.Archive(fixture), decisions, simulation)
+    assert (len(schedule), len(forecasts)) == (51, 408)
+    for row in forecasts:
+        assert (row["value"] is None) == ("reason" in row)
+    # The Rust and JavaScript tests expect the same counts.
+    assert Counter(row["model"] for row in forecasts if row["value"] is not None) == {
+        "management": 39,
+        "seasonal": 39,
+        "supplied": 5,
+        "dynamic": 51,
+        "arima": 51,
+        "quantile": 50,
+        "equal": 36,
+        "inverse_mse": 7,
+    }
+    # Independent seasonal OLS on conditional VAR means, in USD.
+    dynamic = next(r for r in forecasts if (r["schedule_id"], r["model"]) == ("2025-09-30-h1", "dynamic"))
+    assert dynamic["value"] == pytest.approx(6164987.4789035935, abs=0.001)

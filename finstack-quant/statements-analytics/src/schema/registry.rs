@@ -53,7 +53,9 @@ pub fn package_schema(schema: &mut Value) -> Result<()> {
     externalize_schema_definitions(schema, EXTERNAL_DEFINITIONS)
 }
 
-use crate::analysis::{CreditDownside, CreditDownsideSpec};
+use crate::analysis::{
+    CovenantBridge, CreditDownside, CreditDownsideSpec, CreditWatchlistSpec, WatchlistRow,
+};
 use crate::{
     analysis::BridgeChart, analysis::CapitalStructureSummary,
     analysis::CapitalStructureSummaryConfig, analysis::CeclConfig, analysis::CeclResult,
@@ -522,6 +524,33 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_schema)
     .with_examples(super::credit::statement_covenant_spec_examples),
+    finstack_quant_core::schema_artifact!(
+        CovenantBridge,
+        "statements_analytics",
+        "covenant_bridge",
+        Output,
+        "One covenant ratio on two dates or filing vintages, split into numerator, denominator and interaction effects."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::credit::covenant_bridge_examples),
+    finstack_quant_core::schema_artifact!(
+        CreditWatchlistSpec,
+        "statements_analytics",
+        "credit_watchlist_spec",
+        Input,
+        "Borrower reviews and covenant tests at one date with the caller's follow-up thresholds."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::review::credit_watchlist_spec_examples),
+    finstack_quant_core::schema_artifact!(
+        WatchlistRow,
+        "statements_analytics",
+        "watchlist_row",
+        Output,
+        "One borrower's follow-up rank with every reason behind it."
+    )
+    .with_packager(package_schema)
+    .with_examples(super::review::watchlist_row_examples),
     finstack_quant_core::schema_artifact!(
         CovenantCushionBinding,
         "statements_analytics",

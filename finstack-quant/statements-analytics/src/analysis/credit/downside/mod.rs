@@ -5,6 +5,7 @@ mod paths;
 mod tests;
 
 pub use paths::{
-    CreditDownside, CreditDownsideSpec, DownsideExposure, DownsideFacility, DownsidePath,
-    DownsidePeriod, DownsidePeriodResult, DownsideScenario, credit_downside,
+    CreditDownside, CreditDownsideSpec, DownsideConstraint, DownsideExposure, DownsideFacility,
+    DownsidePath, DownsidePeriod, DownsidePeriodResult, DownsideScenario, FirstConstraint,
+    credit_downside,
 };

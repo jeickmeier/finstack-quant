@@ -29,7 +29,7 @@ Order these period representatives by decision day before applying the
 window. Keep immature and older decisions in the exclusion record.
 
 Combine points as `F = Σⱼ wⱼ fⱼ`. A distributional combination requires
-the simulated `dynamic` and `pooled` samples. Assign each of component j's nⱼ
+simulated `draws` for every component. Assign each of component j's nⱼ
 draws mass `wⱼ/nⱼ`. Take the smallest outcome whose cumulative mass
 reaches the requested probability. This handles disjoint support without
 averaging percentile endpoints. Sum the mass below zero separately.
@@ -40,8 +40,8 @@ Call [`explain_forecast`](../../../../finstack-quant/econ/src/forecast/attributi
 with the original weighted components and a later decision for the same
 target, before first publication. Supply intermediate forecast levels
 or [distributed lag projections](24-dynamic-regression.md). For an
-internal rerun use the matching dynamic `ForecastFit.evidence.equation` and the
-original `ForecastRow.projection`. The original projection must reproduce
+internal rerun supply the original `ArdlFit` and its projection inputs.
+The original projection must reproduce
 the supplied point. A new fit must keep the driver names and order.
 Apply revisions, new observations, changes to assumptions or guidance,
 then refitting.

@@ -40,6 +40,13 @@ const full = process.argv.includes('--full');
 const spec = JSON.parse(readFileSync(borrower, 'utf8'));
 runQuarterlyBorrower(spec, full, recorded);
 
+recorded.trialStdDev([
+  [0.01, 0.02],
+  [-0.02, 0.01],
+  [0.03, -0.01],
+  [0.01, 0.04],
+]);
+
 // Additional boundary cases on the promoted kernels: retain_draws invariance under
 // a distant horizon restriction and monthly outage / covariance suppression.
 const sep = spec.decisions.find((d) => d.id === '2025-09-30');

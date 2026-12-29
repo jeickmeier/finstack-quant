@@ -1581,6 +1581,7 @@ public = [
     "classify_stage",
     "compute_cecl",
     "compute_covenant_cushions",
+    "covenant_bridge",
     "covenant_cushions_table",
     "compute_ecl",
     "compute_ecl_weighted",
@@ -1590,6 +1591,7 @@ public = [
     "credit_assessment",
     "credit_downside",
     "credit_downside_table",
+    "credit_watchlist",
     "dcf_goal_seek",
     "dcf_sensitivity_grid",
     "dcf_sensitivity_on_results",
@@ -1805,6 +1807,7 @@ public = [
     "signal_study",
     "simulate_ardl",
     "spa_test",
+    "releases_as_of",
     "splice_drivers",
     "nowcast_table",
     "ardl_simulation_table",
@@ -1999,6 +2002,7 @@ public = [
     "compute_factor_sensitivities",
     "compute_pnl_profiles",
     "credit_allocation",
+    "credit_policies",
     "excess_returns",
     "factor_brinson_attribution",
     "grid_attribution",
@@ -2031,7 +2035,7 @@ book         = { python = "finstack_quant.portfolio.book",         status = "mis
 brinson      = { python = "finstack_quant.portfolio",              status = "flattened", note = "Brinson-Fachler and Carino attribution helpers (brinson_fachler, carino_link, and brinson_linked, which attributes raw sector periods and links them in one call) are exported flat on finstack_quant.portfolio" }
 builder      = { python = "finstack_quant.portfolio",              status = "flattened", note = "PortfolioBuilder is bound flat on finstack_quant.portfolio behind Portfolio.builder(id, base_currency, as_of) (fluent name/entity/position/tag/meta/build); Portfolio.from_json is the canonical JSON-text path" }
 cashflows    = { python = "finstack_quant.portfolio",              status = "flattened", note = "Bindings are exported flat on finstack_quant.portfolio." }
-credit_decision = { python = "finstack_quant.portfolio",           status = "flattened", note = "credit_allocation and CreditAllocation are exported flat on finstack_quant.portfolio; Rust owns them under finstack_quant_portfolio::credit_decision." }
+credit_decision = { python = "finstack_quant.portfolio",           status = "flattened", note = "credit_allocation, credit_policies and CreditAllocation are exported flat on finstack_quant.portfolio; Rust owns them under finstack_quant_portfolio::credit_decision." }
 dataframe    = { python = "finstack_quant.portfolio.dataframe",    status = "missing", note = "Python does not bind the Rust dataframe free functions (positions_to_table, metrics_to_table, aggregated_metrics_to_table); they back the typed exits (PortfolioValuation.to_arrow/to_pandas, PortfolioMetrics.to_position_table/to_arrow/to_pandas)." }
 dependencies = { python = "finstack_quant.portfolio.dependencies", status = "missing" }
 error        = { python = "finstack_quant.portfolio",              status = "flattened", note = "The Rust Error/Result surface flattens onto the Python root as PortfolioError (validation-kind failures) plus the materialization ContractValidationError family; not-found failures (unknown entity, missing market data, missing FX) raise KeyError and computation failures RuntimeError, per Error::kind(). Optimization outcomes use the typed OptimizationStatus result envelope" }

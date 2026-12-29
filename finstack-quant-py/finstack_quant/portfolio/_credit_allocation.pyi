@@ -10,7 +10,13 @@ import pandas as pd
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.portfolio import CreditAllocationSpec, CreditBook, CreditTicket
+from finstack_quant._wire.portfolio import (
+    CreditAllocationSpec,
+    CreditBook,
+    CreditPolicies,
+    CreditPoliciesSpec,
+    CreditTicket,
+)
 from finstack_quant.core.table import ArrowTable
 
 class CreditAllocation(_FactoryOnly):
@@ -570,5 +576,102 @@ def credit_allocation(spec: CreditAllocationSpec | Mapping[str, Any]) -> CreditA
     ... })
     >>> result.action, result.position_id, result.amount
     ('buy', 'B', 1500000.0)
+    """
+    ...
+
+def credit_policies(spec: CreditPoliciesSpec | Mapping[str, Any]) -> CreditPolicies:
+    """Compare the recommended ticket with simple policies on one opportunity set.
+
+    Every policy starts from the same opening book and is checked against the
+    same mandate. No trade keeps that book. Equal funds each facility with a
+    zero opening balance and a positive maximum by one common amount, the
+    largest that keeps the whole book inside the mandate, and is infeasible if
+    that is below any of their minimum tickets. The incumbent policy uses the
+    balances supplied and may break limits. To replay several dates, call this
+    once per date. Each date stands alone, so results do not compound.
+
+    Parameters
+    ----------
+    spec : CreditPoliciesSpec | Mapping[str, Any]
+        Mapping with ``allocation`` in the form :func:`credit_allocation` takes.
+        Optional ``incumbent`` maps facility IDs to closing funded balances in
+        base currency; facilities left out keep their opening balance. Optional
+        ``realized`` maps facility IDs to the horizon return as a decimal
+        fraction of closing funded principal, with income, exit proceeds and
+        credit losses but before trade cost.
+
+    Returns
+    -------
+    CreditPolicies
+        Dictionary whose ``policies`` hold ``no_trade``, ``equal``, ``incumbent``
+        (when supplied) and ``recommended`` in that order. Each has
+        ``feasible``, every broken limit in ``breaches``, the closing ``book``
+        with expected profit after costs in ``net_return``, and
+        ``realized_return`` in base currency, or None unless every funded
+        facility has a realized return.
+
+    Raises
+    ------
+    TypeError
+        The input is not a mapping or contains an unsupported Python object.
+    ValueError
+        Required fields are missing, a field has the wrong type or a number is nonfinite.
+    PortfolioError
+        A position is stale, the opening book violates the mandate, a facility
+        ID is unknown or an incumbent balance is negative.
+    RuntimeError
+        A portfolio sum overflows during the calculation.
+
+    Sources
+    -------
+    docs/REFERENCES.md#credit-allocation-review
+
+    Examples
+    --------
+    >>> from finstack_quant.portfolio import credit_policies
+    >>> loan = {
+    ...     "parent": "P",
+    ...     "sector": "tech",
+    ...     "rating": "BB",
+    ...     "as_of": "2026-12-14",
+    ...     "minimum_ticket": 0,
+    ...     "commitment_ratio": 1,
+    ...     "duration": 2,
+    ...     "return_before_loss": 0.08,
+    ...     "expected_loss": 0.01,
+    ...     "stress_loss": 0.1,
+    ...     "trade_cost": 0.001,
+    ... }
+    >>> result = credit_policies({
+    ...     "allocation": {
+    ...         "as_of": "2026-12-14",
+    ...         "base_currency": "USD",
+    ...         "horizon_months": 12,
+    ...         "capital": 100_000_000,
+    ...         "cash_return": 0.02,
+    ...         "limits": {
+    ...             "cash_floor": 0,
+    ...             "parent_cap": 0.1,
+    ...             "sector_cap": 1,
+    ...             "rating_cap": 1,
+    ...             "turnover_cap": 1,
+    ...             "loss_limit": 1_000_000,
+    ...             "stress_limit": 950_000,
+    ...             "committed_limit": 100_000_000,
+    ...             "duration_limit": 10,
+    ...         },
+    ...         "positions": [
+    ...             {**loan, "id": "A", "funded": 8_000_000, "min_funded": 8_000_000, "max_funded": 8_000_000},
+    ...             {**loan, "id": "B", "funded": 0, "min_funded": 0, "max_funded": 5_000_000},
+    ...         ],
+    ...     },
+    ...     "incumbent": {"B": 3_000_000},
+    ... })
+    >>> for row in result["policies"]:
+    ...     print(row["policy"], row["book"]["funded"], [b["limit"] for b in row["breaches"]])
+    no_trade 8000000.0 []
+    equal 9500000.0 []
+    incumbent 11000000.0 ['parent_cap', 'stress_limit']
+    recommended 9500000.0 []
     """
     ...

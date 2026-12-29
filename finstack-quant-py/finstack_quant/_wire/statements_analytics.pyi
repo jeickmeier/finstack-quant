@@ -503,6 +503,52 @@ class CovenantAssessment(TypedDict):
     Source that produced `effective_threshold`.
     """
 
+class CovenantBridgeSide(TypedDict):
+    """
+    Covenant test and its components on one side of the bridge.
+    """
+
+    date: DateWire
+    """
+    Inclusive period-end observation date.
+    """
+    denominator: Money
+    """
+    Bound denominator amount, always positive.
+    """
+    headroom: NotRequired[float | None]
+    """
+    Signed distance to the threshold in turns, positive when the test passes.
+    """
+    headroom_fraction: NotRequired[float | None]
+    """
+    Headroom divided by the absolute threshold, as a decimal.
+    """
+    numerator: Money
+    """
+    Bound numerator amount.
+    """
+    observed_through: DateWire
+    """
+    Inclusive publication cutoff of the statement run.
+    """
+    outcome: CovenantOutcome
+    """
+    Test outcome on this side.
+    """
+    period: PeriodId
+    """
+    Assessed period.
+    """
+    ratio: float
+    """
+    Tested ratio, in turns.
+    """
+    threshold: NotRequired[float | None]
+    """
+    Effective threshold after schedules and amendments, in turns.
+    """
+
 class CovenantCushionBinding(TypedDict):
     """
     Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.
@@ -1264,6 +1310,11 @@ class DimensionScoreDict(TypedDict):
     (raw, before the direction convention is applied).
     """
 
+DownsideConstraint: TypeAlias = Literal["covenant_breach", "cash_shortfall", "maturity_gap"]
+"""
+Constraint that a downside path can reach.
+"""
+
 class DownsideFacility(TypedDict):
     """
     One non-overlapping tranche of a facility at the decision date.
@@ -1510,6 +1561,45 @@ class ExplanationStepDict(TypedDict):
 ExtremeKind: TypeAlias = Literal["min", "max"]
 """
 Direction of an extreme over a multi-period horizon target.
+"""
+
+class FirstConstraintNone(TypedDict):
+    """
+    Every test on every date passed.
+    """
+
+    status: Literal["none"]
+
+class FirstConstraintLeverageUnavailable(TypedDict):
+    """
+    Leverage could not be tested on or before the first constraint, or at
+    all on a path without one, so the order is unknown.
+    """
+
+    date: DateWire
+    """
+    First date without a usable leverage test.
+    """
+    status: Literal["leverage_unavailable"]
+
+class FirstConstraintReached(TypedDict):
+    """
+    At least one constraint was reached, and leverage was tested until then.
+    """
+
+    constraints: list[DownsideConstraint]
+    """
+    Every constraint reached on that date.
+    """
+    date: DateWire
+    """
+    Earliest date with a constraint.
+    """
+    status: Literal["reached"]
+
+FirstConstraint: TypeAlias = FirstConstraintNone | FirstConstraintLeverageUnavailable | FirstConstraintReached
+"""
+Which constraint a path reaches first.
 """
 
 class ForecastMetricsDict(TypedDict):
@@ -3639,6 +3729,11 @@ class WaccInputsDict(TypedDict):
     means `25%`).
     """
 
+WatchStatus: TypeAlias = Literal["breach", "unresolved", "low_headroom", "stale_filing", "flagged", "clear"]
+"""
+Follow-up category, from most to least urgent.
+"""
+
 class WorkingCapitalNodesDict(TypedDict):
     """
     Generated node identifiers for a working-capital schedule.
@@ -4199,6 +4294,40 @@ class CorporateValuationResultDict(TypedDict):
     field existed.
     """
 
+class CovenantBridge(TypedDict):
+    """
+    One covenant ratio on two dates or filing vintages, split into numerator, denominator and interaction effects.
+    """
+
+    after: CovenantBridgeSide
+    """
+    Later quarter or later information cutoff.
+    """
+    before: CovenantBridgeSide
+    """
+    Earlier quarter or earlier information cutoff.
+    """
+    change: float
+    """
+    Ratio after less ratio before, in turns.
+    """
+    covenant_id: str
+    """
+    Covenant instance identifier.
+    """
+    denominator_effect: float
+    """
+    Denominator change at the earlier numerator, in turns.
+    """
+    interaction: float
+    """
+    Joint effect of both changes, in turns. The three effects sum to `change`.
+    """
+    numerator_effect: float
+    """
+    Numerator change at the earlier denominator, in turns.
+    """
+
 class CreditAssessmentDict(TypedDict):
     """
     Structured credit assessment: gross/net leverage, total/cash/EBITDA-less-CapEx coverage, FCF/Debt, free cash flow, and liquidity plus a per-period trend series.
@@ -4571,6 +4700,10 @@ class DownsidePath(TypedDict):
     first_cash_shortfall: NotRequired[DateWire | None]
     """
     Earliest positive cash shortfall, including unpaid maturities.
+    """
+    first_constraint: FirstConstraint
+    """
+    Constraint reached first, with ties, or the reason the order is unknown.
     """
     first_maturity_gap: NotRequired[DateWire | None]
     """
@@ -6012,7 +6145,7 @@ class StageResultDict(TypedDict):
 
 class StatementCovenantAssessmentDict(TypedDict):
     """
-    Effective covenant terms and available evidence by dated period.
+    Scoped compliance and evidence retained for every requested date.
     """
 
     periods: list[StatementCovenantPeriod]
@@ -6070,6 +6203,66 @@ class VarianceReportDict(TypedDict):
     rows: list[VarianceRow]
     """
     Per-metric, per-period variance rows.
+    """
+
+class WatchReason(TypedDict):
+    """
+    One criterion that a borrower met.
+    """
+
+    detail: str
+    """
+    Covenant ID, quality flag or name of the missing evidence.
+    """
+    period: NotRequired[PeriodId | None]
+    """
+    Fiscal period concerned, absent when no period was supplied.
+    """
+    status: WatchStatus
+    """
+    Category the criterion belongs to.
+    """
+
+class WatchlistRow(TypedDict):
+    """
+    One borrower's follow-up rank with every reason behind it.
+    """
+
+    covenant_id: NotRequired[str | None]
+    """
+    Covenant with the smallest headroom.
+    """
+    filed_period: NotRequired[PeriodId | None]
+    """
+    Latest filed quarter known at the review date.
+    """
+    filing_age: NotRequired[int | None]
+    """
+    Days from the end of that quarter to the review date.
+    """
+    headroom: NotRequired[float | None]
+    """
+    Smallest headroom over all numeric tests, as a decimal share of the threshold.
+    """
+    issuer: str
+    """
+    Issuer identifier.
+    """
+    period: NotRequired[PeriodId | None]
+    """
+    Period of the smallest headroom.
+    """
+    rank: int
+    """
+    Position in the list, from 1.
+    """
+    reasons: list[WatchReason]
+    """
+    Every criterion met, from most to least urgent. Empty for a clear borrower.
+    """
+    status: WatchStatus
+    """
+    Most urgent category among `reasons`.
     """
 
 class WeightedEclResultDict(TypedDict):
@@ -6434,7 +6627,7 @@ class FinancialQuarter(TypedDict):
 
 class FinancialReview(TypedDict):
     """
-    Dated borrower financial spread, normalized earnings and variance evidence.
+    Reproducible review of one borrower.
     """
 
     annual: list[ReviewTotals]
@@ -6533,6 +6726,21 @@ class ScenarioDiffDict(TypedDict):
     Underlying variance report.
     """
 
+class WatchlistBorrower(TypedDict):
+    """
+    Evidence on one borrower at the review date.
+    """
+
+    covenants: NotRequired[StatementCovenantAssessment | None]
+    """
+    Covenant tests over the periods the caller wants monitored.
+    Omitted tests leave the borrower unresolved.
+    """
+    review: FinancialReview
+    """
+    Point-in-time financial review.
+    """
+
 class WeightedImpairedEclResultDict(TypedDict):
     """
     Weighted impairment and dated recovery scenario contributions.
@@ -6591,6 +6799,32 @@ class CorporateAnalysisOptions(TypedDict):
     dcf: NotRequired[CorporateDcfRequest | None]
     """
     Optional dated equity valuation request. Its cut applies to the entire run.
+    """
+
+class CreditWatchlistSpec(TypedDict):
+    """
+    Borrower reviews and covenant tests at one date with the caller's follow-up thresholds.
+    """
+
+    as_of: DateWire
+    """
+    Review date. Every review and covenant assessment must use it as its publication cutoff.
+    """
+    borrowers: list[WatchlistBorrower]
+    """
+    Borrowers to rank, with unique issuers, in any order.
+    """
+    flags: list[str]
+    """
+    Quality flags of the latest filed quarter that escalate a borrower, matched exactly.
+    """
+    maximum_filing_age: int
+    """
+    Largest acceptable age of the latest filed quarter, in days from its period end to `as_of`.
+    """
+    minimum_headroom: float
+    """
+    Smallest acceptable covenant headroom, as a decimal share of the threshold.
     """
 
 BridgeChart: TypeAlias = _host_BridgeChart | BridgeChartDict
@@ -6842,6 +7076,8 @@ __all__ = [
     "CorporateValuationResult",
     "Covenant",
     "CovenantAssessment",
+    "CovenantBridge",
+    "CovenantBridgeSide",
     "CovenantConsequence",
     "CovenantCushionBinding",
     "CovenantCushionRow",
@@ -6867,6 +7103,7 @@ __all__ = [
     "CreditPolicy",
     "CreditReferenceValue",
     "CreditScoringModel",
+    "CreditWatchlistSpec",
     "Currency",
     "CurvePctParams",
     "DateWire",
@@ -6901,6 +7138,7 @@ __all__ = [
     "DimensionExclusion",
     "DimensionScore",
     "DistributionParams",
+    "DownsideConstraint",
     "DownsideExposure",
     "DownsideFacility",
     "DownsidePath",
@@ -6928,6 +7166,7 @@ __all__ = [
     "FinancialQuarter",
     "FinancialReview",
     "FinancialReviewSpec",
+    "FirstConstraint",
     "FiscalConfig",
     "ForecastBootstrapMode",
     "ForecastFadeShape",
@@ -7090,6 +7329,10 @@ __all__ = [
     "VarianceReport",
     "VarianceRow",
     "WaccInputs",
+    "WatchReason",
+    "WatchStatus",
+    "WatchlistBorrower",
+    "WatchlistRow",
     "WeightedEclResult",
     "WeightedImpairedEclResult",
     "WorkingCapitalNodes",

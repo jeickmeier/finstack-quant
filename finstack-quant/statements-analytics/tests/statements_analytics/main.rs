@@ -19,6 +19,7 @@ mod analysis_schema_contract;
 mod analysis_sensitivity;
 #[path = "../checks/mod.rs"]
 mod checks;
+mod credit_monitoring;
 #[path = "../extensions/extensions_full_execution_tests.rs"]
 mod extensions;
 mod extensions_scorecards;

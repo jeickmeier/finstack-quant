@@ -58,6 +58,12 @@ def test_credit_downside_distinguishes_limit_equality_and_missing_assumptions() 
     assert recovery["claims"][0]["recovery_rate"] == pytest.approx(0.6666666666666666, rel=1e-14)
     severe = result["severe"]
     assert severe["first_breach"] == severe["first_cash_shortfall"] == severe["first_maturity_gap"] == "2026-03-31"
+    assert result["base"]["first_constraint"] == {"status": "none"}
+    assert severe["first_constraint"] == {
+        "status": "reached",
+        "date": "2026-03-31",
+        "constraints": ["covenant_breach", "cash_shortfall", "maturity_gap"],
+    }
     assert severe["periods"][0]["cash_shortfall"] == 30
     assert severe["periods"][0]["cash_headroom"] == -30
     assert severe["periods"][0]["leverage"] == pytest.approx(5.063291139240507, rel=1e-14)
@@ -69,12 +75,13 @@ def test_credit_downside_distinguishes_limit_equality_and_missing_assumptions() 
     spec["severe"]["estate"] = None
     missing = sa.credit_downside(spec)["severe"]
     assert missing["first_unavailable_leverage"] == "2026-03-31"
+    assert missing["first_constraint"] == {"status": "leverage_unavailable", "date": "2026-03-31"}
     assert missing["periods"][0]["breach"] is None
     assert missing["expected_loss"] is None
     assert missing["recovery"] is None
 
 
-@pytest.mark.parametrize("operation", ["financial_review", "credit_downside"])
+@pytest.mark.parametrize("operation", ["financial_review", "credit_downside", "credit_watchlist"])
 def test_borrower_review_accepts_only_typed_dictionaries(operation: str) -> None:
     run = getattr(sa, operation)
     spec = _example(f"{operation}_spec")
@@ -89,3 +96,21 @@ def test_credit_downside_rejects_mismatched_forecast_dates() -> None:
     spec["severe"]["periods"][0]["date"] = "2026-04-01"
     with pytest.raises(ValueError, match="dates"):
         sa.credit_downside(spec)
+
+
+def test_credit_watchlist_ranks_borrowers_and_keeps_missing_tests_unresolved() -> None:
+    spec = _example("credit_watchlist_spec")
+    rows = sa.credit_watchlist(spec)
+    assert rows[0] == _example("watchlist_row", expected=True)
+    assert (rows[0]["rank"], rows[0]["status"], rows[0]["headroom"]) == (1, "unresolved", None)
+    assert rows[0]["reasons"][0] == {"status": "unresolved", "period": None, "detail": "covenant_tests"}
+
+    ended = spec["borrowers"][0]
+    other = {**ended, "review": {**ended["review"], "issuer": "Aardvark", "quarters": []}}
+    names = [row["issuer"] for row in sa.credit_watchlist({**spec, "borrowers": [ended, other]})]
+    assert names == sorted(names)
+
+    with pytest.raises(ValueError, match="listed twice"):
+        sa.credit_watchlist({**spec, "borrowers": [ended, ended]})
+    with pytest.raises(ValueError, match="instead of 2030-01-01"):
+        sa.credit_watchlist({**spec, "as_of": "2030-01-01"})
