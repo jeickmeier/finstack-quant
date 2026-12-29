@@ -615,6 +615,25 @@ test('statement spec predicates and ordered cashflow properties are Rust twins',
   const json = `{"by_instrument":{"10":{"${Q2}":${breakdown}},"2":{"${Q1}":${breakdown}}}}`;
   assert.deepEqual(statements.capitalStructureCashflowsInstrumentIds(json), ['10', '2']);
   assert.deepEqual(statements.capitalStructureCashflowsPeriods(JSON.parse(json)), [Q1, Q2]);
+
+  const usd = (amount) => ({ amount, currency: 'USD' });
+  const flows = {
+    by_instrument: {
+      TL: {
+        [Q1]: {
+          ...JSON.parse(breakdown),
+          oid_amortization: usd('15'),
+          oid_write_off: usd('42'),
+          unamortized_oid: usd('127'),
+        },
+      },
+    },
+  };
+  const component = (name) =>
+    statements.capitalStructureCashflowsGetComponent(flows, name, 'TL', Q1);
+  assert.equal(component('oid_amortization'), 15);
+  assert.equal(component('oid_write_off'), 42);
+  assert.equal(component('unamortized_oid'), 127);
   assert.throws(
     () => statements.capitalStructureCashflowsInstrumentIds(JSON.parse(json)),
     (e) => e instanceof TypeError && e.kind === 'invalid_type'

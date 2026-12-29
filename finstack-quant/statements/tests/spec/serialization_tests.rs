@@ -101,6 +101,9 @@ fn test_capital_structure_cashflows_serialization() {
         revolver_draw: None,
         prepayment_premium: None,
         distress_cash: None,
+        oid_amortization: None,
+        oid_write_off: None,
+        unamortized_oid: None,
     };
 
     let mut period_map = IndexMap::new();
@@ -543,6 +546,9 @@ fn test_capital_structure_json_roundtrip() {
         revolver_draw: None,
         prepayment_premium: None,
         distress_cash: None,
+        oid_amortization: None,
+        oid_write_off: None,
+        unamortized_oid: None,
     };
 
     let json = serde_json::to_string(&breakdown).expect("Failed to serialize");

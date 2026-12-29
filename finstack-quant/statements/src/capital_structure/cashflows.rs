@@ -81,6 +81,9 @@ pub struct FxConversionRecord {
 ///         undrawn_capacity: None,
 ///         revolver_draw: None,
 ///         distress_cash: None,
+///         oid_amortization: None,
+///         oid_write_off: None,
+///         unamortized_oid: None,
 ///     });
 /// cs.totals.insert(period, CashflowBreakdown {
 ///     interest_expense_cash: Money::from((10_000_i64, Currency::USD)),
@@ -111,6 +114,9 @@ pub struct FxConversionRecord {
 ///     undrawn_capacity: None,
 ///     revolver_draw: None,
 ///     distress_cash: None,
+///     oid_amortization: None,
+///     oid_write_off: None,
+///     unamortized_oid: None,
 /// });
 ///
 /// assert_eq!(cs.get_component("interest_expense", "total", &period).unwrap(), 12_500.0);
@@ -478,6 +484,29 @@ pub struct CashflowBreakdown {
     /// evaluator-produced breakdowns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distress_cash: Option<Money>,
+
+    /// Original issue discount and upfront fees amortized in the period, a
+    /// non-cash financing cost apart from `interest_expense_cash` and
+    /// `interest_expense_pik`. Term loans follow the effective-interest method;
+    /// a revolver spreads its upfront fee evenly over the commitment. Outside
+    /// the waterfall. `Some` on evaluator-produced breakdowns of a term loan or
+    /// revolver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oid_amortization: Option<Money>,
+
+    /// Unamortized discount and upfront fees written off in the period because
+    /// a term loan was prepaid or either facility ended early. Non-cash. A part
+    /// prepayment writes off the share of principal it repaid. With
+    /// `prepayment_premium` it is the loss on extinguishment. `Some` as for
+    /// `oid_amortization`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oid_write_off: Option<Money>,
+
+    /// Discount and upfront fees not yet amortized or written off at the period
+    /// close: the amount by which the carrying value of the debt is below
+    /// `debt_balance`. `Some` as for `oid_amortization`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unamortized_oid: Option<Money>,
 }
 
 /// What one prepayment priority requested and paid in a period.
@@ -510,7 +539,7 @@ pub struct PrepaymentOutcome {
 }
 
 /// Field names of [`CashflowBreakdown::audit_detail`], in the same order.
-const AUDIT_DETAIL_LABELS: [&str; 21] = [
+const AUDIT_DETAIL_LABELS: [&str; 24] = [
     "opening_balance",
     "scheduled_principal",
     "mandatory_prepayment",
@@ -532,6 +561,9 @@ const AUDIT_DETAIL_LABELS: [&str; 21] = [
     "undrawn_capacity",
     "revolver_draw",
     "distress_cash",
+    "oid_amortization",
+    "oid_write_off",
+    "unamortized_oid",
 ];
 
 impl CashflowBreakdown {
@@ -553,7 +585,8 @@ impl CashflowBreakdown {
     /// `principal_arrears` and `principal_advance_reserve`, the receipts
     /// `fee_rebates` and `repayment_refunds`, the funding amounts
     /// `funding_proceeds` (signed cash) and `funding_principal`, the
-    /// revolving-facility fields and the signed `distress_cash`.
+    /// revolving-facility fields, the signed `distress_cash` and the non-cash
+    /// `oid_amortization`, `oid_write_off` and `unamortized_oid`.
     #[must_use]
     pub fn flows(&self) -> Vec<(&'static str, Money)> {
         let mut flows = vec![("interest_expense_cash", self.interest_expense_cash)];
@@ -607,16 +640,19 @@ impl CashflowBreakdown {
             undrawn_capacity: None,
             revolver_draw: None,
             distress_cash: None,
+            oid_amortization: None,
+            oid_write_off: None,
+            unamortized_oid: None,
         }
     }
 
     /// Opening balance, the four principal components, the prepayment premium, interest arrears, the
     /// three principal settlement amounts, the two contractual due-date
     /// service amounts, the two receipts, the two funding amounts and the four
-    /// revolving-facility availability/draw fields and the signed distress
-    /// cash, in the order of
+    /// revolving-facility availability/draw fields, the signed distress
+    /// cash and the three discount amounts, in the order of
     /// [`AUDIT_DETAIL_LABELS`].
-    pub(crate) fn audit_detail(&self) -> [Option<Money>; 21] {
+    pub(crate) fn audit_detail(&self) -> [Option<Money>; 24] {
         [
             self.opening_balance,
             self.scheduled_principal,
@@ -639,12 +675,15 @@ impl CashflowBreakdown {
             self.undrawn_capacity,
             self.revolver_draw,
             self.distress_cash,
+            self.oid_amortization,
+            self.oid_write_off,
+            self.unamortized_oid,
         ]
     }
 
     /// Mutable view of the fields returned by [`Self::audit_detail`], in the
     /// same order.
-    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 21] {
+    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 24] {
         [
             &mut self.opening_balance,
             &mut self.scheduled_principal,
@@ -667,6 +706,9 @@ impl CashflowBreakdown {
             &mut self.undrawn_capacity,
             &mut self.revolver_draw,
             &mut self.distress_cash,
+            &mut self.oid_amortization,
+            &mut self.oid_write_off,
+            &mut self.unamortized_oid,
         ]
     }
 
@@ -1408,6 +1450,9 @@ mod tests {
             undrawn_capacity: None,
             revolver_draw: None,
             distress_cash: None,
+            oid_amortization: None,
+            oid_write_off: None,
+            unamortized_oid: None,
         };
 
         let mut period_map = IndexMap::new();

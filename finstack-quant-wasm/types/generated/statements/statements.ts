@@ -1271,6 +1271,23 @@ export interface CashflowBreakdown {
    */
   mandatory_prepayment?: _common.Money | null;
   /**
+   * Original issue discount and upfront fees amortized in the period, a
+   * non-cash financing cost apart from `interest_expense_cash` and
+   * `interest_expense_pik`. Term loans follow the effective-interest method;
+   * a revolver spreads its upfront fee evenly over the commitment. Outside
+   * the waterfall. `Some` on evaluator-produced breakdowns of a term loan or
+   * revolver.
+   */
+  oid_amortization?: _common.Money | null;
+  /**
+   * Unamortized discount and upfront fees written off in the period because
+   * a term loan was prepaid or either facility ended early. Non-cash. A part
+   * prepayment writes off the share of principal it repaid. With
+   * `prepayment_premium` it is the loss on extinguishment. `Some` as for
+   * `oid_amortization`.
+   */
+  oid_write_off?: _common.Money | null;
+  /**
    * Outstanding debt balance at period start, before this period's draws,
    * repayments and PIK capitalization. Positive amount in the breakdown's
    * currency. On `totals` it is the sum across instruments.
@@ -1365,6 +1382,12 @@ export interface CashflowBreakdown {
    * currency and absence rule as [`Self::scheduled_principal`].
    */
   sweep_prepayment?: _common.Money | null;
+  /**
+   * Discount and upfront fees not yet amortized or written off at the period
+   * close: the amount by which the carrying value of the debt is below
+   * `debt_balance`. `Some` as for `oid_amortization`.
+   */
+  unamortized_oid?: _common.Money | null;
   /**
    * Undrawn borrowing capacity at the period close:
    * `max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on

@@ -1445,9 +1445,14 @@ class CapitalStructureCashflows(_FactoryOnly):
             the receipts ``fee_rebates`` and ``repayment_refunds``, or the
             funding amounts ``funding_proceeds`` (signed company cash of
             funding settled in the period) and ``funding_principal`` (the
-            principal that funding established), or ``distress_cash``
+            principal that funding established), ``distress_cash``
             (signed company cash of recoveries, accrual paid on default and
-            protection payments, outside debt service).
+            protection payments, outside debt service), or the non-cash
+            discount amounts of term loans and revolvers, which are not in
+            ``interest_expense``: ``oid_amortization`` (discount and upfront
+            fees amortized in the period), ``oid_write_off`` (written off by a
+            prepayment or an early end) and ``unamortized_oid`` (left at the
+            close).
             Flows are positive payment or receipt magnitudes; balances are
             period-close economic principal on the contract's effective dates.
         instrument_or_total : str
@@ -1567,7 +1572,9 @@ class CapitalStructureCashflows(_FactoryOnly):
             ``principal_payment`` row. The last evaluator-produced rows are
             ``interest_arrears`` (cash interest due and unpaid at the close),
             ``principal_pending``, ``principal_arrears`` and
-            ``principal_advance_reserve``.
+            ``principal_advance_reserve``, and for term loans and revolvers
+            the non-cash ``oid_amortization``, ``oid_write_off`` and
+            ``unamortized_oid``.
 
         Raises
         ------

@@ -84,11 +84,17 @@ pub enum CsComponent {
     /// Signed distress cash settled in the period (recoveries, accrual paid
     /// on default, protection payments), company perspective.
     DistressCash,
+    /// Discount and upfront fees amortized in the period (non-cash).
+    OidAmortization,
+    /// Unamortized discount and fees written off on early repayment (non-cash).
+    OidWriteOff,
+    /// Discount and upfront fees unamortized at the period close.
+    UnamortizedOid,
 }
 
 impl CsComponent {
     /// Every component, in documentation order.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 33] = [
         Self::InterestExpense,
         Self::InterestExpenseCash,
         Self::InterestExpensePik,
@@ -119,6 +125,9 @@ impl CsComponent {
         Self::UndrawnCapacity,
         Self::RevolverDraw,
         Self::DistressCash,
+        Self::OidAmortization,
+        Self::OidWriteOff,
+        Self::UnamortizedOid,
     ];
 
     /// The component's name in a `cs.<component>.<scope>` reference.
@@ -155,6 +164,9 @@ impl CsComponent {
             Self::UndrawnCapacity => "undrawn_capacity",
             Self::RevolverDraw => "revolver_draw",
             Self::DistressCash => "distress_cash",
+            Self::OidAmortization => "oid_amortization",
+            Self::OidWriteOff => "oid_write_off",
+            Self::UnamortizedOid => "unamortized_oid",
         }
     }
 
@@ -209,6 +221,9 @@ impl CsComponent {
             Self::UndrawnCapacity => recorded(flow.undrawn_capacity),
             Self::RevolverDraw => recorded(flow.revolver_draw),
             Self::DistressCash => recorded(flow.distress_cash),
+            Self::OidAmortization => recorded(flow.oid_amortization),
+            Self::OidWriteOff => recorded(flow.oid_write_off),
+            Self::UnamortizedOid => recorded(flow.unamortized_oid),
         }
     }
 }

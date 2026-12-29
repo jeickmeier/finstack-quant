@@ -338,7 +338,7 @@ impl OidEirSchedule {
 /// schedule itself does not carry).
 ///
 /// Flows are bucketed by date: interest (`Fixed`, `Floating`, `Stub`),
-/// fees when `include_fees`, amortization, and notional funding legs. The
+/// fees when `include_fees`, amortization, prepayments, and notional funding legs. The
 /// effective rate is the XIRR of the bucket totals on `day_count`; the
 /// opening carrying amount is the first bucket's notional funding, and each
 /// later period accretes it at the effective rate less the period's cash.
@@ -399,7 +399,9 @@ pub fn oid_eir_schedule_from_flows(
                 b.total += amount;
                 b.interest += amount;
             }
-            CFKind::Amortization => buckets.entry(cf.get_date()).or_default().total += amount,
+            CFKind::Amortization | CFKind::PrePayment => {
+                buckets.entry(cf.get_date()).or_default().total += amount;
+            }
             CFKind::Notional => {
                 let b = buckets.entry(cf.get_date()).or_default();
                 b.total += amount;
@@ -454,6 +456,259 @@ pub fn oid_eir_schedule_from_flows(
         effective_rate,
         periods,
     })
+}
+
+/// Unamortized original issue discount and upfront fees of a facility over its
+/// life, from each date it was paid to the date it is fully amortized.
+///
+/// The amounts are the contractual path. [`Self::roll`] applies its shape to
+/// whatever balance is still carried, so a balance reduced by a write-off keeps
+/// amortizing at the original effective rate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OidSchedule {
+    currency: finstack_quant_core::currency::Currency,
+    points: Vec<OidPoint>,
+}
+
+/// One date of an [`OidSchedule`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct OidPoint {
+    date: Date,
+    /// Discount and fees paid on `date`.
+    paid: f64,
+    /// Unamortized balance on `date`, after `paid`.
+    balance: f64,
+}
+
+/// What [`OidSchedule::roll`] returns for one interval.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OidRoll {
+    /// Discount and fees paid in the interval.
+    pub paid: Money,
+    /// Unamortized balance at the end of the interval.
+    pub closing: Money,
+}
+
+impl OidSchedule {
+    /// Spread each of the dated `discounts` evenly by days to `end`, from its own
+    /// date or from `start` when it was paid earlier.
+    ///
+    /// This is the treatment where no effective rate exists: a fee paid for a
+    /// commitment rather than for funded principal, and a loan whose discount
+    /// takes all of its proceeds.
+    pub(crate) fn ratable(
+        discounts: &std::collections::BTreeMap<Date, f64>,
+        start: Date,
+        end: Date,
+        currency: finstack_quant_core::currency::Currency,
+    ) -> Self {
+        let days = |from: Date, to: Date| (to - from).whole_days().max(0) as f64;
+        let mut dates: std::collections::BTreeSet<Date> = discounts.keys().copied().collect();
+        if !dates.is_empty() {
+            dates.extend([start, end]);
+        }
+        let points = dates
+            .into_iter()
+            .map(|date| OidPoint {
+                date,
+                paid: discounts.get(&date).copied().unwrap_or(0.0),
+                balance: discounts
+                    .range(..=date)
+                    .filter(|_| date < end)
+                    .map(|(paid_on, amount)| {
+                        let from = (*paid_on).max(start);
+                        amount * days(date.max(from), end) / days(from, end)
+                    })
+                    .sum(),
+            })
+            .collect();
+        Self { currency, points }
+    }
+
+    /// Effective-interest amortization of the dated `discounts` of a funded
+    /// facility.
+    ///
+    /// `flows` is the holder's dated cash including the discounts. Two carrying
+    /// values roll at their own effective rates: one funded net of the
+    /// discounts, one funded without them. Their difference is the unamortized
+    /// discount. It equals the discount when it is paid and zero after the last
+    /// flow, and a moving coupon rate does not enter it. A discount paid before
+    /// the first funding is held until then, because no principal is carried
+    /// that could earn it. Without positive net proceeds at the first funding
+    /// there is no effective rate, and the discounts are spread evenly to the last
+    /// flow.
+    pub(crate) fn effective(
+        flows: &std::collections::BTreeMap<Date, f64>,
+        discounts: &std::collections::BTreeMap<Date, f64>,
+        first_funding: Date,
+        basis: YieldBasis,
+        currency: finstack_quant_core::currency::Currency,
+    ) -> Result<Self> {
+        if discounts.is_empty() {
+            return Ok(Self {
+                currency,
+                points: Vec::new(),
+            });
+        }
+        // Cash before the first funding other than a discount, such as a
+        // commitment fee on an undrawn facility, earns no yield.
+        let mut undiscounted: std::collections::BTreeMap<Date, f64> = flows
+            .range(first_funding..)
+            .map(|(date, amount)| (*date, *amount))
+            .collect();
+        for (date, amount) in discounts.range(first_funding..) {
+            *undiscounted.entry(*date).or_default() -= amount;
+        }
+        let mut net = undiscounted.clone();
+        for (date, amount) in discounts {
+            *net.entry((*date).max(first_funding)).or_default() += amount;
+        }
+        if let (Some((_, funded)), Some((end, _))) = (net.first_key_value(), net.last_key_value())
+            && *funded >= 0.0
+        {
+            return Ok(Self::ratable(discounts, first_funding, *end, currency));
+        }
+        let net_path = carrying_path(&net, basis)?;
+        let undiscounted_path = carrying_path(&undiscounted, basis)?;
+
+        let mut points = Vec::with_capacity(net_path.len() + 1);
+        let mut held = 0.0;
+        for (date, paid) in discounts.range(..first_funding) {
+            held += paid;
+            points.push(OidPoint {
+                date: *date,
+                paid: *paid,
+                balance: held,
+            });
+        }
+        for ((date, net), (_, undiscounted)) in net_path.iter().zip(&undiscounted_path) {
+            points.push(OidPoint {
+                date: *date,
+                paid: discounts.get(date).copied().unwrap_or(0.0),
+                balance: undiscounted - net,
+            });
+        }
+        // Both paths end at zero up to the precision of the solved rates.
+        let peak = undiscounted_path
+            .iter()
+            .fold(0.0_f64, |peak, (_, balance)| peak.max(balance.abs()));
+        if let Some(last) = points.last_mut() {
+            if last.balance.abs() > 1e-7 * peak {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "discount amortization does not close: {} {currency} remains on {}",
+                    last.balance, last.date
+                )));
+            }
+            last.balance = 0.0;
+        }
+        Ok(Self { currency, points })
+    }
+
+    /// Contractual unamortized balance carried into `date`, before any discount
+    /// paid on it.
+    ///
+    /// Between two dates of the schedule the balance moves evenly by days.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date to read. Before the first payment, and from the date of
+    ///   full amortization on, the balance is zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the amount is not representable as [`Money`].
+    pub fn unamortized_before(&self, date: Date) -> Result<Money> {
+        Money::from_model_value(self.balance_before(date), self.currency)
+    }
+
+    fn balance_before(&self, date: Date) -> f64 {
+        let next = self.points.partition_point(|point| point.date < date);
+        let (Some(from), Some(to)) = (
+            next.checked_sub(1).and_then(|last| self.points.get(last)),
+            self.points.get(next),
+        ) else {
+            return 0.0;
+        };
+        let target = to.balance - to.paid;
+        let elapsed =
+            (date - from.date).whole_days() as f64 / (to.date - from.date).whole_days() as f64;
+        from.balance + (target - from.balance) * elapsed
+    }
+
+    /// Carry an unamortized balance from the start of `start` to the start of
+    /// `end`.
+    ///
+    /// The balance falls in the same proportion as the contractual one, and
+    /// discount paid in the interval is added in full on its date. With the
+    /// contractual opening balance the result is the contractual closing one.
+    /// Amortization of the interval is `opening + paid - closing`.
+    ///
+    /// # Arguments
+    ///
+    /// * `opening` - Balance carried into `start`, net of past write-offs, in the
+    ///   schedule's currency.
+    /// * `start` - First day of the interval; discount paid on it is included.
+    /// * `end` - Day after the interval; discount paid on it is excluded.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `opening` is in another currency or an amount is not
+    /// representable as [`Money`].
+    pub fn roll(&self, opening: Money, start: Date, end: Date) -> Result<OidRoll> {
+        if opening.currency() != self.currency {
+            return Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: self.currency,
+                actual: opening.currency(),
+            });
+        }
+        let kept = |to: f64, from: f64| if from > 0.0 { to / from } else { 0.0 };
+        let mut balance = opening.amount();
+        let mut contractual = self.balance_before(start);
+        let mut paid = 0.0;
+        for point in self
+            .points
+            .iter()
+            .filter(|point| point.date >= start && point.date < end)
+        {
+            balance = balance * kept(point.balance - point.paid, contractual) + point.paid;
+            contractual = point.balance;
+            paid += point.paid;
+        }
+        balance *= kept(self.balance_before(end), contractual);
+        Ok(OidRoll {
+            paid: Money::from_model_value(paid, self.currency)?,
+            closing: Money::from_model_value(balance, self.currency)?,
+        })
+    }
+}
+
+/// Carrying value on each date of `flows`, after that date's cash, rolled at the
+/// effective rate of the flows on `basis`.
+fn carrying_path(
+    flows: &std::collections::BTreeMap<Date, f64>,
+    basis: YieldBasis,
+) -> Result<Vec<(Date, f64)>> {
+    let dated: Vec<(Date, f64)> = flows
+        .iter()
+        .map(|(date, amount)| (*date, *amount))
+        .filter(|(_, amount)| *amount != 0.0)
+        .collect();
+    let rate = xirr_on_basis(&dated, basis)?;
+    let mut path = Vec::with_capacity(flows.len());
+    let mut carried: Option<(Date, f64)> = None;
+    for (date, amount) in flows {
+        let grown = match carried {
+            Some((previous, balance)) => {
+                let elapsed = basis.year_fraction(previous, *date);
+                balance * (1.0 + growth::compound_rate(rate, elapsed)?)
+            }
+            None => 0.0,
+        };
+        let balance = grown - amount;
+        path.push((*date, balance));
+        carried = Some((*date, balance));
+    }
+    Ok(path)
 }
 
 #[cfg(test)]

@@ -101,6 +101,9 @@ fn build_cs_snapshot(
         revolver_draw: None,
         prepayment_premium: None,
         distress_cash: None,
+        oid_amortization: None,
+        oid_write_off: None,
+        unamortized_oid: None,
     };
     let mut totals = IndexMap::new();
     totals.insert(period, breakdown);

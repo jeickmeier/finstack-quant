@@ -566,7 +566,56 @@ fn cumulative_drawn_at(ddtl: &super::spec::DdtlSpec, draw_stop: Option<Date>, da
     total
 }
 
-use crate::loan_quotes::OidEirSchedule;
+use crate::loan_quotes::{OidEirSchedule, OidSchedule};
+
+/// Amortization of the loan's withheld discount and one-time fees, read from
+/// its contractual `schedule`.
+///
+/// Withheld discount is the principal of a funding row beyond its cash. A
+/// one-time fee is a fee row without an accrual period.
+pub(crate) fn build_oid_schedule(
+    loan: &TermLoan,
+    schedule: &CashFlowSchedule,
+) -> finstack_quant_core::Result<OidSchedule> {
+    let include_fees = loan.oid_eir.clone().unwrap_or_default().include_fees;
+    let mut flows = BTreeMap::<Date, f64>::new();
+    let mut discounts = BTreeMap::<Date, f64>::new();
+    let mut first_funding: Option<Date> = None;
+    for flow in schedule.get_flows() {
+        let kind = flow.get_kind();
+        let is_fee = matches!(kind, CFKind::Fee | CFKind::CommitmentFee);
+        if !kind.is_cash_settlement() || (is_fee && !include_fees) {
+            continue;
+        }
+        let (date, cash) = (flow.get_date(), flow.get_amount().amount());
+        *flows.entry(date).or_default() += cash;
+        let principal = flow
+            .get_principal_delta()
+            .map_or(0.0, |delta| delta.amount());
+        let discount = if kind == CFKind::Notional && principal > 0.0 {
+            first_funding = Some(first_funding.map_or(date, |first| first.min(date)));
+            principal + cash
+        } else if kind == CFKind::Fee && flow.get_accrual().is_none() {
+            cash
+        } else {
+            0.0
+        };
+        if discount > 0.0 {
+            *discounts.entry(date).or_default() += discount;
+        }
+    }
+    match first_funding {
+        Some(first) => {
+            OidSchedule::effective(&flows, &discounts, first, loan.yield_basis, loan.currency)
+        }
+        None => Ok(OidSchedule::ratable(
+            &discounts,
+            loan.issue_date,
+            loan.maturity,
+            loan.currency,
+        )),
+    }
+}
 
 /// Build an effective interest rate (EIR) amortization schedule from cashflows.
 pub(crate) fn build_oid_eir_schedule(

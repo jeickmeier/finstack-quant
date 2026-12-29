@@ -507,3 +507,55 @@ def test_called_loan_prepayment_pays_the_elected_price() -> None:
 def test_called_loan_prepayment_needs_a_price() -> None:
     with pytest.raises(ValueError, match="call schedule"):
         statements.Evaluator().evaluate(_prepaying_model(None))
+
+
+def test_upfront_fee_amortizes_outside_interest() -> None:
+    # The Rust statement tests derive these amounts: a 2% fee on 10m at 8% for
+    # three years, a quarter of the loan repaid at the end of the second quarter.
+    loan = (
+        TermLoan
+        .builder()
+        .id("TL")
+        .currency("USD")
+        .notional_limit(Money(10_000_000.0, "USD"))
+        .issue_date(date(2025, 1, 1))
+        .maturity(date(2028, 1, 1))
+        .rate(0.08)
+        .frequency("1Y")
+        .quote_compounding("periodic(1)")
+        .day_count("30_360")
+        .yield_basis("act_365f")
+        .business_day_convention("unadjusted")
+        .stub("none")
+        .amortization("none")
+        .coupon_type("cash")
+        .settlement_days(0)
+        .discount_curve_id("USD-OIS")
+        .upfront_fee({"amount": Money(200_000.0, "USD")})
+        .build()
+    )
+    builder = statements.ModelBuilder("fee").periods("2025Q1..Q2", None)
+    # The first quarter's cash pays the fee itself.
+    builder.value("cash", [("2025Q1", 200_000.0), ("2025Q2", 2_500_000.0)])
+    builder.add_debt("TL", loan)
+    builder.waterfall(
+        statements.WaterfallSpec(
+            priority_of_payments=["fees", "interest", "amortization", "voluntary_prepayment", "equity"],
+            available_cash_node="cash",
+            voluntary_prepayment={"amount": "cash", "facilities": "all_eligible"},
+        )
+    )
+    builder.compute("book_interest", "cs.interest_expense.TL + cs.oid_amortization.TL + cs.oid_write_off.TL")
+    result = statements.Evaluator().evaluate(builder.build())
+
+    flows = result.cs_cashflows
+    expected = {
+        "oid_amortization": [15_074.91, 15_242.41],
+        "oid_write_off": [0.0, 42_420.67],
+        "unamortized_oid": [184_925.09, 127_262.01],
+        "interest_expense": [0.0, 0.0],
+    }
+    for component, amounts in expected.items():
+        actual = [flows.get_component(component, "TL", period) for period in ("2025Q1", "2025Q2")]
+        assert actual == pytest.approx(amounts, abs=0.01), component
+    assert result.get("book_interest", "2025Q2") == pytest.approx(57_663.08, abs=0.01)

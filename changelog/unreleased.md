@@ -2,6 +2,23 @@
 
 ## Itemized changes
 
+### Statements capital: issue discount and upfront fees are amortized
+
+- **Three new components:** `cs.oid_amortization`, `cs.oid_write_off` and
+  `cs.unamortized_oid` report the discount and upfront fees of term loans and
+  revolvers in Rust, Python and WASM. They are non-cash and stay outside
+  `cs.interest_expense` and the cash check. Rust struct literals of
+  `CashflowBreakdown` need the three fields.
+- **Method:** a term loan amortizes at its effective rate, and a prepayment
+  writes off its share of what is left. A revolver's fee is spread evenly to
+  maturity.
+- **`TermLoan::oid_schedule` and `RevolvingCredit::oid_schedule` (Rust):** the
+  contractual unamortized balance by date.
+- **Fix: effective rate of a loan with cash sweeps.** `oid_eir_rate` and the
+  carrying values that go with it left cash sweeps and other prepayments out of
+  the lender's receipts. They now count them, so these metrics change for loans
+  with `cash_sweeps` or proceeds sweeps.
+
 ### Statements capital: prepayments can pay a loan's call price (breaking)
 
 - **Price election:** every waterfall prepayment takes a price, `at_par` or

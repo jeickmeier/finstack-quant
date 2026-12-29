@@ -253,6 +253,10 @@
    `oid_eir_carrying_value` as a clearly labeled modeled carry
    series and `oid_eir_rate` as the original modeled return in
    its explicit basis. Validate requested values before reporting.
+   The standalone discount allocation was added on 2026-12-29 as
+   `TermLoan::oid_schedule` and `RevolvingCredit::oid_schedule`.
+   [Discount and upfront-fee amortization](../statements-capital/03-funding-and-balances.md#accepted-decision-for-discount-and-upfront-fee-amortization)
+   owns the method.
    [Checked monetary boundary](../core-conventions/012-money-decimal-precision.md),
    [effective-interest definition](https://www.ifrs.org/content/dam/ifrs/publications/pdf-standards/english/2024/issued/part-a/glossary.pdf).
 
@@ -288,7 +292,7 @@ Dated lender cashflows are positive receipts and negative funding. Callers decid
 2. **Inverse margin:** solve `PV(dm) − target = 0` with fallible Brent, tolerance `1e-10`, initial bracket size `.05`, and the caller's initial guess. Reject a solved absolute margin greater than `.50`. This is a post-solve sanity check, not a ±50% search bracket.
 3. **Yield:** prepend the negative purchased dirty value at settlement, retain later `is_cash_settlement()` flows, and call `xirr_on_basis` with the explicit yield basis. It solves on canonical ACT/365F and can restate the annual-effective rate on ACT/360.
 4. **All-in rate:** sum future cash interest and fee kinds, excluding PIK and principal; divide by the integral of outstanding balance from `as_of` to maturity, using the stepwise outstanding path and contractual day count. Return zero when that balance-time denominator is nonpositive. This is neither IRR nor PV-weighted cost.
-5. **OID/EIR:** aggregate same-date interest, permitted fees, amortization and notional funding/repayment; exclude PIK as a cash receipt. Add optional extra fees and opening funding. Solve XIRR for these signed date buckets. Set opening carrying value to minus the first bucket's net amount. For each later interval, `income = opening × ((1+eir)^year_fraction − 1)`, `closing = opening + income − net_cash`, and `OID_amortization = income − bucket_cash_interest_and_included_fees`.
+5. **OID/EIR:** aggregate same-date interest, permitted fees, amortization, prepayments (cash sweeps were left out until 2026-12-29) and notional funding/repayment; exclude PIK as a cash receipt. Add optional extra fees and opening funding. Solve XIRR for these signed date buckets. Set opening carrying value to minus the first bucket's net amount. For each later interval, `income = opening × ((1+eir)^year_fraction − 1)`, `closing = opening + income − net_cash`, and `OID_amortization = income − bucket_cash_interest_and_included_fees`.
 
 ### Selection, controls and conventions
 

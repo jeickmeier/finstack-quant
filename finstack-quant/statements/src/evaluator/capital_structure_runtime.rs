@@ -138,7 +138,7 @@ impl Evaluator {
                 (market_ctx, as_of),
                 (waterfall_spec, model.capital_structure_currency()?),
             )?;
-            let waterfall_result = crate::capital_structure::waterfall::execute_waterfall(
+            let mut waterfall_result = crate::capital_structure::waterfall::execute_waterfall(
                 context,
                 waterfall_spec,
                 cs_state,
@@ -155,6 +155,13 @@ impl Evaluator {
                     postings: &waterfall_result.postings,
                     pik_request: waterfall_result.pik_request,
                 },
+            )?;
+            write_off_prepaid_discount(
+                cs_state,
+                instruments,
+                period,
+                &waterfall_result.postings,
+                &mut waterfall_result.flows,
             )?;
 
             merge_updated_flows(&mut cs_cashflows, &waterfall_result.flows, period_id);
@@ -623,6 +630,44 @@ fn settle_postings(
     Ok(())
 }
 
+/// Write off the unamortized discount of each term loan the waterfall prepaid.
+///
+/// A revolver repayment writes nothing off: its fee paid for the commitment,
+/// which remains. Runs after the postings have rebuilt the schedules.
+fn write_off_prepaid_discount(
+    state: &mut crate::capital_structure::CapitalStructureState,
+    instruments: &Instruments,
+    period: &Period,
+    postings: &IndexMap<String, Money>,
+    flows: &mut IndexMap<String, crate::capital_structure::CashflowBreakdown>,
+) -> Result<()> {
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+
+    for (instrument_id, delta) in postings {
+        let (Some(instrument), Some(schedule), Some(ledger), Some(breakdown)) = (
+            instruments.get(instrument_id),
+            state.residual_schedules.get(instrument_id),
+            state.oid.get_mut(instrument_id),
+            flows.get_mut(instrument_id),
+        ) else {
+            continue;
+        };
+        if !instrument.as_any().is::<TermLoan>() {
+            continue;
+        }
+        let ended = crate::capital_structure::oid::ended_on(
+            instrument.as_ref(),
+            schedule,
+            None,
+            breakdown.debt_balance,
+            period,
+        )
+        .is_some();
+        ledger.prepay(delta.checked_neg(), ended, breakdown)?;
+    }
+    Ok(())
+}
+
 /// Recompile one instrument's residual schedule using every dynamic adjustment
 /// currently recorded on `state`.
 fn rebuild_instrument_schedule(
@@ -1050,6 +1095,7 @@ fn compute_contractual_flows(
     market_ctx: &finstack_quant_core::market_data::context::MarketContext,
     as_of: Date,
 ) -> Result<ContractualFlows> {
+    use crate::capital_structure::oid::{OidLedger, ended_on};
     use crate::capital_structure::period_flows::{
         SuppliedSchedule, calculate_period_flows, is_debt_kind, period_distress_cash,
     };
@@ -1072,6 +1118,11 @@ fn compute_contractual_flows(
         let is_debt = is_debt_kind(instrument.key())?;
         if is_debt && !cs_state.residual_schedules.contains_key(instrument_id) {
             let schedule = instrument.raw_cashflow_schedule(market_ctx, as_of)?;
+            if let Some(ledger) =
+                OidLedger::open(instrument.as_ref(), &schedule, period.get_start())?
+            {
+                cs_state.oid.insert(instrument_id.clone(), ledger);
+            }
             cs_state
                 .residual_schedules
                 .insert(instrument_id.clone(), schedule);
@@ -1082,7 +1133,7 @@ fn compute_contractual_flows(
             .residual_schedules
             .get(instrument_id.as_str())
             .map(SuppliedSchedule::holder);
-        let (breakdown, closing_balance, _) = calculate_period_flows(
+        let (mut breakdown, closing_balance, _) = calculate_period_flows(
             instrument.as_ref(),
             period,
             opening_balance,
@@ -1105,6 +1156,16 @@ fn compute_contractual_flows(
             period,
         ));
         let residual = residual.map(|supplied| supplied.schedule);
+        if let (Some(schedule), Some(ledger)) = (residual, cs_state.oid.get_mut(instrument_id)) {
+            let ended = ended_on(
+                instrument.as_ref(),
+                schedule,
+                cs_state.accelerated_maturities.get(instrument_id).copied(),
+                closing_balance,
+                period,
+            );
+            ledger.amortize(period, ended, &mut breakdown)?;
+        }
         // Every instrument has dated principal claims for the period: a
         // borrowing's scheduled repayments, and none for a hedge, whose
         // notional is not borrowed principal.

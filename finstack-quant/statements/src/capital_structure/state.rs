@@ -93,6 +93,9 @@ pub(crate) struct CapitalStructureState {
     /// close. The owner recompiles the schedule from its terms and this ledger.
     pub(crate) postings: IndexMap<String, Vec<PrincipalPosting>>,
 
+    /// Unamortized discount and upfront fees per term loan and revolver.
+    pub(crate) oid: IndexMap<String, crate::capital_structure::oid::OidLedger>,
+
     /// Dated current-period claims, supplied by market-aware evaluation or
     /// explicitly by callers allocating schedules with separate cash dates.
     pub(crate) period_principal_flows: IndexMap<String, PeriodPrincipalFlows>,

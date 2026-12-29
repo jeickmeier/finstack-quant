@@ -616,7 +616,13 @@ terms: the elected share is zero cash and capitalizes once on the coupon date.
 Overdue cash interest and fees stay cash claims and are never capitalized.
 Actual periods are not exercised.
 
-Known limit (also stated in the module rustdoc): OID accretion is not modeled.
+Original issue discount and upfront fees on term loans and revolvers are
+amortized outside interest and principal. `cs.oid_amortization` is the period's
+charge, `cs.oid_write_off` what a prepayment or early end writes off, and
+`cs.unamortized_oid` the balance left. All three are non-cash and are not in
+`cs.interest_expense`. A term loan amortizes at its effective rate and a revolver
+evenly to maturity. Other instruments do not record these components, and a
+revolver's upfront fee is not in `cs.fees`.
 
 ## Checks
 

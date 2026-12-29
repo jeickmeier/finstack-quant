@@ -333,6 +333,30 @@ impl RevolvingCredit {
         )
     }
 
+    /// Amortization of the upfront fee: evenly by days over the commitment, from
+    /// `issue_date` to `maturity`, whatever is drawn.
+    ///
+    /// The fee buys the commitment, so repaying a drawing does not retire it.
+    /// `oid_eir.include_fees = false` leaves it out and nothing amortizes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the upfront fee amount is not representable.
+    pub fn oid_schedule(&self) -> finstack_quant_core::Result<crate::loan_quotes::OidSchedule> {
+        let include_fees = self.oid_eir.clone().unwrap_or_default().include_fees;
+        let fee = self.upfront_fee_amount()?;
+        let mut paid = std::collections::BTreeMap::new();
+        if include_fees && fee.amount() > 0.0 {
+            paid.insert(self.issue_date, fee.amount());
+        }
+        Ok(crate::loan_quotes::OidSchedule::ratable(
+            &paid,
+            self.issue_date,
+            self.maturity,
+            fee.currency(),
+        ))
+    }
+
     /// Scheduled fixed fees dated after `as_of`, as `(date, amount)`.
     ///
     /// # Arguments

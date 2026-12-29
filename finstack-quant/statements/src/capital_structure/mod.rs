@@ -28,8 +28,8 @@
 //! ## Limitations
 //! - Waterfall allocation is pro-rata inside each payment class, walking class
 //!   rank. Empty `payment_classes` is one implicit class (see `WaterfallSpec`).
-//! - Original issue discount (OID) accretion is not modeled. A prepayment is
-//!   made at par or at the loan's call price, as `PrepaymentPrice` elects.
+//! - Original issue discount (OID) and upfront fees are amortized for term loans
+//!   and revolvers only, and a revolver's upfront fee is not in `cs.fees`.
 //!
 //! ## Example
 //! ```
@@ -109,6 +109,7 @@ mod builder;
 mod cashflows;
 mod covenants;
 pub(crate) mod integration;
+pub(crate) mod oid;
 pub(crate) mod period_flows;
 mod principal;
 pub(crate) mod residual_schedule;

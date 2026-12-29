@@ -4461,7 +4461,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 142147
+            "bytes": 143853
           },
           {
             "path": "schemas/statements/1/taxonomy.schema.json",
@@ -10423,7 +10423,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 142147
+            "bytes": 143853
           },
           {
             "domain": "statements",

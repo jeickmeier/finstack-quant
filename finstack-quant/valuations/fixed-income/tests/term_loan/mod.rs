@@ -6,6 +6,7 @@ mod construction;
 mod integration;
 mod metrics;
 mod oas_live_call;
+mod oid_schedule;
 mod overnight_floor;
 mod prepayment_price;
 mod pricing;

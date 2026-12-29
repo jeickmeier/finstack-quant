@@ -1325,6 +1325,8 @@
     "interest_income_cash",
     "lc_outstanding",
     "mandatory_prepayment",
+    "oid_amortization",
+    "oid_write_off",
     "opening_balance",
     "prepayment_premium",
     "principal_advance_reserve",
@@ -1337,6 +1339,7 @@
     "scheduled_principal",
     "scheduled_principal_due",
     "sweep_prepayment",
+    "unamortized_oid",
     "undrawn_capacity",
     "voluntary_prepayment"
   ],

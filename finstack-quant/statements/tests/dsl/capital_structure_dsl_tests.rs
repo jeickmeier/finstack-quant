@@ -373,6 +373,9 @@ fn test_capital_structure_cashflows_accessors() {
         revolver_draw: None,
         prepayment_premium: None,
         distress_cash: None,
+        oid_amortization: None,
+        oid_write_off: None,
+        unamortized_oid: None,
     };
 
     let mut instrument_map = indexmap::IndexMap::new();

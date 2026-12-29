@@ -705,6 +705,23 @@ class CashflowBreakdown(TypedDict):
     Zero when no waterfall ran. Same sign, currency and absence rule as
     [`Self::scheduled_principal`].
     """
+    oid_amortization: NotRequired[Money | None]
+    """
+    Original issue discount and upfront fees amortized in the period, a
+    non-cash financing cost apart from `interest_expense_cash` and
+    `interest_expense_pik`. Term loans follow the effective-interest method;
+    a revolver spreads its upfront fee evenly over the commitment. Outside
+    the waterfall. `Some` on evaluator-produced breakdowns of a term loan or
+    revolver.
+    """
+    oid_write_off: NotRequired[Money | None]
+    """
+    Unamortized discount and upfront fees written off in the period because
+    a term loan was prepaid or either facility ended early. Non-cash. A part
+    prepayment writes off the share of principal it repaid. With
+    `prepayment_premium` it is the loss on extinguishment. `Some` as for
+    `oid_amortization`.
+    """
     opening_balance: NotRequired[Money | None]
     """
     Outstanding debt balance at period start, before this period's draws,
@@ -799,6 +816,12 @@ class CashflowBreakdown(TypedDict):
     Part of `principal_payment` paid by the excess-cash-flow sweep at the
     waterfall's `Sweep` priority. Zero when no waterfall ran. Same sign,
     currency and absence rule as [`Self::scheduled_principal`].
+    """
+    unamortized_oid: NotRequired[Money | None]
+    """
+    Discount and upfront fees not yet amortized or written off at the period
+    close: the amount by which the carrying value of the debt is below
+    `debt_balance`. `Some` as for `oid_amortization`.
     """
     undrawn_capacity: NotRequired[Money | None]
     """

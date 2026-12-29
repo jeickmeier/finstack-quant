@@ -1236,6 +1236,31 @@ impl TermLoan {
         Ok(Some(clean / outstanding))
     }
 
+    /// Amortization of the loan's original issue discount and one-time fees.
+    ///
+    /// Covers discount withheld from the funding and fees paid once, such as the
+    /// upfront fee; running fees are period costs. `oid_eir.include_fees = false`
+    /// leaves every fee out, so only withheld discount amortizes. The amortization
+    /// follows the effective-interest method on `yield_basis`. A loan that is never
+    /// drawn spreads its upfront fee evenly to maturity.
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule` - The loan's full contractual schedule in the lender's
+    ///   perspective, from the issue date on and without later prepayments. Past
+    ///   floating coupons are at their fixings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the flows have no effective rate or an amount is not
+    /// representable.
+    pub fn oid_schedule(
+        &self,
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+    ) -> finstack_quant_core::Result<crate::loan_quotes::OidSchedule> {
+        crate::term_loan::cashflows::build_oid_schedule(self, schedule)
+    }
+
     /// Recompile the contractual schedule with dynamic schedule adjustments applied.
     ///
     /// The schedule is rebuilt from the loan's own terms, not adjusted row by
