@@ -172,15 +172,25 @@ fn side(
 ///
 /// # Errors
 ///
-/// Returns a validation error when the covenant has no numeric test on either
-/// side, results and assessment come from different runs, a component is
-/// missing, currencies differ, a denominator is not positive, or the bound
-/// nodes do not reproduce the tested ratio.
+/// Returns a validation error when the two sides have different model IDs, the
+/// covenant has no numeric test on either side, results and assessment come
+/// from different runs, a component is missing, currencies differ, a
+/// denominator is not positive, or the bound nodes do not reproduce the tested
+/// ratio.
 pub fn covenant_bridge(
     before: CovenantBridgePoint<'_>,
     after: CovenantBridgePoint<'_>,
     binding: &CovenantCushionBinding,
 ) -> Result<CovenantBridge> {
+    // A restatement changes the model's content but keeps its ID.
+    let first = &before.assessment.provenance.model_id;
+    let second = &after.assessment.provenance.model_id;
+    if first != second {
+        return Err(invalid(format!(
+            "Covenant '{}' comes from model '{first}' before and '{second}' after",
+            binding.covenant_id
+        )));
+    }
     let (before, after) = (side(before, binding)?, side(after, binding)?);
     if before.numerator.currency() != after.numerator.currency() {
         return Err(invalid(format!(

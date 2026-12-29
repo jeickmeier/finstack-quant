@@ -11993,7 +11993,7 @@ export interface StatementsAnalyticsNamespace {
    * @param after - Later side in the same form.
    * @param binding - Covenant ID with both `numerator_node` and `denominator_node`, monetary nodes in one currency whose quotient is the tested ratio.
    * @returns Both tests with components, thresholds and headroom, and the change with its numerator, denominator and interaction effects in turns of the ratio. The effects sum to the change.
-   * @throws Error with kind `validation` if an input is malformed, a side has no numeric test, its results come from another run, a component is missing, currencies differ, a denominator is not positive or the bound nodes do not give the tested ratio.
+   * @throws Error with kind `validation` if an input is malformed, the two sides have different model IDs, a side has no numeric test, its results come from another run, a component is missing, currencies differ, a denominator is not positive or the bound nodes do not give the tested ratio.
    */
   readonly covenantBridge: typeof wasm.covenantBridge;
   /**

@@ -28,6 +28,10 @@ type Run = (StatementCovenantAssessment, StatementResult);
 
 /// Maximum 5.0x leverage tested on trailing amounts in USD millions.
 fn leverage(amounts: &[(f64, f64)], cutoff: Date) -> Run {
+    leverage_of("borrower", amounts, cutoff)
+}
+
+fn leverage_of(model_id: &str, amounts: &[(f64, f64)], cutoff: Date) -> Run {
     let quarters: Vec<_> = (0..amounts.len())
         .map(|i| PeriodId::quarter(2025, 5 - amounts.len() as u8 + i as u8).unwrap())
         .collect();
@@ -39,7 +43,7 @@ fn leverage(amounts: &[(f64, f64)], cutoff: Date) -> Run {
             .zip(amounts.iter().map(money))
             .collect()
     };
-    let mut model = ModelBuilder::new("borrower");
+    let mut model = ModelBuilder::new(model_id);
     let (first, last) = (quarters[0], quarters[quarters.len() - 1]);
     model.periods(&format!("{first}..{last}"), None).unwrap();
     model.source_snapshot(format!("filings-{cutoff}"));
@@ -170,6 +174,19 @@ fn bridge_compares_two_quarters_and_rejects_unusable_sides() {
     }
     let negative = leverage(&[(400.0, -10.0)], REVIEW);
     assert!(covenant_bridge(point(&run, 3), point(&negative, 4), &binding()).is_err());
+}
+
+#[test]
+fn bridge_rejects_two_different_borrowers() {
+    let juniper = leverage_of("juniper", &[(400.0, 100.0)], REVIEW);
+    let alder = leverage_of("alder", &[(336.0, 70.0)], REVIEW);
+    let error = covenant_bridge(point(&juniper, 4), point(&alder, 4), &binding())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("juniper") && error.contains("alder"),
+        "{error}"
+    );
 }
 
 fn filings(issuer: &str, as_of: Date) -> FinancialReviewSpec {

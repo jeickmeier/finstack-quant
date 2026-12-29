@@ -1342,9 +1342,10 @@ def covenant_bridge(
     TypeError
         A side is not a tuple of an assessment, a result and a period label.
     ValueError
-        A period label does not parse, a side has no numeric test, its results
-        come from another run, a component is missing, the currencies differ, a
-        denominator is not positive or the bound nodes do not give the tested ratio.
+        A period label does not parse, the two sides have different model IDs, a
+        side has no numeric test, its results come from another run, a component is
+        missing, the currencies differ, a denominator is not positive or the bound
+        nodes do not give the tested ratio.
 
     Examples
     --------
