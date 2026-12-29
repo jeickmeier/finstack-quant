@@ -23,9 +23,9 @@ use finstack_quant_statements::types::{
     AmountOrScalar, FinancialStatementInstrument, ForecastSpec,
 };
 use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CallPut, CallPutSchedule};
-use finstack_quant_valuations::instruments::fixed_income::loan_terms::UpfrontFee;
+use finstack_quant_valuations::instruments::fixed_income::loan_terms::{DrawEvent, UpfrontFee};
 use finstack_quant_valuations::instruments::fixed_income::term_loan::{
-    LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
+    CommitmentFeeBase, DdtlSpec, LoanCall, LoanCallSchedule, LoanCallType, OidPolicy, TermLoan,
 };
 use finstack_quant_valuations::metrics::returns::YieldBasis;
 use time::macros::date;
@@ -438,31 +438,153 @@ fn new_money_joins_the_cash_pool() {
     close(cs.equity_distribution[&quarter(4)], 1_343_000.0, "equity");
 }
 
-/// A 6% semi-annual bond called at 103 on its coupon date.
-#[test]
-fn a_bond_is_retired_at_its_call_price() {
-    let on = date!(2025 - 07 - 01);
-    let mut bond = Bond::fixed(
-        "OLD",
-        usd(9_800_000),
-        Rate::from_decimal(0.06).expect("rate"),
-        ISSUE,
-        date!(2028 - 01 - 01),
+/// Fixed semi-annual bond on 30/360.
+fn bond(id: &str, amount: i64, rate: f64, issue: Date, maturity: Date) -> Bond {
+    Bond::fixed(
+        id,
+        usd(amount),
+        Rate::from_decimal(rate).expect("rate"),
+        issue,
+        maturity,
         StubKind::None,
         CurveId::from("USD-OIS"),
     )
-    .expect("bond");
-    bond.call_put = Some(CallPutSchedule {
+    .expect("bond")
+}
+
+/// 6% bond callable from its first coupon date.
+fn callable_bond(price_pct_of_par: f64) -> Bond {
+    let mut old = bond("OLD", 9_800_000, 0.06, ISSUE, date!(2028 - 01 - 01));
+    old.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
-            start: on,
+            start: date!(2025 - 07 - 01),
             end: date!(2027 - 12 - 31),
-            price_pct_of_par: 103.0,
+            price_pct_of_par,
             make_whole: None,
         }],
         puts: Vec::new(),
     });
+    old
+}
+
+/// Called at 98, debt of 9.8 million costs 9,604,000. That takes a new issue of
+/// 9.8 million, and the discount is a negative premium.
+#[test]
+fn debt_called_below_par_costs_less_than_its_principal() {
+    let on = date!(2025 - 07 - 01);
+    for old in [
+        FinancialStatementInstrument::Bond(callable_bond(98.0)),
+        FinancialStatementInstrument::TermLoan(callable(98.0, LoanCallType::Hard)),
+    ] {
+        let mut builder = model(vec![
+            old,
+            FinancialStatementInstrument::TermLoan(new_loan(12_000_000, on)),
+        ]);
+        builder.refinancing(rule());
+        let cs = evaluate(builder).expect("evaluation");
+        let outcome = only_outcome(&cs, 2);
+        assert_eq!(outcome.status, RefinancingStatus::Issued);
+        close(outcome.issued, 9_800_000.0, "issued");
+        close(outcome.principal_repaid, 9_800_000.0, "repaid");
+        close(outcome.premium, -196_000.0, "premium");
+        close(balance(&cs, "OLD", 2), 0.0, "old balance");
+    }
+}
+
+/// A bond raises its face amount: 9.8 million at maturity, and 9,996,000 for a call
+/// at 102.
+#[test]
+fn a_bond_can_be_the_new_debt() {
+    let early = date!(2025 - 07 - 01);
+    for (old, on, q, need) in [
+        (old_loan(), MATURITY, 4, 9_800_000.0),
+        (callable(102.0, LoanCallType::Hard), early, 2, 9_996_000.0),
+    ] {
+        let new = bond("NEW", 12_000_000, 0.08, on, date!(2030 - 01 - 01));
+        let mut builder = model(vec![
+            FinancialStatementInstrument::TermLoan(old),
+            FinancialStatementInstrument::Bond(new),
+        ]);
+        builder.refinancing(rule());
+        let cs = evaluate(builder).expect("evaluation");
+        let outcome = only_outcome(&cs, q);
+        assert_eq!(outcome.status, RefinancingStatus::Issued);
+        close(outcome.issued, need, "issued");
+        close(outcome.proceeds, need, "proceeds");
+        close(balance(&cs, "NEW", q), need, "new balance");
+        close(balance(&cs, "OLD", q), 0.0, "old balance");
+    }
+}
+
+/// Half of the loan is drawn at issue and half on 1 November, each at a 2%
+/// discount. Repaid in July, it is never drawn again, so only the first 98,000 of
+/// discount is ever expensed.
+#[test]
+fn a_draw_cancelled_by_the_refinancing_has_no_discount() {
+    let mut old = old_loan();
+    old.ddtl = Some(DdtlSpec {
+        commitment: usd(9_800_000),
+        availability_start: ISSUE,
+        availability_end: date!(2025 - 12 - 01),
+        draws: [ISSUE, date!(2025 - 11 - 01)]
+            .map(|date| DrawEvent {
+                date,
+                amount: usd(4_900_000),
+            })
+            .into(),
+        commitment_steps: Vec::new(),
+        usage_fee_bp: 0.into(),
+        commitment_fee_bp: 0.into(),
+        fee_base: CommitmentFeeBase::Undrawn,
+        oid_policy: Some(OidPolicy::WithheldBp(200.into())),
+    });
+    let mut builder = loans(old, new_loan(12_000_000, date!(2025 - 07 - 01)));
+    builder.refinancing(rule());
+    let cs = evaluate(builder).expect("evaluation");
+    let outcome = only_outcome(&cs, 2);
+    assert_eq!(outcome.status, RefinancingStatus::Issued);
+    close(outcome.principal_repaid, 4_900_000.0, "repaid");
+    let expensed = (0..QUARTERS).flat_map(|q| {
+        let row = &cs.by_instrument["OLD"][&quarter(q)];
+        [row.oid_amortization, row.oid_write_off]
+            .into_iter()
+            .flatten()
+    });
+    close(
+        usd(0).checked_sum_exact(expensed).expect("sum"),
+        98_000.0,
+        "expensed",
+    );
+    for q in 3..QUARTERS {
+        close(balance(&cs, "OLD", q), 0.0, "old balance");
+    }
+}
+
+/// The old loan starts on 15 February, so its first coupon on 1 April is for 46 days
+/// on 30/360. An early end does not move that coupon.
+#[test]
+fn an_early_refinancing_keeps_the_coupon_dates_before_it() {
+    let mut old = term_loan("OLD", 9_800_000, 0.06, date!(2025 - 02 - 15), MATURITY);
+    old.stub = StubKind::ShortFront;
+    let mut builder = loans(old, new_loan(12_000_000, date!(2025 - 08 - 15)));
+    builder.refinancing(rule());
+    let cs = evaluate(builder).expect("evaluation");
+    // 9.8 million x 6% x 46/360, then 90 days on 1 July and 44 days on 15 August.
+    for (q, interest) in [(0, 0.0), (1, 75_133.33), (2, 218_866.67), (3, 0.0)] {
+        close(
+            cs.by_instrument["OLD"][&quarter(q)].interest_expense_cash,
+            interest,
+            "old interest",
+        );
+    }
+}
+
+/// A bond called at 103 on its coupon date.
+#[test]
+fn a_bond_is_retired_at_its_call_price() {
+    let on = date!(2025 - 07 - 01);
     let mut builder = model(vec![
-        FinancialStatementInstrument::Bond(bond),
+        FinancialStatementInstrument::Bond(callable_bond(103.0)),
         FinancialStatementInstrument::TermLoan(new_loan(12_000_000, on)),
     ]);
     builder.refinancing(rule());
@@ -541,6 +663,35 @@ fn simulated_paths_refinance_on_their_own_metrics() {
         let actual = series[&quarter(4)];
         assert!((actual - expected).abs() < 0.01, "{probability}: {actual}");
     }
+}
+
+/// A name inside a lag is checked like any other.
+#[test]
+fn a_gate_on_an_unknown_lagged_metric_is_rejected() {
+    let mut builder = loans(old_loan(), new_loan(12_000_000, MATURITY));
+    let mut gate = gated(RefinancingLimit::AtMost(4.5));
+    gate.gate.as_mut().expect("gate").metric = "lag(nothing, 1)".to_string();
+    builder.refinancing(gate);
+    let error = builder.build().expect_err("unknown metric").to_string();
+    assert!(error.contains("nothing"), "{error}");
+}
+
+/// Reported periods hold what happened, so a rule needs a forecast to act in.
+#[test]
+fn a_refinancing_without_a_forecast_period_is_rejected() {
+    let mut builder = ModelBuilder::new("actuals only");
+    builder
+        .periods("2025Q1..2026Q3", Some("2026Q3"))
+        .expect("quarters");
+    for loan in [old_loan(), new_loan(12_000_000, MATURITY)] {
+        builder.add_debt(
+            loan.id.to_string(),
+            FinancialStatementInstrument::TermLoan(loan),
+        );
+    }
+    builder.refinancing(rule());
+    let error = builder.build().expect_err("no forecast").to_string();
+    assert!(error.contains("forecast"), "{error}");
 }
 
 #[test]

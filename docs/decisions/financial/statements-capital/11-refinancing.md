@@ -9,10 +9,11 @@
 1. A refinancing names one debt to retire and one instrument that replaces it. The replacement is an ordinary instrument of the capital structure. Its issue date is the refinancing date, and its principal is a maximum. The rule holds no terms of its own, so a new loan's margin, fee and maturity are stated once.
 2. The gate reads its metric at the close of the period before. A metric exactly on the limit passes. A period's own leverage depends on its debt, so reading it would make the result depend on itself.
 3. A failed gate, or a gate without a value, means no refinancing. The old debt then falls due and the waterfall reports the arrears. No other debt is assumed.
-4. The issue is the smallest principal whose cash, after its own discount and fees, pays the old principal, the call premium and any new money. The old debt's last interest is paid by the company.
+4. A bond is issued at par, because its schedule states no issue price. The issue is the smallest principal whose cash, after its own discount and fees, pays the old principal, the call premium and any new money. The old debt's last interest is paid by the company.
 5. At maturity a maximum that is too small is issued in full, and the rest stays a claim on the company's cash. Before maturity it means no refinancing, because a call repays the debt in full or not at all.
-6. An earlier refinancing pays the call price of that date on the principal called. An instalment due the same day is owed at par and pays no premium. A soft call premium is owed, because a refinancing is what it protects against. Debt that cannot be called is not refinanced.
-7. Proceeds pay the new debt's fees and the old debt directly, before the payment order runs. Only new money joins the cash pool.
+6. An earlier refinancing pays the call price of that date on the principal called. An instalment due the same day is owed at par and pays no premium. A soft call premium is owed, because a refinancing is what it protects against. Debt that cannot be called is not refinanced. A call price below par is paid as stated, and the premium is then negative.
+7. Refinancing early changes nothing before that date. Coupon dates, resets, instalments and deferred interest stay as the full term sets them, and discount on draws that no longer happen is not expensed.
+8. Proceeds pay the new debt's fees and the old debt directly, before the payment order runs. Only new money joins the cash pool.
 
 `CapitalStructureCashflows.refinancings` records each decision with its status, gate value and amounts.
 

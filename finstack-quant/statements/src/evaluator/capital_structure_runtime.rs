@@ -119,7 +119,7 @@ impl Evaluator {
         } = compute_contractual_flows(instruments, cs_state, period, market_ctx, as_of)?;
         for outcome in refinanced
             .iter()
-            .filter(|outcome| outcome.premium.amount() > 0.0)
+            .filter(|outcome| outcome.premium.amount() != 0.0)
         {
             if let Some(retired) = contractual_flows.get_mut(&outcome.retires) {
                 retired.prepayment_premium = Some(outcome.premium);
@@ -368,8 +368,7 @@ fn build_waterfall_runtime_meta(
                     PrepaymentPurpose::Ordinary,
                 ) {
                     Ok(Some(price)) => match rust_decimal::Decimal::try_from(price) {
-                        // Rounding may leave a make-whole a hair below its floor.
-                        Ok(price) => CallCost::Price(price.max(rust_decimal::Decimal::ONE)),
+                        Ok(price) => CallCost::Price(price),
                         Err(error) => CallCost::Unavailable(error.to_string()),
                     },
                     Ok(None) => CallCost::NotCallable,

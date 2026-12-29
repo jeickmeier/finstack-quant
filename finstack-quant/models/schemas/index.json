@@ -254,7 +254,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/entity_recovery.schema.json",
-      "bytes": 30112,
+      "bytes": 30107,
       "kind": "output",
       "path": "schemas/models/1/entity_recovery.schema.json",
       "summary": "Recoveries of claims on a group of legal entities.",

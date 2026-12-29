@@ -69,9 +69,11 @@ impl OidLedger {
         let (start, end) = (period.get_start(), period.get_end());
         let last = ended.map_or(end, |date| date.clamp(start, end));
         let mut rolled = self.schedule.roll(opening, start, last)?;
-        if last < end {
-            // Discount paid on the last day itself is part of the period.
-            let paid = self.schedule.roll(rolled.closing, last, end)?.paid;
+        if ended.is_some_and(|date| date >= start) && last < end {
+            // Discount paid on the last day itself was still incurred. A later
+            // draw was cancelled, and its discount was never paid.
+            let next = last + time::Duration::days(1);
+            let paid = self.schedule.roll(rolled.closing, last, next)?.paid;
             rolled.paid = rolled.paid.checked_add(paid)?;
             rolled.closing = rolled.closing.checked_add(paid)?;
         }

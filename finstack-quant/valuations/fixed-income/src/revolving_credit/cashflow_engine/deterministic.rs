@@ -183,6 +183,7 @@ impl<'a> CashflowEngine<'a> {
             super::super::schedule_projection::build_payment_periods_to(
                 self.facility,
                 revolving_end,
+                revolving_end,
             )?
         } else {
             self.payment_periods.clone()
@@ -752,7 +753,8 @@ impl<'a> CashflowEngine<'a> {
 
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(converted_balance, conversion, self.effective_maturity)
+            .principal(converted_balance, conversion, self.facility.maturity)
+            .early_end(self.effective_maturity)
             .principal_exchange(PrincipalExchange::InitialAndFinal)
             .amortization(term_out.amortization.clone());
 

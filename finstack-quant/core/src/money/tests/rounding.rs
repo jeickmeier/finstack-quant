@@ -540,6 +540,9 @@ fn round_parts_rejects_parts_that_cannot_give_the_total() {
         ("1", vec![usd("0.5")]),
         ("1", vec![usd("2")]),
         ("1.005", vec![usd("1.005")]),
+        // A whole part does not take the unit left over.
+        ("0.01", vec![usd("0")]),
+        ("1.01", vec![usd("0.5"), usd("0.5")]),
         ("1", vec![usd("2"), usd("-1")]),
         ("1", vec![eur]),
     ] {

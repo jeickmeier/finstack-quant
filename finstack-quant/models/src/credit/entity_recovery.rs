@@ -18,7 +18,8 @@
 //!    claim goes to the lender, which pays its own creditors with it.
 //!
 //! Money can run in a circle, so rules 1 to 4 repeat, starting with no payments,
-//! until nothing changes. Amounts are rounded once, at the end.
+//! until nothing changes. Payments are then rounded once, together, so that every
+//! claim, entity and total adds up to the minor unit.
 //!
 //! The caller decides which claims are valid, whether guarantees or liens can be
 //! avoided, and whether entities are consolidated.
@@ -28,6 +29,8 @@
 //! - *Ivanhoe Building & Loan Ass'n v. Orr*, 295 U.S. 243 (1935): a creditor proves
 //!   its full claim against an obligor, whatever another party's property paid.
 //! - 11 U.S.C. § 506(a): an undersecured claim is unsecured for the deficiency.
+
+mod rounding;
 
 use crate::invalid_input;
 use finstack_quant_core::config::RoundingMode;
@@ -191,7 +194,8 @@ pub struct IntercompanyClaim {
 /// Who gets what in a [`RecoveryStructure`].
 ///
 /// `total_recovered`, `administrative_cost` of all entities and `outside_equity`
-/// add up to `distributable_value` exactly.
+/// add up to `distributable_value` exactly, and each entity's payments to what it
+/// has and receives.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EntityRecovery {
@@ -259,8 +263,8 @@ pub enum RecoverySourceKind {
     Obligor,
 }
 
-/// Cash of one entity. Each amount is rounded on its own, so a row can be off by a
-/// few minor units.
+/// Cash of one entity. What it has and receives is exactly what it pays, the
+/// surplus included.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EntityOutcome {
@@ -308,7 +312,7 @@ pub struct IntercompanyRecovery {
 /// error if payments that run in a circle do not settle.
 pub fn entity_recovery(structure: &RecoveryStructure) -> Result<EntityRecovery> {
     let network = Network::new(structure)?;
-    let flows = network.settle()?;
+    let flows = network.in_minor_units(structure, &network.settle()?)?;
     network.report(structure, &flows)
 }
 
@@ -348,6 +352,7 @@ struct Claim {
 
 struct Loan {
     lender: usize,
+    borrower: usize,
     amount: Decimal,
 }
 
@@ -522,6 +527,7 @@ impl Network {
                 });
             loans.push(Loan {
                 lender,
+                borrower,
                 amount: owed,
             });
         }
@@ -628,62 +634,106 @@ impl Network {
         Ok((counted, open))
     }
 
+    /// Round every payment to the minor unit so that all rows of the result add up.
+    ///
+    /// Costs come first, then claims, loans and surpluses, each by identifier, so
+    /// the order of the inputs has no effect.
+    fn in_minor_units(&self, structure: &RecoveryStructure, flows: &Flows) -> Result<Flows> {
+        // Nodes: the outside world, then entities, pools and claims by identifier.
+        const OUTSIDE: usize = 0;
+        let mut nodes: Vec<(u8, &str)> = Vec::new();
+        nodes.extend(structure.entities.iter().map(|item| (0, item.id.as_str())));
+        nodes.extend(structure.pools.iter().map(|item| (1, item.id.as_str())));
+        nodes.extend(structure.claims.iter().map(|item| (2, item.id.as_str())));
+        let mut by_id: Vec<usize> = (0..nodes.len()).collect();
+        by_id.sort_by_key(|&index| nodes[index]);
+        let mut number = vec![OUTSIDE; nodes.len()];
+        for (position, index) in by_id.into_iter().enumerate() {
+            number[index] = position + 1;
+        }
+        let payer_node = |payer: usize| number[payer];
+        let claim_node = |claim: usize| number[self.payers.len() + claim];
+
+        let mut result = flows.clone();
+        let mut payments = Vec::new();
+        let costs = result.costs.iter_mut().zip(&mut result.surplus);
+        for (index, ((cost, surplus), payer)) in costs.zip(&self.payers).enumerate() {
+            let node = payer_node(index);
+            let owner = payer.owner.map_or(OUTSIDE, payer_node);
+            payments.push(((0, node, 0), node, OUTSIDE, cost));
+            payments.push(((4, node, 0), node, owner, surplus));
+        }
+        let mut totals = Vec::with_capacity(self.claims.len());
+        for paid in &result.claims {
+            totals.push(paid.iter().try_fold(Decimal::ZERO, |sum, x| add(sum, *x))?);
+        }
+        for (index, total) in totals.iter_mut().enumerate() {
+            let node = claim_node(index);
+            payments.push(((1, node, 0), node, OUTSIDE, total));
+        }
+        for (index, paid) in result.claims.iter_mut().enumerate() {
+            let node = claim_node(index);
+            for (place, amount) in paid.iter_mut().enumerate() {
+                let payer = self.claims[index].payers[place];
+                payments.push(((2, node, place), payer_node(payer), node, amount));
+            }
+        }
+        let mut loans: Vec<_> = structure
+            .intercompany
+            .iter()
+            .zip(&self.loans)
+            .zip(&mut result.loans)
+            .collect();
+        loans.sort_by_key(|((item, _), _)| item.id.as_str());
+        for (place, ((_, loan), paid)) in loans.into_iter().enumerate() {
+            let (from, to) = (payer_node(loan.borrower), payer_node(loan.lender));
+            payments.push(((3, 0, place), from, to, paid));
+        }
+        payments.sort_by_key(|(order, ..)| *order);
+
+        let mut moves: Vec<rounding::Payment> = payments
+            .iter()
+            .map(|(_, from, to, amount)| rounding::Payment {
+                from: *from,
+                to: *to,
+                amount: **amount,
+            })
+            .collect();
+        moves.extend(
+            self.payers
+                .iter()
+                .enumerate()
+                .map(|(index, payer)| rounding::Payment {
+                    from: OUTSIDE,
+                    to: payer_node(index),
+                    amount: payer.own,
+                }),
+        );
+        let rounded =
+            rounding::round_payments(nodes.len() + 1, &moves, u32::from(self.currency.decimals()))?;
+        for ((.., amount), rounded) in payments.into_iter().zip(rounded) {
+            *amount = rounded;
+        }
+        Ok(result)
+    }
+
+    /// Rows of the result, from payments in whole minor units.
     fn report(&self, structure: &RecoveryStructure, flows: &Flows) -> Result<EntityRecovery> {
         let money = |amount: Decimal| Money::from_decimal(amount, self.currency);
-        let total = |amounts: &[Decimal]| -> Result<Decimal> {
-            amounts
-                .iter()
-                .try_fold(Decimal::ZERO, |sum, x| add(sum, *x))
-        };
-        // Rounding noise far below a minor unit must not decide who gets the odd one.
-        let scale = u32::from(self.currency.decimals()) + SETTLED_EXTRA_PLACES / 2;
-        let exact = |amount: Decimal| money(amount.round_dp(scale));
-
-        // Costs, claims and outside equity share the value without a remainder.
-        // Ties go by identifier, so the order of the inputs has no effect.
-        let entities = 0..self.entity_count;
-        let mut parts: Vec<(u8, &str, Money)> = Vec::new();
-        for index in entities.clone() {
-            let id = structure.entities[index].id.as_str();
-            parts.push((0, id, exact(flows.costs[index])));
-            if self.payers[index].owner.is_none() {
-                parts.push((2, id, exact(flows.surplus[index])));
-            }
-        }
-        for (claim, paid) in structure.claims.iter().zip(&flows.claims) {
-            parts.push((1, claim.id.as_str(), exact(total(paid)?)));
-        }
-        parts.sort_by(|left, right| (left.0, left.1).cmp(&(right.0, right.1)));
-        let own: Vec<Decimal> = self.payers.iter().map(|payer| payer.own).collect();
-        let distributable_value = money(total(&own)?);
-        let amounts: Vec<Money> = parts.iter().map(|part| part.2).collect();
-        let rounded: HashMap<(u8, &str), Money> = parts
-            .iter()
-            .zip(distributable_value.round_parts(&amounts)?)
-            .map(|((kind, id, _), amount)| ((*kind, *id), amount))
-            .collect();
-        let part = |kind: u8, id: &str| {
-            rounded
-                .get(&(kind, id))
-                .copied()
-                .ok_or_else(|| Error::Internal(format!("no rounded recovery amount for '{id}'")))
-        };
-
-        let mut outside_equity = Money::zero(self.currency);
-        for index in entities.clone() {
-            if self.payers[index].owner.is_none() {
-                outside_equity =
-                    outside_equity.checked_add(part(2, &structure.entities[index].id)?)?;
-            }
+        let mut distributable_value = Decimal::ZERO;
+        for payer in &self.payers {
+            distributable_value = add(distributable_value, payer.own)?;
         }
 
-        let mut total_recovered = Money::zero(self.currency);
+        let mut total_recovered = Decimal::ZERO;
         let mut claims = Vec::with_capacity(self.claims.len());
         for (index, item) in structure.claims.iter().enumerate() {
-            let recovered = part(1, &item.id)?;
-            total_recovered = total_recovered.checked_add(recovered)?;
-            let amount = money(self.claims[index].amount);
-            let paid: Vec<Money> = flows.claims[index].iter().map(|x| exact(*x)).collect();
+            let mut recovered = Decimal::ZERO;
+            for paid in &flows.claims[index] {
+                recovered = add(recovered, *paid)?;
+            }
+            total_recovered = add(total_recovered, recovered)?;
+            let (amount, recovered) = (money(self.claims[index].amount), money(recovered));
             let names = item
                 .liens
                 .iter()
@@ -702,17 +752,16 @@ impl Network {
                     .then(|| recovered.ratio(amount))
                     .transpose()?,
                 sources: names
-                    .zip(recovered.round_parts(&paid)?)
-                    .map(|((kind, id), amount)| RecoverySource {
+                    .zip(&flows.claims[index])
+                    .map(|((kind, id), paid)| RecoverySource {
                         kind,
                         id: id.clone(),
-                        amount,
+                        amount: money(*paid),
                     })
                     .collect(),
             });
         }
 
-        let cents = |amount: Decimal| exact(amount).round(RoundingMode::Bankers);
         let received = self.received(flows)?;
         let mut from_pools = vec![Decimal::ZERO; self.entity_count];
         for (payer, surplus) in self
@@ -725,9 +774,9 @@ impl Network {
                 from_pools[owner] = add(from_pools[owner], *surplus)?;
             }
         }
+        let mut outside_equity = Decimal::ZERO;
         let mut entity_rows = Vec::with_capacity(self.entity_count);
-        for index in entities {
-            let id = &structure.entities[index].id;
+        for (index, item) in structure.entities.iter().enumerate() {
             let (mut creditors, mut group) = (Decimal::ZERO, Decimal::ZERO);
             for payable in self.payers[index].ranks.values().flatten() {
                 match payable.target {
@@ -737,24 +786,23 @@ impl Network {
                     Target::Loan(loan) => group = add(group, flows.loans[loan])?,
                 }
             }
+            if self.payers[index].owner.is_none() {
+                outside_equity = add(outside_equity, flows.surplus[index])?;
+            }
             entity_rows.push(EntityOutcome {
-                id: id.clone(),
-                assets: cents(add(self.payers[index].own, from_pools[index])?),
-                received: cents(received[index] - from_pools[index]),
-                administrative_cost: part(0, id)?,
-                paid_to_creditors: cents(creditors),
-                paid_intercompany: cents(group),
-                surplus: if self.payers[index].owner.is_none() {
-                    part(2, id)?
-                } else {
-                    cents(flows.surplus[index])
-                },
+                id: item.id.clone(),
+                assets: money(add(self.payers[index].own, from_pools[index])?),
+                received: money(received[index] - from_pools[index]),
+                administrative_cost: money(flows.costs[index]),
+                paid_to_creditors: money(creditors),
+                paid_intercompany: money(group),
+                surplus: money(flows.surplus[index]),
             });
         }
         Ok(EntityRecovery {
-            distributable_value,
-            total_recovered,
-            outside_equity,
+            distributable_value: money(distributable_value),
+            total_recovered: money(total_recovered),
+            outside_equity: money(outside_equity),
             claims,
             entities: entity_rows,
             intercompany: structure
@@ -764,7 +812,7 @@ impl Network {
                 .map(|(index, item)| IntercompanyRecovery {
                     id: item.id.clone(),
                     amount: money(self.loans[index].amount),
-                    recovered: cents(flows.loans[index]),
+                    recovered: money(flows.loans[index]),
                 })
                 .collect(),
         })

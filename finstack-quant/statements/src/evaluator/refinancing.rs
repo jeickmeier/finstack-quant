@@ -4,7 +4,7 @@ use super::EvaluationContext;
 use super::capital_structure_runtime::{Instruments, open_schedule, rebuild_instrument_schedule};
 use crate::capital_structure::oid::OidLedger;
 use crate::capital_structure::period_flows::{
-    period_principal_claims, principal_repaid_on, scheduled_opening_principal,
+    funding_principal, period_principal_claims, principal_repaid_on, scheduled_opening_principal,
 };
 use crate::capital_structure::waterfall::eval_input;
 use crate::capital_structure::{
@@ -218,7 +218,12 @@ fn refinance_one(
             b
         }
     };
-    let principal_repaid = least(net, principal);
+    // A call is paid in full, and below par it costs less than the principal.
+    let principal_repaid = if early {
+        principal
+    } else {
+        least(net, principal)
+    };
     let outcome = RefinancingOutcome {
         status: RefinancingStatus::Issued,
         issued: principal_limit(&issued)?,
@@ -278,8 +283,7 @@ fn end_early(
     let price = match any.downcast_ref::<TermLoan>() {
         Some(loan) => {
             match loan.prepayment_price(schedule, market, date, PrepaymentPurpose::Refinancing)? {
-                // Rounding may leave a make-whole a hair below its floor.
-                Some(price) => price.max(1.0),
+                Some(price) => price,
                 None => return Ok(None),
             }
         }
@@ -306,7 +310,8 @@ struct Funding {
 impl Funding {
     fn read(instrument: &Debt, date: Date, (market, as_of): Projection<'_>) -> Result<Self> {
         let schedule = instrument.raw_cashflow_schedule(market, as_of)?;
-        let zero = Money::zero(principal_limit(instrument)?.currency());
+        let principal = principal_limit(instrument)?;
+        let zero = Money::zero(principal.currency());
         let (mut cash, mut fees) = (zero, zero);
         for flow in schedule
             .get_flows()
@@ -319,6 +324,14 @@ impl Funding {
                 CFKind::Fee => fees = fees.checked_add(flow.get_amount())?,
                 _ => {}
             }
+        }
+        // A bond's schedule starts from its face without a funding row.
+        if !schedule
+            .get_flows()
+            .iter()
+            .any(|flow| funding_principal(flow).is_some())
+        {
+            cash = principal;
         }
         Ok(Self {
             schedule,

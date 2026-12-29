@@ -182,7 +182,7 @@ pub struct RefinancingOutcome {
     pub fees: Money,
     /// Principal of the retired debt paid from the proceeds.
     pub principal_repaid: Money,
-    /// Call premium paid from the proceeds.
+    /// Call premium paid from the proceeds, negative for a call below par.
     pub premium: Money,
     /// Principal due on the date that the proceeds did not cover. It stays an
     /// ordinary claim on the company's cash.

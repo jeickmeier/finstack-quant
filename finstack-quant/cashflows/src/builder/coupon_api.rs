@@ -803,6 +803,22 @@ impl CashFlowBuilder {
         self
     }
 
+    /// Ends the instrument before its maturity and redeems what is outstanding.
+    ///
+    /// Coupon dates, rates, fees and instalments up to the end are those of the
+    /// full term. The period that contains the end stops there. A date on or
+    /// after the maturity has no effect.
+    ///
+    /// # Arguments
+    ///
+    /// * `end` - Last day of the instrument, after the issue date. Principal
+    ///   events may not fall after it. Fixed fees keep their own dates.
+    #[must_use = "builder methods should be chained or terminated with .build(...)"]
+    pub fn early_end(&mut self, end: Date) -> &mut Self {
+        self.early_end = Some(end);
+        self
+    }
+
     /// Selects whether issue funding and maturity redemption notionals are emitted.
     ///
     /// Outstanding still starts at the `principal` initial amount for coupon

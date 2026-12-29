@@ -862,7 +862,7 @@
     },
     "EntityOutcome": {
       "additionalProperties": false,
-      "description": "Cash of one entity. Each amount is rounded on its own, so a row can be off by a\nfew minor units.",
+      "description": "Cash of one entity. What it has and receives is exactly what it pays, the\nsurplus included.",
       "properties": {
         "administrative_cost": {
           "$ref": "#/$defs/Money",

@@ -991,6 +991,10 @@ impl FinancialModelSpec {
             .find(|period| !period.is_actual())
             .map(finstack_quant_core::dates::Period::get_start);
         match (date, forecast_start) {
+            (_, None) => Err(Error::build(format!(
+                "RefinancingSpec: the model has no forecast period in which '{replacement}' could \
+                 be issued. Record a refinancing that already happened on the instruments."
+            ))),
             (Some(date), Some(start)) if date < start => Err(Error::build(format!(
                 "RefinancingSpec: '{replacement}' is issued on {date}, before the forecast starts \
                  on {start}. Record a refinancing that already happened on the instruments."
@@ -1011,8 +1015,11 @@ impl FinancialModelSpec {
             Error::build(format!("{owner}: `metric` '{metric}': {error}"))
         };
         let ast = crate::dsl::parse_formula(metric).map_err(|error| invalid(&error))?;
-        for id in crate::utils::formula::extract_direct_dependencies(&ast) {
-            if !id.as_str().starts_with("cs.") && !self.nodes.contains_key(&id) {
+        // A lagged node is read as well, so it must exist too.
+        for id in crate::utils::formula::extract_all_identifiers(metric)
+            .map_err(|error| invalid(&error))?
+        {
+            if !id.starts_with("cs.") && !self.nodes.contains_key(id.as_str()) {
                 return Err(invalid(&format!("'{id}' is not a node of the model")));
             }
         }

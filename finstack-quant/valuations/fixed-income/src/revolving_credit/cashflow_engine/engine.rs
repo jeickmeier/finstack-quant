@@ -399,8 +399,15 @@ impl<'a> CashflowEngine<'a> {
         let effective_maturity = adjustments
             .accelerated_maturity
             .map_or(facility.maturity, |m| m.min(facility.maturity));
+        // The revolving periods run to the term-out conversion, if there is one.
+        let revolving_end = facility
+            .term_out
+            .as_ref()
+            .map(|spec| spec.conversion_date)
+            .filter(|conversion| effective_maturity <= *conversion);
         let payment_periods = super::super::schedule_projection::build_payment_periods_to(
             facility,
+            revolving_end.unwrap_or(facility.maturity),
             effective_maturity,
         )?;
         let reset_dates =

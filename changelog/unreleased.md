@@ -19,13 +19,25 @@
   row per facility in input order and amounts as money.
 - **Core:** `Money::round_parts` rounds amounts to the minor unit so that they
   add up to a total.
+- **Rounding:** entity recoveries are rounded together, so each entity pays out
+  exactly what it has and receives, and each claim's sources add up to it.
 
 ### Term loans: an early end keeps the repayments before it
 
 - **Fixed:** a term loan whose maturity is brought forward, by a covenant or a
   refinancing, keeps the instalments due before that date. Linear, level-payment
   and weighted plans were spread again over the shorter life, and plans with
-  dates after the new maturity failed.
+  dates after the new maturity failed. Coupon, fee and rate-reset dates before
+  the early end also stay where they were, for term loans and revolvers.
+- **New:** `CashFlowBuilder::early_end` ends a schedule before its maturity, and
+  `build_periods_until` does the same for a list of periods.
+- **Make-whole:** `TermLoan::prepayment_price` never returns a price below the
+  stated call price.
+
+### Statements capital: a bond can be issued on the first day of a period
+
+- **Fixed:** a bond issued on the first day of any period after the first failed
+  with a balance error.
 
 ### Statements capital: refinancing with new debt
 
@@ -93,6 +105,7 @@
 - **`TermLoan::prepayment_price` (Rust):** the clean price per unit of principal
   a borrower pays to prepay on a date.
 - Prepayments of loans without a call schedule, and of revolvers, are unchanged.
+
 ### Valuation results and historical risk
 
 - **Breaking change.** Construct `MarketHistory(base_date, scenarios)` with

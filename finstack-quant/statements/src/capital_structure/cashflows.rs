@@ -382,8 +382,9 @@ pub struct CashflowBreakdown {
 
     /// Call premium paid in cash with the period's prepayments, above the
     /// principal they repaid. It is part of neither `principal_payment` nor
-    /// interest expense. Zero when no premium was owed. Same sign, currency and
-    /// absence rule as [`Self::scheduled_principal`].
+    /// interest expense. Zero when no premium was owed, and negative when a
+    /// refinancing called the debt below par. Same currency and absence rule as
+    /// [`Self::scheduled_principal`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prepayment_premium: Option<Money>,
 

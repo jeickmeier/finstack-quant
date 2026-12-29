@@ -735,8 +735,9 @@ class CashflowBreakdown(TypedDict):
     """
     Call premium paid in cash with the period's prepayments, above the
     principal they repaid. It is part of neither `principal_payment` nor
-    interest expense. Zero when no premium was owed. Same sign, currency and
-    absence rule as [`Self::scheduled_principal`].
+    interest expense. Zero when no premium was owed, and negative when a
+    refinancing called the debt below par. Same currency and absence rule as
+    [`Self::scheduled_principal`].
     """
     principal_advance_reserve: NotRequired[Money | None]
     """
@@ -3043,7 +3044,7 @@ class RefinancingOutcome(TypedDict):
     """
     premium: Money
     """
-    Call premium paid from the proceeds.
+    Call premium paid from the proceeds, negative for a call below par.
     """
     principal_repaid: Money
     """

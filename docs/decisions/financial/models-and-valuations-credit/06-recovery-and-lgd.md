@@ -147,10 +147,14 @@
     Payments can run in a circle, so the rules repeat, starting with no
     payments, until none moves by a millionth of a minor unit. A structure
     that does not settle is an error.
-    Round once, at the end. Costs, claims and outside equity then add up to
-    the distributable value exactly. The largest remainder gets the odd unit,
-    and the identifier decides ties, so the order of the inputs has no
-    effect. A zero claim has no recovery rate.
+    Round once, at the end, and all payments together. Each goes up or down
+    to a whole minor unit so that every claim, every entity and the
+    distributable value add up exactly, with the smallest total change that
+    allows this. Rounding the claims first and their sources after them did
+    not: two payers could then pay a cent more or less than they have. With
+    one payer the largest remainder gets the odd unit. Costs, claims, loans
+    and surpluses in that order, and then the identifier, decide ties, so the
+    order of the inputs has no effect. A zero claim has no recovery rate.
 
 11. **Restore validated state and reconcile actual consumers.** Use
     private immutable model inputs, strict variants and the same

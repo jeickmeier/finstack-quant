@@ -1239,7 +1239,8 @@ impl TermLoan {
             outstanding,
             accrued,
         )?;
-        Ok(Some(clean / outstanding))
+        // The division may round a make-whole a hair below its stated minimum.
+        Ok(Some((clean / outstanding).max(stated)))
     }
 
     /// Amortization of the loan's original issue discount and one-time fees.

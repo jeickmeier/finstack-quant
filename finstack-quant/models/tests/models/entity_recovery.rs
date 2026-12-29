@@ -238,8 +238,11 @@ fn intercompany_loans_may_run_in_a_circle() {
     ];
     let result = solve(&structure);
     assert_eq!(recovered(&result), [96.15, 53.85]);
-    assert_eq!(result.intercompany[0].recovered, usd(53.85));
+    // A has 100 + x and pays y + 96.15. To the cent that needs y - x = 3.85, and the
+    // closest pair is 53.84 and 57.69: 53.85 would not balance.
+    assert_eq!(result.intercompany[0].recovered, usd(53.84));
     assert_eq!(result.intercompany[1].recovered, usd(57.69));
+    assert_balanced(&result, "circle");
 }
 
 #[test]
@@ -266,6 +269,57 @@ fn one_entity_pays_by_rank_and_keeps_every_cent() {
     assert_eq!(recovered(&surplus), [20.0, 30.0, 0.0]);
     assert_eq!(surplus.outside_equity, usd(25.0));
     assert_eq!(surplus.claims[2].recovery_rate, None);
+}
+
+/// Every claim's sources, every entity's cash and the group total add up exactly.
+fn assert_balanced(result: &EntityRecovery, what: &str) {
+    let sum = |amounts: Vec<Money>| usd(0.0).checked_sum_exact(amounts).expect("sum");
+    for row in &result.claims {
+        let paid = sum(row.sources.iter().map(|source| source.amount).collect());
+        assert_eq!(paid, row.recovered, "{what}: claim {}", row.id);
+    }
+    for row in &result.entities {
+        let uses = sum(vec![
+            row.administrative_cost,
+            row.paid_to_creditors,
+            row.paid_intercompany,
+            row.surplus,
+        ]);
+        let has = sum(vec![row.assets, row.received]);
+        assert_eq!(has, uses, "{what}: entity {}", row.id);
+    }
+}
+
+/// Two entities with one cent each. Half cents from both must not become a whole
+/// cent twice at one of them.
+#[test]
+fn no_entity_pays_a_cent_it_does_not_have() {
+    let cents = || vec![entity("A", 0.01, None), entity("B", 0.01, None)];
+    let both = solve(&group(
+        cents(),
+        ["one", "two"]
+            .map(|id| claim(id, 0.01, vec![owes("A", 1), owes("B", 1)]))
+            .into(),
+    ));
+    assert_eq!(recovered(&both), [0.01, 0.01]);
+    assert_balanced(&both, "shared obligors");
+
+    // Thirds of a cent: one claim on each entity gets it, and it is the first.
+    let thirds = solve(&group(
+        cents(),
+        [
+            ("a", "A"),
+            ("b", "A"),
+            ("c", "A"),
+            ("d", "B"),
+            ("e", "B"),
+            ("f", "B"),
+        ]
+        .map(|(id, obligor)| claim(id, 1.0, vec![owes(obligor, 1)]))
+        .into(),
+    ));
+    assert_eq!(recovered(&thirds), [0.01, 0.0, 0.0, 0.01, 0.0, 0.0]);
+    assert_balanced(&thirds, "separate obligors");
 }
 
 #[derive(serde::Deserialize)]
@@ -391,7 +445,7 @@ fn references() -> Vec<ReferenceCase> {
 
 #[test]
 fn random_groups_match_the_independent_references() {
-    // Within two cents: rounding shares the cents among claims, costs and equity.
+    // Within two cents: a claim sums payments that are each rounded to a cent.
     let near = |actual: Money, expected: &str, what: String| {
         let expected: f64 = expected.parse().expect("number");
         assert!(
@@ -418,6 +472,7 @@ fn random_groups_match_the_independent_references() {
             .checked_sum_exact(result.entities.iter().map(|row| row.administrative_cost))
             .expect("costs");
         near(costs, &case.expected.costs, format!("group {index} costs"));
+        assert_balanced(&result, &format!("group {index}"));
         // Nothing is lost to rounding.
         assert_eq!(
             result

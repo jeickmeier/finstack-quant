@@ -1100,8 +1100,9 @@ impl Money {
         );
         let mut left_over =
             self.checked_sub(Self::zero(self.currency).checked_sum(rounded.iter().copied())?)?;
-        for (_, index) in remainders {
-            if left_over.amount < unit.amount {
+        // A part without a remainder is already a whole unit and stays as it is.
+        for (remainder, index) in remainders {
+            if remainder.is_zero() || left_over.amount < unit.amount {
                 break;
             }
             rounded[index] = rounded[index].checked_add(unit)?;

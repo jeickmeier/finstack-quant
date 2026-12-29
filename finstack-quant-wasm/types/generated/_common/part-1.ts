@@ -11173,8 +11173,8 @@ export interface DrcPosition {
   seniority: DrcSeniority;
 }
 /**
- * Cash of one entity. Each amount is rounded on its own, so a row can be off by a
- * few minor units.
+ * Cash of one entity. What it has and receives is exactly what it pays, the
+ * surplus included.
  */
 export interface EntityOutcome {
   /**

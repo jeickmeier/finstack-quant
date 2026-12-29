@@ -1203,7 +1203,7 @@
     },
     "EntityOutcome": {
       "additionalProperties": false,
-      "description": "Cash of one entity. Each amount is rounded on its own, so a row can be off by a\nfew minor units.",
+      "description": "Cash of one entity. What it has and receives is exactly what it pays, the\nsurplus included.",
       "properties": {
         "administrative_cost": {
           "$ref": "#/$defs/Money",
@@ -1247,7 +1247,7 @@
     },
     "EntityRecovery": {
       "additionalProperties": false,
-      "description": "Who gets what in a [`RecoveryStructure`].\n\n`total_recovered`, `administrative_cost` of all entities and `outside_equity`\nadd up to `distributable_value` exactly.",
+      "description": "Who gets what in a [`RecoveryStructure`].\n\n`total_recovered`, `administrative_cost` of all entities and `outside_equity`\nadd up to `distributable_value` exactly, and each entity's payments to what it\nhas and receives.",
       "properties": {
         "claims": {
           "description": "One row per claim, in input order.",

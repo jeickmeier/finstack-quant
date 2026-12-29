@@ -4,7 +4,8 @@
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowSchedule, CouponType, FloatingLegCompounding, FloatingRateSpec,
-    OvernightIndexConstraintApplication, PrepaymentApplicationOrder, RateSpec,
+    LevelPaymentResetPolicy, OvernightIndexConstraintApplication, PrepaymentApplicationOrder,
+    RateSpec,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -1479,4 +1480,121 @@ fn an_early_end_does_not_apply_a_prepayment_twice() {
             "{order:?}"
         );
     }
+}
+
+/// The interest dates and amounts before an early end are the contractual ones,
+/// whichever end the odd period is at. The last period runs from the last coupon to
+/// 1 April 2026: 100 at 10% for 90 days on 30/360.
+#[test]
+fn an_early_end_does_not_move_the_coupons_before_it() {
+    let end = date!(2026 - 04 - 01);
+    for (issue, stub, first) in [
+        // 136 days from 15 February to 1 July.
+        (date!(2025 - 02 - 15), StubKind::ShortFront, 34.0 / 9.0),
+        (date!(2025 - 01 - 01), StubKind::None, 5.0),
+        (date!(2025 - 01 - 01), StubKind::ShortBack, 5.0),
+    ] {
+        let mut loan = semiannual_loan(CouponType::Cash);
+        loan.issue_date = issue;
+        loan.maturity = date!(2027 - 01 - 01);
+        loan.stub = stub;
+        let ended = loan
+            .cashflow_schedule_with_adjustments(
+                &MarketContext::new(),
+                issue,
+                &LoanScheduleAdjustments {
+                    accelerated_maturity: Some(end),
+                    ..Default::default()
+                },
+            )
+            .unwrap_or_else(|error| panic!("{stub:?}: {error}"));
+        let coupons: Vec<(Date, f64)> = ended
+            .get_flows()
+            .iter()
+            .filter(|flow| matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub))
+            .map(|flow| (flow.get_date(), flow.get_amount().amount()))
+            .collect();
+        let expected = [
+            (date!(2025 - 07 - 01), first),
+            (date!(2026 - 01 - 01), 5.0),
+            (end, 2.5),
+        ];
+        assert_eq!(coupons.len(), expected.len(), "{stub:?}: {coupons:?}");
+        for ((on, amount), (expected_on, expected_amount)) in coupons.into_iter().zip(expected) {
+            assert_eq!(on, expected_on, "{stub:?}");
+            assert_close(amount, expected_amount);
+        }
+        assert_close(total(&ended, &[CFKind::Notional], end), 100.0);
+    }
+}
+
+/// The fixed payment that leaves 100 after four half years, one at 5% and three at
+/// 6%, is (105 x 1.06^3 - 100) / (1.06^3 + 1.06^2 + 1.06 + 1) = 5.7277. It repays
+/// 0.7277 on 1 July and is 0.2286 short of the 5.9563 of interest on 1 January,
+/// which the loan takes on. Worked at 40 digits outside the engine.
+#[test]
+fn an_early_end_repays_interest_that_was_added_to_the_loan() {
+    let mut loan = semiannual_loan(CouponType::Cash);
+    loan.maturity = date!(2027 - 01 - 01);
+    loan.amortization = AmortizationSpec::LevelPayment {
+        start: None,
+        end: None,
+        final_notional: Some(usd(100.0)),
+        amortization_periods: None,
+        reset_policy: LevelPaymentResetPolicy::FixedPaymentNegativeAmort,
+    };
+    let end = date!(2026 - 04 - 01);
+    let ended = loan
+        .cashflow_schedule_with_adjustments(
+            &MarketContext::new(),
+            loan.issue_date,
+            &LoanScheduleAdjustments {
+                margin_steps: &[MarginStep {
+                    date: date!(2025 - 07 - 01),
+                    delta_bp: dec!(200),
+                }],
+                accelerated_maturity: Some(end),
+                ..Default::default()
+            },
+        )
+        .expect("ended loan");
+    assert_close(
+        capitalized(&ended, date!(2026 - 01 - 01)),
+        0.228_591_492_373,
+    );
+    let repaid = total(&ended, &[CFKind::Amortization, CFKind::Notional], end);
+    assert_close(repaid, 99.500_847_617_254);
+}
+
+/// A revolver pays the same interest and fees on the same dates before an early
+/// end. Its first period starts in the middle of a quarter.
+#[test]
+fn an_early_end_does_not_move_the_payments_of_a_revolver() {
+    let kinds = [CFKind::Fixed, CFKind::CommitmentFee, CFKind::UsageFee];
+    let mut facility = revolver(Vec::new());
+    facility.issue_date = date!(2025 - 02 - 15);
+    facility.business_day_convention = BusinessDayConvention::Unadjusted;
+    let end = date!(2025 - 08 - 15);
+    let paid = |accelerated_maturity| -> Vec<(Date, CFKind, Money)> {
+        facility
+            .cashflow_schedule_with_adjustments(
+                &MarketContext::new(),
+                facility.issue_date,
+                &LoanScheduleAdjustments {
+                    accelerated_maturity,
+                    ..Default::default()
+                },
+            )
+            .expect("schedule")
+            .get_flows()
+            .iter()
+            .filter(|flow| kinds.contains(&flow.get_kind()) && flow.get_date() < end)
+            .map(|flow| (flow.get_date(), flow.get_kind(), flow.get_amount()))
+            .collect()
+    };
+    let contractual = paid(None);
+    let mut dates: Vec<Date> = contractual.iter().map(|row| row.0).collect();
+    dates.dedup();
+    assert_eq!(dates, [date!(2025 - 04 - 01), date!(2025 - 07 - 01)]);
+    assert_eq!(paid(Some(end)), contractual);
 }

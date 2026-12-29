@@ -886,7 +886,7 @@
               "type": "null"
             }
           ],
-          "description": "Call premium paid in cash with the period's prepayments, above the\nprincipal they repaid. It is part of neither `principal_payment` nor\ninterest expense. Zero when no premium was owed. Same sign, currency and\nabsence rule as [`Self::scheduled_principal`]."
+          "description": "Call premium paid in cash with the period's prepayments, above the\nprincipal they repaid. It is part of neither `principal_payment` nor\ninterest expense. Zero when no premium was owed, and negative when a\nrefinancing called the debt below par. Same currency and absence rule as\n[`Self::scheduled_principal`]."
         },
         "principal_advance_reserve": {
           "anyOf": [
@@ -3506,7 +3506,7 @@
         },
         "premium": {
           "$ref": "#/$defs/Money",
-          "description": "Call premium paid from the proceeds."
+          "description": "Call premium paid from the proceeds, negative for a call below par."
         },
         "principal_repaid": {
           "$ref": "#/$defs/Money",
