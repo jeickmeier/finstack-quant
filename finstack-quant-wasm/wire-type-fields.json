@@ -1325,6 +1325,7 @@
     "lc_outstanding",
     "mandatory_prepayment",
     "opening_balance",
+    "prepayment_premium",
     "principal_advance_reserve",
     "principal_arrears",
     "principal_payment",
@@ -3091,7 +3092,7 @@
     "scale",
     "spec"
   ],
-  "DistributionGateSpec": ["condition", "trap_sweep_facilities"],
+  "DistributionGateSpec": ["condition", "trap_sweep_facilities", "trap_sweep_price"],
   "DistributionParams": [
     "correlation",
     "correlation_with",
@@ -3285,6 +3286,7 @@
     "deductions",
     "facilities",
     "payment_lag_days",
+    "price",
     "step_down",
     "sweep_fraction"
   ],
@@ -7255,9 +7257,18 @@
   ],
   "PrepaymentApplicationOrder": [],
   "PrepaymentModelSpec": ["curve"],
-  "PrepaymentOutcome": ["carried", "kind", "paid", "requested", "unpaid"],
+  "PrepaymentOutcome": [
+    "carried",
+    "kind",
+    "not_callable",
+    "paid",
+    "premium",
+    "requested",
+    "unpaid"
+  ],
   "PrepaymentPenalty": ["kind"],
-  "PrepaymentSpec": ["amount", "facilities"],
+  "PrepaymentPrice": [],
+  "PrepaymentSpec": ["amount", "facilities", "price"],
   "PriceCurveKind": [],
   "PriceCurveOptions": [
     "baseDate",
@@ -7873,6 +7884,7 @@
     "id",
     "opening_balance",
     "release_excess",
+    "sweep_trapped_price",
     "sweep_trapped_to",
     "target"
   ],
@@ -8653,6 +8665,7 @@
   "StatementEvalStats": ["eval_time_ms", "num_nodes", "num_periods", "parallel", "warnings"],
   "StatementProceedsSweepSpec": [
     "facilities",
+    "price",
     "proceeds_expression",
     "reinvestment_expression",
     "rule"

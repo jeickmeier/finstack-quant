@@ -83,6 +83,7 @@ fn test_execute_waterfall_applies_ecf_sweep_and_updates_state() {
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -598,6 +599,7 @@ fn test_ecf_sweep_deducts_fees_before_sweep_fraction() {
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -650,6 +652,7 @@ fn test_ecf_sweep_request_is_rounded_to_the_minor_unit() {
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -728,6 +731,7 @@ fn test_execute_waterfall_conserves_sweep_across_multiple_instruments() {
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -909,6 +913,7 @@ fn test_sweep_before_amortization_does_not_produce_negative_balance() {
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -976,6 +981,7 @@ fn test_ecf_defaults_cash_interest_from_contractual_flows() {
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -1042,6 +1048,7 @@ fn a_negative_interest_claim_is_rejected() {
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -1431,6 +1438,7 @@ fn mandatory_and_sweep_rungs_apply_independently() {
         mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {
             amount: "mandatory".into(),
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
+            price: None,
         }),
         ecf_sweep: Some(EcfSweepSpec {
             cash_measure: "ebitda".into(),
@@ -1444,6 +1452,7 @@ fn mandatory_and_sweep_rungs_apply_independently() {
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -1507,10 +1516,12 @@ fn principal_components_sum_to_principal_payment() {
         mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {
             amount: "mandatory".into(),
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
+            price: None,
         }),
         voluntary_prepayment: Some(crate::capital_structure::PrepaymentSpec {
             amount: "voluntary".into(),
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
+            price: None,
         }),
         ecf_sweep: Some(EcfSweepSpec {
             cash_measure: "ebitda".into(),
@@ -1524,6 +1535,7 @@ fn principal_components_sum_to_principal_payment() {
             facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL-1".into()]),
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         pik_toggle: None,
         ..Default::default()
@@ -1625,6 +1637,7 @@ fn the_waterfall_reports_its_postings_and_pik_request() {
         mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {
             amount: "200".into(),
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
+            price: None,
         }),
         ..Default::default()
     };

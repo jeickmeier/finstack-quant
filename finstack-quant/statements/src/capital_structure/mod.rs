@@ -28,8 +28,8 @@
 //! ## Limitations
 //! - Waterfall allocation is pro-rata inside each payment class, walking class
 //!   rank. Empty `payment_classes` is one implicit class (see `WaterfallSpec`).
-//! - Prepayment penalties, call premiums, and original issue discount (OID)
-//!   are not modeled: prepayments apply at par and no OID accretion occurs.
+//! - Original issue discount (OID) accretion is not modeled. A prepayment is
+//!   made at par or at the loan's call price, as `PrepaymentPrice` elects.
 //!
 //! ## Example
 //! ```
@@ -134,13 +134,14 @@ pub use period_flows::{
 pub(crate) use principal::PrincipalClaim;
 pub use selector::{CsComponent, CsScope};
 pub(crate) use state::CapitalStructureState;
-pub(crate) use waterfall_spec::reject_pool_output_dependence;
 pub use waterfall_spec::{
     CashTrapSpec, CashTrapTrigger, DistributionGateSpec, EcfStepDownSpec, EcfSweepSpec,
     EcfSweepTier, EcfTerm, FacilitySelection, PaymentClassSpec, PaymentPriority, PikElectionSpec,
-    PikToggleSpec, PreSweepLeverageSpec, PrepaymentSpec, ReserveSpec, ReserveTargetSpec,
-    RevolverLiquiditySpec, StatementProceedsSweepSpec, WaterfallSpec, default_priority_of_payments,
+    PikToggleSpec, PreSweepLeverageSpec, PrepaymentPrice, PrepaymentSpec, ReserveSpec,
+    ReserveTargetSpec, RevolverLiquiditySpec, StatementProceedsSweepSpec, WaterfallSpec,
+    default_priority_of_payments,
 };
+pub(crate) use waterfall_spec::{PrepaymentTerms, reject_pool_output_dependence};
 
 #[cfg(test)]
 mod tests;

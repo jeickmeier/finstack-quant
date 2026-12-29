@@ -28,8 +28,9 @@ class EcfSweepSpec:
         ECF     = cash_measure - sum(deductions) + sum(credits)
         request = sweep_fraction * ECF   when ECF is positive, otherwise zero
 
-    The request is paid at par from the cash the earlier priorities left, up to
-    the eligible principal net of reserves. It is sized, paid and applied to
+    The request is principal, paid from the cash the earlier priorities left, up
+    to the eligible principal net of reserves. ``price`` elects whether a call
+    premium is paid on top of it. It is sized, paid and applied to
     principal in the same reporting period.
 
     Examples
@@ -54,6 +55,7 @@ class EcfSweepSpec:
         facilities: str | Mapping[str, list[str]],
         deductions: list[Mapping[str, str]] = ...,
         credits: list[Mapping[str, str]] = ...,
+        price: str | None = None,
         payment_lag_days: int | None = None,
         step_down: EcfStepDownSpec | None = None,
     ) -> None:
@@ -84,6 +86,12 @@ class EcfSweepSpec:
         credits : list[Mapping[str, str]], default []
             Terms added to the cash measure, in the same form. No expression
             may depend on a same-period ``cs`` component.
+        price : str or None, default None
+            What a repaid loan costs: ``"at_par"`` or ``"call_schedule"``, the
+            loan's own call price on the last day of the period, with the
+            premium paid on top of the principal swept. Required when an
+            elected term loan has a call schedule. A loan without one, and a
+            revolver, is repaid at par either way.
         payment_lag_days : int or None, default None
             Days from the close of the measured period to the date the sweep
             is due. When set, the measured amount is a dated obligation: it
@@ -252,6 +260,24 @@ class EcfSweepSpec:
         ------
         ValueError
             If the stored selection cannot be serialized.
+        """
+        ...
+
+    @property
+    def price(self) -> str | None:
+        """
+        What a loan repaid by the sweep costs.
+
+        Returns
+        -------
+        str | None
+            ``"at_par"``, ``"call_schedule"``, or ``None`` when no price is
+            stated.
+
+        Raises
+        ------
+        ValueError
+            If the stored price cannot be serialized.
         """
         ...
 
@@ -707,14 +733,19 @@ class WaterfallSpec:
             Intra-category seniority classes; empty is one implicit class
             (pro-rata across all instruments).
         mandatory_prepayment : PrepaymentSpec | None, default None
-            The at-par mandatory prepayment, ``{"amount": node_or_formula,
-            "facilities": "all_eligible" | {"named": [...]}}``. The amount is
-            the non-negative request per period in the waterfall currency; a
-            negative request fails the period. Required when
+            The mandatory prepayment, ``{"amount": node_or_formula,
+            "facilities": "all_eligible" | {"named": [...]}, "price":
+            "at_par" | "call_schedule"}``. The amount is the non-negative
+            principal requested per period in the waterfall currency; a
+            negative request fails the period. ``price`` is what a repaid loan
+            costs: ``"call_schedule"`` pays the loan's own call price on the
+            last day of the period, the premium on top of the principal, and
+            skips a loan that cannot be called yet. It is required when an
+            elected term loan has a call schedule. Required when
             ``mandatory_prepayment`` is a listed priority, and invalid without
             it.
         voluntary_prepayment : PrepaymentSpec | None, default None
-            The at-par voluntary prepayment, in the same form. Required when
+            The voluntary prepayment, in the same form. Required when
             ``voluntary_prepayment`` is a listed priority, and invalid without
             it.
         minimum_cash_node : str | None, default None
@@ -722,7 +753,8 @@ class WaterfallSpec:
             retained before discretionary equity distributions (and targeted by
             dynamic revolver draws/repayments when ``revolver_liquidity`` is set).
         distribution_gate : Mapping[str, Any] | None, default None
-            Optional restricted-payments gate (``{"condition": ..., "trap_sweep_facilities": ...}``)
+            Optional restricted-payments gate (``{"condition": ..., "trap_sweep_facilities": ...,
+            "trap_sweep_price": ...}``)
             blocking equity distributions whenever ``condition`` evaluates false.
         revolver_liquidity : Mapping[str, Any] | None, default None
             Optional dynamic revolver auto-draw / auto-repay specification
@@ -733,13 +765,14 @@ class WaterfallSpec:
             or cash-trap reserve) funded and released at the ``reserve``
             priority. Each entry configures ``id``, ``target``, optional
             ``initial_balance``, ``allow_debt_service_draw``,
-            ``release_excess``, and optional ``cash_trap``.
+            ``release_excess``, and optional ``cash_trap``,
+            ``sweep_trapped_to`` and ``sweep_trapped_price``.
         proceeds_sweeps : list[Mapping[str, Any]], default []
             Optional event-driven mandatory proceeds sweeps (asset disposals,
             debt/equity issuances, insurance/condemnation recoveries,
             extraordinary receipts) executed at ``mandatory_prepayment``. Each
             entry configures ``rule``, ``proceeds_expression``, optional
-            ``reinvestment_expression``, and ``facilities``.
+            ``reinvestment_expression``, ``facilities`` and ``price``.
 
         Raises
         ------
@@ -884,12 +917,13 @@ class WaterfallSpec:
     @property
     def mandatory_prepayment(self) -> dict[str, Any] | None:
         """
-        The mandatory prepayment's amount and eligible facilities.
+        The mandatory prepayment's amount, eligible facilities and price.
 
         Returns
         -------
         dict[str, Any] | None
-            ``{"amount": ..., "facilities": ...}``, or ``None`` when that
+            ``{"amount": ..., "facilities": ..., "price": ...}``, with
+            ``price`` present only when one is stated, or ``None`` when that
             priority is unused.
 
         Raises
@@ -902,12 +936,13 @@ class WaterfallSpec:
     @property
     def voluntary_prepayment(self) -> dict[str, Any] | None:
         """
-        The voluntary prepayment's amount and eligible facilities.
+        The voluntary prepayment's amount, eligible facilities and price.
 
         Returns
         -------
         dict[str, Any] | None
-            ``{"amount": ..., "facilities": ...}``, or ``None`` when that
+            ``{"amount": ..., "facilities": ..., "price": ...}``, with
+            ``price`` present only when one is stated, or ``None`` when that
             priority is unused.
 
         Raises
@@ -926,7 +961,7 @@ class WaterfallSpec:
         -------
         dict[str, Any] | None
             Serialized ``DistributionGateSpec`` (``condition`` and optional
-            ``trap_sweep_facilities``), or ``None`` when ungated.
+            ``trap_sweep_facilities`` and ``trap_sweep_price``), or ``None`` when ungated.
 
         Raises
         ------
@@ -1213,10 +1248,13 @@ class CapitalStructureCashflows(_FactoryOnly):
         dict[str, list[dict[str, Any]]]
             Period id to the period's prepayments in priority order, each
             ``{"kind": "mandatory_prepayment" | "voluntary_prepayment" |
-            "sweep", "requested": money, "paid": money, "unpaid": money,
-            "carried": money}`` with money as ``{"amount": ..., "currency":
-            ...}``. ``paid`` is the request limited by the cash left and the
-            eligible principal net of reserves; ``carried`` is the part of
+            "sweep", "requested": money, "paid": money, "premium": money,
+            "unpaid": money, "carried": money}`` with money as ``{"amount":
+            ..., "currency": ...}``. ``paid`` is principal: the request limited
+            by the eligible principal net of reserves and by the cash left,
+            which must also pay ``premium``, the call premium. ``not_callable``
+            lists the elected loans skipped because their call schedule has no
+            price yet, and is absent when there are none. ``carried`` is the part of
             ``unpaid`` carried as arrears: all of it for a sweep with
             ``payment_lag_days``, zero otherwise.
             Empty unless a waterfall with a prepayment priority ran.
@@ -1253,9 +1291,9 @@ class CapitalStructureCashflows(_FactoryOnly):
         The value of the waterfall's ``available_cash_node``, in the
         waterfall's currency; a negative pool is a funding shortfall and
         allocates as zero. It reconciles the period's uses exactly:
-        ``fees + cash interest + principal_payment + reserve_funding +
-        equity_distribution + retained_cash == available_cash + revolver_draws +
-        reserve_release``.
+        ``fees + cash interest + principal_payment + prepayment_premium +
+        reserve_funding + equity_distribution + retained_cash ==
+        available_cash + revolver_draws + reserve_release``.
 
         This property does not raise.
 
@@ -1394,7 +1432,8 @@ class CapitalStructureCashflows(_FactoryOnly):
             ``net_interest_expense_cash`` (cash expense less cash income),
             ``principal_payment`` and its parts ``scheduled_principal``,
             ``mandatory_prepayment``, ``voluntary_prepayment`` and
-            ``sweep_prepayment``, ``scheduled_cash_interest_due`` and
+            ``sweep_prepayment``, ``prepayment_premium`` (call premium paid on
+            top of the principal), ``scheduled_cash_interest_due`` and
             ``scheduled_principal_due`` (scheduled service recognized once on
             its contractual due date, paid or not), ``fees``,
             ``opening_balance``,
@@ -1522,7 +1561,8 @@ class CapitalStructureCashflows(_FactoryOnly):
             ``scheduled_principal``, ``mandatory_prepayment``,
             ``sweep_prepayment`` and ``voluntary_prepayment``. The four
             source rows sum to the ``principal_payment`` row, so do not add
-            them together. The last evaluator-produced rows are
+            them together. ``prepayment_premium`` is cash paid on top of the
+            ``principal_payment`` row. The last evaluator-produced rows are
             ``interest_arrears`` (cash interest due and unpaid at the close),
             ``principal_pending``, ``principal_arrears`` and
             ``principal_advance_reserve``.

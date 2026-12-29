@@ -10318,7 +10318,7 @@ export interface StatementsNamespace {
    * payment priorities; incomplete available-cash priorities; invalid PIK,
    * payment-class, prepayment, or ECF-sweep settings; or failure to serialize
    * the validated waterfall.
-   * @param json - Canonical JSON string for a `WaterfallSpec`, including `available_cash_node` and optional `priority_of_payments`, `ecf_sweep`, `pik_toggle`, `payment_classes`, `mandatory_prepayment`, and `voluntary_prepayment` (each `{amount, facilities}`).
+   * @param json - Canonical JSON string for a `WaterfallSpec`, including `available_cash_node` and optional `priority_of_payments`, `ecf_sweep`, `pik_toggle`, `payment_classes`, `mandatory_prepayment`, and `voluntary_prepayment` (each `{amount, facilities, price}`). A prepayment's `price` is `"at_par"` or `"call_schedule"` (the loan's own call price on the last day of the period, paid as a premium on top of the principal); the reserve and distribution-gate sweeps take it as `sweep_trapped_price` and `trap_sweep_price`.
    * @returns Canonical waterfall JSON after schema validation.
    */
   readonly validateWaterfallSpecJson: typeof wasm.validateWaterfallSpecJson;
@@ -10335,7 +10335,7 @@ export interface StatementsNamespace {
    * outside `[0.0, 1.0]`, an empty cash measure or input expression, an empty
    * or repeated named facility, or failure to serialize the validated
    * ECF-sweep specification.
-   * @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_fraction` (decimal fraction in `[0, 1]`) and `facilities` (`"all_eligible"` or `{named: [...]}`).
+   * @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_fraction` (decimal fraction in `[0, 1]`), `facilities` (`"all_eligible"` or `{named: [...]}`) and optional `price` (`"at_par"` or `"call_schedule"`), required in a model when an elected term loan has a call schedule.
    * @returns Canonical ECF-sweep JSON after schema validation.
    */
   readonly validateEcfSweepSpecJson: typeof wasm.validateEcfSweepSpecJson;
@@ -11125,8 +11125,8 @@ export interface StatementsNamespace {
    *
    * * `cashflows_json` - Capital-structure cashflows object or its serialized JSON.
    * * `component` - One of `interest_expense` (cash plus PIK), `interest_expense_cash`,
-   *   `interest_expense_pik`, `interest_income`, `principal_payment`, `debt_balance`,
-   *   `fees`, `accrued_interest` (cash interest earned and not yet due),
+   *   `interest_expense_pik`, `interest_income`, `principal_payment`,
+   *   `prepayment_premium`, `debt_balance`, `fees`, `accrued_interest` (cash interest earned and not yet due),
    *   `interest_arrears` (cash interest due and unpaid), `principal_pending`,
    *   `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`. Flows are positive payment/receipt magnitudes;
    *   debt balance is closing principal. Rate hedges have zero debt balance and
@@ -11145,7 +11145,7 @@ export interface StatementsNamespace {
    * with no data for the period (including a consolidated total that could not
    * be formed), or a component the breakdown does not record.
    * @param cashflowsJson - Capital-structure cashflows object or its serialized JSON.
-   * @param component - One of `interest_expense` (cash plus PIK), `interest_expense_cash`, `interest_expense_pik`, `interest_income`, `net_interest_expense_cash`, `principal_payment` and its parts `scheduled_principal`, `mandatory_prepayment`, `voluntary_prepayment` and `sweep_prepayment`, `scheduled_cash_interest_due` and `scheduled_principal_due` (scheduled service recognized once on its contractual due date, paid or not), `fees`, `opening_balance`, `debt_balance`, `accrued_interest`, `interest_arrears`, `principal_pending`, `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`. Flows are positive magnitudes; balances are period-close economic principal.
+   * @param component - One of `interest_expense` (cash plus PIK), `interest_expense_cash`, `interest_expense_pik`, `interest_income`, `net_interest_expense_cash`, `principal_payment` and its parts `scheduled_principal`, `mandatory_prepayment`, `voluntary_prepayment` and `sweep_prepayment`, `prepayment_premium` (call premium paid on top of the principal), `scheduled_cash_interest_due` and `scheduled_principal_due` (scheduled service recognized once on its contractual due date, paid or not), `fees`, `opening_balance`, `debt_balance`, `accrued_interest`, `interest_arrears`, `principal_pending`, `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`. Flows are positive magnitudes; balances are period-close economic principal.
    * @param instrumentOrTotal - The scope: an instrument identifier for its native-currency amount, `total` for the consolidated total in the reporting currency, or `total.<CCY>` (for example `total.EUR`) for the total of the instruments in one native currency. This lookup performs no FX.
    * @param periodId - Reporting-period label such as `2025Q1` present in the result.
    */

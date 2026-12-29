@@ -406,6 +406,10 @@ export type FinancialStatementInstrument =
       type: "swaption";
     };
 /**
+ * What a prepayment costs the borrower.
+ */
+export type PrepaymentPrice = "at_par" | "call_schedule";
+/**
  * One elected deduction from, or credit to, the excess-cash-flow measure.
  */
 export type EcfTerm =
@@ -1014,7 +1018,8 @@ export interface CapitalStructureCashflows {
    * Only populated for periods in which a waterfall ran; empty for models
    * without a waterfall and for JSON written before this field existed.
    * Reconciles the period's uses:
-   * `fees + cash interest + principal + equity_distribution + retained_cash == available_cash`.
+   * `fees + cash interest + principal + prepayment premium + reserve funding +
+   * equity_distribution + retained_cash == available_cash`.
    */
   available_cash?: {
     [k: string]: _common.Money;
@@ -1062,8 +1067,8 @@ export interface CapitalStructureCashflows {
    *
    * Only populated for periods in which a waterfall ran. With the
    * per-period allocations,
-   * `fees + cash interest + principal + equity + retained == available cash`
-   * exactly.
+   * `fees + cash interest + principal + prepayment premium + reserve funding +
+   * equity + retained == available cash` exactly.
    */
   equity_distribution?: {
     [k: string]: _common.Money;
@@ -1263,6 +1268,13 @@ export interface CashflowBreakdown {
    */
   opening_balance?: _common.Money | null;
   /**
+   * Call premium paid in cash with the period's prepayments, above the
+   * principal they repaid. It is part of neither `principal_payment` nor
+   * interest expense. Zero when no premium was owed. Same sign, currency and
+   * absence rule as [`Self::scheduled_principal`].
+   */
+  prepayment_premium?: _common.Money | null;
+  /**
    * Face already paid for whose reduction takes effect after the period
    * close. It is still part of `debt_balance` and is reserved from further
    * prepayment until then. Positive amount in the breakdown's currency;
@@ -1397,12 +1409,23 @@ export interface PrepaymentOutcome {
    */
   kind: PaymentPriority;
   /**
-   * Cash paid at par: the request limited by the cash the earlier
-   * priorities left and by the eligible principal net of reserves.
+   * Elected loans with principal outstanding that were skipped because their
+   * call schedule has no provision in force on the payment date.
+   */
+  not_callable?: string[];
+  /**
+   * Principal repaid: the request limited by the eligible principal net of
+   * reserves and by the cash the earlier priorities left, which must also
+   * pay `premium`.
    */
   paid: _common.Money;
   /**
-   * Amount the priority requested: the mandatory or voluntary amount, or
+   * Call premium paid in cash on top of `paid`, each loan's rounded to the
+   * currency's minor unit. Zero for a prepayment at par.
+   */
+  premium: _common.Money;
+  /**
+   * Principal the priority requested: the mandatory or voluntary amount, or
    * the sweep fraction of positive excess cash flow.
    */
   requested: _common.Money;
@@ -1518,9 +1541,8 @@ export interface DebtInstrumentSpec {
  *   category is single-class pro-rata (today's behavior). When classes are
  *   set, each category walks unique ranks and allocates pro-rata inside a
  *   class before the next class sees remaining cash.
- * - **Prepayment penalties, call premiums, and original issue discount (OID)
- *   are unsupported.** Prepayments (sweep, mandatory, voluntary) are applied
- *   at par with no penalty or premium, and no OID accretion is modeled.
+ * - **Original issue discount (OID) accretion is not modeled.** A prepayment
+ *   is made at par or at the loan's call price, as [`PrepaymentPrice`] elects.
  */
 export interface WaterfallSpec {
   /**
@@ -1551,7 +1573,7 @@ export interface WaterfallSpec {
    */
   ecf_sweep?: EcfSweepSpec | null;
   /**
-   * The at-par mandatory prepayment: its amount and eligible facilities.
+   * The mandatory prepayment: its amount, eligible facilities and price.
    *
    * Supplied together with `MandatoryPrepayment` in
    * `priority_of_payments`: neither is valid without the other.
@@ -1603,7 +1625,7 @@ export interface WaterfallSpec {
    */
   revolver_liquidity?: RevolverLiquiditySpec | null;
   /**
-   * The at-par voluntary prepayment: its amount and eligible facilities.
+   * The voluntary prepayment: its amount, eligible facilities and price.
    *
    * Supplied together with `VoluntaryPrepayment` in
    * `priority_of_payments`: neither is valid without the other.
@@ -1630,6 +1652,12 @@ export interface DistributionGateSpec {
    * When `None`, trapped cash stays in `retained_cash`.
    */
   trap_sweep_facilities?: FacilitySelection | null;
+  /**
+   * What a loan repaid from blocked cash costs. The premium comes out of the
+   * blocked cash. Required when an elected term loan has a call schedule and
+   * invalid without `trap_sweep_facilities`.
+   */
+  trap_sweep_price?: PrepaymentPrice | null;
 }
 /**
  * Excess Cash Flow (ECF) sweep specification.
@@ -1642,8 +1670,9 @@ export interface DistributionGateSpec {
  * request = sweep_fraction × ECF   when ECF is positive, otherwise zero
  * ```
  *
- * The request is paid at par from the cash the earlier priorities left, up
- * to the eligible principal net of reserves. It is sized, paid and applied
+ * The request is principal, paid from the cash the earlier priorities left, up
+ * to the eligible principal net of reserves. `price` elects whether a call
+ * premium is paid on top. It is sized, paid and applied
  * to principal in the same reporting period.
  *
  * # References
@@ -1679,6 +1708,11 @@ export interface EcfSweepSpec {
    * amount is reported, not carried.
    */
   payment_lag_days?: number | null;
+  /**
+   * What a repaid loan costs. Required when an elected term loan has a call
+   * schedule; a loan without one, and a revolver, is repaid at par either way.
+   */
+  price?: PrepaymentPrice | null;
   /**
    * Optional metric-driven step-down schedule (for example 50% sweep
    * stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
@@ -1756,20 +1790,25 @@ export interface EcfSweepTier {
   sweep_fraction: number;
 }
 /**
- * An at-par mandatory or voluntary prepayment.
+ * A mandatory or voluntary prepayment.
  */
 export interface PrepaymentSpec {
   /**
-   * Formula or node for the amount requested in the period, in the
+   * Formula or node for the principal requested in the period, in the
    * waterfall currency. It must be finite and non-negative: a negative
    * request is an error, not zero. It may not depend on a same-period
-   * `cs` component.
+   * `cs` component. A call premium is paid on top of it.
    */
   amount: string;
   /**
    * The facilities the prepayment may repay.
    */
   facilities: FacilitySelection;
+  /**
+   * What a repaid loan costs. Required when an elected term loan has a call
+   * schedule; a loan without one, and a revolver, is repaid at par either way.
+   */
+  price?: PrepaymentPrice | null;
 }
 /**
  * A seniority class for intra-category waterfall allocation.
@@ -1875,6 +1914,11 @@ export interface StatementProceedsSweepSpec {
    */
   facilities: FacilitySelection;
   /**
+   * What a repaid loan costs. Required when an elected term loan has a call
+   * schedule; a loan without one, and a revolver, is repaid at par either way.
+   */
+  price?: PrepaymentPrice | null;
+  /**
    * Pre-waterfall node or formula yielding non-negative net proceeds for
    * the period in the waterfall currency (zero in periods with no event).
    */
@@ -1917,6 +1961,12 @@ export interface ReserveSpec {
    * trap is active. Defaults to `true`.
    */
   release_excess?: boolean;
+  /**
+   * What a loan repaid from trapped cash costs. The premium comes out of the
+   * trapped cash. Required when an elected term loan has a call schedule and
+   * invalid without `sweep_trapped_to`.
+   */
+  sweep_trapped_price?: PrepaymentPrice | null;
   /**
    * Optional facilities to sweep trapped cash into instead of retaining it
    * in the reserve balance.

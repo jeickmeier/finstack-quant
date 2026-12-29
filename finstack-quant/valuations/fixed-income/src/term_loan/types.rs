@@ -1167,6 +1167,75 @@ impl TermLoan {
         crate::term_loan::cashflows::coupon_period_starts(self)
     }
 
+    /// Clean price the borrower pays to prepay on `exercise` from its own cash,
+    /// as a multiple of the principal repaid (`1.02` is 102% of par).
+    ///
+    /// The provision in force applies: the last entry of `call_schedule` dated on
+    /// or before `exercise`. A hard call pays its stated price. A make-whole pays
+    /// the reference value of the remaining cashflows, floored at its stated
+    /// price; it is linear in principal, so a part prepayment pays the same
+    /// multiple. A soft-call premium is owed only on a repricing, so an ordinary
+    /// prepayment under a soft call is at par, as is any prepayment of a loan
+    /// without a call schedule. Accrued interest is not included.
+    ///
+    /// Returns `None` before the first entry, when the loan cannot be called.
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule` - The loan's schedule in the lender's perspective, with every
+    ///   earlier prepayment applied. Only a make-whole reads it.
+    /// * `market` - Holds the make-whole reference discount curve. Other
+    ///   provisions read nothing from it.
+    /// * `exercise` - Prepayment date. Cashflows due on or before it are not part
+    ///   of a make-whole value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a make-whole reference curve is missing from
+    /// `market` or starts after `exercise`, and propagates schedule and discount
+    /// errors.
+    pub fn prepayment_price(
+        &self,
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        exercise: Date,
+    ) -> finstack_quant_core::Result<Option<f64>> {
+        let Some(calls) = &self.call_schedule else {
+            return Ok(Some(1.0));
+        };
+        let Some(call) = calls.call_in_force(exercise) else {
+            return Ok(None);
+        };
+        let stated = call.price_pct_of_par / 100.0;
+        let spec = match &call.call_type {
+            super::spec::LoanCallType::Hard => return Ok(Some(stated)),
+            super::spec::LoanCallType::Soft => return Ok(Some(1.0)),
+            super::spec::LoanCallType::MakeWhole(spec) => spec,
+        };
+        let base_date = market.get_discount(&spec.reference_curve_id)?.base_date();
+        if exercise < base_date {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Term loan '{}' cannot price its make-whole on {exercise}: reference curve \
+                 '{}' starts on {base_date}",
+                self.id, spec.reference_curve_id
+            )));
+        }
+        let claims = super::pricing::call::ExerciseClaims::new(self, schedule)?;
+        let (outstanding, accrued) = claims.at(exercise)?;
+        if outstanding <= 0.0 {
+            return Ok(Some(stated));
+        }
+        let clean = super::pricing::call::clean_call_price(
+            call,
+            schedule,
+            market,
+            exercise,
+            outstanding,
+            accrued,
+        )?;
+        Ok(Some(clean / outstanding))
+    }
+
     /// Recompile the contractual schedule with dynamic schedule adjustments applied.
     ///
     /// The schedule is rebuilt from the loan's own terms, not adjusted row by

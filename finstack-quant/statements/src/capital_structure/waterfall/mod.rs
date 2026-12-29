@@ -49,6 +49,7 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use cash_distribution::CallCost;
 #[cfg(test)]
 use engine::WaterfallPeriodResult;
 pub(crate) use engine::{InstrumentWaterfallMeta, WaterfallRuntimeMeta, execute_waterfall};

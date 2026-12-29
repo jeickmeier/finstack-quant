@@ -4328,7 +4328,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 494854
+            "bytes": 497694
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4461,7 +4461,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 140092
+            "bytes": 141286
           },
           {
             "path": "schemas/statements/1/taxonomy.schema.json",
@@ -4655,6 +4655,7 @@
           "PoolGranularity",
           "PreSweepLeverageSpec",
           "PrepaymentApplicationOrder",
+          "PrepaymentPrice",
           "PrepaymentSpec",
           "PriceTrigger",
           "ProceedsEvent",
@@ -4904,6 +4905,7 @@
           "PoolGranularity",
           "PreSweepLeverageSpec",
           "PrepaymentApplicationOrder",
+          "PrepaymentPrice",
           "PrepaymentSpec",
           "PriceTrigger",
           "ProceedsEvent",
@@ -10269,7 +10271,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 494854
+            "bytes": 497694
           },
           {
             "domain": "statements",
@@ -10421,7 +10423,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 140092
+            "bytes": 141286
           },
           {
             "domain": "statements",
@@ -10493,7 +10495,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
             "type_name": "CorporateAnalysis",
             "kind": "output",
-            "bytes": 88340
+            "bytes": 89844
           },
           {
             "domain": "statements_analytics",

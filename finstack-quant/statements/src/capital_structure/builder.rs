@@ -142,6 +142,7 @@ impl ModelBuilder {
     ///         facilities: FacilitySelection::Named(vec!["TL-A".to_string()]),
     ///         payment_lag_days: None,
     ///         step_down: None,
+    ///         price: None,
     ///     }),
     ///     ..WaterfallSpec::default()
     /// };

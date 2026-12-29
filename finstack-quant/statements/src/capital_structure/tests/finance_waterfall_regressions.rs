@@ -105,6 +105,7 @@ fn sweep(percentage: f64, target: Option<&str>) -> EcfSweepSpec {
         ),
         payment_lag_days: None,
         step_down: None,
+        price: None,
     }
 }
 
@@ -169,6 +170,7 @@ fn prepayment_rungs_follow_configured_order_and_class_rank() {
             mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {
                 amount: "mandatory".into(),
                 facilities: crate::capital_structure::FacilitySelection::AllEligible,
+                price: None,
             }),
             payment_classes: payment_classes(),
             ..Default::default()
@@ -1201,6 +1203,7 @@ fn elected_sweep(facilities: FacilitySelection) -> WaterfallSpec {
             facilities,
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         ..Default::default()
     }
@@ -1251,6 +1254,8 @@ fn the_sweep_pays_the_least_of_its_request_the_cash_and_eligible_principal() {
             paid: usd(18),
             unpaid: usd(12),
             carried: Money::from((0_i64, Currency::USD)),
+            premium: usd(0),
+            not_callable: Vec::new(),
         }]
     );
     assert_eq!(result.flows["loan"].sweep_prepayment, Some(usd(18)));
@@ -1325,6 +1330,7 @@ fn a_prepayment_repays_only_its_elected_facilities() {
         mandatory_prepayment: Some(PrepaymentSpec {
             amount: "request".into(),
             facilities,
+            price: None,
         }),
         ..Default::default()
     };
@@ -1355,6 +1361,8 @@ fn a_prepayment_repays_only_its_elected_facilities() {
             paid: usd(100),
             unpaid: usd(60),
             carried: Money::from((0_i64, Currency::USD)),
+            premium: usd(0),
+            not_callable: Vec::new(),
         }
     );
     assert_eq!(capped.flows["term_loan"].debt_balance, usd(100));

@@ -2,6 +2,26 @@
 
 ## Itemized changes
 
+### Statements capital: prepayments can pay a loan's call price (breaking)
+
+- **Price election:** every waterfall prepayment takes a price, `at_par` or
+  `call_schedule`, in Rust, Python, WASM and the schema: `price` on
+  `mandatory_prepayment`, `voluntary_prepayment`, `ecf_sweep` and
+  `proceeds_sweeps`, `trap_sweep_price` on `distribution_gate` and
+  `sweep_trapped_price` on a reserve. It is required when an elected term loan
+  has a call schedule, and has no default. Such a loan could not be prepaid
+  before. Rust struct literals need the new field.
+- **Call price:** `call_schedule` pays the loan's hard call price or make-whole
+  on the last day of the period. It pays par under a soft call, and skips a loan
+  that has no call provision in force yet.
+- **Premium reported:** `cs.prepayment_premium` is the premium paid in cash. It
+  is not principal or interest expense, and it joins the exact cash check. Each
+  prepayment outcome gains `premium` and `not_callable`. A requested amount is
+  principal, and cash that cannot also cover the premium repays less.
+- **`TermLoan::prepayment_price` (Rust):** the clean price per unit of principal
+  a borrower pays to prepay on a date.
+- Prepayments of loans without a call schedule, and of revolvers, are unchanged.
+
 ### Core conventions: calendar metadata, private periods and CDS dates (breaking)
 
 - **Calendar metadata:** `CalendarMetadata` carries a `purpose`

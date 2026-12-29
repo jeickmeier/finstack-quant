@@ -40,6 +40,9 @@ pub enum CsComponent {
     VoluntaryPrepayment,
     /// Excess-cash-flow sweep cash paid.
     SweepPrepayment,
+    /// Call premium cash paid with prepayments, outside `principal_payment`
+    /// and interest expense.
+    PrepaymentPremium,
     /// Scheduled cash interest that fell due on its contractual date in the
     /// period, whether or not it was paid.
     ScheduledCashInterestDue,
@@ -82,7 +85,7 @@ pub enum CsComponent {
 
 impl CsComponent {
     /// Every component, in documentation order.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::InterestExpense,
         Self::InterestExpenseCash,
         Self::InterestExpensePik,
@@ -93,6 +96,7 @@ impl CsComponent {
         Self::MandatoryPrepayment,
         Self::VoluntaryPrepayment,
         Self::SweepPrepayment,
+        Self::PrepaymentPremium,
         Self::ScheduledCashInterestDue,
         Self::ScheduledPrincipalDue,
         Self::Fees,
@@ -127,6 +131,7 @@ impl CsComponent {
             Self::MandatoryPrepayment => "mandatory_prepayment",
             Self::VoluntaryPrepayment => "voluntary_prepayment",
             Self::SweepPrepayment => "sweep_prepayment",
+            Self::PrepaymentPremium => "prepayment_premium",
             Self::ScheduledCashInterestDue => "scheduled_cash_interest_due",
             Self::ScheduledPrincipalDue => "scheduled_principal_due",
             Self::Fees => "fees",
@@ -179,6 +184,7 @@ impl CsComponent {
             Self::MandatoryPrepayment => recorded(flow.mandatory_prepayment),
             Self::VoluntaryPrepayment => recorded(flow.voluntary_prepayment),
             Self::SweepPrepayment => recorded(flow.sweep_prepayment),
+            Self::PrepaymentPremium => recorded(flow.prepayment_premium),
             Self::ScheduledCashInterestDue => recorded(flow.scheduled_cash_interest_due),
             Self::ScheduledPrincipalDue => recorded(flow.scheduled_principal_due),
             Self::Fees => Ok(flow.fees),

@@ -286,14 +286,12 @@ pub(super) fn exercisable_call_candidates(
             .map(|cf| cf.get_date())
             .filter(|date| *date > settlement)
             .min();
-        if let Some(exercise) = first_coupon_after_settlement {
-            let active = cs.calls.iter().rfind(|c| c.date <= exercise);
-            if let Some(call) = active
-                && exercise < loan.maturity
-                && !candidates.iter().any(|(d, _)| *d == exercise)
-            {
-                candidates.push((exercise, call));
-            }
+        if let Some(exercise) = first_coupon_after_settlement
+            && let Some(call) = cs.call_in_force(exercise)
+            && exercise < loan.maturity
+            && !candidates.iter().any(|(d, _)| *d == exercise)
+        {
+            candidates.push((exercise, call));
         }
     }
 

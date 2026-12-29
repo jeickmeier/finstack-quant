@@ -150,11 +150,10 @@ impl CapitalStructureSpec {
             }
             // Each prepayment names its eligible facilities. Bonds, convertibles,
             // and interest-rate hedges may coexist in the capital structure
-            // alongside swept loans, provided they are not targeted for at-par
-            // prepayment. A term loan with a call schedule also cannot be repaid
-            // at par here.
-            for (_, name, facilities) in waterfall.prepayments() {
-                match facilities {
+            // alongside swept loans, provided they are not targeted for
+            // prepayment. A term loan with a call schedule needs an elected price.
+            for (name, terms) in waterfall.prepayments() {
+                match terms.facilities {
                     crate::capital_structure::FacilitySelection::Named(ids) => {
                         for id in ids {
                             let Some(debt) =
@@ -170,7 +169,7 @@ impl CapitalStructureSpec {
                                 | FinancialStatementInstrument::ConvertibleBond(_) => {
                                     return Err(Error::build(format!(
                                         "WaterfallSpec: `{name}.facilities` targets bond '{}'; \
-                                         bonds and convertibles cannot be prepaid at par by the \
+                                         bonds and convertibles cannot be prepaid by the \
                                          loan/revolver waterfall. Exclude it from `{name}.facilities`.",
                                         debt.id
                                     )));
@@ -184,19 +183,10 @@ impl CapitalStructureSpec {
                                         debt.id
                                     )));
                                 }
-                                FinancialStatementInstrument::TermLoan(loan)
-                                    if loan.call_schedule.is_some() =>
-                                {
-                                    return Err(Error::build(format!(
-                                        "WaterfallSpec: `{name}` would repay '{}' at par, but \
-                                         that loan has a call schedule with its own payoff terms, \
-                                         which the waterfall does not price. Exclude it from \
-                                         `{name}.facilities`.",
-                                        debt.id
-                                    )));
+                                FinancialStatementInstrument::TermLoan(loan) => {
+                                    validate_prepayment_price(name, &debt.id, loan, terms.price)?;
                                 }
-                                FinancialStatementInstrument::TermLoan(_)
-                                | FinancialStatementInstrument::RevolvingCredit(_) => {}
+                                FinancialStatementInstrument::RevolvingCredit(_) => {}
                             }
                         }
                     }
@@ -204,19 +194,11 @@ impl CapitalStructureSpec {
                         let mut eligible_count = 0usize;
                         for debt in &self.debt_instruments {
                             match &debt.spec {
-                                FinancialStatementInstrument::TermLoan(loan)
-                                    if loan.call_schedule.is_some() =>
-                                {
-                                    return Err(Error::build(format!(
-                                        "WaterfallSpec: `{name}` would repay '{}' at par, but \
-                                         that loan has a call schedule with its own payoff terms, \
-                                         which the waterfall does not price. Exclude it from \
-                                         `{name}.facilities`.",
-                                        debt.id
-                                    )));
+                                FinancialStatementInstrument::TermLoan(loan) => {
+                                    validate_prepayment_price(name, &debt.id, loan, terms.price)?;
+                                    eligible_count += 1;
                                 }
-                                FinancialStatementInstrument::TermLoan(_)
-                                | FinancialStatementInstrument::RevolvingCredit(_) => {
+                                FinancialStatementInstrument::RevolvingCredit(_) => {
                                     eligible_count += 1;
                                 }
                                 FinancialStatementInstrument::Bond(_)
@@ -230,7 +212,7 @@ impl CapitalStructureSpec {
                             return Err(Error::build(format!(
                                 "WaterfallSpec: `{name}` targets `all_eligible`, but the capital \
                                  structure has no eligible term loan or revolver (bonds, \
-                                 convertibles, and hedges cannot be prepaid at par)."
+                                 convertibles, and hedges cannot be prepaid)."
                             )));
                         }
                     }
@@ -330,6 +312,43 @@ impl CapitalStructureSpec {
             }
         }
         Ok(())
+    }
+}
+
+/// A loan with a call schedule states its own payoff terms, so a prepayment that
+/// may repay it must elect the price, and can pay the schedule's price only when
+/// that is at or above par.
+fn validate_prepayment_price(
+    name: &str,
+    id: &str,
+    loan: &finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan,
+    price: Option<crate::capital_structure::PrepaymentPrice>,
+) -> Result<()> {
+    use crate::capital_structure::PrepaymentPrice;
+    let Some(schedule) = &loan.call_schedule else {
+        return Ok(());
+    };
+    match price {
+        None => Err(Error::build(format!(
+            "WaterfallSpec: `{name}` may repay '{id}', which has a call schedule, and states no \
+             price. Set its price to `at_par` or `call_schedule`."
+        ))),
+        Some(PrepaymentPrice::AtPar) => Ok(()),
+        Some(PrepaymentPrice::CallSchedule) => {
+            match schedule
+                .calls
+                .iter()
+                .find(|call| call.price_pct_of_par < 100.0)
+            {
+                Some(call) => Err(Error::build(format!(
+                    "WaterfallSpec: `{name}` pays the call schedule of '{id}', which is callable \
+                     below par ({}% from {}); a prepayment cannot pay less than the principal it \
+                     repays.",
+                    call.price_pct_of_par, call.date
+                ))),
+                None => Ok(()),
+            }
+        }
     }
 }
 

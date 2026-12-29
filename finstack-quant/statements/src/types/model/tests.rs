@@ -203,6 +203,7 @@ fn bond_accepts_default_waterfall_and_rejects_explicit_sweep() {
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         ..default_waterfall
     });
@@ -216,12 +217,12 @@ fn bond_accepts_default_waterfall_and_rejects_explicit_sweep() {
     );
 }
 
-/// A prepayment names facilities of the capital structure, and cannot
-/// repay at par a loan whose agreement prices its own payoff.
+/// A prepayment names facilities of the capital structure, and states the
+/// price it pays on a loan whose agreement prices its own payoff.
 #[test]
-fn prepayment_facilities_must_exist_and_be_repayable_at_par() {
+fn prepayment_facilities_must_exist_and_called_loans_need_a_price() {
     use crate::capital_structure::{
-        FacilitySelection, PaymentPriority, PrepaymentSpec, WaterfallSpec,
+        FacilitySelection, PaymentPriority, PrepaymentPrice, PrepaymentSpec, WaterfallSpec,
     };
 
     let loan = |id: &str, callable: bool| {
@@ -236,33 +237,35 @@ fn prepayment_facilities_must_exist_and_be_repayable_at_par() {
             spec: FinancialStatementInstrument::TermLoan(loan),
         }
     };
-    let capital = |facilities: FacilitySelection| CapitalStructureSpec {
-        debt_instruments: vec![loan("TL-PAR", false), loan("TL-CALL", true)],
-        meta: IndexMap::new(),
-        reporting_currency: None,
-        fx_policy: None,
-        waterfall: Some(WaterfallSpec {
-            priority_of_payments: vec![
-                PaymentPriority::Fees,
-                PaymentPriority::Interest,
-                PaymentPriority::Amortization,
-                PaymentPriority::VoluntaryPrepayment,
-                PaymentPriority::Equity,
-            ],
-            voluntary_prepayment: Some(PrepaymentSpec {
-                amount: "prepay".into(),
-                facilities,
+    let capital =
+        |facilities: FacilitySelection, price: Option<PrepaymentPrice>| CapitalStructureSpec {
+            debt_instruments: vec![loan("TL-PAR", false), loan("TL-CALL", true)],
+            meta: IndexMap::new(),
+            reporting_currency: None,
+            fx_policy: None,
+            waterfall: Some(WaterfallSpec {
+                priority_of_payments: vec![
+                    PaymentPriority::Fees,
+                    PaymentPriority::Interest,
+                    PaymentPriority::Amortization,
+                    PaymentPriority::VoluntaryPrepayment,
+                    PaymentPriority::Equity,
+                ],
+                voluntary_prepayment: Some(PrepaymentSpec {
+                    amount: "prepay".into(),
+                    facilities,
+                    price,
+                }),
+                ..WaterfallSpec::default()
             }),
-            ..WaterfallSpec::default()
-        }),
-        covenants: None,
-    };
+            covenants: None,
+        };
 
-    capital(FacilitySelection::Named(vec!["TL-PAR".into()]))
+    capital(FacilitySelection::Named(vec!["TL-PAR".into()]), None)
         .validate()
         .expect("a loan without payoff terms is repaid at par");
 
-    let error = capital(FacilitySelection::Named(vec!["TL-GHOST".into()]))
+    let error = capital(FacilitySelection::Named(vec!["TL-GHOST".into()]), None)
         .validate()
         .expect_err("unknown facility")
         .to_string();
@@ -273,13 +276,33 @@ fn prepayment_facilities_must_exist_and_be_repayable_at_par() {
         FacilitySelection::AllEligible,
         FacilitySelection::Named(vec!["TL-CALL".into()]),
     ] {
-        let error = capital(facilities)
+        let error = capital(facilities.clone(), None)
             .validate()
-            .expect_err("callable loan repaid at par")
+            .expect_err("no price for a called loan")
             .to_string();
         assert!(error.contains("'TL-CALL'"), "{error}");
         assert!(error.contains("call schedule"), "{error}");
+        for price in [PrepaymentPrice::AtPar, PrepaymentPrice::CallSchedule] {
+            capital(facilities.clone(), Some(price))
+                .validate()
+                .expect("elected price");
+        }
     }
+
+    let mut below_par = capital(
+        FacilitySelection::AllEligible,
+        Some(PrepaymentPrice::CallSchedule),
+    );
+    if let FinancialStatementInstrument::TermLoan(loan) = &mut below_par.debt_instruments[1].spec
+        && let Some(schedule) = &mut loan.call_schedule
+    {
+        schedule.calls[2].price_pct_of_par = 99.0;
+    }
+    let error = below_par
+        .validate()
+        .expect_err("a call below par")
+        .to_string();
+    assert!(error.contains("below par"), "{error}");
 }
 
 /// A PIK election is applied through a term loan's coupon terms, so it

@@ -704,6 +704,13 @@ class CashflowBreakdown(TypedDict):
     Always `Some` on breakdowns produced by the evaluator. `None` on
     hand-built breakdowns and on JSON written before this field existed.
     """
+    prepayment_premium: NotRequired[Money | None]
+    """
+    Call premium paid in cash with the period's prepayments, above the
+    principal they repaid. It is part of neither `principal_payment` nor
+    interest expense. Zero when no premium was owed. Same sign, currency and
+    absence rule as [`Self::scheduled_principal`].
+    """
     principal_advance_reserve: NotRequired[Money | None]
     """
     Face already paid for whose reduction takes effect after the period
@@ -894,8 +901,9 @@ class EcfTermPaidScheduledPrincipal(TypedDict):
 
 class EcfTermPaidVoluntaryPrepayment(TypedDict):
     """
-    Voluntary prepayments actually paid by a `VoluntaryPrepayment` rung
-    ranking ahead of the sweep in this period (dollar-for-dollar credit).
+    Principal actually repaid by a `VoluntaryPrepayment` rung ranking ahead
+    of the sweep in this period (dollar-for-dollar credit). A call premium
+    paid with it is not included.
     """
 
     type: Literal["paid_voluntary_prepayment"]
@@ -1750,14 +1758,25 @@ class PrepaymentOutcome(TypedDict):
     The prepayment priority: mandatory prepayment, voluntary prepayment
     or sweep.
     """
+    not_callable: NotRequired[list[str]]
+    """
+    Elected loans with principal outstanding that were skipped because their
+    call schedule has no provision in force on the payment date.
+    """
     paid: Money
     """
-    Cash paid at par: the request limited by the cash the earlier
-    priorities left and by the eligible principal net of reserves.
+    Principal repaid: the request limited by the eligible principal net of
+    reserves and by the cash the earlier priorities left, which must also
+    pay `premium`.
+    """
+    premium: Money
+    """
+    Call premium paid in cash on top of `paid`, each loan's rounded to the
+    currency's minor unit. Zero for a prepayment at par.
     """
     requested: Money
     """
-    Amount the priority requested: the mandatory or voluntary amount, or
+    Principal the priority requested: the mandatory or voluntary amount, or
     the sweep fraction of positive excess cash flow.
     """
     unpaid: Money
@@ -1765,21 +1784,31 @@ class PrepaymentOutcome(TypedDict):
     `requested - paid`.
     """
 
+PrepaymentPrice: TypeAlias = Literal["at_par", "call_schedule"]
+"""
+What a prepayment costs the borrower.
+"""
+
 class PrepaymentSpec(TypedDict):
     """
-    An at-par mandatory or voluntary prepayment.
+    A mandatory or voluntary prepayment.
     """
 
     amount: str
     """
-    Formula or node for the amount requested in the period, in the
+    Formula or node for the principal requested in the period, in the
     waterfall currency. It must be finite and non-negative: a negative
     request is an error, not zero. It may not depend on a same-period
-    `cs` component.
+    `cs` component. A call premium is paid on top of it.
     """
     facilities: FacilitySelection
     """
     The facilities the prepayment may repay.
+    """
+    price: NotRequired[PrepaymentPrice | None]
+    """
+    What a repaid loan costs. Required when an elected term loan has a call
+    schedule; a loan without one, and a revolver, is repaid at par either way.
     """
 
 class PricingFlowSelection(TypedDict):
@@ -2062,6 +2091,11 @@ class StatementProceedsSweepSpec(TypedDict):
     """
     Eligible borrowing facilities that receive the mandatory prepayment.
     """
+    price: NotRequired[PrepaymentPrice | None]
+    """
+    What a repaid loan costs. Required when an elected term loan has a call
+    schedule; a loan without one, and a revolver, is repaid at par either way.
+    """
     proceeds_expression: str
     """
     Pre-waterfall node or formula yielding non-negative net proceeds for
@@ -2240,7 +2274,8 @@ class CapitalStructureCashflowsDict(TypedDict):
     Only populated for periods in which a waterfall ran; empty for models
     without a waterfall and for JSON written before this field existed.
     Reconciles the period's uses:
-    `fees + cash interest + principal + equity_distribution + retained_cash == available_cash`.
+    `fees + cash interest + principal + prepayment premium + reserve funding +
+    equity_distribution + retained_cash == available_cash`.
     """
     by_instrument: dict[str, dict[str, CashflowBreakdown]]
     """
@@ -2276,8 +2311,8 @@ class CapitalStructureCashflowsDict(TypedDict):
 
     Only populated for periods in which a waterfall ran. With the
     per-period allocations,
-    `fees + cash interest + principal + equity + retained == available cash`
-    exactly.
+    `fees + cash interest + principal + prepayment premium + reserve funding +
+    equity + retained == available cash` exactly.
     """
     fx_conversions: NotRequired[dict[str, list[FxConversionRecord]]]
     """
@@ -2431,6 +2466,12 @@ class DistributionGateSpec(TypedDict):
     Optional facilities to sweep trapped cash into when the gate is closed.
     When `None`, trapped cash stays in `retained_cash`.
     """
+    trap_sweep_price: NotRequired[PrepaymentPrice | None]
+    """
+    What a loan repaid from blocked cash costs. The premium comes out of the
+    blocked cash. Required when an elected term loan has a call schedule and
+    invalid without `trap_sweep_facilities`.
+    """
 
 class EcfStepDownSpec(TypedDict):
     """
@@ -2473,8 +2514,9 @@ class EcfSweepSpecDict(TypedDict):
     request = sweep_fraction × ECF   when ECF is positive, otherwise zero
     ```
 
-    The request is paid at par from the cash the earlier priorities left, up
-    to the eligible principal net of reserves. It is sized, paid and applied
+    The request is principal, paid from the cash the earlier priorities left, up
+    to the eligible principal net of reserves. `price` elects whether a call
+    premium is paid on top. It is sized, paid and applied
     to principal in the same reporting period.
 
     # References
@@ -2509,6 +2551,11 @@ class EcfSweepSpecDict(TypedDict):
     the next sweep. `0` is due at the close of the measured period. When
     omitted the sweep is paid in the period it is measured and an unpaid
     amount is reported, not carried.
+    """
+    price: NotRequired[PrepaymentPrice | None]
+    """
+    What a repaid loan costs. Required when an elected term loan has a call
+    schedule; a loan without one, and a revolver, is repaid at par either way.
     """
     step_down: NotRequired[EcfStepDownSpec | None]
     """
@@ -2911,6 +2958,12 @@ class ReserveSpec(TypedDict):
     Release balance above `target` back into waterfall cash when no cash
     trap is active. Defaults to `true`.
     """
+    sweep_trapped_price: NotRequired[PrepaymentPrice | None]
+    """
+    What a loan repaid from trapped cash costs. The premium comes out of the
+    trapped cash. Required when an elected term loan has a call schedule and
+    invalid without `sweep_trapped_to`.
+    """
     sweep_trapped_to: NotRequired[FacilitySelection | None]
     """
     Optional facilities to sweep trapped cash into instead of retaining it
@@ -3026,9 +3079,8 @@ class WaterfallSpecDict(TypedDict):
       category is single-class pro-rata (today's behavior). When classes are
       set, each category walks unique ranks and allocates pro-rata inside a
       class before the next class sees remaining cash.
-    - **Prepayment penalties, call premiums, and original issue discount (OID)
-      are unsupported.** Prepayments (sweep, mandatory, voluntary) are applied
-      at par with no penalty or premium, and no OID accretion is modeled.
+    - **Original issue discount (OID) accretion is not modeled.** A prepayment
+      is made at par or at the loan's call price, as [`PrepaymentPrice`] elects.
     """
 
     available_cash_node: str
@@ -3060,7 +3112,7 @@ class WaterfallSpecDict(TypedDict):
     """
     mandatory_prepayment: NotRequired[PrepaymentSpec | None]
     """
-    The at-par mandatory prepayment: its amount and eligible facilities.
+    The mandatory prepayment: its amount, eligible facilities and price.
 
     Supplied together with `MandatoryPrepayment` in
     `priority_of_payments`: neither is valid without the other.
@@ -3112,7 +3164,7 @@ class WaterfallSpecDict(TypedDict):
     """
     voluntary_prepayment: NotRequired[PrepaymentSpec | None]
     """
-    The at-par voluntary prepayment: its amount and eligible facilities.
+    The voluntary prepayment: its amount, eligible facilities and price.
 
     Supplied together with `VoluntaryPrepayment` in
     `priority_of_payments`: neither is valid without the other.
@@ -3924,6 +3976,7 @@ __all__ = [
     "PreSweepLeverageSpec",
     "PrepaymentApplicationOrder",
     "PrepaymentOutcome",
+    "PrepaymentPrice",
     "PrepaymentSpec",
     "PriceTrigger",
     "PricingFlowSelection",

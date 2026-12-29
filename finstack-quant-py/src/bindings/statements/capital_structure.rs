@@ -59,7 +59,7 @@ impl PyEcfSweepSpec {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, cash_measure, sweep_fraction, facilities, deductions=[], credits=[], payment_lag_days=None, step_down=None)"
+        text_signature = "(*, cash_measure, sweep_fraction, facilities, deductions=[], credits=[], price=None, payment_lag_days=None, step_down=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         Ok(Self {
@@ -89,6 +89,7 @@ serde_getters!(
             deductions = &s.inner.deductions;
             credits = &s.inner.credits;
             facilities = &s.inner.facilities;
+            price = &s.inner.price;
             step_down = &s.inner.step_down;
         }
 );

@@ -215,6 +215,15 @@ test('capital-structure validators run the Rust validate()', () => {
   assert.equal(ok.sweep_fraction, 0.5);
 });
 
+test('a prepayment price election validates and round-trips', () => {
+  const ecf = { cash_measure: 'ebitda', sweep_fraction: 0.5, facilities: 'all_eligible' };
+  for (const price of ['at_par', 'call_schedule']) {
+    const checked = JSON.parse(statements.validateEcfSweepSpecJson({ ...ecf, price }));
+    assert.equal(checked.price, price);
+  }
+  assert.throws(() => statements.validateEcfSweepSpecJson({ ...ecf, price: 'par' }), /at_par/);
+});
+
 test('computeMultiple treats a null metric as missing', () => {
   assert.equal(
     sa.computeMultiple(

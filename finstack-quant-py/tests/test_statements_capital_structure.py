@@ -73,6 +73,18 @@ class TestEcfSweepSpec:
         restored = statements.EcfSweepSpec.from_json(ecf.to_json())
         assert restored.to_json() == ecf.to_json()
 
+    def test_price_is_optional_and_keyword_named(self) -> None:
+        assert (
+            statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible").price is None
+        )
+        ecf = statements.EcfSweepSpec(
+            cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible", price="call_schedule"
+        )
+        assert ecf.price == "call_schedule"
+        assert statements.EcfSweepSpec.from_json(ecf.to_json()).price == "call_schedule"
+        with pytest.raises(ValueError, match="at_par"):
+            statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible", price="par")
+
 
 class TestPikToggleSpec:
     def test_defaults_min_coupon_periods_to_zero(self) -> None:
@@ -433,3 +445,65 @@ def test_pik_elections_are_required_and_checked() -> None:
     )
     explicit.validate()
     assert explicit.elections[0]["instrument_id"] == "TL"
+
+
+def _called_loan() -> TermLoan:
+    """A 20m zero-coupon loan callable at 101 for the whole of 2025."""
+    return (
+        TermLoan
+        .builder()
+        .id("TL")
+        .currency("USD")
+        .notional_limit(Money(20_000_000.0, "USD"))
+        .issue_date(date(2025, 1, 1))
+        .maturity(date(2030, 1, 1))
+        .rate(0.0)
+        .frequency("1Y")
+        .quote_compounding("periodic(1)")
+        .day_count("30_360")
+        .yield_basis("act_365f")
+        .business_day_convention("unadjusted")
+        .stub("none")
+        .amortization("none")
+        .coupon_type("cash")
+        .settlement_days(0)
+        .discount_curve_id("USD-OIS")
+        .call_schedule({"calls": [{"date": "2025-01-01", "price_pct_of_par": 101.0}]})
+        .build()
+    )
+
+
+def _prepaying_model(price: str | None) -> statements.FinancialModelSpec:
+    prepayment: dict[str, object] = {"amount": "request", "facilities": "all_eligible"}
+    if price is not None:
+        prepayment["price"] = price
+    builder = statements.ModelBuilder("prepaying").periods("2025Q1..Q1", None)
+    builder.value("cash", [("2025Q1", 10_100_000.0)])
+    builder.value("request", [("2025Q1", 20_000_000.0)])
+    builder.add_debt("TL", _called_loan())
+    builder.waterfall(
+        statements.WaterfallSpec(
+            priority_of_payments=["fees", "interest", "amortization", "voluntary_prepayment", "equity"],
+            available_cash_node="cash",
+            voluntary_prepayment=prepayment,
+        )
+    )
+    return builder.build()
+
+
+def test_called_loan_prepayment_pays_the_elected_price() -> None:
+    # At 101, 10.10m repays 10.00m and pays 0.10m of premium.
+    flows = statements.Evaluator().evaluate(_prepaying_model("call_schedule")).cs_cashflows
+    assert flows.get_component("voluntary_prepayment", "TL", "2025Q1") == 10_000_000.0
+    assert flows.get_component("prepayment_premium", "TL", "2025Q1") == 100_000.0
+    assert "Prepayment premium" in [text.get_text() for text in flows.plot().get_legend().get_texts()]
+
+    at_par = statements.Evaluator().evaluate(_prepaying_model("at_par")).cs_cashflows
+    assert at_par.get_component("voluntary_prepayment", "TL", "2025Q1") == 10_100_000.0
+    assert at_par.get_component("prepayment_premium", "TL", "2025Q1") == 0.0
+    assert "Prepayment premium" not in [text.get_text() for text in at_par.plot().get_legend().get_texts()]
+
+
+def test_called_loan_prepayment_needs_a_price() -> None:
+    with pytest.raises(ValueError, match="call schedule"):
+        statements.Evaluator().evaluate(_prepaying_model(None))

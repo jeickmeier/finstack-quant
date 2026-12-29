@@ -65,6 +65,7 @@ pub struct FxConversionRecord {
 ///         mandatory_prepayment: None,
 ///         sweep_prepayment: None,
 ///         voluntary_prepayment: None,
+///         prepayment_premium: None,
 ///         interest_arrears: None,
 ///         principal_pending: None,
 ///         principal_arrears: None,
@@ -93,6 +94,7 @@ pub struct FxConversionRecord {
 ///     mandatory_prepayment: None,
 ///     sweep_prepayment: None,
 ///     voluntary_prepayment: None,
+///     prepayment_premium: None,
 ///     interest_arrears: None,
 ///     principal_pending: None,
 ///     principal_arrears: None,
@@ -154,8 +156,8 @@ pub struct CapitalStructureCashflows {
     ///
     /// Only populated for periods in which a waterfall ran. With the
     /// per-period allocations,
-    /// `fees + cash interest + principal + equity + retained == available cash`
-    /// exactly.
+    /// `fees + cash interest + principal + prepayment premium + reserve funding +
+    /// equity + retained == available cash` exactly.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     #[schemars(with = "IndexMap<String, Money>")]
     pub equity_distribution: IndexMap<PeriodId, Money>,
@@ -186,7 +188,8 @@ pub struct CapitalStructureCashflows {
     /// Only populated for periods in which a waterfall ran; empty for models
     /// without a waterfall and for JSON written before this field existed.
     /// Reconciles the period's uses:
-    /// `fees + cash interest + principal + equity_distribution + retained_cash == available_cash`.
+    /// `fees + cash interest + principal + prepayment premium + reserve funding +
+    /// equity_distribution + retained_cash == available_cash`.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     #[schemars(with = "IndexMap<String, Money>")]
     pub available_cash: IndexMap<PeriodId, Money>,
@@ -354,6 +357,13 @@ pub struct CashflowBreakdown {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voluntary_prepayment: Option<Money>,
 
+    /// Call premium paid in cash with the period's prepayments, above the
+    /// principal they repaid. It is part of neither `principal_payment` nor
+    /// interest expense. Zero when no premium was owed. Same sign, currency and
+    /// absence rule as [`Self::scheduled_principal`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepayment_premium: Option<Money>,
+
     /// Scheduled cash interest that fell due in the period under the
     /// borrowing's contractual schedule, recognized once on its due date
     /// whether or not it was paid. It excludes PIK, fees, arrears settled
@@ -463,27 +473,36 @@ pub struct PrepaymentOutcome {
     /// The prepayment priority: mandatory prepayment, voluntary prepayment
     /// or sweep.
     pub kind: crate::capital_structure::PaymentPriority,
-    /// Amount the priority requested: the mandatory or voluntary amount, or
+    /// Principal the priority requested: the mandatory or voluntary amount, or
     /// the sweep fraction of positive excess cash flow.
     pub requested: Money,
-    /// Cash paid at par: the request limited by the cash the earlier
-    /// priorities left and by the eligible principal net of reserves.
+    /// Principal repaid: the request limited by the eligible principal net of
+    /// reserves and by the cash the earlier priorities left, which must also
+    /// pay `premium`.
     pub paid: Money,
+    /// Call premium paid in cash on top of `paid`, each loan's rounded to the
+    /// currency's minor unit. Zero for a prepayment at par.
+    pub premium: Money,
     /// `requested - paid`.
     pub unpaid: Money,
     /// The part of `unpaid` carried as arrears into the next period: all of
     /// it for a sweep with a dated payment obligation, zero otherwise (an
     /// unpaid amount without one is reported, not carried).
     pub carried: Money,
+    /// Elected loans with principal outstanding that were skipped because their
+    /// call schedule has no provision in force on the payment date.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_callable: Vec<String>,
 }
 
 /// Field names of [`CashflowBreakdown::audit_detail`], in the same order.
-const AUDIT_DETAIL_LABELS: [&str; 19] = [
+const AUDIT_DETAIL_LABELS: [&str; 20] = [
     "opening_balance",
     "scheduled_principal",
     "mandatory_prepayment",
     "sweep_prepayment",
     "voluntary_prepayment",
+    "prepayment_premium",
     "interest_arrears",
     "principal_pending",
     "principal_arrears",
@@ -513,8 +532,8 @@ impl CashflowBreakdown {
     /// `opening_balance` and the four sources of `principal_payment`
     /// (`scheduled_principal`, `mandatory_prepayment`, `sweep_prepayment`,
     /// `voluntary_prepayment`), each only when recorded. Those four rows sum
-    /// to the `principal_payment` row, so do not add them to it. The last
-    /// rows are `interest_arrears` (cash interest due and unpaid at the
+    /// to the `principal_payment` row, so do not add them to it.
+    /// `prepayment_premium` is cash paid on top of that row. The last rows are `interest_arrears` (cash interest due and unpaid at the
     /// close), the principal settlement amounts `principal_pending`,
     /// `principal_arrears` and `principal_advance_reserve`, the receipts
     /// `fee_rebates` and `repayment_refunds`, and the funding amounts
@@ -556,6 +575,7 @@ impl CashflowBreakdown {
             mandatory_prepayment: None,
             sweep_prepayment: None,
             voluntary_prepayment: None,
+            prepayment_premium: None,
             interest_arrears: None,
             principal_pending: None,
             principal_arrears: None,
@@ -573,18 +593,19 @@ impl CashflowBreakdown {
         }
     }
 
-    /// Opening balance, the four principal components, interest arrears, the
+    /// Opening balance, the four principal components, the prepayment premium, interest arrears, the
     /// three principal settlement amounts, the two contractual due-date
     /// service amounts, the two receipts, the two funding amounts and the four
     /// revolving-facility availability/draw fields, in the order of
     /// [`AUDIT_DETAIL_LABELS`].
-    pub(crate) fn audit_detail(&self) -> [Option<Money>; 19] {
+    pub(crate) fn audit_detail(&self) -> [Option<Money>; 20] {
         [
             self.opening_balance,
             self.scheduled_principal,
             self.mandatory_prepayment,
             self.sweep_prepayment,
             self.voluntary_prepayment,
+            self.prepayment_premium,
             self.interest_arrears,
             self.principal_pending,
             self.principal_arrears,
@@ -604,13 +625,14 @@ impl CashflowBreakdown {
 
     /// Mutable view of the fields returned by [`Self::audit_detail`], in the
     /// same order.
-    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 19] {
+    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 20] {
         [
             &mut self.opening_balance,
             &mut self.scheduled_principal,
             &mut self.mandatory_prepayment,
             &mut self.sweep_prepayment,
             &mut self.voluntary_prepayment,
+            &mut self.prepayment_premium,
             &mut self.interest_arrears,
             &mut self.principal_pending,
             &mut self.principal_arrears,
@@ -629,14 +651,15 @@ impl CashflowBreakdown {
     }
 
     /// Record that the contractual schedule is the only source of
-    /// `principal_payment`: all of it is scheduled and the three prepayment
-    /// components are zero.
+    /// `principal_payment`: all of it is scheduled, and the three prepayment
+    /// components and the call premium are zero.
     pub(crate) fn mark_principal_as_scheduled(&mut self) {
         let zero = Money::from((0_i64, self.principal_payment.currency()));
         self.scheduled_principal = Some(self.principal_payment);
         self.mandatory_prepayment = Some(zero);
         self.sweep_prepayment = Some(zero);
         self.voluntary_prepayment = Some(zero);
+        self.prepayment_premium = Some(zero);
         // No cash cap has applied: nothing due is unpaid.
         self.interest_arrears = Some(zero);
         self.principal_arrears = Some(zero);
@@ -1349,6 +1372,7 @@ mod tests {
             mandatory_prepayment: None,
             sweep_prepayment: None,
             voluntary_prepayment: None,
+            prepayment_premium: None,
             interest_arrears: None,
             principal_pending: None,
             principal_arrears: None,

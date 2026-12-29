@@ -135,8 +135,8 @@ impl Evaluator {
                 &contractual_flows,
                 cs_state,
                 period,
-                as_of,
-                model.capital_structure_currency()?,
+                (market_ctx, as_of),
+                (waterfall_spec, model.capital_structure_currency()?),
             )?;
             let waterfall_result = crate::capital_structure::waterfall::execute_waterfall(
                 context,
@@ -249,20 +249,52 @@ fn build_waterfall_runtime_meta(
     contractual_flows: &IndexMap<String, crate::capital_structure::CashflowBreakdown>,
     cs_state: &crate::capital_structure::CapitalStructureState,
     period: &Period,
-    as_of: Date,
-    pool_currency: Option<finstack_quant_core::currency::Currency>,
+    (market_ctx, as_of): (
+        &finstack_quant_core::market_data::context::MarketContext,
+        Date,
+    ),
+    (waterfall_spec, pool_currency): (
+        &crate::capital_structure::WaterfallSpec,
+        Option<finstack_quant_core::currency::Currency>,
+    ),
 ) -> Result<crate::capital_structure::waterfall::WaterfallRuntimeMeta> {
-    use crate::capital_structure::waterfall::{InstrumentWaterfallMeta, WaterfallRuntimeMeta};
+    use crate::capital_structure::PrepaymentPrice;
+    use crate::capital_structure::waterfall::{
+        CallCost, InstrumentWaterfallMeta, WaterfallRuntimeMeta,
+    };
     use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
     use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
 
+    // A prepayment is paid at the period close.
+    let close = period.get_end() - time::Duration::days(1);
+    let prepayments = waterfall_spec.prepayments();
     let mut inst_meta = IndexMap::with_capacity(instruments.len());
     for (id, instrument) in instruments {
         let any = instrument.as_any();
-        let prepayment_eligible = if let Some(loan) = any.downcast_ref::<TermLoan>() {
-            loan.call_schedule.is_none()
-        } else {
-            any.downcast_ref::<RevolvingCredit>().is_some()
+        let loan = any.downcast_ref::<TermLoan>();
+        let prepayment_eligible = loan.is_some() || any.is::<RevolvingCredit>();
+        let has_principal = contractual_flows
+            .get(id)
+            .is_some_and(|flow| flow.debt_balance.amount() > 0.0);
+        let pays_call_price = prepayments.iter().any(|(_, terms)| {
+            terms.price == Some(PrepaymentPrice::CallSchedule) && terms.facilities.includes(id)
+        });
+        let call_cost = match (loan, cs_state.residual_schedules.get(id)) {
+            (Some(loan), Some(schedule)) if has_principal && pays_call_price => {
+                match loan.prepayment_price(schedule, market_ctx, close) {
+                    Ok(Some(price)) => match rust_decimal::Decimal::try_from(price) {
+                        // Rounding may leave a make-whole a hair below its floor.
+                        Ok(price) => CallCost::Price(price.max(rust_decimal::Decimal::ONE)),
+                        Err(error) => CallCost::Unavailable(error.to_string()),
+                    },
+                    Ok(None) => CallCost::NotCallable,
+                    Err(error) => CallCost::Unavailable(error.to_string()),
+                }
+            }
+            (Some(_), None) if has_principal && pays_call_price => {
+                CallCost::Unavailable("it has no residual schedule".to_string())
+            }
+            _ => CallCost::Price(rust_decimal::Decimal::ONE),
         };
         let (revolver_draw_capacity, revolver_repay_eligible) = if let Some(revolver) =
             any.downcast_ref::<RevolvingCredit>()
@@ -321,6 +353,7 @@ fn build_waterfall_runtime_meta(
             id.clone(),
             InstrumentWaterfallMeta {
                 prepayment_eligible,
+                call_cost,
                 revolver_draw_capacity,
                 revolver_repay_eligible,
             },

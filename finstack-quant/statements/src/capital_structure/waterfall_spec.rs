@@ -21,9 +21,8 @@ use std::collections::HashSet;
 ///   category is single-class pro-rata (today's behavior). When classes are
 ///   set, each category walks unique ranks and allocates pro-rata inside a
 ///   class before the next class sees remaining cash.
-/// - **Prepayment penalties, call premiums, and original issue discount (OID)
-///   are unsupported.** Prepayments (sweep, mandatory, voluntary) are applied
-///   at par with no penalty or premium, and no OID accretion is modeled.
+/// - **Original issue discount (OID) accretion is not modeled.** A prepayment
+///   is made at par or at the loan's call price, as [`PrepaymentPrice`] elects.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WaterfallSpec {
@@ -65,14 +64,14 @@ pub struct WaterfallSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub payment_classes: Vec<PaymentClassSpec>,
 
-    /// The at-par mandatory prepayment: its amount and eligible facilities.
+    /// The mandatory prepayment: its amount, eligible facilities and price.
     ///
     /// Supplied together with `MandatoryPrepayment` in
     /// `priority_of_payments`: neither is valid without the other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mandatory_prepayment: Option<PrepaymentSpec>,
 
-    /// The at-par voluntary prepayment: its amount and eligible facilities.
+    /// The voluntary prepayment: its amount, eligible facilities and price.
     ///
     /// Supplied together with `VoluntaryPrepayment` in
     /// `priority_of_payments`: neither is valid without the other.
@@ -606,20 +605,56 @@ impl FacilitySelection {
     }
 }
 
-/// An at-par mandatory or voluntary prepayment.
+/// What a prepayment costs the borrower.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PrepaymentPrice {
+    /// Principal is repaid at 100%, whatever the loan's call schedule says, and
+    /// also before its first call date. Agreements usually charge no premium on
+    /// a cash-flow or asset-sale sweep.
+    AtPar,
+    /// Each loan is repaid at its own call schedule's price on the last day of
+    /// the period: the provision dated on or before that day. A loan with no
+    /// provision in force yet cannot be called and is skipped. A soft-call
+    /// premium is owed only on a repricing, so these prepayments pay par under
+    /// a soft call.
+    CallSchedule,
+}
+
+/// The facilities one prepayment may repay and the price it pays.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PrepaymentTerms<'a> {
+    /// Eligible facilities.
+    pub(crate) facilities: &'a FacilitySelection,
+    /// Elected price, `None` when the specification states none.
+    pub(crate) price: Option<PrepaymentPrice>,
+}
+
+/// A mandatory or voluntary prepayment.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrepaymentSpec {
-    /// Formula or node for the amount requested in the period, in the
+    /// Formula or node for the principal requested in the period, in the
     /// waterfall currency. It must be finite and non-negative: a negative
     /// request is an error, not zero. It may not depend on a same-period
-    /// `cs` component.
+    /// `cs` component. A call premium is paid on top of it.
     pub amount: String,
     /// The facilities the prepayment may repay.
     pub facilities: FacilitySelection,
+    /// What a repaid loan costs. Required when an elected term loan has a call
+    /// schedule; a loan without one, and a revolver, is repaid at par either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<PrepaymentPrice>,
 }
 
 impl PrepaymentSpec {
+    pub(crate) fn terms(&self) -> PrepaymentTerms<'_> {
+        PrepaymentTerms {
+            facilities: &self.facilities,
+            price: self.price,
+        }
+    }
+
     pub(crate) fn validate(&self, owner: &str) -> Result<()> {
         if self.amount.trim().is_empty() {
             return Err(Error::build(format!(
@@ -650,8 +685,9 @@ pub enum EcfTerm {
     /// Scheduled principal actually paid by the priorities ahead of the
     /// sweep, including carried arrears. Other prepayments are not included.
     PaidScheduledPrincipal,
-    /// Voluntary prepayments actually paid by a `VoluntaryPrepayment` rung
-    /// ranking ahead of the sweep in this period (dollar-for-dollar credit).
+    /// Principal actually repaid by a `VoluntaryPrepayment` rung ranking ahead
+    /// of the sweep in this period (dollar-for-dollar credit). A call premium
+    /// paid with it is not included.
     PaidVoluntaryPrepayment,
 }
 
@@ -930,9 +966,24 @@ pub struct ReserveSpec {
     /// in the reserve balance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sweep_trapped_to: Option<FacilitySelection>,
+    /// What a loan repaid from trapped cash costs. The premium comes out of the
+    /// trapped cash. Required when an elected term loan has a call schedule and
+    /// invalid without `sweep_trapped_to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sweep_trapped_price: Option<PrepaymentPrice>,
 }
 
 impl ReserveSpec {
+    /// The prepayment made from trapped cash, when one is elected.
+    pub(crate) fn terms(&self) -> Option<PrepaymentTerms<'_>> {
+        self.sweep_trapped_to
+            .as_ref()
+            .map(|facilities| PrepaymentTerms {
+                facilities,
+                price: self.sweep_trapped_price,
+            })
+    }
+
     /// Validate the reserve account specification on its own.
     ///
     /// # Errors
@@ -982,6 +1033,11 @@ impl ReserveSpec {
         }
         if let Some(facs) = &self.sweep_trapped_to {
             facs.validate("reserves.sweep_trapped_to")?;
+        } else if self.sweep_trapped_price.is_some() {
+            return Err(Error::build(format!(
+                "ReserveSpec '{}': `sweep_trapped_price` requires `sweep_trapped_to`.",
+                self.id
+            )));
         }
         Ok(())
     }
@@ -1004,15 +1060,31 @@ pub struct DistributionGateSpec {
     /// When `None`, trapped cash stays in `retained_cash`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trap_sweep_facilities: Option<FacilitySelection>,
+    /// What a loan repaid from blocked cash costs. The premium comes out of the
+    /// blocked cash. Required when an elected term loan has a call schedule and
+    /// invalid without `trap_sweep_facilities`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trap_sweep_price: Option<PrepaymentPrice>,
 }
 
 impl DistributionGateSpec {
+    /// The prepayment made from trapped cash, when one is elected.
+    pub(crate) fn terms(&self) -> Option<PrepaymentTerms<'_>> {
+        self.trap_sweep_facilities
+            .as_ref()
+            .map(|facilities| PrepaymentTerms {
+                facilities,
+                price: self.trap_sweep_price,
+            })
+    }
+
     /// Validate the distribution gate on its own.
     ///
     /// # Errors
     ///
-    /// Returns a build error when `condition` is empty or
-    /// `trap_sweep_facilities` is invalid.
+    /// Returns a build error when `condition` is empty,
+    /// `trap_sweep_facilities` is invalid, or `trap_sweep_price` is set
+    /// without them.
     pub fn validate(&self) -> Result<()> {
         if self.condition.trim().is_empty() {
             return Err(Error::build(
@@ -1021,6 +1093,10 @@ impl DistributionGateSpec {
         }
         if let Some(facilities) = &self.trap_sweep_facilities {
             facilities.validate("distribution_gate.trap_sweep_facilities")?;
+        } else if self.trap_sweep_price.is_some() {
+            return Err(Error::build(
+                "DistributionGateSpec: `trap_sweep_price` requires `trap_sweep_facilities`.",
+            ));
         }
         Ok(())
     }
@@ -1096,8 +1172,9 @@ impl RevolverLiquiditySpec {
 /// request = sweep_fraction × ECF   when ECF is positive, otherwise zero
 /// ```
 ///
-/// The request is paid at par from the cash the earlier priorities left, up
-/// to the eligible principal net of reserves. It is sized, paid and applied
+/// The request is principal, paid from the cash the earlier priorities left, up
+/// to the eligible principal net of reserves. `price` elects whether a call
+/// premium is paid on top. It is sized, paid and applied
 /// to principal in the same reporting period.
 ///
 /// # References
@@ -1125,6 +1202,11 @@ pub struct EcfSweepSpec {
     /// The facilities the sweep may repay.
     pub facilities: FacilitySelection,
 
+    /// What a repaid loan costs. Required when an elected term loan has a call
+    /// schedule; a loan without one, and a revolver, is repaid at par either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<PrepaymentPrice>,
+
     /// Days from the close of the measured period to the date the sweep is
     /// due. When set, the amount measured in a period is a dated obligation:
     /// it is paid in the period that contains its due date, and what cash or
@@ -1144,6 +1226,13 @@ pub struct EcfSweepSpec {
 }
 
 impl EcfSweepSpec {
+    pub(crate) fn terms(&self) -> PrepaymentTerms<'_> {
+        PrepaymentTerms {
+            facilities: &self.facilities,
+            price: self.price,
+        }
+    }
+
     /// Validate the sweep on its own.
     ///
     /// `sweep_fraction` must be a finite decimal fraction in `[0.0, 1.0]`
@@ -1205,51 +1294,31 @@ impl EcfSweepSpec {
 }
 
 impl WaterfallSpec {
-    /// Every prepayment the waterfall configures, with its priority, its
-    /// name in the specification and its facility selection.
-    pub(crate) fn prepayments(&self) -> Vec<(PaymentPriority, &'static str, &FacilitySelection)> {
+    /// Every prepayment the waterfall configures: its name in the
+    /// specification, its eligible facilities and its price.
+    pub(crate) fn prepayments(&self) -> Vec<(&'static str, PrepaymentTerms<'_>)> {
         let mut prepayments = Vec::new();
         if let Some(spec) = &self.mandatory_prepayment {
-            prepayments.push((
-                PaymentPriority::MandatoryPrepayment,
-                "mandatory_prepayment",
-                &spec.facilities,
-            ));
+            prepayments.push(("mandatory_prepayment", spec.terms()));
         }
         if let Some(spec) = &self.voluntary_prepayment {
-            prepayments.push((
-                PaymentPriority::VoluntaryPrepayment,
-                "voluntary_prepayment",
-                &spec.facilities,
-            ));
+            prepayments.push(("voluntary_prepayment", spec.terms()));
         }
         if let Some(spec) = &self.ecf_sweep {
-            prepayments.push((PaymentPriority::Sweep, "ecf_sweep", &spec.facilities));
+            prepayments.push(("ecf_sweep", spec.terms()));
         }
-        if let Some(gate) = &self.distribution_gate
-            && let Some(facilities) = &gate.trap_sweep_facilities
+        if let Some(terms) = self
+            .distribution_gate
+            .as_ref()
+            .and_then(DistributionGateSpec::terms)
         {
-            prepayments.push((
-                PaymentPriority::Sweep,
-                "distribution_gate.trap_sweep_facilities",
-                facilities,
-            ));
+            prepayments.push(("distribution_gate.trap_sweep_facilities", terms));
         }
-        for reserve in &self.reserves {
-            if let Some(facilities) = &reserve.sweep_trapped_to {
-                prepayments.push((
-                    PaymentPriority::Reserve,
-                    "reserves.sweep_trapped_to",
-                    facilities,
-                ));
-            }
+        for terms in self.reserves.iter().filter_map(ReserveSpec::terms) {
+            prepayments.push(("reserves.sweep_trapped_to", terms));
         }
         for sweep in &self.proceeds_sweeps {
-            prepayments.push((
-                PaymentPriority::MandatoryPrepayment,
-                "proceeds_sweeps",
-                &sweep.facilities,
-            ));
+            prepayments.push(("proceeds_sweeps", sweep.terms()));
         }
         prepayments
     }
@@ -1337,9 +1406,20 @@ pub struct StatementProceedsSweepSpec {
     pub reinvestment_expression: Option<String>,
     /// Eligible borrowing facilities that receive the mandatory prepayment.
     pub facilities: FacilitySelection,
+    /// What a repaid loan costs. Required when an elected term loan has a call
+    /// schedule; a loan without one, and a revolver, is repaid at par either way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<PrepaymentPrice>,
 }
 
 impl StatementProceedsSweepSpec {
+    pub(crate) fn terms(&self) -> PrepaymentTerms<'_> {
+        PrepaymentTerms {
+            facilities: &self.facilities,
+            price: self.price,
+        }
+    }
+
     /// Validate this proceeds sweep specification on its own.
     ///
     /// # Errors
@@ -1533,6 +1613,7 @@ mod tests {
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }
     }
 
@@ -1601,6 +1682,7 @@ mod tests {
             mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {
                 amount: "mandatory".into(),
                 facilities: crate::capital_structure::FacilitySelection::AllEligible,
+                price: None,
             }),
             ..spec_with(default_priority_of_payments())
         };

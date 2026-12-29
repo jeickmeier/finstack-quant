@@ -99,6 +99,7 @@ fn build_cs_snapshot(
         lc_outstanding: None,
         undrawn_capacity: None,
         revolver_draw: None,
+        prepayment_premium: None,
     };
     let mut totals = IndexMap::new();
     totals.insert(period, breakdown);

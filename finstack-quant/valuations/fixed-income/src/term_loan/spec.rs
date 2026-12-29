@@ -464,6 +464,12 @@ impl LoanCallSchedule {
         }
         Ok(())
     }
+
+    /// The provision in force on `date`: the last entry dated on or before it,
+    /// or `None` before the first entry, when the loan cannot be called.
+    pub(crate) fn call_in_force(&self, date: Date) -> Option<&LoanCall> {
+        self.calls.iter().rfind(|call| call.date <= date)
+    }
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(

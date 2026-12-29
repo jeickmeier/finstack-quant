@@ -7,6 +7,7 @@ mod integration;
 mod metrics;
 mod oas_live_call;
 mod overnight_floor;
+mod prepayment_price;
 mod pricing;
 mod tree_pricing;
 mod validation;
