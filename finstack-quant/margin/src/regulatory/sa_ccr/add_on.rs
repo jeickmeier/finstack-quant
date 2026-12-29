@@ -35,12 +35,19 @@ const SUPERVISORY_DURATION_FLOOR: f64 = 10.0 / 250.0;
 /// Aggregating via a single netting-set-level average MF (the previous
 /// behavior) is not SA-CCR-compliant for mixed-tenor unmargined books.
 fn trade_maturity_factor(config: &SaCcrNettingSetConfig, trade: &SaCcrTrade) -> f64 {
+    if trade.end_date < config.as_of
+        || trade.start_date > trade.end_date
+        || trade
+            .option_maturity_date
+            .is_some_and(|expiry| expiry < config.as_of)
+    {
+        return f64::NAN;
+    }
     if config.is_margined {
         maturity_factor_margined(config.mpor_days)
     } else {
         let days = (trade.option_maturity_date.unwrap_or(trade.end_date) - config.as_of)
-            .whole_days()
-            .max(0) as f64;
+            .whole_days() as f64;
         let m_years = days / CALENDAR_DAYS_PER_YEAR;
         maturity_factor_unmargined(m_years)
     }
@@ -150,20 +157,22 @@ fn ir_add_on(trades: &[SaCcrTrade], config: &SaCcrNettingSetConfig) -> f64 {
 }
 
 fn supervisory_duration_span(start_years: f64, span_years: f64) -> f64 {
-    if !start_years.is_finite() || !span_years.is_finite() {
+    if !start_years.is_finite() || !span_years.is_finite() || span_years < 0.0 {
         return f64::NAN;
     }
     let r = IR_SUPERVISORY_DISCOUNT_RATE;
     let s = floor_zero_preserving_nan(start_years);
-    let span = floor_zero_preserving_nan(span_years);
-    let sd_raw = (-r * s).exp() * (-(-r * span).exp_m1()) / r;
+    let sd_raw = (-r * s).exp() * (-(-r * span_years).exp_m1()) / r;
     max_or_nan(sd_raw, SUPERVISORY_DURATION_FLOOR)
 }
 
 fn trade_supervisory_duration(config: &SaCcrNettingSetConfig, trade: &SaCcrTrade) -> f64 {
+    if trade.end_date < config.as_of || trade.start_date > trade.end_date {
+        return f64::NAN;
+    }
     let start_days = (trade.start_date - config.as_of).whole_days().max(0);
-    let end_days = (trade.end_date - config.as_of).whole_days().max(0);
-    let span_days = (end_days - start_days).max(0);
+    let end_days = (trade.end_date - config.as_of).whole_days();
+    let span_days = end_days - start_days;
     supervisory_duration_span(
         (start_days as f64) / CALENDAR_DAYS_PER_YEAR,
         (span_days as f64) / CALENDAR_DAYS_PER_YEAR,
@@ -699,6 +708,70 @@ mod tests {
             assert!(
                 (cr_marg - 648.0).abs() < 1e-10,
                 "Credit 1-day margined: {cr_marg}"
+            );
+        }
+
+        #[test]
+        fn matured_and_reversed_trades_return_nan_instead_of_floor() {
+            use crate::regulatory::sa_ccr::{SaCcrOptionType, SaCcrSupervisoryCategory};
+
+            let as_of = d(2025, 1, 15);
+            let start = d(2024, 12, 15);
+            let yesterday = d(2025, 1, 14);
+            let next_year = d(2026, 1, 15);
+            let cfg = SaCcrNettingSetConfig::unmargined(
+                NettingSetId::bilateral("BANK_A", "CSA"),
+                0.0,
+                as_of,
+            );
+
+            let matured_ir = ir_trade(start, yesterday, 1_000_000.0);
+            assert!(
+                asset_class_add_on(SaCcrAssetClass::InterestRate, &[matured_ir], &cfg).is_nan(),
+                "matured IR trade must return NaN instead of 0.04 floor"
+            );
+
+            let matured_credit = SaCcrTrade {
+                supervisory_category: Some(SaCcrSupervisoryCategory::CreditBbb),
+                option_maturity_date: None,
+                trade_id: "CR-MAT".into(),
+                asset_class: SaCcrAssetClass::Credit,
+                notional: 1_000_000.0,
+                start_date: start,
+                end_date: yesterday,
+                underlier: "ACME".into(),
+                hedging_set: "CREDIT".into(),
+                direction: 1.0,
+                supervisory_delta: 1.0,
+                mtm: 0.0,
+                is_option: false,
+                option_type: None,
+            };
+            assert!(
+                asset_class_add_on(SaCcrAssetClass::Credit, &[matured_credit], &cfg).is_nan(),
+                "matured Credit trade must return NaN instead of 0.04 floor"
+            );
+
+            let matured_fx = fx_trade(yesterday, 1_000_000.0);
+            assert!(
+                asset_class_add_on(SaCcrAssetClass::Fx, &[matured_fx], &cfg).is_nan(),
+                "matured FX trade must return NaN instead of 0.2 MF floor"
+            );
+
+            let mut expired_ir_option = ir_trade(start, next_year, 1_000_000.0);
+            expired_ir_option.is_option = true;
+            expired_ir_option.option_type = Some(SaCcrOptionType::CallLong);
+            expired_ir_option.option_maturity_date = Some(yesterday);
+            assert!(
+                asset_class_add_on(SaCcrAssetClass::InterestRate, &[expired_ir_option], &cfg)
+                    .is_nan(),
+                "expired IR option must return NaN instead of 0.2 MF floor"
+            );
+
+            let reversed_ir = ir_trade(next_year, d(2025, 6, 15), 1_000_000.0);
+            assert!(
+                asset_class_add_on(SaCcrAssetClass::InterestRate, &[reversed_ir], &cfg).is_nan(),
+                "reversed-date IR trade must return NaN instead of 0.04 floor"
             );
         }
     }

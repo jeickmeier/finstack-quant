@@ -20,6 +20,8 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
+use num_bigint::{BigInt, Sign};
+use rust_decimal::Decimal;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -525,14 +527,17 @@ impl ScheduleImCalculator {
     ///
     /// No result for an empty set or zero gross notional. Otherwise the sum of
     /// trade gross IM multiplied by `0.4 + 0.6 * NGR`, where NGR is positive net
-    /// MtM divided by gross positive MtM (`1.0` — retaining 100% gross IM per
-    /// BCBS-IOSCO / CFTC §23.154 / EU RTS 2016/2251 Annex IV — when gross
-    /// positive MtM is zero on a nonempty netting set, and `0.0` when gross
-    /// positive MtM is positive and net MtM is zero or negative).
+    /// MtM `N` divided by gross positive MtM `P` (`1.0` — retaining 100% gross IM
+    /// per BCBS-IOSCO / CFTC §23.154 / EU RTS 2016/2251 Annex IV — when `P` is
+    /// zero on a nonempty netting set, and `0.0` when `P > 0` and net MtM is
+    /// zero or negative). For `0 < N < P`, the set-level net charge evaluates
+    /// `G * (2P + 3N) / (5P)` in exact rational arithmetic with one final
+    /// bounded half-even `Decimal` rounding (and no premature NGR rounding).
     ///
     /// # Errors
     ///
-    /// Rejects mixed currencies, invalid maturities or non-finite amounts.
+    /// Rejects mixed currencies, invalid maturities, non-finite amounts, or
+    /// results that overflow or underflow the `Decimal` domain.
     pub fn calculate_netting_set_with_ngr(
         &self,
         positions: &[ScheduleNettingPosition],
@@ -547,6 +552,7 @@ impl ScheduleImCalculator {
             return Ok(None);
         };
         let currency = first.mtm.currency();
+        let mut all_gross_terms = Vec::with_capacity(positions.len());
         let mut gross_by_class: BTreeMap<String, Vec<Money>> = BTreeMap::new();
         let mut any_nonzero_notional = false;
         let mut mtms = Vec::with_capacity(positions.len());
@@ -568,6 +574,7 @@ impl ScheduleImCalculator {
             }
             let rate = self.schedule.rate(pos.asset_class.clone(), maturity)?;
             let gross = abs_notional.checked_mul_f64(rate)?;
+            all_gross_terms.push(gross);
             gross_by_class
                 .entry(Self::ngr_breakdown_key(&pos.asset_class))
                 .or_default()
@@ -580,51 +587,39 @@ impl ScheduleImCalculator {
         if !any_nonzero_notional {
             return Ok(None);
         }
+        let total_gross = Money::zero(currency).checked_sum(all_gross_terms)?;
         let signed_mtm = Money::zero(currency).checked_sum(mtms)?;
         let positive_mtm = Money::zero(currency).checked_sum(positive_mtms)?;
         let reduction = if positive_mtm.amount_decimal().is_zero()
             || signed_mtm.amount_decimal() >= positive_mtm.amount_decimal()
         {
-            None
+            NgrReduction::Identity
+        } else if signed_mtm.amount_decimal().is_sign_negative()
+            || signed_mtm.amount_decimal().is_zero()
+        {
+            NgrReduction::Rational {
+                numerator: BigInt::from(2_u8),
+                denominator: BigInt::from(5_u8),
+            }
         } else {
-            let four_tenths = Money::from_decimal_str("0.4", currency)?.amount_decimal();
-            if signed_mtm.amount_decimal().is_sign_negative()
-                || signed_mtm.amount_decimal().is_zero()
-            {
-                Some(four_tenths)
-            } else {
-                let ngr = signed_mtm
-                    .amount_decimal()
-                    .checked_div(positive_mtm.amount_decimal())
-                    .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(
-                            "schedule IM NGR division overflowed".into(),
-                        )
-                    })?;
-                let six_tenths = Money::from_decimal_str("0.6", currency)?.amount_decimal();
-                let scaled = six_tenths.checked_mul(ngr).ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "schedule IM NGR scaling overflowed".into(),
-                    )
-                })?;
-                let factor = four_tenths.checked_add(scaled).ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "schedule IM NGR reduction factor overflowed".into(),
-                    )
-                })?;
-                Some(factor)
+            let p_dec = positive_mtm.amount_decimal();
+            let n_dec = signed_mtm.amount_decimal();
+            let common_scale = p_dec.scale().max(n_dec.scale());
+            let p_int = BigInt::from(p_dec.mantissa()) * pow10_bigint(common_scale - p_dec.scale());
+            let n_int = BigInt::from(n_dec.mantissa()) * pow10_bigint(common_scale - n_dec.scale());
+            let numerator = &p_int * 2_u8 + &n_int * 3_u8;
+            let denominator = &p_int * 5_u8;
+            NgrReduction::Rational {
+                numerator,
+                denominator,
             }
         };
+        let amount = apply_ngr_reduction(total_gross, &reduction)?;
         let mut breakdown = BTreeMap::new();
         for (key, gross_terms) in gross_by_class {
             let gross = Money::zero(currency).checked_sum(gross_terms)?;
-            let reduced = match reduction {
-                Some(factor) => gross.checked_mul(factor)?,
-                None => gross,
-            };
-            breakdown.insert(key, reduced);
+            breakdown.insert(key, apply_ngr_reduction(gross, &reduction)?);
         }
-        let amount = Money::zero(currency).checked_sum(breakdown.values().copied())?;
         Ok(Some(ImResult::with_breakdown(
             amount,
             ImMethodology::Schedule,
@@ -699,6 +694,86 @@ fn validate_maturity(years: f64) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Largest magnitude of a `rust_decimal::Decimal` coefficient (`2^96 - 1`).
+const MAX_DECIMAL_COEFFICIENT: u128 = (1_u128 << 96) - 1;
+
+enum NgrReduction {
+    Identity,
+    Rational {
+        numerator: BigInt,
+        denominator: BigInt,
+    },
+}
+
+fn pow10_bigint(exponent: u32) -> BigInt {
+    BigInt::from(10_u8).pow(exponent)
+}
+
+fn apply_ngr_reduction(amount: Money, reduction: &NgrReduction) -> Result<Money> {
+    match reduction {
+        NgrReduction::Identity => Ok(amount),
+        NgrReduction::Rational {
+            numerator,
+            denominator,
+        } => scale_money_by_rational(amount, numerator, denominator),
+    }
+}
+
+/// Multiply `amount` by `numerator / denominator` in exact `BigInt` arithmetic
+/// and round once, half-even, at the greatest fitting `Decimal` scale in `0..=28`.
+fn scale_money_by_rational(
+    amount: Money,
+    numerator: &BigInt,
+    denominator: &BigInt,
+) -> Result<Money> {
+    if denominator.sign() != Sign::Plus {
+        return Err(finstack_quant_core::Error::Validation(
+            "schedule IM NGR rational denominator must be positive".into(),
+        ));
+    }
+    let dec = amount.amount_decimal();
+    if dec.is_zero() || numerator.sign() == Sign::NoSign {
+        return Ok(Money::zero(amount.currency()));
+    }
+    let negative = dec.is_sign_negative() ^ (numerator.sign() == Sign::Minus);
+    let num_abs = if numerator.sign() == Sign::Minus {
+        -numerator
+    } else {
+        numerator.clone()
+    };
+    let mag_num = BigInt::from(dec.mantissa().unsigned_abs()) * num_abs;
+    let mag_den = denominator * pow10_bigint(dec.scale());
+    if mag_num > BigInt::from(MAX_DECIMAL_COEFFICIENT) * &mag_den {
+        return Err(finstack_quant_core::InputError::ConversionOverflow.into());
+    }
+    for target in (0..=Decimal::MAX_SCALE).rev() {
+        let scaled_num = &mag_num * pow10_bigint(target);
+        let quotient = &scaled_num / &mag_den;
+        let remainder = &scaled_num % &mag_den;
+        let twice_remainder = remainder * 2_u8;
+        let odd = (&quotient % 2_u8).sign() != Sign::NoSign;
+        let rounded = if twice_remainder > mag_den || (twice_remainder == mag_den && odd) {
+            quotient + 1_u8
+        } else {
+            quotient
+        };
+        if let Some(coeff) = u128::try_from(&rounded)
+            .ok()
+            .filter(|&c| c <= MAX_DECIMAL_COEFFICIENT)
+        {
+            if coeff == 0 {
+                return Err(finstack_quant_core::InputError::DecimalUnderflow.into());
+            }
+            let signed = coeff as i128;
+            let decimal =
+                Decimal::from_i128_with_scale(if negative { -signed } else { signed }, target)
+                    .normalize();
+            return Ok(Money::from_decimal(decimal, amount.currency()));
+        }
+    }
+    Err(finstack_quant_core::InputError::ConversionOverflow.into())
 }
 
 #[cfg(test)]
@@ -1238,5 +1313,99 @@ mod tests {
             .expect("reduced ok")
             .expect("non-empty");
         assert_eq!(reduced.amount, expected_reduced);
+    }
+
+    #[test]
+    fn ngr_repeating_ratio_evaluates_exact_rational_set_charge() {
+        let calc =
+            ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID).expect("schedule loads");
+
+        // ADR 13 / repeating ratio example: 1Y IR 40,000 (gross 400, MtM +7)
+        // + 1Y Equity 2,000 (gross 300, MtM -6) => G = 700, P = 7, N = 1,
+        // exact set-level charge = 700 * (2*7 + 3*1) / (5*7) = 700 * 17 / 35 = 340.
+        let two_class = [
+            ScheduleNettingPosition::new(
+                Money::from((7_i64, Currency::USD)),
+                Money::from((40_000_i64, Currency::USD)),
+                ScheduleAssetClass::InterestRate,
+                1.0,
+            ),
+            ScheduleNettingPosition::new(
+                Money::from((-6_i64, Currency::USD)),
+                Money::from((2_000_i64, Currency::USD)),
+                ScheduleAssetClass::Equity,
+                1.0,
+            ),
+        ];
+        let two_res = calc
+            .calculate_netting_set_with_ngr(&two_class, test_date())
+            .expect("repeating ratio ok")
+            .expect("non-empty");
+        assert_eq!(two_res.amount, Money::from((340_i64, Currency::USD)));
+        assert_eq!(
+            two_res.breakdown.get("interest_rate_ngr").copied(),
+            Some(
+                Money::from_decimal_str("194.28571428571428571428571429", Currency::USD)
+                    .expect("ir")
+            )
+        );
+        assert_eq!(
+            two_res.breakdown.get("equity_ngr").copied(),
+            Some(
+                Money::from_decimal_str("145.71428571428571428571428571", Currency::USD)
+                    .expect("eq")
+            )
+        );
+
+        // Three-class split where per-class rounded charges sum below 170, while
+        // the exact set-level charge is G * 17 / 35 = 350 * 17 / 35 = 170.
+        let three_class = [
+            ScheduleNettingPosition::new(
+                Money::from((7_i64, Currency::USD)),
+                Money::from((10_000_i64, Currency::USD)),
+                ScheduleAssetClass::InterestRate,
+                1.0,
+            ),
+            ScheduleNettingPosition::new(
+                Money::from((-6_i64, Currency::USD)),
+                Money::from((5_000_i64, Currency::USD)),
+                ScheduleAssetClass::Credit,
+                1.0,
+            ),
+            ScheduleNettingPosition::new(
+                Money::zero(Currency::USD),
+                Money::from((1_000_i64, Currency::USD)),
+                ScheduleAssetClass::Equity,
+                1.0,
+            ),
+        ];
+        let three_res = calc
+            .calculate_netting_set_with_ngr(&three_class, test_date())
+            .expect("three-class repeating ratio ok")
+            .expect("non-empty");
+        assert_eq!(three_res.amount, Money::from((170_i64, Currency::USD)));
+
+        // Huge MtM where 5 * P overflows Decimal: P = 5e28, N = 2e28 => (2P + 3N)/(5P) = 16/25 = 0.64.
+        let huge_mtm = [
+            ScheduleNettingPosition::new(
+                Money::from_decimal_str("50000000000000000000000000000", Currency::USD)
+                    .expect("5e28"),
+                Money::from((10_000_i64, Currency::USD)),
+                ScheduleAssetClass::InterestRate,
+                1.0,
+            ),
+            ScheduleNettingPosition::new(
+                Money::from_decimal_str("-30000000000000000000000000000", Currency::USD)
+                    .expect("-3e28"),
+                Money::zero(Currency::USD),
+                ScheduleAssetClass::InterestRate,
+                1.0,
+            ),
+        ];
+        let huge_res = calc
+            .calculate_netting_set_with_ngr(&huge_mtm, test_date())
+            .expect("huge MtM ok")
+            .expect("non-empty");
+        assert_eq!(huge_res.amount, Money::from((64_i64, Currency::USD)));
     }
 }
