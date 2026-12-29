@@ -247,14 +247,14 @@
       "type": "boolean"
     },
     "as_of": {
-      "description": "Calculation date",
-      "type": "string"
+      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "description": "Calculation date"
     },
     "breakdown": {
       "additionalProperties": {
         "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
       },
-      "description": "Breakdown by risk class (if available)\n\nKeys are methodology-specific component labels. SIMM publishes\n`IR_Delta`, `IR_Vega`, `Credit_Qualifying_Delta`,\n`Credit_Qualifying_Vega`, `Credit_NonQualifying_Delta`,\n`Credit_NonQualifying_Vega`, `Equity_Delta`, `Equity_Vega`, `FX_Delta`,\n`FX_Vega`, `Commodity_Delta`, `Commodity_Vega` and `Curvature`; the\nschedule calculator publishes the normalised asset class (for example\n`interest_rate`). Values are IM amounts for that component.",
+      "description": "Breakdown by risk class (if available)\n\nKeys are methodology-specific component labels. SIMM publishes\n`IR_Delta`, `IR_Vega`, `IR_Curvature`, `Credit_Qualifying_Delta`,\n`Credit_Qualifying_Vega`, `Credit_Qualifying_Curvature`,\n`Credit_NonQualifying_Delta`, `Credit_NonQualifying_Vega`,\n`Credit_NonQualifying_Curvature`, `Equity_Delta`, `Equity_Vega`,\n`Equity_Curvature`, `FX_Delta`, `FX_Vega`, `FX_Curvature`,\n`Commodity_Delta`, `Commodity_Vega`, and `Commodity_Curvature`; the\nschedule calculator publishes the normalised asset class (for example\n`interest_rate`, or `interest_rate_ngr` for NGR netting-set results).\nValues are IM amounts for that component.",
       "type": "object"
     },
     "methodology": {

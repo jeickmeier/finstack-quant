@@ -1,10 +1,9 @@
 //! FRTB scenario selection, charge calculation and reconciliation.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_margin::regulatory::frtb::params::girr::girr_tenor_correlation;
 use finstack_quant_margin::regulatory::frtb::{
     CorrelationScenario, DrcPosition, DrcSector, DrcSeniority, FrtbRiskClass, FrtbSbaEngine,
-    FrtbSbaResult, FrtbSensitivities, RraoPosition,
+    FrtbSbaResult, FrtbSensitivities, GIRR_DELTA_TENORS, RraoPosition,
 };
 
 // Constructor tests
@@ -100,7 +99,11 @@ fn calculate_rejects_unknown_labels_buckets_and_non_finite_values() {
     assert!(engine.calculate(&unknown_tenor).is_err());
 
     let mut unknown_bucket = FrtbSensitivities::new(Currency::USD);
-    unknown_bucket.add_equity_delta("ACME", 99, 100.0);
+    assert!(unknown_bucket.add_equity_delta("ACME", 99, 100.0).is_err());
+    assert!(unknown_bucket.equity_delta.is_empty());
+    unknown_bucket
+        .equity_delta
+        .insert(("ACME".into(), 99), 100.0);
     assert!(engine.calculate(&unknown_bucket).is_err());
 
     let mut non_finite = FrtbSensitivities::new(Currency::USD);
@@ -122,7 +125,8 @@ fn equity_delta_charge_reflects_risk_weight() {
 
     let mut sens = FrtbSensitivities::new(Currency::USD);
     // Bucket 12 (indices) has RW = 15.0.
-    sens.add_equity_delta("SPX", 12, 100_000.0);
+    sens.add_equity_delta("SPX", 12, 100_000.0)
+        .expect("valid equity delta");
 
     let result = engine.calculate(&sens).expect("calculate");
     // WS = 100K * 15.0 = 1.5M.
@@ -133,7 +137,7 @@ fn equity_delta_charge_reflects_risk_weight() {
         .copied()
         .expect("required FRTB entry");
     assert!(
-        (charge - expected).abs() < 1.0,
+        (charge - expected).abs() < 1e-8,
         "single equity delta: expected {expected}, got {charge}"
     );
 }
@@ -146,7 +150,8 @@ fn fx_delta_uniform_weight() {
         .expect("build");
 
     let mut sens = FrtbSensitivities::new(Currency::USD);
-    sens.add_fx_delta(Currency::EUR, Currency::USD, 100_000.0);
+    sens.add_fx_delta(Currency::EUR, Currency::USD, 100_000.0)
+        .expect("valid FX delta");
 
     let result = engine.calculate(&sens).expect("calculate");
     // RW = 15.0, single factor: charge = 100K * 15 = 1.5M.
@@ -157,7 +162,7 @@ fn fx_delta_uniform_weight() {
         .copied()
         .expect("required FRTB entry");
     assert!(
-        (charge - expected).abs() < 1.0,
+        (charge - expected).abs() < 1e-8,
         "FX delta: expected {expected}, got {charge}"
     );
 }
@@ -220,7 +225,7 @@ fn drc_long_position_applies_risk_weight() {
     // DRC = LGD * JTD * RW = 0.75 * 1M * 0.06 = 45,000.
     let expected = 45_000.0;
     assert!(
-        (result.drc - expected).abs() < 1.0,
+        (result.drc - expected).abs() < 1e-8,
         "DRC: expected {expected}, got {}",
         result.drc
     );
@@ -264,7 +269,7 @@ fn drc_hedge_benefit_is_per_bucket() {
     // and total would be strictly less than 45k.
     let expected = 45_000.0;
     assert!(
-        (result.drc - expected).abs() < 1.0,
+        (result.drc - expected).abs() < 1e-8,
         "per-bucket DRC: expected {expected}, got {} (buggy global-HBR \
          would give a smaller number because the sov short would offset \
          the corp long)",
@@ -288,7 +293,7 @@ fn rrao_exotic_applies_one_percent() {
     let result = engine.calculate(&sens).expect("calculate");
     let expected = 100_000.0;
     assert!(
-        (result.rrao - expected).abs() < 1.0,
+        (result.rrao - expected).abs() < 1e-8,
         "RRAO: expected {expected}, got {}",
         result.rrao
     );
@@ -308,7 +313,7 @@ fn rrao_other_applies_point_one_percent() {
     let result = engine.calculate(&sens).expect("calculate");
     let expected = 10_000.0;
     assert!(
-        (result.rrao - expected).abs() < 1.0,
+        (result.rrao - expected).abs() < 1e-8,
         "RRAO: expected {expected}, got {}",
         result.rrao
     );
@@ -332,13 +337,21 @@ fn csr_intra_bucket_tenor_rho_is_applied() {
     // different tenors: name-identity rho = 1.0, but tenor rho = 0.65
     // kicks in.
     let mut sens_diff_tenor = FrtbSensitivities::new(Currency::USD);
-    sens_diff_tenor.add_csr_nonsec_delta("ISSUER_A", 4, "1Y", "bond", 1_000_000.0);
-    sens_diff_tenor.add_csr_nonsec_delta("ISSUER_A", 4, "5Y", "bond", 1_000_000.0);
+    sens_diff_tenor
+        .add_csr_nonsec_delta("ISSUER_A", 4, "1Y", "bond", 1_000_000.0)
+        .expect("valid CSR delta");
+    sens_diff_tenor
+        .add_csr_nonsec_delta("ISSUER_A", 4, "5Y", "bond", 1_000_000.0)
+        .expect("valid CSR delta");
 
     // Same name, same tenor: both factors = 1, full correlation.
     let mut sens_same_tenor = FrtbSensitivities::new(Currency::USD);
-    sens_same_tenor.add_csr_nonsec_delta("ISSUER_A", 4, "1Y", "bond", 1_000_000.0);
-    sens_same_tenor.add_csr_nonsec_delta("ISSUER_A", 4, "1Y", "bond", 1_000_000.0);
+    sens_same_tenor
+        .add_csr_nonsec_delta("ISSUER_A", 4, "1Y", "bond", 1_000_000.0)
+        .expect("valid CSR delta");
+    sens_same_tenor
+        .add_csr_nonsec_delta("ISSUER_A", 4, "1Y", "bond", 1_000_000.0)
+        .expect("valid CSR delta");
 
     let charge_diff = engine
         .calculate(&sens_diff_tenor)
@@ -419,8 +432,10 @@ fn multi_risk_class_total_exceeds_individual() {
     let mut sens = FrtbSensitivities::new(Currency::USD);
     sens.add_girr_delta(Currency::USD, "USD-OIS", "5Y", 100_000.0)
         .expect("valid GIRR delta");
-    sens.add_equity_delta("AAPL", 1, 200_000.0);
-    sens.add_fx_delta(Currency::EUR, Currency::USD, 50_000.0);
+    sens.add_equity_delta("AAPL", 1, 200_000.0)
+        .expect("valid equity delta");
+    sens.add_fx_delta(Currency::EUR, Currency::USD, 50_000.0)
+        .expect("valid FX delta");
 
     let result = engine.calculate(&sens).expect("calculate");
 
@@ -446,7 +461,7 @@ fn multi_risk_class_total_exceeds_individual() {
     assert_eq!(fx_charge, 750_000.0);
     let expected_total = 11_860_000.0;
     assert!(
-        (result.total - expected_total).abs() < 1.0,
+        (result.total - expected_total).abs() < 1e-8,
         "multi-rc total: expected {expected_total}, got {}",
         result.total
     );
@@ -487,7 +502,8 @@ fn girr_vega_single_factor() {
         .expect("build");
 
     let mut sens = FrtbSensitivities::new(Currency::USD);
-    sens.add_girr_vega(Currency::USD, "1Y", "5Y", 500_000.0);
+    sens.add_girr_vega(Currency::USD, "1Y", "5Y", 500_000.0)
+        .expect("valid GIRR vega");
 
     let result = engine.calculate(&sens).expect("calculate");
     // Vega RW = 1.00 after liquidity-horizon scaling. Single factor: charge = 500K.
@@ -498,7 +514,7 @@ fn girr_vega_single_factor() {
         .copied()
         .expect("required FRTB entry");
     assert!(
-        (vega_charge - expected).abs() < 1.0,
+        (vega_charge - expected).abs() < 1e-8,
         "GIRR vega: expected {expected}, got {vega_charge}"
     );
 }
@@ -512,7 +528,8 @@ fn girr_curvature_positive_shock() {
 
     let mut sens = FrtbSensitivities::new(Currency::USD);
     // CVR_up = 50K, CVR_down = 30K. max(50K, 30K) = 50K. max(50K, 0) = 50K.
-    sens.add_girr_curvature(Currency::USD, 50_000.0, 30_000.0);
+    sens.add_girr_curvature(Currency::USD, 50_000.0, 30_000.0)
+        .expect("valid GIRR curvature");
 
     let result = engine.calculate(&sens).expect("calculate");
     let curv = result
@@ -521,21 +538,8 @@ fn girr_curvature_positive_shock() {
         .copied()
         .expect("required FRTB entry");
     assert!(
-        (curv - 50_000.0).abs() < 1.0,
+        (curv - 50_000.0).abs() < 1e-8,
         "GIRR curvature: expected 50K, got {curv}"
-    );
-}
-
-// GIRR tenor correlation
-
-#[test]
-fn girr_tenor_correlation_different_tenors() {
-    let rho = girr_tenor_correlation(5.0, 10.0);
-    // exp(-0.03 * |5-10| / min(5,10)) = exp(-0.03 * 5/5) = exp(-0.03) ~ 0.9704
-    let expected = 0.970_445_533_548_508_2;
-    assert!(
-        (rho - expected).abs() < 1e-4,
-        "5Y vs 10Y: expected {expected}, got {rho}"
     );
 }
 
@@ -562,10 +566,14 @@ fn scenario_breakdown_reconciles_with_scenario_charges() {
         .expect("valid GIRR delta");
     sens.add_girr_delta(Currency::EUR, "EUR-ESTR", "5Y", 400_000.0)
         .expect("valid GIRR delta");
-    sens.add_equity_delta("AAPL", 1, 250_000.0);
-    sens.add_equity_delta("MSFT", 1, -150_000.0);
-    sens.add_girr_vega(Currency::USD, "1Y", "5Y", 500_000.0);
-    sens.add_girr_curvature(Currency::USD, 50_000.0, 30_000.0);
+    sens.add_equity_delta("AAPL", 1, 250_000.0)
+        .expect("valid equity delta");
+    sens.add_equity_delta("MSFT", 1, -150_000.0)
+        .expect("valid equity delta");
+    sens.add_girr_vega(Currency::USD, "1Y", "5Y", 500_000.0)
+        .expect("valid GIRR vega");
+    sens.add_girr_curvature(Currency::USD, 50_000.0, 30_000.0)
+        .expect("valid GIRR curvature");
 
     let result = FrtbSbaEngine::default().calculate(&sens).expect("engine");
 
@@ -630,7 +638,8 @@ fn one_selected_scenario_charges_what_it_contributes_to_the_full_run() {
     let mut sens = FrtbSensitivities::new(Currency::USD);
     sens.add_girr_delta(Currency::USD, "USD-OIS", "5Y", 1_000_000.0)
         .expect("valid GIRR delta");
-    sens.add_equity_delta("AAPL", 1, 250_000.0);
+    sens.add_equity_delta("AAPL", 1, 250_000.0)
+        .expect("valid equity delta");
 
     let all = FrtbSbaEngine::default()
         .calculate(&sens)
@@ -650,4 +659,325 @@ fn one_selected_scenario_charges_what_it_contributes_to_the_full_run() {
     );
     assert_eq!(all.total, 14_850_000.0);
     assert_eq!(high.total, 14_850_000.0);
+}
+
+// Slice 4 regressions: F6, H1, H2, H8
+
+#[test]
+fn girr_delta_tenors_public_constant_matches_mar21_42() {
+    assert_eq!(
+        GIRR_DELTA_TENORS,
+        &[
+            "0.25Y", "0.5Y", "1Y", "2Y", "3Y", "5Y", "10Y", "15Y", "20Y", "30Y"
+        ]
+    );
+}
+
+#[test]
+fn frtb_tenor_grids_and_commodity_spot_0y_enforce_mar21_contracts() {
+    let mut sens = FrtbSensitivities::new(Currency::USD);
+
+    // Commodity delta accepts "0Y" spot delivery and computes RW * delta (bucket 2 = 35%).
+    sens.add_commodity_delta("WTI", 2, "0Y", "cushing", 10_000.0)
+        .expect("commodity 0Y spot must be accepted");
+    let spot_res = FrtbSbaEngine::new(
+        vec![CorrelationScenario::Medium],
+        vec![FrtbRiskClass::Commodity],
+    )
+    .expect("engine")
+    .calculate(&sens)
+    .expect("0Y spot calculates");
+    assert!((spot_res.total - 350_000.0).abs() < 1e-8);
+    assert!(
+        sens.add_commodity_delta("WTI", 2, "6M", "cushing", 10_000.0)
+            .is_err()
+    );
+
+    // CSR delta enforces 5-point MAR21.9-11 grid: accepts 0.5Y, 1Y, 3Y, 5Y, 10Y; rejects 0.25Y, 2Y, 15Y, 0Y.
+    for valid in ["0.5Y", "1Y", "3Y", "5Y", "10Y"] {
+        let mut s = FrtbSensitivities::new(Currency::USD);
+        s.add_csr_nonsec_delta("ACME", 3, valid, "bond", 100.0)
+            .expect("valid CSR non-sec tenor");
+        s.add_csr_sec_ctp_delta("CTP", 1, valid, "bond", 100.0)
+            .expect("valid CSR sec CTP tenor");
+        s.add_csr_sec_nonctp_delta("ABS", 1, valid, "bond", 100.0)
+            .expect("valid CSR sec non-CTP tenor");
+    }
+    for bad in ["0Y", "0.25Y", "2Y", "15Y", "20Y", "30Y"] {
+        let mut s = FrtbSensitivities::new(Currency::USD);
+        assert!(
+            s.add_csr_nonsec_delta("ACME", 3, bad, "bond", 100.0)
+                .is_err()
+        );
+        assert!(
+            s.add_csr_sec_ctp_delta("CTP", 1, bad, "bond", 100.0)
+                .is_err()
+        );
+        assert!(
+            s.add_csr_sec_nonctp_delta("ABS", 1, bad, "bond", 100.0)
+                .is_err()
+        );
+        assert!(s.csr_nonsec_delta.is_empty());
+        assert!(s.csr_sec_ctp_delta.is_empty());
+        assert!(s.csr_sec_nonctp_delta.is_empty());
+    }
+
+    // Vega enforces 5-point MAR21.8(4) grid across all 7 risk classes.
+    for bad in ["0Y", "0.25Y", "2Y", "15Y", "30Y"] {
+        let mut s = FrtbSensitivities::new(Currency::USD);
+        assert!(s.add_girr_vega(Currency::USD, bad, "5Y", 100.0).is_err());
+        assert!(s.add_girr_vega(Currency::USD, "1Y", bad, 100.0).is_err());
+        assert!(s.add_csr_nonsec_vega("ACME", 3, bad, 100.0).is_err());
+        assert!(s.add_csr_sec_ctp_vega("CTP", 1, bad, 100.0).is_err());
+        assert!(s.add_csr_sec_nonctp_vega("ABS", 1, bad, 100.0).is_err());
+        assert!(s.add_equity_vega("AAPL", 1, bad, 100.0).is_err());
+        assert!(s.add_commodity_vega("WTI", 2, bad, 100.0).is_err());
+        assert!(
+            s.add_fx_vega(Currency::EUR, Currency::USD, bad, 100.0)
+                .is_err()
+        );
+    }
+
+    // GIRR delta still rejects "0Y".
+    let mut girr_zero = FrtbSensitivities::new(Currency::USD);
+    assert!(
+        girr_zero
+            .add_girr_delta(Currency::USD, "USD-OIS", "0Y", 100.0)
+            .is_err()
+    );
+}
+
+#[test]
+fn frtb_fx_validation_rejects_self_pairs_and_reciprocal_pairs_atomically() {
+    let mut sens = FrtbSensitivities::new(Currency::USD);
+
+    // Self-pairs rejected across delta, vega, and curvature.
+    assert!(
+        sens.add_fx_delta(Currency::USD, Currency::USD, 100.0)
+            .is_err()
+    );
+    assert!(
+        sens.add_fx_vega(Currency::USD, Currency::USD, "1Y", 100.0)
+            .is_err()
+    );
+    assert!(
+        sens.add_fx_curvature(Currency::USD, Currency::USD, 10.0, -5.0)
+            .is_err()
+    );
+    assert!(sens.fx_delta.is_empty());
+    assert!(sens.fx_vega.is_empty());
+    assert!(sens.fx_curvature.is_empty());
+
+    // Reciprocal pairs rejected atomically across delta, vega (even different maturities), and curvature.
+    sens.add_fx_delta(Currency::EUR, Currency::USD, 100.0)
+        .expect("EUR/USD delta");
+    assert!(
+        sens.add_fx_delta(Currency::USD, Currency::EUR, 50.0)
+            .is_err()
+    );
+    assert_eq!(sens.fx_delta.len(), 1);
+    assert_eq!(sens.fx_delta[&(Currency::EUR, Currency::USD)], 100.0);
+
+    sens.add_fx_vega(Currency::EUR, Currency::USD, "1Y", 200.0)
+        .expect("EUR/USD 1Y vega");
+    assert!(
+        sens.add_fx_vega(Currency::USD, Currency::EUR, "5Y", 50.0)
+            .is_err()
+    );
+    assert_eq!(sens.fx_vega.len(), 1);
+
+    sens.add_fx_curvature(Currency::EUR, Currency::USD, 20.0, -10.0)
+        .expect("EUR/USD curvature");
+    assert!(
+        sens.add_fx_curvature(Currency::USD, Currency::EUR, 5.0, -2.0)
+            .is_err()
+    );
+    assert_eq!(sens.fx_curvature.len(), 1);
+
+    // Direct map mutation bypassing add_* is still caught by validate() and calculate().
+    let mut direct = FrtbSensitivities::new(Currency::USD);
+    direct
+        .fx_delta
+        .insert((Currency::EUR, Currency::USD), 100.0);
+    direct.fx_delta.insert((Currency::USD, Currency::EUR), 50.0);
+    assert!(direct.validate().is_err());
+    assert!(FrtbSbaEngine::default().calculate(&direct).is_err());
+
+    // Atomic overflow check: overflowing sum leaves prior value untouched.
+    let mut overflow_sum = FrtbSensitivities::new(Currency::USD);
+    overflow_sum
+        .add_equity_delta("AAPL", 1, 1e308)
+        .expect("first finite");
+    assert!(overflow_sum.add_equity_delta("AAPL", 1, 1e308).is_err());
+    assert_eq!(overflow_sum.equity_delta[&("AAPL".to_string(), 1)], 1e308);
+}
+
+#[test]
+fn frtb_engine_handles_fx_1e200_scaling_and_rejects_overflow_as_validation_error() {
+    let engine = FrtbSbaEngine::default();
+
+    // FX delta at 1e200 must scale cleanly without intermediate ws*ws overflow:
+    // WS = (+1.5e201, -1.5e201); medium rho=0.60 => sqrt(0.4 * 2 * (1.5e201)^2) = 1.5e201 * sqrt(0.8).
+    let mut fx_huge = FrtbSensitivities::new(Currency::USD);
+    fx_huge
+        .add_fx_delta(Currency::EUR, Currency::USD, 1e200)
+        .expect("EUR/USD");
+    fx_huge
+        .add_fx_delta(Currency::GBP, Currency::USD, -1e200)
+        .expect("GBP/USD");
+    let res = FrtbSbaEngine::new(vec![CorrelationScenario::Medium], vec![FrtbRiskClass::Fx])
+        .expect("engine")
+        .calculate(&fx_huge)
+        .expect("scaled FX 1e200 must succeed");
+    let expected = 1.341_640_786_499_873_8e201;
+    assert!(
+        res.total.is_finite() && (res.total - expected).abs() / expected < 1e-13,
+        "FX 1e200 total={}",
+        res.total
+    );
+
+    // 1. Delta overflow (1e308 * RW 15.0 -> +Inf).
+    let mut fx_ovf = FrtbSensitivities::new(Currency::USD);
+    fx_ovf
+        .add_fx_delta(Currency::EUR, Currency::USD, 1e308)
+        .expect("valid input");
+    assert!(engine.calculate(&fx_ovf).is_err());
+
+    // 2. Other-bucket equity curvature overflow (2 * 1e308 > f64::MAX).
+    let mut cvr_ovf = FrtbSensitivities::new(Currency::USD);
+    cvr_ovf
+        .add_equity_curvature("A", 11, 1e308, 0.0)
+        .expect("valid");
+    cvr_ovf
+        .add_equity_curvature("B", 11, 1e308, 0.0)
+        .expect("valid");
+    assert!(engine.calculate(&cvr_ovf).is_err());
+
+    // 3. DRC overflow (2 * 1e308 subordinated long positions).
+    let mut drc_ovf = FrtbSensitivities::new(Currency::USD);
+    drc_ovf
+        .add_drc_position(DrcPosition {
+            maturity_years: 1.0,
+            issuer: "ISS1".into(),
+            jtd_amount: 1e308,
+            rating_bucket: 9,
+            sector: DrcSector::Corporate,
+            seniority: DrcSeniority::Subordinated,
+            pnl_adjustment: 0.0,
+        })
+        .expect("valid");
+    drc_ovf
+        .add_drc_position(DrcPosition {
+            maturity_years: 1.0,
+            issuer: "ISS2".into(),
+            jtd_amount: 1e308,
+            rating_bucket: 9,
+            sector: DrcSector::Corporate,
+            seniority: DrcSeniority::Subordinated,
+            pnl_adjustment: 0.0,
+        })
+        .expect("valid");
+    assert!(engine.calculate(&drc_ovf).is_err());
+
+    // 4. RRAO overflow (200 * 1e308 * 0.01 = 2e308 > f64::MAX).
+    let mut rrao_ovf = FrtbSensitivities::new(Currency::USD);
+    for i in 0..200 {
+        rrao_ovf
+            .add_rrao_position(&format!("EX{i}"), 1e308, true)
+            .expect("valid");
+    }
+    assert!(engine.calculate(&rrao_ovf).is_err());
+}
+
+#[test]
+fn frtb_wire_rejects_duplicate_keys_across_all_24_keyed_maps() {
+    let mut full = FrtbSensitivities::new(Currency::USD);
+    full.add_girr_delta(Currency::USD, "USD-OIS", "5Y", 10.0)
+        .expect("girr_delta");
+    full.add_girr_inflation_delta(Currency::USD, 10.0)
+        .expect("girr_inflation_delta");
+    full.add_girr_xccy_basis_delta(Currency::EUR, 10.0)
+        .expect("girr_xccy_basis_delta");
+    full.add_girr_vega(Currency::USD, "1Y", "5Y", 10.0)
+        .expect("girr_vega");
+    full.add_girr_curvature(Currency::USD, 10.0, -5.0)
+        .expect("girr_curvature");
+    full.add_csr_nonsec_delta("ACME", 3, "5Y", "bond", 10.0)
+        .expect("csr_nonsec_delta");
+    full.add_csr_nonsec_vega("ACME", 3, "1Y", 10.0)
+        .expect("csr_nonsec_vega");
+    full.add_csr_nonsec_curvature("ACME", 3, 10.0, -5.0)
+        .expect("csr_nonsec_curvature");
+    full.add_csr_sec_ctp_delta("CTP", 1, "5Y", "bond", 10.0)
+        .expect("csr_sec_ctp_delta");
+    full.add_csr_sec_ctp_vega("CTP", 1, "1Y", 10.0)
+        .expect("csr_sec_ctp_vega");
+    full.add_csr_sec_ctp_curvature("CTP", 1, 10.0, -5.0)
+        .expect("csr_sec_ctp_curvature");
+    full.add_csr_sec_nonctp_delta("ABS", 1, "5Y", "bond", 10.0)
+        .expect("csr_sec_nonctp_delta");
+    full.add_csr_sec_nonctp_vega("ABS", 1, "1Y", 10.0)
+        .expect("csr_sec_nonctp_vega");
+    full.add_csr_sec_nonctp_curvature("ABS", 1, 10.0, -5.0)
+        .expect("csr_sec_nonctp_curvature");
+    full.add_equity_delta("AAPL", 1, 10.0)
+        .expect("equity_delta");
+    full.add_equity_repo_delta("AAPL", 1, 10.0)
+        .expect("equity_repo_delta");
+    full.add_equity_vega("AAPL", 1, "1Y", 10.0)
+        .expect("equity_vega");
+    full.add_equity_curvature("AAPL", 1, 10.0, -5.0)
+        .expect("equity_curvature");
+    full.add_commodity_delta("WTI", 2, "1Y", "cushing", 10.0)
+        .expect("commodity_delta");
+    full.add_commodity_vega("WTI", 2, "1Y", 10.0)
+        .expect("commodity_vega");
+    full.add_commodity_curvature("WTI", 2, 10.0, -5.0)
+        .expect("commodity_curvature");
+    full.add_fx_delta(Currency::EUR, Currency::USD, 10.0)
+        .expect("fx_delta");
+    full.add_fx_vega(Currency::EUR, Currency::USD, "1Y", 10.0)
+        .expect("fx_vega");
+    full.add_fx_curvature(Currency::EUR, Currency::USD, 10.0, -5.0)
+        .expect("fx_curvature");
+
+    let base_doc = serde_json::to_value(&full).expect("serialize");
+    let map_fields = [
+        "girr_delta",
+        "girr_inflation_delta",
+        "girr_xccy_basis_delta",
+        "girr_vega",
+        "girr_curvature",
+        "csr_nonsec_delta",
+        "csr_nonsec_vega",
+        "csr_nonsec_curvature",
+        "csr_sec_ctp_delta",
+        "csr_sec_ctp_vega",
+        "csr_sec_ctp_curvature",
+        "csr_sec_nonctp_delta",
+        "csr_sec_nonctp_vega",
+        "csr_sec_nonctp_curvature",
+        "equity_delta",
+        "equity_repo_delta",
+        "equity_vega",
+        "equity_curvature",
+        "commodity_delta",
+        "commodity_vega",
+        "commodity_curvature",
+        "fx_delta",
+        "fx_vega",
+        "fx_curvature",
+    ];
+    assert_eq!(map_fields.len(), 24);
+    for field in map_fields {
+        let mut doc = base_doc.clone();
+        let arr = doc[field].as_array_mut().expect("array field");
+        arr.push(arr[0].clone());
+        let err = serde_json::from_value::<FrtbSensitivities>(doc)
+            .expect_err(&format!("duplicate in {field} must fail"));
+        assert!(
+            err.to_string().contains(&format!("duplicate FRTB {field}")),
+            "unexpected error for {field}: {err}"
+        );
+    }
 }

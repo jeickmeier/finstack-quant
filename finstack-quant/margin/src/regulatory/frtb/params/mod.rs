@@ -1,7 +1,7 @@
 //! Prescribed FRTB risk weights, correlations, and other regulatory parameters.
 //!
 //! The per-risk-class submodules ([`commodity`], [`csr`], [`equity`], [`fx`],
-//! [`girr`]) expose `pub const` tables transcribed from the Basel
+//! [`girr`]) define crate-internal tables transcribed from the Basel
 //! standardised approach, and are read directly by the charge-calculation
 //! private delta, vega and curvature calculation stages.
 //!
@@ -17,12 +17,12 @@
 //! | Last reviewed | 2026-08-20 |
 //! | Review procedure | See `data/margin/README.md`, "FRTB parameter review" |
 //!
-pub mod commodity;
+pub(super) mod commodity;
 mod correlations;
-pub mod csr;
-pub mod equity;
-pub mod fx;
-pub mod girr;
+pub(super) mod csr;
+pub(super) mod equity;
+pub(super) mod fx;
+pub(super) mod girr;
 #[cfg(test)]
 mod tests;
 

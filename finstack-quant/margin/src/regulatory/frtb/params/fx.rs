@@ -33,7 +33,7 @@
 ///
 /// MAR21.87: "A unique relative risk weight equal to 15% applies to all the
 /// FX sensitivities." Expressed in percent (`15.0` = 15%).
-pub const FX_DELTA_RISK_WEIGHT: f64 = 15.0;
+pub(crate) const FX_DELTA_RISK_WEIGHT: f64 = 15.0;
 
 /// FX vega risk weight after liquidity-horizon scaling (MAR21.92).
 ///
@@ -43,7 +43,7 @@ pub const FX_DELTA_RISK_WEIGHT: f64 = 15.0;
 /// **40 days**, so `0.55 * sqrt(4) = 1.10`, which binds at the 100% cap.
 /// Table 13 publishes the resulting **100%** directly, so this constant is
 /// the published value and not a placeholder.
-pub const FX_VEGA_RISK_WEIGHT: f64 = 1.00;
+pub(crate) const FX_VEGA_RISK_WEIGHT: f64 = 1.00;
 
 /// FX inter-bucket (cross-pair) correlation (MAR21.89): a uniform 60%.
-pub const FX_INTER_PAIR_CORRELATION: f64 = 0.60;
+pub(crate) const FX_INTER_PAIR_CORRELATION: f64 = 0.60;

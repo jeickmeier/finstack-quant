@@ -192,7 +192,7 @@ pub(super) fn girr_quote_delta() -> Result<Vec<Value>> {
     example(&girr_delta()?)
 }
 
-fn csr_delta() -> CsrQuoteDelta {
+fn csr_delta() -> Result<CsrQuoteDelta> {
     let source = csr_source();
     let mut sensitivities = FrtbSensitivities::new(Currency::USD);
     let mut quote_risk = Vec::new();
@@ -204,14 +204,14 @@ fn csr_delta() -> CsrQuoteDelta {
             vertex,
             source.curve_id.as_str(),
             row.pnl_base_per_pp,
-        );
+        )?;
         quote_risk.push(CsrQuoteRisk {
             curve_id: source.curve_id.clone(),
             vertex: vertex.into(),
             positions: vec![row],
         });
     }
-    CsrQuoteDelta {
+    Ok(CsrQuoteDelta {
         as_of: AS_OF,
         portfolio_id: "example-trading-book".into(),
         market_hash: "example-market-fingerprint".into(),
@@ -219,16 +219,16 @@ fn csr_delta() -> CsrQuoteDelta {
         sources: vec![source],
         quote_risk,
         sensitivities,
-    }
+    })
 }
 
 pub(super) fn csr_quote_delta() -> Result<Vec<Value>> {
-    example(&csr_delta())
+    example(&csr_delta()?)
 }
 
 pub(super) fn portfolio_frtb_sensitivities_result() -> Result<Vec<Value>> {
     let girr = girr_delta()?;
-    let csr = csr_delta();
+    let csr = csr_delta()?;
     let mut sensitivities = girr.sensitivities.clone();
     sensitivities.csr_nonsec_delta = csr.sensitivities.csr_nonsec_delta.clone();
     example(&PortfolioFrtbSensitivitiesResult {

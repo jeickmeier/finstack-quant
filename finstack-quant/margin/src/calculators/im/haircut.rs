@@ -92,6 +92,12 @@ impl HaircutImCalculator {
     /// Declare the posted collateral currency. The FX add-on is applied
     /// at calculation time when this currency differs from the
     /// instrument's MTM currency.
+    ///
+    /// # Arguments
+    ///
+    /// * `currency` - ISO-4217 currency of the posted collateral; triggers the
+    ///   schedule's FX haircut add-on whenever it differs from the exposure
+    ///   currency.
     #[must_use]
     pub fn with_posted_collateral_currency(
         mut self,
@@ -150,15 +156,7 @@ impl HaircutImCalculator {
                     continue;
                 }
             }
-            if !entry.haircut.is_finite()
-                || !(0.0..=1.0).contains(&entry.haircut)
-                || !entry.fx_haircut_addon.is_finite()
-                || !(0.0..=1.0).contains(&entry.fx_haircut_addon)
-            {
-                return Err(finstack_quant_core::Error::Validation(
-                    "invalid contractual haircut".into(),
-                ));
-            }
+            entry.validate()?;
             return Ok(entry);
         }
         Err(finstack_quant_core::Error::Validation(format!(
@@ -166,7 +164,12 @@ impl HaircutImCalculator {
         )))
     }
 
-    /// Set the default asset class.
+    /// Set the default asset class assumed by [`ImCalculator::calculate`].
+    ///
+    /// # Arguments
+    ///
+    /// * `asset_class` - Collateral asset class selected when the trait-based
+    ///   IM path scales an instrument's explicit exposure base.
     #[must_use]
     pub fn with_default_asset_class(mut self, asset_class: CollateralAssetClass) -> Self {
         self.default_asset_class = asset_class;
@@ -226,13 +229,13 @@ impl HaircutImCalculator {
         currency_mismatch: bool,
         as_of: Date,
     ) -> Result<ImResult> {
-        if !collateral_value.amount().is_finite() || collateral_value.amount() < 0.0 {
+        if collateral_value.amount_decimal().is_sign_negative() {
             return Err(finstack_quant_core::Error::Validation(
                 "collateral value must be finite and nonnegative".into(),
             ));
         }
         let entry = self.matching_entry(asset_class)?;
-        let total_haircut = entry.total_haircut(currency_mismatch);
+        let total_haircut = entry.total_haircut(currency_mismatch)?;
 
         let amount = collateral_value.checked_mul_f64(total_haircut)?;
         Ok(Self::result_from_amount(
@@ -242,7 +245,19 @@ impl HaircutImCalculator {
         ))
     }
 
-    /// Get the haircut for an asset class.
+    /// Get the decimal haircut for an asset class under the configured
+    /// collateral terms.
+    ///
+    /// # Arguments
+    ///
+    /// * `asset_class` - Collateral asset class matched against the schedule's
+    ///   eligibility entries, respecting any maturity and rating terms set via
+    ///   [`Self::with_collateral_terms`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if no schedule entry matches the asset class
+    /// and configured maturity/rating terms, or if the matched entry is invalid.
     pub fn haircut_for(&self, asset_class: &CollateralAssetClass) -> Result<f64> {
         Ok(self.matching_entry(asset_class)?.haircut)
     }
@@ -427,5 +442,54 @@ mod tests {
             .expect("haircut IM should calculate from exposure base");
 
         assert_eq!(result.amount, Money::from((500_000_i64, Currency::USD)));
+    }
+
+    #[test]
+    fn calculate_for_collateral_enforces_combined_haircut_bound() {
+        let boundary_schedule = EligibleCollateralSchedule {
+            eligible: vec![crate::types::CollateralEligibility {
+                asset_class: CollateralAssetClass::GovernmentBonds,
+                min_rating: None,
+                maturity_constraints: None,
+                haircut: 0.92,
+                fx_haircut_addon: 0.08,
+                concentration_limit: None,
+            }],
+            default_haircut: None,
+        };
+        let calc_ok = HaircutImCalculator::from_schedule(boundary_schedule);
+        let res = calc_ok
+            .calculate_for_collateral(
+                Money::from((1_000_000_i64, Currency::USD)),
+                &CollateralAssetClass::GovernmentBonds,
+                true,
+                test_date(),
+            )
+            .expect("boundary 0.92 + 0.08 must succeed");
+        assert_eq!(res.amount, Money::from((1_000_000_i64, Currency::USD)));
+
+        let invalid_schedule = EligibleCollateralSchedule {
+            eligible: vec![crate::types::CollateralEligibility {
+                asset_class: CollateralAssetClass::GovernmentBonds,
+                min_rating: None,
+                maturity_constraints: None,
+                haircut: 0.95,
+                fx_haircut_addon: 0.08,
+                concentration_limit: None,
+            }],
+            default_haircut: None,
+        };
+        let calc_bad = HaircutImCalculator::from_schedule(invalid_schedule);
+        let err = calc_bad
+            .calculate_for_collateral(
+                Money::from((1_000_000_i64, Currency::USD)),
+                &CollateralAssetClass::GovernmentBonds,
+                true,
+                test_date(),
+            )
+            .expect_err("combined haircut 0.95 + 0.08 must fail");
+        assert!(
+            err.to_string().contains("haircut") && err.to_string().contains("fx_haircut_addon")
+        );
     }
 }

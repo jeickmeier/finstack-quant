@@ -5,8 +5,10 @@ use finstack_quant_core::{
     types::CreditRating,
 };
 use finstack_quant_margin::calculators::VmCalculator;
-use finstack_quant_margin::calculators::im::schedule::{ScheduleAssetClass, ScheduleImCalculator};
-use finstack_quant_margin::calculators::im::{HaircutImCalculator, SimmCalculator};
+use finstack_quant_margin::calculators::im::{
+    HaircutImCalculator, ScheduleAssetClass, ScheduleImCalculator, ScheduleNettingPosition,
+    SimmCalculator,
+};
 use finstack_quant_margin::types::{
     CollateralAssetClass, CsaSpec, EligibleCollateralSchedule, MarginCallType, NettingSetId,
     SimmSensitivities,
@@ -147,8 +149,8 @@ fn heterogeneous_schedule_uses_trade_rates_before_one_ngr() {
     let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
         .expect("date");
     let trades = [
-        (usd(100.0), usd(1e6), ScheduleAssetClass::InterestRate, 1.0),
-        (usd(-100.0), usd(1e6), ScheduleAssetClass::Equity, 1.0),
+        ScheduleNettingPosition::new(usd(100.0), usd(1e6), ScheduleAssetClass::InterestRate, 1.0),
+        ScheduleNettingPosition::new(usd(-100.0), usd(1e6), ScheduleAssetClass::Equity, 1.0),
     ];
     let result = ScheduleImCalculator::from_registry_id("bcbs_iosco")
         .expect("registry")
@@ -280,13 +282,16 @@ fn drc_respects_subordination_maturity_and_direction_of_offsets() {
 #[test]
 fn frtb_equity_small_cap_vega_and_curvature_match_basel() {
     let mut sens = FrtbSensitivities::new(Currency::USD);
-    sens.add_equity_vega("SMALL", 9, "1Y", 1e6);
+    sens.add_equity_vega("SMALL", 9, "1Y", 1e6)
+        .expect("valid equity vega");
     assert_eq!(
         vega_charge(FrtbRiskClass::Equity, &sens, CorrelationScenario::Medium),
         1e6
     );
-    sens.add_equity_curvature("A", 1, 100.0, 0.0);
-    sens.add_equity_curvature("B", 1, 100.0, 0.0);
+    sens.add_equity_curvature("A", 1, 100.0, 0.0)
+        .expect("valid equity curvature");
+    sens.add_equity_curvature("B", 1, 100.0, 0.0)
+        .expect("valid equity curvature");
     // MAR21.5, squared 15% name correlation and the high scenario.
     for (scenario, expected) in [
         (CorrelationScenario::Medium, 143.0034964607509),
@@ -345,11 +350,14 @@ fn saccr_categories_mpor_and_unmargined_cap_match_prescribed_stages() {
 #[test]
 fn frtb_basis_and_equity_repo_keep_distinct_risk_factors() {
     let mut sens = FrtbSensitivities::new(Currency::USD);
-    sens.add_csr_nonsec_delta("BANK", 3, "5Y", "bond", 100.0);
-    sens.add_csr_nonsec_delta("BANK", 3, "5Y", "cds", -100.0);
+    sens.add_csr_nonsec_delta("BANK", 3, "5Y", "bond", 100.0)
+        .expect("valid CSR delta");
+    sens.add_csr_nonsec_delta("BANK", 3, "5Y", "cds", -100.0)
+        .expect("valid CSR delta");
     let charge = delta_charge(FrtbRiskClass::CsrNonSec, &sens, CorrelationScenario::Medium);
     assert!((charge - 22.360679774997898).abs() < 1e-8); // MAR21.54, 99.9% bond/CDS basis
-    sens.add_equity_repo_delta("BANK", 1, 100.0);
+    sens.add_equity_repo_delta("BANK", 1, 100.0)
+        .expect("valid equity repo delta");
     let repo = delta_charge(FrtbRiskClass::Equity, &sens, CorrelationScenario::Medium);
     assert!((repo - 55.0).abs() < 1e-8);
 }
@@ -406,7 +414,7 @@ fn curvature_charge(
 fn drc_charge(positions: &[DrcPosition]) -> finstack_quant_core::Result<f64> {
     let mut sens = FrtbSensitivities::new(Currency::USD);
     for position in positions {
-        sens.add_drc_position(position.clone());
+        sens.add_drc_position(position.clone())?;
     }
     Ok(
         finstack_quant_margin::regulatory::frtb::FrtbSbaEngine::default()

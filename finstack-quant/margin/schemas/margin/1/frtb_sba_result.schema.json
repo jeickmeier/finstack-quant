@@ -204,6 +204,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/margin/1/frtb_sba_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Complete FRTB SBA capital charge result.",
   "examples": [
     {

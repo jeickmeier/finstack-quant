@@ -750,9 +750,10 @@ fn portfolio_margin_wire_roundtrips_institutional_im_and_rejects_transfer_tamper
         .transfer
         .checked_sub(exact_diff)
         .expect("transfer residual");
+    assert_eq!(account.transfer, exact_diff);
     assert!(
-        residual.amount_decimal().abs() > Decimal::from_parts(1, 0, 0, false, 9),
-        "institutional 500-lot swap should exercise f64 subtraction residual > 1e-9, got {}",
+        residual.amount_decimal().is_zero(),
+        "institutional 500-lot swap transfer must match exact Decimal difference, got residual {}",
         residual.amount_decimal()
     );
     assert_roundtrip_value(&result);
@@ -863,8 +864,8 @@ fn portfolio_margin_wire_roundtrips_mpor_schedule_and_multi_ns_csa_and_rejects_r
     let as_of = date!(2023 - 12 - 20);
     let market = usd_irs_margin_market(as_of);
 
-    // 1. Schedule MPOR rescaling (mpor_days = 20 and mpor_days = 11): exact Decimal gross_im
-    //    rounds UP by <= 0.5 ULP in apply_collateral_terms when threshold == 0.
+    // 1. Schedule MPOR rescaling (mpor_days = 20 and mpor_days = 11): when threshold == 0,
+    //    apply_collateral_terms preserves exact Decimal equality (required_collateral == gross_im).
     let mut mpor_20_result = None;
     for mpor_days in [20_u32, 11_u32] {
         let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("USD regulatory CSA");
@@ -901,12 +902,9 @@ fn portfolio_margin_wire_roundtrips_mpor_schedule_and_multi_ns_csa_and_rejects_r
             .expect("schedule portfolio margin");
         let csa_id = format!("CSA-SCHED-{mpor_days}");
         let account = result.by_csa.get(&csa_id).expect("schedule CSA account");
-        assert!(
-            account.required_collateral.amount_decimal()
-                > account.gross_initial_margin.amount_decimal(),
-            "mpor_days={mpor_days} must exercise <=0.5 ULP f64 round-up: gross={}, required={}",
-            account.gross_initial_margin.amount_decimal(),
-            account.required_collateral.amount_decimal()
+        assert_eq!(
+            account.required_collateral, account.gross_initial_margin,
+            "mpor_days={mpor_days} zero-threshold required_collateral must equal exact gross_initial_margin"
         );
         assert_roundtrip_value(&result);
         if mpor_days == 20 {
@@ -915,7 +913,7 @@ fn portfolio_margin_wire_roundtrips_mpor_schedule_and_multi_ns_csa_and_rejects_r
     }
 
     // 2. Two real InterestRateSwap::example() netting sets (1.0 and 0.0007 lots) sharing one
-    //    zero-threshold SIMM CSA whose exact Decimal sum rounds UP by <= 0.5 ULP in f64.
+    //    zero-threshold SIMM CSA: required_collateral equals the exact Decimal sum gross_im.
     let mut simm_spec = OtcMarginSpec::usd_bilateral("USD-OIS").expect("USD bilateral spec");
     simm_spec.csa.id = "CSA-SHARED-SIMM".to_string();
     let simm_params = simm_spec.csa.im_params.as_mut().expect("IM params");
@@ -969,12 +967,9 @@ fn portfolio_margin_wire_roundtrips_mpor_schedule_and_multi_ns_csa_and_rejects_r
         .by_csa
         .get("CSA-SHARED-SIMM")
         .expect("shared SIMM CSA");
-    assert!(
-        shared_account.required_collateral.amount_decimal()
-            > shared_account.gross_initial_margin.amount_decimal(),
-        "multi-NS SIMM CSA must exercise <=0.5 ULP f64 round-up: gross={}, required={}",
-        shared_account.gross_initial_margin.amount_decimal(),
-        shared_account.required_collateral.amount_decimal()
+    assert_eq!(
+        shared_account.required_collateral, shared_account.gross_initial_margin,
+        "multi-NS zero-threshold SIMM CSA required_collateral must equal exact gross_initial_margin"
     );
     assert_roundtrip_value(&multi_ns_result);
 
@@ -1005,8 +1000,8 @@ fn portfolio_margin_wire_roundtrips_mpor_schedule_and_multi_ns_csa_and_rejects_r
         "unexpected error: {err}"
     );
 
-    // 4. Sub-ULP tamper: required_collateral = 1e16 + $0.01 when gross = 1e16 (exact in f64)
-    //    must also be rejected because Money::new(gross.amount(), USD) == 1e16 != 1e16 + 0.01.
+    // 4. Sub-ULP tamper: required_collateral = 1e16 + $0.01 when gross = 1e16 must be rejected
+    //    in exact Decimal arithmetic because 10000000000000000.01 > 10000000000000000.
     let exact_1e16 = Money::from_decimal_str("10000000000000000", Currency::USD).expect("1e16");
     let tampered_1e16 =
         Money::from_decimal_str("10000000000000000.01", Currency::USD).expect("1e16 + 0.01");

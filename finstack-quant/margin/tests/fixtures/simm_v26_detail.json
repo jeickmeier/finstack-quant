@@ -423,7 +423,7 @@
         "historical_volatility_ratio": 0.74
       },
       {
-        "component": "interest_rate_Curvature",
+        "component": "IR_Curvature",
         "risk_class": "interest_rate",
         "buckets": [
           {
@@ -446,7 +446,7 @@
         "historical_volatility_ratio": 0.47
       },
       {
-        "component": "equity_Curvature",
+        "component": "Equity_Curvature",
         "risk_class": "equity",
         "buckets": [
           {
@@ -492,8 +492,8 @@
     "FX_Vega": 30405.319534581446,
     "Commodity_Delta": 3149858.409516212,
     "Commodity_Vega": 11511.698397716995,
-    "interest_rate_Curvature": 21238.48066570247,
-    "equity_Curvature": 2345.790189526838
+    "IR_Curvature": 21238.48066570247,
+    "Equity_Curvature": 2345.790189526838
   },
   "amount": 512005558670.9631
 }

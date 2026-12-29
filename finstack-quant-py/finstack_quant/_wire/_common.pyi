@@ -14583,42 +14583,58 @@ class FrtbSensitivitiesDict(TypedDict):
     """
 
     base_currency: Currency
-    commodity_curvature: list[
-        tuple[str, CommodityCurvatureItem, float, float] | list[str | CommodityCurvatureItem | float]
+    commodity_curvature: NotRequired[
+        list[tuple[str, CommodityCurvatureItem, float, float] | list[str | CommodityCurvatureItem | float]]
     ]
-    commodity_delta: list[tuple[str, CommodityDeltaItem, str, str, float] | list[str | CommodityDeltaItem | float]]
-    commodity_vega: list[tuple[str, CommodityVegaItem, str, float] | list[str | CommodityVegaItem | float]]
-    csr_nonsec_curvature: list[
-        tuple[str, CsrNonsecCurvatureItem, float, float] | list[str | CsrNonsecCurvatureItem | float]
+    commodity_delta: NotRequired[
+        list[tuple[str, CommodityDeltaItem, str, str, float] | list[str | CommodityDeltaItem | float]]
     ]
-    csr_nonsec_delta: list[tuple[str, CsrNonsecDeltaItem, str, str, float] | list[str | CsrNonsecDeltaItem | float]]
-    csr_nonsec_vega: list[tuple[str, CsrNonsecVegaItem, str, float] | list[str | CsrNonsecVegaItem | float]]
-    csr_sec_ctp_curvature: list[
-        tuple[str, CsrSecCtpCurvatureItem, float, float] | list[str | CsrSecCtpCurvatureItem | float]
+    commodity_vega: NotRequired[list[tuple[str, CommodityVegaItem, str, float] | list[str | CommodityVegaItem | float]]]
+    csr_nonsec_curvature: NotRequired[
+        list[tuple[str, CsrNonsecCurvatureItem, float, float] | list[str | CsrNonsecCurvatureItem | float]]
     ]
-    csr_sec_ctp_delta: list[tuple[str, CsrSecCtpDeltaItem, str, str, float] | list[str | CsrSecCtpDeltaItem | float]]
-    csr_sec_ctp_vega: list[tuple[str, CsrSecCtpVegaItem, str, float] | list[str | CsrSecCtpVegaItem | float]]
-    csr_sec_nonctp_curvature: list[
-        tuple[str, CsrSecNonctpCurvatureItem, float, float] | list[str | CsrSecNonctpCurvatureItem | float]
+    csr_nonsec_delta: NotRequired[
+        list[tuple[str, CsrNonsecDeltaItem, str, str, float] | list[str | CsrNonsecDeltaItem | float]]
     ]
-    csr_sec_nonctp_delta: list[
-        tuple[str, CsrSecNonctpDeltaItem, str, str, float] | list[str | CsrSecNonctpDeltaItem | float]
+    csr_nonsec_vega: NotRequired[
+        list[tuple[str, CsrNonsecVegaItem, str, float] | list[str | CsrNonsecVegaItem | float]]
     ]
-    csr_sec_nonctp_vega: list[tuple[str, CsrSecNonctpVegaItem, str, float] | list[str | CsrSecNonctpVegaItem | float]]
-    drc_positions: list[DrcPosition]
-    equity_curvature: list[tuple[str, EquityCurvatureItem, float, float] | list[str | EquityCurvatureItem | float]]
-    equity_delta: list[tuple[str, EquityDeltaItem, float] | list[str | EquityDeltaItem | float]]
-    equity_repo_delta: list[tuple[str, EquityRepoDeltaItem, float] | list[str | EquityRepoDeltaItem | float]]
-    equity_vega: list[tuple[str, EquityVegaItem, str, float] | list[str | EquityVegaItem | float]]
-    fx_curvature: list[tuple[Currency, Currency, float, float] | list[Currency | float]]
-    fx_delta: list[tuple[Currency, Currency, float] | list[Currency | float]]
-    fx_vega: list[tuple[Currency, Currency, str, float] | list[Currency | str | float]]
-    girr_curvature: list[tuple[Currency, float, float] | list[Currency | float]]
-    girr_delta: list[tuple[Currency, Id, str, float] | list[Currency | Id | str | float]]
-    girr_inflation_delta: list[tuple[Currency, float] | list[Currency | float]]
-    girr_vega: list[tuple[Currency, str, str, float] | list[Currency | str | float]]
-    girr_xccy_basis_delta: list[tuple[Currency, float] | list[Currency | float]]
-    rrao_exotic_notionals: list[RraoPosition]
+    csr_sec_ctp_curvature: NotRequired[
+        list[tuple[str, CsrSecCtpCurvatureItem, float, float] | list[str | CsrSecCtpCurvatureItem | float]]
+    ]
+    csr_sec_ctp_delta: NotRequired[
+        list[tuple[str, CsrSecCtpDeltaItem, str, str, float] | list[str | CsrSecCtpDeltaItem | float]]
+    ]
+    csr_sec_ctp_vega: NotRequired[
+        list[tuple[str, CsrSecCtpVegaItem, str, float] | list[str | CsrSecCtpVegaItem | float]]
+    ]
+    csr_sec_nonctp_curvature: NotRequired[
+        list[tuple[str, CsrSecNonctpCurvatureItem, float, float] | list[str | CsrSecNonctpCurvatureItem | float]]
+    ]
+    csr_sec_nonctp_delta: NotRequired[
+        list[tuple[str, CsrSecNonctpDeltaItem, str, str, float] | list[str | CsrSecNonctpDeltaItem | float]]
+    ]
+    csr_sec_nonctp_vega: NotRequired[
+        list[tuple[str, CsrSecNonctpVegaItem, str, float] | list[str | CsrSecNonctpVegaItem | float]]
+    ]
+    drc_positions: NotRequired[list[DrcPosition]]
+    equity_curvature: NotRequired[
+        list[tuple[str, EquityCurvatureItem, float, float] | list[str | EquityCurvatureItem | float]]
+    ]
+    equity_delta: NotRequired[list[tuple[str, EquityDeltaItem, float] | list[str | EquityDeltaItem | float]]]
+    equity_repo_delta: NotRequired[
+        list[tuple[str, EquityRepoDeltaItem, float] | list[str | EquityRepoDeltaItem | float]]
+    ]
+    equity_vega: NotRequired[list[tuple[str, EquityVegaItem, str, float] | list[str | EquityVegaItem | float]]]
+    fx_curvature: NotRequired[list[tuple[Currency, Currency, float, float] | list[Currency | float]]]
+    fx_delta: NotRequired[list[tuple[Currency, Currency, float] | list[Currency | float]]]
+    fx_vega: NotRequired[list[tuple[Currency, Currency, str, float] | list[Currency | str | float]]]
+    girr_curvature: NotRequired[list[tuple[Currency, float, float] | list[Currency | float]]]
+    girr_delta: NotRequired[list[tuple[Currency, Id, str, float] | list[Currency | Id | str | float]]]
+    girr_inflation_delta: NotRequired[list[tuple[Currency, float] | list[Currency | float]]]
+    girr_vega: NotRequired[list[tuple[Currency, str, str, float] | list[Currency | str | float]]]
+    girr_xccy_basis_delta: NotRequired[list[tuple[Currency, float] | list[Currency | float]]]
+    rrao_exotic_notionals: NotRequired[list[RraoPosition]]
 
 class FundEvent(TypedDict):
     """

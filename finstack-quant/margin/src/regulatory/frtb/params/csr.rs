@@ -17,6 +17,10 @@
 //! | Last reviewed | 2026-08-20 |
 //! | Review procedure | See `data/margin/README.md`, "FRTB parameter review" |
 //!
+/// Prescribed Basel MAR21.9–11 CSR delta residual tenor vertex labels
+/// (non-securitisation, sec-CTP, and sec-non-CTP), in ascending order.
+pub(crate) const CSR_DELTA_TENORS: &[&str] = &["0.5Y", "1Y", "3Y", "5Y", "10Y"];
+
 /// CSR non-securitisation delta risk weights by bucket, in percent
 /// (MAR21.53, Table 4).
 ///
@@ -37,7 +41,7 @@
 /// 16: Other sector
 /// 17: Investment-grade indices
 /// 18: High-yield indices
-pub const CSR_NONSEC_RISK_WEIGHTS: &[(u8, f64)] = &[
+pub(crate) const CSR_NONSEC_RISK_WEIGHTS: &[(u8, f64)] = &[
     (1, 0.5),
     (2, 1.0),
     (3, 5.0),
@@ -69,7 +73,7 @@ pub const CSR_NONSEC_RISK_WEIGHTS: &[(u8, f64)] = &[
 /// liquidity horizon of **120 days**, so `0.55 * sqrt(12) = 1.9053`, which
 /// binds at the 100% cap. Table 13 publishes the resulting **100%**
 /// directly, so this constant is the published value and not a placeholder.
-pub const CSR_NONSEC_VEGA_RISK_WEIGHT: f64 = 1.00;
+pub(crate) const CSR_NONSEC_VEGA_RISK_WEIGHT: f64 = 1.00;
 
 /// CSR securitisation (CTP) vega risk weight (MAR21.92).
 ///
@@ -78,13 +82,13 @@ pub const CSR_NONSEC_VEGA_RISK_WEIGHT: f64 = 1.00;
 /// value as [`CSR_NONSEC_VEGA_RISK_WEIGHT`], reached independently. Kept as
 /// a distinct constant so the CTP weight can move without dragging the
 /// non-securitisation weight with it.
-pub const CSR_SEC_CTP_VEGA_RISK_WEIGHT: f64 = 1.00;
+pub(crate) const CSR_SEC_CTP_VEGA_RISK_WEIGHT: f64 = 1.00;
 
 /// CSR securitisation (non-CTP) vega risk weight (MAR21.92).
 ///
 /// MAR21.92 Table 13 gives CSR securitisations (non-CTP) a liquidity horizon
 /// of **120 days**, so `min(0.55 * sqrt(12), 100%) = 100%`.
-pub const CSR_SEC_NONCTP_VEGA_RISK_WEIGHT: f64 = 1.00;
+pub(crate) const CSR_SEC_NONCTP_VEGA_RISK_WEIGHT: f64 = 1.00;
 
 /// CSR securitisation (CTP) delta risk weights by bucket, in percent
 /// (MAR21.59, Table 6).
@@ -92,7 +96,7 @@ pub const CSR_SEC_NONCTP_VEGA_RISK_WEIGHT: f64 = 1.00;
 /// The 16 CTP buckets are the CSR non-securitisation buckets 1-16 of
 /// MAR21.51 Table 3, excluding the index buckets 17-18 (MAR21.58(1)).
 /// Verified against Table 6 with no deviation.
-pub const CSR_SEC_CTP_RISK_WEIGHTS: &[(u8, f64)] = &[
+pub(crate) const CSR_SEC_CTP_RISK_WEIGHTS: &[(u8, f64)] = &[
     (1, 4.0),
     (2, 4.0),
     (3, 8.0),
@@ -115,7 +119,7 @@ pub const CSR_SEC_CTP_RISK_WEIGHTS: &[(u8, f64)] = &[
 ///
 /// Buckets 1-8 are MAR21.64 Table 8; 9-16 are 1.25x (MAR21.65); 17-24 are
 /// 1.75x (MAR21.66); bucket 25 is 3.5% (MAR21.67).
-pub const CSR_SEC_NONCTP_RISK_WEIGHTS: &[(u8, f64)] = &[
+pub(crate) const CSR_SEC_NONCTP_RISK_WEIGHTS: &[(u8, f64)] = &[
     // Buckets 1-8 — senior investment grade. MAR21.64 Table 8.
     (1, 0.9),
     (2, 1.5),
@@ -149,7 +153,9 @@ pub const CSR_SEC_NONCTP_RISK_WEIGHTS: &[(u8, f64)] = &[
     (25, 3.5),
 ];
 
-fn bucket_weight(weights: &[(u8, f64)], bucket: u8) -> f64 {
+/// Look up a bucket weight in a prescribed `(bucket, weight)` table,
+/// returning `f64::NAN` for unknown buckets.
+pub(super) fn bucket_weight(weights: &[(u8, f64)], bucket: u8) -> f64 {
     weights
         .iter()
         .find(|(b, _)| *b == bucket)
@@ -162,7 +168,7 @@ fn bucket_weight(weights: &[(u8, f64)], bucket: u8) -> f64 {
 ///
 /// * `bucket` - Validated FRTB CSR non-securitisation bucket; unknown buckets return NaN.
 #[must_use]
-pub fn csr_nonsec_risk_weight(bucket: u8) -> f64 {
+pub(crate) fn csr_nonsec_risk_weight(bucket: u8) -> f64 {
     bucket_weight(CSR_NONSEC_RISK_WEIGHTS, bucket)
 }
 
@@ -172,7 +178,7 @@ pub fn csr_nonsec_risk_weight(bucket: u8) -> f64 {
 ///
 /// * `bucket` - Validated FRTB CSR correlation-trading-portfolio bucket; unknown buckets return NaN.
 #[must_use]
-pub fn csr_sec_ctp_risk_weight(bucket: u8) -> f64 {
+pub(crate) fn csr_sec_ctp_risk_weight(bucket: u8) -> f64 {
     bucket_weight(CSR_SEC_CTP_RISK_WEIGHTS, bucket)
 }
 
@@ -182,6 +188,6 @@ pub fn csr_sec_ctp_risk_weight(bucket: u8) -> f64 {
 ///
 /// * `bucket` - Validated FRTB CSR non-CTP securitisation bucket; unknown buckets return NaN.
 #[must_use]
-pub fn csr_sec_nonctp_risk_weight(bucket: u8) -> f64 {
+pub(crate) fn csr_sec_nonctp_risk_weight(bucket: u8) -> f64 {
     bucket_weight(CSR_SEC_NONCTP_RISK_WEIGHTS, bucket)
 }

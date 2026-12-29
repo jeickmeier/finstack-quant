@@ -86,7 +86,7 @@ def test_vm_dates_and_posting_direction_follow_actual_call_schedule() -> None:
     vm = margin.VmCalculator(margin.CsaSpec.usd_regulatory("USD-OIS"))
     calls = vm.generate_margin_calls([("2024-06-17", 1e6), ("2024-06-18", 4e5)], 0.0)
     ax = plots.vm_calls(calls, ax=Figure().subplots())
-    assert [tick.get_text() for tick in ax.get_xticklabels()] == calls.to_dict()["settlement_date"]
+    assert [tick.get_text() for tick in ax.get_xticklabels()] == [str(d) for d in calls.to_dict()["settlement_date"]]
     assert [bar.get_height() for bar in ax.patches] == [-1e6, 6e5]
     assert "USD" in ax.get_ylabel()
     with pytest.raises(ValueError, match="nonempty"):

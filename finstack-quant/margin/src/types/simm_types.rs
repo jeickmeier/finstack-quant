@@ -34,17 +34,49 @@ macro_rules! amount_maps {
         None::<&'static str>
             $( .or_else(|| (!$s.$f.values().all(|v| v.is_finite())).then_some(stringify!($f))) )*
     };
+    (checked_scale $s:ident, $factor:ident) => { amount_maps!(@fields @checked_scale $s, $factor) };
+    (@checked_scale $s:ident, $factor:ident; $($f:ident),*) => {
+        'checked_scale: {
+            $(
+                for v in $s.$f.values_mut() {
+                    let orig = *v;
+                    let scaled = orig * $factor;
+                    if !scaled.is_finite() {
+                        break 'checked_scale Some((
+                            stringify!($f),
+                            "overflowed to a non-finite value",
+                        ));
+                    }
+                    if orig != 0.0 && scaled == 0.0 {
+                        break 'checked_scale Some((
+                            stringify!($f),
+                            "underflowed from a nonzero value to zero",
+                        ));
+                    }
+                    *v = scaled;
+                }
+            )*
+            None::<(&'static str, &'static str)>
+        }
+    };
 }
 
-/// ISDA SIMM tenor bucket labels, in ascending maturity order.
+/// ISDA SIMM interest-rate tenor bucket labels, in ascending maturity order.
 ///
-/// Every interest-rate, credit-qualifying and credit-non-qualifying tenor
-/// key must be one of these labels; [`SimmSensitivities::validate`] rejects
-/// anything else so a mistyped tenor cannot silently price to zero margin.
-/// The registry-backed SIMM parameter tables are keyed on exactly this set.
+/// Every interest-rate tenor key and curvature option-expiry label must be one
+/// of these twelve vertices; [`SimmSensitivities::validate`] rejects anything
+/// else so a mistyped tenor cannot silently price to zero margin. The
+/// registry-backed SIMM parameter tables are keyed on exactly this set.
 pub const SIMM_TENORS: &[&str] = &[
     "2W", "1M", "3M", "6M", "1Y", "2Y", "3Y", "5Y", "10Y", "15Y", "20Y", "30Y",
 ];
+
+/// ISDA SIMM credit tenor bucket labels, in ascending maturity order.
+///
+/// Credit-qualifying and credit-non-qualifying delta, vega, and curvature
+/// risk-factor tenors must be one of these five vertices (`1Y`, `2Y`, `3Y`,
+/// `5Y`, `10Y`).
+pub const SIMM_CREDIT_TENORS: &[&str] = &["1Y", "2Y", "3Y", "5Y", "10Y"];
 
 /// Number of ISDA SIMM commodity buckets (bucket ids `1..=17`).
 pub const SIMM_COMMODITY_BUCKET_COUNT: u8 = 17;
@@ -209,6 +241,27 @@ impl std::str::FromStr for SimmRiskClass {
             "fx" => Ok(Self::Fx),
             _ => Err(format!("unknown SIMM risk class '{raw}'")),
         }
+    }
+}
+
+impl std::fmt::Display for SimmCreditSector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let label = match self {
+            Self::Sovereign => "sovereign",
+            Self::Financial => "financial",
+            Self::BasicMaterials => "basic_materials",
+            Self::ConsumerGoods => "consumer_goods",
+            Self::TechnologyMedia => "technology_media",
+            Self::HealthCare => "health_care",
+            Self::HighYieldSovereign => "high_yield_sovereign",
+            Self::HighYieldFinancial => "high_yield_financial",
+            Self::HighYieldBasicMaterials => "high_yield_basic_materials",
+            Self::HighYieldConsumerGoods => "high_yield_consumer_goods",
+            Self::HighYieldTechnologyMedia => "high_yield_technology_media",
+            Self::HighYieldHealthCare => "high_yield_health_care",
+            Self::Residual => "residual",
+        };
+        f.write_str(label)
     }
 }
 
@@ -472,9 +525,12 @@ impl From<SimmSensitivitiesJson> for SimmSensitivities {
 /// - All vegas are `sigma * dPV/dsigma` in currency before HVR, VRW and
 ///   concentration. For non-IR classes sigma uses SIMM paragraph 10(b)'s proxy.
 /// - Curvature inputs preserve expiry and factor identity before tenor scaling.
-/// - Tenor labels must be one of [`SIMM_TENORS`] (`2W`, `1M`, `3M`, `6M`,
-///   `1Y`, `2Y`, `3Y`, `5Y`, `10Y`, `15Y`, `20Y`, `30Y`); [`Self::validate`]
-///   rejects anything else and the calculator runs it before pricing.
+/// - Tenor labels for interest-rate buckets must be one of [`SIMM_TENORS`]
+///   (`2W`, `1M`, `3M`, `6M`, `1Y`, `2Y`, `3Y`, `5Y`, `10Y`, `15Y`, `20Y`,
+///   `30Y`), and tenor labels for credit qualifying and non-qualifying buckets
+///   must be one of [`SIMM_CREDIT_TENORS`] (`1Y`, `2Y`, `3Y`, `5Y`, `10Y`);
+///   [`Self::validate`] rejects anything else and the calculator runs it before
+///   pricing.
 /// - Signs are preserved on input so netting and offsetting can occur before
 ///   SIMM applies absolute-value or quadratic aggregation steps.
 /// - `base_currency` identifies the currency in which the sensitivity set was
@@ -619,8 +675,12 @@ impl SimmSensitivities {
 
     /// Add an interest-rate delta sensitivity bucket.
     ///
-    /// `delta` should be a signed DV01-style currency amount for the given tenor
-    /// bucket, typically interpreted as currency per 1bp move.
+    /// # Arguments
+    ///
+    /// * `currency` - Currency of the interest-rate curve bucket.
+    /// * `tenor` - ISDA SIMM tenor bucket label (one of [`SIMM_TENORS`]);
+    ///   repeated keys accumulate additively.
+    /// * `delta` - Signed DV01 currency amount per 1bp move in `base_currency`.
     pub fn add_ir_delta(&mut self, currency: Currency, tenor: impl Into<String>, delta: f64) {
         let key = (currency, tenor.into());
         *self.ir_delta.entry(key).or_insert(0.0) += delta;
@@ -628,8 +688,13 @@ impl SimmSensitivities {
 
     /// Add an interest-rate vega sensitivity bucket.
     ///
-    /// `vega` should be a signed currency amount compatible with the SIMM vega
-    /// weighting conventions for the specified tenor bucket.
+    /// # Arguments
+    ///
+    /// * `currency` - Currency of the interest-rate volatility bucket.
+    /// * `tenor` - ISDA SIMM tenor bucket label (one of [`SIMM_TENORS`]);
+    ///   repeated keys accumulate additively.
+    /// * `vega` - Signed volatility-weighted vega (`sigma * dPV/dsigma`) in
+    ///   `base_currency`.
     pub fn add_ir_vega(&mut self, currency: Currency, tenor: impl Into<String>, vega: f64) {
         let key = (currency, tenor.into());
         *self.ir_vega.entry(key).or_insert(0.0) += vega;
@@ -711,13 +776,24 @@ impl SimmSensitivities {
 
     /// Add an equity delta sensitivity bucket.
     ///
-    /// `delta` is a signed currency sensitivity for the named underlier.
+    /// # Arguments
+    ///
+    /// * `underlier` - Non-empty equity ticker or issuer identifier; repeated
+    ///   keys accumulate additively.
+    /// * `delta` - Signed currency sensitivity per 1% price move in `base_currency`.
     pub fn add_equity_delta(&mut self, underlier: impl Into<String>, delta: f64) {
         let key = underlier.into();
         *self.equity_delta.entry(key).or_insert(0.0) += delta;
     }
 
     /// Add an equity vega sensitivity bucket.
+    ///
+    /// # Arguments
+    ///
+    /// * `underlier` - Non-empty equity ticker or issuer identifier; repeated
+    ///   keys accumulate additively.
+    /// * `vega` - Signed volatility-weighted vega (`sigma * dPV/dsigma`) in
+    ///   `base_currency` before HVR and VRW scaling.
     pub fn add_equity_vega(&mut self, underlier: impl Into<String>, vega: f64) {
         let key = underlier.into();
         *self.equity_vega.entry(key).or_insert(0.0) += vega;
@@ -725,12 +801,24 @@ impl SimmSensitivities {
 
     /// Add an FX delta sensitivity bucket.
     ///
-    /// `delta` is a signed currency sensitivity to the specified FX risk factor.
+    /// # Arguments
+    ///
+    /// * `currency` - Non-USD foreign-exchange risk-factor currency; repeated
+    ///   keys accumulate additively.
+    /// * `delta` - Signed currency sensitivity per 1% FX move in `base_currency`.
     pub fn add_fx_delta(&mut self, currency: Currency, delta: f64) {
         *self.fx_delta.entry(currency).or_insert(0.0) += delta;
     }
 
     /// Add an FX vega sensitivity bucket.
+    ///
+    /// # Arguments
+    ///
+    /// * `ccy1` - First currency of the FX volatility pair (`validate` rejects
+    ///   identical currencies `ccy1 == ccy2`).
+    /// * `ccy2` - Second currency of the FX volatility pair.
+    /// * `vega` - Signed volatility-weighted vega (`sigma * dPV/dsigma`) in
+    ///   `base_currency`.
     pub fn add_fx_vega(&mut self, ccy1: Currency, ccy2: Currency, vega: f64) {
         *self.fx_vega.entry((ccy1, ccy2)).or_insert(0.0) += vega;
     }
@@ -747,6 +835,13 @@ impl SimmSensitivities {
     }
 
     /// Add a commodity vega sensitivity bucket.
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - ISDA SIMM commodity bucket (`1` through `17` or canonical
+    ///   bucket name); repeated keys accumulate additively.
+    /// * `vega` - Signed volatility-weighted vega (`sigma * dPV/dsigma`) in
+    ///   `base_currency`.
     pub fn add_commodity_vega(&mut self, bucket: impl Into<String>, vega: f64) {
         let key = bucket.into();
         *self.commodity_vega.entry(key).or_insert(0.0) += vega;
@@ -773,18 +868,19 @@ impl SimmSensitivities {
     ///
     /// # Errors
     ///
-    /// Returns a validation error naming the offending map when a tenor is
-    /// not in [`SIMM_TENORS`], a commodity bucket is not one of the 17 ISDA
-    /// buckets (see [`commodity_bucket_id`]), an issuer/underlier identifier
-    /// is empty, or any amount is non-finite.
+    /// Returns a validation error naming the offending map when an IR tenor is
+    /// not in [`SIMM_TENORS`], a credit tenor is not in [`SIMM_CREDIT_TENORS`],
+    /// an FX vega pair repeats the same currency (`ccy1 == ccy2`), a commodity
+    /// bucket is not one of the 17 ISDA buckets (see [`commodity_bucket_id`]),
+    /// an issuer/underlier identifier is empty, or any amount is non-finite.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        fn tenor(field: &str, label: &str) -> finstack_quant_core::Result<()> {
-            if SIMM_TENORS.contains(&label) {
+        fn tenor(field: &str, label: &str, allowed: &[&str]) -> finstack_quant_core::Result<()> {
+            if allowed.contains(&label) {
                 Ok(())
             } else {
                 Err(finstack_quant_core::Error::Validation(format!(
                     "SIMM sensitivity {field} has unknown tenor '{label}'; expected one of {}",
-                    SIMM_TENORS.join(", ")
+                    allowed.join(", ")
                 )))
             }
         }
@@ -807,7 +903,7 @@ impl SimmSensitivities {
             sensitivity.validate()?;
         }
         for (currency, label) in self.ir_delta.keys().chain(self.ir_vega.keys()) {
-            tenor(&format!("ir ({currency})"), label)?;
+            tenor(&format!("ir ({currency})"), label, SIMM_TENORS)?;
         }
         for (_, name, label) in self
             .credit_qualifying_delta
@@ -815,7 +911,7 @@ impl SimmSensitivities {
             .chain(self.credit_qualifying_vega.keys())
         {
             identifier("credit_qualifying.name", name)?;
-            tenor("credit_qualifying", label)?;
+            tenor("credit_qualifying", label, SIMM_CREDIT_TENORS)?;
         }
         for (name, label) in self
             .credit_non_qualifying_delta
@@ -823,10 +919,17 @@ impl SimmSensitivities {
             .chain(self.credit_non_qualifying_vega.keys())
         {
             identifier("credit_non_qualifying.name", name)?;
-            tenor("credit_non_qualifying", label)?;
+            tenor("credit_non_qualifying", label, SIMM_CREDIT_TENORS)?;
         }
         for underlier in self.equity_delta.keys().chain(self.equity_vega.keys()) {
             identifier("equity.underlier", underlier)?;
+        }
+        for &(ccy1, ccy2) in self.fx_vega.keys() {
+            if ccy1 == ccy2 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SIMM sensitivity fx_vega requires two distinct currencies, got {ccy1}/{ccy2}"
+                )));
+            }
         }
         for bucket in self
             .commodity_delta
@@ -845,9 +948,15 @@ impl SimmSensitivities {
 
     /// Construct sensitivities from the canonical JSON representation.
     ///
+    /// # Arguments
+    ///
+    /// * `json` - JSON text matching [`SimmSensitivitiesJson`]; deserialized
+    ///   and validated via [`Self::validate`].
+    ///
     /// # Errors
     ///
-    /// Returns a validation error when the JSON cannot be deserialized.
+    /// Returns a validation error when the JSON cannot be deserialized or fails
+    /// [`Self::validate`].
     pub fn from_json(json: &str) -> finstack_quant_core::Result<Self> {
         let wire = serde_json::from_str::<SimmSensitivitiesJson>(json).map_err(|e| {
             finstack_quant_core::Error::Validation(format!("invalid SIMM sensitivities JSON: {e}"))
@@ -910,34 +1019,106 @@ impl SimmSensitivities {
 
     /// Return a copy of these sensitivities re-expressed in `target_currency`.
     ///
-    /// Every entry is a signed **currency amount** denominated in
-    /// [`base_currency`](Self::base_currency), so converting the set to another
-    /// currency is a uniform multiply by the spot factor `fx_rate` (the value of
-    /// one unit of `base_currency` expressed in `target_currency`). Keys — which
-    /// merely *name* the risk factor (the FX/IR currency, the equity underlier,
-    /// the commodity bucket) — are unchanged; only the amounts are rescaled.
+    /// Every non-`fx_delta` entry is a signed **currency amount** denominated in
+    /// [`base_currency`](Self::base_currency) whose risk-factor coordinates are
+    /// independent of calculation currency, so converting those sensitivities to
+    /// `target_currency` multiplies each amount by the positive finite spot rate
+    /// `fx_rate` (units of `target_currency` per one unit of `base_currency`).
+    ///
+    /// Cross-currency conversion (`target_currency != base_currency`) rejects
+    /// non-empty `fx_delta`, because FX delta keys are defined relative to
+    /// `base_currency` and changing calculation currency requires valuation-level
+    /// repricing with translation exposure rather than scalar multiplication.
+    /// Same-currency calls require `fx_rate == 1.0` and preserve all maps
+    /// (including `fx_delta`) after verifying every stored amount is finite.
     ///
     /// This must be applied before [`merge`](Self::merge) when combining
-    /// sensitivity sets produced in different base currencies: `merge` sums raw
-    /// amounts, so mixing currencies without first collapsing them violates
-    /// currency safety and produces a wrong IM.
+    /// sensitivity sets produced in different base currencies.
     ///
     /// # Arguments
     ///
     /// * `target_currency` - Currency that every sensitivity amount should be
     ///   expressed in after the conversion.
-    /// * `fx_rate` - Spot value of one unit of the current
-    ///   [`base_currency`](Self::base_currency) in `target_currency`. Amounts
-    ///   are multiplied by this factor; risk-factor keys are unchanged.
-    #[must_use]
-    pub fn scaled_to_currency(&self, target_currency: Currency, fx_rate: f64) -> Self {
+    /// * `fx_rate` - Positive finite spot value of one unit of the current
+    ///   [`base_currency`](Self::base_currency) in `target_currency` (must be
+    ///   `1.0` when `target_currency == base_currency`).
+    ///
+    /// # Returns
+    ///
+    /// A rescaled [`SimmSensitivities`] tagged with `target_currency`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] if:
+    /// - `fx_rate` is non-finite or `<= 0.0`;
+    /// - `target_currency == base_currency` and `fx_rate != 1.0`;
+    /// - any existing sensitivity or curvature amount is non-finite;
+    /// - `target_currency != base_currency` and `fx_delta` is non-empty; or
+    /// - scaling any sensitivity or curvature amount overflows to a non-finite
+    ///   value or underflows from a nonzero value to zero.
+    pub fn scaled_to_currency(
+        &self,
+        target_currency: Currency,
+        fx_rate: f64,
+    ) -> finstack_quant_core::Result<Self> {
+        if !fx_rate.is_finite() || fx_rate <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SIMM sensitivity FX conversion rate must be finite and positive, got {fx_rate}"
+            )));
+        }
+        if target_currency == self.base_currency && fx_rate.to_bits() != 1.0_f64.to_bits() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SIMM sensitivity same-currency conversion ({target_currency} -> {target_currency}) requires fx_rate == 1.0, got {fx_rate}"
+            )));
+        }
+        if let Some(field) = amount_maps!(non_finite self) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SIMM sensitivity {field} contains a non-finite amount"
+            )));
+        }
+        if self
+            .curvature
+            .iter()
+            .any(|input| !input.volatility_weighted_vega.is_finite())
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM sensitivity curvature contains a non-finite amount".into(),
+            ));
+        }
+        if target_currency == self.base_currency {
+            return Ok(self.clone());
+        }
+        if !self.fx_delta.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "cannot rescale SIMM sensitivities with non-empty fx_delta from {} to {}: \
+                 FX delta keys are defined relative to base_currency and require valuation-level \
+                 repricing with translation exposure",
+                self.base_currency, target_currency
+            )));
+        }
         let mut out = self.clone();
         out.base_currency = target_currency;
-        if target_currency == self.base_currency {
-            return out;
+        if let Some((field, reason)) = amount_maps!(checked_scale out, fx_rate) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SIMM sensitivity {field} {reason} during FX scaling by {fx_rate}"
+            )));
         }
-        out.scale_amounts(fx_rate);
-        out
+        for input in &mut out.curvature {
+            let orig = input.volatility_weighted_vega;
+            let scaled = orig * fx_rate;
+            if !scaled.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SIMM sensitivity curvature overflowed to a non-finite value during FX scaling by {fx_rate}"
+                )));
+            }
+            if orig != 0.0 && scaled == 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SIMM sensitivity curvature underflowed from a nonzero value to zero during FX scaling by {fx_rate}"
+                )));
+            }
+            input.volatility_weighted_vega = scaled;
+        }
+        Ok(out)
     }
 
     /// Return a copy of these sensitivities with every amount multiplied by a
@@ -977,13 +1158,24 @@ impl SimmSensitivities {
     /// Get total IR delta across all currencies and tenors.
     #[must_use]
     pub fn total_ir_delta(&self) -> f64 {
-        self.ir_delta.values().sum()
+        let mut entries: Vec<(&(Currency, String), f64)> =
+            self.ir_delta.iter().map(|(k, &v)| (k, v)).collect();
+        entries.sort_by_key(|(a, _)| *a);
+        let values: Vec<f64> = entries.into_iter().map(|(_, v)| v).collect();
+        crate::aggregation::scaled_sum_or_nan(&values)
     }
 
     /// Get total equity delta.
     #[must_use]
     pub fn total_equity_delta(&self) -> f64 {
-        self.equity_delta.values().sum()
+        let mut entries: Vec<(&str, f64)> = self
+            .equity_delta
+            .iter()
+            .map(|(k, &v)| (k.as_str(), v))
+            .collect();
+        entries.sort_by_key(|(a, _)| *a);
+        let values: Vec<f64> = entries.into_iter().map(|(_, v)| v).collect();
+        crate::aggregation::scaled_sum_or_nan(&values)
     }
 }
 
@@ -1203,8 +1395,14 @@ mod tests {
         let mut sens = SimmSensitivities::new(Currency::USD);
         for tenor in SIMM_TENORS {
             sens.add_ir_delta(Currency::USD, *tenor, 1.0);
-            sens.add_credit_non_qualifying_delta("RMBS", *tenor, 1.0);
         }
+        for tenor in SIMM_CREDIT_TENORS {
+            sens.add_credit_qualifying_delta(SimmCreditSector::Financial, "BANK_A", *tenor, 1.0);
+            sens.add_credit_qualifying_vega(SimmCreditSector::Financial, "BANK_A", *tenor, 1.0);
+            sens.add_credit_non_qualifying_delta("RMBS", *tenor, 1.0);
+            sens.add_credit_non_qualifying_vega("RMBS", *tenor, 1.0);
+        }
+        sens.add_fx_vega(Currency::EUR, Currency::USD, 1.0);
         sens.add_commodity_delta("Crude", 1.0);
         sens.add_commodity_delta("light_ends", 1.0);
         sens.add_commodity_delta("17", 1.0);
@@ -1212,6 +1410,61 @@ mod tests {
         sens.validate().expect("canonical labels validate");
         assert_eq!(commodity_bucket_id(" Precious Metals "), Some(12));
         assert_eq!(commodity_bucket_id("0"), None);
+    }
+
+    #[test]
+    fn validate_rejects_non_credit_tenors_and_same_currency_fx_vega() {
+        for bad_tenor in ["2W", "1M", "3M", "6M", "15Y", "20Y", "30Y"] {
+            let mut cq_delta = SimmSensitivities::new(Currency::USD);
+            cq_delta.add_credit_qualifying_delta(
+                SimmCreditSector::Financial,
+                "BANK_A",
+                bad_tenor,
+                1.0,
+            );
+            assert!(
+                cq_delta.validate().is_err(),
+                "credit_qualifying_delta should reject {bad_tenor}"
+            );
+
+            let mut cq_vega = SimmSensitivities::new(Currency::USD);
+            cq_vega.add_credit_qualifying_vega(
+                SimmCreditSector::Financial,
+                "BANK_A",
+                bad_tenor,
+                1.0,
+            );
+            assert!(
+                cq_vega.validate().is_err(),
+                "credit_qualifying_vega should reject {bad_tenor}"
+            );
+
+            let mut cnq_delta = SimmSensitivities::new(Currency::USD);
+            cnq_delta.add_credit_non_qualifying_delta("RMBS", bad_tenor, 1.0);
+            assert!(
+                cnq_delta.validate().is_err(),
+                "credit_non_qualifying_delta should reject {bad_tenor}"
+            );
+
+            let mut cnq_vega = SimmSensitivities::new(Currency::USD);
+            cnq_vega.add_credit_non_qualifying_vega("RMBS", bad_tenor, 1.0);
+            assert!(
+                cnq_vega.validate().is_err(),
+                "credit_non_qualifying_vega should reject {bad_tenor}"
+            );
+        }
+
+        for ccy in [Currency::USD, Currency::EUR] {
+            let mut sens = SimmSensitivities::new(Currency::USD);
+            sens.add_fx_vega(ccy, ccy, 100.0);
+            let err = sens
+                .validate()
+                .expect_err("same-currency fx_vega must be rejected");
+            assert!(err.to_string().contains("fx_vega"), "{err}");
+
+            let json = sens.to_json().expect("serialize");
+            assert!(SimmSensitivities::from_json(&json).is_err());
+        }
     }
 
     #[test]
@@ -1295,22 +1548,180 @@ mod tests {
     }
 
     #[test]
-    fn scaled_to_currency_rescales_all_amount_maps_uniformly() {
+    fn scaled_to_currency_rescales_non_fx_delta_maps_and_validates_strictly() {
+        // 1. Valid cross-currency scaling across all 11 non-fx_delta maps + curvature.
         let mut s = SimmSensitivities::new(Currency::EUR);
         s.add_ir_delta(Currency::EUR, "5Y", 100.0);
-        s.equity_delta.insert("AAPL".to_string(), 50.0);
-        s.fx_delta.insert(Currency::EUR, 25.0);
+        s.add_ir_vega(Currency::EUR, "5Y", 20.0);
+        s.add_credit_qualifying_delta(SimmCreditSector::Financial, "BANK_A", "5Y", 30.0);
+        s.add_credit_qualifying_vega(SimmCreditSector::Financial, "BANK_A", "5Y", 40.0);
+        s.add_credit_non_qualifying_delta("RMBS_A", "5Y", 50.0);
+        s.add_credit_non_qualifying_vega("RMBS_A", "5Y", 60.0);
+        s.add_equity_delta("AAPL", 70.0);
+        s.add_equity_vega("AAPL", 80.0);
+        s.add_fx_vega(Currency::EUR, Currency::USD, 90.0);
+        s.add_commodity_delta("Crude", 110.0);
+        s.add_commodity_vega("Crude", 120.0);
+        s.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::Equity,
+            bucket: "residual".to_string(),
+            factor: "AAPL".to_string(),
+            risk_tenor: None,
+            expiry_tenor: "1Y".to_string(),
+            volatility_weighted_vega: 130.0,
+        });
 
-        // EUR -> USD at 1.10: every amount scales, base_currency re-tagged.
-        let usd = s.scaled_to_currency(Currency::USD, 1.10);
+        let usd = s
+            .scaled_to_currency(Currency::USD, 1.10)
+            .expect("valid EUR -> USD scaling without fx_delta");
         assert_eq!(usd.base_currency, Currency::USD);
-        assert!((usd.ir_delta[&(Currency::EUR, "5Y".to_string())] - 110.0).abs() < 1e-9);
-        assert!((usd.equity_delta["AAPL"] - 55.0).abs() < 1e-9);
-        assert!((usd.fx_delta[&Currency::EUR] - 27.5).abs() < 1e-9);
+        assert!((usd.ir_delta[&(Currency::EUR, "5Y".to_string())] - 110.0).abs() < 1e-12);
+        assert!((usd.ir_vega[&(Currency::EUR, "5Y".to_string())] - 22.0).abs() < 1e-12);
+        assert!(
+            (usd.credit_qualifying_delta[&(
+                SimmCreditSector::Financial,
+                "BANK_A".to_string(),
+                "5Y".to_string()
+            )] - 33.0)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (usd.credit_qualifying_vega[&(
+                SimmCreditSector::Financial,
+                "BANK_A".to_string(),
+                "5Y".to_string()
+            )] - 44.0)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (usd.credit_non_qualifying_delta[&("RMBS_A".to_string(), "5Y".to_string())] - 55.0)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (usd.credit_non_qualifying_vega[&("RMBS_A".to_string(), "5Y".to_string())] - 66.0)
+                .abs()
+                < 1e-12
+        );
+        assert!((usd.equity_delta["AAPL"] - 77.0).abs() < 1e-12);
+        assert!((usd.equity_vega["AAPL"] - 88.0).abs() < 1e-12);
+        assert!((usd.fx_vega[&(Currency::EUR, Currency::USD)] - 99.0).abs() < 1e-12);
+        assert!((usd.commodity_delta["Crude"] - 121.0).abs() < 1e-12);
+        assert!((usd.commodity_vega["Crude"] - 132.0).abs() < 1e-12);
+        assert!((usd.curvature[0].volatility_weighted_vega - 143.0).abs() < 1e-12);
 
-        // Same-currency conversion is a no-op on amounts.
-        let same = s.scaled_to_currency(Currency::EUR, 999.0);
-        assert!((same.ir_delta[&(Currency::EUR, "5Y".to_string())] - 100.0).abs() < 1e-9);
+        // 2. Same-currency unity (fx_rate == 1.0) succeeds even with populated fx_delta.
+        let mut with_fx = s.clone();
+        with_fx.add_fx_delta(Currency::USD, 25.0);
+        let same = with_fx
+            .scaled_to_currency(Currency::EUR, 1.0)
+            .expect("same-currency unity with fx_delta valid");
+        assert_eq!(same, with_fx);
+
+        // 3. Same-currency non-unity rate rejected.
+        for bad_same in [999.0, 0.999, 1.0 + f64::EPSILON] {
+            let err = with_fx
+                .scaled_to_currency(Currency::EUR, bad_same)
+                .expect_err("same-currency non-unit rate must fail");
+            assert!(
+                err.to_string().contains("fx_rate == 1.0"),
+                "unexpected error for {bad_same}: {err}"
+            );
+        }
+
+        // 4. Non-positive or non-finite fx_rate rejected (both cross-currency and same-currency).
+        for bad_rate in [0.0, -0.0, -1.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(s.scaled_to_currency(Currency::USD, bad_rate).is_err());
+            assert!(s.scaled_to_currency(Currency::EUR, bad_rate).is_err());
+        }
+
+        // 5. Cross-currency conversion with non-empty fx_delta rejected for any key or explicit zero.
+        for (fx_currency, val) in [
+            (Currency::USD, 100.0),
+            (Currency::GBP, 50.0),
+            (Currency::EUR, 25.0),
+            (Currency::USD, 0.0),
+        ] {
+            let mut fx_s = SimmSensitivities::new(Currency::EUR);
+            fx_s.fx_delta.insert(fx_currency, val);
+            let err = fx_s
+                .scaled_to_currency(Currency::USD, 1.10)
+                .expect_err("cross-currency fx_delta must be rejected");
+            assert!(
+                err.to_string().contains("fx_delta"),
+                "expected fx_delta error for ({fx_currency}, {val}): {err}"
+            );
+        }
+
+        // 6. Pre-existing non-finite amounts rejected on both cross-currency and same-currency unity.
+        let mut nan_map = SimmSensitivities::new(Currency::EUR);
+        nan_map.add_ir_delta(Currency::EUR, "5Y", f64::NAN);
+        assert!(nan_map.scaled_to_currency(Currency::USD, 1.1).is_err());
+        assert!(nan_map.scaled_to_currency(Currency::EUR, 1.0).is_err());
+
+        let mut inf_curv = SimmSensitivities::new(Currency::EUR);
+        inf_curv.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::Equity,
+            bucket: "residual".to_string(),
+            factor: "AAPL".to_string(),
+            risk_tenor: None,
+            expiry_tenor: "1Y".to_string(),
+            volatility_weighted_vega: f64::INFINITY,
+        });
+        assert!(inf_curv.scaled_to_currency(Currency::USD, 1.1).is_err());
+        assert!(inf_curv.scaled_to_currency(Currency::EUR, 1.0).is_err());
+
+        // 7. Overflow and nonzero-to-zero underflow rejected; explicit 0.0 * small allowed.
+        let mut ovf_map = SimmSensitivities::new(Currency::EUR);
+        ovf_map.add_ir_delta(Currency::EUR, "5Y", 1e308);
+        assert!(ovf_map.scaled_to_currency(Currency::USD, 2.0).is_err());
+
+        let mut ovf_curv = SimmSensitivities::new(Currency::EUR);
+        ovf_curv.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::Equity,
+            bucket: "residual".to_string(),
+            factor: "AAPL".to_string(),
+            risk_tenor: None,
+            expiry_tenor: "1Y".to_string(),
+            volatility_weighted_vega: 1e308,
+        });
+        assert!(ovf_curv.scaled_to_currency(Currency::USD, 2.0).is_err());
+
+        let mut udf_map = SimmSensitivities::new(Currency::EUR);
+        udf_map.add_ir_delta(Currency::EUR, "5Y", 1e-300);
+        assert!(udf_map.scaled_to_currency(Currency::USD, 1e-30).is_err());
+
+        let mut udf_curv = SimmSensitivities::new(Currency::EUR);
+        udf_curv.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::Equity,
+            bucket: "residual".to_string(),
+            factor: "AAPL".to_string(),
+            risk_tenor: None,
+            expiry_tenor: "1Y".to_string(),
+            volatility_weighted_vega: 1e-300,
+        });
+        assert!(udf_curv.scaled_to_currency(Currency::USD, 1e-30).is_err());
+
+        let mut zero_allowed = SimmSensitivities::new(Currency::EUR);
+        zero_allowed.add_ir_delta(Currency::EUR, "5Y", 0.0);
+        zero_allowed.add_curvature(SimmCurvatureSensitivity {
+            risk_class: SimmRiskClass::Equity,
+            bucket: "residual".to_string(),
+            factor: "AAPL".to_string(),
+            risk_tenor: None,
+            expiry_tenor: "1Y".to_string(),
+            volatility_weighted_vega: 0.0,
+        });
+        let zero_scaled = zero_allowed
+            .scaled_to_currency(Currency::USD, 1e-30)
+            .expect("explicit zero * small rate must succeed");
+        assert_eq!(
+            zero_scaled.ir_delta[&(Currency::EUR, "5Y".to_string())],
+            0.0
+        );
+        assert_eq!(zero_scaled.curvature[0].volatility_weighted_vega, 0.0);
     }
 
     #[test]
@@ -1445,8 +1856,48 @@ mod tests {
         );
         assert_eq!(usd.equity_delta["AAPL"], 10.0);
 
-        usd.merge(&eur.scaled_to_currency(Currency::USD, 1.1))
-            .expect("same base currency");
+        usd.merge(
+            &eur.scaled_to_currency(Currency::USD, 1.1)
+                .expect("valid FX conversion"),
+        )
+        .expect("same base currency");
         assert!((usd.equity_delta["AAPL"] - 15.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn totals_are_bit_deterministic_and_compensated_under_cancellation() {
+        let ir_entries = [
+            (Currency::USD, "1Y", 1e16),
+            (Currency::USD, "5Y", 1.0),
+            (Currency::USD, "10Y", -1e16),
+        ];
+        let eq_entries = [("AAA", 1e16), ("BBB", 1.0), ("CCC", -1e16)];
+
+        let mut fwd = SimmSensitivities::new(Currency::USD);
+        for &(ccy, tenor, val) in &ir_entries {
+            fwd.add_ir_delta(ccy, tenor, val);
+        }
+        for &(name, val) in &eq_entries {
+            fwd.add_equity_delta(name, val);
+        }
+
+        let mut rev = SimmSensitivities::new(Currency::USD);
+        for &(ccy, tenor, val) in ir_entries.iter().rev() {
+            rev.add_ir_delta(ccy, tenor, val);
+        }
+        for &(name, val) in eq_entries.iter().rev() {
+            rev.add_equity_delta(name, val);
+        }
+
+        assert_eq!(fwd.total_ir_delta().to_bits(), 1.0_f64.to_bits());
+        assert_eq!(
+            fwd.total_ir_delta().to_bits(),
+            rev.total_ir_delta().to_bits()
+        );
+        assert_eq!(fwd.total_equity_delta().to_bits(), 1.0_f64.to_bits());
+        assert_eq!(
+            fwd.total_equity_delta().to_bits(),
+            rev.total_equity_delta().to_bits()
+        );
     }
 }

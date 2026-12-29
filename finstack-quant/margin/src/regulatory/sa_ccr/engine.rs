@@ -7,15 +7,26 @@
 use super::maturity_factor::{maturity_factor_margined, maturity_factor_unmargined};
 use super::pfe::pfe;
 use super::replacement_cost::replacement_cost;
-use super::types::{EadResult, SaCcrNettingSetConfig, SaCcrTrade};
-use finstack_quant_core::Result;
+use super::types::{EadResult, SaCcrAssetClass, SaCcrNettingSetConfig, SaCcrTrade};
+use crate::aggregation::{canonical_scaled_sum_or_nan, min_or_nan};
+use finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR;
+use finstack_quant_core::{Error, Result};
 use std::collections::BTreeMap;
+
+struct UncappedEad {
+    ead: f64,
+    rc: f64,
+    pfe: f64,
+    multiplier: f64,
+    add_on_aggregate: f64,
+    add_on_by_asset_class: BTreeMap<SaCcrAssetClass, f64>,
+}
 
 /// SA-CCR engine for computing Exposure at Default.
 ///
 /// All monetary inputs must use one consistent currency. The engine performs no
 /// currency conversion.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct SaCcrEngine {
     /// Alpha multiplier (regulatory: 1.4, supervisory override possible).
     alpha: f64,
@@ -57,25 +68,35 @@ impl SaCcrEngine {
     /// Compute EAD for a netting set.
     ///
     /// `EAD = alpha * (RC + PFE)` where `PFE = multiplier * AddOn_aggregate`.
+    /// For margined netting sets, `ead` is capped at the EAD of the same trade
+    /// set evaluated on an unmargined basis (excluding collected variation
+    /// margin while retaining NICA and posted collateral per Basel
+    /// CRE52.10/23), while `rc`, `pfe`, and `pre_cap_ead` retain the pre-cap
+    /// margined decomposition.
     ///
     /// Each trade is validated via [`SaCcrTrade::validate`] before aggregation
-    /// so that direction / supervisory-delta / option-type inconsistencies
+    /// so that direction / supervisory-delta / option-type / date inconsistencies
     /// surface as a validation error rather than a silently reversed add-on
     /// contribution.
     ///
     /// # Arguments
     ///
-    /// * `config` - Netting-set collateral, threshold, MTA, NICA, and MPOR terms.
     /// * `trades` - Derivative trades in the netting set.
+    /// * `config` - Netting-set collateral, threshold, MTA, NICA, and MPOR terms.
     ///
     /// # Returns
     ///
-    /// [`EadResult`] with replacement cost, PFE, multiplier, add-on breakdown,
-    /// alpha, and a reporting maturity factor.
+    /// [`EadResult`] with final `ead`, pre-cap replacement cost, PFE,
+    /// multiplier, add-on breakdown, alpha, reporting maturity factor,
+    /// `pre_cap_ead`, `unmargined_cap`, and `is_capped`.
     ///
     /// # Errors
     ///
-    /// Returns an error if any trade fails [`SaCcrTrade::validate`].
+    /// Returns an error if `config` or any trade fails validation (including
+    /// `start_date > end_date`, matured trades with `end_date < as_of`, or
+    /// expired options with `option_maturity_date < as_of`), if entity
+    /// supervisory categories conflict, or if any intermediate or final
+    /// exposure overflows.
     ///
     /// # References
     ///
@@ -88,6 +109,20 @@ impl SaCcrEngine {
         config.validate()?;
         for trade in trades {
             trade.validate()?;
+            if trade.end_date < config.as_of {
+                return Err(Error::Validation(format!(
+                    "SA-CCR trade {}: matured end_date ({}) precedes valuation date ({}); exclude matured trades or model unresolved settlement exposure explicitly",
+                    trade.trade_id, trade.end_date, config.as_of
+                )));
+            }
+            if let Some(expiry) = trade.option_maturity_date
+                && expiry < config.as_of
+            {
+                return Err(Error::Validation(format!(
+                    "SA-CCR trade {}: expired option_maturity_date ({}) precedes valuation date ({}); exclude expired options or model unresolved settlement exposure explicitly",
+                    trade.trade_id, expiry, config.as_of
+                )));
+            }
         }
         let mut entities = BTreeMap::new();
         for trade in trades {
@@ -100,16 +135,31 @@ impl SaCcrEngine {
                 ));
             }
         }
-        let rc = replacement_cost(config, trades);
-        let (mult, add_on_agg, add_on_by_class) = pfe(config, trades);
-        let pfe_value = mult * add_on_agg;
-        let mut ead = self.alpha * (rc + pfe_value);
-        if config.is_margined {
-            let mut unmargined = config.clone();
-            unmargined.is_margined = false;
-            let cap = self.calculate_ead(trades, &unmargined)?.ead;
-            ead = ead.min(cap);
-        }
+
+        let uncapped = self.calculate_uncapped_ead(trades, config)?;
+        let pre_cap_ead = uncapped.ead;
+        let (ead, unmargined_cap, is_capped) = if config.is_margined {
+            // Basel CRE52.10 / CRE52.14 / CRE52.23: on the unmargined cap basis,
+            // exclude collected variation margin (collateral > 0) while retaining
+            // posted variation margin (collateral < 0) and signed NICA intact.
+            let unmargined_config = SaCcrNettingSetConfig {
+                is_margined: false,
+                collateral: min_or_nan(config.collateral, 0.0),
+                threshold: 0.0,
+                mta: 0.0,
+                ..config.clone()
+            };
+            let cap = self.calculate_uncapped_ead(trades, &unmargined_config)?.ead;
+            let capped = min_or_nan(pre_cap_ead, cap);
+            if !capped.is_finite() || capped < 0.0 {
+                return Err(Error::Validation(format!(
+                    "SA-CCR capped EAD produced invalid value {capped}"
+                )));
+            }
+            (capped, Some(cap), cap < pre_cap_ead)
+        } else {
+            (pre_cap_ead, None, false)
+        };
 
         // `maturity_factor` on `EadResult` is a single summary number for
         // reporting. For margined sets it is the (per-trade shared)
@@ -121,29 +171,76 @@ impl SaCcrEngine {
         } else if trades.is_empty() {
             maturity_factor_unmargined(10.0 / 250.0)
         } else {
-            let avg_maturity: f64 = trades
+            let mut maturities: Vec<f64> = trades
                 .iter()
                 .map(|t| {
                     let days = (t.end_date - config.as_of).whole_days().max(0) as f64;
-                    days / 365.0
+                    days / CALENDAR_DAYS_PER_YEAR
                 })
-                .sum::<f64>()
-                / trades.len() as f64;
+                .collect();
+            let avg_maturity = canonical_scaled_sum_or_nan(&mut maturities) / trades.len() as f64;
             maturity_factor_unmargined(avg_maturity)
         };
+        if !mf.is_finite() {
+            return Err(Error::Validation(format!(
+                "SA-CCR maturity factor produced invalid value {mf}"
+            )));
+        }
 
         Ok(EadResult {
             ead,
-            rc,
-            pfe: pfe_value,
-            multiplier: mult,
-            add_on_aggregate: add_on_agg,
-            add_on_by_asset_class: add_on_by_class,
+            rc: uncapped.rc,
+            pfe: uncapped.pfe,
+            multiplier: uncapped.multiplier,
+            add_on_aggregate: uncapped.add_on_aggregate,
+            add_on_by_asset_class: uncapped.add_on_by_asset_class,
             alpha: self.alpha,
             maturity_factor: mf,
+            pre_cap_ead,
+            unmargined_cap,
+            is_capped,
             meta: finstack_quant_core::config::results_meta(
                 &finstack_quant_core::config::FinstackConfig::default(),
             ),
+        })
+    }
+
+    fn calculate_uncapped_ead(
+        &self,
+        trades: &[SaCcrTrade],
+        config: &SaCcrNettingSetConfig,
+    ) -> Result<UncappedEad> {
+        let rc = replacement_cost(config, trades);
+        if !rc.is_finite() || rc < 0.0 {
+            return Err(Error::Validation(format!(
+                "SA-CCR replacement cost produced invalid value {rc}"
+            )));
+        }
+        let (multiplier, add_on_aggregate, add_on_by_asset_class) = pfe(config, trades)?;
+        if !multiplier.is_finite() || multiplier < 0.0 {
+            return Err(Error::Validation(format!(
+                "SA-CCR PFE multiplier produced invalid value {multiplier}"
+            )));
+        }
+        let pfe_value = multiplier * add_on_aggregate;
+        if !pfe_value.is_finite() || pfe_value < 0.0 {
+            return Err(Error::Validation(format!(
+                "SA-CCR PFE produced invalid value {pfe_value}"
+            )));
+        }
+        let ead = self.alpha * (rc + pfe_value);
+        if !ead.is_finite() || ead < 0.0 {
+            return Err(Error::Validation(format!(
+                "SA-CCR EAD overflowed or produced invalid value {ead}"
+            )));
+        }
+        Ok(UncappedEad {
+            ead,
+            rc,
+            pfe: pfe_value,
+            multiplier,
+            add_on_aggregate,
+            add_on_by_asset_class,
         })
     }
 }
@@ -848,5 +945,463 @@ mod tests {
         );
 
         assert!(SaCcrEngine::with_alpha(0.5).is_err());
+    }
+
+    #[test]
+    fn multiplier_and_maturity_factor_propagate_nan_and_avoid_spurious_overflow() {
+        use crate::regulatory::sa_ccr::maturity_factor::maturity_factor_unmargined;
+        use crate::regulatory::sa_ccr::pfe::multiplier;
+
+        assert!(maturity_factor_unmargined(f64::NAN).is_nan());
+        assert!(multiplier(f64::NAN, 100.0).is_nan());
+        assert!(multiplier(100.0, f64::NAN).is_nan());
+        assert_eq!(multiplier(1e10, 1.0), 1.0);
+        // 0.05 + 0.95 * exp(-1 / 1.9) = 0.6112386382061701
+        let extreme = multiplier(-1e308, 1e308);
+        assert!(
+            (extreme - 0.611_238_638_206_170_1).abs() < 1e-12,
+            "extreme multiplier={extreme}"
+        );
+    }
+
+    #[test]
+    fn calculate_ead_rejects_overflow_as_validation_error() {
+        let engine = SaCcrEngine::default();
+        let config = unmargined_config(0.0);
+
+        // 1. V / RC overflow (2 * 1e308 MtM).
+        let rc_overflow = [
+            simple_ir_trade("T1", 100.0, 1.0, 1e308),
+            simple_ir_trade("T2", 100.0, 1.0, 1e308),
+        ];
+        assert!(matches!(
+            engine.calculate_ead(&rc_overflow, &config),
+            Err(Error::Validation(_))
+        ));
+
+        // 2. EAD overflow (alpha * rc > f64::MAX).
+        let ead_overflow = [simple_ir_trade("T1", 100.0, 1.0, 1.5e308)];
+        assert!(matches!(
+            engine.calculate_ead(&ead_overflow, &config),
+            Err(Error::Validation(_))
+        ));
+
+        // 3. Per-class IR add-on overflow (1e308 * SD(4.42) > f64::MAX).
+        let ir_big = simple_ir_trade("IR1", 1e308, 1.0, 0.0);
+        assert!(matches!(
+            engine.calculate_ead(&[ir_big], &config),
+            Err(Error::Validation(_))
+        ));
+
+        // 4. Multi-hedging-set FX add-on sum overflow (50 * 4e306 = 2e308 > f64::MAX).
+        let fx_many: Vec<SaCcrTrade> = (0..50)
+            .map(|i| SaCcrTrade {
+                supervisory_category: None,
+                option_maturity_date: None,
+                trade_id: format!("FX{i}"),
+                asset_class: SaCcrAssetClass::Fx,
+                notional: 1e308,
+                start_date: make_date(2024, 1, 15),
+                end_date: make_date(2025, 1, 15),
+                underlier: format!("PAIR{i}"),
+                hedging_set: format!("PAIR{i}"),
+                direction: 1.0,
+                supervisory_delta: 1.0,
+                mtm: 0.0,
+                is_option: false,
+                option_type: None,
+            })
+            .collect();
+        assert!(matches!(
+            engine.calculate_ead(&fx_many, &config),
+            Err(Error::Validation(_))
+        ));
+
+        // 5. Cross-asset-class add_on_aggregate sum overflow (Equity + Commodity > f64::MAX).
+        let mut cross_class: Vec<SaCcrTrade> = (0..4)
+            .map(|i| SaCcrTrade {
+                supervisory_category: Some(SaCcrSupervisoryCategory::EquitySingleName),
+                option_maturity_date: None,
+                trade_id: format!("EQ{i}"),
+                asset_class: SaCcrAssetClass::Equity,
+                notional: 1e308,
+                start_date: make_date(2024, 1, 15),
+                end_date: make_date(2025, 1, 15),
+                underlier: format!("EQ{i}"),
+                hedging_set: "EQ".into(),
+                direction: 1.0,
+                supervisory_delta: 1.0,
+                mtm: 0.0,
+                is_option: false,
+                option_type: None,
+            })
+            .collect();
+        for i in 0..4 {
+            cross_class.push(SaCcrTrade {
+                supervisory_category: Some(SaCcrSupervisoryCategory::CommodityElectricity),
+                option_maturity_date: None,
+                trade_id: format!("CMD{i}"),
+                asset_class: SaCcrAssetClass::Commodity,
+                notional: 1e308,
+                start_date: make_date(2024, 1, 15),
+                end_date: make_date(2025, 1, 15),
+                underlier: format!("PWR{i}"),
+                hedging_set: format!("PWR{i}"),
+                direction: 1.0,
+                supervisory_delta: 1.0,
+                mtm: 0.0,
+                is_option: false,
+                option_type: None,
+            });
+        }
+        assert!(matches!(
+            engine.calculate_ead(&cross_class, &config),
+            Err(Error::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn unmargined_cap_excludes_collected_vm_retains_nica_and_posted_collateral() {
+        let engine = SaCcrEngine::default();
+        let as_of = make_date(2025, 1, 15);
+        let one_year = make_date(2026, 1, 15);
+
+        // Single 1Y linear FX trade: N = 25M, SF = 0.04 -> AddOn_unm = 1M, AddOn_m(10d) = 300k.
+        let fx_trade_with_mtm = |mtm: f64| SaCcrTrade {
+            supervisory_category: None,
+            option_maturity_date: None,
+            trade_id: "FX1".into(),
+            asset_class: SaCcrAssetClass::Fx,
+            notional: 25_000_000.0,
+            start_date: as_of,
+            end_date: one_year,
+            underlier: "EURUSD".into(),
+            hedging_set: "EURUSD".into(),
+            direction: 1.0,
+            supervisory_delta: 1.0,
+            mtm,
+            is_option: false,
+            option_type: None,
+        };
+        let m_cfg = |vm: f64, th: f64, mta: f64, nica: f64| {
+            SaCcrNettingSetConfig::margined(
+                NettingSetId::bilateral("BANK_A", "CSA-CAP"),
+                vm,
+                th,
+                mta,
+                nica,
+                10,
+                as_of,
+            )
+        };
+
+        // Cases A-F: offline-verified Basel CRE52.10/14/23 analytical references.
+        let cases = [
+            // (label, V, VM, NICA, TH, MTA, exp_rc, exp_pfe, exp_pre_cap, exp_cap, exp_ead, exp_capped)
+            (
+                "A: collected VM excluded, cap does not bind",
+                10_000_000.0,
+                10_000_000.0,
+                0.0,
+                5_000_000.0,
+                1_000_000.0,
+                6_000_000.0,
+                300_000.0,
+                8_820_000.0,
+                15_400_000.0,
+                8_820_000.0,
+                false,
+            ),
+            (
+                "B: high TH, collected VM excluded, cap binds",
+                10_000_000.0,
+                10_000_000.0,
+                0.0,
+                15_000_000.0,
+                1_000_000.0,
+                16_000_000.0,
+                300_000.0,
+                22_820_000.0,
+                15_400_000.0,
+                15_400_000.0,
+                true,
+            ),
+            (
+                "C: collected VM excluded, positive NICA retained, cap binds",
+                10_000_000.0,
+                6_000_000.0,
+                4_000_000.0,
+                15_000_000.0,
+                1_000_000.0,
+                12_000_000.0,
+                300_000.0,
+                17_220_000.0,
+                9_800_000.0,
+                9_800_000.0,
+                true,
+            ),
+            (
+                "D: posted VM (<0) retained on unmargined basis, cap binds",
+                -2_000_000.0,
+                -4_000_000.0,
+                0.0,
+                15_000_000.0,
+                0.0,
+                15_000_000.0,
+                300_000.0,
+                21_420_000.0,
+                4_200_000.0,
+                4_200_000.0,
+                true,
+            ),
+            (
+                "E: collected VM excluded, negative NICA retained, cap binds",
+                1_000_000.0,
+                3_000_000.0,
+                -2_000_000.0,
+                10_000_000.0,
+                0.0,
+                12_000_000.0,
+                300_000.0,
+                17_220_000.0,
+                5_600_000.0,
+                5_600_000.0,
+                true,
+            ),
+            (
+                "F: NICA > V lowers unmargined multiplier, cap binds",
+                2_000_000.0,
+                5_000_000.0,
+                4_000_000.0,
+                10_000_000.0,
+                0.0,
+                6_000_000.0,
+                15_001.322_524_889_836,
+                8_421_001.851_534_845,
+                534_194.034_338_655_5,
+                534_194.034_338_655_5,
+                true,
+            ),
+        ];
+
+        for (
+            label,
+            mtm,
+            vm,
+            nica,
+            th,
+            mta,
+            exp_rc,
+            exp_pfe,
+            exp_pre_cap,
+            exp_cap,
+            exp_ead,
+            exp_capped,
+        ) in cases
+        {
+            let res = engine
+                .calculate_ead(&[fx_trade_with_mtm(mtm)], &m_cfg(vm, th, mta, nica))
+                .expect(label);
+            assert!((res.rc - exp_rc).abs() < 1e-6, "{label}: rc={}", res.rc);
+            assert!((res.pfe - exp_pfe).abs() < 1e-6, "{label}: pfe={}", res.pfe);
+            assert!(
+                (res.pre_cap_ead - exp_pre_cap).abs() < 1e-6,
+                "{label}: pre_cap_ead={}",
+                res.pre_cap_ead
+            );
+            let cap = res
+                .unmargined_cap
+                .expect("margined set must report unmargined_cap");
+            assert!(
+                (cap - exp_cap).abs() < 1e-6,
+                "{label}: unmargined_cap={cap}"
+            );
+            assert!((res.ead - exp_ead).abs() < 1e-6, "{label}: ead={}", res.ead);
+            assert_eq!(res.is_capped, exp_capped, "{label}: is_capped");
+        }
+
+        // Unmargined set omits unmargined_cap on wire and sets is_capped = false.
+        let unm_cfg = SaCcrNettingSetConfig::unmargined(
+            NettingSetId::bilateral("BANK_A", "CSA-UNM"),
+            0.0,
+            as_of,
+        );
+        let unm = engine
+            .calculate_ead(&[fx_trade_with_mtm(10_000_000.0)], &unm_cfg)
+            .expect("unmargined");
+        assert!((unm.pre_cap_ead - 15_400_000.0).abs() < 1e-6);
+        assert_eq!(unm.ead, unm.pre_cap_ead);
+        assert_eq!(unm.unmargined_cap, None);
+        assert!(!unm.is_capped);
+        let unm_json = serde_json::to_value(&unm).expect("serialize unmargined");
+        assert!(unm_json.get("unmargined_cap").is_none());
+        assert_eq!(
+            serde_json::from_value::<EadResult>(unm_json).expect("round-trip unmargined"),
+            unm
+        );
+
+        // Empty high-threshold margined book caps strictly to 0.0; zero-threshold tie is not capped.
+        let empty_high_th = engine
+            .calculate_ead(&[], &m_cfg(0.0, 1_000_000.0, 0.0, 0.0))
+            .expect("empty high TH");
+        assert_eq!(empty_high_th.pre_cap_ead, 1_400_000.0);
+        assert_eq!(empty_high_th.unmargined_cap, Some(0.0));
+        assert_eq!(empty_high_th.ead, 0.0);
+        assert!(empty_high_th.is_capped);
+        let capped_json = serde_json::to_value(&empty_high_th).expect("serialize capped");
+        assert_eq!(capped_json["unmargined_cap"], 0.0);
+        assert_eq!(
+            serde_json::from_value::<EadResult>(capped_json).expect("round-trip capped"),
+            empty_high_th
+        );
+
+        let empty_zero_th = engine
+            .calculate_ead(&[], &m_cfg(0.0, 0.0, 0.0, 0.0))
+            .expect("empty zero TH");
+        assert_eq!(empty_zero_th.pre_cap_ead, 0.0);
+        assert_eq!(empty_zero_th.unmargined_cap, Some(0.0));
+        assert_eq!(empty_zero_th.ead, 0.0);
+        assert!(!empty_zero_th.is_capped);
+    }
+
+    #[test]
+    fn one_day_residual_ir_swap_applies_sd_floor_and_unmargined_cap() {
+        let engine = SaCcrEngine::default();
+        let as_of = make_date(2025, 1, 15);
+        let next_day = make_date(2025, 1, 16);
+        let trade = SaCcrTrade {
+            supervisory_category: None,
+            option_maturity_date: None,
+            trade_id: "IR-1D".into(),
+            asset_class: SaCcrAssetClass::InterestRate,
+            notional: 10_000_000.0,
+            start_date: as_of,
+            end_date: next_day,
+            underlier: "USD-SOFR".into(),
+            hedging_set: "USD".into(),
+            direction: 1.0,
+            supervisory_delta: 1.0,
+            mtm: 0.0,
+            is_option: false,
+            option_type: None,
+        };
+
+        let unm_cfg = SaCcrNettingSetConfig::unmargined(
+            NettingSetId::bilateral("BANK_A", "CSA-1D"),
+            0.0,
+            as_of,
+        );
+        let unm = engine
+            .calculate_ead(std::slice::from_ref(&trade), &unm_cfg)
+            .expect("1-day IR unmargined");
+        // SD = 0.04, MF_unm = 0.2, SF = 0.005 -> AddOn = 400.0, EAD = 1.4 * 400 = 560.0.
+        assert!((unm.add_on_aggregate - 400.0).abs() < 1e-10);
+        assert!((unm.ead - 560.0).abs() < 1e-10);
+        assert!(!unm.is_capped);
+
+        // Margined 10-day MPOR has MF_m = 0.3 -> AddOn = 600.0, pre_cap_ead = 840.0,
+        // strictly capped at unmargined EAD = 560.0!
+        let marg_cfg = SaCcrNettingSetConfig::margined(
+            NettingSetId::bilateral("BANK_A", "CSA-1D"),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            10,
+            as_of,
+        );
+        let marg = engine
+            .calculate_ead(std::slice::from_ref(&trade), &marg_cfg)
+            .expect("1-day IR margined");
+        assert!((marg.add_on_aggregate - 600.0).abs() < 1e-10);
+        assert!((marg.pre_cap_ead - 840.0).abs() < 1e-10);
+        assert!((marg.unmargined_cap.expect("cap") - 560.0).abs() < 1e-10);
+        assert!((marg.ead - 560.0).abs() < 1e-10);
+        assert!(marg.is_capped);
+    }
+
+    #[test]
+    fn calculate_ead_rejects_matured_trades_and_expired_options() {
+        let engine = SaCcrEngine::default();
+        let as_of = make_date(2025, 1, 15);
+        let yesterday = make_date(2025, 1, 14);
+        let next_year = make_date(2026, 1, 15);
+        let start = make_date(2024, 12, 15);
+        let cfg = SaCcrNettingSetConfig::unmargined(
+            NettingSetId::bilateral("BANK_A", "CSA-MAT"),
+            0.0,
+            as_of,
+        );
+
+        let matured = SaCcrTrade {
+            trade_id: "MATURED-IR".into(),
+            asset_class: SaCcrAssetClass::InterestRate,
+            notional: 1_000_000.0,
+            start_date: start,
+            end_date: yesterday,
+            underlier: "USD-SOFR".into(),
+            hedging_set: "USD".into(),
+            direction: 1.0,
+            supervisory_delta: 1.0,
+            mtm: 0.0,
+            is_option: false,
+            option_type: None,
+            supervisory_category: None,
+            option_maturity_date: None,
+        };
+        let err = engine
+            .calculate_ead(&[matured], &cfg)
+            .expect_err("matured trade must be rejected");
+        assert!(
+            matches!(err, Error::Validation(ref msg) if msg.contains("matured end_date")),
+            "unexpected error: {err:?}"
+        );
+
+        let expired_option = SaCcrTrade {
+            trade_id: "EXPIRED-OPT".into(),
+            asset_class: SaCcrAssetClass::InterestRate,
+            notional: 1_000_000.0,
+            start_date: start,
+            end_date: next_year,
+            underlier: "USD-SOFR".into(),
+            hedging_set: "USD".into(),
+            direction: 1.0,
+            supervisory_delta: 0.5,
+            mtm: 0.0,
+            is_option: true,
+            option_type: Some(SaCcrOptionType::CallLong),
+            supervisory_category: None,
+            option_maturity_date: Some(yesterday),
+        };
+        let opt_err = engine
+            .calculate_ead(&[expired_option], &cfg)
+            .expect_err("expired option must be rejected");
+        assert!(
+            matches!(opt_err, Error::Validation(ref msg) if msg.contains("expired option_maturity_date")),
+            "unexpected error: {opt_err:?}"
+        );
+
+        let live_one_day = SaCcrTrade {
+            trade_id: "LIVE-1D".into(),
+            asset_class: SaCcrAssetClass::InterestRate,
+            notional: 1_000_000.0,
+            start_date: as_of,
+            end_date: make_date(2025, 1, 16),
+            underlier: "USD-SOFR".into(),
+            hedging_set: "USD".into(),
+            direction: 1.0,
+            supervisory_delta: 1.0,
+            mtm: 0.0,
+            is_option: false,
+            option_type: None,
+            supervisory_category: None,
+            option_maturity_date: None,
+        };
+        let live_res = engine
+            .calculate_ead(&[live_one_day], &cfg)
+            .expect("live 1-day trade must still succeed with 0.04 floor");
+        // 1,000,000 * SD(0.04) * MF_unm(0.2) * SF(0.005) = 40.0, EAD = 1.4 * 40.0 = 56.0.
+        assert!((live_res.add_on_aggregate - 40.0).abs() < 1e-10);
+        assert!((live_res.ead - 56.0).abs() < 1e-10);
     }
 }

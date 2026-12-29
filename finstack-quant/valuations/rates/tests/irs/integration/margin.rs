@@ -9,8 +9,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{currency::Currency, dates::Date, money::Money};
 use finstack_quant_margin::Marginable;
 use finstack_quant_margin::calculators::VmCalculator;
-use finstack_quant_margin::calculators::im::SimmCalculator;
-use finstack_quant_margin::calculators::im::schedule::ScheduleImCalculator;
+use finstack_quant_margin::calculators::im::{ScheduleImCalculator, SimmCalculator};
 use finstack_quant_margin::types::{
     ClearingStatus, CsaSpec, ImMethodology, ImParameters, MarginTenor, OtcMarginSpec, VmParameters,
 };

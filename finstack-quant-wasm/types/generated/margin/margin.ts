@@ -294,8 +294,9 @@ export interface ConcentrationBreach {
  * ```
  *
  * For CVA the defaulting party is the counterparty and the exposure is EPE;
- * for DVA the defaulting party is the institution and the exposure is ENE
- * net of any posted initial margin, floored at zero.
+ * for DVA the defaulting party is the institution and the exposure is the
+ * supplied ENE as-is (posted initial margin is not deducted; any collateral
+ * adjustment must already be reflected in the input exposure profile).
  */
 export interface CreditXvaRow {
   /**
@@ -362,9 +363,16 @@ export interface EadResult {
   alpha: number;
   /**
    * Exposure at Default: `alpha * (RC + PFE)`, capped for margined sets
-   * at the same netting set calculated without a margin agreement.
+   * at the same netting set calculated on an unmargined basis (excluding
+   * collected variation margin while retaining NICA and posted collateral).
    */
   ead: number;
+  /**
+   * Whether the unmargined EAD cap strictly reduced `ead` below
+   * `pre_cap_ead` (`unmargined_cap < pre_cap_ead`). Always `false` for
+   * unmargined netting sets.
+   */
+  is_capped: boolean;
   /**
    * Maturity factor applied.
    */
@@ -380,14 +388,25 @@ export interface EadResult {
    */
   multiplier: number;
   /**
-   * Potential future exposure component.
+   * Potential future exposure component (pre-cap for margined sets).
    */
   pfe: number;
   /**
-   * Replacement cost component.
+   * Pre-cap Exposure at Default (`alpha * (RC + PFE)`), equal to `ead` for
+   * unmargined netting sets and before applying the unmargined cap for
+   * margined netting sets.
+   */
+  pre_cap_ead: number;
+  /**
+   * Replacement cost component (pre-cap for margined sets).
    */
   rc: number;
-  [k: string]: unknown;
+  /**
+   * Unmargined EAD cap for margined netting sets (computed without
+   * collected variation margin while retaining NICA and posted collateral
+   * per Basel CRE52.10/23), or `None` for unmargined netting sets.
+   */
+  unmargined_cap?: number | null;
 }
 /**
  * Excess collateral result.
@@ -405,7 +424,6 @@ export interface ExcessCollateral {
    * Required value
    */
   required_value: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Diagnostics from exposure simulation capturing data quality metrics.
@@ -533,7 +551,6 @@ export interface FrtbSbaResult {
   vega_by_risk_class: {
     [k: string]: number;
   };
-  [k: string]: unknown;
 }
 /**
  * Delta, vega and curvature charges by risk class under one correlation scenario.
@@ -702,7 +719,6 @@ export interface Haircut01 {
    * PV change for +1bp haircut
    */
   pv_change: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Dated admitted SIMM netting scope and deterministic projection election.
@@ -717,7 +733,7 @@ export interface ImProjectionSpec {
    */
   currency: _common.Currency;
   /**
-   * Dated projection grid, including valuation and horizon and any within-horizon runoff date.
+   * Dated projection grid starting at valuation and ending at the horizon; any within-horizon runoff date is inserted automatically if absent.
    */
   dates: _common.DateWire[];
   /**
@@ -725,7 +741,7 @@ export interface ImProjectionSpec {
    */
   decay: ImDecayProfile;
   /**
-   * Distinct, qualified bilateral netting scope with legal agreement identity.
+   * Distinct, qualified bilateral or cleared netting scope with legal agreement identity.
    */
   netting_set: _common.NettingSetId;
   /**
@@ -756,17 +772,20 @@ export interface ImResult {
   /**
    * Calculation date
    */
-  as_of: string;
+  as_of: _common.DateWire;
   /**
    * Breakdown by risk class (if available)
    *
    * Keys are methodology-specific component labels. SIMM publishes
-   * `IR_Delta`, `IR_Vega`, `Credit_Qualifying_Delta`,
-   * `Credit_Qualifying_Vega`, `Credit_NonQualifying_Delta`,
-   * `Credit_NonQualifying_Vega`, `Equity_Delta`, `Equity_Vega`, `FX_Delta`,
-   * `FX_Vega`, `Commodity_Delta`, `Commodity_Vega` and `Curvature`; the
+   * `IR_Delta`, `IR_Vega`, `IR_Curvature`, `Credit_Qualifying_Delta`,
+   * `Credit_Qualifying_Vega`, `Credit_Qualifying_Curvature`,
+   * `Credit_NonQualifying_Delta`, `Credit_NonQualifying_Vega`,
+   * `Credit_NonQualifying_Curvature`, `Equity_Delta`, `Equity_Vega`,
+   * `Equity_Curvature`, `FX_Delta`, `FX_Vega`, `FX_Curvature`,
+   * `Commodity_Delta`, `Commodity_Vega`, and `Commodity_Curvature`; the
    * schedule calculator publishes the normalised asset class (for example
-   * `interest_rate`). Values are IM amounts for that component.
+   * `interest_rate`, or `interest_rate_ngr` for NGR netting-set results).
+   * Values are IM amounts for that component.
    */
   breakdown: {
     [k: string]: _common.Money;
@@ -941,7 +960,7 @@ export interface MarginCall {
   /**
    * Date the margin call is issued
    */
-  call_date: string;
+  call_date: _common.DateWire;
   /**
    * Type of margin call
    */
@@ -961,7 +980,7 @@ export interface MarginCall {
   /**
    * Settlement date for the margin transfer
    */
-  settlement_date: string;
+  settlement_date: _common.DateWire;
   /**
    * Threshold in effect at time of call
    */
@@ -1029,7 +1048,6 @@ export interface MarginFundingCost {
    * Posted margin amount
    */
   margin_posted: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Margin utilization result.
@@ -1234,7 +1252,7 @@ export interface VmResult {
    * Call date: the requested valuation date rolled to the next business
    * day of the CSA calendar (Following) when it is not one.
    */
-  date: string;
+  date: _common.DateWire;
   /**
    * Gross mark-to-market exposure
    */
@@ -1269,7 +1287,7 @@ export interface VmResult {
   /**
    * Settlement date for the margin transfer
    */
-  settlement_date: string;
+  settlement_date: _common.DateWire;
   /**
    * CSA threshold applied symmetrically to `|gross_exposure|`, in the CSA
    * base currency (non-negative).
@@ -1287,7 +1305,9 @@ export interface VmResult {
  */
 export interface XvaResult {
   /**
-   * Unilateral CVA (positive = cost to the desk).
+   * CVA (positive = cost to the desk): unilateral when produced by
+   * [`crate::xva::cva::compute_cva`], or bilateral (weighted by own
+   * survival) when produced by [`crate::xva::cva::compute_bilateral_xva`].
    *
    * Represents the expected loss due to counterparty default,
    * discounted to present value.
@@ -1323,12 +1343,15 @@ export interface XvaResult {
    * ```
    *
    * where `M` is the portfolio maturity and `Δtₖ = tₖ - tₖ₋₁`.
-   * This is the key input for EAD under SA-CCR.
+   * Reported as an XVA exposure diagnostic matching the Basel Internal
+   * Models Method (IMM, Basel Framework CRE53) Effective EPE concept;
+   * it is distinct from SA-CCR (CRE52 / BCBS 279) and is not consumed by
+   * [`crate::regulatory::sa_ccr::SaCcrEngine`].
    *
    * # References
    *
-   * - BCBS 279 (2014). "The standardised approach for measuring
-   *   counterparty credit risk exposures." `docs/REFERENCES.md#bcbs-279-saccr`
+   * - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
+   * - Basel Framework CRE53 (Internal Models Method for counterparty credit risk)
    */
   effective_epe: number;
   /**
@@ -1337,10 +1360,15 @@ export interface XvaResult {
    * Running maximum of expected positive exposure:
    * `Effective_EPE(t_k) = max(Effective_EPE(t_{k-1}), EPE(t_k))`
    *
+   * Reported as an XVA exposure diagnostic following the Basel Internal
+   * Models Method (IMM, Basel Framework CRE53) effective-EE convention;
+   * this is distinct from SA-CCR and is not consumed by
+   * [`crate::regulatory::sa_ccr::SaCcrEngine`].
+   *
    * # References
    *
-   * - BCBS 279 (2014). "The standardised approach for measuring
-   *   counterparty credit risk exposures." `docs/REFERENCES.md#bcbs-279-saccr`
+   * - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
+   * - Basel Framework CRE53 (Internal Models Method for counterparty credit risk)
    */
   effective_epe_profile: [number, number][];
   /**

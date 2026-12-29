@@ -8,27 +8,23 @@
 //! plain value. A payload-free enum variant (`"simm"`, `"daily"`, `"cash"`)
 //! has no function; its twin is the TypeScript string literal.
 
-use super::parse::{base_money, parse_label};
 use crate::api::core::config::JsFinstackConfig;
 use crate::utils::input::js_currency;
 use crate::utils::input::{from_js_json, js_f64, js_string};
+use crate::utils::wire::{js_money, js_parse};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_margin as fm;
 use wasm_bindgen::prelude::*;
 /// BCBS-IOSCO standard haircut for a collateral asset class.
 /// @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
 /// @returns The haircut as a decimal fraction of collateral value (0.02 is 2%).
-///
-/// # Errors
-///
-/// Throws a validation error for an unknown label, or if the embedded margin
-/// registry cannot be loaded.
+/// @throws FinstackError for an unknown label, or if the embedded margin registry cannot be loaded.
 #[wasm_bindgen(js_name = collateralAssetClassStandardHaircut)]
 pub fn collateral_asset_class_standard_haircut(
     #[wasm_bindgen(js_name = "assetClass", unchecked_param_type = "CollateralAssetClass")]
     asset_class: JsValue,
 ) -> Result<f64, JsValue> {
-    parse_label::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?
+    js_parse::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?
         .standard_haircut()
         .map_err(to_js_err)
 }
@@ -36,17 +32,13 @@ pub fn collateral_asset_class_standard_haircut(
 /// Additional haircut applied when collateral and exposure currencies differ.
 /// @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
 /// @returns The FX add-on as a decimal fraction of collateral value (0.08 is 8%).
-///
-/// # Errors
-///
-/// Throws a validation error for an unknown label, or if the embedded margin
-/// registry cannot be loaded.
+/// @throws FinstackError for an unknown label, or if the embedded margin registry cannot be loaded.
 #[wasm_bindgen(js_name = collateralAssetClassFxAddon)]
 pub fn collateral_asset_class_fx_addon(
     #[wasm_bindgen(js_name = "assetClass", unchecked_param_type = "CollateralAssetClass")]
     asset_class: JsValue,
 ) -> Result<f64, JsValue> {
-    parse_label::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?
+    js_parse::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?
         .fx_addon()
         .map_err(to_js_err)
 }
@@ -66,14 +58,6 @@ pub(super) fn parse_csa(csa: &JsValue, label: &str) -> Result<fm::types::CsaSpec
 /// @param collateralCurveId - Exact id of the discount curve that values USD collateral, e.g. `"USD-OIS"`; no curve is inferred from the currency.
 /// @returns The canonical `CsaSpec` as a plain object.
 /// @throws FinstackError if the embedded margin registry cannot be loaded or `collateralCurveId` is empty.
-///
-/// # Arguments
-///
-/// * `collateral_curve_id` - Exact id of the discount curve that values USD collateral.
-///
-/// # Errors
-///
-/// Throws if the embedded margin registry cannot be loaded or `collateral_curve_id` is empty.
 #[wasm_bindgen(js_name = csaSpecUsdRegulatory, unchecked_return_type = "CsaSpec")]
 pub fn csa_spec_usd_regulatory(
     #[wasm_bindgen(js_name = "collateralCurveId", unchecked_param_type = "string")]
@@ -87,14 +71,6 @@ pub fn csa_spec_usd_regulatory(
 /// @param collateralCurveId - Exact id of the discount curve that values EUR collateral, e.g. `"EUR-ESTR"`; no curve is inferred from the currency.
 /// @returns The canonical `CsaSpec` as a plain object.
 /// @throws FinstackError if the embedded margin registry cannot be loaded or `collateralCurveId` is empty.
-///
-/// # Arguments
-///
-/// * `collateral_curve_id` - Exact id of the discount curve that values EUR collateral.
-///
-/// # Errors
-///
-/// Throws if the embedded margin registry cannot be loaded or `collateral_curve_id` is empty.
 #[wasm_bindgen(js_name = csaSpecEurRegulatory, unchecked_return_type = "CsaSpec")]
 pub fn csa_spec_eur_regulatory(
     #[wasm_bindgen(js_name = "collateralCurveId", unchecked_param_type = "string")]
@@ -105,6 +81,10 @@ pub fn csa_spec_eur_regulatory(
 }
 
 /// Builder for explicit variation-margin, collateral eligibility and settlement terms.
+///
+/// Every setter consumes this builder handle and returns a new `CsaSpecBuilder`
+/// handle for fluent chaining (do not reuse an earlier handle after calling a
+/// setter or `build()`).
 ///
 /// @example
 /// ```typescript
@@ -149,8 +129,7 @@ pub fn csa_spec_builder(
 pub fn csa_spec_to_builder(
     #[wasm_bindgen(unchecked_param_type = "CsaSpec")] value: JsValue,
 ) -> Result<JsCsaSpecBuilder, JsValue> {
-    let spec: fm::types::CsaSpec = from_js_json(&value, "csa")?;
-    spec.validate().map_err(to_js_err)?;
+    let spec = parse_csa(&value, "csa")?;
     Ok(JsCsaSpecBuilder {
         inner: spec.to_builder(),
     })
@@ -222,7 +201,7 @@ impl JsCsaSpecBuilder {
     #[wasm_bindgen(js_name = vmParams)]
     pub fn vm_params(
         self,
-        #[wasm_bindgen(unchecked_param_type = "generated.margin.VmParameters")] value: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "VmParameters")] value: JsValue,
     ) -> Result<JsCsaSpecBuilder, JsValue> {
         Ok(Self {
             inner: self.inner.vm_params(from_js_json(&value, "value")?),
@@ -236,8 +215,7 @@ impl JsCsaSpecBuilder {
     #[wasm_bindgen(js_name = imParams)]
     pub fn im_params(
         self,
-        #[wasm_bindgen(unchecked_param_type = "generated.margin.ImParameters | null")]
-        value: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "ImParameters | null")] value: JsValue,
     ) -> Result<JsCsaSpecBuilder, JsValue> {
         let params = if value.is_null() {
             None
@@ -256,7 +234,7 @@ impl JsCsaSpecBuilder {
     #[wasm_bindgen(js_name = eligibleCollateral)]
     pub fn eligible_collateral(
         self,
-        #[wasm_bindgen(unchecked_param_type = "generated.margin.EligibleCollateralSchedule")] value: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "EligibleCollateralSchedule")] value: JsValue,
     ) -> Result<JsCsaSpecBuilder, JsValue> {
         Ok(Self {
             inner: self
@@ -269,24 +247,20 @@ impl JsCsaSpecBuilder {
 /// Regulatory CSA specification for any supported base currency using embedded defaults.
 /// @param currency - ISO-4217 base currency of the agreement; every CSA amount is in it.
 /// @param id - Identifier stamped on the specification; must be non-empty (an empty or whitespace-only id is rejected).
-/// @param collateralCurve - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
+/// @param collateralCurveId - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
 /// @returns The `CsaSpec` as a plain object.
-///
-/// # Errors
-///
-/// Throws a `validation` error for an empty or whitespace-only id or an
-/// empty collateral curve; throws for an unknown currency, or if the embedded
-/// margin registry has no regulatory terms for it or cannot be loaded.
+/// @throws FinstackError for an empty or whitespace-only `id` or `collateralCurveId`, an unknown currency, or if the embedded margin registry has no regulatory terms for it or cannot be loaded.
 #[wasm_bindgen(js_name = csaSpecRegulatory, unchecked_return_type = "CsaSpec")]
 pub fn csa_spec_regulatory(
     #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
-    #[wasm_bindgen(js_name = "collateralCurve", unchecked_param_type = "string")] collateral_curve: JsValue,
+    #[wasm_bindgen(js_name = "collateralCurveId", unchecked_param_type = "string")]
+    collateral_curve_id: JsValue,
 ) -> Result<JsValue, JsValue> {
     let currency = js_currency(&currency, "currency")?;
     let id = js_string(&id, "id")?;
-    let collateral_curve = js_string(&collateral_curve, "collateralCurve")?;
-    let csa = fm::types::CsaSpec::regulatory(currency, &id, &collateral_curve, None)
+    let collateral_curve_id = js_string(&collateral_curve_id, "collateralCurveId")?;
+    let csa = fm::types::CsaSpec::regulatory(currency, &id, &collateral_curve_id, None)
         .map_err(to_js_err)?;
     to_js_value(&csa)
 }
@@ -294,26 +268,24 @@ pub fn csa_spec_regulatory(
 /// Regulatory CSA specification built from a config's margin-registry overlay.
 /// @param currency - ISO-4217 base currency of the agreement; every CSA amount is in it.
 /// @param id - Identifier stamped on the specification; must be non-empty.
-/// @param collateralCurve - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
+/// @param collateralCurveId - Curve id used to discount and accrue interest on collateral, for example `"USD-OIS"`.
 /// @param config - `FinstackConfig` handle whose `"margin.registry.v1"` extension (if any) overlays the embedded margin registry.
 /// @returns The `CsaSpec` as a plain object.
-///
-/// # Errors
-///
-/// Throws for an unknown currency or empty id, or if the overlay is
-/// malformed or fails registry validation.
+/// @throws FinstackError for an unknown currency, empty `id` or `collateralCurveId`, or if the overlay is malformed or fails registry validation.
 #[wasm_bindgen(js_name = csaSpecRegulatoryWithConfig, unchecked_return_type = "CsaSpec")]
 pub fn csa_spec_regulatory_with_config(
     #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
-    #[wasm_bindgen(js_name = "collateralCurve", unchecked_param_type = "string")] collateral_curve: JsValue,
+    #[wasm_bindgen(js_name = "collateralCurveId", unchecked_param_type = "string")]
+    collateral_curve_id: JsValue,
     config: &JsFinstackConfig,
 ) -> Result<JsValue, JsValue> {
     let currency = js_currency(&currency, "currency")?;
     let id = js_string(&id, "id")?;
-    let collateral_curve = js_string(&collateral_curve, "collateralCurve")?;
-    let csa = fm::types::CsaSpec::regulatory(currency, &id, &collateral_curve, Some(&config.inner))
-        .map_err(to_js_err)?;
+    let collateral_curve_id = js_string(&collateral_curve_id, "collateralCurveId")?;
+    let csa =
+        fm::types::CsaSpec::regulatory(currency, &id, &collateral_curve_id, Some(&config.inner))
+            .map_err(to_js_err)?;
     to_js_value(&csa)
 }
 
@@ -325,11 +297,7 @@ pub fn csa_spec_regulatory_with_config(
 /// @param grossInitialMargin - Gross model IM before contractual terms, in major units of the CSA base currency.
 /// @param currentCollateral - Existing balance of this one-way IM account, in major units of the CSA base currency.
 /// @returns The `ImCollateralResult` as a plain object (Money amounts as `{amount, currency}`).
-///
-/// # Errors
-///
-/// Throws if `csa` is malformed, invalid or has no initial margin terms, or an
-/// amount is non-finite or negative.
+/// @throws FinstackError if `csa` is malformed, invalid or has no initial margin terms, or an amount is non-finite or negative.
 #[wasm_bindgen(js_name = csaSpecApplyImTerms, unchecked_return_type = "ImCollateralResult")]
 pub fn csa_spec_apply_im_terms(
     #[wasm_bindgen(unchecked_param_type = "CsaSpec | string")] csa: JsValue,
@@ -339,18 +307,18 @@ pub fn csa_spec_apply_im_terms(
     current_collateral: JsValue,
 ) -> Result<JsValue, JsValue> {
     let csa = parse_csa(&csa, "csa")?;
-    let gross = base_money(&csa, js_f64(&gross_initial_margin, "grossInitialMargin")?)?;
-    let current = base_money(&csa, js_f64(&current_collateral, "currentCollateral")?)?;
+    let gross = js_money(
+        &gross_initial_margin,
+        "grossInitialMargin",
+        csa.base_currency,
+    )?;
+    let current = js_money(&current_collateral, "currentCollateral", csa.base_currency)?;
     to_js_value(&csa.apply_im_terms(gross, current).map_err(to_js_err)?)
 }
 
-/// Validate a CSA specification: currencies, monetary bounds and calendar lookup.
+/// Validate a CSA specification: currencies, monetary bounds, eligible collateral schedule, and calendar lookup.
 /// @param csa - `CsaSpec` (object or JSON) to check.
-///
-/// # Errors
-///
-/// Throws if `csa` is malformed, has unknown fields, mixes currencies, has a
-/// negative or non-finite amount, or names an unregistered calendar.
+/// @throws FinstackError if `csa` is malformed, has unknown fields, mixes currencies, has a negative or non-finite amount, has invalid eligible collateral terms (such as `haircut + fx_haircut_addon > 1.0` or out-of-range limits), or names an unregistered calendar.
 #[wasm_bindgen(js_name = csaSpecValidate)]
 pub fn csa_spec_validate(
     #[wasm_bindgen(unchecked_param_type = "CsaSpec | string")] csa: JsValue,
@@ -377,7 +345,7 @@ pub fn csa_spec_requires_im(
 pub fn netting_set_id_counterparty_id(
     #[wasm_bindgen(
         js_name = "nettingSetId",
-        unchecked_param_type = "generated.margin.NettingSetId | string"
+        unchecked_param_type = "NettingSetId | string"
     )]
     netting_set_id: JsValue,
 ) -> Result<String, JsValue> {
@@ -391,10 +359,7 @@ pub fn netting_set_id_counterparty_id(
 
 /// Eligible-collateral schedule that accepts cash only.
 /// @returns The `EligibleCollateralSchedule` as a plain object.
-///
-/// # Errors
-///
-/// Throws if the embedded margin registry cannot be loaded.
+/// @throws FinstackError if the embedded margin registry cannot be loaded.
 #[wasm_bindgen(js_name = eligibleCollateralScheduleCashOnly, unchecked_return_type = "EligibleCollateralSchedule")]
 pub fn eligible_collateral_schedule_cash_only() -> Result<JsValue, JsValue> {
     to_js_value(&fm::types::EligibleCollateralSchedule::cash_only().map_err(to_js_err)?)
@@ -402,10 +367,7 @@ pub fn eligible_collateral_schedule_cash_only() -> Result<JsValue, JsValue> {
 
 /// BCBS-IOSCO standard eligible-collateral schedule with regulatory haircuts.
 /// @returns The `EligibleCollateralSchedule` as a plain object.
-///
-/// # Errors
-///
-/// Throws if the embedded margin registry cannot be loaded.
+/// @throws FinstackError if the embedded margin registry cannot be loaded.
 #[wasm_bindgen(js_name = eligibleCollateralScheduleBcbsStandard, unchecked_return_type = "EligibleCollateralSchedule")]
 pub fn eligible_collateral_schedule_bcbs_standard() -> Result<JsValue, JsValue> {
     to_js_value(&fm::types::EligibleCollateralSchedule::bcbs_standard().map_err(to_js_err)?)
@@ -413,10 +375,7 @@ pub fn eligible_collateral_schedule_bcbs_standard() -> Result<JsValue, JsValue> 
 
 /// Eligible-collateral schedule for US Treasury repo collateral.
 /// @returns The `EligibleCollateralSchedule` as a plain object.
-///
-/// # Errors
-///
-/// Throws if the embedded margin registry cannot be loaded.
+/// @throws FinstackError if the embedded margin registry cannot be loaded.
 #[wasm_bindgen(js_name = eligibleCollateralScheduleUsTreasuries, unchecked_return_type = "EligibleCollateralSchedule")]
 pub fn eligible_collateral_schedule_us_treasuries() -> Result<JsValue, JsValue> {
     to_js_value(&fm::types::EligibleCollateralSchedule::us_treasuries().map_err(to_js_err)?)
@@ -426,10 +385,7 @@ pub fn eligible_collateral_schedule_us_treasuries() -> Result<JsValue, JsValue> 
 /// @param config - `FinstackConfig` handle whose `"margin.registry.v1"` extension (if any) overlays the embedded margin registry; configured schedules take precedence.
 /// @param scheduleId - Registry id of the schedule, e.g. `"bcbs_standard"`, `"cash_only"`, `"us_treasuries"` or an id the overlay adds.
 /// @returns A copy of the merged registry's `EligibleCollateralSchedule` as a plain object.
-///
-/// # Errors
-///
-/// Throws if the overlay is malformed or `schedule_id` names no schedule.
+/// @throws FinstackError if the overlay is malformed or `scheduleId` names no schedule.
 #[wasm_bindgen(js_name = eligibleCollateralScheduleFromFinstackConfig, unchecked_return_type = "EligibleCollateralSchedule")]
 pub fn eligible_collateral_schedule_from_finstack_config(
     config: &JsFinstackConfig,
@@ -446,10 +402,7 @@ pub fn eligible_collateral_schedule_from_finstack_config(
 /// @param schedule - `EligibleCollateralSchedule` (object or JSON).
 /// @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
 /// @returns `true` when the asset class is listed or the schedule has a default haircut.
-///
-/// # Errors
-///
-/// Throws if `schedule` is malformed or the asset class label is unknown.
+/// @throws FinstackError if `schedule` is malformed or the asset class label is unknown.
 #[wasm_bindgen(js_name = eligibleCollateralScheduleIsEligible)]
 pub fn eligible_collateral_schedule_is_eligible(
     #[wasm_bindgen(unchecked_param_type = "EligibleCollateralSchedule | string")] schedule: JsValue,
@@ -457,7 +410,7 @@ pub fn eligible_collateral_schedule_is_eligible(
     asset_class: JsValue,
 ) -> Result<bool, JsValue> {
     let schedule: fm::types::EligibleCollateralSchedule = from_js_json(&schedule, "schedule")?;
-    let asset_class = parse_label::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?;
+    let asset_class = js_parse::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?;
     Ok(schedule.is_eligible(&asset_class))
 }
 
@@ -465,10 +418,7 @@ pub fn eligible_collateral_schedule_is_eligible(
 /// @param schedule - `EligibleCollateralSchedule` (object or JSON).
 /// @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
 /// @returns The haircut as a decimal fraction, or `undefined` when the asset class is not eligible.
-///
-/// # Errors
-///
-/// Throws if `schedule` is malformed or the asset class label is unknown.
+/// @throws FinstackError if `schedule` is malformed or the asset class label is unknown.
 #[wasm_bindgen(js_name = eligibleCollateralScheduleHaircutFor)]
 pub fn eligible_collateral_schedule_haircut_for(
     #[wasm_bindgen(unchecked_param_type = "EligibleCollateralSchedule | string")] schedule: JsValue,
@@ -476,7 +426,7 @@ pub fn eligible_collateral_schedule_haircut_for(
     asset_class: JsValue,
 ) -> Result<Option<f64>, JsValue> {
     let schedule: fm::types::EligibleCollateralSchedule = from_js_json(&schedule, "schedule")?;
-    let asset_class = parse_label::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?;
+    let asset_class = js_parse::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?;
     Ok(schedule.haircut_for(&asset_class))
 }
 
@@ -485,10 +435,7 @@ pub fn eligible_collateral_schedule_haircut_for(
 /// @param assetClass - `CollateralAssetClass` wire label such as `"government_bonds"`.
 /// @param remainingYears - Remaining maturity of the collateral in years.
 /// @returns The haircut as a decimal fraction, or `undefined` when no entry admits that maturity.
-///
-/// # Errors
-///
-/// Throws if `schedule` is malformed or the asset class label is unknown.
+/// @throws FinstackError if `schedule` is malformed or the asset class label is unknown.
 #[wasm_bindgen(js_name = eligibleCollateralScheduleHaircutForMaturity)]
 pub fn eligible_collateral_schedule_haircut_for_maturity(
     #[wasm_bindgen(unchecked_param_type = "EligibleCollateralSchedule | string")] schedule: JsValue,
@@ -498,20 +445,16 @@ pub fn eligible_collateral_schedule_haircut_for_maturity(
     remaining_years: JsValue,
 ) -> Result<Option<f64>, JsValue> {
     let schedule: fm::types::EligibleCollateralSchedule = from_js_json(&schedule, "schedule")?;
-    let asset_class = parse_label::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?;
+    let asset_class = js_parse::<fm::types::CollateralAssetClass>(&asset_class, "assetClass")?;
     let remaining_years = js_f64(&remaining_years, "remainingYears")?;
     Ok(schedule.haircut_for_maturity(&asset_class, remaining_years))
 }
 
 /// Check a proposed collateral portfolio against a schedule's concentration limits.
 /// @param schedule - `EligibleCollateralSchedule` (object or JSON).
-/// @param allocations - Array of `[assetClass, amount]` pairs: a `CollateralAssetClass` wire label and the proposed amount in one common currency.
-/// @returns One `ConcentrationBreach` (`asset_class`, `fraction`, `limit`, `excess`) per asset class over its limit; empty when the total is not positive.
-///
-/// # Errors
-///
-/// Throws if `schedule` is malformed, `allocations` is not an array of
-/// `[string, number]` pairs, or an asset class label is unknown.
+/// @param allocations - Array of `[assetClass, amount]` pairs: a `CollateralAssetClass` wire label and a finite non-negative amount in one common currency; duplicate asset classes are summed before computing portfolio fractions.
+/// @returns One `ConcentrationBreach` (`asset_class`, `fraction`, `limit`, `excess`) per breached matching schedule entry in agreement order; empty when total collateral is zero.
+/// @throws FinstackError if `schedule` is malformed, `allocations` is not an array of `[string, number]` pairs, an asset class label is unknown, any allocation amount is negative or non-finite, a schedule `concentration_limit` is outside `[0, 1]`, or allocation summation overflows finite range.
 #[wasm_bindgen(js_name = eligibleCollateralScheduleCheckConcentrationLimits, unchecked_return_type = "ConcentrationBreach[]")]
 pub fn eligible_collateral_schedule_check_concentration_limits(
     #[wasm_bindgen(unchecked_param_type = "EligibleCollateralSchedule | string")] schedule: JsValue,
@@ -530,7 +473,10 @@ pub fn eligible_collateral_schedule_check_concentration_limits(
                 .map_err(to_js_err)
         })
         .collect::<Result<Vec<_>, JsValue>>()?;
-    to_js_value(&schedule.check_concentration_limits(&allocations))
+    let breaches = schedule
+        .check_concentration_limits(&allocations)
+        .map_err(to_js_err)?;
+    to_js_value(&breaches)
 }
 
 // ---------------------------------------------------------------------------
@@ -540,50 +486,58 @@ pub fn eligible_collateral_schedule_check_concentration_limits(
 /// Margin constants needed to interpret inputs and results.
 ///
 /// The Rust `MarginConstants::current()` value, published as
-/// `margin.constants()` (the twin of Python `margin.CONSTANTS`): year basis, duration factor, one basis point, the SIMM
-/// tenor bucket boundaries and labels, the BCBS-IOSCO schedule id, the
-/// haircut margin period of risk and the SIMM commodity bucket count.
+/// `margin.constants()` (the twin of Python `margin.CONSTANTS`): calendar days
+/// per year, one basis point, tenor bucket thresholds, the BCBS-IOSCO schedule
+/// id, the haircut margin period of risk, SIMM tenor labels, and the SIMM
+/// commodity bucket count.
 /// @returns The `MarginConstants` value as a plain object.
-///
-/// # Errors
-///
-/// Throws if the value cannot be converted to a JavaScript value.
+/// @throws FinstackError if the value cannot be converted to a JavaScript value.
 #[wasm_bindgen(js_name = marginConstants, unchecked_return_type = "MarginConstants")]
 pub fn margin_constants() -> Result<JsValue, JsValue> {
     to_js_value(&fm::constants::MarginConstants::current())
 }
 
+// ---------------------------------------------------------------------------
+// OtcMarginSpec
+// ---------------------------------------------------------------------------
+
+fn parse_otc_margin_spec(spec: &JsValue, label: &str) -> Result<fm::types::OtcMarginSpec, JsValue> {
+    let spec: fm::types::OtcMarginSpec = from_js_json(spec, label)?;
+    spec.validate().map_err(to_js_err)?;
+    Ok(spec)
+}
+
 /// Set ISDA SIMM on a copy of the bilateral agreement.
-/// @param csa - Authored CSA; collateral, variation margin and timing terms are preserved.
+/// @param csa - Authored `CsaSpec` (object or JSON); collateral, variation margin and timing terms are preserved.
 /// @returns OTC margin specification with the selected methodology if IM is elected.
-/// @throws FinstackError if the CSA document cannot be decoded.
-#[wasm_bindgen(js_name = otcMarginSpecBilateralSimm, unchecked_return_type = "generated.margin.OtcMarginSpec")]
+/// @throws FinstackError if the CSA document cannot be decoded or fails CSA validation.
+#[wasm_bindgen(js_name = otcMarginSpecBilateralSimm, unchecked_return_type = "OtcMarginSpec")]
 pub fn otc_margin_spec_bilateral_simm(
-    #[wasm_bindgen(unchecked_param_type = "generated.margin.CsaSpec")] csa: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "CsaSpec | string")] csa: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let csa = from_js_json(&csa, "csa")?;
+    let csa = parse_csa(&csa, "csa")?;
     to_js_value(&fm::types::OtcMarginSpec::bilateral_simm(csa))
 }
 
 /// Set schedule-based initial margin on a copy of the bilateral agreement.
-/// @param csa - Authored CSA; collateral, variation margin and timing terms are preserved.
+/// @param csa - Authored `CsaSpec` (object or JSON); collateral, variation margin and timing terms are preserved.
 /// @returns OTC margin specification with the selected methodology if IM is elected.
-/// @throws FinstackError if the CSA document cannot be decoded.
-#[wasm_bindgen(js_name = otcMarginSpecBilateralSchedule, unchecked_return_type = "generated.margin.OtcMarginSpec")]
+/// @throws FinstackError if the CSA document cannot be decoded or fails CSA validation.
+#[wasm_bindgen(js_name = otcMarginSpecBilateralSchedule, unchecked_return_type = "OtcMarginSpec")]
 pub fn otc_margin_spec_bilateral_schedule(
-    #[wasm_bindgen(unchecked_param_type = "generated.margin.CsaSpec")] csa: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "CsaSpec | string")] csa: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let csa = from_js_json(&csa, "csa")?;
+    let csa = parse_csa(&csa, "csa")?;
     to_js_value(&fm::types::OtcMarginSpec::bilateral_schedule(csa))
 }
 
-/// Construct margin terms from the embedded cleared-derivative defaults.
-/// @param ccp - Identified clearinghouse, such as LCH.
+/// Construct margin terms from the embedded cleared-derivative defaults (zero VM MTA, whole-unit rounding, T+0 settlement).
+/// @param ccp - Identified clearinghouse, such as LCH; must be non-empty.
 /// @param currency - ISO-4217 settlement and collateral currency.
 /// @param collateralCurveId - Exact identifier of the discount curve that values collateral in `currency` (the CCP's price-alignment curve, e.g. `USD-OIS`); no curve id is inferred from the currency code.
 /// @returns Native cleared OTC margin specification.
-/// @throws FinstackError if the currency or native margin registry is invalid.
-#[wasm_bindgen(js_name = otcMarginSpecCleared, unchecked_return_type = "generated.margin.OtcMarginSpec")]
+/// @throws FinstackError if `ccp` or `collateralCurveId` is empty or whitespace-only, the currency is invalid, or the native margin registry cannot be resolved.
+#[wasm_bindgen(js_name = otcMarginSpecCleared, unchecked_return_type = "OtcMarginSpec")]
 pub fn otc_margin_spec_cleared(
     #[wasm_bindgen(unchecked_param_type = "string")] ccp: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
@@ -597,4 +551,98 @@ pub fn otc_margin_spec_cleared(
         &fm::types::OtcMarginSpec::cleared(ccp, currency, collateral_curve_id)
             .map_err(to_js_err)?,
     )
+}
+
+/// Construct a USD bilateral SIMM specification on the standard regulatory CSA.
+/// @param collateralCurveId - Exact identifier of the discount curve that values USD collateral (for example `"USD-OIS"`); no curve id is inferred from the currency code.
+/// @returns Bilateral USD regulatory `OtcMarginSpec` with ISDA SIMM initial margin.
+/// @throws FinstackError if `collateralCurveId` is empty or whitespace-only, or if the embedded margin registry cannot be resolved.
+#[wasm_bindgen(js_name = otcMarginSpecUsdBilateral, unchecked_return_type = "OtcMarginSpec")]
+pub fn otc_margin_spec_usd_bilateral(
+    #[wasm_bindgen(js_name = "collateralCurveId", unchecked_param_type = "string")]
+    collateral_curve_id: JsValue,
+) -> Result<JsValue, JsValue> {
+    let collateral_curve_id = js_string(&collateral_curve_id, "collateralCurveId")?;
+    to_js_value(&fm::types::OtcMarginSpec::usd_bilateral(&collateral_curve_id).map_err(to_js_err)?)
+}
+
+/// Validate an OTC margin specification's CSA terms and clearing-status compatibility.
+/// @param spec - `OtcMarginSpec` (object or JSON) to check.
+/// @throws FinstackError if the CSA fails validation, a cleared spec has a blank CCP id, or clearing status conflicts with IM methodology.
+#[wasm_bindgen(js_name = otcMarginSpecValidate)]
+pub fn otc_margin_spec_validate(
+    #[wasm_bindgen(unchecked_param_type = "OtcMarginSpec | string")] spec: JsValue,
+) -> Result<(), JsValue> {
+    parse_otc_margin_spec(&spec, "spec").map(|_| ())
+}
+
+/// Validate OTC margin terms required for credit-sensitive instruments.
+/// @param spec - `OtcMarginSpec` (object or JSON) to check.
+/// @throws FinstackError if general OTC margin validation fails or ISDA SIMM is elected without an explicit `simm_credit_classification`.
+#[wasm_bindgen(js_name = otcMarginSpecValidateForCredit)]
+pub fn otc_margin_spec_validate_for_credit(
+    #[wasm_bindgen(unchecked_param_type = "OtcMarginSpec | string")] spec: JsValue,
+) -> Result<(), JsValue> {
+    let spec: fm::types::OtcMarginSpec = from_js_json(&spec, "spec")?;
+    spec.validate_for_credit().map_err(to_js_err)
+}
+
+/// Initial-margin methodology elected on an OTC margin specification, if any.
+/// @param spec - `OtcMarginSpec` (object or JSON).
+/// @returns The `ImMethodology` wire label (`"simm"`, `"schedule"`, `"haircut"`, or `"clearing_house"`), or `undefined` when no IM is required.
+/// @throws FinstackError if `spec` is malformed or fails validation.
+#[wasm_bindgen(js_name = otcMarginSpecGetImMethodology, unchecked_return_type = "ImMethodology | undefined")]
+pub fn otc_margin_spec_get_im_methodology(
+    #[wasm_bindgen(unchecked_param_type = "OtcMarginSpec | string")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    match parse_otc_margin_spec(&spec, "spec")?.get_im_methodology() {
+        Some(methodology) => to_js_value(&methodology),
+        None => Ok(JsValue::UNDEFINED),
+    }
+}
+
+/// Whether an OTC margin specification represents a centrally cleared trade.
+/// @param spec - `OtcMarginSpec` (object or JSON).
+/// @returns `true` when `clearing_status` is cleared through a CCP, otherwise `false`.
+/// @throws FinstackError if `spec` is malformed or fails validation.
+#[wasm_bindgen(js_name = otcMarginSpecIsCleared)]
+pub fn otc_margin_spec_is_cleared(
+    #[wasm_bindgen(unchecked_param_type = "OtcMarginSpec | string")] spec: JsValue,
+) -> Result<bool, JsValue> {
+    Ok(parse_otc_margin_spec(&spec, "spec")?.is_cleared())
+}
+
+/// Whether an OTC margin specification represents an uncleared bilateral trade.
+/// @param spec - `OtcMarginSpec` (object or JSON).
+/// @returns `true` when `clearing_status` is bilateral, otherwise `false`.
+/// @throws FinstackError if `spec` is malformed or fails validation.
+#[wasm_bindgen(js_name = otcMarginSpecIsBilateral)]
+pub fn otc_margin_spec_is_bilateral(
+    #[wasm_bindgen(unchecked_param_type = "OtcMarginSpec | string")] spec: JsValue,
+) -> Result<bool, JsValue> {
+    Ok(parse_otc_margin_spec(&spec, "spec")?.is_bilateral())
+}
+
+/// Central counterparty identifier of an OTC margin specification when cleared.
+/// @param spec - `OtcMarginSpec` (object or JSON).
+/// @returns Clearinghouse identifier string (for example `"LCH"`), or `undefined` for a bilateral trade.
+/// @throws FinstackError if `spec` is malformed or fails validation.
+#[wasm_bindgen(js_name = otcMarginSpecCcp)]
+pub fn otc_margin_spec_ccp(
+    #[wasm_bindgen(unchecked_param_type = "OtcMarginSpec | string")] spec: JsValue,
+) -> Result<Option<String>, JsValue> {
+    Ok(parse_otc_margin_spec(&spec, "spec")?
+        .ccp()
+        .map(str::to_owned))
+}
+
+/// Base currency of an OTC margin specification's underlying CSA.
+/// @param spec - `OtcMarginSpec` (object or JSON).
+/// @returns ISO-4217 `Currency` wire code of the CSA base currency.
+/// @throws FinstackError if `spec` is malformed or fails validation.
+#[wasm_bindgen(js_name = otcMarginSpecBaseCurrency, unchecked_return_type = "generated.core.Currency")]
+pub fn otc_margin_spec_base_currency(
+    #[wasm_bindgen(unchecked_param_type = "OtcMarginSpec | string")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&parse_otc_margin_spec(&spec, "spec")?.base_currency())
 }

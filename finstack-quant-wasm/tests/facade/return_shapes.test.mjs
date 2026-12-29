@@ -206,6 +206,7 @@ test('numeric vector exports declare Float64Array', () => {
     'correlationBounds',
     'CorrelatedBernoulli#jointProbabilities',
     'SabrSmile#generateSmile',
+    'imProfileTimes',
   ])
     assert.ok(
       declared(key).includes('Float64Array'),

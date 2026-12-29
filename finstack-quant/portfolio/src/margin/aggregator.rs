@@ -9,8 +9,9 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::{FxHashMap, FxHashSet};
 use indexmap::IndexMap;
 
-use finstack_quant_margin::calculators::im::schedule::{ScheduleAssetClass, ScheduleImCalculator};
-use finstack_quant_margin::calculators::im::{ClearingHouseImCalculator, SimmCalculator};
+use finstack_quant_margin::calculators::im::{
+    ClearingHouseImCalculator, ScheduleImCalculator, ScheduleNettingPosition, SimmCalculator,
+};
 use finstack_quant_margin::calculators::{ImCalculator, VmCalculator};
 use finstack_quant_margin::types::{CsaSpec, ImMethodology, NettingSetId, SimmSensitivities};
 
@@ -425,7 +426,9 @@ impl MarginRun<'_> {
             self.base_currency,
         )
         .map_err(|e| Error::valuation(position_id.clone(), e.kind(), e.to_string()))?;
-        Ok(sensitivities.scaled_to_currency(self.base_currency, fx_rate))
+        sensitivities
+            .scaled_to_currency(self.base_currency, fx_rate)
+            .map_err(|e| Error::valuation(position_id.clone(), e.kind(), e.to_string()))
     }
 
     /// Calculate margin for a netting set from its merged SIMM sensitivities.
@@ -509,7 +512,7 @@ impl MarginRun<'_> {
                 ImMethodology::Simm => {
                     if let Some(sensitivities) = sensitivities {
                         let days = target_mpor.unwrap_or(self.simm_calculator.mpor_days());
-                        let calculator = self.simm_calculator.clone().with_mpor(days);
+                        let calculator = self.simm_calculator.clone().with_mpor(days)?;
                         let im_result = calculator.calculate_from_sensitivities(
                             sensitivities,
                             self.base_currency,
@@ -598,12 +601,9 @@ impl MarginRun<'_> {
         }
     }
 
-    /// One position's schedule-IM input `(mtm, notional, class, years)` in base
-    /// currency, or `None` once the position has expired.
-    fn schedule_input(
-        &self,
-        position: &Position,
-    ) -> Result<Option<(Money, Money, ScheduleAssetClass, f64)>> {
+    /// One position's schedule-IM input in base currency, or `None` once the
+    /// position has expired.
+    fn schedule_input(&self, position: &Position) -> Result<Option<ScheduleNettingPosition>> {
         let Some((exposure, class, years)) = finstack_quant_valuations::margin::schedule_im_terms(
             position.instrument.as_ref(),
             self.as_of,
@@ -615,7 +615,9 @@ impl MarginRun<'_> {
         let notional = self.convert_to_base(notional)?;
         let mtm = self.get_position_mtm(position)?;
         let mtm = self.convert_to_base(mtm)?;
-        Ok(Some((mtm, notional, class, years)))
+        Ok(Some(ScheduleNettingPosition::new(
+            mtm, notional, class, years,
+        )))
     }
 
     /// Conservative CCP IM proxy for a cleared netting set, each position

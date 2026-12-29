@@ -63,38 +63,6 @@ macro_rules! optional_f64_field {
     };
 }
 
-macro_rules! f64_field {
-    ($module:ident, $field:literal, $minimum:expr_2021, $maximum:expr_2021) => {
-        pub(super) mod $module {
-            use super::*;
-
-            pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<f64, D::Error>
-            where
-                D: Deserializer<'de>,
-            {
-                let value = f64::deserialize(deserializer)?;
-                validate_finite_range(value, $minimum, $maximum, $field)
-                    .map_err(D::Error::custom)?;
-                Ok(value)
-            }
-
-            pub(crate) fn serialize<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
-            where
-                S: Serializer,
-            {
-                validate_finite_range(*value, $minimum, $maximum, $field)
-                    .map_err(S::Error::custom)?;
-                value.serialize(serializer)
-            }
-        }
-    };
-}
-
-optional_f64_field!(min_remaining_years, "min_remaining_years", 0.0, None);
-optional_f64_field!(max_remaining_years, "max_remaining_years", 0.0, None);
-f64_field!(haircut, "haircut", 0.0, Some(1.0));
-f64_field!(fx_haircut_addon, "fx_haircut_addon", 0.0, Some(1.0));
-optional_f64_field!(concentration_limit, "concentration_limit", 0.0, Some(1.0));
 optional_f64_field!(default_haircut, "default_haircut", 0.0, Some(1.0));
 
 pub(super) mod mpor_days {

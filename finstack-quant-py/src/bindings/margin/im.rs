@@ -4,12 +4,11 @@
 //! require a Python representation of the Rust `Marginable` trait.
 
 use super::calculators::PyImResult;
-use super::frame::sensitivity_rows;
+use super::frame::{money, sensitivity_rows};
 use super::im_curvature::PySimmCurvatureSensitivity;
 use super::types::{PyEligibleCollateralSchedule, extract_asset_class};
 use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::currency::extract_currency;
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::extract::parse_label;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
@@ -201,7 +200,8 @@ impl PySimmSensitivities {
         Ok(Self {
             inner: self
                 .inner
-                .scaled_to_currency(extract_currency(target_currency)?, fx_rate),
+                .scaled_to_currency(extract_currency(target_currency)?, fx_rate)
+                .map_err(core_to_py)?,
         })
     }
 
@@ -243,17 +243,11 @@ impl PySimmSensitivities {
     }
 }
 
-impl PySimmSensitivities {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PySimmSensitivities,
     "SimmSensitivities",
-    module = "finstack_quant.margin._im"
+    module = "finstack_quant.margin._im",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator")]
@@ -280,7 +274,7 @@ impl PySimmCalculator {
         };
         let mut inner = fm::calculators::im::SimmCalculator::new(version).map_err(core_to_py)?;
         if let Some(days) = mpor_days {
-            inner = inner.with_mpor(days);
+            inner = inner.with_mpor(days).map_err(core_to_py)?;
         }
         Ok(Self { inner })
     }
@@ -295,6 +289,14 @@ impl PySimmCalculator {
         )
         .map_err(core_to_py)?;
         Ok(Self { inner })
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._im", "SimmCalculator.with_mpor")]
+    #[pyo3(signature = (days))]
+    fn with_mpor(&self, days: u32) -> PyResult<Self> {
+        Ok(Self {
+            inner: self.inner.clone().with_mpor(days).map_err(core_to_py)?,
+        })
     }
 
     fn __repr__(&self) -> String {
@@ -334,7 +336,7 @@ impl PySimmCalculator {
 )]
 #[derive(Clone)]
 pub struct PyScheduleImCalculator {
-    inner: fm::calculators::im::schedule::ScheduleImCalculator,
+    inner: fm::calculators::im::ScheduleImCalculator,
 }
 
 py_getters!(PyScheduleImCalculator("ScheduleImCalculator", module = "finstack_quant.margin._im") |s| {
@@ -347,10 +349,8 @@ impl PyScheduleImCalculator {
     #[staticmethod]
     fn from_registry_id(schedule_id: &str) -> PyResult<Self> {
         Ok(Self {
-            inner: fm::calculators::im::schedule::ScheduleImCalculator::from_registry_id(
-                schedule_id,
-            )
-            .map_err(core_to_py)?,
+            inner: fm::calculators::im::ScheduleImCalculator::from_registry_id(schedule_id)
+                .map_err(core_to_py)?,
         })
     }
 
@@ -359,10 +359,8 @@ impl PyScheduleImCalculator {
     #[pyo3(signature = (config))]
     fn from_finstack_config(config: PyRef<'_, PyFinstackConfig>) -> PyResult<Self> {
         Ok(Self {
-            inner: fm::calculators::im::schedule::ScheduleImCalculator::from_finstack_config(
-                &config.inner,
-            )
-            .map_err(core_to_py)?,
+            inner: fm::calculators::im::ScheduleImCalculator::from_finstack_config(&config.inner)
+                .map_err(core_to_py)?,
         })
     }
 
@@ -388,12 +386,7 @@ impl PyScheduleImCalculator {
         let asset_class = parse_label(asset_class, "asset_class")?;
         Ok(PyImResult::from_inner(
             self.inner
-                .calculate_for_notional(
-                    finstack_quant_core::money::Money::new(notional, ccy).map_err(core_to_py)?,
-                    asset_class,
-                    maturity_years,
-                    as_of,
-                )
+                .calculate_for_notional(money(notional, ccy)?, asset_class, maturity_years, as_of)
                 .map_err(core_to_py)?,
         ))
     }
@@ -412,9 +405,9 @@ impl PyScheduleImCalculator {
         let money_positions: Vec<_> = positions
             .into_iter()
             .map(|(mtm, notional, asset_class, maturity)| {
-                Ok((
-                    finstack_quant_core::money::Money::new(mtm, ccy).map_err(core_to_py)?,
-                    finstack_quant_core::money::Money::new(notional, ccy).map_err(core_to_py)?,
+                Ok(fm::calculators::im::ScheduleNettingPosition::new(
+                    money(mtm, ccy)?,
+                    money(notional, ccy)?,
                     parse_label(&asset_class, "asset_class")?,
                     maturity,
                 ))
@@ -498,8 +491,7 @@ impl PyHaircutImCalculator {
         Ok(PyImResult::from_inner(
             self.inner
                 .calculate_for_collateral(
-                    finstack_quant_core::money::Money::new(collateral_value, ccy)
-                        .map_err(core_to_py)?,
+                    money(collateral_value, ccy)?,
                     &extract_asset_class(asset_class)?,
                     currency_mismatch,
                     as_of,

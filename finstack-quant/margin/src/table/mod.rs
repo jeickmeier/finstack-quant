@@ -7,9 +7,9 @@
 //! give a different schema for every portfolio, so both export the same long
 //! format instead: one [`SensitivityRow`] per populated bucket, with the
 //! columns `risk_class`, `bucket`, `tenor`, `issuer`, `kind`, `amount`. FRTB
-//! adds the default-risk (DRC) columns `sector`, `seniority`,
-//! `maturity_years` and `pnl_adjustment`; SIMM adds `expiry_tenor` for
-//! curvature rows.
+//! adds `curve_id` (for ordinary GIRR delta rows) and the default-risk (DRC)
+//! columns `sector`, `seniority`, `maturity_years` and `pnl_adjustment`; SIMM
+//! adds `expiry_tenor` for curvature rows.
 //!
 //! The encoding and its inverse live together: `to_rows` / `to_table` emit
 //! the rows and `from_rows` reads them back, so a row set exported by one
@@ -26,8 +26,8 @@
 //! use finstack_quant_margin::regulatory::frtb::FrtbSensitivities;
 //!
 //! let mut sens = FrtbSensitivities::new(Currency::USD);
-//! sens.add_girr_delta(Currency::USD, "USD-OIS", "5Y", 25_000.0).expect("valid GIRR delta");
-//! sens.add_equity_curvature("ACME", 1, 70.0, -60.0);
+//! sens.add_girr_delta(Currency::USD, "USD-OIS", "5Y", 25_000.0)?;
+//! sens.add_equity_curvature("ACME", 1, 70.0, -60.0)?;
 //!
 //! let rows = sens.to_rows()?;
 //! let restored = FrtbSensitivities::from_rows(Currency::USD, &rows)?;

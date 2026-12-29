@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/ead_result.schema.json",
-      "bytes": 9182,
+      "bytes": 10315,
       "kind": "output",
       "path": "schemas/margin/1/ead_result.schema.json",
       "summary": "SA-CCR Exposure at Default result.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/excess_collateral.schema.json",
-      "bytes": 1118,
+      "bytes": 1151,
       "kind": "output",
       "path": "schemas/margin/1/excess_collateral.schema.json",
       "summary": "Excess collateral result.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/frtb_sba_result.schema.json",
-      "bytes": 13023,
+      "bytes": 13056,
       "kind": "output",
       "path": "schemas/margin/1/frtb_sba_result.schema.json",
       "summary": "Complete FRTB SBA capital charge result.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/frtb_sensitivities.schema.json",
-      "bytes": 19580,
+      "bytes": 19548,
       "kind": "input",
       "path": "schemas/margin/1/frtb_sensitivities.schema.json",
       "summary": "FRTB sensitivity inputs organized by risk class.",
@@ -92,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/haircut01.schema.json",
-      "bytes": 1026,
+      "bytes": 1103,
       "kind": "output",
       "path": "schemas/margin/1/haircut01.schema.json",
       "summary": "Haircut sensitivity (Haircut01) result.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/im_projection_spec.schema.json",
-      "bytes": 6009,
+      "bytes": 6068,
       "kind": "input",
       "path": "schemas/margin/1/im_projection_spec.schema.json",
       "summary": "Dated admitted SIMM netting scope and deterministic projection election.",
@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/im_result.schema.json",
-      "bytes": 12813,
+      "bytes": 13050,
       "kind": "output",
       "path": "schemas/margin/1/im_result.schema.json",
       "summary": "Initial margin calculation result.",
@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/margin.schema.json",
-      "bytes": 29752,
+      "bytes": 29849,
       "kind": "input",
       "path": "schemas/margin/1/margin.schema.json",
       "summary": "One of three closed root shapes: an OTC margin spec, a CSA spec, or a margin call.",
@@ -155,7 +155,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/margin_funding_cost.schema.json",
-      "bytes": 1246,
+      "bytes": 1279,
       "kind": "output",
       "path": "schemas/margin/1/margin_funding_cost.schema.json",
       "summary": "Margin funding cost result.",
@@ -236,7 +236,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/vm_result.schema.json",
-      "bytes": 4428,
+      "bytes": 4536,
       "kind": "output",
       "path": "schemas/margin/1/vm_result.schema.json",
       "summary": "Variation margin calculation result.",
@@ -245,7 +245,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/xva_result.schema.json",
-      "bytes": 31237,
+      "bytes": 31945,
       "kind": "output",
       "path": "schemas/margin/1/xva_result.schema.json",
       "summary": "Result of XVA calculations.",

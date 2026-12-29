@@ -35,7 +35,9 @@ use finstack_quant_core::dates::Date;
 ///
 /// - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
 /// - Green XVA: `docs/REFERENCES.md#green-xva`
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct FundingConfig {
     /// Funding spread in basis points (cost on positive exposure).
@@ -109,7 +111,11 @@ impl FundingConfig {
             (None, None) => Ok(()),
             (Some(profile), Some(spread)) => {
                 profile.validate()?;
-                let end = profile.dates[profile.dates.len() - 1];
+                let end = *profile.dates.last().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "FundingConfig: IM profile dates must not be empty".into(),
+                    )
+                })?;
                 spread.add_knots(profile.as_of, end, &mut Vec::new())
             }
             _ => Err(finstack_quant_core::Error::Validation(
@@ -152,10 +158,12 @@ impl FundingConfig {
 ///
 /// Each profile entry is a `(time, value)` pair where time is in years
 /// from the valuation date and value is in the portfolio's base currency.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct XvaResult {
-    /// Unilateral CVA (positive = cost to the desk).
+    /// CVA (positive = cost to the desk): unilateral when produced by
+    /// [`crate::xva::cva::compute_cva`], or bilateral (weighted by own
+    /// survival) when produced by [`crate::xva::cva::compute_bilateral_xva`].
     ///
     /// Represents the expected loss due to counterparty default,
     /// discounted to present value.
@@ -230,10 +238,15 @@ pub struct XvaResult {
     /// Running maximum of expected positive exposure:
     /// `Effective_EPE(t_k) = max(Effective_EPE(t_{k-1}), EPE(t_k))`
     ///
+    /// Reported as an XVA exposure diagnostic following the Basel Internal
+    /// Models Method (IMM, Basel Framework CRE53) effective-EE convention;
+    /// this is distinct from SA-CCR and is not consumed by
+    /// [`crate::regulatory::sa_ccr::SaCcrEngine`].
+    ///
     /// # References
     ///
-    /// - BCBS 279 (2014). "The standardised approach for measuring
-    ///   counterparty credit risk exposures." `docs/REFERENCES.md#bcbs-279-saccr`
+    /// - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
+    /// - Basel Framework CRE53 (Internal Models Method for counterparty credit risk)
     pub effective_epe_profile: Vec<(f64, f64)>,
 
     /// Time-weighted diagnostic of the right-endpoint running maximum of EPE.
@@ -244,12 +257,15 @@ pub struct XvaResult {
     /// ```
     ///
     /// where `M` is the portfolio maturity and `Δtₖ = tₖ - tₖ₋₁`.
-    /// This is the key input for EAD under SA-CCR.
+    /// Reported as an XVA exposure diagnostic matching the Basel Internal
+    /// Models Method (IMM, Basel Framework CRE53) Effective EPE concept;
+    /// it is distinct from SA-CCR (CRE52 / BCBS 279) and is not consumed by
+    /// [`crate::regulatory::sa_ccr::SaCcrEngine`].
     ///
     /// # References
     ///
-    /// - BCBS 279 (2014). "The standardised approach for measuring
-    ///   counterparty credit risk exposures." `docs/REFERENCES.md#bcbs-279-saccr`
+    /// - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
+    /// - Basel Framework CRE53 (Internal Models Method for counterparty credit risk)
     pub effective_epe: f64,
 
     /// Per-time-bucket terms of the CVA sum, one row per exposure-profile
@@ -291,8 +307,9 @@ pub struct XvaResult {
 /// ```
 ///
 /// For CVA the defaulting party is the counterparty and the exposure is EPE;
-/// for DVA the defaulting party is the institution and the exposure is ENE
-/// net of any posted initial margin, floored at zero.
+/// for DVA the defaulting party is the institution and the exposure is the
+/// supplied ENE as-is (posted initial margin is not deducted; any collateral
+/// adjustment must already be reflected in the input exposure profile).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditXvaRow {
@@ -368,7 +385,9 @@ pub struct FundingXvaRow {
 ///
 /// Populated by the exposure computation engine to let callers distinguish
 /// genuine zero exposure from missing data.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct ExposureDiagnostics {
     /// Number of time grid points where market data could not be rolled forward.
@@ -382,7 +401,7 @@ pub struct ExposureDiagnostics {
 }
 
 /// Provenance and basis of all observations in an XVA exposure profile.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ExposureBasis {
     /// External complete exposure observations, supplied on a documented common basis.
@@ -417,7 +436,7 @@ pub enum ExposureBasis {
 /// All marks and exposures use major units of the reporting currency.
 /// Integrators query each discount or survival curve using the calendar
 /// dates. Exposure year fractions define the profile's own integration clock.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExposureProfile {
     /// Valuation cut and required opening observation date.
@@ -519,23 +538,46 @@ impl ExposureProfile {
             )));
         }
 
-        if self.dates.windows(2).any(|dates| dates[0] >= dates[1]) {
+        if self
+            .dates
+            .iter()
+            .zip(self.dates.iter().skip(1))
+            .any(|(prev, next)| prev >= next)
+        {
             return Err(finstack_quant_core::Error::Validation(
                 "ExposureProfile dates must strictly increase".into(),
             ));
         }
 
+        let mut prev_t: Option<f64> = None;
         for (i, &t) in self.times.iter().enumerate() {
             if !t.is_finite() || t < 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "ExposureProfile: times[{i}] = {t} must be nonnegative and finite"
                 )));
             }
-            if i > 0 && t <= self.times[i - 1] {
+            if prev_t.is_some_and(|prev| t <= prev) {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "ExposureProfile: times must be strictly increasing at index {i}"
                 )));
             }
+            prev_t = Some(t);
+        }
+
+        const TIME_DATE_TOLERANCE: f64 = 1e-9;
+        let matches_basis = |days_per_year: f64| {
+            self.dates.iter().zip(&self.times).all(|(&date, &time)| {
+                let expected = (date - self.as_of).whole_days() as f64 / days_per_year;
+                (time - expected).abs() <= TIME_DATE_TOLERANCE
+            })
+        };
+        if !matches_basis(finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR)
+            && !matches_basis(360.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "ExposureProfile: times must reconcile with dates from as_of on a single ACT/365F or ACT/360 basis"
+                    .into(),
+            ));
         }
 
         for (i, (&epe_v, &ene_v)) in self.epe.iter().zip(self.ene.iter()).enumerate() {
@@ -662,7 +704,7 @@ mod tests {
                 source_id: "test-grid".into(),
                 policy_id: "test-basis".into(),
             },
-            times: vec![0.0, 0.5, 1.0],
+            times: vec![0.0, 181.0 / 365.0, 1.0],
             mtm_values: vec![100.0, -50.0, 25.0],
             epe: vec![100.0, 0.0, 25.0],
             ene: vec![0.0, 50.0, 0.0],
@@ -672,6 +714,92 @@ mod tests {
             },
         };
         profile.validate().expect("Valid profile should pass");
+    }
+
+    #[test]
+    fn profile_validate_reconciles_dates_and_times_on_single_basis() {
+        let make = |dates: Vec<Date>, times: Vec<f64>| ExposureProfile {
+            as_of: dates[0],
+            currency: Currency::USD,
+            basis: ExposureBasis::External {
+                source_id: "test-grid".into(),
+                policy_id: "test-basis".into(),
+            },
+            mtm_values: vec![0.0; dates.len()],
+            epe: vec![10.0; dates.len()],
+            ene: vec![0.0; dates.len()],
+            diagnostics: ExposureDiagnostics {
+                total_time_points: dates.len(),
+                ..Default::default()
+            },
+            dates,
+            times,
+        };
+
+        // ACT/360 passes cleanly.
+        make(
+            vec![
+                time::macros::date!(2025 - 01 - 01),
+                time::macros::date!(2025 - 06 - 30),
+                time::macros::date!(2025 - 12 - 27),
+            ],
+            vec![0.0, 0.5, 1.0],
+        )
+        .validate()
+        .expect("consistent ACT/360 passes");
+
+        // 181/365 or 182/365 paired with 0.5 fails.
+        assert!(
+            make(
+                vec![
+                    time::macros::date!(2025 - 01 - 01),
+                    time::macros::date!(2025 - 07 - 01),
+                    time::macros::date!(2026 - 01 - 01),
+                ],
+                vec![0.0, 0.5, 1.0],
+            )
+            .validate()
+            .is_err()
+        );
+        assert!(
+            make(
+                vec![
+                    time::macros::date!(2025 - 01 - 01),
+                    time::macros::date!(2025 - 07 - 02),
+                    time::macros::date!(2026 - 01 - 01),
+                ],
+                vec![0.0, 0.5, 1.0],
+            )
+            .validate()
+            .is_err()
+        );
+
+        // Leap year 366/365 paired with 1.0 fails.
+        assert!(
+            make(
+                vec![
+                    time::macros::date!(2024 - 01 - 01),
+                    time::macros::date!(2025 - 01 - 01),
+                ],
+                vec![0.0, 1.0],
+            )
+            .validate()
+            .is_err()
+        );
+
+        // Mixed ACT/360 (180/360 = 0.5) and ACT/365F (365/365 = 1.0) on one profile fails.
+        assert!(
+            make(
+                vec![
+                    time::macros::date!(2025 - 01 - 01),
+                    time::macros::date!(2025 - 06 - 30),
+                    time::macros::date!(2026 - 01 - 01),
+                ],
+                vec![0.0, 0.5, 1.0],
+            )
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]

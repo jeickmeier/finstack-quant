@@ -48,14 +48,12 @@
 //! - Andersen, L., Pykhtin, M., & Sokol, A. (2017). "Rethinking the margin
 //!   period of risk." *Journal of Credit Risk*, 13(1).
 //! - ISDA SIMM v2.6: `docs/REFERENCES.md#isda-simm`
-//! - Green XVA: `docs/REFERENCES.md#green-xva`
 
 use finstack_quant_core::Error;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{CALENDAR_DAYS_PER_YEAR, Date};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
-use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
 use crate::calculators::im::SimmCalculator;
 use crate::types::SimmSensitivities;
@@ -126,17 +124,32 @@ impl ImDecayProfile {
         Ok(profile)
     }
 
-    /// Decay factor at time `t` (years). Always in `[0, 1]` for `t ≥ 0`.
+    /// Decay factor at time `t` (years), in `[0, 1]`.
+    ///
+    /// # Arguments
+    ///
+    /// * `t` - Elapsed time from valuation in years; must be finite and non-negative.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the decay parameters are invalid or `t` is
+    /// negative or non-finite.
     ///
     /// # References
     ///
     /// - Green, A. (2015). *XVA*. Wiley. Chapter 10. `docs/REFERENCES.md#green-xva`
-    pub fn factor(&self, t: f64) -> f64 {
-        match self {
+    pub fn factor(&self, t: f64) -> finstack_quant_core::Result<f64> {
+        self.validate()?;
+        if !t.is_finite() || t < 0.0 {
+            return Err(Error::Validation(format!(
+                "ImDecayProfile: time {t} must be finite and non-negative"
+            )));
+        }
+        Ok(match self {
             Self::Constant => 1.0,
             Self::LinearToMaturity { maturity_years } => (1.0 - t / maturity_years).max(0.0),
             Self::SqrtTime { maturity_years } => (1.0 - t / maturity_years).max(0.0).sqrt(),
-        }
+        })
     }
 
     /// Validate decay parameters.
@@ -160,7 +173,7 @@ impl ImDecayProfile {
 }
 
 /// Source of the expected posted initial margin on a dated grid.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ImProjectionBasis {
     /// Qualified expected posted IM from a supplied risk calculation.
@@ -200,7 +213,7 @@ impl ImProjectionBasis {
 }
 
 /// Complete dated expected posted initial margin in one currency and netting set.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImProfile {
     /// Reporting date and first observation.
@@ -225,22 +238,16 @@ impl ImProfile {
     /// a non-finite or negative opening or projected amount.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         let (source_id, scope) = self.basis.source();
-        let valid_scope = matches!(scope, crate::types::NettingSetId::Bilateral { counterparty_id, csa_id }
-            if !counterparty_id.trim().is_empty() && !csa_id.trim().is_empty());
-        if source_id.trim().is_empty() || !valid_scope {
+        if source_id.trim().is_empty() || !has_valid_netting_scope(scope) {
             return Err(Error::Validation(
-                "IM projection requires identified bilateral scope and calculation evidence".into(),
-            ));
-        }
-        if self.dates.len() < 2
-            || self.dates.first() != Some(&self.as_of)
-            || self.dates.windows(2).any(|dates| dates[0] >= dates[1])
-        {
-            return Err(Error::Validation(
-                "IM dates must start at valuation, strictly increase and include the horizon"
+                "IM projection requires an identified netting scope and calculation evidence"
                     .into(),
             ));
         }
+        if let ImProjectionBasis::SimmDecay { decay, .. } = &self.basis {
+            decay.validate()?;
+        }
+        validate_dated_grid(self.as_of, &self.dates)?;
         if self.im_values.len() != self.dates.len()
             || self
                 .im_values
@@ -263,12 +270,54 @@ impl ImProfile {
     }
 }
 
+fn has_valid_netting_scope(scope: &crate::types::NettingSetId) -> bool {
+    match scope {
+        crate::types::NettingSetId::Bilateral {
+            counterparty_id,
+            csa_id,
+        } => !counterparty_id.trim().is_empty() && !csa_id.trim().is_empty(),
+        crate::types::NettingSetId::Cleared { ccp_id } => !ccp_id.trim().is_empty(),
+    }
+}
+
+fn validate_dated_grid(as_of: Date, dates: &[Date]) -> finstack_quant_core::Result<()> {
+    if dates.len() < 2
+        || dates.first() != Some(&as_of)
+        || dates.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(Error::Validation(
+            "IM dates must start at valuation, strictly increase and include the horizon".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn elapsed_years(as_of: Date, date: Date) -> f64 {
-    (date - as_of).whole_days() as f64 / 365.0
+    (date - as_of).whole_days() as f64 / CALENDAR_DAYS_PER_YEAR
+}
+
+/// Smallest calendar date `as_of + d` (`1 <= d <= horizon_days`) whose ACT/365F
+/// elapsed years is `>= maturity_years`, or `None` if maturity exceeds the horizon.
+fn runoff_date(as_of: Date, horizon_date: Date, maturity_years: f64) -> Option<Date> {
+    let horizon_days = (horizon_date - as_of).whole_days();
+    let horizon_years = horizon_days as f64 / CALENDAR_DAYS_PER_YEAR;
+    if horizon_days <= 0 || maturity_years > horizon_years {
+        return None;
+    }
+    // Avoid ULP overshoot on exact `k / 365.0` multiples (e.g. `(29.0/365.0)*365.0 > 29.0`).
+    let mut days =
+        ((maturity_years * CALENDAR_DAYS_PER_YEAR).floor() as i64).clamp(1, horizon_days);
+    while days > 1 && ((days - 1) as f64) / CALENDAR_DAYS_PER_YEAR >= maturity_years {
+        days -= 1;
+    }
+    while days < horizon_days && (days as f64) / CALENDAR_DAYS_PER_YEAR < maturity_years {
+        days += 1;
+    }
+    Some(as_of + time::Duration::days(days))
 }
 
 /// Forecast scope and decay election for one dated posted-margin projection.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImProjectionSpec {
     /// Day on which opening SIMM and the projected profile are measured.
@@ -276,19 +325,43 @@ pub struct ImProjectionSpec {
     pub as_of: Date,
     /// Currency for aggregation and all values in the projection.
     pub currency: Currency,
-    /// Distinct, qualified bilateral netting scope with legal agreement identity.
+    /// Distinct, qualified bilateral or cleared netting scope with legal agreement identity.
     pub netting_set: crate::types::NettingSetId,
     /// Identity of the admitted margin run or snapshot.
     pub scope_source: String,
-    /// Dated projection grid, including valuation and horizon and any within-horizon runoff date.
+    /// Dated projection grid starting at valuation and ending at the horizon; any within-horizon runoff date is inserted automatically if absent.
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     pub dates: Vec<Date>,
     /// Explicitly elected deterministic margin runoff approximation.
     pub decay: ImDecayProfile,
 }
 
+impl ImProjectionSpec {
+    /// Validate the projection scope, decay parameters, and observation date grid.
+    ///
+    /// # Errors
+    /// Rejects invalid decay parameters, a blank source identifier, an
+    /// incomplete bilateral or cleared netting scope, or an unanchored or
+    /// non-strictly-increasing date grid.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        self.decay.validate()?;
+        if self.scope_source.trim().is_empty() {
+            return Err(Error::Validation(
+                "IM projection requires an identified source margin record".into(),
+            ));
+        }
+        if !has_valid_netting_scope(&self.netting_set) {
+            return Err(Error::Validation(
+                "IM projection requires an identified netting scope".into(),
+            ));
+        }
+        validate_dated_grid(self.as_of, &self.dates)?;
+        Ok(())
+    }
+}
+
 /// Funding-spread election in basis points for a dated IM profile.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarginFundingSpread {
     /// Apply one finite nonnegative spread at all dates.
@@ -307,51 +380,58 @@ pub enum MarginFundingSpread {
 
 /// Project dated expected posted IM from one admitted historical SIMM calculation.
 ///
+/// When `spec.decay` is a maturity-based runoff (`LinearToMaturity` or
+/// `SqrtTime`) whose maturity falls within the projection horizon, the exact
+/// ACT/365F runoff date (smallest date with elapsed years `>= maturity_years`)
+/// is inserted automatically into the returned profile's `dates` if absent,
+/// ensuring zero post-runoff IM without dropping or shifting caller nodes.
+///
 /// # Arguments
 /// * `calculator` - Explicit parameter version and margin period of risk.
 /// * `sensitivities` - Original signed SIMM sensitivities of the admitted netting set.
 /// * `spec` - Dated observation grid, reporting currency, admitted scope and decay election.
 ///
 /// # Errors
-/// Rejects missing evidence, an invalid clock or decay, a missing within-horizon
-/// runoff node, or a failed SIMM calculation.
+/// Rejects missing evidence, an invalid scope, clock or decay, or a failed SIMM calculation.
 pub fn im_profile_from_simm(
     calculator: &SimmCalculator,
     sensitivities: &SimmSensitivities,
     spec: &ImProjectionSpec,
 ) -> finstack_quant_core::Result<ImProfile> {
-    spec.decay.validate()?;
+    spec.validate()?;
+    let &horizon_date = spec
+        .dates
+        .last()
+        .ok_or_else(|| Error::Validation("IM dates must include a horizon date".into()))?;
+
     let result =
         calculator.calculate_from_sensitivities(sensitivities, spec.currency, spec.as_of)?;
-    let times = spec
-        .dates
-        .iter()
-        .map(|date| elapsed_years(spec.as_of, *date))
-        .collect::<Vec<_>>();
+
+    let mut dates = spec.dates.clone();
     let maturity = match &spec.decay {
         ImDecayProfile::Constant => None,
         ImDecayProfile::LinearToMaturity { maturity_years }
         | ImDecayProfile::SqrtTime { maturity_years } => Some(*maturity_years),
     };
-    if let Some(maturity) = maturity
-        && times.last().is_some_and(|&horizon| maturity <= horizon)
-        && !times.iter().any(|&time| time.total_cmp(&maturity).is_eq())
+    if let Some(runoff) = maturity.and_then(|m| runoff_date(spec.as_of, horizon_date, m))
+        && let Err(pos) = dates.binary_search(&runoff)
     {
-        return Err(Error::Validation(
-            "The within-horizon IM runoff date must appear on the dated grid".into(),
-        ));
+        dates.insert(pos, runoff);
     }
-    if spec.scope_source.trim().is_empty() {
-        return Err(Error::Validation(
-            "IM projection requires an identified source margin record".into(),
-        ));
-    }
+
     let source_id = finstack_quant_core::canonical::content_hash(&(
         spec,
         calculator.version(),
         crate::types::SimmSensitivitiesJson::from(sensitivities),
         &result,
     ))?;
+    let im_values = dates
+        .iter()
+        .map(|&date| {
+            let factor = spec.decay.factor(elapsed_years(spec.as_of, date))?;
+            Ok(result.amount.amount() * factor)
+        })
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
     let profile = ImProfile {
         as_of: spec.as_of,
         currency: spec.currency,
@@ -361,62 +441,139 @@ pub fn im_profile_from_simm(
             version: calculator.version(),
             decay: spec.decay.clone(),
         },
-        dates: spec.dates.clone(),
-        im_values: times
-            .iter()
-            .map(|&time| result.amount.amount() * spec.decay.factor(time))
-            .collect(),
+        dates,
+        im_values,
     };
     profile.validate()?;
     Ok(profile)
 }
 
 impl MarginFundingSpread {
+    /// Create a validated flat funding spread in basis points.
+    ///
+    /// # Arguments
+    /// * `spread_bp` - Finite nonnegative funding spread in basis points (for
+    ///   example `25.0` for 0.25%).
+    ///
+    /// # Errors
+    /// Returns a validation error if `spread_bp` is negative or non-finite.
+    pub fn flat(spread_bp: f64) -> finstack_quant_core::Result<Self> {
+        let spread = Self::Flat { spread_bp };
+        spread.validate()?;
+        Ok(spread)
+    }
+
+    /// Create a validated dated funding-spread schedule in basis points.
+    ///
+    /// # Arguments
+    /// * `knots` - At least two `(date, spread_bp)` observations with strictly
+    ///   increasing calendar dates and finite nonnegative basis-point spreads.
+    ///
+    /// # Errors
+    /// Returns a validation error if fewer than two knots are supplied, dates
+    /// do not strictly increase, or any spread is negative or non-finite.
+    pub fn dated(knots: Vec<(Date, f64)>) -> finstack_quant_core::Result<Self> {
+        let spread = Self::Dated { knots };
+        spread.validate()?;
+        Ok(spread)
+    }
+
+    /// Validate intrinsic funding-spread invariants independent of a specific IM horizon.
+    ///
+    /// # Errors
+    /// Rejects negative or non-finite basis-point spreads, and rejects dated
+    /// schedules with fewer than two knots or non-strictly-increasing dates.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        let valid_spread = |spread: f64| spread.is_finite() && spread >= 0.0;
+        match self {
+            Self::Flat { spread_bp } if valid_spread(*spread_bp) => Ok(()),
+            Self::Flat { spread_bp } => Err(Error::Validation(format!(
+                "MarginFundingSpread: spread_bp {spread_bp} must be finite and nonnegative"
+            ))),
+            Self::Dated { knots } => {
+                if knots.len() < 2 || knots.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+                    return Err(Error::Validation(
+                        "MarginFundingSpread: dated knots must contain at least two strictly increasing dates"
+                            .into(),
+                    ));
+                }
+                if knots.iter().any(|(_, spread)| !valid_spread(*spread)) {
+                    return Err(Error::Validation(
+                        "MarginFundingSpread: all dated spread_bp values must be finite and nonnegative"
+                            .into(),
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+
     pub(super) fn add_knots(
         &self,
         start: Date,
         end: Date,
         dates: &mut Vec<Date>,
     ) -> finstack_quant_core::Result<()> {
-        let valid_spread = |spread: f64| spread.is_finite() && spread >= 0.0;
-        match self {
-            Self::Flat { spread_bp } if valid_spread(*spread_bp) => Ok(()),
-            Self::Dated { knots }
-                if knots.first().is_some_and(|(date, _)| *date <= start)
-                    && knots.last().is_some_and(|(date, _)| *date >= end)
-                    && knots.windows(2).all(|pair| pair[0].0 < pair[1].0)
-                    && knots.iter().all(|(_, spread)| valid_spread(*spread)) =>
-            {
-                dates.extend(knots.iter().filter_map(|&(date, _)| (start < date && date < end).then_some(date)));
-                Ok(())
+        self.validate()?;
+        if let Self::Dated { knots } = self {
+            let covers = knots.first().is_some_and(|(date, _)| *date <= start)
+                && knots.last().is_some_and(|(date, _)| *date >= end);
+            if !covers {
+                return Err(Error::Validation(
+                    "MVA spread dated knots must cover the IM horizon".into(),
+                ));
             }
-            _ => Err(Error::Validation("MVA spread must be finite and nonnegative and any dated knots must strictly increase and cover the IM horizon".into())),
+            dates.extend(
+                knots
+                    .iter()
+                    .filter_map(|&(date, _)| (start < date && date < end).then_some(date)),
+            );
         }
+        Ok(())
     }
 
-    fn spread_bp_at(&self, date: Date) -> f64 {
+    fn spread_bp_at(&self, date: Date) -> finstack_quant_core::Result<f64> {
         match self {
-            Self::Flat { spread_bp } => *spread_bp,
+            Self::Flat { spread_bp } => Ok(*spread_bp),
             Self::Dated { knots } => dated_interpolate(knots, date),
         }
     }
 }
 
-// Admitted schedules cover every date passed to this helper.
-fn dated_interpolate(knots: &[(Date, f64)], date: Date) -> f64 {
+fn dated_interpolate(knots: &[(Date, f64)], date: Date) -> finstack_quant_core::Result<f64> {
+    if knots.is_empty() {
+        return Err(Error::Validation(
+            "dated interpolation requires at least one knot".into(),
+        ));
+    }
     match knots.binary_search_by_key(&date, |&(day, _)| day) {
-        Ok(index) => knots[index].1,
+        Ok(index) => knots.get(index).map(|&(_, value)| value).ok_or_else(|| {
+            Error::Validation("dated interpolation knot index out of bounds".into())
+        }),
         Err(upper) => {
-            let (start, lo) = knots[upper - 1];
-            let (end, hi) = knots[upper];
-            let alpha = (date - start).whole_days() as f64 / (end - start).whole_days() as f64;
-            (1.0 - alpha) * lo + alpha * hi
+            let lower = upper.checked_sub(1).ok_or_else(|| {
+                Error::Validation(format!("date {date} precedes the first interpolation knot"))
+            })?;
+            let &(start, lo) = knots.get(lower).ok_or_else(|| {
+                Error::Validation("dated interpolation lower knot out of bounds".into())
+            })?;
+            let &(end, hi) = knots.get(upper).ok_or_else(|| {
+                Error::Validation(format!("date {date} exceeds the final interpolation knot"))
+            })?;
+            let span = (end - start).whole_days();
+            if span <= 0 {
+                return Err(Error::Validation(
+                    "dated interpolation knots must strictly increase".into(),
+                ));
+            }
+            let alpha = (date - start).whole_days() as f64 / span as f64;
+            Ok((1.0 - alpha) * lo + alpha * hi)
         }
     }
 }
 
 /// Full set of observed dated factors at one end of an MVA interval.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MvaPoint {
     /// Calendar date at which each curve is sampled on its own clock.
@@ -447,7 +604,7 @@ impl MvaPoint {
 }
 
 /// Replayable interval on the merged IM and funding-spread grid.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MvaInterval {
     /// Factors at the start of the interval.
@@ -461,7 +618,7 @@ pub struct MvaInterval {
 }
 
 /// Posted-margin funding cost, coverage, and arithmetic evidence.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MvaResult {
     /// Expected funding cost in reporting currency per calculation horizon.
@@ -472,72 +629,6 @@ pub struct MvaResult {
     pub im_profile: ImProfile,
     /// Exact merged grid with start and end factors and costs contributed.
     pub intervals: Vec<MvaInterval>,
-}
-
-impl MvaResult {
-    /// Export one row per merged funding interval in chronological order.
-    ///
-    /// Start and end factors retain ISO dates, IM in major currency units,
-    /// funding spreads in basis points and decimal discount and survival
-    /// factors. Interval lengths use ACT/365 Fixed and contributions are in
-    /// the IM profile currency.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if the table columns cannot be constructed.
-    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
-        type PointFactor = (&'static str, fn(&MvaPoint) -> f64);
-        type IntervalEndpoint = (&'static str, fn(&MvaInterval) -> &MvaPoint);
-
-        let read_factors: [PointFactor; 5] = [
-            ("expected_im", |point| point.expected_im),
-            ("spread_bp", |point| point.spread_bp),
-            ("discount_factor", |point| point.discount_factor),
-            ("own_survival", |point| point.own_survival),
-            ("counterparty_survival", |point| point.counterparty_survival),
-        ];
-        let select_endpoint: [IntervalEndpoint; 2] = [
-            ("start", |interval| &interval.start),
-            ("end", |interval| &interval.end),
-        ];
-        let mut columns = Vec::with_capacity(14);
-        for (label, select) in select_endpoint {
-            let points = self.intervals.iter().map(select);
-            columns.push(TableColumn::new(
-                format!("{label}_date"),
-                TableColumnData::String(
-                    points.clone().map(|point| point.date.to_string()).collect(),
-                ),
-            ));
-            for (name, read) in read_factors {
-                columns.push(TableColumn::new(
-                    format!("{label}_{name}"),
-                    TableColumnData::Float64(points.clone().map(read).collect()),
-                ));
-            }
-        }
-        columns.extend([
-            TableColumn::new(
-                "years",
-                TableColumnData::Float64(
-                    self.intervals
-                        .iter()
-                        .map(|interval| interval.years)
-                        .collect(),
-                ),
-            ),
-            TableColumn::new(
-                "contribution",
-                TableColumnData::Float64(
-                    self.intervals
-                        .iter()
-                        .map(|interval| interval.contribution)
-                        .collect(),
-                ),
-            ),
-        ]);
-        TableEnvelope::new(columns, Default::default())
-    }
 }
 
 /// Integrate posted-IM funding with an explicit own-survival election.
@@ -577,7 +668,9 @@ pub(super) fn compute_mva_internal(
     im_profile.validate()?;
     let mut dates = im_profile.dates.clone();
     let as_of = im_profile.as_of;
-    let horizon = dates[dates.len() - 1];
+    let horizon = *dates
+        .last()
+        .ok_or_else(|| Error::Validation("MVA requires at least two profile dates".into()))?;
     funding_spread.add_knots(as_of, horizon, &mut dates)?;
     dates.sort_unstable();
     dates.dedup();
@@ -587,6 +680,14 @@ pub(super) fn compute_mva_internal(
     let own = super::dated::survival_factors(as_of, currency, &dates, own_survival)?;
     let counterparty =
         super::dated::survival_factors(as_of, currency, &dates, counterparty_survival)?;
+    if discount.len() != dates.len()
+        || own.len() != dates.len()
+        || counterparty.len() != dates.len()
+    {
+        return Err(Error::Validation(
+            "MVA curve samples must align with the merged date grid".into(),
+        ));
+    }
     let im_knots: Vec<_> = im_profile
         .dates
         .iter()
@@ -595,20 +696,26 @@ pub(super) fn compute_mva_internal(
         .collect();
     let points = dates
         .iter()
-        .enumerate()
-        .map(|(i, &date)| MvaPoint {
-            date,
-            expected_im: dated_interpolate(&im_knots, date),
-            spread_bp: funding_spread.spread_bp_at(date),
-            discount_factor: discount[i],
-            own_survival: own[i],
-            counterparty_survival: counterparty[i],
-        })
-        .collect::<Vec<_>>();
+        .zip(&discount)
+        .zip(&own)
+        .zip(&counterparty)
+        .map(
+            |(((&date, &discount_factor), &own_survival), &counterparty_survival)| {
+                Ok(MvaPoint {
+                    date,
+                    expected_im: dated_interpolate(&im_knots, date)?,
+                    spread_bp: funding_spread.spread_bp_at(date)?,
+                    discount_factor,
+                    own_survival,
+                    counterparty_survival,
+                })
+            },
+        )
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
 
     let mut funding_cost = NeumaierAccumulator::new();
     let mut time_weighted_im = NeumaierAccumulator::new();
-    let mut intervals = Vec::with_capacity(points.len() - 1);
+    let mut intervals = Vec::with_capacity(points.len().saturating_sub(1));
     let mut points = points.into_iter();
     let mut start = points
         .next()
@@ -728,11 +835,154 @@ mod tests {
         );
 
         assert_eq!(projected.im_values[2], 0.0);
-        let bad = ImProjectionSpec {
+        // Missing within-horizon runoff node is inserted automatically at exact ACT/365F runoff date.
+        let extended = ImProjectionSpec {
             dates: vec![AS_OF, HALFWAY, date!(2027 - 01 - 01)],
             ..spec
         };
-        assert!(im_profile_from_simm(&calculator, &sensitivities, &bad).is_err());
+        let augmented = im_profile_from_simm(&calculator, &sensitivities, &extended)
+            .expect("within-horizon runoff date inserted automatically");
+        assert_eq!(
+            augmented.dates,
+            vec![AS_OF, HALFWAY, END, date!(2027 - 01 - 01)]
+        );
+        assert_eq!(augmented.im_values[0], 3_000_000.0);
+        assert!((augmented.im_values[1] - 1_504_109.589041096).abs() < 1e-9);
+        assert_eq!(augmented.im_values[2], 0.0);
+        assert_eq!(augmented.im_values[3], 0.0);
+    }
+
+    #[test]
+    fn im_profile_from_simm_inserts_fractional_and_leap_year_runoff_knots() {
+        let calculator = SimmCalculator::new(SimmVersion::V2_6).expect("calculator");
+        let mut sensitivities = SimmSensitivities::new(Currency::USD);
+        sensitivities.add_ir_delta(Currency::USD, "5Y", 50_000.0);
+
+        // Fractional non-(k/365) maturities across both LinearToMaturity and SqrtTime.
+        let horizon = date!(2028 - 01 - 01);
+        for (maturity, expected_runoff_days) in [
+            (0.25, 92_i64),
+            (0.5, 183),
+            (0.75, 274),
+            (1.5, 548),
+            (2.5, 913),
+            (7.0 / 12.0, 213),
+            (29.0 / 365.0, 29), // exact k/365 without ULP overshoot
+        ] {
+            let expected_runoff = AS_OF + time::Duration::days(expected_runoff_days);
+            for decay in [
+                ImDecayProfile::linear_to_maturity(maturity).expect("linear"),
+                ImDecayProfile::sqrt_time(maturity).expect("sqrt"),
+            ] {
+                let spec = ImProjectionSpec {
+                    as_of: AS_OF,
+                    currency: Currency::USD,
+                    netting_set: NettingSetId::bilateral("dealer", "agreement"),
+                    scope_source: "simm-fractional".into(),
+                    dates: vec![AS_OF, horizon],
+                    decay,
+                };
+                let prof =
+                    im_profile_from_simm(&calculator, &sensitivities, &spec).expect("profile");
+                assert_eq!(prof.dates, vec![AS_OF, expected_runoff, horizon]);
+                assert_eq!(prof.im_values[0], 3_000_000.0);
+                assert_eq!(prof.im_values[1], 0.0);
+                assert_eq!(prof.im_values[2], 0.0);
+            }
+        }
+
+        // Leap-year calendar anniversaries (1Y over 2024 leap day, 4Y over 2028 leap day, 10Y over 2 leap days).
+        for (start, end, maturity, expected_runoff) in [
+            (
+                date!(2024 - 01 - 01),
+                date!(2025 - 01 - 01),
+                1.0,
+                date!(2024 - 12 - 31),
+            ),
+            (
+                date!(2025 - 01 - 01),
+                date!(2029 - 01 - 01),
+                4.0,
+                date!(2028 - 12 - 31),
+            ),
+            (
+                date!(2025 - 01 - 01),
+                date!(2035 - 01 - 01),
+                10.0,
+                date!(2034 - 12 - 30),
+            ),
+        ] {
+            let spec = ImProjectionSpec {
+                as_of: start,
+                currency: Currency::USD,
+                netting_set: NettingSetId::bilateral("dealer", "agreement"),
+                scope_source: "simm-leap".into(),
+                dates: vec![start, end],
+                decay: ImDecayProfile::linear_to_maturity(maturity).expect("maturity"),
+            };
+            let prof =
+                im_profile_from_simm(&calculator, &sensitivities, &spec).expect("leap profile");
+            assert_eq!(prof.dates, vec![start, expected_runoff, end]);
+            assert_eq!(prof.im_values[0], 3_000_000.0);
+            assert_eq!(prof.im_values[1], 0.0);
+            assert_eq!(prof.im_values[2], 0.0);
+        }
+    }
+
+    #[test]
+    fn im_profile_validate_accepts_cleared_scope_and_validates_simm_decay() {
+        let discount = DiscountCurve::flat("usd", AS_OF, 0.0, DayCount::Act365F).expect("discount");
+        let spread = MarginFundingSpread::Flat { spread_bp: 50.0 };
+        let cleared = ImProfile {
+            as_of: AS_OF,
+            currency: Currency::USD,
+            basis: ImProjectionBasis::External {
+                source_id: "ccp-margin-run".into(),
+                netting_set: NettingSetId::cleared("LCH"),
+            },
+            dates: vec![AS_OF, END],
+            im_values: vec![1_000_000.0, 1_000_000.0],
+        };
+        cleared.validate().expect("cleared IM profile validates");
+        let mva = compute_mva(&cleared, &spread, &discount, None).expect("cleared MVA");
+        assert!((mva.mva - 5_000.0).abs() < 1e-12);
+
+        let blank_ccp = ImProfile {
+            basis: ImProjectionBasis::External {
+                source_id: "ccp-margin-run".into(),
+                netting_set: NettingSetId::cleared("   "),
+            },
+            ..cleared.clone()
+        };
+        assert!(blank_ccp.validate().is_err());
+
+        for bad_maturity in [0.0, -1.0, f64::NAN] {
+            let bad_decay = ImProfile {
+                basis: ImProjectionBasis::SimmDecay {
+                    source_id: "simm-run".into(),
+                    netting_set: NettingSetId::bilateral("dealer", "agreement"),
+                    version: SimmVersion::V2_6,
+                    decay: ImDecayProfile::LinearToMaturity {
+                        maturity_years: bad_maturity,
+                    },
+                },
+                ..cleared.clone()
+            };
+            assert!(
+                bad_decay.validate().is_err(),
+                "expected invalid SimmDecay maturity {bad_maturity} to fail validation"
+            );
+        }
+    }
+
+    #[test]
+    fn dated_interpolate_rejects_empty_out_of_range_and_unsorted_knots() {
+        assert!(dated_interpolate(&[], AS_OF).is_err());
+        let knots = [(AS_OF, 10.0), (END, 20.0)];
+        assert!(dated_interpolate(&knots, date!(2024 - 12 - 31)).is_err());
+        assert!(dated_interpolate(&knots, date!(2026 - 01 - 02)).is_err());
+        let unsorted = [(END, 20.0), (AS_OF, 10.0)];
+        assert!(dated_interpolate(&unsorted, HALFWAY).is_err());
     }
 
     #[test]
@@ -841,18 +1091,46 @@ mod tests {
     }
     #[test]
     fn decay_factors_match_definitions() {
-        assert!((ImDecayProfile::Constant.factor(7.3) - 1.0).abs() < 1e-15);
+        assert!((ImDecayProfile::Constant.factor(7.3).expect("valid") - 1.0).abs() < 1e-15);
         let lin = ImDecayProfile::LinearToMaturity {
             maturity_years: 2.0,
         };
-        assert!((lin.factor(0.0) - 1.0).abs() < 1e-15);
-        assert!((lin.factor(1.0) - 0.5).abs() < 1e-15);
-        assert!(lin.factor(3.0).abs() < 1e-15); // clamped at 0 past maturity
+        assert!((lin.factor(0.0).expect("valid") - 1.0).abs() < 1e-15);
+        assert!((lin.factor(1.0).expect("valid") - 0.5).abs() < 1e-15);
+        assert!(lin.factor(3.0).expect("valid").abs() < 1e-15); // clamped at 0 past maturity
         let sq = ImDecayProfile::SqrtTime {
             maturity_years: 2.0,
         };
-        assert!((sq.factor(1.0) - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-15);
-        assert!(sq.factor(2.0).abs() < 1e-15);
+        assert!((sq.factor(1.0).expect("valid") - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-15);
+        assert!(sq.factor(2.0).expect("valid").abs() < 1e-15);
+    }
+
+    #[test]
+    fn decay_factor_rejects_negative_non_finite_and_invalid_maturity() {
+        let profiles = [
+            ImDecayProfile::Constant,
+            ImDecayProfile::LinearToMaturity {
+                maturity_years: 2.0,
+            },
+            ImDecayProfile::SqrtTime {
+                maturity_years: 2.0,
+            },
+        ];
+        for profile in &profiles {
+            for bad_t in [-1.0, -1e-12, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                assert!(
+                    profile.factor(bad_t).is_err(),
+                    "expected factor({bad_t}) to fail for {profile:?}"
+                );
+            }
+        }
+        assert!(
+            ImDecayProfile::LinearToMaturity {
+                maturity_years: 0.0
+            }
+            .factor(0.5)
+            .is_err()
+        );
     }
 
     #[test]
@@ -885,12 +1163,125 @@ mod tests {
         assert_eq!(
             ImDecayProfile::sqrt_time(4.0)
                 .expect("positive maturity")
-                .factor(3.0),
+                .factor(3.0)
+                .expect("valid time"),
             0.5
         );
         for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert!(ImDecayProfile::linear_to_maturity(bad).is_err());
             assert!(ImDecayProfile::sqrt_time(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn im_projection_spec_validate_enforces_scope_decay_and_dates() {
+        let valid = ImProjectionSpec {
+            as_of: AS_OF,
+            currency: Currency::USD,
+            netting_set: crate::types::NettingSetId::bilateral("bank", "agreement"),
+            scope_source: "admitted-simm".into(),
+            dates: vec![AS_OF, END],
+            decay: ImDecayProfile::Constant,
+        };
+        assert!(valid.validate().is_ok());
+
+        let cleared = ImProjectionSpec {
+            netting_set: crate::types::NettingSetId::cleared("LCH"),
+            ..valid.clone()
+        };
+        assert!(cleared.validate().is_ok());
+
+        for bad in [
+            ImProjectionSpec {
+                scope_source: "   ".into(),
+                ..valid.clone()
+            },
+            ImProjectionSpec {
+                netting_set: crate::types::NettingSetId::bilateral("", "agreement"),
+                ..valid.clone()
+            },
+            ImProjectionSpec {
+                netting_set: crate::types::NettingSetId::bilateral("bank", " "),
+                ..valid.clone()
+            },
+            ImProjectionSpec {
+                netting_set: crate::types::NettingSetId::cleared("  "),
+                ..valid.clone()
+            },
+            ImProjectionSpec {
+                dates: vec![AS_OF],
+                ..valid.clone()
+            },
+            ImProjectionSpec {
+                dates: vec![HALFWAY, END],
+                ..valid.clone()
+            },
+            ImProjectionSpec {
+                dates: vec![AS_OF, AS_OF],
+                ..valid.clone()
+            },
+            ImProjectionSpec {
+                dates: vec![AS_OF, END, HALFWAY],
+                ..valid.clone()
+            },
+            ImProjectionSpec {
+                decay: ImDecayProfile::LinearToMaturity {
+                    maturity_years: 0.0,
+                },
+                ..valid.clone()
+            },
+            ImProjectionSpec {
+                decay: ImDecayProfile::SqrtTime {
+                    maturity_years: f64::NAN,
+                },
+                ..valid
+            },
+        ] {
+            assert!(bad.validate().is_err(), "expected {bad:?} to fail");
+        }
+    }
+
+    #[test]
+    fn margin_funding_spread_constructors_and_validate_enforce_invariants() {
+        assert_eq!(
+            MarginFundingSpread::flat(0.0).expect("zero spread"),
+            MarginFundingSpread::Flat { spread_bp: 0.0 }
+        );
+        assert_eq!(
+            MarginFundingSpread::flat(50.0).expect("positive spread"),
+            MarginFundingSpread::Flat { spread_bp: 50.0 }
+        );
+        for bad in [-0.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(MarginFundingSpread::flat(bad).is_err());
+            assert!(
+                MarginFundingSpread::Flat { spread_bp: bad }
+                    .validate()
+                    .is_err()
+            );
+        }
+
+        let dated = MarginFundingSpread::dated(vec![(AS_OF, 0.0), (END, 50.0)])
+            .expect("valid dated spread");
+        assert!(dated.validate().is_ok());
+
+        for bad_knots in [
+            vec![],
+            vec![(AS_OF, 25.0)],
+            vec![(AS_OF, 25.0), (AS_OF, 30.0)],
+            vec![(END, 25.0), (AS_OF, 30.0)],
+            vec![(AS_OF, -1.0), (END, 25.0)],
+            vec![(AS_OF, 10.0), (END, f64::NAN)],
+            vec![(AS_OF, 10.0), (END, f64::INFINITY)],
+        ] {
+            assert!(
+                MarginFundingSpread::dated(bad_knots.clone()).is_err(),
+                "expected {bad_knots:?} to fail"
+            );
+            assert!(
+                MarginFundingSpread::Dated { knots: bad_knots }
+                    .validate()
+                    .is_err()
+            );
         }
     }
 }

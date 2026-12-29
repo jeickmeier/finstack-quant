@@ -48,10 +48,17 @@ pub(super) struct ScheduleImRate {
 pub(super) struct CollateralSchedulesFile {
     pub(super) schema: Option<String>,
     pub(super) version: Option<u32>,
+    #[cfg(test)]
     pub(super) asset_class_defaults: Vec<AssetClassDefault>,
+    /// Compiled into `generated_defaults.rs` by
+    /// `scripts/codegen/generate_embedded_defaults.py`, which validates it.
+    #[cfg(not(test))]
+    #[serde(rename = "asset_class_defaults")]
+    _asset_class_defaults: serde::de::IgnoredAny,
     pub(super) entries: Vec<RegistryEntry<CollateralScheduleRecord>>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct AssetClassDefault {
@@ -99,6 +106,22 @@ pub(super) struct DefaultsRecord {
     pub(super) vm: VmDefaultsRecord,
     pub(super) im: ImDefaults,
     pub(super) cleared_settlement: ClearedSettlementDefaults,
+    #[serde(default)]
+    pub(super) currency_overrides:
+        std::collections::BTreeMap<String, CurrencyDefaultOverridesRecord>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CurrencyDefaultOverridesRecord {
+    #[serde(default)]
+    pub(super) vm_mta: Option<f64>,
+    #[serde(default)]
+    pub(super) vm_rounding: Option<f64>,
+    #[serde(default)]
+    pub(super) im_threshold: Option<f64>,
+    #[serde(default)]
+    pub(super) im_mta: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -132,6 +155,7 @@ pub(super) struct SimmRecord {
     pub(super) fx_high_delta_weight: f64,
     pub(super) fx_regular_high_correlation: f64,
     pub(super) fx_high_high_correlation: f64,
+    pub(super) fx_vega_correlation: f64,
     pub(super) cq_same_issuer_correlation: f64,
     pub(super) credit_residual_correlation: f64,
     pub(super) ir_delta_weights_low: Value,

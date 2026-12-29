@@ -2,6 +2,7 @@
 
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 
 use super::super::mva;
 use super::super::types::{CreditXvaRow, ExposureProfile, FundingConfig, FundingXvaRow, XvaResult};
@@ -51,20 +52,35 @@ pub(super) fn integrate_credit_leg(
     s_other: &[f64],
 ) -> finstack_quant_core::Result<(f64, Vec<CreditXvaRow>)> {
     let n = times.len();
+    if exposure.len() != n || df.len() != n || s_default.len() != n || s_other.len() != n {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA credit leg slice length mismatch (times={n}, exposure={}, df={}, s_default={}, s_other={})",
+            exposure.len(),
+            df.len(),
+            s_default.len(),
+            s_other.len()
+        )));
+    }
+    let Some(&first_exp) = exposure.first() else {
+        return Err(finstack_quant_core::Error::Validation(
+            "XVA credit leg requires at least one time point".into(),
+        ));
+    };
+
     let mut total = NeumaierAccumulator::new();
     let mut rows = Vec::with_capacity(n);
     let mut prev_survival = 1.0;
     let mut prev_other = 1.0;
-    let mut prev_exp = exposure[0];
+    let mut prev_exp = first_exp;
     let mut prev_df: f64 = 1.0;
 
-    for i in 0..n {
-        let t = times[i];
-        let exp_t = exposure[i];
-        let survival_t = s_default[i];
-        let other_t = s_other[i];
-        let df_t = df[i];
-
+    for ((((&t, &exp_t), &survival_t), &other_t), &df_t) in times
+        .iter()
+        .zip(exposure)
+        .zip(s_default)
+        .zip(s_other)
+        .zip(df)
+    {
         let marginal_pd = prev_survival - survival_t;
         let exp_mid = 0.5 * prev_exp + 0.5 * exp_t;
         let df_mid = 0.5 * prev_df + 0.5 * df_t;
@@ -99,6 +115,18 @@ pub(super) fn compute_cva_from_sampled(
     recovery_rate: f64,
 ) -> finstack_quant_core::Result<XvaResult> {
     let n = exposure_profile.times.len();
+    if exposure_profile.epe.len() != n || exposure_profile.ene.len() != n {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA exposure profile slice length mismatch (times={n}, epe={}, ene={})",
+            exposure_profile.epe.len(),
+            exposure_profile.ene.len()
+        )));
+    }
+    let last_time = *exposure_profile.times.last().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "XVA exposure profile must contain at least one time point".into(),
+        )
+    })?;
     let (cva, cva_rows) = integrate_credit_leg(
         &exposure_profile.times,
         &exposure_profile.epe,
@@ -114,14 +142,15 @@ pub(super) fn compute_cva_from_sampled(
     let mut max_epe: f64 = 0.0;
     let mut effective_epe_running: f64 = 0.0;
     let mut eff_epe_time_integral: f64 = 0.0;
-    let effective_epe_horizon = exposure_profile.times[n - 1].min(1.0);
+    let effective_epe_horizon = last_time.min(1.0);
     let mut prev_t: f64 = 0.0;
 
-    for i in 0..n {
-        let t = exposure_profile.times[i];
-        let epe_t = exposure_profile.epe[i];
-        let ene_t = exposure_profile.ene[i];
-
+    for ((&t, &epe_t), &ene_t) in exposure_profile
+        .times
+        .iter()
+        .zip(&exposure_profile.epe)
+        .zip(&exposure_profile.ene)
+    {
         effective_epe_running = effective_epe_running.max(epe_t);
         if prev_t < effective_epe_horizon {
             let dt = (t.min(effective_epe_horizon) - prev_t).max(0.0);
@@ -169,27 +198,51 @@ pub(super) fn compute_fva_from_sampled(
     funding_benefit_bp: f64,
 ) -> finstack_quant_core::Result<(f64, Vec<FundingXvaRow>)> {
     let n = exposure_profile.times.len();
-    let spread_cost = funding_spread_bp / 10_000.0;
-    let spread_benefit = funding_benefit_bp / 10_000.0;
+    if exposure_profile.epe.len() != n
+        || exposure_profile.ene.len() != n
+        || sampled.counterparty_survival.len() != n
+        || sampled.own_survival.len() != n
+        || sampled.discount.len() != n
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "XVA FVA slice length mismatch (times={n}, epe={}, ene={}, cp_surv={}, own_surv={}, df={})",
+            exposure_profile.epe.len(),
+            exposure_profile.ene.len(),
+            sampled.counterparty_survival.len(),
+            sampled.own_survival.len(),
+            sampled.discount.len()
+        )));
+    }
+    let (Some(&first_epe), Some(&first_ene)) =
+        (exposure_profile.epe.first(), exposure_profile.ene.first())
+    else {
+        return Err(finstack_quant_core::Error::Validation(
+            "XVA FVA requires at least one time point".into(),
+        ));
+    };
+
+    let spread_cost = funding_spread_bp / BASIS_POINTS_PER_UNIT;
+    let spread_benefit = funding_benefit_bp / BASIS_POINTS_PER_UNIT;
 
     let mut fva = NeumaierAccumulator::new();
     let mut rows = Vec::with_capacity(n);
     let mut prev_counterparty_survival = 1.0;
     let mut prev_own_survival = 1.0;
-    let mut prev_epe = exposure_profile.epe[0];
-    let mut prev_ene = exposure_profile.ene[0];
+    let mut prev_epe = first_epe;
+    let mut prev_ene = first_ene;
     let mut prev_df: f64 = 1.0;
     let mut prev_t: f64 = 0.0;
 
-    for i in 0..n {
-        let t = exposure_profile.times[i];
-        let epe_t = exposure_profile.epe[i];
-        let ene_t = exposure_profile.ene[i];
-
-        let counterparty_survival_t = sampled.counterparty_survival[i];
-        let own_survival_t = sampled.own_survival[i];
-        let df_t = sampled.discount[i];
-
+    for (((((&t, &epe_t), &ene_t), &counterparty_survival_t), &own_survival_t), &df_t) in
+        exposure_profile
+            .times
+            .iter()
+            .zip(&exposure_profile.epe)
+            .zip(&exposure_profile.ene)
+            .zip(&sampled.counterparty_survival)
+            .zip(&sampled.own_survival)
+            .zip(&sampled.discount)
+    {
         let dt = t - prev_t;
         let epe_mid = 0.5 * prev_epe + 0.5 * epe_t;
         let ene_mid = 0.5 * prev_ene + 0.5 * ene_t;

@@ -190,12 +190,6 @@ Document any places where divergence from the dominant pattern is intentional:
   `value_column` metric label that the Rust type does not, so it serializes
   through a private wire struct. Without this, `from_json` would silently
   relabel a rolling-Sharpe series.
-- **`SimmCalculator::calculate_from_sensitivities` keeps a `_parts` variant**:
-  `calculate_from_sensitivities` takes `as_of` and returns a typed, stamped
-  `ImResult`; `calculate_from_sensitivities_parts` returns the bare
-  `(f64, HashMap<String, Money>)` without result stamping, for callers that have
-  no `as_of` (`im_profile_from_simm`). The other three margin pairs were
-  collapsed.
 - **`econ` functions return wire records, not wrapper classes (except
   Python `coefficient_table`)**: `finstack_quant.econ` (and WASM `econ`)
   estimators and forecasting kernels take typed spec mappings and return

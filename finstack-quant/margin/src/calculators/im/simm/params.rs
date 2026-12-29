@@ -9,6 +9,7 @@ use finstack_quant_core::FxHashMap;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
+use std::collections::BTreeMap;
 
 /// SIMM version identifier.
 ///
@@ -68,6 +69,20 @@ impl std::str::FromStr for SimmVersion {
     }
 }
 
+/// Canonical SIMM curvature breakdown/component label matching the Delta/Vega
+/// prefix taxonomy (`IR`, `Credit_Qualifying`, `Credit_NonQualifying`,
+/// `Equity`, `FX`, `Commodity`).
+pub(super) const fn curvature_component_label(class: SimmRiskClass) -> &'static str {
+    match class {
+        SimmRiskClass::InterestRate => "IR_Curvature",
+        SimmRiskClass::CreditQualifying => "Credit_Qualifying_Curvature",
+        SimmRiskClass::CreditNonQualifying => "Credit_NonQualifying_Curvature",
+        SimmRiskClass::Equity => "Equity_Curvature",
+        SimmRiskClass::Fx => "FX_Curvature",
+        SimmRiskClass::Commodity => "Commodity_Curvature",
+    }
+}
+
 /// Currency groups in historical v2.6 paragraphs 33 and 75.
 pub(super) fn ir_currency_group(currency: Currency) -> &'static str {
     match currency {
@@ -118,8 +133,38 @@ pub(super) fn fx_category(currency: Currency) -> &'static str {
     }
 }
 
-pub(super) fn concentration(raw_sensitivity: f64, threshold: f64) -> f64 {
-    (raw_sensitivity.abs() / threshold).sqrt().max(1.0)
+pub(super) fn concentration(raw_sensitivity: f64, threshold: f64) -> Result<f64> {
+    if !raw_sensitivity.is_finite() || !threshold.is_finite() || threshold <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "SIMM concentration requires finite sensitivity ({raw_sensitivity}) and positive finite threshold ({threshold})"
+        )));
+    }
+    let ratio = raw_sensitivity.abs() / threshold;
+    if !ratio.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "SIMM concentration ratio overflowed".to_string(),
+        ));
+    }
+    Ok(ratio.sqrt().max(1.0))
+}
+
+#[inline]
+pub(super) fn concentration_ratio(a: f64, b: f64) -> f64 {
+    if !a.is_finite() || !b.is_finite() || a <= 0.0 || b <= 0.0 {
+        f64::NAN
+    } else {
+        a.min(b) / a.max(b)
+    }
+}
+
+#[inline]
+pub(super) fn clamp_signed_sum(sum: f64, k: f64) -> Result<f64> {
+    if !k.is_finite() || k < 0.0 || !sum.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "SIMM bucket aggregation produced invalid values (sum={sum}, k={k})"
+        )));
+    }
+    Ok(sum.clamp(-k, k))
 }
 
 /// Optional collector for per-bucket aggregation detail. `None` on the
@@ -138,7 +183,7 @@ pub(super) struct DetailCollector {
     pub(super) scratch: Vec<SimmBucketDetail>,
     pub(super) components: Vec<SimmComponentDetail>,
     pub(super) curvature: Vec<SimmComponentDetail>,
-    pub(super) breakdown: FxHashMap<String, Money>,
+    pub(super) breakdown: BTreeMap<String, Money>,
     pub(super) risk_class_margins: FxHashMap<SimmRiskClass, f64>,
 }
 
@@ -149,7 +194,7 @@ impl DetailCollector {
             scratch: Vec::new(),
             components: Vec::new(),
             curvature: Vec::new(),
-            breakdown: FxHashMap::default(),
+            breakdown: BTreeMap::new(),
             risk_class_margins: FxHashMap::default(),
         }
     }
@@ -169,6 +214,11 @@ impl DetailCollector {
         margin: f64,
     ) -> Result<()> {
         let buckets = std::mem::take(&mut self.scratch);
+        if !margin.is_finite() || margin < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SIMM component '{component}' produced invalid margin {margin}"
+            )));
+        }
         if margin > 0.0 {
             self.components.push(SimmComponentDetail {
                 component: component.to_owned(),
@@ -179,7 +229,13 @@ impl DetailCollector {
             });
             self.breakdown
                 .insert(component.to_owned(), Money::new(margin, self.currency)?);
-            *self.risk_class_margins.entry(risk_class).or_insert(0.0) += margin;
+            let total = self.risk_class_margins.entry(risk_class).or_insert(0.0);
+            *total += margin;
+            if !total.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SIMM risk-class margin overflowed for {risk_class}"
+                )));
+            }
         }
         Ok(())
     }
@@ -187,7 +243,7 @@ impl DetailCollector {
     pub(super) fn finish(
         mut self,
         mpor_scale: f64,
-    ) -> Result<(FxHashMap<String, Money>, SimmDetail)> {
+    ) -> Result<(BTreeMap<String, Money>, SimmDetail)> {
         self.curvature.retain(|component| component.margin > 0.0);
         self.curvature.sort_by_key(|component| component.risk_class);
         self.components.append(&mut self.curvature);
@@ -197,7 +253,7 @@ impl DetailCollector {
         let risk_class_margins = self
             .risk_class_margins
             .into_iter()
-            .collect::<std::collections::BTreeMap<_, _>>();
+            .collect::<BTreeMap<_, _>>();
         Ok((
             self.breakdown,
             SimmDetail {
@@ -214,68 +270,83 @@ pub(super) fn single_bucket(
     bucket: &str,
     weighted_sensitivities: Vec<SimmWeightedSensitivity>,
     k: f64,
-) -> SimmBucketDetail {
+) -> Result<SimmBucketDetail> {
     let sum: f64 = weighted_sensitivities
         .iter()
         .map(|row| row.weighted_sensitivity)
         .sum();
-    SimmBucketDetail {
+    let signed_sum = clamp_signed_sum(sum, k)?;
+    Ok(SimmBucketDetail {
         bucket: bucket.to_owned(),
         weighted_sensitivities,
         k,
-        signed_sum: sum.clamp(-k, k),
-    }
+        signed_sum,
+    })
 }
 
 // Lookup helpers for SimmParams fields.
 impl SimmParams {
-    pub(super) fn correlation(&self, a: SimmRiskClass, b: SimmRiskClass) -> f64 {
+    pub(super) fn correlation(&self, a: SimmRiskClass, b: SimmRiskClass) -> Result<f64> {
         if a == b {
-            return 1.0;
+            return Ok(1.0);
         }
         let key = ordered_pair(a, b);
         self.risk_class_correlations
             .get(&key)
             .copied()
-            .unwrap_or(1.0)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "SIMM params missing risk_class_correlations for ({a:?}, {b:?})"
+                ))
+            })
     }
-}
 
-// Lookup helpers for credit qualifying bucket parameters.
-impl SimmParams {
-    pub(super) fn cq_bucket_weight(&self, sector: SimmCreditSector) -> f64 {
-        self.cq_bucket_weights.get(&sector).copied().unwrap_or(0.0)
+    pub(super) fn cq_bucket_weight(&self, sector: SimmCreditSector) -> Result<f64> {
+        self.cq_bucket_weights.get(&sector).copied().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "SIMM params missing cq_bucket_weights for {sector:?}"
+            ))
+        })
     }
 
     pub(super) fn cq_inter_bucket_correlation(
         &self,
         a: SimmCreditSector,
         b: SimmCreditSector,
-    ) -> f64 {
+    ) -> Result<f64> {
         if a == b {
-            return 1.0;
+            return Ok(1.0);
         }
         let key = ordered_pair(a, b);
         self.cq_inter_bucket_correlations
             .get(&key)
             .copied()
-            .unwrap_or(0.0)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "SIMM params missing cq_inter_bucket_correlations for ({a:?}, {b:?})"
+                ))
+            })
     }
 
     /// Look up 1-based SIMM commodity buckets in the row-major registry matrix.
-    /// Out-of-range ids contribute `0.0` correlation.
-    pub(super) fn commodity_inter_bucket_correlation(&self, a: u8, b: u8) -> f64 {
+    pub(super) fn commodity_inter_bucket_correlation(&self, a: u8, b: u8) -> Result<f64> {
         let count = usize::from(crate::types::SIMM_COMMODITY_BUCKET_COUNT);
-        let a = usize::from(a);
-        let b = usize::from(b);
-        if a == 0 || b == 0 || a > count || b > count {
-            return 0.0;
+        let a_idx = usize::from(a);
+        let b_idx = usize::from(b);
+        if a_idx == 0 || b_idx == 0 || a_idx > count || b_idx > count {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SIMM commodity bucket id out of range 1..={count}: ({a}, {b})"
+            )));
         }
-        let idx = (a - 1) * count + (b - 1);
+        let idx = (a_idx - 1) * count + (b_idx - 1);
         self.commodity_inter_bucket_correlations
             .get(idx)
             .copied()
-            .unwrap_or(0.0)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "SIMM params missing commodity_inter_bucket_correlations entry for ({a}, {b})"
+                ))
+            })
     }
 }
 
@@ -313,8 +384,9 @@ pub(super) struct IrTenorCorrelationMatrix {
 }
 
 impl IrTenorCorrelationMatrix {
-    pub(super) fn build(params: &SimmParams) -> Self {
-        let tenors: Vec<String> = params.ir_delta_weights.keys().cloned().collect();
+    pub(super) fn build(params: &SimmParams) -> Result<Self> {
+        let mut tenors: Vec<String> = params.ir_delta_weights.keys().cloned().collect();
+        tenors.sort_unstable();
         let n = tenors.len();
         let mut tenor_to_idx = FxHashMap::default();
         for (i, t) in tenors.iter().enumerate() {
@@ -328,35 +400,47 @@ impl IrTenorCorrelationMatrix {
                     continue;
                 }
                 let key = ordered_tenor_pair(tenor_i, tenor_j);
-                let rho = match params.ir_tenor_correlations.get(&key).copied() {
-                    Some(r) => r,
-                    None => {
-                        tracing::error!(
-                            tenor_i = %key.0,
-                            tenor_j = %key.1,
-                            "SIMM: missing ir_tenor_correlation post-validation; \
-                             using 0.5 fallback (this indicates a registry invariant break)"
-                        );
-                        0.5
-                    }
-                };
+                let rho = params
+                    .ir_tenor_correlations
+                    .get(&key)
+                    .copied()
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "SIMM params missing ir_tenor_correlations for ({}, {})",
+                            key.0, key.1
+                        ))
+                    })?;
                 if let Some(cell) = matrix.get_mut(i * n + j) {
                     *cell = rho;
                 }
             }
         }
 
-        Self {
+        Ok(Self {
             tenor_to_idx,
             matrix,
             n,
-        }
+        })
     }
 
-    pub(super) fn correlation(&self, idx_a: usize, idx_b: usize) -> f64 {
-        if idx_a == idx_b {
-            return 1.0;
+    pub(super) fn correlation(&self, idx_a: usize, idx_b: usize) -> Result<f64> {
+        if idx_a >= self.n || idx_b >= self.n {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SIMM IR tenor correlation index ({idx_a}, {idx_b}) out of bounds for size {}",
+                self.n
+            )));
         }
-        self.matrix[idx_a * self.n + idx_b]
+        if idx_a == idx_b {
+            return Ok(1.0);
+        }
+        idx_a
+            .checked_mul(self.n)
+            .and_then(|row| row.checked_add(idx_b))
+            .and_then(|idx| self.matrix.get(idx).copied())
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "SIMM IR tenor correlation matrix storage out of bounds for ({idx_a}, {idx_b})"
+                ))
+            })
     }
 }

@@ -35,8 +35,8 @@ pub use netting::NettingSetId;
 pub use otc::{OtcMarginSpec, SimmCreditClassification};
 pub use simm_curvature::SimmCurvatureSensitivity;
 pub use simm_types::{
-    SIMM_COMMODITY_BUCKET_COUNT, SIMM_TENORS, SimmCreditSector, SimmRiskClass, SimmSensitivities,
-    SimmSensitivitiesJson, commodity_bucket_id,
+    SIMM_COMMODITY_BUCKET_COUNT, SIMM_CREDIT_TENORS, SIMM_TENORS, SimmCreditSector, SimmRiskClass,
+    SimmSensitivities, SimmSensitivitiesJson, commodity_bucket_id,
 };
 pub(crate) use simm_types::{ordered_pair, ordered_tenor_pair};
 pub use thresholds::{ImCollateralResult, ImParameters, VmParameters};

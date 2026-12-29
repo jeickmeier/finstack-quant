@@ -3,6 +3,9 @@
 //! RC differs for margined vs. unmargined netting sets.
 
 use super::types::{SaCcrNettingSetConfig, SaCcrTrade};
+use crate::aggregation::{
+    canonical_scaled_sum_or_nan, floor_zero_preserving_nan, max_or_nan, scaled_sum_or_nan,
+};
 
 /// Compute replacement cost for a netting set (BCBS 279 paragraph 135).
 ///
@@ -28,19 +31,26 @@ use super::types::{SaCcrNettingSetConfig, SaCcrTrade};
 ///
 /// # Returns
 ///
-/// Non-negative replacement cost for the netting set.
+/// Non-negative replacement cost for the netting set, or `f64::NAN` if any
+/// input or intermediate sum overflows to a non-finite value.
 ///
 /// # References
 ///
 /// - BCBS 279 SA-CCR: `docs/REFERENCES.md#bcbs-279-saccr`
 pub(super) fn replacement_cost(config: &SaCcrNettingSetConfig, trades: &[SaCcrTrade]) -> f64 {
-    let v: f64 = trades.iter().map(|t| t.mtm).sum();
-    let c = config.collateral + config.nica; // total net collateral
+    let mut terms = Vec::with_capacity(trades.len() + 2);
+    terms.extend(trades.iter().map(|t| t.mtm));
+    terms.push(-config.collateral);
+    terms.push(-config.nica);
+    let v_minus_c = canonical_scaled_sum_or_nan(&mut terms);
 
     if config.is_margined {
-        let margin_term = config.threshold + config.mta - config.nica;
-        f64::max(v - c, f64::max(margin_term, 0.0))
+        let margin_term = scaled_sum_or_nan(&[config.threshold, config.mta, -config.nica]);
+        max_or_nan(
+            floor_zero_preserving_nan(v_minus_c),
+            floor_zero_preserving_nan(margin_term),
+        )
     } else {
-        f64::max(v - c, 0.0)
+        floor_zero_preserving_nan(v_minus_c)
     }
 }

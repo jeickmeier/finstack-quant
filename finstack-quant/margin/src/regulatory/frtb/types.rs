@@ -112,12 +112,18 @@ impl CorrelationScenario {
     /// Low: `max(2 * rho - 1, 0.75 * rho)`
     /// Medium: `rho` (unchanged)
     /// High: `min(1.25 * rho, 1)`
+    ///
+    /// # Arguments
+    ///
+    /// * `rho` - Base medium-scenario correlation coefficient in `[-1.0, 1.0]`
+    ///   scaled according to Basel MAR21.6 Low/Medium/High rules (`NaN` is
+    ///   preserved).
     #[must_use]
     pub fn scale_correlation(self, rho: f64) -> f64 {
         match self {
-            Self::Low => f64::max(2.0 * rho - 1.0, 0.75 * rho),
+            Self::Low => crate::aggregation::max_or_nan(2.0 * rho - 1.0, 0.75 * rho),
             Self::Medium => rho,
-            Self::High => f64::min(1.25 * rho, 1.0),
+            Self::High => crate::aggregation::min_or_nan(1.25 * rho, 1.0),
         }
     }
 }
@@ -142,6 +148,25 @@ mod correlation_scenario_tests {
         assert_eq!(CorrelationScenario::Low.scale_correlation(0.0), 0.0);
         assert!((CorrelationScenario::Low.scale_correlation(0.8) - 0.6).abs() < 1e-12);
     }
+
+    #[test]
+    fn scale_correlation_propagates_nan() {
+        assert!(
+            CorrelationScenario::Low
+                .scale_correlation(f64::NAN)
+                .is_nan()
+        );
+        assert!(
+            CorrelationScenario::Medium
+                .scale_correlation(f64::NAN)
+                .is_nan()
+        );
+        assert!(
+            CorrelationScenario::High
+                .scale_correlation(f64::NAN)
+                .is_nan()
+        );
+    }
 }
 
 /// DRC sector classification.
@@ -151,6 +176,8 @@ mod correlation_scenario_tests {
     Copy,
     PartialEq,
     Eq,
+    PartialOrd,
+    Ord,
     Hash,
     serde::Serialize,
     serde::Deserialize,
@@ -263,6 +290,7 @@ impl DrcPosition {
 /// captured by the delta/vega/curvature framework -- instruments with
 /// gap risk, correlation risk, or behavioral risk.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RraoPosition {
     /// Instrument identifier.
     pub instrument_id: String,
@@ -382,6 +410,102 @@ impl<'de> serde::Deserialize<'de> for FrtbSensitivities {
     }
 }
 
+fn validate_finite(field: &str, value: f64) -> finstack_quant_core::Result<()> {
+    finstack_quant_core::validation::validate_f64_finite(value, field)
+}
+
+fn validate_identifier(field: &str, value: &str) -> finstack_quant_core::Result<()> {
+    finstack_quant_core::validation::validate_non_blank(value, field)
+}
+
+fn validate_tenor(field: &str, value: &str, allowed: &[&str]) -> finstack_quant_core::Result<()> {
+    if allowed.contains(&value) {
+        Ok(())
+    } else {
+        Err(finstack_quant_core::Error::Validation(format!(
+            "FRTB sensitivity {field} has unknown tenor '{value}'; expected one of {}",
+            allowed.join(", ")
+        )))
+    }
+}
+
+fn validate_bucket(
+    field: &str,
+    value: u8,
+    allowed: &[(u8, f64)],
+) -> finstack_quant_core::Result<()> {
+    if allowed.iter().any(|(candidate, _)| *candidate == value) {
+        Ok(())
+    } else {
+        Err(finstack_quant_core::Error::Validation(format!(
+            "FRTB sensitivity {field} has unknown bucket {value}"
+        )))
+    }
+}
+
+fn validate_fx_pair(
+    field: &str,
+    ccy1: Currency,
+    ccy2: Currency,
+) -> finstack_quant_core::Result<()> {
+    if ccy1 == ccy2 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FRTB sensitivity {field} requires two distinct currencies, got {ccy1}/{ccy2}"
+        )));
+    }
+    Ok(())
+}
+
+fn fx_reciprocal_error(field: &str, a: Currency, b: Currency) -> finstack_quant_core::Error {
+    finstack_quant_core::Error::Validation(format!(
+        "FRTB sensitivity {field} contains conflicting reciprocal currency pairs {a}/{b} and {b}/{a}; express all sensitivities for a currency pair in one consistent quote orientation"
+    ))
+}
+
+fn checked_add_scalar<K>(
+    map: &mut FxHashMap<K, f64>,
+    key: K,
+    delta: f64,
+    field: &str,
+) -> finstack_quant_core::Result<()>
+where
+    K: Eq + std::hash::Hash,
+{
+    validate_finite(field, delta)?;
+    let total = map.get(&key).copied().unwrap_or_default() + delta;
+    if !total.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FRTB {field} sum must be finite"
+        )));
+    }
+    map.insert(key, total);
+    Ok(())
+}
+
+fn checked_add_curvature<K>(
+    map: &mut FxHashMap<K, (f64, f64)>,
+    key: K,
+    cvr_up: f64,
+    cvr_down: f64,
+    field: &str,
+) -> finstack_quant_core::Result<()>
+where
+    K: Eq + std::hash::Hash,
+{
+    validate_finite(&format!("{field}.up"), cvr_up)?;
+    validate_finite(&format!("{field}.down"), cvr_down)?;
+    let (prev_up, prev_down) = map.get(&key).copied().unwrap_or((0.0, 0.0));
+    let next_up = prev_up + cvr_up;
+    let next_down = prev_down + cvr_down;
+    if !next_up.is_finite() || !next_down.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FRTB {field} sum must be finite"
+        )));
+    }
+    map.insert(key, (next_up, next_down));
+    Ok(())
+}
+
 fn validate_yield_delta(
     curve_id: &CurveId,
     tenor: &str,
@@ -392,9 +516,10 @@ fn validate_yield_delta(
             "FRTB girr_delta curve_id must not be empty".into(),
         ));
     }
-    if super::params::girr::tenor_to_years(tenor).is_none() {
+    if !super::params::girr::GIRR_DELTA_TENORS.contains(&tenor) {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "FRTB girr_delta has unknown tenor '{tenor}'"
+            "FRTB girr_delta has unknown tenor '{tenor}'; expected one of {}",
+            super::params::girr::GIRR_DELTA_TENORS.join(", ")
         )));
     }
     if !amount.is_finite() {
@@ -407,6 +532,11 @@ fn validate_yield_delta(
 
 impl FrtbSensitivities {
     /// Create a new empty sensitivity container.
+    ///
+    /// # Arguments
+    ///
+    /// * `base_currency` - Reporting currency in which every sensitivity,
+    ///   notional, and computed capital charge is expressed.
     #[must_use]
     pub fn new(base_currency: Currency) -> Self {
         Self {
@@ -440,47 +570,23 @@ impl FrtbSensitivities {
         }
     }
 
-    /// Validate regulatory labels, buckets, identifiers, and numeric inputs.
+    /// Validate regulatory labels, buckets, identifiers, FX pairs, and numeric inputs.
     ///
     /// This is a structural input check before FRTB-SA aggregation. It verifies
-    /// supported GIRR tenors and risk-class buckets, non-empty identifiers,
-    /// finite sensitivity/notional data, and the label combinations required by
-    /// the supported delta, vega, curvature, DRC, and RRAO containers. It does
-    /// not calculate capital or determine whether a portfolio is complete.
+    /// per-risk-class Basel MAR21 tenor grids (10-point GIRR delta, 5-point CSR
+    /// delta, 5-point vega across all risk classes, and 11-point commodity delta
+    /// including `"0Y"` spot), valid risk-class buckets, non-empty identifiers,
+    /// distinct non-conflicting FX currency pairs, finite sensitivity/notional
+    /// data, and valid DRC/RRAO records. It does not calculate capital or
+    /// determine whether a portfolio is complete.
     ///
     /// # Errors
     ///
     /// Returns an error naming the first invalid field when a label, tenor,
-    /// bucket, identifier, or numeric input is unsupported, empty, or non-finite.
+    /// bucket, identifier, FX currency pair, or numeric input is unsupported,
+    /// empty, conflicting, or non-finite.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        fn finite(field: &str, value: f64) -> finstack_quant_core::Result<()> {
-            finstack_quant_core::validation::validate_f64_finite(value, field)
-        }
-        fn identifier(field: &str, value: &str) -> finstack_quant_core::Result<()> {
-            finstack_quant_core::validation::validate_non_blank(value, field)
-        }
-        fn tenor(field: &str, value: &str) -> finstack_quant_core::Result<()> {
-            if super::params::girr::tenor_to_years(value).is_some() {
-                Ok(())
-            } else {
-                Err(finstack_quant_core::Error::Validation(format!(
-                    "FRTB sensitivity {field} has unknown tenor '{value}'"
-                )))
-            }
-        }
-        fn bucket(
-            field: &str,
-            value: u8,
-            allowed: &[(u8, f64)],
-        ) -> finstack_quant_core::Result<()> {
-            if allowed.iter().any(|(candidate, _)| *candidate == value) {
-                Ok(())
-            } else {
-                Err(finstack_quant_core::Error::Validation(format!(
-                    "FRTB sensitivity {field} has unknown bucket {value}"
-                )))
-            }
-        }
+        use super::params::{commodity, csr, equity, girr};
 
         for ((_, curve_id, label), value) in &self.girr_delta {
             validate_yield_delta(curve_id, label, *value)?;
@@ -489,167 +595,232 @@ impl FrtbSensitivities {
             .girr_inflation_delta
             .values()
             .chain(self.girr_xccy_basis_delta.values())
-            .chain(self.fx_delta.values())
         {
-            finite("delta", *value)?;
+            validate_finite("delta", *value)?;
         }
         for ((_, option_maturity, underlying_tenor), value) in &self.girr_vega {
-            tenor("girr_vega.option_maturity", option_maturity)?;
-            tenor("girr_vega.underlying_tenor", underlying_tenor)?;
-            finite("girr_vega", *value)?;
+            validate_tenor(
+                "girr_vega.option_maturity",
+                option_maturity,
+                girr::FRTB_VEGA_TENORS,
+            )?;
+            validate_tenor(
+                "girr_vega.underlying_tenor",
+                underlying_tenor,
+                girr::FRTB_VEGA_TENORS,
+            )?;
+            validate_finite("girr_vega", *value)?;
         }
         for &(up, down) in self.girr_curvature.values() {
-            finite("girr_curvature.up", up)?;
-            finite("girr_curvature.down", down)?;
+            validate_finite("girr_curvature.up", up)?;
+            validate_finite("girr_curvature.down", down)?;
         }
 
         for (entries, allowed, field, label_kind, tenor_kind) in [
             (
                 &self.csr_nonsec_vega,
-                super::params::csr::CSR_NONSEC_RISK_WEIGHTS,
+                csr::CSR_NONSEC_RISK_WEIGHTS,
                 "csr_nonsec_vega",
                 "issuer",
                 "maturity",
             ),
             (
                 &self.csr_sec_ctp_vega,
-                super::params::csr::CSR_SEC_CTP_RISK_WEIGHTS,
+                csr::CSR_SEC_CTP_RISK_WEIGHTS,
                 "csr_sec_ctp_vega",
                 "name",
                 "maturity",
             ),
             (
                 &self.csr_sec_nonctp_vega,
-                super::params::csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
+                csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
                 "csr_sec_nonctp_vega",
                 "name",
                 "maturity",
             ),
             (
                 &self.equity_vega,
-                super::params::equity::EQUITY_RISK_WEIGHTS,
+                equity::EQUITY_RISK_WEIGHTS,
                 "equity_vega",
                 "underlier",
                 "maturity",
             ),
             (
                 &self.commodity_vega,
-                super::params::commodity::COMMODITY_RISK_WEIGHTS,
+                commodity::COMMODITY_RISK_WEIGHTS,
                 "commodity_vega",
                 "name",
                 "maturity",
             ),
         ] {
             for ((label, bucket_id, tenor_label), value) in entries {
-                identifier(&format!("{field}.{label_kind}"), label)?;
-                bucket(field, *bucket_id, allowed)?;
-                tenor(&format!("{field}.{tenor_kind}"), tenor_label)?;
-                finite(field, *value)?;
+                validate_identifier(&format!("{field}.{label_kind}"), label)?;
+                validate_bucket(field, *bucket_id, allowed)?;
+                validate_tenor(
+                    &format!("{field}.{tenor_kind}"),
+                    tenor_label,
+                    girr::FRTB_VEGA_TENORS,
+                )?;
+                validate_finite(field, *value)?;
             }
         }
 
         for (entries, allowed, field) in [
             (
                 &self.csr_nonsec_delta,
-                super::params::csr::CSR_NONSEC_RISK_WEIGHTS,
+                csr::CSR_NONSEC_RISK_WEIGHTS,
                 "csr_nonsec_delta",
             ),
             (
                 &self.csr_sec_ctp_delta,
-                super::params::csr::CSR_SEC_CTP_RISK_WEIGHTS,
+                csr::CSR_SEC_CTP_RISK_WEIGHTS,
                 "csr_sec_ctp_delta",
             ),
             (
                 &self.csr_sec_nonctp_delta,
-                super::params::csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
+                csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
                 "csr_sec_nonctp_delta",
-            ),
-            (
-                &self.commodity_delta,
-                super::params::commodity::COMMODITY_RISK_WEIGHTS,
-                "commodity_delta",
             ),
         ] {
             for ((label, bucket_id, tenor_label, basis), value) in entries {
-                identifier(&format!("{field}.name"), label)?;
-                identifier(&format!("{field}.basis"), basis)?;
-                bucket(field, *bucket_id, allowed)?;
-                tenor(&format!("{field}.tenor"), tenor_label)?;
-                finite(field, *value)?;
+                validate_identifier(&format!("{field}.name"), label)?;
+                validate_identifier(&format!("{field}.basis"), basis)?;
+                validate_bucket(field, *bucket_id, allowed)?;
+                validate_tenor(
+                    &format!("{field}.tenor"),
+                    tenor_label,
+                    csr::CSR_DELTA_TENORS,
+                )?;
+                validate_finite(field, *value)?;
             }
+        }
+
+        for ((label, bucket_id, tenor_label, basis), value) in &self.commodity_delta {
+            validate_identifier("commodity_delta.name", label)?;
+            validate_identifier("commodity_delta.basis", basis)?;
+            validate_bucket(
+                "commodity_delta",
+                *bucket_id,
+                commodity::COMMODITY_RISK_WEIGHTS,
+            )?;
+            validate_tenor(
+                "commodity_delta.tenor",
+                tenor_label,
+                commodity::COMMODITY_DELTA_TENORS,
+            )?;
+            validate_finite("commodity_delta", *value)?;
         }
 
         for ((underlier, bucket_id), value) in
             self.equity_delta.iter().chain(&self.equity_repo_delta)
         {
-            identifier("equity_delta.underlier", underlier)?;
-            bucket(
-                "equity_delta",
-                *bucket_id,
-                super::params::equity::EQUITY_RISK_WEIGHTS,
-            )?;
-            finite("equity_delta", *value)?;
+            validate_identifier("equity_delta.underlier", underlier)?;
+            validate_bucket("equity_delta", *bucket_id, equity::EQUITY_RISK_WEIGHTS)?;
+            validate_finite("equity_delta", *value)?;
         }
 
-        for ((_, _, maturity), value) in &self.fx_vega {
-            tenor("fx_vega.maturity", maturity)?;
-            finite("fx_vega", *value)?;
+        let mut fx_delta_keys: Vec<(Currency, Currency)> = self.fx_delta.keys().copied().collect();
+        fx_delta_keys.sort();
+        for (ccy1, ccy2) in fx_delta_keys {
+            validate_fx_pair("fx_delta", ccy1, ccy2)?;
+            if self.fx_delta.contains_key(&(ccy2, ccy1)) {
+                return Err(fx_reciprocal_error("fx_delta", ccy1, ccy2));
+            }
+            if let Some(&value) = self.fx_delta.get(&(ccy1, ccy2)) {
+                validate_finite("fx_delta", value)?;
+            }
         }
-        for &(up, down) in self.fx_curvature.values() {
-            finite("fx_curvature.up", up)?;
-            finite("fx_curvature.down", down)?;
+
+        let mut fx_vega_entries: Vec<((Currency, Currency, &str), f64)> = self
+            .fx_vega
+            .iter()
+            .map(|((a, b, m), &v)| ((*a, *b, m.as_str()), v))
+            .collect();
+        fx_vega_entries.sort_by_key(|(a, _)| *a);
+        let mut fx_vega_orientations: BTreeMap<(Currency, Currency), (Currency, Currency)> =
+            BTreeMap::new();
+        for ((ccy1, ccy2, maturity), value) in fx_vega_entries {
+            validate_fx_pair("fx_vega", ccy1, ccy2)?;
+            let unordered = if ccy1 <= ccy2 {
+                (ccy1, ccy2)
+            } else {
+                (ccy2, ccy1)
+            };
+            if let Some(&(prev1, prev2)) = fx_vega_orientations.get(&unordered) {
+                if (prev1, prev2) != (ccy1, ccy2) {
+                    return Err(fx_reciprocal_error("fx_vega", prev1, prev2));
+                }
+            } else {
+                fx_vega_orientations.insert(unordered, (ccy1, ccy2));
+            }
+            validate_tenor("fx_vega.maturity", maturity, girr::FRTB_VEGA_TENORS)?;
+            validate_finite("fx_vega", value)?;
+        }
+
+        let mut fx_cvr_keys: Vec<(Currency, Currency)> =
+            self.fx_curvature.keys().copied().collect();
+        fx_cvr_keys.sort();
+        for (ccy1, ccy2) in fx_cvr_keys {
+            validate_fx_pair("fx_curvature", ccy1, ccy2)?;
+            if self.fx_curvature.contains_key(&(ccy2, ccy1)) {
+                return Err(fx_reciprocal_error("fx_curvature", ccy1, ccy2));
+            }
+            if let Some(&(up, down)) = self.fx_curvature.get(&(ccy1, ccy2)) {
+                validate_finite("fx_curvature.up", up)?;
+                validate_finite("fx_curvature.down", down)?;
+            }
         }
 
         for (entries, allowed, field, label_kind, message_prefix) in [
             (
                 &self.csr_nonsec_curvature,
-                super::params::csr::CSR_NONSEC_RISK_WEIGHTS,
+                csr::CSR_NONSEC_RISK_WEIGHTS,
                 "csr_nonsec_curvature",
                 "name",
                 "csr_curvature",
             ),
             (
                 &self.csr_sec_ctp_curvature,
-                super::params::csr::CSR_SEC_CTP_RISK_WEIGHTS,
+                csr::CSR_SEC_CTP_RISK_WEIGHTS,
                 "csr_sec_ctp_curvature",
                 "name",
                 "csr_curvature",
             ),
             (
                 &self.csr_sec_nonctp_curvature,
-                super::params::csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
+                csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
                 "csr_sec_nonctp_curvature",
                 "name",
                 "csr_curvature",
             ),
             (
                 &self.equity_curvature,
-                super::params::equity::EQUITY_RISK_WEIGHTS,
+                equity::EQUITY_RISK_WEIGHTS,
                 "equity_curvature",
                 "underlier",
                 "equity_curvature",
             ),
             (
                 &self.commodity_curvature,
-                super::params::commodity::COMMODITY_RISK_WEIGHTS,
+                commodity::COMMODITY_RISK_WEIGHTS,
                 "commodity_curvature",
                 "name",
                 "commodity_curvature",
             ),
         ] {
             for ((label, bucket_id), &(up, down)) in entries {
-                identifier(&format!("{message_prefix}.{label_kind}"), label)?;
-                bucket(field, *bucket_id, allowed)?;
-                finite(&format!("{message_prefix}.up"), up)?;
-                finite(&format!("{message_prefix}.down"), down)?;
+                validate_identifier(&format!("{message_prefix}.{label_kind}"), label)?;
+                validate_bucket(field, *bucket_id, allowed)?;
+                validate_finite(&format!("{message_prefix}.up"), up)?;
+                validate_finite(&format!("{message_prefix}.down"), down)?;
             }
         }
         for position in &self.drc_positions {
             position.validate()?;
         }
         for position in &self.rrao_exotic_notionals {
-            identifier("rrao.instrument_id", &position.instrument_id)?;
-            finite("rrao.notional", position.notional)?;
+            validate_identifier("rrao.instrument_id", &position.instrument_id)?;
+            validate_finite("rrao.notional", position.notional)?;
         }
         Ok(())
     }
@@ -659,7 +830,7 @@ impl FrtbSensitivities {
     /// # Arguments
     /// * `currency` - Risk currency identifying the GIRR bucket, without converting the supplied value.
     /// * `curve_id` - Exact yield curve identifier, distinguishing OIS, term indices and offshore curves.
-    /// * `tenor` - One of the ten regulatory yield vertices such as `5Y`; matching is case sensitive.
+    /// * `tenor` - One of the ten regulatory yield vertices (`0.25Y` through `30Y`); matching is case sensitive.
     /// * `amount` - Reporting-currency P&L from the prescribed upward one-basis-point reprice, multiplied by 100.
     ///
     /// # Errors
@@ -675,14 +846,7 @@ impl FrtbSensitivities {
         let curve_id = curve_id.into();
         validate_yield_delta(&curve_id, tenor, amount)?;
         let key = (currency, curve_id, tenor.to_owned());
-        let total = self.girr_delta.get(&key).copied().unwrap_or_default() + amount;
-        if !total.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "FRTB girr_delta sum must be finite".into(),
-            ));
-        }
-        self.girr_delta.insert(key, total);
-        Ok(())
+        checked_add_scalar(&mut self.girr_delta, key, amount, "girr_delta")
     }
 
     /// Add a CSR non-sec delta sensitivity.
@@ -690,10 +854,15 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `issuer` - Issuer or reference-entity identifier.
-    /// * `bucket` - Prescribed one-based CSR non-securitisation bucket.
-    /// * `tenor` - Regulatory residual tenor label, such as `5Y`.
+    /// * `bucket` - Prescribed one-based CSR non-securitisation bucket (`1..=18`).
+    /// * `tenor` - One of the five regulatory CSR credit-spread vertices (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
     /// * `basis` - Bond versus CDS curve identifier; equal labels identify the same basis.
     /// * `delta` - Signed base-currency P&L per percentage-point credit-spread move; repeated complete keys accumulate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=18`, unsupported CSR
+    /// tenors, and non-finite amounts or sums, leaving the container unchanged.
     pub fn add_csr_nonsec_delta(
         &mut self,
         issuer: &str,
@@ -701,24 +870,62 @@ impl FrtbSensitivities {
         tenor: &str,
         basis: &str,
         delta: f64,
-    ) {
-        *self
-            .csr_nonsec_delta
-            .entry((
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("csr_nonsec_delta.name", issuer)?;
+        validate_identifier("csr_nonsec_delta.basis", basis)?;
+        validate_bucket(
+            "csr_nonsec_delta",
+            bucket,
+            super::params::csr::CSR_NONSEC_RISK_WEIGHTS,
+        )?;
+        validate_tenor(
+            "csr_nonsec_delta.tenor",
+            tenor,
+            super::params::csr::CSR_DELTA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.csr_nonsec_delta,
+            (
                 issuer.to_string(),
                 bucket,
                 tenor.to_string(),
                 basis.to_string(),
-            ))
-            .or_insert(0.0) += delta;
+            ),
+            delta,
+            "csr_nonsec_delta",
+        )
     }
 
     /// Add an equity delta sensitivity.
-    pub fn add_equity_delta(&mut self, underlier: &str, bucket: u8, delta: f64) {
-        *self
-            .equity_delta
-            .entry((underlier.to_string(), bucket))
-            .or_insert(0.0) += delta;
+    ///
+    /// # Arguments
+    ///
+    /// * `underlier` - Equity issuer or index identifier.
+    /// * `bucket` - Prescribed one-based equity bucket (`1..=13`).
+    /// * `delta` - Signed base-currency P&L per relative 1% equity price move; repeated keys accumulate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=13`, and non-finite
+    /// amounts or sums, leaving the container unchanged.
+    pub fn add_equity_delta(
+        &mut self,
+        underlier: &str,
+        bucket: u8,
+        delta: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("equity_delta.underlier", underlier)?;
+        validate_bucket(
+            "equity_delta",
+            bucket,
+            super::params::equity::EQUITY_RISK_WEIGHTS,
+        )?;
+        checked_add_scalar(
+            &mut self.equity_delta,
+            (underlier.to_string(), bucket),
+            delta,
+            "equity_delta",
+        )
     }
 
     /// Add an equity repo-rate delta sensitivity.
@@ -726,18 +933,57 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `underlier` - Equity issuer identifier, shared with its spot sensitivities.
-    /// * `bucket` - Prescribed equity bucket, 1 through 13.
+    /// * `bucket` - Prescribed equity bucket (`1..=13`).
     /// * `delta` - Signed base-currency P&L per percentage-point parallel repo-rate shift; repeated keys accumulate.
-    pub fn add_equity_repo_delta(&mut self, underlier: &str, bucket: u8, delta: f64) {
-        *self
-            .equity_repo_delta
-            .entry((underlier.to_string(), bucket))
-            .or_insert(0.0) += delta;
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=13`, and non-finite
+    /// amounts or sums, leaving the container unchanged.
+    pub fn add_equity_repo_delta(
+        &mut self,
+        underlier: &str,
+        bucket: u8,
+        delta: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("equity_delta.underlier", underlier)?;
+        validate_bucket(
+            "equity_delta",
+            bucket,
+            super::params::equity::EQUITY_RISK_WEIGHTS,
+        )?;
+        checked_add_scalar(
+            &mut self.equity_repo_delta,
+            (underlier.to_string(), bucket),
+            delta,
+            "equity_repo_delta",
+        )
     }
 
-    /// Add an FX delta sensitivity.
-    pub fn add_fx_delta(&mut self, ccy1: Currency, ccy2: Currency, delta: f64) {
-        *self.fx_delta.entry((ccy1, ccy2)).or_insert(0.0) += delta;
+    /// Add an FX delta sensitivity for an ordered currency pair.
+    ///
+    /// # Arguments
+    ///
+    /// * `ccy1` - First (base) currency of the quoted FX pair.
+    /// * `ccy2` - Second (quote) currency of the quoted FX pair; must differ from `ccy1`.
+    /// * `delta` - Signed base-currency P&L per relative 1% upward FX rate shift; repeated identical pairs accumulate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects self-pairs (`ccy1 == ccy2`), conflicting reciprocal pairs when
+    /// `(ccy2, ccy1)` is already present, and non-finite amounts or sums,
+    /// leaving the container unchanged.
+    pub fn add_fx_delta(
+        &mut self,
+        ccy1: Currency,
+        ccy2: Currency,
+        delta: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_fx_pair("fx_delta", ccy1, ccy2)?;
+        if self.fx_delta.contains_key(&(ccy2, ccy1)) {
+            return Err(fx_reciprocal_error("fx_delta", ccy2, ccy1));
+        }
+        checked_add_scalar(&mut self.fx_delta, (ccy1, ccy2), delta, "fx_delta")
     }
 
     /// Add a commodity delta sensitivity.
@@ -745,10 +991,16 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `name` - Commodity identifier.
-    /// * `bucket` - Prescribed one-based commodity bucket.
-    /// * `tenor` - Regulatory residual tenor label, such as `5Y`.
+    /// * `bucket` - Prescribed one-based commodity bucket (`1..=11`).
+    /// * `tenor` - Regulatory commodity tenor label (`"0Y"` for spot or `"0.25Y"` through `"30Y"`).
     /// * `basis` - Delivery location; equal labels identify the same basis.
     /// * `delta` - Signed base-currency P&L per one percent commodity-price move; repeated complete keys accumulate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=11`, unsupported
+    /// commodity tenors, and non-finite amounts or sums, leaving the container
+    /// unchanged.
     pub fn add_commodity_delta(
         &mut self,
         name: &str,
@@ -756,80 +1008,247 @@ impl FrtbSensitivities {
         tenor: &str,
         basis: &str,
         delta: f64,
-    ) {
-        *self
-            .commodity_delta
-            .entry((
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("commodity_delta.name", name)?;
+        validate_identifier("commodity_delta.basis", basis)?;
+        validate_bucket(
+            "commodity_delta",
+            bucket,
+            super::params::commodity::COMMODITY_RISK_WEIGHTS,
+        )?;
+        validate_tenor(
+            "commodity_delta.tenor",
+            tenor,
+            super::params::commodity::COMMODITY_DELTA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.commodity_delta,
+            (
                 name.to_string(),
                 bucket,
                 tenor.to_string(),
                 basis.to_string(),
-            ))
-            .or_insert(0.0) += delta;
+            ),
+            delta,
+            "commodity_delta",
+        )
     }
 
     /// Add a GIRR vega sensitivity.
+    ///
+    /// # Arguments
+    ///
+    /// * `ccy` - Risk currency identifying the GIRR bucket.
+    /// * `option_maturity` - Option expiry on the 5-point MAR21 vega grid (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
+    /// * `underlying_tenor` - Underlying swap tenor on the 5-point MAR21 vega grid (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
+    /// * `vega` - Volatility-scaled vega (`sigma * dV/dsigma`) in base currency; repeated keys accumulate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unsupported option-maturity or underlying-tenor labels and
+    /// non-finite amounts or sums, leaving the container unchanged.
     pub fn add_girr_vega(
         &mut self,
         ccy: Currency,
         option_maturity: &str,
         underlying_tenor: &str,
         vega: f64,
-    ) {
-        *self
-            .girr_vega
-            .entry((
+    ) -> finstack_quant_core::Result<()> {
+        validate_tenor(
+            "girr_vega.option_maturity",
+            option_maturity,
+            super::params::girr::FRTB_VEGA_TENORS,
+        )?;
+        validate_tenor(
+            "girr_vega.underlying_tenor",
+            underlying_tenor,
+            super::params::girr::FRTB_VEGA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.girr_vega,
+            (
                 ccy,
                 option_maturity.to_string(),
                 underlying_tenor.to_string(),
-            ))
-            .or_insert(0.0) += vega;
+            ),
+            vega,
+            "girr_vega",
+        )
     }
 
     /// Add an equity vega sensitivity.
-    pub fn add_equity_vega(&mut self, underlier: &str, bucket: u8, maturity: &str, vega: f64) {
-        *self
-            .equity_vega
-            .entry((underlier.to_string(), bucket, maturity.to_string()))
-            .or_insert(0.0) += vega;
+    ///
+    /// # Arguments
+    ///
+    /// * `underlier` - Equity issuer or index identifier.
+    /// * `bucket` - Prescribed one-based equity bucket (`1..=13`).
+    /// * `maturity` - Option maturity on the 5-point MAR21 vega grid (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
+    /// * `vega` - Volatility-scaled vega (`sigma * dV/dsigma`) in base currency; repeated keys accumulate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=13`, unsupported vega
+    /// maturities, and non-finite amounts or sums, leaving the container
+    /// unchanged.
+    pub fn add_equity_vega(
+        &mut self,
+        underlier: &str,
+        bucket: u8,
+        maturity: &str,
+        vega: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("equity_vega.underlier", underlier)?;
+        validate_bucket(
+            "equity_vega",
+            bucket,
+            super::params::equity::EQUITY_RISK_WEIGHTS,
+        )?;
+        validate_tenor(
+            "equity_vega.maturity",
+            maturity,
+            super::params::girr::FRTB_VEGA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.equity_vega,
+            (underlier.to_string(), bucket, maturity.to_string()),
+            vega,
+            "equity_vega",
+        )
     }
 
-    /// Add an FX vega sensitivity.
-    pub fn add_fx_vega(&mut self, ccy1: Currency, ccy2: Currency, maturity: &str, vega: f64) {
-        *self
-            .fx_vega
-            .entry((ccy1, ccy2, maturity.to_string()))
-            .or_insert(0.0) += vega;
+    /// Add an FX vega sensitivity for an ordered currency pair.
+    ///
+    /// # Arguments
+    ///
+    /// * `ccy1` - First currency of the quoted FX pair.
+    /// * `ccy2` - Second currency of the quoted FX pair; must differ from `ccy1`.
+    /// * `maturity` - Option maturity on the 5-point MAR21 vega grid (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
+    /// * `vega` - Volatility-scaled vega (`sigma * dV/dsigma`) in base currency; repeated identical keys accumulate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects self-pairs (`ccy1 == ccy2`), conflicting reciprocal pairs when
+    /// `(ccy2, ccy1, _)` is already present at any maturity, unsupported vega
+    /// maturities, and non-finite amounts or sums, leaving the container
+    /// unchanged.
+    pub fn add_fx_vega(
+        &mut self,
+        ccy1: Currency,
+        ccy2: Currency,
+        maturity: &str,
+        vega: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_fx_pair("fx_vega", ccy1, ccy2)?;
+        validate_tenor(
+            "fx_vega.maturity",
+            maturity,
+            super::params::girr::FRTB_VEGA_TENORS,
+        )?;
+        if self.fx_vega.keys().any(|&(a, b, _)| a == ccy2 && b == ccy1) {
+            return Err(fx_reciprocal_error("fx_vega", ccy2, ccy1));
+        }
+        checked_add_scalar(
+            &mut self.fx_vega,
+            (ccy1, ccy2, maturity.to_string()),
+            vega,
+            "fx_vega",
+        )
     }
 
     /// Add a GIRR curvature sensitivity.
-    pub fn add_girr_curvature(&mut self, ccy: Currency, cvr_up: f64, cvr_down: f64) {
-        let entry = self.girr_curvature.entry(ccy).or_insert((0.0, 0.0));
-        entry.0 += cvr_up;
-        entry.1 += cvr_down;
+    ///
+    /// # Arguments
+    ///
+    /// * `ccy` - Risk currency identifying the GIRR bucket.
+    /// * `cvr_up` - Loss-positive curvature risk position under the upward rate shock, in base currency.
+    /// * `cvr_down` - Loss-positive curvature risk position under the downward rate shock, in base currency.
+    ///
+    /// # Errors
+    ///
+    /// Rejects non-finite curvature values or overflowing sums, leaving the
+    /// container unchanged.
+    pub fn add_girr_curvature(
+        &mut self,
+        ccy: Currency,
+        cvr_up: f64,
+        cvr_down: f64,
+    ) -> finstack_quant_core::Result<()> {
+        checked_add_curvature(
+            &mut self.girr_curvature,
+            ccy,
+            cvr_up,
+            cvr_down,
+            "girr_curvature",
+        )
     }
 
     /// Add an equity curvature sensitivity.
+    ///
+    /// # Arguments
+    ///
+    /// * `underlier` - Equity issuer or index identifier.
+    /// * `bucket` - Prescribed one-based equity bucket (`1..=13`).
+    /// * `cvr_up` - Loss-positive curvature risk position under the upward price shock, in base currency.
+    /// * `cvr_down` - Loss-positive curvature risk position under the downward price shock, in base currency.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=13`, and non-finite
+    /// values or sums, leaving the container unchanged.
     pub fn add_equity_curvature(
         &mut self,
         underlier: &str,
         bucket: u8,
         cvr_up: f64,
         cvr_down: f64,
-    ) {
-        let entry = self
-            .equity_curvature
-            .entry((underlier.to_string(), bucket))
-            .or_insert((0.0, 0.0));
-        entry.0 += cvr_up;
-        entry.1 += cvr_down;
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("equity_curvature.underlier", underlier)?;
+        validate_bucket(
+            "equity_curvature",
+            bucket,
+            super::params::equity::EQUITY_RISK_WEIGHTS,
+        )?;
+        checked_add_curvature(
+            &mut self.equity_curvature,
+            (underlier.to_string(), bucket),
+            cvr_up,
+            cvr_down,
+            "equity_curvature",
+        )
     }
 
-    /// Add an FX curvature sensitivity.
-    pub fn add_fx_curvature(&mut self, ccy1: Currency, ccy2: Currency, cvr_up: f64, cvr_down: f64) {
-        let entry = self.fx_curvature.entry((ccy1, ccy2)).or_insert((0.0, 0.0));
-        entry.0 += cvr_up;
-        entry.1 += cvr_down;
+    /// Add an FX curvature sensitivity for an ordered currency pair.
+    ///
+    /// # Arguments
+    ///
+    /// * `ccy1` - First currency of the quoted FX pair.
+    /// * `ccy2` - Second currency of the quoted FX pair; must differ from `ccy1`.
+    /// * `cvr_up` - Loss-positive curvature risk position under the upward FX shock, in base currency.
+    /// * `cvr_down` - Loss-positive curvature risk position under the downward FX shock, in base currency.
+    ///
+    /// # Errors
+    ///
+    /// Rejects self-pairs (`ccy1 == ccy2`), conflicting reciprocal pairs when
+    /// `(ccy2, ccy1)` is already present, and non-finite values or sums,
+    /// leaving the container unchanged.
+    pub fn add_fx_curvature(
+        &mut self,
+        ccy1: Currency,
+        ccy2: Currency,
+        cvr_up: f64,
+        cvr_down: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_fx_pair("fx_curvature", ccy1, ccy2)?;
+        if self.fx_curvature.contains_key(&(ccy2, ccy1)) {
+            return Err(fx_reciprocal_error("fx_curvature", ccy2, ccy1));
+        }
+        checked_add_curvature(
+            &mut self.fx_curvature,
+            (ccy1, ccy2),
+            cvr_up,
+            cvr_down,
+            "fx_curvature",
+        )
     }
 
     /// Add a GIRR inflation delta sensitivity.
@@ -839,8 +1258,22 @@ impl FrtbSensitivities {
     /// * `ccy` - Currency of the inflation curve.
     /// * `delta` - Base-currency P&L per 1 percentage-point shift in
     ///   inflation (same `100 x DV01` convention as [`Self::add_girr_delta`]).
-    pub fn add_girr_inflation_delta(&mut self, ccy: Currency, delta: f64) {
-        *self.girr_inflation_delta.entry(ccy).or_insert(0.0) += delta;
+    ///
+    /// # Errors
+    ///
+    /// Rejects non-finite amounts or overflowing sums, leaving the container
+    /// unchanged.
+    pub fn add_girr_inflation_delta(
+        &mut self,
+        ccy: Currency,
+        delta: f64,
+    ) -> finstack_quant_core::Result<()> {
+        checked_add_scalar(
+            &mut self.girr_inflation_delta,
+            ccy,
+            delta,
+            "girr_inflation_delta",
+        )
     }
 
     /// Add a GIRR cross-currency basis delta sensitivity.
@@ -850,8 +1283,22 @@ impl FrtbSensitivities {
     /// * `ccy` - Currency whose basis against the reporting currency moves.
     /// * `delta` - Base-currency P&L per 1 percentage-point shift in the
     ///   cross-currency basis (same convention as [`Self::add_girr_delta`]).
-    pub fn add_girr_xccy_basis_delta(&mut self, ccy: Currency, delta: f64) {
-        *self.girr_xccy_basis_delta.entry(ccy).or_insert(0.0) += delta;
+    ///
+    /// # Errors
+    ///
+    /// Rejects non-finite amounts or overflowing sums, leaving the container
+    /// unchanged.
+    pub fn add_girr_xccy_basis_delta(
+        &mut self,
+        ccy: Currency,
+        delta: f64,
+    ) -> finstack_quant_core::Result<()> {
+        checked_add_scalar(
+            &mut self.girr_xccy_basis_delta,
+            ccy,
+            delta,
+            "girr_xccy_basis_delta",
+        )
     }
 
     /// Add a CSR non-sec vega sensitivity.
@@ -859,14 +1306,39 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `issuer` - Issuer or reference-entity identifier.
-    /// * `bucket` - CSR non-securitisation bucket (1-based, MAR21.51).
-    /// * `maturity` - Option maturity label such as `"1Y"`.
+    /// * `bucket` - CSR non-securitisation bucket (`1..=18`, MAR21.51).
+    /// * `maturity` - Option maturity on the 5-point MAR21 vega grid (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
     /// * `vega` - Volatility-scaled vega in base currency, sigma times dV/dsigma.
-    pub fn add_csr_nonsec_vega(&mut self, issuer: &str, bucket: u8, maturity: &str, vega: f64) {
-        *self
-            .csr_nonsec_vega
-            .entry((issuer.to_string(), bucket, maturity.to_string()))
-            .or_insert(0.0) += vega;
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=18`, unsupported vega
+    /// maturities, and non-finite amounts or sums, leaving the container
+    /// unchanged.
+    pub fn add_csr_nonsec_vega(
+        &mut self,
+        issuer: &str,
+        bucket: u8,
+        maturity: &str,
+        vega: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("csr_nonsec_vega.issuer", issuer)?;
+        validate_bucket(
+            "csr_nonsec_vega",
+            bucket,
+            super::params::csr::CSR_NONSEC_RISK_WEIGHTS,
+        )?;
+        validate_tenor(
+            "csr_nonsec_vega.maturity",
+            maturity,
+            super::params::girr::FRTB_VEGA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.csr_nonsec_vega,
+            (issuer.to_string(), bucket, maturity.to_string()),
+            vega,
+            "csr_nonsec_vega",
+        )
     }
 
     /// Add a CSR non-sec curvature sensitivity.
@@ -874,22 +1346,34 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `issuer` - Issuer or reference-entity identifier.
-    /// * `bucket` - CSR non-securitisation bucket (1-based, MAR21.51).
+    /// * `bucket` - CSR non-securitisation bucket (`1..=18`, MAR21.51).
     /// * `cvr_up` - Curvature risk position under the upward spread shock.
     /// * `cvr_down` - Curvature risk position under the downward spread shock.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=18`, and non-finite
+    /// values or sums, leaving the container unchanged.
     pub fn add_csr_nonsec_curvature(
         &mut self,
         issuer: &str,
         bucket: u8,
         cvr_up: f64,
         cvr_down: f64,
-    ) {
-        let entry = self
-            .csr_nonsec_curvature
-            .entry((issuer.to_string(), bucket))
-            .or_insert((0.0, 0.0));
-        entry.0 += cvr_up;
-        entry.1 += cvr_down;
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("csr_curvature.name", issuer)?;
+        validate_bucket(
+            "csr_nonsec_curvature",
+            bucket,
+            super::params::csr::CSR_NONSEC_RISK_WEIGHTS,
+        )?;
+        checked_add_curvature(
+            &mut self.csr_nonsec_curvature,
+            (issuer.to_string(), bucket),
+            cvr_up,
+            cvr_down,
+            "csr_nonsec_curvature",
+        )
     }
 
     /// Add a CSR securitisation (correlation trading portfolio) delta sensitivity.
@@ -897,10 +1381,15 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `tranche` - Tranche or index identifier.
-    /// * `bucket` - Prescribed one-based CSR sec-CTP bucket.
-    /// * `tenor` - Regulatory residual tenor label, such as `5Y`.
+    /// * `bucket` - Prescribed one-based CSR sec-CTP bucket (`1..=16`).
+    /// * `tenor` - One of the five regulatory CSR credit-spread vertices (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
     /// * `basis` - Bond versus CDS curve identifier; equal labels identify the same basis.
     /// * `delta` - Signed base-currency P&L per percentage-point credit-spread move; repeated complete keys accumulate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=16`, unsupported CSR
+    /// tenors, and non-finite amounts or sums, leaving the container unchanged.
     pub fn add_csr_sec_ctp_delta(
         &mut self,
         tranche: &str,
@@ -908,16 +1397,30 @@ impl FrtbSensitivities {
         tenor: &str,
         basis: &str,
         delta: f64,
-    ) {
-        *self
-            .csr_sec_ctp_delta
-            .entry((
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("csr_sec_ctp_delta.name", tranche)?;
+        validate_identifier("csr_sec_ctp_delta.basis", basis)?;
+        validate_bucket(
+            "csr_sec_ctp_delta",
+            bucket,
+            super::params::csr::CSR_SEC_CTP_RISK_WEIGHTS,
+        )?;
+        validate_tenor(
+            "csr_sec_ctp_delta.tenor",
+            tenor,
+            super::params::csr::CSR_DELTA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.csr_sec_ctp_delta,
+            (
                 tranche.to_string(),
                 bucket,
                 tenor.to_string(),
                 basis.to_string(),
-            ))
-            .or_insert(0.0) += delta;
+            ),
+            delta,
+            "csr_sec_ctp_delta",
+        )
     }
 
     /// Add a CSR sec-CTP vega sensitivity.
@@ -925,14 +1428,39 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `tranche` - Tranche or index identifier.
-    /// * `bucket` - CSR sec-CTP bucket (1-based, MAR21.59).
-    /// * `maturity` - Option maturity label such as `"1Y"`.
+    /// * `bucket` - CSR sec-CTP bucket (`1..=16`, MAR21.59).
+    /// * `maturity` - Option maturity on the 5-point MAR21 vega grid (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
     /// * `vega` - Volatility-scaled vega in base currency, sigma times dV/dsigma.
-    pub fn add_csr_sec_ctp_vega(&mut self, tranche: &str, bucket: u8, maturity: &str, vega: f64) {
-        *self
-            .csr_sec_ctp_vega
-            .entry((tranche.to_string(), bucket, maturity.to_string()))
-            .or_insert(0.0) += vega;
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=16`, unsupported vega
+    /// maturities, and non-finite amounts or sums, leaving the container
+    /// unchanged.
+    pub fn add_csr_sec_ctp_vega(
+        &mut self,
+        tranche: &str,
+        bucket: u8,
+        maturity: &str,
+        vega: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("csr_sec_ctp_vega.name", tranche)?;
+        validate_bucket(
+            "csr_sec_ctp_vega",
+            bucket,
+            super::params::csr::CSR_SEC_CTP_RISK_WEIGHTS,
+        )?;
+        validate_tenor(
+            "csr_sec_ctp_vega.maturity",
+            maturity,
+            super::params::girr::FRTB_VEGA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.csr_sec_ctp_vega,
+            (tranche.to_string(), bucket, maturity.to_string()),
+            vega,
+            "csr_sec_ctp_vega",
+        )
     }
 
     /// Add a CSR sec-CTP curvature sensitivity.
@@ -940,22 +1468,34 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `tranche` - Tranche or index identifier.
-    /// * `bucket` - CSR sec-CTP bucket (1-based, MAR21.59).
+    /// * `bucket` - CSR sec-CTP bucket (`1..=16`, MAR21.59).
     /// * `cvr_up` - Curvature risk position under the upward spread shock.
     /// * `cvr_down` - Curvature risk position under the downward spread shock.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=16`, and non-finite
+    /// values or sums, leaving the container unchanged.
     pub fn add_csr_sec_ctp_curvature(
         &mut self,
         tranche: &str,
         bucket: u8,
         cvr_up: f64,
         cvr_down: f64,
-    ) {
-        let entry = self
-            .csr_sec_ctp_curvature
-            .entry((tranche.to_string(), bucket))
-            .or_insert((0.0, 0.0));
-        entry.0 += cvr_up;
-        entry.1 += cvr_down;
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("csr_curvature.name", tranche)?;
+        validate_bucket(
+            "csr_sec_ctp_curvature",
+            bucket,
+            super::params::csr::CSR_SEC_CTP_RISK_WEIGHTS,
+        )?;
+        checked_add_curvature(
+            &mut self.csr_sec_ctp_curvature,
+            (tranche.to_string(), bucket),
+            cvr_up,
+            cvr_down,
+            "csr_sec_ctp_curvature",
+        )
     }
 
     /// Add a CSR securitisation (non-CTP) delta sensitivity.
@@ -963,10 +1503,15 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `tranche` - Tranche identifier.
-    /// * `bucket` - Prescribed one-based CSR sec non-CTP bucket.
-    /// * `tenor` - Regulatory residual tenor label, such as `5Y`.
+    /// * `bucket` - Prescribed one-based CSR sec non-CTP bucket (`1..=25`).
+    /// * `tenor` - One of the five regulatory CSR credit-spread vertices (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
     /// * `basis` - Bond versus CDS curve identifier; equal labels identify the same basis.
     /// * `delta` - Signed base-currency P&L per percentage-point credit-spread move; repeated complete keys accumulate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=25`, unsupported CSR
+    /// tenors, and non-finite amounts or sums, leaving the container unchanged.
     pub fn add_csr_sec_nonctp_delta(
         &mut self,
         tranche: &str,
@@ -974,16 +1519,30 @@ impl FrtbSensitivities {
         tenor: &str,
         basis: &str,
         delta: f64,
-    ) {
-        *self
-            .csr_sec_nonctp_delta
-            .entry((
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("csr_sec_nonctp_delta.name", tranche)?;
+        validate_identifier("csr_sec_nonctp_delta.basis", basis)?;
+        validate_bucket(
+            "csr_sec_nonctp_delta",
+            bucket,
+            super::params::csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
+        )?;
+        validate_tenor(
+            "csr_sec_nonctp_delta.tenor",
+            tenor,
+            super::params::csr::CSR_DELTA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.csr_sec_nonctp_delta,
+            (
                 tranche.to_string(),
                 bucket,
                 tenor.to_string(),
                 basis.to_string(),
-            ))
-            .or_insert(0.0) += delta;
+            ),
+            delta,
+            "csr_sec_nonctp_delta",
+        )
     }
 
     /// Add a CSR sec non-CTP vega sensitivity.
@@ -991,20 +1550,39 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `tranche` - Tranche identifier.
-    /// * `bucket` - CSR sec non-CTP bucket (1-based, MAR21.64).
-    /// * `maturity` - Option maturity label such as `"1Y"`.
+    /// * `bucket` - CSR sec non-CTP bucket (`1..=25`, MAR21.64).
+    /// * `maturity` - Option maturity on the 5-point MAR21 vega grid (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
     /// * `vega` - Volatility-scaled vega in base currency, sigma times dV/dsigma.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=25`, unsupported vega
+    /// maturities, and non-finite amounts or sums, leaving the container
+    /// unchanged.
     pub fn add_csr_sec_nonctp_vega(
         &mut self,
         tranche: &str,
         bucket: u8,
         maturity: &str,
         vega: f64,
-    ) {
-        *self
-            .csr_sec_nonctp_vega
-            .entry((tranche.to_string(), bucket, maturity.to_string()))
-            .or_insert(0.0) += vega;
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("csr_sec_nonctp_vega.name", tranche)?;
+        validate_bucket(
+            "csr_sec_nonctp_vega",
+            bucket,
+            super::params::csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
+        )?;
+        validate_tenor(
+            "csr_sec_nonctp_vega.maturity",
+            maturity,
+            super::params::girr::FRTB_VEGA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.csr_sec_nonctp_vega,
+            (tranche.to_string(), bucket, maturity.to_string()),
+            vega,
+            "csr_sec_nonctp_vega",
+        )
     }
 
     /// Add a CSR sec non-CTP curvature sensitivity.
@@ -1012,22 +1590,34 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `tranche` - Tranche identifier.
-    /// * `bucket` - CSR sec non-CTP bucket (1-based, MAR21.64).
+    /// * `bucket` - CSR sec non-CTP bucket (`1..=25`, MAR21.64).
     /// * `cvr_up` - Curvature risk position under the upward spread shock.
     /// * `cvr_down` - Curvature risk position under the downward spread shock.
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=25`, and non-finite
+    /// values or sums, leaving the container unchanged.
     pub fn add_csr_sec_nonctp_curvature(
         &mut self,
         tranche: &str,
         bucket: u8,
         cvr_up: f64,
         cvr_down: f64,
-    ) {
-        let entry = self
-            .csr_sec_nonctp_curvature
-            .entry((tranche.to_string(), bucket))
-            .or_insert((0.0, 0.0));
-        entry.0 += cvr_up;
-        entry.1 += cvr_down;
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("csr_curvature.name", tranche)?;
+        validate_bucket(
+            "csr_sec_nonctp_curvature",
+            bucket,
+            super::params::csr::CSR_SEC_NONCTP_RISK_WEIGHTS,
+        )?;
+        checked_add_curvature(
+            &mut self.csr_sec_nonctp_curvature,
+            (tranche.to_string(), bucket),
+            cvr_up,
+            cvr_down,
+            "csr_sec_nonctp_curvature",
+        )
     }
 
     /// Add a commodity vega sensitivity.
@@ -1035,14 +1625,39 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `name` - Commodity identifier.
-    /// * `bucket` - Commodity bucket (1-based, MAR21.82).
-    /// * `maturity` - Option maturity label such as `"1Y"`.
+    /// * `bucket` - Commodity bucket (`1..=11`, MAR21.82).
+    /// * `maturity` - Option maturity on the 5-point MAR21 vega grid (`0.5Y`, `1Y`, `3Y`, `5Y`, `10Y`).
     /// * `vega` - Volatility-scaled vega in base currency, sigma times dV/dsigma.
-    pub fn add_commodity_vega(&mut self, name: &str, bucket: u8, maturity: &str, vega: f64) {
-        *self
-            .commodity_vega
-            .entry((name.to_string(), bucket, maturity.to_string()))
-            .or_insert(0.0) += vega;
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=11`, unsupported vega
+    /// maturities, and non-finite amounts or sums, leaving the container
+    /// unchanged.
+    pub fn add_commodity_vega(
+        &mut self,
+        name: &str,
+        bucket: u8,
+        maturity: &str,
+        vega: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("commodity_vega.name", name)?;
+        validate_bucket(
+            "commodity_vega",
+            bucket,
+            super::params::commodity::COMMODITY_RISK_WEIGHTS,
+        )?;
+        validate_tenor(
+            "commodity_vega.maturity",
+            maturity,
+            super::params::girr::FRTB_VEGA_TENORS,
+        )?;
+        checked_add_scalar(
+            &mut self.commodity_vega,
+            (name.to_string(), bucket, maturity.to_string()),
+            vega,
+            "commodity_vega",
+        )
     }
 
     /// Add a commodity curvature sensitivity.
@@ -1050,16 +1665,34 @@ impl FrtbSensitivities {
     /// # Arguments
     ///
     /// * `name` - Commodity identifier.
-    /// * `bucket` - Commodity bucket (1-based, MAR21.82).
+    /// * `bucket` - Commodity bucket (`1..=11`, MAR21.82).
     /// * `cvr_up` - Curvature risk position under the upward price shock.
     /// * `cvr_down` - Curvature risk position under the downward price shock.
-    pub fn add_commodity_curvature(&mut self, name: &str, bucket: u8, cvr_up: f64, cvr_down: f64) {
-        let entry = self
-            .commodity_curvature
-            .entry((name.to_string(), bucket))
-            .or_insert((0.0, 0.0));
-        entry.0 += cvr_up;
-        entry.1 += cvr_down;
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank identifiers, buckets outside `1..=11`, and non-finite
+    /// values or sums, leaving the container unchanged.
+    pub fn add_commodity_curvature(
+        &mut self,
+        name: &str,
+        bucket: u8,
+        cvr_up: f64,
+        cvr_down: f64,
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("commodity_curvature.name", name)?;
+        validate_bucket(
+            "commodity_curvature",
+            bucket,
+            super::params::commodity::COMMODITY_RISK_WEIGHTS,
+        )?;
+        checked_add_curvature(
+            &mut self.commodity_curvature,
+            (name.to_string(), bucket),
+            cvr_up,
+            cvr_down,
+            "commodity_curvature",
+        )
     }
 
     /// Add a Default Risk Charge position.
@@ -1072,8 +1705,15 @@ impl FrtbSensitivities {
     /// * `position` - Signed JTD notional plus rating, sector, seniority and
     ///   asset-type classification; see [`DrcPosition`] for the sign and
     ///   LGD conventions.
-    pub fn add_drc_position(&mut self, position: DrcPosition) {
+    ///
+    /// # Errors
+    ///
+    /// Rejects positions failing [`DrcPosition::validate`], leaving the
+    /// container unchanged.
+    pub fn add_drc_position(&mut self, position: DrcPosition) -> finstack_quant_core::Result<()> {
+        position.validate()?;
         self.drc_positions.push(position);
+        Ok(())
     }
 
     /// Add a Residual Risk Add-On position.
@@ -1085,12 +1725,25 @@ impl FrtbSensitivities {
     /// * `is_exotic` - `true` for an exotic underlying (1.0% weight), `false`
     ///   for other residual risk such as gap, correlation or behavioural
     ///   risk (0.1% weight).
-    pub fn add_rrao_position(&mut self, instrument_id: &str, notional: f64, is_exotic: bool) {
+    ///
+    /// # Errors
+    ///
+    /// Rejects blank instrument identifiers and non-finite notionals, leaving
+    /// the container unchanged.
+    pub fn add_rrao_position(
+        &mut self,
+        instrument_id: &str,
+        notional: f64,
+        is_exotic: bool,
+    ) -> finstack_quant_core::Result<()> {
+        validate_identifier("rrao.instrument_id", instrument_id)?;
+        validate_finite("rrao.notional", notional)?;
         self.rrao_exotic_notionals.push(RraoPosition {
             instrument_id: instrument_id.to_string(),
             notional,
             is_exotic,
         });
+        Ok(())
     }
 }
 
@@ -1114,6 +1767,7 @@ pub struct FrtbScenarioCharges {
 
 /// Complete FRTB SBA capital charge result.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FrtbSbaResult {
     /// Total capital charge (sum of all components).
     pub total: f64,

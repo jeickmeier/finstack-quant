@@ -132,7 +132,7 @@ class SaCcrTrade:
             Lower-case SA-CCR asset class label.
         notional : float
             Reporting-currency notional before supervisory duration for IR/credit;
-        CRE52 adjusted notional for other classes.
+            CRE52 adjusted notional for other classes.
         start_date : datetime.date | str
             Trade start date (date-like or ISO ``YYYY-MM-DD``).
         end_date : datetime.date | str
@@ -166,10 +166,10 @@ class SaCcrTrade:
         ------
         ValueError
             If a required field is missing, a keyword or label is unknown, a
-            date string is not ISO 8601, or the trade fails the BCBS 279
-            coherence checks (zero direction, delta outside ``[-1, 1]``,
-            linear delta not ``±1`` or disagreeing with direction, option
-            delta sign inconsistent with ``option_type``).
+            date string is not ISO 8601, ``start_date > end_date``, or the
+            trade fails the BCBS 279 coherence checks (zero direction, delta
+            outside ``[-1, 1]``, linear delta not ``±1`` or disagreeing with
+            direction, option delta sign inconsistent with ``option_type``).
         TypeError
             If a positional argument is passed, or a value is not
             JSON-encodable.
@@ -250,7 +250,8 @@ class SaCcrTrade:
         ------
         ValueError
             Naming the first row that is missing a column, has an unknown
-            label, or fails the BCBS 279 coherence checks.
+            label, has ``start_date > end_date``, or fails the BCBS 279
+            coherence checks.
         TypeError
             If ``frame`` is not a pandas/Polars DataFrame or Arrow table.
 
@@ -278,9 +279,11 @@ class SaCcrTrade:
         """
         Export the trade as a single-row :class:`~finstack_quant.core.table.ArrowTable`.
 
-        Columns are the constructor fields in order (``trade_id`` ..
-        ``option_type``); dates are ISO 8601 strings and ``option_type`` is
-        null for linear trades. ``from_dataframe`` accepts this table back.
+        Columns are all 14 fields in wire order (``trade_id`` ..
+        ``option_maturity_date``); date columns are civil dates
+        (``datetime.date`` / Arrow ``date32``) and ``option_type``,
+        ``supervisory_category``, and ``option_maturity_date`` are null when
+        absent. ``from_dataframe`` accepts this table back.
 
         Returns
         -------
@@ -308,7 +311,7 @@ class SaCcrTrade:
         ...     is_option=False,
         ... )
         >>> trade.to_arrow().to_dict()["end_date"][0]
-        '2030-01-01'
+        datetime.date(2030, 1, 1)
         """
         ...
 
@@ -342,7 +345,7 @@ class SaCcrTrade:
         ...     is_option=False,
         ... )
         >>> trade.to_pandas().iloc[0]["end_date"]
-        '2030-01-01'
+        datetime.date(2030, 1, 1)
         """
         ...
 
@@ -399,8 +402,9 @@ class SaCcrTrade:
         Raises
         ------
         ValueError
-            If ``json`` is malformed, does not match the canonical schema, or
-            violates direction, supervisory-delta, or option-type invariants.
+            If ``json`` is malformed, does not match the canonical schema, has
+            ``start_date > end_date``, or violates direction,
+            supervisory-delta, or option-type invariants.
 
         Examples
         --------
@@ -1159,7 +1163,8 @@ class SaCcrNettingSetConfig(_FactoryOnly):
         ------
         ValueError
             If an amount is non-finite, threshold or MTA is negative, or a
-            margined set has zero MPOR.
+            margined set has ``mpor_days`` below the applicable floor (10
+            bilateral, 5 cleared).
 
         Examples
         --------
@@ -1245,24 +1250,28 @@ class SaCcrEngine:
 
         Parameters
         ----------
-        config : SaCcrNettingSetConfig
-            Netting-set configuration with valuation date and collateral.
         trades : list[SaCcrTrade]
             Derivative trades in the netting set.
+        config : SaCcrNettingSetConfig
+            Netting-set configuration with valuation date and collateral.
 
         Returns
         -------
         EadResult
-            Exposure at default with replacement cost, PFE, the multiplier,
-            the aggregate and per-asset-class add-ons, alpha, and the
-            maturity factor.
+            Exposure at default with pre-cap replacement cost, PFE, the
+            multiplier, the aggregate and per-asset-class add-ons, alpha, the
+            maturity factor, ``pre_cap_ead``, ``unmargined_cap``, and
+            ``is_capped``.
 
         Raises
         ------
         ValueError
             If netting-set amounts or trade numeric fields are non-finite, a
-            threshold or MTA is negative, a margined MPOR is zero, or a trade's
-            direction and supervisory-delta fields are inconsistent.
+            threshold or MTA is negative, a margined MPOR is below its floor,
+            any trade has ``start_date > end_date``, any trade is matured
+            (``end_date < as_of``) or has an expired option
+            (``option_maturity_date < as_of``), or a trade's direction and
+            supervisory-delta fields are inconsistent.
 
         Examples
         --------
@@ -1295,10 +1304,13 @@ class EadResult(_FactoryOnly):
     SA-CCR Exposure at Default result (BCBS 279).
 
     Returned by :meth:`SaCcrEngine.calculate_ead`.
-    ``pfe == multiplier * add_on_aggregate``; ``ead`` is ``alpha * (rc + pfe)``
-    capped at the unmargined EAD for margined sets. RC and PFE remain the
-    components before the cap;
-    amounts are floats in the netting set's reporting currency.
+    ``pfe == multiplier * add_on_aggregate`` and
+    ``pre_cap_ead == alpha * (rc + pfe)``; ``ead`` is ``pre_cap_ead`` capped at
+    ``unmargined_cap`` for margined sets (computed without collected variation
+    margin while retaining NICA and posted collateral per Basel CRE52.10/23),
+    with ``is_capped`` indicating whether the cap strictly bound. RC and PFE
+    remain the components before the cap; amounts are floats in the netting
+    set's reporting currency.
 
     Examples
     --------
@@ -1494,6 +1506,66 @@ class EadResult(_FactoryOnly):
         ...
 
     @property
+    def pre_cap_ead(self) -> float:
+        """
+        Pre-cap Exposure at Default: ``alpha * (rc + pfe)``.
+
+        Equals ``ead`` for unmargined netting sets and the margined EAD before
+        applying the Basel CRE52.10/23 unmargined cap for margined sets.
+
+        Returns
+        -------
+        float
+            Pre-cap Exposure at Default in the reporting currency.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def unmargined_cap(self) -> float | None:
+        """
+        Unmargined EAD cap for margined netting sets, or ``None`` if unmargined.
+
+        Computed on the same trade set with ``is_margined = False``, excluding
+        collected variation margin (``collateral > 0``) while retaining posted
+        variation margin (``collateral < 0``) and signed NICA per Basel
+        CRE52.10/23.
+
+        Returns
+        -------
+        float | None
+            Unmargined EAD cap in the reporting currency, or ``None`` for
+            unmargined netting sets.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def is_capped(self) -> bool:
+        """
+        Whether the unmargined cap strictly reduced ``ead`` below ``pre_cap_ead``.
+
+        Always ``False`` for unmargined netting sets; ``True`` for margined
+        sets when ``unmargined_cap < pre_cap_ead``.
+
+        Returns
+        -------
+        bool
+            ``True`` when the unmargined cap strictly bound, ``False`` otherwise.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def add_on_by_asset_class(self) -> dict[str, float]:
         """
         Add-on keyed by asset-class wire label (e.g. ``"interest_rate"``).
@@ -1542,7 +1614,8 @@ class EadResult(_FactoryOnly):
         -------
         ArrowTable
             Columns ``ead``, ``rc``, ``pfe``, ``multiplier``,
-            ``add_on_aggregate``, ``alpha``, ``maturity_factor``. One row.
+            ``add_on_aggregate``, ``alpha``, ``maturity_factor``,
+            ``pre_cap_ead``, ``unmargined_cap``, ``is_capped``. One row.
 
         Notes
         -----
@@ -1558,7 +1631,8 @@ class EadResult(_FactoryOnly):
         -------
         pandas.DataFrame
             Columns ``ead``, ``rc``, ``pfe``, ``multiplier``,
-            ``add_on_aggregate``, ``alpha``, ``maturity_factor``. One row.
+            ``add_on_aggregate``, ``alpha``, ``maturity_factor``,
+            ``pre_cap_ead``, ``unmargined_cap``, ``is_capped``. One row.
 
         Raises
         ------

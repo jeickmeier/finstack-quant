@@ -5,14 +5,34 @@
 //! `SimmCurvatureSensitivity` are plain JSON values typed by the generated
 //! TypeScript.
 
-use super::parse::parse_label;
 use crate::api::core::config::JsFinstackConfig;
 use crate::utils::input::js_currency;
-use crate::utils::input::{from_js_json, js_f64, js_opt_string, js_opt_uint, js_string};
-use crate::utils::wire::js_date;
+use crate::utils::input::{from_js_json, js_f64, js_opt_uint, js_string, js_uint};
+use crate::utils::wire::{js_date, js_opt_parse, js_parse};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_margin as fm;
 use wasm_bindgen::prelude::*;
+
+fn parse_curvature(
+    sensitivity: &JsValue,
+    label: &str,
+) -> Result<fm::types::SimmCurvatureSensitivity, JsValue> {
+    let sensitivity: fm::types::SimmCurvatureSensitivity = from_js_json(sensitivity, label)?;
+    sensitivity.validate().map_err(to_js_err)?;
+    Ok(sensitivity)
+}
+
+/// Validate a SIMM expiry-resolved curvature sensitivity record.
+/// @param sensitivity - `SimmCurvatureSensitivity` (object or JSON) with `risk_class`, `bucket`, `factor`, `expiry_tenor`, `volatility_weighted_vega` and optional `risk_tenor`.
+/// @returns The validated `SimmCurvatureSensitivity` as a plain object.
+/// @throws Error if `sensitivity` is malformed, has unknown fields, or fails validation (unknown risk class or tenor, empty identifier, or non-finite vega).
+#[wasm_bindgen(js_name = simmCurvatureSensitivity, unchecked_return_type = "SimmCurvatureSensitivity")]
+pub fn simm_curvature_sensitivity(
+    #[wasm_bindgen(unchecked_param_type = "SimmCurvatureSensitivity | string")]
+    sensitivity: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&parse_curvature(&sensitivity, "sensitivity")?)
+}
 
 // ---------------------------------------------------------------------------
 // ImResult
@@ -20,15 +40,12 @@ use wasm_bindgen::prelude::*;
 
 /// Component labels present in an initial margin result's breakdown.
 ///
-/// SIMM publishes `IR_Delta`, `IR_Vega`, `FX_Delta`, `Curvature`, …; the
-/// schedule calculator publishes the asset class (for example
-/// `interest_rate`).
+/// SIMM publishes `IR_Delta`, `IR_Vega`, `IR_Curvature`, `Equity_Curvature`,
+/// `FX_Delta`, `FX_Curvature`, …; the schedule calculator publishes the asset
+/// class (for example `interest_rate`).
 /// @param result - `ImResult` (object or JSON).
 /// @returns The breakdown labels in sorted order.
-///
-/// # Errors
-///
-/// Throws if `result` is malformed.
+/// @throws FinstackError if `result` is malformed.
 #[wasm_bindgen(js_name = imResultBreakdownKeys)]
 pub fn im_result_breakdown_keys(
     #[wasm_bindgen(unchecked_param_type = "ImResult | string")] result: JsValue,
@@ -40,19 +57,19 @@ pub fn im_result_breakdown_keys(
 /// Breakdown amount of an initial margin result for one component label.
 /// @param result - `ImResult` (object or JSON).
 /// @param key - Component label, for example `"IR_Delta"`.
-/// @returns The component amount in major units of the result currency, or `undefined` when the label is absent.
-///
-/// # Errors
-///
-/// Throws if `result` is malformed or `key` is not a string.
-#[wasm_bindgen(js_name = imResultBreakdownAmount)]
+/// @returns The component amount as a `MoneyValue` (`{amount, currency}`) in the result currency, or `undefined` when the label is absent.
+/// @throws FinstackError if `result` is malformed or `key` is not a string.
+#[wasm_bindgen(js_name = imResultBreakdownAmount, unchecked_return_type = "MoneyValue | undefined")]
 pub fn im_result_breakdown_amount(
     #[wasm_bindgen(unchecked_param_type = "ImResult | string")] result: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] key: JsValue,
-) -> Result<Option<f64>, JsValue> {
+) -> Result<JsValue, JsValue> {
     let result: fm::calculators::ImResult = from_js_json(&result, "result")?;
     let key = js_string(&key, "key")?;
-    Ok(result.breakdown_amount(&key).map(|money| money.amount()))
+    match result.breakdown_amount(&key) {
+        Some(money) => to_js_value(&money),
+        None => Ok(JsValue::UNDEFINED),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -122,7 +139,7 @@ macro_rules! simm_adders {
                     #[wasm_bindgen(unchecked_param_type = "string")] tenor: JsValue,
                     #[wasm_bindgen(unchecked_param_type = "number")] amount: JsValue,
                 ) -> Result<(), JsValue> {
-                    let sector = parse_label(&sector, "sector")?;
+                    let sector = js_parse(&sector, "sector")?;
                     let name = js_string(&name, "name")?;
                     let tenor = js_string(&tenor, "tenor")?;
                     self.inner.$cq_method(sector, name, tenor, js_f64(&amount, "amount")?);
@@ -167,95 +184,65 @@ simm_adders!(
         /// @param currency - ISO-4217 currency risk factor, such as `"USD"`.
         /// @param tenor - SIMM tenor bucket, such as `"2W"`, `"1Y"`, `"5Y"` or `"30Y"`.
         /// @param amount - Signed DV01-style amount per 1bp move, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws if `currency` is not a known currency code.
+        /// @throws FinstackError if `currency` is not a known currency code.
         (add_ir_delta, addIrDelta),
         /// Add an interest-rate vega bucket.
         /// @param currency - ISO-4217 currency risk factor, such as `"USD"`.
         /// @param tenor - SIMM tenor bucket of the option expiry.
         /// @param amount - Signed sigma times dPV/dsigma, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws if `currency` is not a known currency code.
+        /// @throws FinstackError if `currency` is not a known currency code.
         (add_ir_vega, addIrVega),
     ],
     cq: [
         /// Add a qualifying-credit delta for one issuer and tenor.
         /// @param sector - SIMM credit-qualifying sector label, such as `"sovereign"` or `"financial"`.
         /// @param name - Issuer or index name.
-        /// @param tenor - SIMM tenor bucket, such as `"5Y"`.
+        /// @param tenor - SIMM credit tenor bucket (`"1Y"`, `"2Y"`, `"3Y"`, `"5Y"`, or `"10Y"`).
         /// @param amount - Signed CS01-style amount per 1bp spread move, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws if `sector` is not a known SIMM credit sector.
+        /// @throws FinstackError if `sector` is not a known SIMM credit sector.
         (add_credit_qualifying_delta, addCreditQualifyingDelta),
         /// Add a qualifying-credit vega for one issuer and tenor.
         /// @param sector - SIMM credit-qualifying sector label, such as `"sovereign"` or `"financial"`.
         /// @param name - Issuer or index name.
-        /// @param tenor - SIMM tenor bucket of the option expiry.
+        /// @param tenor - SIMM credit tenor bucket (`"1Y"`, `"2Y"`, `"3Y"`, `"5Y"`, or `"10Y"`).
         /// @param amount - Signed sigma times dPV/dsigma, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws if `sector` is not a known SIMM credit sector.
+        /// @throws FinstackError if `sector` is not a known SIMM credit sector.
         (add_credit_qualifying_vega, addCreditQualifyingVega),
     ],
     str_tenor: [
         /// Add a non-qualifying-credit delta for one name and tenor.
         /// @param name - Securitization or issuer name.
-        /// @param tenor - SIMM tenor bucket, such as `"5Y"`.
+        /// @param tenor - SIMM credit tenor bucket (`"1Y"`, `"2Y"`, `"3Y"`, `"5Y"`, or `"10Y"`).
         /// @param amount - Signed CS01-style amount per 1bp spread move, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type.
+        /// @throws TypeError for an argument of the wrong type.
         (add_credit_non_qualifying_delta, addCreditNonQualifyingDelta),
         /// Add a non-qualifying-credit vega for one name and tenor.
         /// @param name - Securitization or issuer name.
-        /// @param tenor - SIMM tenor bucket of the option expiry.
+        /// @param tenor - SIMM credit tenor bucket (`"1Y"`, `"2Y"`, `"3Y"`, `"5Y"`, or `"10Y"`).
         /// @param amount - Signed sigma times dPV/dsigma, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type.
+        /// @throws TypeError for an argument of the wrong type.
         (add_credit_non_qualifying_vega, addCreditNonQualifyingVega),
     ],
     str1: [
         /// Add an equity delta for one underlier.
         /// @param underlier - Equity or index identifier.
         /// @param amount - Signed value change for a 1% relative move, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type.
+        /// @throws TypeError for an argument of the wrong type.
         (add_equity_delta, addEquityDelta, underlier),
         /// Add an equity vega for one underlier.
         /// @param underlier - Equity or index identifier.
         /// @param amount - Signed sigma times dPV/dsigma, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type.
+        /// @throws TypeError for an argument of the wrong type.
         (add_equity_vega, addEquityVega, underlier),
         /// Add a commodity delta for one SIMM commodity bucket.
         /// @param bucket - SIMM commodity bucket label (one of the 17 ISDA buckets).
         /// @param amount - Signed value change for a 1% relative price move, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type.
+        /// @throws TypeError for an argument of the wrong type.
         (add_commodity_delta, addCommodityDelta, bucket),
         /// Add a commodity vega for one SIMM commodity bucket.
         /// @param bucket - SIMM commodity bucket label (one of the 17 ISDA buckets).
         /// @param amount - Signed sigma times dPV/dsigma before HVR, VRW and concentration, in the base currency.
-        ///
-        /// # Errors
-        ///
-        /// Throws a `TypeError` for an argument of the wrong type.
+        /// @throws TypeError for an argument of the wrong type.
         (add_commodity_vega, addCommodityVega, bucket),
     ],
 );
@@ -264,10 +251,7 @@ simm_adders!(
 impl JsSimmSensitivities {
     /// Create an empty SIMM sensitivity set.
     /// @param baseCurrency - ISO-4217 currency in which every sensitivity amount is expressed.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `base_currency` is not a known currency code.
+    /// @throws FinstackError if `baseCurrency` is not a known currency code.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "baseCurrency", unchecked_param_type = "string")]
@@ -281,10 +265,7 @@ impl JsSimmSensitivities {
     /// Add an FX delta for one currency against the base currency.
     /// @param currency - ISO-4217 currency risk factor.
     /// @param amount - Signed value change for a 1% relative move of the FX rate, in the base currency.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `currency` is not a known currency code.
+    /// @throws FinstackError if `currency` is not a known currency code.
     #[wasm_bindgen(js_name = addFxDelta)]
     pub fn add_fx_delta(
         &mut self,
@@ -297,14 +278,11 @@ impl JsSimmSensitivities {
         Ok(())
     }
 
-    /// Add an FX vega for one currency pair.
-    /// @param ccy1 - First ISO-4217 currency of the pair.
-    /// @param ccy2 - Second ISO-4217 currency of the pair.
+    /// Add an FX vega for one currency pair (must be two distinct currencies).
+    /// @param ccy1 - First ISO-4217 currency of the pair; must differ from `ccy2` (enforced by `validate`).
+    /// @param ccy2 - Second ISO-4217 currency of the pair; must differ from `ccy1` (enforced by `validate`).
     /// @param amount - Signed sigma times dPV/dsigma, in the base currency.
-    ///
-    /// # Errors
-    ///
-    /// Throws if either currency code is unknown.
+    /// @throws FinstackError if either currency code is unknown.
     #[wasm_bindgen(js_name = addFxVega)]
     pub fn add_fx_vega(
         &mut self,
@@ -321,31 +299,21 @@ impl JsSimmSensitivities {
 
     /// Add an expiry-resolved curvature input, kept unscaled until netting.
     /// @param sensitivity - `SimmCurvatureSensitivity` (object or JSON): `risk_class`, `bucket`, `factor`, `expiry_tenor`, `volatility_weighted_vega` and optional `risk_tenor`.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `sensitivity` is malformed or fails its validation (unknown
-    /// risk class or tenor, non-finite vega).
+    /// @throws FinstackError if `sensitivity` is malformed or fails its validation (unknown risk class or tenor, non-finite vega).
     #[wasm_bindgen(js_name = addCurvature)]
     pub fn add_curvature(
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "SimmCurvatureSensitivity | string")]
         sensitivity: JsValue,
     ) -> Result<(), JsValue> {
-        let sensitivity: fm::types::SimmCurvatureSensitivity =
-            from_js_json(&sensitivity, "sensitivity")?;
-        sensitivity.validate().map_err(to_js_err)?;
+        let sensitivity = parse_curvature(&sensitivity, "sensitivity")?;
         self.inner.add_curvature(sensitivity);
         Ok(())
     }
 
     /// Add every bucket of another set into this one, so offsetting risk nets.
     /// @param other - Sensitivities in the same base currency; use `scaledToCurrency` first otherwise.
-    ///
-    /// # Errors
-    ///
-    /// Throws a validation error, leaving this set unchanged, on a base
-    /// currency mismatch.
+    /// @throws FinstackError, leaving this set unchanged, on a base currency mismatch.
     pub fn merge(&mut self, other: &JsSimmSensitivities) -> Result<(), JsValue> {
         self.inner.merge(&other.inner).map_err(to_js_err)
     }
@@ -353,10 +321,7 @@ impl JsSimmSensitivities {
     /// Copy with every amount multiplied by a signed factor.
     /// @param factor - Multiplier, for example the position quantity for unit-notional sensitivities; a negative value flips the position.
     /// @returns A new `SimmSensitivities` handle in the same base currency.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` when `factor` is not a number.
+    /// @throws TypeError when `factor` is not a number.
     pub fn scaled(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] factor: JsValue,
@@ -368,12 +333,9 @@ impl JsSimmSensitivities {
 
     /// Copy re-expressed in another currency at a spot FX rate.
     /// @param targetCurrency - ISO-4217 currency the amounts should be expressed in.
-    /// @param fxRate - Value of one unit of the current base currency in `target_currency`; every amount is multiplied by it.
-    /// @returns A new `SimmSensitivities` handle whose base currency is `target_currency`.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `target_currency` is not a known currency code.
+    /// @param fxRate - Positive finite value of one unit of the current base currency in `targetCurrency` (must be `1.0` when `targetCurrency` equals the current base currency); every non-`fx_delta` amount is multiplied by it.
+    /// @returns A new `SimmSensitivities` handle whose base currency is `targetCurrency`.
+    /// @throws FinstackError if `targetCurrency` is not a known currency code, `fxRate` is non-finite or `<= 0`, `targetCurrency` equals the current base currency with `fxRate !== 1.0`, any stored amount is non-finite, `targetCurrency` differs from the current base currency with non-empty `fx_delta`, or scaling overflows or underflows a nonzero amount to zero.
     #[wasm_bindgen(js_name = scaledToCurrency)]
     pub fn scaled_to_currency(
         &self,
@@ -385,7 +347,8 @@ impl JsSimmSensitivities {
         Ok(Self {
             inner: self
                 .inner
-                .scaled_to_currency(target_currency, js_f64(&fx_rate, "fxRate")?),
+                .scaled_to_currency(target_currency, js_f64(&fx_rate, "fxRate")?)
+                .map_err(to_js_err)?,
         })
     }
 
@@ -403,12 +366,8 @@ impl JsSimmSensitivities {
         self.inner.total_equity_delta()
     }
 
-    /// Check every tenor and bucket label and every amount.
-    ///
-    /// # Errors
-    ///
-    /// Throws a validation error for an unknown SIMM tenor or commodity
-    /// bucket, a non-finite amount, or an invalid curvature input.
+    /// Check every tenor and bucket label, currency pair, and amount.
+    /// @throws FinstackError for an unknown IR or 5-point credit SIMM tenor, a same-currency FX vega pair, an unknown commodity bucket, an empty identifier, a non-finite amount, or an invalid curvature input.
     pub fn validate(&self) -> Result<(), JsValue> {
         self.inner.validate().map_err(to_js_err)
     }
@@ -456,27 +415,20 @@ pub struct JsSimmCalculator {
 impl JsSimmCalculator {
     /// Create a SIMM calculator from the embedded margin registry.
     /// @param version - Canonical version label `"v2_6"`; omitted uses the default version.
-    /// @param mporDays - Margin period of risk override in business days, stamped on results; omitted uses the registry default for the version (10).
-    ///
-    /// # Errors
-    ///
-    /// Throws if the version is unknown, `mpor_days` is not a non-negative
-    /// integer, or the registry parameters cannot be loaded.
+    /// @param mporDays - Positive margin period of risk override in business days, stamped on results; omitted uses the registry default for the version (10).
+    /// @throws FinstackError if the version is unknown, `mporDays` is zero or not a positive integer, or the registry parameters cannot be loaded.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_optional_param_type = "string | null")] version: Option<JsValue>,
         #[wasm_bindgen(js_name = "mporDays", unchecked_optional_param_type = "number | null")]
         mpor_days: Option<JsValue>,
     ) -> Result<JsSimmCalculator, JsValue> {
-        let version = js_opt_string(version.as_ref(), "version")?
-            .map(|label| label.parse::<fm::SimmVersion>())
-            .transpose()
-            .map_err(to_js_err)?
-            .unwrap_or_default();
+        let version =
+            js_opt_parse::<fm::SimmVersion>(version.as_ref(), "version")?.unwrap_or_default();
         let mpor_days: Option<u32> = js_opt_uint(mpor_days.as_ref(), "mporDays")?;
         let mut inner = fm::calculators::im::SimmCalculator::new(version).map_err(to_js_err)?;
         if let Some(days) = mpor_days {
-            inner = inner.with_mpor(days);
+            inner = inner.with_mpor(days).map_err(to_js_err)?;
         }
         Ok(Self { inner })
     }
@@ -485,21 +437,36 @@ impl JsSimmCalculator {
     /// @param version - Canonical SIMM version label such as `"v2_6"`.
     /// @param config - `FinstackConfig` handle whose `"margin.registry.v1"` extension (if any) overlays the embedded margin registry; without one the result equals `new SimmCalculator(version)`.
     /// @returns A `SimmCalculator` handle using the merged registry's SIMM parameters and margin period of risk.
-    ///
-    /// # Errors
-    ///
-    /// Throws if the version is unknown, or the overlay is malformed or yields
-    /// incomplete SIMM parameters.
+    /// @throws FinstackError if the version is unknown, or the overlay is malformed or yields incomplete SIMM parameters.
     #[wasm_bindgen(js_name = fromFinstackConfig)]
     pub fn from_finstack_config(
         #[wasm_bindgen(unchecked_param_type = "string")] version: JsValue,
         config: &JsFinstackConfig,
     ) -> Result<JsSimmCalculator, JsValue> {
-        let version = parse_label(&version, "version")?;
+        let version = js_parse(&version, "version")?;
         let inner =
             fm::calculators::im::SimmCalculator::from_finstack_config(version, &config.inner)
                 .map_err(to_js_err)?;
         Ok(Self { inner })
+    }
+
+    /// Return a copy of this calculator with a different margin period of risk.
+    ///
+    /// Overrides the MPOR in business days stamped on results and used to scale
+    /// SIMM margins (`sqrt(days / 10)`), preserving any config-overlay
+    /// parameters loaded via `fromFinstackConfig`.
+    /// @param days - Positive margin period of risk in business days (ISDA SIMM standard is `10`).
+    /// @returns A new `SimmCalculator` handle with `mporDays` set to `days`.
+    /// @throws FinstackError if `days` is zero (`kind: "validation"`) or `TypeError` if `days` is not a non-negative whole number.
+    #[wasm_bindgen(js_name = withMpor)]
+    pub fn with_mpor(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] days: JsValue,
+    ) -> Result<JsSimmCalculator, JsValue> {
+        let days: u32 = js_uint(&days, "days")?;
+        Ok(Self {
+            inner: self.inner.clone().with_mpor(days).map_err(to_js_err)?,
+        })
     }
 
     /// Supported SIMM version label, `"v2_6"`.
@@ -519,11 +486,7 @@ impl JsSimmCalculator {
     /// @param currency - Reporting currency; must be `"USD"` and match the sensitivities' base currency (concentration thresholds are in USD).
     /// @param asOf - ISO-8601 calculation date stamped on the result.
     /// @returns The `ImResult` as a plain object: `amount` (Money), `methodology`, `mpor_days`, `as_of`, `approximation`, the SIMM component `breakdown`, and `simm_detail` (per-component buckets with weighted sensitivities, concentration factors and bucket `k`, plus `risk_class_margins` and `mpor_scale`).
-    ///
-    /// # Errors
-    ///
-    /// Throws if the sensitivities fail validation, the input or output
-    /// currency is not USD, or the date is not ISO 8601.
+    /// @throws FinstackError if the sensitivities fail validation, the input or output currency is not USD, or the date is not ISO 8601.
     #[wasm_bindgen(js_name = calculateFromSensitivities, unchecked_return_type = "ImResult")]
     pub fn calculate_from_sensitivities(
         &self,

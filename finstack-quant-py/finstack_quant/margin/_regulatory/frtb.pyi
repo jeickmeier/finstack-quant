@@ -29,7 +29,6 @@ class DrcPosition:
 
     Examples
     --------
-    >>> import json
     >>> from finstack_quant.margin import DrcPosition
     >>> trade = DrcPosition(
     ...     issuer="ACME",
@@ -39,9 +38,114 @@ class DrcPosition:
     ...     sector="corporate",
     ...     seniority="senior_unsecured",
     ... )
-    >>> json.loads(trade.to_json())["issuer"]
-    'ACME'
+    >>> (trade.issuer, trade.sector, trade.pnl_adjustment)
+    ('ACME', 'corporate', 0.0)
     """
+
+    @property
+    def issuer(self) -> str:
+        """Non-empty obligor or issuer identifier for default-risk netting.
+
+        Returns
+        -------
+        str
+            Issuer identifier used to offset long and short JTD exposures.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored issuer name.
+        """
+        ...
+
+    @property
+    def maturity_years(self) -> float:
+        """Residual maturity of the default-risk exposure in years.
+
+        Returns
+        -------
+        float
+            Non-negative residual maturity in years used for FRTB maturity weighting.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored maturity in years.
+        """
+        ...
+
+    @property
+    def jtd_amount(self) -> float:
+        """Signed jump-to-default amount in reporting currency before LGD scaling.
+
+        Returns
+        -------
+        float
+            Signed JTD exposure in the FRTB portfolio reporting currency.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored JTD amount.
+        """
+        ...
+
+    @property
+    def rating_bucket(self) -> int:
+        """BCBS FRTB credit quality bucket from 1 (AAA) through 9 (defaulted/unrated).
+
+        Returns
+        -------
+        int
+            Integer rating bucket in ``1..=9`` selecting the regulatory risk weight.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored bucket index.
+        """
+        ...
+
+    @property
+    def sector(self) -> Literal["sovereign", "corporate", "local_government"]:
+        """Issuer obligor sector used for FRTB DRC bucket assignment.
+
+        Returns
+        -------
+        Literal["sovereign", "corporate", "local_government"]
+            Canonical lower-case obligor sector label.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored sector label.
+        """
+        ...
+
+    @property
+    def seniority(self) -> Literal["covered_bond", "senior_unsecured", "subordinated", "equity"]:
+        """Instrument seniority determining the BCBS FRTB LGD factor.
+
+        Returns
+        -------
+        Literal["covered_bond", "senior_unsecured", "subordinated", "equity"]
+            Canonical lower-case seniority label.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored seniority label.
+        """
+        ...
+
+    @property
+    def pnl_adjustment(self) -> float:
+        """Signed cumulative P&L adjustment in reporting currency applied to JTD.
+
+        Returns
+        -------
+        float
+            Signed P&L adjustment in reporting currency (defaults to ``0.0``).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored P&L adjustment.
+        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> DrcPosition:
@@ -57,7 +161,7 @@ class DrcPosition:
         Returns
         -------
         DrcPosition
-            Restored a non-securitisation default-risk position with its original units and conventions.
+            Restored non-securitisation default-risk position with its original units and conventions.
 
         Raises
         ------
@@ -66,7 +170,6 @@ class DrcPosition:
 
         Examples
         --------
-        >>> import json
         >>> from finstack_quant.margin import DrcPosition
         >>> trade = DrcPosition(
         ...     issuer="ACME",
@@ -76,7 +179,7 @@ class DrcPosition:
         ...     sector="corporate",
         ...     seniority="senior_unsecured",
         ... )
-        >>> json.loads(DrcPosition.from_json(trade.to_json()).to_json())["issuer"]
+        >>> DrcPosition.from_json(trade.to_json()).issuer
         'ACME'
         """
         ...
@@ -141,8 +244,11 @@ class FrtbSensitivities:
     GIRR and CSR deltas are base-currency P&L for an absolute one percentage
     point increase in the curve rate or credit spread (100 bp). Equity,
     commodity and FX deltas use a relative 1% price increase. Vega is
-    volatility-scaled (sigma * dV/dsigma). Curvature pairs give up and
-    down shocked P&L. DRC amounts are signed JTD notionals before LGD.
+    volatility-scaled (sigma * dV/dsigma). Curvature pairs ``(cvr_up, cvr_down)``
+    follow the MAR21.5 loss-positive convention
+    (``CVR_up = -(V(x + RW) - V(x) - RW * s_k)``,
+    ``CVR_down = -(V(x - RW) - V(x) + RW * s_k)``; positive = excess loss beyond
+    delta). DRC amounts are signed JTD notionals before LGD.
     RRAO amounts are gross notionals. Bucket numbers are 1-based.
 
     Parameters
@@ -181,7 +287,8 @@ class FrtbSensitivities:
         Parameters
         ----------
         json : str
-            JSON string produced by ``to_json``.
+            JSON string containing ``base_currency`` and any populated
+            sensitivity arrays; omitted arrays default to empty.
 
         Returns
         -------
@@ -191,8 +298,9 @@ class FrtbSensitivities:
         Raises
         ------
         ValueError
-            If ``json`` is malformed or does not match the serialized
-            ``FrtbSensitivities`` schema.
+            If ``json`` is malformed, omits ``base_currency``, contains
+            unknown fields, has duplicate sensitivity keys, or fails FRTB
+            input validation.
 
         Examples
         --------
@@ -259,7 +367,10 @@ class FrtbSensitivities:
         ------
         ValueError
             If a risk class or kind is unknown, a required column or value
-            is missing, or a bucket, currency or DRC label is invalid.
+            is missing, a tenor is unsupported for its risk class, a bucket or
+            currency is invalid, an FX pair is self-paired or conflicts with a
+            reciprocal pair, an identifier is blank, an amount or sum is
+            non-finite, or a DRC/RRAO record fails validation.
         TypeError
             If ``frame`` is not a pandas/Polars DataFrame or Arrow table.
 
@@ -284,7 +395,7 @@ class FrtbSensitivities:
 
     def validate(self) -> None:
         """
-        Validate labels, buckets, identifiers and amounts without pricing.
+        Validate labels, tenor grids, buckets, identifiers, FX pairs, and amounts without pricing.
 
         The engines run this automatically; call it directly to check a
         container built from external data.
@@ -298,7 +409,9 @@ class FrtbSensitivities:
         ------
         ValueError
             Naming the first invalid field when a tenor or bucket is
-            unsupported, an identifier is empty, or a value is non-finite.
+            unsupported for its risk class, an FX pair is self-paired or
+            conflicts with a reciprocal pair, an identifier is empty, or a
+            value is non-finite.
 
         Examples
         --------
@@ -339,14 +452,17 @@ class FrtbSensitivities:
 
         Parameters
         ----------
-        amount : float
-            Base-currency P&L per 1 percentage point of inflation shift.
         currency : Currency | str
             Currency of the inflation curve; identifies the shocked risk factor.
+        amount : float
+            Base-currency P&L per 1 percentage point of inflation shift.
+
         Raises
         ------
         ValueError
-            If ``currency`` is not a recognized ISO currency code.
+            If ``currency`` is not a recognized ISO currency code or ``amount``
+            (or its accumulated sum) is non-finite. Invalid calls leave stored
+            state unchanged.
 
         Examples
         --------
@@ -362,14 +478,17 @@ class FrtbSensitivities:
 
         Parameters
         ----------
-        amount : float
-            Base-currency P&L per 1 percentage point of basis shift.
         currency : Currency | str
             Currency whose basis moves; identifies the shocked risk factor.
+        amount : float
+            Base-currency P&L per 1 percentage point of basis shift.
+
         Raises
         ------
         ValueError
-            If ``currency`` is not a recognized ISO currency code.
+            If ``currency`` is not a recognized ISO currency code or ``amount``
+            (or its accumulated sum) is non-finite. Invalid calls leave stored
+            state unchanged.
 
         Examples
         --------
@@ -388,17 +507,23 @@ class FrtbSensitivities:
         issuer : str
             Issuer or reference-entity identifier.
         bucket : int
-            1-based CSR non-sec bucket (MAR21.51).
+            1-based CSR non-sec bucket (1..=18, MAR21.51).
         tenor : str
-            Credit-spread tenor label such as ``"5Y"``.
+            Credit-spread tenor on the 5-point MAR21 CSR grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
         basis : str
-            Explicit spread curve identifier (bond/CDS) or commodity delivery
-            location. Equal labels identify the same basis for correlation.
+            Explicit spread curve identifier (bond/CDS). Equal labels identify
+            the same basis for correlation.
         amount : float
             Base-currency P&L per percentage-point spread move (100 times CS01).
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``issuer`` or ``basis`` is blank, ``bucket`` is outside 1..=18,
+            ``tenor`` is not on the 5-point CSR delta grid, or ``amount`` (or
+            its accumulated sum) is non-finite. Invalid calls leave stored state
+            unchanged.
 
         Examples
         --------
@@ -417,14 +542,19 @@ class FrtbSensitivities:
         issuer : str
             Issuer or reference-entity identifier.
         bucket : int
-            1-based CSR non-sec bucket (MAR21.51).
+            1-based CSR non-sec bucket (1..=18, MAR21.51).
         maturity : str
-            Option maturity label such as ``"1Y"``.
+            Option maturity on the 5-point MAR21 vega grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
         amount : float
             Base-currency P&L as volatility-scaled vega (sigma times dV/dsigma).
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``issuer`` is blank, ``bucket`` is outside 1..=18, ``maturity``
+            is not on the 5-point vega grid, or ``amount`` (or its accumulated
+            sum) is non-finite. Invalid calls leave stored state unchanged.
 
         Examples
         --------
@@ -443,16 +573,20 @@ class FrtbSensitivities:
         issuer : str
             Issuer or reference-entity identifier.
         bucket : int
-            1-based CSR non-sec bucket (MAR21.51).
+            1-based CSR non-sec bucket (1..=18, MAR21.51).
         cvr_up : float
             Curvature risk position under the upward spread shock, in base
             currency.
         cvr_down : float
             Curvature risk position under the downward spread shock, in base
             currency.
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``issuer`` is blank, ``bucket`` is outside 1..=18, or either
+            curvature value (or its accumulated sum) is non-finite. Invalid
+            calls leave stored state unchanged.
 
         Examples
         --------
@@ -471,17 +605,23 @@ class FrtbSensitivities:
         tranche : str
             Tranche or index identifier.
         bucket : int
-            1-based CSR sec-CTP bucket (MAR21.59).
+            1-based CSR sec-CTP bucket (1..=16, MAR21.59).
         tenor : str
-            Credit-spread tenor label such as ``"5Y"``.
+            Credit-spread tenor on the 5-point MAR21 CSR grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
         basis : str
-            Explicit spread curve identifier (bond/CDS) or commodity delivery
-            location. Equal labels identify the same basis for correlation.
+            Explicit spread curve identifier (bond/CDS). Equal labels identify
+            the same basis for correlation.
         amount : float
             Base-currency P&L per percentage-point spread move (100 times CS01).
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``tranche`` or ``basis`` is blank, ``bucket`` is outside 1..=16,
+            ``tenor`` is not on the 5-point CSR delta grid, or ``amount`` (or
+            its accumulated sum) is non-finite. Invalid calls leave stored state
+            unchanged.
 
         Examples
         --------
@@ -500,14 +640,19 @@ class FrtbSensitivities:
         tranche : str
             Tranche or index identifier.
         bucket : int
-            1-based CSR sec-CTP bucket (MAR21.59).
+            1-based CSR sec-CTP bucket (1..=16, MAR21.59).
         maturity : str
-            Option maturity label such as ``"1Y"``.
+            Option maturity on the 5-point MAR21 vega grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
         amount : float
             Base-currency P&L as volatility-scaled vega (sigma times dV/dsigma).
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``tranche`` is blank, ``bucket`` is outside 1..=16, ``maturity``
+            is not on the 5-point vega grid, or ``amount`` (or its accumulated
+            sum) is non-finite. Invalid calls leave stored state unchanged.
 
         Examples
         --------
@@ -526,14 +671,18 @@ class FrtbSensitivities:
         tranche : str
             Tranche or index identifier.
         bucket : int
-            1-based CSR sec-CTP bucket (MAR21.59).
+            1-based CSR sec-CTP bucket (1..=16, MAR21.59).
         cvr_up : float
             Curvature risk position under the upward spread shock.
         cvr_down : float
             Curvature risk position under the downward spread shock.
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``tranche`` is blank, ``bucket`` is outside 1..=16, or either
+            curvature value (or its accumulated sum) is non-finite. Invalid
+            calls leave stored state unchanged.
 
         Examples
         --------
@@ -552,17 +701,23 @@ class FrtbSensitivities:
         tranche : str
             Tranche identifier.
         bucket : int
-            1-based CSR sec non-CTP bucket (MAR21.64).
+            1-based CSR sec non-CTP bucket (1..=25, MAR21.64).
         tenor : str
-            Credit-spread tenor label such as ``"5Y"``.
+            Credit-spread tenor on the 5-point MAR21 CSR grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
         basis : str
-            Explicit spread curve identifier (bond/CDS) or commodity delivery
-            location. Equal labels identify the same basis for correlation.
+            Explicit spread curve identifier (bond/CDS). Equal labels identify
+            the same basis for correlation.
         amount : float
             Base-currency P&L per percentage-point spread move (100 times CS01).
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``tranche`` or ``basis`` is blank, ``bucket`` is outside 1..=25,
+            ``tenor`` is not on the 5-point CSR delta grid, or ``amount`` (or
+            its accumulated sum) is non-finite. Invalid calls leave stored state
+            unchanged.
 
         Examples
         --------
@@ -581,14 +736,19 @@ class FrtbSensitivities:
         tranche : str
             Tranche identifier.
         bucket : int
-            1-based CSR sec non-CTP bucket (MAR21.64).
+            1-based CSR sec non-CTP bucket (1..=25, MAR21.64).
         maturity : str
-            Option maturity label such as ``"1Y"``.
+            Option maturity on the 5-point MAR21 vega grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
         amount : float
             Base-currency P&L as volatility-scaled vega (sigma times dV/dsigma).
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``tranche`` is blank, ``bucket`` is outside 1..=25, ``maturity``
+            is not on the 5-point vega grid, or ``amount`` (or its accumulated
+            sum) is non-finite. Invalid calls leave stored state unchanged.
 
         Examples
         --------
@@ -607,14 +767,18 @@ class FrtbSensitivities:
         tranche : str
             Tranche identifier.
         bucket : int
-            1-based CSR sec non-CTP bucket (MAR21.64).
+            1-based CSR sec non-CTP bucket (1..=25, MAR21.64).
         cvr_up : float
             Curvature risk position under the upward spread shock.
         cvr_down : float
             Curvature risk position under the downward spread shock.
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``tranche`` is blank, ``bucket`` is outside 1..=25, or either
+            curvature value (or its accumulated sum) is non-finite. Invalid
+            calls leave stored state unchanged.
 
         Examples
         --------
@@ -633,12 +797,16 @@ class FrtbSensitivities:
         underlier : str
             Equity underlier or index identifier.
         bucket : int
-            1-based equity bucket (MAR21.72).
+            1-based equity bucket (1..=13, MAR21.72).
         amount : float
             Base-currency P&L per a relative 1% move in the underlier.
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``underlier`` is blank, ``bucket`` is outside 1..=13, or
+            ``amount`` (or its accumulated sum) is non-finite. Invalid calls
+            leave stored state unchanged.
 
         Examples
         --------
@@ -657,12 +825,16 @@ class FrtbSensitivities:
         underlier : str
             Equity underlier or index identifier.
         bucket : int
-            1-based equity bucket (MAR21.72).
+            1-based equity bucket (1..=13, MAR21.72).
         amount : float
             Base-currency P&L per 1 percentage point parallel repo-rate shift.
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``underlier`` is blank, ``bucket`` is outside 1..=13, or
+            ``amount`` (or its accumulated sum) is non-finite. Invalid calls
+            leave stored state unchanged.
 
         Examples
         --------
@@ -681,14 +853,18 @@ class FrtbSensitivities:
         ccy1 : Currency | str
             First currency in the FX pair.
         ccy2 : Currency | str
-            Second currency in the FX pair.
+            Second currency in the FX pair; must differ from ``ccy1``.
         amount : float
             Base-currency P&L per a relative 1% move in the exchange
             rate.
+
         Raises
         ------
         ValueError
-            If ``ccy1`` or ``ccy2`` is not a recognized ISO currency code.
+            If ``ccy1`` or ``ccy2`` is not a recognized ISO currency code,
+            ``ccy1 == ccy2``, the reciprocal pair ``(ccy2, ccy1)`` is already
+            recorded, or ``amount`` (or its accumulated sum) is non-finite.
+            Invalid calls leave stored state unchanged.
 
         Examples
         --------
@@ -707,18 +883,24 @@ class FrtbSensitivities:
         name : str
             Commodity identifier.
         bucket : int
-            1-based commodity bucket (MAR21.82).
+            1-based commodity bucket (1..=11, MAR21.82).
         tenor : str
-            Commodity tenor label such as ``"1Y"``.
+            Commodity tenor label on the 11-point MAR21.13 grid (``"0Y"`` for
+            spot delivery or ``"0.25Y"`` through ``"30Y"``).
         basis : str
-            Explicit spread curve identifier (bond/CDS) or commodity delivery
-            location. Equal labels identify the same basis for correlation.
+            Commodity delivery location. Equal labels identify the same basis
+            for correlation.
         amount : float
             Base-currency P&L per a relative 1% move in the commodity
             price.
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``name`` or ``basis`` is blank, ``bucket`` is outside 1..=11,
+            ``tenor`` is not on the 11-point commodity delta grid, or
+            ``amount`` (or its accumulated sum) is non-finite. Invalid calls
+            leave stored state unchanged.
 
         Examples
         --------
@@ -737,14 +919,19 @@ class FrtbSensitivities:
         name : str
             Commodity identifier.
         bucket : int
-            1-based commodity bucket (MAR21.82).
+            1-based commodity bucket (1..=11, MAR21.82).
         maturity : str
-            Option maturity label such as ``"1Y"``.
+            Option maturity on the 5-point MAR21 vega grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
         amount : float
             Base-currency P&L as volatility-scaled vega (sigma times dV/dsigma).
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``name`` is blank, ``bucket`` is outside 1..=11, ``maturity``
+            is not on the 5-point vega grid, or ``amount`` (or its accumulated
+            sum) is non-finite. Invalid calls leave stored state unchanged.
 
         Examples
         --------
@@ -763,14 +950,18 @@ class FrtbSensitivities:
         name : str
             Commodity identifier.
         bucket : int
-            1-based commodity bucket (MAR21.82).
+            1-based commodity bucket (1..=11, MAR21.82).
         cvr_up : float
             Curvature risk position under the upward price shock.
         cvr_down : float
             Curvature risk position under the downward price shock.
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+
+        Raises
+        ------
+        ValueError
+            If ``name`` is blank, ``bucket`` is outside 1..=11, or either
+            curvature value (or its accumulated sum) is non-finite. Invalid
+            calls leave stored state unchanged.
 
         Examples
         --------
@@ -788,19 +979,24 @@ class FrtbSensitivities:
 
         Parameters
         ----------
-        option_maturity : str
-            Option maturity label such as ``"1Y"``.
-        underlying_tenor : str
-            Underlying swap tenor label such as ``"5Y"``.
-        amount : float
-            Base-currency P&L as volatility-scaled vega (sigma times dV/dsigma).
         currency : Currency | str
             Currency or ISO code; identifies the shocked risk factor.
+        option_maturity : str
+            Option maturity on the 5-point MAR21 vega grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
+        underlying_tenor : str
+            Underlying swap tenor on the 5-point MAR21 vega grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
+        amount : float
+            Base-currency P&L as volatility-scaled vega (sigma times dV/dsigma).
 
         Raises
         ------
         ValueError
-            If ``currency`` is not a recognized ISO currency code.
+            If ``currency`` is not a recognized ISO currency code, either
+            tenor is not on the 5-point vega grid, or ``amount`` (or its
+            accumulated sum) is non-finite. Invalid calls leave stored state
+            unchanged.
         """
         ...
 
@@ -813,15 +1009,20 @@ class FrtbSensitivities:
         underlier : str
             Equity underlier or index identifier.
         bucket : int
-            1-based equity bucket (MAR21.72).
+            1-based equity bucket (1..=13, MAR21.72).
         maturity : str
-            Option maturity label such as ``"1Y"``.
+            Option maturity on the 5-point MAR21 vega grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
         amount : float
             Base-currency P&L as volatility-scaled vega (sigma times dV/dsigma).
 
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+        Raises
+        ------
+        ValueError
+            If ``underlier`` is blank, ``bucket`` is outside 1..=13,
+            ``maturity`` is not on the 5-point vega grid, or ``amount`` (or
+            its accumulated sum) is non-finite. Invalid calls leave stored
+            state unchanged.
         """
         ...
 
@@ -834,16 +1035,21 @@ class FrtbSensitivities:
         ccy1 : Currency | str
             First currency in the FX pair.
         ccy2 : Currency | str
-            Second currency in the FX pair.
+            Second currency in the FX pair; must differ from ``ccy1``.
         maturity : str
-            Option maturity label such as ``"1Y"``.
+            Option maturity on the 5-point MAR21 vega grid
+            (``"0.5Y"``, ``"1Y"``, ``"3Y"``, ``"5Y"``, ``"10Y"``).
         amount : float
             Base-currency P&L as volatility-scaled vega (sigma times dV/dsigma).
 
         Raises
         ------
         ValueError
-            If ``ccy1`` or ``ccy2`` is not a recognized ISO currency code.
+            If ``ccy1`` or ``ccy2`` is not a recognized ISO currency code,
+            ``ccy1 == ccy2``, the reciprocal pair ``(ccy2, ccy1)`` is already
+            recorded at any maturity, ``maturity`` is not on the 5-point vega
+            grid, or ``amount`` (or its accumulated sum) is non-finite.
+            Invalid calls leave stored state unchanged.
         """
         ...
 
@@ -853,19 +1059,21 @@ class FrtbSensitivities:
 
         Parameters
         ----------
-        cvr_up : float
-            Curvature risk position under the upward rate shock, in base
-            currency.
-        cvr_down : float
-            Curvature risk position under the downward rate shock, in base
-            currency.
         currency : Currency | str
             Currency or ISO code; identifies the shocked risk factor.
+        cvr_up : float
+            MAR21.5 loss-positive curvature risk position under the upward rate
+            shock, in base currency.
+        cvr_down : float
+            MAR21.5 loss-positive curvature risk position under the downward
+            rate shock, in base currency.
 
         Raises
         ------
         ValueError
-            If ``currency`` is not a recognized ISO currency code.
+            If ``currency`` is not a recognized ISO currency code or either
+            curvature value (or its accumulated sum) is non-finite. Invalid
+            calls leave stored state unchanged.
         """
         ...
 
@@ -878,15 +1086,18 @@ class FrtbSensitivities:
         underlier : str
             Equity underlier or index identifier.
         bucket : int
-            1-based equity bucket (MAR21.72).
+            1-based equity bucket (1..=13, MAR21.72).
         cvr_up : float
             Curvature risk position under the upward price shock.
         cvr_down : float
             Curvature risk position under the downward price shock.
 
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+        Raises
+        ------
+        ValueError
+            If ``underlier`` is blank, ``bucket`` is outside 1..=13, or either
+            curvature value (or its accumulated sum) is non-finite. Invalid
+            calls leave stored state unchanged.
         """
         ...
 
@@ -899,7 +1110,7 @@ class FrtbSensitivities:
         ccy1 : Currency | str
             First currency in the FX pair.
         ccy2 : Currency | str
-            Second currency in the FX pair.
+            Second currency in the FX pair; must differ from ``ccy1``.
         cvr_up : float
             Curvature risk position under the upward FX shock.
         cvr_down : float
@@ -908,7 +1119,10 @@ class FrtbSensitivities:
         Raises
         ------
         ValueError
-            If ``ccy1`` or ``ccy2`` is not a recognized ISO currency code.
+            If ``ccy1`` or ``ccy2`` is not a recognized ISO currency code,
+            ``ccy1 == ccy2``, the reciprocal pair ``(ccy2, ccy1)`` is already
+            recorded, or either curvature value (or its accumulated sum) is
+            non-finite. Invalid calls leave stored state unchanged.
         """
         ...
 
@@ -917,7 +1131,7 @@ class FrtbSensitivities:
 
         Parameters
         ----------
-        position : dict[str, Any]
+        position : DrcPosition | dict[str, Any]
             issuer, signed jtd_amount in reporting currency before LGD,
             rating_bucket (1..9), sector (sovereign, corporate, local_government),
             seniority (covered_bond, senior_unsecured, subordinated, equity),
@@ -948,9 +1162,11 @@ class FrtbSensitivities:
             other residual risk such as gap, correlation or behavioural risk
             (0.1% weight).
 
-        Notes
-        -----
-        This method does not raise; it updates stored state in place.
+        Raises
+        ------
+        ValueError
+            If ``instrument_id`` is blank or ``notional`` is non-finite.
+            Invalid calls leave stored state unchanged.
 
         Examples
         --------
@@ -1275,7 +1491,8 @@ class FrtbSbaResult(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``json`` is not valid JSON for the ``FrtbSbaResult`` shape.
+            If ``json`` is not valid JSON for the ``FrtbSbaResult`` shape or
+            contains unknown fields.
 
         Examples
         --------

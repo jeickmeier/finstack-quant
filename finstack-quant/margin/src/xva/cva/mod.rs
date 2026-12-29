@@ -31,13 +31,18 @@
 //! **MVA** — funding cost of posted initial margin (see [`crate::xva::mva`]):
 //!
 //! ```text
-//! MVA = Σᵢ s_im × IM_mid(tᵢ) × DF_mid(tᵢ) × S_joint_mid(tᵢ) × Δtᵢ
+//! MVA = ∫ s_im(t) × E[IM(t)] × DF(t) × S_own(t) × S_cp(t) dt
 //! ```
+//!
+//! integrated over the merged dated IM and funding-spread knot grid by
+//! sampling each curve on its own clock and applying exact 3-point
+//! Gauss-Legendre quadrature to the degree-5 product of linearly interpolated
+//! factors on each interval (`S_cp ≡ 1` in standalone `compute_mva`).
 //!
 //! **Total XVA** = CVA − DVA + FVA + MVA
 //!
-//! where `EPE_mid` and `DF_mid` are averaged over consecutive time points
-//! for O(Δt²) convergence.
+//! For CVA, DVA, and FVA, `EPE_mid`, `ENE_mid`, and `DF_mid` are averaged
+//! over consecutive time points for O(Δt²) convergence.
 //!
 //! Notation:
 //! - `R`, `R_own` = recovery rates (counterparty, own)
@@ -51,7 +56,6 @@
 //!
 //! - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
 //! - Green XVA: `docs/REFERENCES.md#green-xva`
-//! - BCBS 279 SA-CCR: `docs/REFERENCES.md#bcbs-279-saccr`
 
 mod calculator;
 #[cfg(test)]

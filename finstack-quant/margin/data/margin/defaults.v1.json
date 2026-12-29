@@ -17,8 +17,16 @@
       "repo_haircut": { "mpor_days": 2, "threshold": 0.0, "mta": 0.0, "segregated": false }
     },
     "cleared_settlement": {
+      "mta": 0.0,
       "rounding": 1.0,
       "settlement_lag": 0
+    },
+    "currency_overrides": {
+      "JPY": {
+        "vm_mta": 70000000.0,
+        "vm_rounding": 1000000.0,
+        "im_threshold": 7000000000.0
+      }
     }
   }
 }

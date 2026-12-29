@@ -4,8 +4,10 @@
 //! IM, SIMM parameters and collateral schedules. Values are loaded from
 //! embedded JSON assets and may be overlaid through
 //! [`finstack_quant_core::config::FinstackConfig`] using
-//! `"margin.registry.v1"`. CCP fallback settings are compile-time constants
-//! generated from `ccp_methodologies.v1.json` and cannot be overlaid.
+//! `"margin.registry.v1"`. CCP fallback settings and collateral asset-class
+//! defaults are compile-time constants generated from
+//! `ccp_methodologies.v1.json` and `collateral_schedules.v1.json` and cannot
+//! be overlaid.
 //!
 //! # Units And Conventions
 //!
@@ -22,7 +24,6 @@ mod simm_validation;
 #[cfg(test)]
 mod tests;
 mod types;
-mod validation;
 mod wire;
 
 pub(crate) use generated_defaults::{default_ccp_params, default_collateral_asset_class};

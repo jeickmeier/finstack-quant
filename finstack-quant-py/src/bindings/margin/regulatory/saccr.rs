@@ -104,17 +104,11 @@ impl PySaCcrTrade {
     }
 }
 
-impl PySaCcrTrade {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PySaCcrTrade,
     "SaCcrTrade",
-    module = "finstack_quant.margin._regulatory.saccr"
+    module = "finstack_quant.margin._regulatory.saccr",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrNettingSetConfig")]
@@ -278,6 +272,9 @@ py_getters!(PyEadResult("EadResult", module = "finstack_quant.margin._regulatory
     add_on_aggregate -> f64 = s.inner.add_on_aggregate;
     alpha -> f64 = s.inner.alpha;
     maturity_factor -> f64 = s.inner.maturity_factor;
+    pre_cap_ead -> f64 = s.inner.pre_cap_ead;
+    unmargined_cap -> Option<f64> = s.inner.unmargined_cap;
+    is_capped -> bool = s.inner.is_capped;
     add_on_by_asset_class -> PyResult<BTreeMap<String, f64>> = s
         .inner
         .add_on_by_asset_class
@@ -305,15 +302,9 @@ impl PyEadResult {
     }
 }
 
-impl PyEadResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyEadResult,
     "EadResult",
-    module = "finstack_quant.margin._regulatory.saccr"
+    module = "finstack_quant.margin._regulatory.saccr",
+    table = to_table
 );

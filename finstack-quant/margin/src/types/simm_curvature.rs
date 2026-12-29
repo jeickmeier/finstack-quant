@@ -1,6 +1,9 @@
 //! Expiry-resolved volatility risk used by historical SIMM curvature.
 
-use super::{SIMM_TENORS, SimmCreditSector, SimmRiskClass, commodity_bucket_id};
+use super::{
+    SIMM_CREDIT_TENORS, SIMM_TENORS, SimmCreditSector, SimmRiskClass, commodity_bucket_id,
+};
+use finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR;
 use finstack_quant_core::{Error, Result, currency::Currency};
 
 /// One volatility-weighted vega input before SIMM curvature scaling.
@@ -74,7 +77,7 @@ impl SimmCurvatureSensitivity {
                 if !self
                     .risk_tenor
                     .as_deref()
-                    .is_some_and(|t| ["1Y", "2Y", "3Y", "5Y", "10Y"].contains(&t))
+                    .is_some_and(|t| SIMM_CREDIT_TENORS.contains(&t))
                 {
                     return Err(invalid("credit risk_tenor must be 1Y, 2Y, 3Y, 5Y or 10Y"));
                 }
@@ -123,10 +126,10 @@ pub(crate) fn fx_pair(value: &str) -> Result<(Currency, Currency)> {
 pub(crate) fn tenor_days(tenor: &str) -> Option<f64> {
     Some(match tenor {
         "2W" => 14.0,
-        "1M" => 365.0 / 12.0,
-        "3M" => 365.0 / 4.0,
-        "6M" => 365.0 / 2.0,
-        "1Y" => 365.0,
+        "1M" => CALENDAR_DAYS_PER_YEAR / 12.0,
+        "3M" => CALENDAR_DAYS_PER_YEAR / 4.0,
+        "6M" => CALENDAR_DAYS_PER_YEAR / 2.0,
+        "1Y" => CALENDAR_DAYS_PER_YEAR,
         "2Y" => 730.0,
         "3Y" => 1095.0,
         "5Y" => 1825.0,

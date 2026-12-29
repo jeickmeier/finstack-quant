@@ -338,13 +338,15 @@ impl SaCcrNettingSetConfig {
 
 /// SA-CCR Exposure at Default result.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EadResult {
     /// Exposure at Default: `alpha * (RC + PFE)`, capped for margined sets
-    /// at the same netting set calculated without a margin agreement.
+    /// at the same netting set calculated on an unmargined basis (excluding
+    /// collected variation margin while retaining NICA and posted collateral).
     pub ead: f64,
-    /// Replacement cost component.
+    /// Replacement cost component (pre-cap for margined sets).
     pub rc: f64,
-    /// Potential future exposure component.
+    /// Potential future exposure component (pre-cap for margined sets).
     pub pfe: f64,
     /// PFE multiplier (accounts for over-collateralization).
     pub multiplier: f64,
@@ -356,6 +358,19 @@ pub struct EadResult {
     pub alpha: f64,
     /// Maturity factor applied.
     pub maturity_factor: f64,
+    /// Pre-cap Exposure at Default (`alpha * (RC + PFE)`), equal to `ead` for
+    /// unmargined netting sets and before applying the unmargined cap for
+    /// margined netting sets.
+    pub pre_cap_ead: f64,
+    /// Unmargined EAD cap for margined netting sets (computed without
+    /// collected variation margin while retaining NICA and posted collateral
+    /// per Basel CRE52.10/23), or `None` for unmargined netting sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unmargined_cap: Option<f64>,
+    /// Whether the unmargined EAD cap strictly reduced `ead` below
+    /// `pre_cap_ead` (`unmargined_cap < pre_cap_ead`). Always `false` for
+    /// unmargined netting sets.
+    pub is_capped: bool,
     /// Policy metadata stamped by the computing layer: numeric mode, active
     /// rounding context, any applied FX policy, and the parallel-execution
     /// flag.
@@ -389,16 +404,17 @@ impl SaCcrTrade {
     /// without an obvious failure signal; this validator catches that
     /// class of caller bug up front.
     ///
-    /// Checks performed per BCBS 279 ¶104–112:
+    /// Checks performed per BCBS 279 ¶104–112 and CRE52.34:
     ///
-    /// 1. All numeric fields (`notional`, `direction`, `supervisory_delta`,
+    /// 1. `start_date` must be on or before `end_date` (same-day allowed).
+    /// 2. All numeric fields (`notional`, `direction`, `supervisory_delta`,
     ///    `mtm`) must be finite.
-    /// 2. `direction` must be strictly nonzero (treated as long > 0 / short < 0).
-    /// 3. `supervisory_delta` ∈ [-1, +1].
-    /// 4. **Linear trades** (`is_option = false`): `supervisory_delta` must be
+    /// 3. `direction` must be strictly nonzero (treated as long > 0 / short < 0).
+    /// 4. `supervisory_delta` ∈ [-1, +1].
+    /// 5. **Linear trades** (`is_option = false`): `supervisory_delta` must be
     ///    ±1 (within 1e-6 tolerance) AND `sign(supervisory_delta) ==
     ///    sign(direction)` per BCBS 279 ¶111.
-    /// 5. **Options**: `supervisory_delta` must be nonzero and sign-consistent
+    /// 6. **Options**: `supervisory_delta` must be nonzero and sign-consistent
     ///    with `option_type` per BCBS 279 ¶112:
     ///       * `CallLong` / `PutShort` → positive
     ///       * `CallShort` / `PutLong` → negative
@@ -429,6 +445,13 @@ impl SaCcrTrade {
         }
 
         let id = self.trade_id.as_str();
+
+        if self.start_date > self.end_date {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "SA-CCR trade {id}: start_date ({}) must be on or before end_date ({})",
+                self.start_date, self.end_date
+            )));
+        }
 
         validate_finite_trade_value(id, "notional", self.notional)?;
         validate_finite_trade_value(id, "direction", self.direction)?;
@@ -732,5 +755,40 @@ mod validate_tests {
             err.to_string().contains("unknown field"),
             "expected unknown-field serde error: {err}"
         );
+    }
+
+    #[test]
+    fn rejects_reversed_start_and_end_dates() {
+        let mut ir = linear_long();
+        ir.start_date = d(2030, 1, 16);
+        ir.end_date = d(2030, 1, 15);
+        let err = ir
+            .validate()
+            .expect_err("IR start_date > end_date must be rejected");
+        assert!(
+            err.to_string().contains("start_date"),
+            "expected start_date validation message: {err}"
+        );
+
+        let mut fx = linear_long();
+        fx.trade_id = "FX-REV".into();
+        fx.asset_class = SaCcrAssetClass::Fx;
+        fx.start_date = d(2026, 6, 1);
+        fx.end_date = d(2026, 1, 15);
+        let fx_err = fx
+            .validate()
+            .expect_err("FX start_date > end_date must be rejected");
+        assert!(
+            fx_err.to_string().contains("FX-REV") && fx_err.to_string().contains("start_date"),
+            "expected trade id and start_date message: {fx_err}"
+        );
+    }
+
+    #[test]
+    fn accepts_same_day_start_and_end_date() {
+        let mut t = linear_long();
+        t.start_date = d(2025, 1, 15);
+        t.end_date = d(2025, 1, 15);
+        t.validate().expect("same-day start and end date valid");
     }
 }

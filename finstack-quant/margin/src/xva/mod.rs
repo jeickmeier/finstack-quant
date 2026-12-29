@@ -24,10 +24,9 @@
 //! - Gregory XVA Challenge: `docs/REFERENCES.md#gregory-xva-challenge`
 //! - Green XVA: `docs/REFERENCES.md#green-xva`
 //! - ISDA 2002 Master Agreement: `docs/REFERENCES.md#isda-2002-master-agreement`
-//! - BCBS 279 SA-CCR: `docs/REFERENCES.md#bcbs-279-saccr`
 
-pub mod cva;
 /// CVA, DVA, FVA, MVA aggregation, and bilateral-XVA integration formulas.
+pub mod cva;
 mod dated;
 pub mod mva;
 /// Shared XVA configuration and result container types.

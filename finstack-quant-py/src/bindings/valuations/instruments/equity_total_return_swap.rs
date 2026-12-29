@@ -53,7 +53,7 @@ py_builder_setters!(PyEquityTotalReturnSwapBuilder("EquityTotalReturnSwapBuilder
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.past_fixings(value);
     margin_spec(value: &Bound<'_, PyAny>) {
-        let value = py_to_serde(value.py(), value, "margin_spec")?;
+        let value = crate::bindings::margin::types::extract_opt_otc_margin_spec(value)?;
     } => |b| b.margin_spec_opt(value);
     dividend_tax_rate(value: f64) => |b| b.dividend_tax_rate(value);
     dividend_settlement(value: &Bound<'_, PyAny>) {

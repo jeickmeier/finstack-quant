@@ -149,8 +149,6 @@ HAND_WRITTEN_TYPED_DICTS: dict[tuple[str, str], str] = {
     ("margin/_regulatory/frtb.pyi", "_DrcPositionFields"): _RETURNED,
     (_XVA, "_ExposureDiagnosticsFields"): _EXPOSURE_KWARGS,
     (_XVA, "_ExposureProfileFields"): _EXPOSURE_KWARGS,
-    (_XVA, "_ExternalExposureBasis"): _RETURNED_TOO,
-    (_XVA, "_SimulatedExposureBasis"): _RETURNED_TOO,
     (_XVA, "_MvaInterval"): _RETURNED,
     (_XVA, "_MvaPoint"): _RETURNED,
     ("models/volatility/_volatility_arbitrage.pyi", "_ArbitrageViolation"): _RETURNED,

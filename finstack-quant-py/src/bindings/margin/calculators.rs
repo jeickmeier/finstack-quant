@@ -1,5 +1,6 @@
 //! Python wrappers for margin calculators (VM + IM result types).
 
+use super::frame::money;
 use super::types::{PyCsaSpec, PyImMethodology};
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
@@ -48,17 +49,11 @@ py_py_getters!(PyVmResult("VmResult", module = "finstack_quant.margin._calculato
     settlement_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.settlement_date);
 });
 
-impl PyVmResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyVmResult,
     "VmResult",
-    module = "finstack_quant.margin._calculators"
+    module = "finstack_quant.margin._calculators",
+    table = to_table
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator")]
@@ -76,7 +71,7 @@ fn extract_dated_exposures(
 ) -> PyResult<Vec<(finstack_quant_core::dates::Date, Money)>> {
     super::frame::dated_pairs_from_series_or_list(obj)?
         .into_iter()
-        .map(|(date, amount)| Ok((date, Money::new(amount, currency).map_err(core_to_py)?)))
+        .map(|(date, amount)| Ok((date, money(amount, currency)?)))
         .collect()
 }
 
@@ -104,8 +99,8 @@ impl PyVmCalculator {
         as_of: &Bound<'_, PyAny>,
     ) -> PyResult<PyVmResult> {
         let ccy = extract_currency(currency)?;
-        let exp = Money::new(exposure, ccy).map_err(core_to_py)?;
-        let posted = Money::new(posted_collateral, ccy).map_err(core_to_py)?;
+        let exp = money(exposure, ccy)?;
+        let posted = money(posted_collateral, ccy)?;
         let as_of = py_to_date(as_of)?;
         let result = self
             .inner
@@ -124,7 +119,7 @@ impl PyVmCalculator {
     ) -> PyResult<PyArrowTable> {
         let currency = self.inner.get_csa().base_currency;
         let exposures = extract_dated_exposures(exposures, currency)?;
-        let initial = Money::new(initial_collateral, currency).map_err(core_to_py)?;
+        let initial = money(initial_collateral, currency)?;
         let table = py
             .detach(|| {
                 let calls = self.inner.generate_margin_calls(&exposures, initial)?;
@@ -221,17 +216,11 @@ impl PyImResult {
     }
 }
 
-impl PyImResult {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyImResult,
     "ImResult",
-    module = "finstack_quant.margin._calculators"
+    module = "finstack_quant.margin._calculators",
+    table = to_table
 );
 
 /// Register calculator classes.
