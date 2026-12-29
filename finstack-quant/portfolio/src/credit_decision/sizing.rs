@@ -628,7 +628,8 @@ pub(super) fn measure(
         row.rating_room = group_room("rating_cap", &ratings, &p.rating, m.rating_cap)?;
     }
     let funded = neumaier_sum(positions.iter().map(|p| p.funded))?;
-    let cash = Limits::room(capital, funded)?;
+    // Rounding excuses overspending but must not erase a small positive balance.
+    let cash = Limits::room(capital, funded)?.max(capital - funded);
     let traded = neumaier_sum(closing.iter().map(|c| c.traded))?;
     let turnover = traded / capital;
     let trade_cost = neumaier_sum(

@@ -288,6 +288,28 @@ fn rank_mutually_exclusive_opportunities_and_resolve_ties_by_id() {
 }
 
 #[test]
+fn cash_small_against_capital_still_meets_its_floor() {
+    // One unit is left uninvested, exactly the floor.
+    let mut spec = study();
+    spec.capital = 1e15;
+    spec.positions.truncate(1);
+    let p = &mut spec.positions[0];
+    p.funded = 999_999_999_999_999.0;
+    p.min_funded = p.funded;
+    p.max_funded = p.funded;
+    let m = &mut spec.limits;
+    m.cash_floor = 1.0;
+    m.parent_cap = 1.0;
+    m.loss_limit = 1e15;
+    m.stress_limit = 1e15;
+    m.committed_limit = 1e15;
+    assert_eq!(credit_allocation(&spec).unwrap().before.cash, 1.0);
+    spec.limits.cash_floor = 2.0;
+    let error = credit_allocation(&spec).unwrap_err().to_string();
+    assert!(error.contains("cash_floor"), "{error}");
+}
+
+#[test]
 fn rounding_alone_cannot_create_room_or_expected_profit() {
     let mut spec = study();
     spec.positions[1].return_before_loss = 0.10;
