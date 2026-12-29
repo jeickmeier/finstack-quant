@@ -159,7 +159,7 @@ impl Check for CapexReconciliation {
 
                 findings.push(CheckFinding {
                     check_id: self.id().to_string(),
-                    severity: Severity::Warning,
+                    severity: Severity::Error,
                     message: format!(
                         "CF capex ({capex_cf:.2}) != PPE additions ({ppe_add:.2}) + \
                          intangible additions ({intangible_add:.2}) = {expected:.2} \

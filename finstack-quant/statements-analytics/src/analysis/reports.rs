@@ -346,7 +346,7 @@ pub(crate) fn trailing_sum_at(
 ) -> finstack_quant_statements::Result<Option<f64>> {
     // A node with no value at the target has no trailing sum, whatever the
     // plan; only a window over present data needs the plan.
-    if crate::cell_float(results, node_id, at).is_none() {
+    if crate::cell_value(results, node_id, at).is_none() {
         return Ok(None);
     }
     let Ok(unit) = super::units::node_unit_at(results, node_id, at) else {
@@ -366,12 +366,9 @@ pub(crate) fn trailing_sum_at(
         if super::units::node_unit_at(results, node_id, period).ok() != Some(unit) {
             return Ok(None);
         }
-        let Some(value) = crate::cell_float(results, node_id, period) else {
+        let Some(value) = crate::cell_value(results, node_id, period) else {
             return Ok(None);
         };
-        if !value.is_finite() {
-            return Ok(None);
-        }
         total += value;
     }
     Ok(total.is_finite().then_some(total))
@@ -387,7 +384,7 @@ fn leverage_at(
     if super::units::validate_matching_units(results, debt_node, ebitda_node, at).is_err() {
         return Ok(None);
     }
-    let Some(debt) = crate::cell_float(results, debt_node, at) else {
+    let Some(debt) = crate::cell_value(results, debt_node, at) else {
         return Ok(None);
     };
     let Some(ebitda) = trailing_sum_at(results, ebitda_node, at)? else {
@@ -409,8 +406,8 @@ fn net_leverage_at(
         return Ok(None);
     }
     let (Some(debt), Some(cash)) = (
-        crate::cell_float(results, debt_node, at),
-        crate::cell_float(results, cash_node, at),
+        crate::cell_value(results, debt_node, at),
+        crate::cell_value(results, cash_node, at),
     ) else {
         return Ok(None);
     };
@@ -478,7 +475,7 @@ fn fcf_to_debt_at(
     if super::units::validate_matching_units(results, fcf_node, debt_node, at).is_err() {
         return Ok(None);
     }
-    let Some(debt) = crate::cell_float(results, debt_node, at) else {
+    let Some(debt) = crate::cell_value(results, debt_node, at) else {
         return Ok(None);
     };
     let Some(ttm_fcf) = trailing_sum_at(results, fcf_node, at)? else {

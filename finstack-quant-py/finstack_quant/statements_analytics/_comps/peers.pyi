@@ -406,17 +406,20 @@ class PeerSet:
     """
     A subject company alongside its comparison peers.
 
-    The constructor stores the supplied values and does not raise.
-
     Parameters
     ----------
     subject : CompanyMetrics | dict
         The company being evaluated (typed or serde dict).
     peers : list[CompanyMetrics | dict]
-        Peer companies.
+        Peer companies with unique IDs distinct from the subject's ID.
     period_basis : str
         ``"ltm"``, ``"ntm"`` or a custom label such as ``"FY2025E"``.
         Required: Rust ``PeerSet`` has no default period basis.
+
+    Raises
+    ------
+    ValueError
+        If a company is malformed or a peer ID is repeated or equals the subject ID.
 
     Examples
     --------
@@ -437,7 +440,8 @@ class PeerSet:
         Raises
         ------
         ValueError
-            If ``subject`` or a universe entry is not valid company metrics.
+            If ``subject`` or a universe entry is not valid company metrics,
+            or a non-subject candidate ID is repeated.
 
         Parameters
         ----------
@@ -499,7 +503,7 @@ class PeerSet:
         KeyError
             If ``subject_id`` is not present.
         ValueError
-            If a cell is neither numeric, string, nor missing.
+            If a company ID is repeated or a cell is neither numeric, string, nor missing.
 
         Examples
         --------

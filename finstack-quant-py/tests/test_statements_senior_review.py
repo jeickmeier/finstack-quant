@@ -86,12 +86,12 @@ def test_precomputed_checks_cannot_relabel_explicit_money_as_scalar() -> None:
         ],
     )
     with pytest.raises(ValueError, match="incompatible units"):
-        run_checks(model, suite, results)
+        run_checks(model, "full_snapshot", suite, results)
     result_payload = json.loads(results.to_json())
     assert result_payload["node_value_types"]["assets"] == {"type": "monetary", "currency": "USD"}
     result_payload["node_value_types"] = {node: {"type": "scalar"} for node in model_payload["nodes"]}
     with pytest.raises(ValueError, match="result units"):
-        run_checks(model, suite, s.StatementResult.from_json(json.dumps(result_payload)))
+        run_checks(model, "full_snapshot", suite, s.StatementResult.from_json(json.dumps(result_payload)))
 
 
 # USD-SOFR-3M, modified following. In 2025 fixed receives 181/360 of
@@ -310,7 +310,7 @@ def test_accounting_overflow_is_an_error_without_invalid_numbers() -> None:
     # An unrepresentable sum is an execution error: no verdict and no
     # non-finite number is published.
     with pytest.raises(ValueError, match="cannot be represented"):
-        run_checks(model, suite)
+        run_checks(model, "full_snapshot", suite)
 
 
 def test_bundled_earnings_use_reported_costs_and_add_da_back_once() -> None:

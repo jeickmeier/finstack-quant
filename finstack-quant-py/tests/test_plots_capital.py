@@ -101,7 +101,7 @@ def test_relative_value_keeps_missing_peer_multiples_and_uses_engine_fit() -> No
         return sa.CompanyMetrics(name, {"leverage": lev, "oas_bp": spread, "enterprise_value": ev, "ebitda": 100})
 
     peers = [company("A", 1, 100, 900), company("B", 3, 310, 1100), company("C", 2, 200, 1200)]
-    peers.append(sa.CompanyMetrics("C", {"oas_bp": 250}))
+    peers.append(sa.CompanyMetrics("D", {"oas_bp": 250}))
     matrix = {
         "label": "OAS vs leverage",
         "y_extractor": {"named": "oas_bp"},
@@ -117,7 +117,7 @@ def test_relative_value_keeps_missing_peer_multiples_and_uses_engine_fit() -> No
     assert list(line.get_xdata()) == [1, 2, 2.5, 3]
     assert list(line.get_ydata()) == pytest.approx([p.fitted_y for p in sorted(dim.points, key=lambda p: p.x)])
     assert report.plot("ev_ebitda", ax=dots) is dots
-    assert dots.get_yticklabels()[-1].get_text() == "C · n/a"
+    assert dots.get_yticklabels()[-1].get_text() == "D · n/a"
     assert list(dots.lines[0].get_xdata()) == [11.0, 11.0]
     with pytest.raises(ValueError, match="No company"):
         report.plot("pe", ax=dots)

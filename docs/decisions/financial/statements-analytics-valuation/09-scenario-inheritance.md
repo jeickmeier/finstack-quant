@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-VALUATION-09: Statement scenario inheritance, overrides and comparison tables
 
 - **Decision status:** Accepted for the full scenario inheritance and comparison contract (2026-11-15).
-- **Implementation status:** Reconciliation pending.
+- **Implementation status:** Partially reconciled. A child's model-wide entry supersedes parent period-specific entries for that node; the child's own period-specific entries still take precedence. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
 - **Validation status:** Existing evidence mapped. Independent qualification pending.
 - **Audit date/source revision:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Scope:** [Inventory](README.md); [source coverage](coverage.json).

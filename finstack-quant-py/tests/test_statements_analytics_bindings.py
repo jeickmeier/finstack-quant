@@ -100,11 +100,11 @@ class TestRunChecks:
     )
     def test_incomplete_model_returns_typed_findings(
         self,
-        run_suite: Callable[[statements.FinancialModelSpec], statements.CheckReport],
+        run_suite: Callable[[statements.FinancialModelSpec, str], statements.CheckReport],
         missing_check: str,
         missing_node: str,
     ) -> None:
-        report = run_suite(_model())
+        report = run_suite(_model(), "full_snapshot")
         assert isinstance(report, statements.CheckReport)
         assert report.outcome == "incomplete"
         assert any(f.check_id == missing_check and missing_node in f.nodes for f in report.findings)
@@ -126,7 +126,7 @@ class TestRunChecks:
                 }
             ],
         }
-        report = run_checks(_model(), spec)
+        report = run_checks(_model(), "full_snapshot", spec)
         assert isinstance(report, statements.CheckReport)
         assert report.total_checks == 1
         assert "revenue_positive" in report.to_json()
@@ -155,13 +155,44 @@ class TestRunChecks:
         results = statements.Evaluator().evaluate(negative)
 
         # Supplied results are used as they are, for the model they came from.
-        report = run_checks(negative, spec, results)
+        report = run_checks(negative, "full_snapshot", spec, results)
         assert report.has_errors()
         assert report.outcome == "fail"
 
         # Results of another model are not a verified run of this one.
         with pytest.raises(ValueError, match="not a verified run"):
-            run_checks(_model(), spec, results)
+            run_checks(_model(), "full_snapshot", spec, results)
+
+    def test_dated_check_replays_only_available_observations(self) -> None:
+        builder = statements.ModelBuilder("check-replay")
+        builder.periods("2025Q1..Q2", "2025Q2")
+        builder.value("revenue", [("2025Q1", 100.0), ("2025Q2", 125.0)])
+        builder.availability_dates("revenue", [("2025Q1", "2025-04-25"), ("2025Q2", "2025-07-25")])
+        builder.source_snapshot("quarterly-releases")
+        model = builder.build()
+        spec = {
+            "name": "dated check",
+            "formula_checks": [
+                {
+                    "id": "revenue_positive",
+                    "name": "Revenue must be positive",
+                    "category": "internal_consistency",
+                    "severity": "error",
+                    "mode": "predicate",
+                    "scope": "all_periods",
+                    "formula": "revenue > 0",
+                    "message_template": "Revenue not positive in {period}",
+                }
+            ],
+        }
+        report = run_checks(model, "2025-04-25", spec)
+        assert report.outcome == "incomplete"
+        assert [finding.period for finding in report.findings] == ["2025Q2"]
+        assert run_checks(model, "2025-07-25", spec).outcome == "pass"
+
+        full = statements.Evaluator().evaluate(model)
+        with pytest.raises(ValueError, match="cutoff"):
+            run_checks(model, "2025-04-25", spec, full)
 
 
 class TestCorporateAnalysis:

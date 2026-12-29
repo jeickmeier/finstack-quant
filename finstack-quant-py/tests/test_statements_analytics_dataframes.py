@@ -480,7 +480,7 @@ def test_exposure_to_dataframe_is_one_row() -> None:
     assert row["id"] == "loan-1"
     assert row["ead"] == pytest.approx(1_000_000.0)
     assert row["undrawn"] == pytest.approx(0.0)
-    assert row["ccf"] == pytest.approx(0.75)
+    assert pd.isna(row["ccf"])
     assert row["lgd"] == pytest.approx(0.4)
     assert row["days_past_due"] == 45
 

@@ -1315,6 +1315,7 @@
     "accrued_interest",
     "commitment",
     "debt_balance",
+    "distress_cash",
     "fee_rebates",
     "fees",
     "funding_principal",
@@ -9064,7 +9065,12 @@
   ],
   "TestLaw": [],
   "ThetaDayBasis": [],
-  "ThreeStatementPolicy": ["config", "opening_cash", "opening_retained_earnings"],
+  "ThreeStatementPolicy": [
+    "config",
+    "opening_cash",
+    "opening_dividends_payable",
+    "opening_retained_earnings"
+  ],
   "ThresholdDirection": [],
   "ThresholdFit": [
     "candidates",

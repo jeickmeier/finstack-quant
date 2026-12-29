@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-CREDIT-13: SICR comparison, default backstops and probationary curing
 
 - Decision status: **Accepted for the full impairment staging and cure contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
+- Implementation status: **Partially reconciled.** An exact zero origination PD skips the relative trigger without disabling the absolute trigger. With the notch trigger enabled, a rating absent from the staging scale, or only one of the two ratings, is rejected rather than read as no deterioration. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
 - Validation status: **Existing evidence mapped. Independent qualification pending**.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

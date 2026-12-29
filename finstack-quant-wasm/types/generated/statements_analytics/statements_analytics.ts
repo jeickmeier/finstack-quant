@@ -151,6 +151,11 @@ export type ReversionMethod =
   | {
       linear: {
         /**
+         * Positive boundary-hazard lookback in years, ending at forecast
+         * close and no longer than the forecast horizon.
+         */
+        lookback_years: number;
+        /**
          * Reversion period in years (e.g., 1.0 = 1-year linear fade).
          */
         reversion_years: number;
@@ -164,7 +169,7 @@ export type CompanyId = string;
 /**
  * Why a [`RelativeValueReport`] has no composite score.
  */
-export type CompositeExclusion = "no_dimensions" | "no_usable_dimension" | "non_finite_score";
+export type CompositeExclusion = "no_dimensions" | "no_usable_dimension" | "incomplete_dimensions" | "non_finite_score";
 /**
  * Status of a corkscrew validation run.
  */
@@ -1344,51 +1349,49 @@ export interface CapitalStructureSummaryConfig {
  */
 export interface CeclConfig {
   /**
-   * Time bucket width in years (same as IFRS 9). Default: 0.25.
+   * Time bucket width in years (same as IFRS 9).
    * Must be finite and at least 0.0001 years (at most one million buckets
    * for the maximum supported 100-year maturity).
    */
-  bucket_width_years?: number;
+  bucket_width_years: number;
   /**
-   * Whether expected losses are discounted at the exposure EIR. Default:
-   * true for continuity with the existing PD-LGD-EAD implementation.
+   * Whether expected losses are discounted at the exposure EIR.
    */
-  discount_expected_losses?: boolean;
+  discount_expected_losses: boolean;
   /**
    * Reasonable and supportable (R&S) forecast period in years.
    * Beyond this horizon, PD reverts to historical average.
    * Typical range: 1-3 years.
    */
-  forecast_horizon_years?: number;
+  forecast_horizon_years: number;
   /**
    * Historical long-run annual PD used after the R&S period.
    */
-  historical_annual_pd?: number;
+  historical_annual_pd: number;
   /**
    * DPD threshold at or above which an exposure is treated as
-   * credit-impaired under CECL. Default: 90.
+   * credit-impaired under CECL.
    */
-  impaired_dpd_threshold?: number;
+  impaired_dpd_threshold: number;
   /**
    * Whether objective qualitative default evidence triggers the
-   * credit-impaired CECL shortcut. Default: true.
+   * credit-impaired CECL shortcut.
    */
-  impaired_qualitative_triggers_enabled?: boolean;
+  impaired_qualitative_triggers_enabled: boolean;
   /**
    * Expected time to recovery / resolution for credit-impaired exposures,
    * in years. Impaired allowance is current EAD less expected recovery
    * `(1 - LGD) * EAD`, discounted to this horizon when discounting is enabled.
-   * Default: 1.0.
    */
-  impaired_time_to_recovery_years?: number;
+  impaired_time_to_recovery_years: number;
   /**
    * CECL methodology selection.
    */
-  methodology?: CeclMethodology;
+  methodology: CeclMethodology;
   /**
    * Reversion method: how PD transitions from R&S to historical.
    */
-  reversion_method?: ReversionMethod;
+  reversion_method: ReversionMethod;
   /**
    * Average annual net charge-off rate (decimal) for the WARM method.
    * Required when `methodology == CeclMethodology::Warm`; rejected otherwise.
@@ -3627,7 +3630,7 @@ export interface EclConfig {
    * Must be finite and at least 0.0001 years, limiting a 100-year
    * exposure to one million buckets. Default: quarterly (0.25).
    */
-  bucket_width_years?: number;
+  bucket_width_years: number;
   /**
    * Downturn LGD adjuster applied when `lgd_type == `[`LgdType::Downturn`].
    */
@@ -3636,7 +3639,7 @@ export interface EclConfig {
    * LGD methodology label; see [`LgdType`] for the formulas each variant
    * applies and the companion field it requires.
    */
-  lgd_type?: LgdType;
+  lgd_type: LgdType;
   /**
    * Cycle-average LGD used when `lgd_type == `[`LgdType::ThroughTheCycle`].
    */
@@ -3814,10 +3817,10 @@ export interface ExplanationStep {
 export interface Exposure {
   /**
    * Credit-conversion factor applied to [`Self::undrawn`], as a decimal
-   * in `[0, 1]`. Default [`DEFAULT_REVOLVER_CCF`] (0.75, Basel IRB
-   * revolver). Unused when `undrawn` is zero.
+   * in `[0, 1]`. Required when `undrawn` is positive; may be omitted
+   * when nothing is undrawn.
    */
-  ccf?: number;
+  ccf?: number | null;
   /**
    * Number of consecutive performing periods since last Stage 2/3
    * classification. Used for curing logic. Default `0` (no cure history).
@@ -4352,6 +4355,12 @@ export interface ThreeStatementPolicy {
    * roll-forward is unevaluated without it.
    */
   opening_cash?: _common.DatedOpening | null;
+  /**
+   * Dividends payable at the start of the model's first period. When the
+   * model has `dividends_payable`, the dividend reconciliation does not
+   * compare the first period without it.
+   */
+  opening_dividends_payable?: _common.DatedOpening | null;
   /**
    * Opening retained earnings at the start of the model's first period.
    * The retained-earnings reconciliation is unevaluated without it.
@@ -5634,9 +5643,9 @@ export interface ScenarioDefinition {
    *
    * A per-period override applies only to the named forecast period and
    * takes precedence over a model-wide `overrides` entry for the same node
-   * in that period. Across a parent chain the child's per-period value wins
-   * for that (node, period), but a child's model-wide override does not
-   * clear a parent's per-period overrides for other periods.
+   * in that period within the same scenario. A child's model-wide override
+   * replaces all inherited overrides for that node; the child's per-period
+   * entries may then override particular forecast periods.
    */
   period_overrides?: {
     [k: string]: {
@@ -5739,7 +5748,8 @@ export interface ScorecardConfig {
    */
   metrics?: ScorecardMetric[];
   /**
-   * Minimum acceptable rating (optional)
+   * Minimum acceptable rating. A complete grade below it fails the
+   * scorecard but remains available for diagnostics.
    */
   min_rating?: string | null;
   /**
@@ -5793,8 +5803,8 @@ export interface ScorecardMetric {
 export interface ScorecardReport {
   /**
    * Structured output (rating, total_score, metric_scores, rating_scale).
-   * With no usable positive-weight evidence, rating and total_score are
-   * null, partial is true, and status is Failed.
+   * With incomplete positive-weight evidence or a metric execution failure,
+   * rating and total_score are null, partial is true, and status is Failed.
    */
   data?: {
     [k: string]: unknown;
@@ -5900,7 +5910,7 @@ export interface StagingConfig {
    * GL on default uses a 3-month probation for Stage 2 → 1 (see
    * EBA/GL/2016/07 §32).
    */
-  cure_periods_stage2_to_1?: number;
+  cure_periods_stage2_to_1: number;
   /**
    * Curing configuration: minimum consecutive performing periods
    * required to move from Stage 3 to Stage 2. Default: 12.
@@ -5910,35 +5920,35 @@ export interface StagingConfig {
    * your internal policy uses a shorter probation, override this
    * field explicitly.
    */
-  cure_periods_stage3_to_2?: number;
+  cure_periods_stage3_to_2: number;
   /**
    * DPD threshold for Stage 2 backstop (IFRS 9 B5.5.19 rebuttable
    * presumption). Default: 30.
    */
-  dpd_stage2_threshold?: number;
+  dpd_stage2_threshold: number;
   /**
    * DPD threshold for Stage 3 (absolute backstop). Default: 90.
    */
-  dpd_stage3_threshold?: number;
+  dpd_stage3_threshold: number;
   /**
    * Absolute PD increase threshold for SICR (e.g., 0.01 = 1 pp).
    * If the lifetime PD has increased by more than this amount since
    * origination, the exposure is classified as Stage 2.
    */
-  pd_delta_absolute?: number;
+  pd_delta_absolute: number;
   /**
    * Relative PD increase threshold for SICR (e.g., 2.0 = PD doubled).
    * `Some(threshold)` applies current_pd / origination_pd > threshold;
    * the threshold must be finite and non-negative. `None` disables this
-   * trigger. Positive current PD against zero origination PD is undefined
-   * and errors when this trigger is enabled; both PDs zero mean no increase.
+   * trigger. Zero origination PD makes this test inapplicable without
+   * disabling the absolute test.
    * Default: `Some(2.0)`.
    */
-  pd_delta_relative?: number | null;
+  pd_delta_relative: number | null;
   /**
    * Whether any qualitative SICR flag triggers Stage 2.
    */
-  qualitative_triggers_enabled?: boolean;
+  qualitative_triggers_enabled: boolean;
   /**
    * Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):
    * external credit rating downgrade as a SICR indicator).
@@ -5949,14 +5959,16 @@ export interface StagingConfig {
    * 3 means a 3-notch downgrade from origination triggers SICR. A `0`
    * threshold disables the trigger entirely.
    */
-  rating_downgrade_notches?: number;
+  rating_downgrade_notches: number;
   /**
    * Ordered rating-scale labels (best -> worst) used to count downgrade
    * notches for the `rating_downgrade_notches` trigger. When `None`, the
    * core 10-state S&P/Fitch scale (AAA, AA, A, BBB, BB, B, CCC, CC, C, D)
-   * is used. Ratings not present on the scale never fire the trigger.
+   * is used. With the trigger enabled and no other SICR trigger active, a
+   * rating absent from the scale or only one supplied rating is rejected
+   * because the missing comparison could change the stage.
    */
-  rating_scale_labels?: string[] | null;
+  rating_scale_labels: string[] | null;
   /**
    * Whether objective default-evidence flags (bankruptcy,
    * distressed modification, cross-default,
@@ -5967,7 +5979,7 @@ export interface StagingConfig {
    * credit-event engine that already mapped them into DPD or
    * previous-stage state.
    */
-  stage3_qualitative_triggers_enabled?: boolean;
+  stage3_qualitative_triggers_enabled: boolean;
 }
 /**
  * Qualified forecast, breach evidence and per-period coverage.

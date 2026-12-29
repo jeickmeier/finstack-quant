@@ -7,6 +7,13 @@
 
 ## Accepted decision for contractual PIK elections and carried claims
 
+The supported waterfall rejects a full prepayment when its rebuilt schedule
+still contains earned PIK awaiting capitalization. It does not infer the
+terms necessary to settle that claim. The regression covers a semiannual
+PIK coupon and a full prepayment after its first quarter; contractual
+amendments, arrears capitalization and agreement-specific payoff terms
+remain unsupported elections.
+
 1. Require explicit PIK authorization for the instrument and coupon. Use actual historical elections and explicitly modeled exercise for forecasts. Apply the contract's observation, notice and election effective dates.
 2. Require a finite metric and threshold in matching units. A metric below the threshold requests PIK and a metric at or above it requests base mode, subject to a contractually authorized minimum PIK duration. Count eligible contractual coupon periods, including the first elected period. Reject missing or invalid required inputs.
 3. Apply the elected rate and cash/PIK split from canonical coupon terms. Record the PIK component as zero cash and apply its principal increase once on the contractual capitalization date. Carry overdue cash interest and fees separately. Capitalize arrears only through a separately authorized dated action. Require qualified contractual payoff terms for any earned coupon affected by full payoff. [Cash and PIK coupon allocation](../cashflows/05-coupon-cash-and-pik.md#accepted-decision-parent-coupon-accrual-exact-splits-and-capitalization) · [Contractual accrued cash interest](03-funding-and-balances.md#accepted-decision-for-contractual-accrued-cash-interest).

@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-CREDIT-06: Bundled TTM leverage and coverage checks
 
 - Decision status: **Accepted for the full leverage and coverage screening contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
+- Implementation status: **Partially reconciled.** Bundled interest coverage uses aligned trailing EBITDA and recognized interest; the generic coverage check still compares its explicitly configured period operands. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
 - Validation status: **Existing evidence mapped. Independent qualification pending**.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

@@ -10608,7 +10608,7 @@ export interface StatementsNamespace {
    *   },
    * );
    * const model = builder.build();
-   * const report = statements_analytics.runChecks(model, statements.taxonomyChecks(model));
+   * const report = statements_analytics.runChecks(model, "full_snapshot", statements.taxonomyChecks(model));
    * console.log(report.results[0]?.outcome); // "fail"
    * ```
    */
@@ -11147,7 +11147,7 @@ export interface StatementsNamespace {
    *   `interest_expense_pik`, `interest_income`, `principal_payment`, `debt_balance`,
    *   `fees`, `accrued_interest` (cash interest earned and not yet due),
    *   `interest_arrears` (cash interest due and unpaid), `principal_pending`,
-   *   `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`. Flows are positive payment/receipt magnitudes;
+   *   `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`, or `distress_cash` (signed company cash of recoveries, accrual paid on default and protection payments, outside debt service). Flows are positive payment/receipt magnitudes;
    *   debt balance is closing principal. Rate hedges have zero debt balance and
    *   debt accrued interest.
    * * `instrument_or_total` - Instrument identifier for native-currency amounts,
@@ -11164,7 +11164,7 @@ export interface StatementsNamespace {
    * with no data for the period (including a consolidated total that could not
    * be formed), or a component the breakdown does not record.
    * @param cashflowsJson - Capital-structure cashflows object or its serialized JSON.
-   * @param component - One of `interest_expense` (cash plus PIK), `interest_expense_cash`, `interest_expense_pik`, `interest_income`, `net_interest_expense_cash`, `principal_payment` and its parts `scheduled_principal`, `mandatory_prepayment`, `voluntary_prepayment` and `sweep_prepayment`, `scheduled_cash_interest_due` and `scheduled_principal_due` (scheduled service recognized once on its contractual due date, paid or not), `fees`, `opening_balance`, `debt_balance`, `accrued_interest`, `interest_arrears`, `principal_pending`, `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`. Flows are positive magnitudes; balances are period-close economic principal.
+   * @param component - One of `interest_expense` (cash plus PIK), `interest_expense_cash`, `interest_expense_pik`, `interest_income`, `net_interest_expense_cash`, `principal_payment` and its parts `scheduled_principal`, `mandatory_prepayment`, `voluntary_prepayment` and `sweep_prepayment`, `scheduled_cash_interest_due` and `scheduled_principal_due` (scheduled service recognized once on its contractual due date, paid or not), `fees`, `opening_balance`, `debt_balance`, `accrued_interest`, `interest_arrears`, `principal_pending`, `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`, or `distress_cash` (signed company cash of recoveries, accrual paid on default and protection payments, outside debt service). Flows are positive magnitudes; balances are period-close economic principal.
    * @param instrumentOrTotal - The scope: an instrument identifier for its native-currency amount, `total` for the consolidated total in the reporting currency, or `total.<CCY>` (for example `total.EUR`) for the total of the instruments in one native currency. This lookup performs no FX.
    * @param periodId - Reporting-period label such as `2025Q1` present in the result.
    */
@@ -12010,6 +12010,7 @@ export interface StatementsAnalyticsNamespace {
    * execution; or failure to convert the report to JavaScript.
    * @returns Structured check report with individual results and aggregate summary.
    * @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
+   * @param observationCutoff - Inclusive ISO calendar date through which observations are visible, or `"full_snapshot"`. Supplied results must use the same cutoff.
    * @param suiteSpecJson - Check-suite specification object or JSON text. Malformed specs and invalid default thresholds are rejected before reading the model.
    * @param resultsJson - Evaluated statement-result JSON, or a rollup of it (`statementResultRollup`), which is checked at its target periods.
    */
@@ -12034,7 +12035,8 @@ export interface StatementsAnalyticsNamespace {
    * item that is missing from the model does not throw.
    * @returns Structured three-statement check report with results and aggregate summary.
    * @param modelJson - Financial-model specification object or JSON text whose nodes carry standard taxonomy ids. A forecast seed is a decimal string.
-   * @param policyJson - `ThreeStatementPolicy` (object or JSON): the dated `opening_cash` and `opening_retained_earnings` and the comparison `config`. Omit for the default policy, which states no opening.
+   * @param observationCutoff - Inclusive ISO calendar date through which observations are visible, or `"full_snapshot"`. Supplied results must use the same cutoff.
+   * @param policyJson - `ThreeStatementPolicy` (object or JSON): the dated `opening_cash` and `opening_retained_earnings`, the dated `opening_dividends_payable` read when the model has `dividends_payable`, and the comparison `config`. Omit for the default policy, which states no opening.
    * @param resultsJson - Evaluated statement-result JSON.
    * @throws FinstackError with kind `validation` if the policy carries an unknown key, such as a node key of the removed node mappings.
    */
@@ -12057,6 +12059,7 @@ export interface StatementsAnalyticsNamespace {
    * item that is missing from the model does not throw.
    * @returns Structured credit-underwriting check report with results and aggregate summary.
    * @param modelJson - Financial-model specification object or JSON text whose nodes carry standard taxonomy ids. A forecast seed is a decimal string.
+   * @param observationCutoff - Inclusive ISO calendar date through which observations are visible, or `"full_snapshot"`. Supplied results must use the same cutoff.
    * @param policyJson - `CreditPolicy` (object or JSON): the optional warning bands (`leverage_warn` is a `(min, max)` band in turns, `coverage_min_warn` a minimum in turns) and the comparison `config`. Omit for the defaults.
    * @param resultsJson - Evaluated statement-result JSON.
    * @throws FinstackError with kind `validation` if the policy carries an unknown key, such as a node key of the removed node mappings.
@@ -12155,10 +12158,10 @@ export interface StatementsAnalyticsNamespace {
    * # Errors
    *
    * Rejects when `peer_set` or `dimensions` cannot be decoded into its declared
-   * schema, when a weight is negative/non-finite, no positive-weight dimension
+   * schema, a company ID is repeated, a weight is negative/non-finite, no positive-weight dimension
    * has usable data, the composite is non-finite, or the result cannot be
-   * serialized to JavaScript. Unusable dimensions are excluded; regression
-   * dimensions do not fall back to univariate scoring.
+   * serialized to JavaScript. A missing positive-weight dimension blocks the
+   * composite; regression dimensions do not fall back to univariate scoring.
    * @param peerSet - Comparable-company metric records used to score relative value.
    * @param dimensions - Metric dimensions and finite non-negative relative weights (zero disables, positive usable weights are normalized); each has one optional `x_extractor` for single-factor regression, or null for distribution scoring.
    * @returns Composite rich/cheap score with per-dimension diagnostics.
@@ -12176,8 +12179,8 @@ export interface StatementsAnalyticsNamespace {
    * @param subject - `CompanyMetrics` of the company being evaluated (object or JSON). Monetary metrics carry no currency and every company's must already be in one currency. It need not be in `universe`.
    * @param universe - Candidate peers as `CompanyMetrics` (array or JSON), in the order the report returns them. A member with the subject's id is never a peer and does not count as excluded.
    * @param config - `RelativeValueReportConfig` (object or JSON): `filter` (optional; a `PeerFilter` in which every field is optional, an omitted field meaning no constraint and an unknown one rejected; an omitted filter makes every other company a peer), `period_basis` (required; `"ltm"`, `"ntm"` or `{custom: "<label>"}`; it labels the report and the metrics are used as given), `dimensions` (required; `ScoringDimension` objects with finite non-negative weights, zero disabling one; may be empty when `multiples` is not) and `multiples` (required; multiple identifiers such as `"ev_ebitda"`, the columns in order; may be empty when `dimensions` is not).
-   * @returns `RelativeValueReport` plain object: `subject_id`, `period_basis`, `peer_count`, `excluded_count` (universe members the filter dropped, not counting the subject), `companies` (subject first, then peers in universe order: `id`, `is_subject`, `values` with one number or null per configured multiple), `multiples` in config order (`multiple`, `subject_value`, `peer_stats`, `percentile`, `z_score`), `dimensions` in config order including excluded ones (`label`, `weight`, `direction`, `y`, `x`, `subject_y`, `subject_x`, `peer_stats`, `percentile`, `z_score`, `regression`, `signal` positive meaning cheap, `excluded_reason`, and `points` for the scatter with `company_id`, `is_subject` (true on the subject's point, first when the subject has both metrics), `x`, `y`, `fitted_y`), `composite` (the `scoreRelativeValue` result, or null) and `composite_excluded_reason` (`no_dimensions`, `no_usable_dimension`, `non_finite_score`, or null).
-   * @throws If an argument is malformed or carries an unknown field (a misspelt `CompanyMetrics` or `PeerFilter` key included), `dimensions` and `multiples` are both empty, or a weight is negative or non-finite (kind `validation`). No usable dimension is not an error: the table is returned with a null `composite`.
+   * @returns `RelativeValueReport` plain object: `subject_id`, `period_basis`, `peer_count`, `excluded_count` (universe members the filter dropped, not counting the subject), `companies` (subject first, then peers in universe order: `id`, `is_subject`, `values` with one number or null per configured multiple), `multiples` in config order (`multiple`, `subject_value`, `peer_stats`, `percentile`, `z_score`), `dimensions` in config order including excluded ones (`label`, `weight`, `direction`, `y`, `x`, `subject_y`, `subject_x`, `peer_stats`, `percentile`, `z_score`, `regression`, `signal` positive meaning cheap, `excluded_reason`, and `points` for the scatter with `company_id`, `is_subject` (true on the subject's point, first when the subject has both metrics), `x`, `y`, `fitted_y`), `composite` (the `scoreRelativeValue` result, or null) and `composite_excluded_reason` (`no_dimensions`, `no_usable_dimension`, `incomplete_dimensions`, `non_finite_score`, or null).
+   * @throws If an argument is malformed or carries an unknown field (a misspelt `CompanyMetrics` or `PeerFilter` key included), `dimensions` and `multiples` are both empty, a weight is negative or non-finite, or a non-subject candidate ID is repeated (kind `validation`). No usable dimension is not an error: the table is returned with a null `composite`.
    */
   readonly relativeValueReport: typeof wasm.relativeValueReport;
   /**
@@ -12215,15 +12218,19 @@ export interface StatementsAnalyticsNamespace {
    * `Exposure` carries the two PDs itself; here they are arguments.
    * @param exposure - `Exposure` whose days past due, qualitative flags, rating labels and cure state drive the waterfall (object or JSON).
    * @param currentPd - Current lifetime probability of default as a decimal in `[0, 1]`.
-   * @param originationPd - Lifetime probability of default at initial recognition as a decimal in `[0, 1]`.
-   * @param config - Optional `StagingConfig` thresholds, backstops and curing rules; omitted uses the Rust defaults (object or JSON).
+   * @param originationPd - Initial-recognition PD for the same remaining window, conditional on survival, as a decimal in `[0, 1]`. Zero disables only the relative test.
+   * @param config - Complete `StagingConfig` thresholds, backstops and curing rules (object or JSON); omit the whole argument or pass null to select the embedded Rust policy. Missing required fields in a supplied policy are rejected.
    * @returns `StageResult`: the assigned `stage`, the ordered `triggers` audit trail and whether the exposure `cured`.
    *
    * # Errors
    *
-   * Throws with kind `validation` if an input is malformed or a PD, maturity
-   * or threshold is non-finite or out of range, and kind `invalid_type` if a
-   * PD is not a number.
+   * Throws with kind `validation` if an input is malformed, a supplied policy
+   * is incomplete, a PD, maturity or threshold is non-finite or out of range,
+   * the DPD backstops are not strictly ordered, or an applicable relative PD
+   * ratio is not representable. With the notch trigger enabled and no other
+   * SICR trigger active, a lone rating or a rating absent from the scale also
+   * throws with kind `validation`. Throws with kind `invalid_type` if a PD is
+   * not a number.
    */
   readonly classifyStage: typeof wasm.classifyStage;
   /**
@@ -12276,12 +12283,13 @@ export interface StatementsAnalyticsNamespace {
    * `forecast_horizon_years` conditional PDs revert to `historical_annual_pd`
    * (immediately or linearly). Credit-impaired exposures are measured as
    * `EAD - (1 - LGD) * EAD * DF(time_to_recovery)`; the `"warm"` methodology
-   * applies `warm_annual_loss_rate` to the EAD-years and reads no scenario.
+   * applies `warm_annual_loss_rate` to the EAD-years of a performing exposure
+   * and reads no scenario.
    * @param exposure - `Exposure` supplying EAD (drawn plus `undrawn * ccf`), LGD, EIR, remaining maturity (the lifetime horizon), days past due and flags (object or JSON).
    * @param scenarios - Uniquely named `EclScenario`s with exact decimal weights summing to one; every positive-weight scenario needs a `[timeYears, cumulativePd]` schedule from `(0, 0)` covering `min(maturity, forecast_horizon_years)`. May be empty under `"warm"`.
-   * @param config - Optional `CeclConfig` policy; omitted fields, or an omitted config, take the Rust policy defaults (object or JSON).
+   * @param config - Complete `CeclConfig` policy (object or JSON); omit the whole argument or pass null to select the embedded Rust policy. Missing required fields in a supplied policy are rejected.
    * @returns `CeclResult`: the lifetime allowance in the exposure's currency units, the horizon in years and the methodology.
-   * @throws Error with kind `validation` if an input is malformed, the config is invalid, the weights do not sum to one, a positive-weight scenario lacks a valid covering schedule, or the exposure fails validation.
+   * @throws Error with kind `validation` if an input is malformed, the config is invalid, the weights do not sum to one, a positive-weight scenario lacks a valid covering schedule, the exposure fails validation, or WARM is requested for a credit-impaired exposure.
    */
   readonly computeCecl: typeof wasm.computeCecl;
   /**
@@ -12294,7 +12302,7 @@ export interface StatementsAnalyticsNamespace {
    * @param exposure - `Exposure` supplying EAD, undrawn amount and CCF, LGD, EIR, remaining maturity and any EAD schedule (object or JSON).
    * @param pdSchedule - Cumulative PD knots as `[timeYears, cumulativePd]` pairs, ascending in time and non-decreasing in PD (decimals).
    * @param stage - `"stage1"` (12-month horizon), `"stage2"` (lifetime).
-   * @param config - Optional `EclConfig`: integration `bucket_width_years` and the LGD methodology (`lgd_type` `"point_in_time"`, `"through_the_cycle"` with `ttc_lgd`, or `"downturn"` with `downturn_lgd`). Omitted fields, or an omitted config, take the Rust policy defaults (quarterly, point-in-time) (object or JSON).
+   * @param config - Optional `EclConfig`: integration `bucket_width_years` and the LGD methodology (`lgd_type` `"point_in_time"`, `"through_the_cycle"` with `ttc_lgd`, or `"downturn"` with `downturn_lgd`). A supplied config must state `bucket_width_years` and `lgd_type`; omit the whole argument or pass null to select the embedded Rust policy (quarterly, point-in-time) (object or JSON).
    * @returns `WeightedEclResult`: the ECL in the exposure's currency units, the stage and the per-scenario bucket audit trail.
    *
    * # Errors
@@ -12310,7 +12318,7 @@ export interface StatementsAnalyticsNamespace {
    * @param scenarios - Unique scenario identifiers, exact decimal weights summing to one,
    *   optional cumulative-PD schedules anchored at (0,0), and optional LGD fractions.
    * @param stage - Already resolved IFRS 9 impairment stage.
-   * @param config - Optional `EclConfig` with the integration width and LGD methodology; a `"through_the_cycle"` config pins every scenario to `ttc_lgd`, a `"downturn"` config stresses each scenario's base LGD. Omitted uses the Rust policy defaults (object or JSON).
+   * @param config - Optional `EclConfig` with the integration width and LGD methodology; a `"through_the_cycle"` config pins every scenario to `ttc_lgd`, a `"downturn"` config stresses each scenario's base LGD. A supplied config must state `bucket_width_years` and `lgd_type`; omit the whole argument or pass null to select the embedded Rust policy (object or JSON).
    * @returns Scenario evidence and total allowance. The total is null if required evidence is unavailable.
    * @throws Validation error for invalid exposure, stage, config, scenario weights, or supplied PD or LGD data, or a `"through_the_cycle"` config combined with a scenario `lgd_override`.
    */
@@ -12709,8 +12717,8 @@ export interface StatementsAnalyticsNamespace {
    *
    * # Errors
    *
-   * Throws with kind `validation` if an input is malformed or `periodBasis` is
-   * not a period basis.
+   * Throws with kind `validation` if an input is malformed, `periodBasis` is
+   * not a period basis, or a non-subject candidate ID is repeated.
    */
   readonly peerSetFromUniverse: typeof wasm.peerSetFromUniverse;
   /**
@@ -12768,8 +12776,9 @@ export interface StatementsAnalyticsNamespace {
    * # Errors
    *
    * Throws with kind `validation` if `result` is malformed, `period` does not
-   * parse or `scenarioIndex` is out of range, and kind `invalid_type` if
-   * `scenarioIndex` is not a non-negative integer.
+   * parse or `scenarioIndex` is out of range, kind `invalid_type` if
+   * `scenarioIndex` is not a non-negative integer, and kind `not_found` if the
+   * cell is present without a value (missing, masked or unavailable).
    */
   readonly sensitivityResultGetValue: typeof wasm.sensitivityResultGetValue;
   /**

@@ -52,7 +52,7 @@ class Taxonomy(_FactoryOnly):
         --------
         >>> from finstack_quant.statements import Taxonomy
         >>> len(Taxonomy.load("corporate").items)
-        47
+        48
         """
         ...
 

@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-VALUATION-14: Configurable credit-scorecard thresholds and partial-evidence aggregation
 
 - **Decision status:** Accepted for the full credit-scorecard contract (2026-11-15).
-- **Implementation status:** Caller-supplied scale snapshots and strict rating-label validation are reconciled under Core 019. Reconciliation of the remaining scorecard policy is pending.
+- **Implementation status:** Caller-supplied scale snapshots and strict rating-label validation are reconciled under Core 019. Incomplete positive-weight evidence or a metric execution failure withholds the score and grade. A complete grade below the minimum fails the scorecard while retaining the grade for diagnostics. See the [analytics closeout](../../../plans/complete/STATEMENTS-ANALYTICS-REMAINDER.md) for the supported scope; further qualification is not scheduled.
 - **Validation status:** Existing evidence mapped. Independent qualification pending.
 - **Audit date/source revision:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Scope:** [Inventory](README.md); [source coverage](coverage.json).

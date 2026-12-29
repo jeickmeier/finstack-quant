@@ -1,6 +1,6 @@
 //! Financial statement check execution and report rendering WASM entry points.
 
-use crate::api::statements::load_model_text;
+use crate::api::statements::{load_model_text, observation_cutoff};
 use crate::utils::input::{from_js_json, json_text, opt_json_text};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_statements::checks::{CheckSuite, CheckSuiteSpec};
@@ -24,11 +24,13 @@ use wasm_bindgen::prelude::*;
 /// execution; or failure to convert the report to JavaScript.
 /// @returns Structured check report with individual results and aggregate summary.
 /// @param modelJson - Financial-model specification object or JSON text. A forecast seed is a decimal string.
+/// @param observationCutoff - Inclusive ISO calendar date through which observations are visible, or `"full_snapshot"`. Supplied results must use the same cutoff.
 /// @param suiteSpecJson - Check-suite specification object or JSON text. Malformed specs and invalid default thresholds are rejected before reading the model.
 /// @param resultsJson - Evaluated statement-result JSON, or a rollup of it (`statementResultRollup`), which is checked at its target periods.
 #[wasm_bindgen(js_name = runChecks, unchecked_return_type = "CheckReport")]
 pub fn run_checks(
     #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
+    #[wasm_bindgen(js_name = "observationCutoff", unchecked_param_type = "string")] cutoff: JsValue,
     #[wasm_bindgen(js_name = "suiteSpecJson", unchecked_param_type = "JsonInput")] suite_spec_json: JsValue,
     #[wasm_bindgen(
         js_name = "resultsJson",
@@ -41,9 +43,12 @@ pub fn run_checks(
     // precedes resolution of the admitted suite's check identifiers.
     spec.config.validate().map_err(to_js_err)?;
     let model = json_text(&model_json, "modelJson")?;
-    run_check_suite(&model, results_json.as_ref(), |_| {
-        spec.resolve().map_err(to_js_err)
-    })
+    run_check_suite(
+        &model,
+        observation_cutoff(&cutoff)?,
+        results_json.as_ref(),
+        |_| spec.resolve().map_err(to_js_err),
+    )
 }
 
 /// Run the three-statement check suite on a model of standard taxonomy items.
@@ -65,12 +70,14 @@ pub fn run_checks(
 /// item that is missing from the model does not throw.
 /// @returns Structured three-statement check report with results and aggregate summary.
 /// @param modelJson - Financial-model specification object or JSON text whose nodes carry standard taxonomy ids. A forecast seed is a decimal string.
-/// @param policyJson - `ThreeStatementPolicy` (object or JSON): the dated `opening_cash` and `opening_retained_earnings` and the comparison `config`. Omit for the default policy, which states no opening.
+/// @param observationCutoff - Inclusive ISO calendar date through which observations are visible, or `"full_snapshot"`. Supplied results must use the same cutoff.
+/// @param policyJson - `ThreeStatementPolicy` (object or JSON): the dated `opening_cash` and `opening_retained_earnings`, the dated `opening_dividends_payable` read when the model has `dividends_payable`, and the comparison `config`. Omit for the default policy, which states no opening.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @throws FinstackError with kind `validation` if the policy carries an unknown key, such as a node key of the removed node mappings.
 #[wasm_bindgen(js_name = runThreeStatementChecks, unchecked_return_type = "CheckReport")]
 pub fn run_three_statement_checks(
     #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
+    #[wasm_bindgen(js_name = "observationCutoff", unchecked_param_type = "string")] cutoff: JsValue,
     #[wasm_bindgen(
         js_name = "policyJson",
         unchecked_optional_param_type = "generated.statements_analytics.ThreeStatementPolicy | string | null"
@@ -85,9 +92,12 @@ pub fn run_three_statement_checks(
     let policy: ThreeStatementPolicy =
         crate::utils::wire::js_opt_wire(policy_json.as_ref(), "policyJson")?.unwrap_or_default();
     let model = json_text(&model_json, "modelJson")?;
-    run_check_suite(&model, results_json.as_ref(), |model| {
-        three_statement_checks(model, policy).map_err(to_js_err)
-    })
+    run_check_suite(
+        &model,
+        observation_cutoff(&cutoff)?,
+        results_json.as_ref(),
+        |model| three_statement_checks(model, policy).map_err(to_js_err),
+    )
 }
 
 /// Run the credit-underwriting check suite on a model of standard taxonomy items.
@@ -107,12 +117,14 @@ pub fn run_three_statement_checks(
 /// item that is missing from the model does not throw.
 /// @returns Structured credit-underwriting check report with results and aggregate summary.
 /// @param modelJson - Financial-model specification object or JSON text whose nodes carry standard taxonomy ids. A forecast seed is a decimal string.
+/// @param observationCutoff - Inclusive ISO calendar date through which observations are visible, or `"full_snapshot"`. Supplied results must use the same cutoff.
 /// @param policyJson - `CreditPolicy` (object or JSON): the optional warning bands (`leverage_warn` is a `(min, max)` band in turns, `coverage_min_warn` a minimum in turns) and the comparison `config`. Omit for the defaults.
 /// @param resultsJson - Evaluated statement-result JSON.
 /// @throws FinstackError with kind `validation` if the policy carries an unknown key, such as a node key of the removed node mappings.
 #[wasm_bindgen(js_name = runCreditUnderwritingChecks, unchecked_return_type = "CheckReport")]
 pub fn run_credit_underwriting_checks(
     #[wasm_bindgen(js_name = "modelJson", unchecked_param_type = "JsonInput")] model_json: JsValue,
+    #[wasm_bindgen(js_name = "observationCutoff", unchecked_param_type = "string")] cutoff: JsValue,
     #[wasm_bindgen(
         js_name = "policyJson",
         unchecked_optional_param_type = "generated.statements_analytics.CreditPolicy | string | null"
@@ -127,13 +139,17 @@ pub fn run_credit_underwriting_checks(
     let policy: CreditPolicy =
         crate::utils::wire::js_opt_wire(policy_json.as_ref(), "policyJson")?.unwrap_or_default();
     let model = json_text(&model_json, "modelJson")?;
-    run_check_suite(&model, results_json.as_ref(), |model| {
-        credit_underwriting_checks(model, policy).map_err(to_js_err)
-    })
+    run_check_suite(
+        &model,
+        observation_cutoff(&cutoff)?,
+        results_json.as_ref(),
+        |model| credit_underwriting_checks(model, policy).map_err(to_js_err),
+    )
 }
 
 fn run_check_suite(
     model: &str,
+    cutoff: ObservationCutoff,
     results: Option<&JsValue>,
     build_suite: impl FnOnce(&FinancialModelSpec) -> Result<CheckSuite, JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -146,7 +162,7 @@ fn run_check_suite(
         .transpose()
         .map_err(to_js_err)?;
     let report = suite
-        .run_model(&model, &ObservationCutoff::FullSnapshot, results.as_ref())
+        .run_model(&model, &cutoff, results.as_ref())
         .map_err(to_js_err)?;
     to_js_value(&report)
 }

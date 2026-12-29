@@ -48,6 +48,7 @@ pub const STANDARD_ITEMS: &[&str] = &[
     "change_in_working_capital",
     "dividends",
     "dividends_declared",
+    "dividends_payable",
     "cash_interest",
     "free_cash_flow",
     "cash_burn",
@@ -68,6 +69,11 @@ pub struct ThreeStatementPolicy {
     /// The retained-earnings reconciliation is unevaluated without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opening_retained_earnings: Option<finstack_quant_statements::checks::DatedOpening>,
+    /// Dividends payable at the start of the model's first period. When the
+    /// model has `dividends_payable`, the dividend reconciliation does not
+    /// compare the first period without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening_dividends_payable: Option<finstack_quant_statements::checks::DatedOpening>,
     /// Comparison and reporting policy of the suite. Identities are compared
     /// exactly unless a tolerance is stated here.
     #[serde(default)]

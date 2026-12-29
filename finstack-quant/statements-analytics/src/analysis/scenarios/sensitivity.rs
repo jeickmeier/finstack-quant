@@ -529,22 +529,22 @@ pub(crate) fn apply_forecast_path_shock(
         let level = match mode {
             PathShockMode::Absolute => shock,
             PathShockMode::Additive => {
-                let base = crate::cell_float(baseline, node_id, &period_id).ok_or_else(|| {
+                let base = crate::cell_amount(baseline, node_id, &period_id).map_err(|gap| {
                     Error::invalid_input(format!(
                         "Forecast-path additive shock on '{node_id}' requires a baseline value \
-                         in forecast period {period_id}"
+                         in forecast period {period_id}; the cell {gap}"
                     ))
                 })?;
-                base + shock
+                base.value() + shock
             }
             PathShockMode::MultiplicativePct => {
-                let base = crate::cell_float(baseline, node_id, &period_id).ok_or_else(|| {
+                let base = crate::cell_amount(baseline, node_id, &period_id).map_err(|gap| {
                     Error::invalid_input(format!(
                         "Forecast-path percentage shock on '{node_id}' requires a baseline value \
-                         in forecast period {period_id}"
+                         in forecast period {period_id}; the cell {gap}"
                     ))
                 })?;
-                base * (1.0 + shock / 100.0)
+                base.value() * (1.0 + shock / 100.0)
             }
         };
         if !level.is_finite() {
@@ -741,17 +741,13 @@ fn build_tornado_entry(
 }
 
 fn extract_metric_value(results: &StatementResult, node_id: &str, period: PeriodId) -> Result<f64> {
-    let value = crate::cell_float(results, node_id, &period).ok_or_else(|| {
-        Error::invalid_input(format!(
-            "Missing tornado metric '{node_id}' in period '{period}'"
-        ))
-    })?;
-    if !value.is_finite() {
-        return Err(Error::invalid_input(format!(
-            "Tornado metric '{node_id}' in period '{period}' must be finite"
-        )));
-    }
-    Ok(value)
+    crate::cell_amount(results, node_id, &period)
+        .map(|value| value.value())
+        .map_err(|gap| {
+            Error::invalid_input(format!(
+                "Missing tornado metric '{node_id}' in period '{period}': the cell {gap}"
+            ))
+        })
 }
 
 #[cfg(test)]

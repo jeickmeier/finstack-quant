@@ -391,7 +391,9 @@ class CompanyMetricsDict(TypedDict):
     Yield to worst or yield to maturity in percent (`5.0` means 5%).
     """
 
-CompositeExclusion: TypeAlias = Literal["no_dimensions", "no_usable_dimension", "non_finite_score"]
+CompositeExclusion: TypeAlias = Literal[
+    "no_dimensions", "no_usable_dimension", "incomplete_dimensions", "non_finite_score"
+]
 """
 Why a [`RelativeValueReport`] has no composite score.
 """
@@ -2803,6 +2805,11 @@ class RentStepSpecDict(TypedDict):
     """
 
 class Linear(TypedDict):
+    lookback_years: float
+    """
+    Positive boundary-hazard lookback in years, ending at forecast
+    close and no longer than the forecast horizon.
+    """
     reversion_years: float
     """
     Reversion period in years (e.g., 1.0 = 1-year linear fade).
@@ -2810,7 +2817,7 @@ class Linear(TypedDict):
 
 class ReversionMethodLinear(TypedDict):
     """
-    Linear: PD linearly interpolates from forecast to historical over
+    Linear: hazard linearly interpolates from forecast to historical over
     a specified reversion period.
     """
 
@@ -3189,7 +3196,7 @@ class StagingConfigDict(TypedDict):
     Configuration for IFRS 9 stage classification.
     """
 
-    cure_periods_stage2_to_1: NotRequired[int]
+    cure_periods_stage2_to_1: int
     """
     Curing configuration: minimum consecutive performing periods
     required to move from Stage 2 back to Stage 1. Default: 3.
@@ -3198,7 +3205,7 @@ class StagingConfigDict(TypedDict):
     GL on default uses a 3-month probation for Stage 2 → 1 (see
     EBA/GL/2016/07 §32).
     """
-    cure_periods_stage3_to_2: NotRequired[int]
+    cure_periods_stage3_to_2: int
     """
     Curing configuration: minimum consecutive performing periods
     required to move from Stage 3 to Stage 2. Default: 12.
@@ -3208,35 +3215,35 @@ class StagingConfigDict(TypedDict):
     your internal policy uses a shorter probation, override this
     field explicitly.
     """
-    dpd_stage2_threshold: NotRequired[int]
+    dpd_stage2_threshold: int
     """
     DPD threshold for Stage 2 backstop (IFRS 9 B5.5.19 rebuttable
     presumption). Default: 30.
     """
-    dpd_stage3_threshold: NotRequired[int]
+    dpd_stage3_threshold: int
     """
     DPD threshold for Stage 3 (absolute backstop). Default: 90.
     """
-    pd_delta_absolute: NotRequired[float]
+    pd_delta_absolute: float
     """
     Absolute PD increase threshold for SICR (e.g., 0.01 = 1 pp).
     If the lifetime PD has increased by more than this amount since
     origination, the exposure is classified as Stage 2.
     """
-    pd_delta_relative: NotRequired[float | None]
+    pd_delta_relative: float | None
     """
     Relative PD increase threshold for SICR (e.g., 2.0 = PD doubled).
     `Some(threshold)` applies current_pd / origination_pd > threshold;
     the threshold must be finite and non-negative. `None` disables this
-    trigger. Positive current PD against zero origination PD is undefined
-    and errors when this trigger is enabled; both PDs zero mean no increase.
+    trigger. Zero origination PD makes this test inapplicable without
+    disabling the absolute test.
     Default: `Some(2.0)`.
     """
-    qualitative_triggers_enabled: NotRequired[bool]
+    qualitative_triggers_enabled: bool
     """
     Whether any qualitative SICR flag triggers Stage 2.
     """
-    rating_downgrade_notches: NotRequired[int]
+    rating_downgrade_notches: int
     """
     Rating downgrade notches that trigger Stage 2 (IFRS 9 B5.5.17(f):
     external credit rating downgrade as a SICR indicator).
@@ -3247,14 +3254,16 @@ class StagingConfigDict(TypedDict):
     3 means a 3-notch downgrade from origination triggers SICR. A `0`
     threshold disables the trigger entirely.
     """
-    rating_scale_labels: NotRequired[list[str] | None]
+    rating_scale_labels: list[str] | None
     """
     Ordered rating-scale labels (best -> worst) used to count downgrade
     notches for the `rating_downgrade_notches` trigger. When `None`, the
     core 10-state S&P/Fitch scale (AAA, AA, A, BBB, BB, B, CCC, CC, C, D)
-    is used. Ratings not present on the scale never fire the trigger.
+    is used. With the trigger enabled and no other SICR trigger active, a
+    rating absent from the scale or only one supplied rating is rejected
+    because the missing comparison could change the stage.
     """
-    stage3_qualitative_triggers_enabled: NotRequired[bool]
+    stage3_qualitative_triggers_enabled: bool
     """
     Whether objective default-evidence flags (bankruptcy,
     distressed modification, cross-default,
@@ -3512,6 +3521,12 @@ class ThreeStatementPolicyDict(TypedDict):
     """
     Opening cash at the start of the model's first period. The cash
     roll-forward is unevaluated without it.
+    """
+    opening_dividends_payable: NotRequired[DatedOpening | None]
+    """
+    Dividends payable at the start of the model's first period. When the
+    model has `dividends_payable`, the dividend reconciliation does not
+    compare the first period without it.
     """
     opening_retained_earnings: NotRequired[DatedOpening | None]
     """
@@ -4051,49 +4066,47 @@ class CeclConfigDict(TypedDict):
     Configuration for CECL (US GAAP ASC 326) calculation.
     """
 
-    bucket_width_years: NotRequired[float]
+    bucket_width_years: float
     """
-    Time bucket width in years (same as IFRS 9). Default: 0.25.
+    Time bucket width in years (same as IFRS 9).
     Must be finite and at least 0.0001 years (at most one million buckets
     for the maximum supported 100-year maturity).
     """
-    discount_expected_losses: NotRequired[bool]
+    discount_expected_losses: bool
     """
-    Whether expected losses are discounted at the exposure EIR. Default:
-    true for continuity with the existing PD-LGD-EAD implementation.
+    Whether expected losses are discounted at the exposure EIR.
     """
-    forecast_horizon_years: NotRequired[float]
+    forecast_horizon_years: float
     """
     Reasonable and supportable (R&S) forecast period in years.
     Beyond this horizon, PD reverts to historical average.
     Typical range: 1-3 years.
     """
-    historical_annual_pd: NotRequired[float]
+    historical_annual_pd: float
     """
     Historical long-run annual PD used after the R&S period.
     """
-    impaired_dpd_threshold: NotRequired[int]
+    impaired_dpd_threshold: int
     """
     DPD threshold at or above which an exposure is treated as
-    credit-impaired under CECL. Default: 90.
+    credit-impaired under CECL.
     """
-    impaired_qualitative_triggers_enabled: NotRequired[bool]
+    impaired_qualitative_triggers_enabled: bool
     """
     Whether objective qualitative default evidence triggers the
-    credit-impaired CECL shortcut. Default: true.
+    credit-impaired CECL shortcut.
     """
-    impaired_time_to_recovery_years: NotRequired[float]
+    impaired_time_to_recovery_years: float
     """
     Expected time to recovery / resolution for credit-impaired exposures,
     in years. Impaired allowance is current EAD less expected recovery
     `(1 - LGD) * EAD`, discounted to this horizon when discounting is enabled.
-    Default: 1.0.
     """
-    methodology: NotRequired[CeclMethodology]
+    methodology: CeclMethodology
     """
     CECL methodology selection.
     """
-    reversion_method: NotRequired[ReversionMethod]
+    reversion_method: ReversionMethod
     """
     Reversion method: how PD transitions from R&S to historical.
     """
@@ -4719,7 +4732,7 @@ class EclConfigDict(TypedDict):
     Configuration for ECL calculation.
     """
 
-    bucket_width_years: NotRequired[float]
+    bucket_width_years: float
     """
     Time bucket width in years for the PD-LGD-EAD integration.
     Must be finite and at least 0.0001 years, limiting a 100-year
@@ -4729,7 +4742,7 @@ class EclConfigDict(TypedDict):
     """
     Downturn LGD adjuster applied when `lgd_type == `[`LgdType::Downturn`].
     """
-    lgd_type: NotRequired[LgdType]
+    lgd_type: LgdType
     """
     LGD methodology label; see [`LgdType`] for the formulas each variant
     applies and the companion field it requires.
@@ -4884,11 +4897,11 @@ class ExposureDict(TypedDict):
     A single credit exposure for ECL computation.
     """
 
-    ccf: NotRequired[float]
+    ccf: NotRequired[float | None]
     """
     Credit-conversion factor applied to [`Self::undrawn`], as a decimal
-    in `[0, 1]`. Default [`DEFAULT_REVOLVER_CCF`] (0.75, Basel IRB
-    revolver). Unused when `undrawn` is zero.
+    in `[0, 1]`. Required when `undrawn` is positive; may be omitted
+    when nothing is undrawn.
     """
     consecutive_performing_periods: NotRequired[int]
     """
@@ -5970,9 +5983,9 @@ class ScenarioDefinition(TypedDict):
 
     A per-period override applies only to the named forecast period and
     takes precedence over a model-wide `overrides` entry for the same node
-    in that period. Across a parent chain the child's per-period value wins
-    for that (node, period), but a child's model-wide override does not
-    clear a parent's per-period overrides for other periods.
+    in that period within the same scenario. A child's model-wide override
+    replaces all inherited overrides for that node; the child's per-period
+    entries may then override particular forecast periods.
     """
 
 class ScenarioSetDict(TypedDict):
@@ -5996,7 +6009,8 @@ class ScorecardConfigDict(TypedDict):
     """
     min_rating: NotRequired[str | None]
     """
-    Minimum acceptable rating (optional)
+    Minimum acceptable rating. A complete grade below it fails the
+    scorecard but remains available for diagnostics.
     """
     period: NotRequired[str | None]
     """
@@ -6020,8 +6034,8 @@ class ScorecardReportDict(TypedDict):
     data: NotRequired[dict[str, Any]]
     """
     Structured output (rating, total_score, metric_scores, rating_scale).
-    With no usable positive-weight evidence, rating and total_score are
-    null, partial is true, and status is Failed.
+    With incomplete positive-weight evidence or a metric execution failure,
+    rating and total_score are null, partial is true, and status is Failed.
     """
     errors: NotRequired[list[str]]
     """

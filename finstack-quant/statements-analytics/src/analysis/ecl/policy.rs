@@ -89,13 +89,9 @@ mod tests {
         forecast_horizon_years: f64,
         reversion_method: ReversionMethod,
         historical_annual_pd: f64,
-        #[serde(default = "super::super::cecl::default_impaired_dpd_threshold")]
         impaired_dpd_threshold: u32,
-        #[serde(default = "super::super::cecl::default_impaired_qualitative_triggers_enabled")]
         impaired_qualitative_triggers_enabled: bool,
-        #[serde(default = "super::super::cecl::default_impaired_time_to_recovery_years")]
         impaired_time_to_recovery_years: f64,
-        #[serde(default = "super::super::cecl::default_discount_expected_losses")]
         discount_expected_losses: bool,
         methodology: CeclMethodology,
     }

@@ -21,7 +21,7 @@ qualification is tracked by the owning plans and decision records.
   calibration schemas and host declarations no longer expose it. This does
   not certify the full calibration surface; see the closeout's scope boundary
   and the accepted calibration follow-ups.
-- [Statements analytics remainder](../todo/STATEMENTS-ANALYTICS-REMAINDER.md),
+- [Statements analytics remainder](../complete/STATEMENTS-ANALYTICS-REMAINDER.md),
   item 3: the
   [corporate valuation orchestrator](../../../finstack-quant/statements-analytics/src/analysis/valuation/orchestrator.rs)
   uses `evaluate_credit_context`; the old `compute_credit_context` route is

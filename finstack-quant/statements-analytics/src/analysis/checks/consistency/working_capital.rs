@@ -2,7 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use finstack_quant_statements::checks::sum_nodes;
 use finstack_quant_statements::checks::{
     Check, CheckCategory, CheckContext, CheckFinding, CheckResult, Materiality, Severity,
 };
@@ -15,7 +14,8 @@ use finstack_quant_statements::{Error, Result};
 /// NWC = Σ current_assets − Σ current_liabilities.
 /// Expected WC change on CFS = −(NWC_t − NWC_{t−1}).
 ///
-/// Skips the first period because no prior balance is available.
+/// Skips the first period because no prior balance is available. A missing
+/// balance makes coverage incomplete; a mismatch beyond tolerance fails.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkingCapitalConsistency {
     /// Working-capital change node from the cash flow statement.
@@ -45,9 +45,10 @@ impl Check for WorkingCapitalConsistency {
     fn execute(&self, context: &CheckContext) -> Result<CheckResult> {
         let tolerance = self.tolerance.unwrap_or(context.config.default_tolerance);
         let mut findings = Vec::new();
+        let mut evaluated = 0;
         let periods = context.periods();
 
-        for i in 1..periods.len() {
+        'period: for i in 1..periods.len() {
             let prev_pid = &periods[i - 1].get_id();
             let curr_pid = &periods[i].get_id();
             for node in self
@@ -84,15 +85,27 @@ impl Check for WorkingCapitalConsistency {
                 continue;
             };
 
-            let ca_prev = sum_nodes(context.results, &self.current_assets_nodes, prev_pid);
-            let cl_prev = sum_nodes(context.results, &self.current_liabilities_nodes, prev_pid);
-            let nwc_prev = ca_prev - cl_prev;
-
-            let ca_curr = sum_nodes(context.results, &self.current_assets_nodes, curr_pid);
-            let cl_curr = sum_nodes(context.results, &self.current_liabilities_nodes, curr_pid);
-            let nwc_curr = ca_curr - cl_curr;
-
-            let expected_wc_change = -(nwc_curr - nwc_prev);
+            let mut balances = [0.0; 2];
+            for (pid, balance) in [prev_pid, curr_pid].into_iter().zip(&mut balances) {
+                for (nodes, sign) in [
+                    (&self.current_assets_nodes, 1.0),
+                    (&self.current_liabilities_nodes, -1.0),
+                ] {
+                    for node in nodes {
+                        let Some(amount) = crate::analysis::checks::required(
+                            context,
+                            self,
+                            node,
+                            pid,
+                            &mut findings,
+                        ) else {
+                            continue 'period;
+                        };
+                        *balance += sign * amount;
+                    }
+                }
+            }
+            let expected_wc_change = balances[0] - balances[1];
             let diff = wc_cf - expected_wc_change;
 
             if !diff.is_finite() {
@@ -100,6 +113,7 @@ impl Check for WorkingCapitalConsistency {
                     "Working-capital check requires finite balances and differences in {curr_pid}"
                 )));
             }
+            evaluated += 1;
 
             if diff.abs() > tolerance {
                 let reference = expected_wc_change.abs().max(1.0);
@@ -116,7 +130,7 @@ impl Check for WorkingCapitalConsistency {
 
                 findings.push(CheckFinding {
                     check_id: self.id().to_string(),
-                    severity: Severity::Warning,
+                    severity: Severity::Error,
                     message: format!(
                         "WC change on CFS ({wc_cf:.2}) != −ΔNWC ({expected_wc_change:.2}) \
                          in {curr_pid}, difference = {diff:.2}"
@@ -135,7 +149,6 @@ impl Check for WorkingCapitalConsistency {
             }
         }
 
-        let evaluated = context.periods().len();
         Ok(CheckResult::new(self, evaluated, findings, Vec::new()))
     }
 }

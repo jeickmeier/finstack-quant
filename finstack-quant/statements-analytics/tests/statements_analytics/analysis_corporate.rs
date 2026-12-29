@@ -1205,7 +1205,15 @@ fn the_suite_reconciles_interest_expense_with_the_capital_structure() {
                 finstack_quant_statements::evaluator::ObservationCutoff::FullSnapshot,
             )
             .expect("evaluation should succeed");
-        let report = three_statement_checks(&model, ThreeStatementPolicy::default())
+        // One cent: accrued interest is not a whole number of cents.
+        let policy = ThreeStatementPolicy {
+            config: finstack_quant_statements::checks::CheckConfig {
+                default_tolerance: 0.01,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let report = three_statement_checks(&model, policy)
             .expect("valid suite")
             .run(&model, &results)
             .expect("suite should run");
@@ -1221,14 +1229,18 @@ fn the_suite_reconciles_interest_expense_with_the_capital_structure() {
             .totals;
         (check, quarters.map(|quarter| totals[&quarter].clone()))
     };
-    let warned = |check: &CheckResult| -> Vec<PeriodId> {
-        // A warning leaves the check passed; the findings carry the difference.
-        assert_eq!(check.outcome, CheckOutcome::Pass);
+    let failed = |check: &CheckResult| -> Vec<PeriodId> {
+        let expected = if check.findings.is_empty() {
+            CheckOutcome::Pass
+        } else {
+            CheckOutcome::Fail
+        };
+        assert_eq!(check.outcome, expected);
         check
             .findings
             .iter()
             .map(|finding| {
-                assert_eq!(finding.severity, Severity::Warning);
+                assert_eq!(finding.severity, Severity::Error);
                 let nodes: Vec<&str> = finding.nodes.iter().map(|node| node.as_str()).collect();
                 assert_eq!(
                     nodes,
@@ -1251,7 +1263,8 @@ fn the_suite_reconciles_interest_expense_with_the_capital_structure() {
                 .amount()
         })
     };
-    // About a quarter of 5% on 10 million, on the bond's 30/360 count.
+    // A quarter of 5% on 10 million on the bond's 30/360 count:
+    // 10,000,000 x 0.05 x 90/360.
     let quarterly = [125_000.0; 4];
 
     // A bond issued a month into the model opens at zero, so every quarter
@@ -1263,11 +1276,14 @@ fn the_suite_reconciles_interest_expense_with_the_capital_structure() {
         Some(0.0)
     );
     assert_eq!(paid(&totals), [0.0, 0.0, 250_000.0, 0.0]);
-    assert_eq!(warned(&unreconciled), quarters);
-    // Within the five per cent tolerance of what each quarter earned, although
-    // only one quarter pays a coupon.
-    let (reconciled, _) = reconcile(inside, [83_333.0, 125_000.0, 125_000.0, 125_000.0]);
-    assert!(warned(&reconciled).is_empty());
+    assert_eq!(failed(&unreconciled), quarters);
+    // What each quarter earned, although only one quarter pays a coupon. Q1
+    // earns two months: 10,000,000 x 0.05 x 60/360.
+    let (reconciled, _) = reconcile(inside, [83_333.33, 125_000.0, 125_000.0, 125_000.0]);
+    assert!(failed(&reconciled).is_empty());
+    // One per cent short of what Q2 earned fails.
+    let (short, _) = reconcile(inside, [83_333.33, 123_750.0, 125_000.0, 125_000.0]);
+    assert_eq!(failed(&short), [quarters[1]]);
 
     // A bond issued a quarter before the model: coupons fall in Q2 and Q4.
     // The interest accrued at the model's start is not on record, so the
@@ -1279,7 +1295,7 @@ fn the_suite_reconciles_interest_expense_with_the_capital_structure() {
         Some(10_000_000.0)
     );
     assert_eq!(paid(&totals), [0.0, 250_000.0, 0.0, 250_000.0]);
-    assert_eq!(warned(&unreconciled), quarters[1..]);
+    assert_eq!(failed(&unreconciled), quarters[1..]);
     let (reconciled, _) = reconcile(before, quarterly);
-    assert!(warned(&reconciled).is_empty());
+    assert!(failed(&reconciled).is_empty());
 }

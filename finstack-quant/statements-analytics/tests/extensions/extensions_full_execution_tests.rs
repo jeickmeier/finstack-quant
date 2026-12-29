@@ -175,7 +175,8 @@ fn test_corkscrew_with_multiple_accounts() {
     let extension = CorkscrewExtension::new(config);
 
     let report = extension.execute(&model, &results).unwrap();
-    assert_eq!(report.status, CorkscrewStatus::Success);
+    assert_eq!(report.status, CorkscrewStatus::Failed);
+    assert_eq!(report.data["validations"].as_array().unwrap().len(), 2);
 }
 
 #[test]
@@ -537,7 +538,7 @@ fn test_scorecard_rejects_retired_fitch_alias() {
 }
 
 #[test]
-fn test_scorecard_with_minimum_rating_warning() {
+fn test_scorecard_below_minimum_rating_fails_with_complete_grade() {
     let model = {
         let mut model_builder = ModelBuilder::new("test");
         model_builder.periods("2025Q1..2025Q4", None).unwrap();
@@ -616,8 +617,10 @@ fn test_scorecard_with_minimum_rating_warning() {
 
     assert_eq!(report.data["total_score"], 90.0);
     assert_eq!(report.data["rating"], "AA");
+    assert_eq!(report.data["partial"], false);
+    assert_eq!(report.status, ScorecardStatus::Failed);
     assert_eq!(
-        report.warnings,
+        report.errors,
         ["Credit rating AA is below minimum required AAA"]
     );
 }
@@ -854,7 +857,7 @@ fn leverage_coverage_config() -> ScorecardConfig {
 }
 
 #[test]
-fn test_scorecard_non_finite_metric_excluded_and_weights_renormalized() {
+fn test_scorecard_non_finite_metric_withholds_grade() {
     let (model, results) = two_metric_model();
 
     // Default period = last (Q2): leverage has no EBITDA and is not meaningful.
@@ -863,13 +866,12 @@ fn test_scorecard_non_finite_metric_excluded_and_weights_renormalized() {
             .expect("valid scorecard");
     let report = extension.execute(&model, &results).unwrap();
 
-    assert_eq!(report.status, ScorecardStatus::Success);
-    // Coverage = 5.0 → AA → score 90; leverage excluded, so the weighted
-    // average renormalizes to coverage alone.
+    assert_eq!(report.status, ScorecardStatus::Failed);
+    assert_eq!(report.data["rating"], serde_json::Value::Null);
+    // The usable coverage metric does not stand in for missing leverage.
     assert_eq!(
         report.data.get("total_score").and_then(|v| v.as_f64()),
-        Some(90.0),
-        "excluded NM factor must renormalize weights, not drag the score to a default"
+        None
     );
     assert_eq!(
         report.data.get("partial").and_then(|v| v.as_bool()),

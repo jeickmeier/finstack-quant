@@ -353,6 +353,19 @@
       ]
     },
     {
+      "id": "dividends_payable",
+      "name": "Dividends payable",
+      "statement": "balance",
+      "kind": "stock",
+      "normal_sign": "positive",
+      "description": "Period-end dividends declared and not yet paid.",
+      "aliases": [
+        "dividends payable",
+        "dividend payable",
+        "distributions payable"
+      ]
+    },
+    {
       "id": "current_liabilities",
       "name": "Current liabilities",
       "statement": "balance",

@@ -99,7 +99,7 @@ pub(super) fn node_unit_at(
         return Ok(Some(actual));
     }
     if matches!(declared, Some(NodeValueType::Monetary { .. }))
-        && crate::cell_float(results, node, period).is_some()
+        && results.get_scalar(node, period).is_some()
     {
         return Err(Error::invalid_input(format!(
             "Monetary node '{node}' is missing its typed amount at {period}"

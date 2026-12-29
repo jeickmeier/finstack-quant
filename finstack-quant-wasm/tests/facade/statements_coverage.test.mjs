@@ -33,7 +33,7 @@ const byId = (entries) => Object.fromEntries(entries.map((entry) => [entry.id, e
 test('items say where their figures come from', () => {
   const report = imported().coverage(statements.Registry.withBuiltins());
   assert.equal(report.taxonomy, 'corporate');
-  assert.equal(report.items.length, 47);
+  assert.equal(report.items.length, 48);
   const items = byId(report.items);
 
   const grossProfit = items.gross_profit;

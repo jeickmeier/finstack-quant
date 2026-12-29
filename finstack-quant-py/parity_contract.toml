@@ -2514,9 +2514,9 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 "finstack_quant.statements_analytics.PLSummaryReport.periods" = "The owned host wrapper exposes the original periods argument of Rust PLSummaryReport::new as formatted PeriodId strings."
 "finstack_quant.statements_analytics.PLSummaryReport.to_text" = "Host-callable rendering of the Rust std::fmt::Display implementation on PLSummaryReport."
 "finstack_quant.statements_analytics.pl_summary_report" = "Host factory that keeps owned arguments for the borrowed Rust PLSummaryReport::new renderer."
-"finstack_quant.statements_analytics.run_checks" = "Host convenience that composes Rust CheckSuiteSpec::resolve with CheckSuite::run_model, using supplied results or evaluating the model."
-"finstack_quant.statements_analytics.run_credit_underwriting_checks" = "Host convenience that composes the Rust credit_underwriting_checks suite factory with CheckSuite::run_model, using supplied results or evaluating the model."
-"finstack_quant.statements_analytics.run_three_statement_checks" = "Host convenience that composes the Rust three_statement_checks suite factory with CheckSuite::run_model, using supplied results or evaluating the model."
+"finstack_quant.statements_analytics.run_checks" = "Host convenience that composes Rust CheckSuiteSpec::resolve with CheckSuite::run_model, verifying or evaluating results at the explicit observation cutoff."
+"finstack_quant.statements_analytics.run_credit_underwriting_checks" = "Host convenience that composes the Rust credit_underwriting_checks suite factory with CheckSuite::run_model, verifying or evaluating results at the explicit observation cutoff."
+"finstack_quant.statements_analytics.run_three_statement_checks" = "Host convenience that composes the Rust three_statement_checks suite factory with CheckSuite::run_model, verifying or evaluating results at the explicit observation cutoff."
 
 [parity.modules."finstack_quant"]
 excluded = { "__version__" = "dunder" }

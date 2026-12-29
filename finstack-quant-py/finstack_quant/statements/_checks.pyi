@@ -98,7 +98,7 @@ def taxonomy_checks(model: FinancialModelSpec) -> CheckSuiteSpec:
     >>> suite = s.taxonomy_checks(model)
     >>> suite.formula_check_count
     1
-    >>> finding = run_checks(model, suite).findings[0]
+    >>> finding = run_checks(model, "full_snapshot", suite).findings[0]
     >>> (finding.check_id, finding.period)
     ('tie_out.total.src.balance.total_current_assets', '2024')
 

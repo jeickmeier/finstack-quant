@@ -10,11 +10,9 @@ class CeclConfig:
     """
     US GAAP CECL (ASC 326) measurement policy.
 
-    Every parameter is keyword-only: Rust reads the keywords as the
-    ``CeclConfig`` serde struct, and an omitted keyword takes the Rust
-    ``CeclConfig::default()`` value (the embedded CECL policy), so
-    ``CeclConfig()`` is the canonical policy that ``compute_cecl`` uses when
-    ``config`` is ``None``.
+    Every parameter is keyword-only. Supply a complete policy rather than
+    combining custom parameters with embedded assumptions. To select the
+    complete embedded policy, omit ``config`` when calling ``compute_cecl``.
 
     Under ``methodology="pd_lgd_ead"`` each scenario's cumulative-PD schedule
     drives the reasonable-and-supportable forecast through
@@ -26,9 +24,11 @@ class CeclConfig:
     Raises
     ------
     ValueError
-        If a keyword is unknown, a value does not have its wire form, a width,
+        If a required keyword is missing, a keyword is unknown, a value does
+        not have its wire form, a width,
         horizon, recovery time or rate is non-finite or out of range, linear
-        ``reversion_years`` is not positive, ``"warm"`` lacks
+        ``reversion_years`` is not positive, its ``lookback_years`` is outside
+        ``(0, forecast_horizon_years]``, ``"warm"`` lacks
         ``warm_annual_loss_rate``, or ``"pd_lgd_ead"`` sets it.
     TypeError
         If a positional argument is passed.
@@ -36,29 +36,27 @@ class CeclConfig:
     Parameters
     ----------
     bucket_width_years : float
-        Integration bucket width in years (``0.25`` = quarterly, the default).
+        Integration bucket width in years (``0.25`` = quarterly).
         Must be finite and at least ``0.0001``.
     forecast_horizon_years : float
-        Reasonable-and-supportable forecast period in years (default ``2.0``).
+        Reasonable-and-supportable forecast period in years.
     reversion_method : str | dict[str, dict[str, float]]
-        ``"immediate"`` (default) or ``{"linear": {"reversion_years": y}}``
-        with ``y > 0``.
+        ``"immediate"`` or
+        ``{"linear": {"reversion_years": y, "lookback_years": l}}`` with
+        ``y > 0`` and ``0 < l <= forecast_horizon_years``. The lookback ends
+        at the forecast boundary and fixes the initial reversion hazard.
     historical_annual_pd : float
-        Long-run annual PD as a decimal in ``[0, 1]`` that the forecast reverts
-        to (default ``0.02``).
+        Long-run annual PD as a decimal in ``[0, 1]`` that the forecast reverts to.
     impaired_dpd_threshold : int
-        Days past due at or above which the exposure is credit-impaired
-        (default ``90``).
+        Days past due at or above which the exposure is credit-impaired.
     impaired_qualitative_triggers_enabled : bool
-        Whether default-evidence flags also mark the exposure credit-impaired
-        (default ``True``).
+        Whether default-evidence flags also mark the exposure credit-impaired.
     impaired_time_to_recovery_years : float
-        Years to recovery used to discount a credit-impaired loss
-        (default ``1.0``).
+        Years to recovery used to discount a credit-impaired loss.
     discount_expected_losses : bool
-        Whether losses are discounted at the exposure EIR (default ``True``).
+        Whether losses are discounted at the exposure EIR.
     methodology : str
-        ``"pd_lgd_ead"`` (default) or ``"warm"``.
+        ``"pd_lgd_ead"`` or ``"warm"``.
     warm_annual_loss_rate : float | None
         Annual loss rate as a decimal in ``[0, 1]``; required with, and only
         valid for, ``"warm"``. Default ``None``.
@@ -66,21 +64,33 @@ class CeclConfig:
     Examples
     --------
     >>> from finstack_quant.statements_analytics import CeclConfig
-    >>> CeclConfig(methodology="warm", warm_annual_loss_rate=0.01).methodology
+    >>> policy = CeclConfig(
+    ...     bucket_width_years=0.25,
+    ...     forecast_horizon_years=0.0,
+    ...     reversion_method="immediate",
+    ...     historical_annual_pd=0.0,
+    ...     impaired_dpd_threshold=90,
+    ...     impaired_qualitative_triggers_enabled=True,
+    ...     impaired_time_to_recovery_years=0.0,
+    ...     discount_expected_losses=False,
+    ...     methodology="warm",
+    ...     warm_annual_loss_rate=0.01,
+    ... )
+    >>> policy.methodology
     'warm'
     """
     def __init__(
         self,
         *,
-        bucket_width_years: float = 0.25,
-        forecast_horizon_years: float = 2.0,
-        reversion_method: str | dict[str, dict[str, float]] = "immediate",
-        historical_annual_pd: float = 0.02,
-        impaired_dpd_threshold: int = 90,
-        impaired_qualitative_triggers_enabled: bool = True,
-        impaired_time_to_recovery_years: float = 1.0,
-        discount_expected_losses: bool = True,
-        methodology: Literal["pd_lgd_ead", "warm"] = "pd_lgd_ead",
+        bucket_width_years: float,
+        forecast_horizon_years: float,
+        reversion_method: str | dict[str, dict[str, float]],
+        historical_annual_pd: float,
+        impaired_dpd_threshold: int,
+        impaired_qualitative_triggers_enabled: bool,
+        impaired_time_to_recovery_years: float,
+        discount_expected_losses: bool,
+        methodology: Literal["pd_lgd_ead", "warm"],
         warm_annual_loss_rate: float | None = None,
     ) -> None: ...
     @property
@@ -120,7 +130,8 @@ class CeclConfig:
         Returns
         -------
         str | dict[str, dict[str, float]]
-            ``"immediate"`` or ``{"linear": {"reversion_years": y}}``.
+            ``"immediate"`` or
+            ``{"linear": {"reversion_years": y, "lookback_years": l}}``.
         """
     @property
     def historical_annual_pd(self) -> float:
@@ -230,7 +241,7 @@ class CeclConfig:
         ----------
         json : str
             JSON document produced by :meth:`to_json`, in this type's
-            canonical wire schema. Omitted fields take the policy defaults.
+            canonical wire schema. Required fields must be present.
 
         Returns
         -------
@@ -245,8 +256,14 @@ class CeclConfig:
         Examples
         --------
         >>> from finstack_quant.statements_analytics import CeclConfig
-        >>> CeclConfig.from_json('{"forecast_horizon_years": 1.0}').forecast_horizon_years
-        1.0
+        >>> CeclConfig.from_json(
+        ...     '{"bucket_width_years":0.25,"forecast_horizon_years":2.0,'
+        ...     '"reversion_method":"immediate","historical_annual_pd":0.02,'
+        ...     '"impaired_dpd_threshold":90,"impaired_qualitative_triggers_enabled":true,'
+        ...     '"impaired_time_to_recovery_years":1.0,"discount_expected_losses":true,'
+        ...     '"methodology":"pd_lgd_ead"}'
+        ... ).forecast_horizon_years
+        2.0
         """
 
     def __reduce__(self) -> tuple[object, tuple[str]]:
@@ -267,11 +284,12 @@ class CeclResult(_FactoryOnly):
 
     Examples
     --------
-    >>> from finstack_quant.statements_analytics import CeclConfig, Exposure, compute_cecl
+    >>> from finstack_quant.statements_analytics import EclScenario, Exposure, compute_cecl
     >>> exp = Exposure(id="loan", currency="USD", ead=100.0, lgd=0.4, eir=0.0, remaining_maturity_years=2.0)
-    >>> result = compute_cecl(exp, [], CeclConfig(methodology="warm", warm_annual_loss_rate=0.01))
+    >>> scenario = EclScenario(id="base", weight="1", pd_schedule=[(0.0, 0.0), (2.0, 0.1)])
+    >>> result = compute_cecl(exp, [scenario])
     >>> result.methodology
-    'warm'
+    'pd_lgd_ead'
     """
     @property
     def exposure_id(self) -> str:
@@ -404,7 +422,7 @@ def compute_cecl(
         scenario ``lgd_override`` replaces the exposure LGD. May be empty
         under ``methodology="warm"``.
     config : CeclConfig | None
-        CECL policy; ``None`` uses ``CeclConfig()``.
+        Complete CECL policy; ``None`` selects the embedded policy.
 
     Returns
     -------
@@ -417,7 +435,8 @@ def compute_cecl(
         If ``scenarios`` is empty or its weights do not sum to one under
         ``"pd_lgd_ead"``, a positive-weight scenario has no schedule or a
         schedule that is invalid or too short, or an exposure input is out
-        of range.
+        of range. WARM rejects a credit-impaired exposure; use a separate
+        recovery assessment.
     TypeError
         If ``config`` is not a ``CeclConfig`` or a scenario is not an
         ``EclScenario``.

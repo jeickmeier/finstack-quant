@@ -153,7 +153,7 @@ pub use checks::credit::trend::{TrendCheck, TrendDirection};
 pub use checks::policy::{CreditPolicy, STANDARD_ITEMS, ThreeStatementPolicy};
 pub use checks::reconciliation::capex::CapexReconciliation;
 pub use checks::reconciliation::depreciation::DepreciationReconciliation;
-pub use checks::reconciliation::dividends::DividendReconciliation;
+pub use checks::reconciliation::dividends::{DividendReconciliation, DividendsPayable};
 pub use checks::reconciliation::interest::InterestExpenseReconciliation;
 pub use checks::renderer::render_check_report_text;
 pub use checks::suites::{credit_underwriting_checks, lbo_model_checks, three_statement_checks};
@@ -172,9 +172,7 @@ pub use ecl::request::{
     EclScenario, classify_stage, compute_cecl, compute_ecl, compute_ecl_weighted,
 };
 pub use ecl::staging::{StageResult, StagingConfig, StagingTrigger};
-pub use ecl::types::{
-    DEFAULT_REVOLVER_CCF, Exposure, PdTermStructure, QualitativeFlags, RawPdCurve, Stage,
-};
+pub use ecl::types::{Exposure, PdTermStructure, QualitativeFlags, RawPdCurve, Stage};
 
 pub use comps::multiples::compute_multiple;
 pub use comps::peer_set::{PeerFilter, PeerSet};

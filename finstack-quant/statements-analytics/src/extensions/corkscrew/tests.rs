@@ -150,7 +150,7 @@ fn rollforward_break_fails_report_in_strict_mode() {
 }
 
 #[test]
-fn rollforward_break_warns_in_lenient_mode() {
+fn rollforward_break_warns_but_fails_in_lenient_mode() {
     let (model, results) = broken_rollforward_model();
 
     let config = CorkscrewConfig {
@@ -171,7 +171,7 @@ fn rollforward_break_warns_in_lenient_mode() {
         .execute(&model, &results)
         .expect("extension should execute");
 
-    assert_eq!(report.status, CorkscrewStatus::Success);
+    assert_eq!(report.status, CorkscrewStatus::Failed);
     assert_eq!(report.data["validations"][0]["type"], "asset");
     assert!(
         report
@@ -184,24 +184,26 @@ fn rollforward_break_warns_in_lenient_mode() {
 }
 
 #[test]
-fn explicit_beginning_balance_preserves_small_movements() {
-    let (model, mut results) = broken_rollforward_model();
+fn explicit_beginning_balance_must_match_previous_close() {
     let q1 = PeriodId::quarter(2025, 1).expect("valid period");
     let q2 = PeriodId::quarter(2025, 2).expect("valid period");
-    results
-        .set_series("cash", indexmap::IndexMap::from([(q1, 1e18), (q2, 1.0)]))
-        .expect("finite fixture values");
-    results
-        .set_series("inflows", indexmap::IndexMap::from([(q1, 0.0), (q2, 1.0)]))
-        .expect("finite fixture values");
-    // The beginning node is read in every period, the first included:
-    // Q1 opens at 1e18 with no inflow, Q2 opens at 0 with a 1.0 inflow.
-    results
-        .set_series(
-            "cash_beg",
-            indexmap::IndexMap::from([(q1, 1e18), (q2, 0.0)]),
-        )
-        .expect("finite fixture values");
+    let mut builder = ModelBuilder::new("cash-continuity");
+    builder.periods("2025Q1..Q2", None).expect("valid periods");
+    for (node, first, second) in [
+        ("cash", 100.0, 170.0),
+        ("cash_beg", 100.0, 150.0),
+        ("inflows", 0.0, 20.0),
+    ] {
+        builder.value(
+            node,
+            &[
+                (q1, AmountOrScalar::scalar(first)),
+                (q2, AmountOrScalar::scalar(second)),
+            ],
+        );
+    }
+    let model = builder.build().expect("valid model");
+    let results = Evaluator::new().evaluate(&model).expect("evaluation");
     let extension = CorkscrewExtension::new(CorkscrewConfig {
         accounts: vec![],
         tolerance: 0.01,
@@ -218,8 +220,8 @@ fn explicit_beginning_balance_preserves_small_movements() {
     let validation = extension
         .validate_account(&account, &model, &results, 0.01)
         .expect("complete roll-forward");
-    assert!(validation.is_valid);
-    assert_eq!(validation.max_error, 0.0);
+    assert!(!validation.is_valid);
+    assert_eq!(validation.max_error, 50.0);
 }
 
 #[test]

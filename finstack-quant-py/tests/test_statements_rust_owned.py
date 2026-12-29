@@ -369,17 +369,17 @@ def test_non_finite_values_use_the_nan_sentinel() -> None:
     })
     model = FinancialModelSpec.from_json(document)
     results = Evaluator().evaluate(model)
-    explanation = explain_formula(model, results, "lagged", "2025Q1")
-    assert json.loads(explanation.to_json())["final_value"] == "nan"
+    with pytest.raises(KeyError, match=r"is unavailable \(missing_input\)"):
+        explain_formula(model, results, "lagged", "2025Q1")
     # Statement warnings are the serde objects WASM returns, not Debug text.
     assert results.warnings == [{"non_finite_value": {"node_id": "lagged", "period": "2025Q1", "value": "nan"}}]
 
 
 def test_policies_reject_unknown_keys_and_the_removed_node_keys() -> None:
     with pytest.raises(ValueError, match="coverage_min_warning"):
-        run_credit_underwriting_checks(goal_seek_model(), {"coverage_min_warning": 2.0})
+        run_credit_underwriting_checks(goal_seek_model(), "full_snapshot", {"coverage_min_warning": 2.0})
     with pytest.raises(ValueError, match="debt_node"):
-        run_credit_underwriting_checks(goal_seek_model(), {"debt_node": "revenue"})
+        run_credit_underwriting_checks(goal_seek_model(), "full_snapshot", {"debt_node": "revenue"})
 
 
 def test_check_specs_have_no_python_only_defaults_or_grammar() -> None:
@@ -402,7 +402,7 @@ def test_check_specs_have_no_python_only_defaults_or_grammar() -> None:
     with pytest.raises(ValueError, match="dict"):
         CheckSuiteSpec("s", builtin_checks=["non_finite"])  # type: ignore[list-item]
     suite = CheckSuiteSpec("s", builtin_checks=[{"type": "non_finite", "nodes": "all"}], formula_checks=[spec])
-    report = run_checks(goal_seek_model(), suite)
+    report = run_checks(goal_seek_model(), "full_snapshot", suite)
     assert report.total_findings == 0
     with pytest.raises(ValueError, match="cash_node"):
         ThreeStatementPolicy(cash_node="cash")  # type: ignore[call-arg]

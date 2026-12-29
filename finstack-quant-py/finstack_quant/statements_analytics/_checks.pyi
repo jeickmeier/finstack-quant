@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 from finstack_quant.statements import CheckConfig, CheckReport
 from finstack_quant.statements import FinancialModelSpec
@@ -180,6 +181,12 @@ class ThreeStatementPolicy:
         Opening retained earnings at the start of the first period, in the
         same form. Without it the retained-earnings reconciliation, and so
         the suite, is incomplete.
+    opening_dividends_payable : DatedOpening | None
+        Dividends payable at the start of the first period, in the same form.
+        It is read only when the model has ``dividends_payable``, whose
+        movement bridges dividends declared to dividends paid. Without it the
+        dividend reconciliation does not compare the first period, and so the
+        suite is incomplete.
     config : CheckConfig | dict | None
         Comparison and reporting policy of the suite. Omitting this keyword
         or passing ``None`` selects the default exact comparison. Supply a
@@ -200,6 +207,7 @@ class ThreeStatementPolicy:
         *,
         opening_cash: DatedOpening | None = None,
         opening_retained_earnings: DatedOpening | None = None,
+        opening_dividends_payable: DatedOpening | None = None,
         config: CheckConfig | dict[str, Any] | None = None,
     ) -> None: ...
     @property
@@ -242,6 +250,20 @@ class ThreeStatementPolicy:
             ``{"date", "value"}`` as for :attr:`opening_cash`. With ``None``
             the retained-earnings reconciliation, and so the suite, is
             incomplete.
+        """
+    @property
+    def opening_dividends_payable(self) -> dict[str, Any] | None:
+        """
+        Opening dividends payable at the first period boundary, or ``None``.
+
+        This property does not raise.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            ``{"date", "value"}`` as for :attr:`opening_cash`. With ``None``
+            and a model that has ``dividends_payable``, the dividend
+            reconciliation does not compare the first period.
         """
     def to_json(self) -> str:
         """
@@ -324,7 +346,12 @@ def render_check_report_text(report: CheckReport | CheckReportWire) -> str:
     ValueError: ...
     """
 
-def run_checks(model: FinancialModelSpec, spec: CheckSuiteSpec, results: StatementResult | None = None) -> CheckReport:
+def run_checks(
+    model: FinancialModelSpec,
+    observation_cutoff: date | str,
+    spec: CheckSuiteSpec,
+    results: StatementResult | None = None,
+) -> CheckReport:
     """Run checks from a suite spec against a model.
 
     Resolves both built-in and formula checks from the spec, evaluates the
@@ -334,6 +361,10 @@ def run_checks(model: FinancialModelSpec, spec: CheckSuiteSpec, results: Stateme
     ----------
     model : FinancialModelSpec
         A ``FinancialModelSpec``.
+    observation_cutoff : date | str
+        Inclusive observation date (a date or ISO ``YYYY-MM-DD``), or
+        ``"full_snapshot"`` to read all observations. Supplied results must
+        have been evaluated from this model at the same cutoff.
     spec : CheckSuiteSpec | dict
         Typed ``finstack_quant.statements.CheckSuiteSpec`` or its serde dict.
     results : StatementResult | None
@@ -350,10 +381,12 @@ def run_checks(model: FinancialModelSpec, spec: CheckSuiteSpec, results: Stateme
     Raises
     ------
     ValueError
-        If a spec payload is malformed, a check configuration
-        is invalid, formula parsing or evaluation fails, accounting operands
-        have incompatible currencies/units, or supplied result units conflict
-        with the model's declarations or explicit monetary values.
+        If the cutoff is invalid or differs from supplied results, a spec
+        payload or check configuration is invalid, formula parsing or
+        evaluation fails, accounting operands have incompatible currencies or
+        units, or supplied result units conflict with the model declarations.
+    TypeError
+        If the cutoff is neither a string nor a date-like object.
     KeyError
         If a check references a node missing from the model.
 
@@ -380,12 +413,13 @@ def run_checks(model: FinancialModelSpec, spec: CheckSuiteSpec, results: Stateme
     ...         }
     ...     ],
     ... }
-    >>> run_checks(b.build(), spec).passed
+    >>> run_checks(b.build(), "full_snapshot", spec).passed
     True
     """
 
 def run_credit_underwriting_checks(
     model: FinancialModelSpec,
+    observation_cutoff: date | str,
     policy: CreditPolicy | CreditPolicyWire | None = None,
     results: StatementResult | None = None,
 ) -> CheckReport:
@@ -407,6 +441,10 @@ def run_credit_underwriting_checks(
     model : FinancialModelSpec
         A model whose nodes carry standard taxonomy ids, such as one imported
         with ``ModelBuilder.import_mapped``.
+    observation_cutoff : date | str
+        Inclusive observation date (a date or ISO ``YYYY-MM-DD``), or
+        ``"full_snapshot"`` to read all observations. Supplied results must
+        have been evaluated from this model at the same cutoff.
     policy : CreditPolicy | dict | None
         Warning thresholds and comparison policy, typed or as a serde dict.
         ``None`` uses the defaults.
@@ -421,7 +459,10 @@ def run_credit_underwriting_checks(
     Raises
     ------
     ValueError
-        If the policy is malformed or the evaluation fails.
+        If the cutoff is invalid or differs from supplied results, the policy
+        is malformed, or the evaluation fails.
+    TypeError
+        If the cutoff is neither a string nor a date-like object.
     KeyError
         If ``results`` is omitted and a model formula references a node that
         does not exist. A standard item missing from the model does not
@@ -437,7 +478,7 @@ def run_credit_underwriting_checks(
     >>> _ = b.value("total_debt", [("2024Q1", 400.0), ("2024Q2", 390.0)])
     >>> _ = b.value("ebitda", [("2024Q1", 80.0), ("2024Q2", 84.0)])
     >>> import json
-    >>> report = json.loads(run_credit_underwriting_checks(b.build()).to_json())
+    >>> report = json.loads(run_credit_underwriting_checks(b.build(), "full_snapshot").to_json())
     >>> by_id = {r["check_id"]: r for r in report["results"]}
     >>> by_id["fcf_sign"]["outcome"], by_id["fcf_sign"]["findings"][0]["nodes"]
     ('unevaluated', ['free_cash_flow'])
@@ -447,6 +488,7 @@ def run_credit_underwriting_checks(
 
 def run_three_statement_checks(
     model: FinancialModelSpec,
+    observation_cutoff: date | str,
     policy: ThreeStatementPolicy | ThreeStatementPolicyWire | None = None,
     results: StatementResult | None = None,
 ) -> CheckReport:
@@ -459,8 +501,9 @@ def run_three_statement_checks(
     ``net_change_in_cash`` with the policy's dated openings; and the
     depreciation, capex, dividend, interest, working-capital and tax-rate
     checks from their own items. The retained-earnings roll-forward
-    subtracts ``dividends_declared``, or the cash ``dividends`` when the
-    model has no declared figure; the PP&E roll-forward adds
+    subtracts ``dividends_declared``. If the model reports cash ``dividends``
+    without a declared figure, the retained-earnings check is incomplete.
+    The PP&E roll-forward adds
     ``ppe_additions``, or ``capex`` when the model has no such split.
 
     The balance sheet identity and the two roll-forwards are the core of
@@ -477,6 +520,10 @@ def run_three_statement_checks(
     model : FinancialModelSpec
         A model whose nodes carry standard taxonomy ids, such as one imported
         with ``ModelBuilder.import_mapped``.
+    observation_cutoff : date | str
+        Inclusive observation date (a date or ISO ``YYYY-MM-DD``), or
+        ``"full_snapshot"`` to read all observations. Supplied results must
+        have been evaluated from this model at the same cutoff.
     policy : ThreeStatementPolicy | dict | None
         Dated openings and comparison policy, typed or as a serde dict.
         ``None`` states no opening, so both roll-forwards and the report
@@ -494,9 +541,12 @@ def run_three_statement_checks(
     Raises
     ------
     ValueError
-        If a policy payload is malformed, evaluation fails,
+        If the cutoff is invalid or differs from supplied results, a policy
+        payload is malformed, evaluation fails,
         accounting operands have incompatible currencies/units, or supplied
         result units conflict with model declarations or explicit monetary values.
+    TypeError
+        If the cutoff is neither a string nor a date-like object.
     KeyError
         If ``results`` is omitted and a model formula references a node that
         does not exist. A standard item missing from the model does not
@@ -513,7 +563,7 @@ def run_three_statement_checks(
     >>> _ = b.value("total_liabilities", [("2024Q1", 60.0), ("2024Q2", 65.0)])
     >>> _ = b.value("total_equity", [("2024Q1", 40.0), ("2024Q2", 45.0)])
     >>> import json
-    >>> report = json.loads(run_three_statement_checks(b.build()).to_json())
+    >>> report = json.loads(run_three_statement_checks(b.build(), "full_snapshot").to_json())
     >>> by_id = {r["check_id"]: r for r in report["results"]}
     >>> by_id["balance_sheet_articulation"]["outcome"]
     'pass'

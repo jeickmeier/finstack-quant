@@ -212,8 +212,8 @@ pub fn peer_filter_accepts(
 ///
 /// # Errors
 ///
-/// Throws with kind `validation` if an input is malformed or `periodBasis` is
-/// not a period basis.
+/// Throws with kind `validation` if an input is malformed, `periodBasis` is
+/// not a period basis, or a non-subject candidate ID is repeated.
 #[wasm_bindgen(js_name = peerSetFromUniverse, unchecked_return_type = "[generated.statements_analytics.PeerSet, number]")]
 pub fn peer_set_from_universe(
     #[wasm_bindgen(
@@ -236,12 +236,10 @@ pub fn peer_set_from_universe(
     let universe: Vec<fa::CompanyMetrics> = from_js_json(&universe, "universe")?;
     let filter: fa::PeerFilter = from_js_json(&filter, "filter")?;
     let period_basis: fa::PeriodBasis = crate::utils::wire::js_wire(&period_basis, "periodBasis")?;
-    to_js_value(&fa::PeerSet::from_universe(
-        subject,
-        &universe,
-        &filter,
-        period_basis,
-    ))
+    to_js_value(
+        &fa::PeerSet::from_universe(subject, &universe, &filter, period_basis)
+            .map_err(to_js_err)?,
+    )
 }
 
 /// Statement result of one scenario.
@@ -334,8 +332,9 @@ pub fn sensitivity_result_get_parameter_value(
 /// # Errors
 ///
 /// Throws with kind `validation` if `result` is malformed, `period` does not
-/// parse or `scenarioIndex` is out of range, and kind `invalid_type` if
-/// `scenarioIndex` is not a non-negative integer.
+/// parse or `scenarioIndex` is out of range, kind `invalid_type` if
+/// `scenarioIndex` is not a non-negative integer, and kind `not_found` if the
+/// cell is present without a value (missing, masked or unavailable).
 #[wasm_bindgen(js_name = sensitivityResultGetValue)]
 pub fn sensitivity_result_get_value(
     #[wasm_bindgen(unchecked_param_type = "SensitivityResult | string")] result: JsValue,

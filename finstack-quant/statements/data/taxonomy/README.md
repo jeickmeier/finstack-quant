@@ -9,7 +9,7 @@ file is `include_str!`-embedded at compile time and loaded with
 
 | File | Variant | Items |
 |------|---------|-------|
-| `corporate.json` | `corporate` | 47: income statement, balance sheet, cash flow statement and scheduled debt service |
+| `corporate.json` | `corporate` | 48: income statement, balance sheet, cash flow statement and scheduled debt service |
 
 ## File format
 

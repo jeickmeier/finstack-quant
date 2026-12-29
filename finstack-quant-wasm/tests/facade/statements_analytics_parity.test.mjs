@@ -577,6 +577,15 @@ test('classifyStage honours a StagingConfig and rejects bad PDs', () => {
     (e) => e.kind === 'validation'
   );
   assert.throws(
+    () => sa.classifyStage(INPUTS.exposure, 0.03, 0.02, { pd_delta_absolute: 0.005 }),
+    (e) => e.kind === 'validation' && /missing field/.test(e.message)
+  );
+  const unrated = { ...INPUTS.exposure, current_rating: 'BB+', origination_rating: 'BBB' };
+  assert.throws(
+    () => sa.classifyStage(unrated, 0.02, 0.015),
+    (e) => e.kind === 'validation' && /not on the staging rating scale/.test(e.message)
+  );
+  assert.throws(
     () => sa.computeEcl(INPUTS.exposure, INPUTS.pd_schedule, 'stage9'),
     (e) => e.kind === 'validation'
   );
@@ -995,8 +1004,13 @@ const HOST_SCHEDULE = [
 test('computeEcl applies the EclConfig LGD methodology', () => {
   const near = (actual, wanted) => assert.ok(Math.abs(actual - wanted) < 1e-12, `${actual}`);
   near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2').ecl, 8.0);
-  near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', {}).ecl, 8.0);
-  const ttc = { lgd_type: 'through_the_cycle', ttc_lgd: 0.5 };
+  const pit = { bucket_width_years: 0.25, lgd_type: 'point_in_time' };
+  near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', pit).ecl, 8.0);
+  assert.throws(
+    () => sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', {}),
+    (e) => e.kind === 'validation' && /missing field/.test(e.message)
+  );
+  const ttc = { bucket_width_years: 0.25, lgd_type: 'through_the_cycle', ttc_lgd: 0.5 };
   near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', ttc).ecl, 10.0);
   near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', JSON.stringify(ttc)).ecl, 10.0);
   assert.throws(
@@ -1010,16 +1024,25 @@ test('computeEcl applies the EclConfig LGD methodology', () => {
     (e) => e.kind === 'validation' && /ThroughTheCycle|through/i.test(e.message)
   );
   const downturn = {
+    bucket_width_years: 0.25,
     lgd_type: 'downturn',
     downturn_lgd: { method: { regulatory_floor: { add_on: 0.1, floor: 0.0 } } },
   };
   near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', downturn).ecl, 10.0);
   assert.throws(
-    () => sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', { lgd_type: 'downturn' }),
+    () =>
+      sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', {
+        bucket_width_years: 0.25,
+        lgd_type: 'downturn',
+      }),
     (e) => e.kind === 'validation' && /downturn_lgd/.test(e.message)
   );
   assert.throws(
-    () => sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', { bucket_width_years: 0 }),
+    () =>
+      sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', {
+        bucket_width_years: 0,
+        lgd_type: 'point_in_time',
+      }),
     (e) => e.kind === 'validation' && /bucket_width_years/.test(e.message)
   );
 });
@@ -1043,10 +1066,22 @@ test('computeCecl matches the Rust golden and rejects missing evidence', () => {
   assert.equal(result.horizon, 2.0);
   assert.equal(result.methodology, 'pd_lgd_ead');
 
-  const warm = sa.computeCecl(HOST_EXPOSURE, [], {
+  const warmPolicy = {
+    bucket_width_years: 0.25,
+    forecast_horizon_years: 0,
+    reversion_method: 'immediate',
+    historical_annual_pd: 0,
+    impaired_dpd_threshold: 90,
+    impaired_qualitative_triggers_enabled: true,
+    impaired_time_to_recovery_years: 0,
+    discount_expected_losses: false,
     methodology: 'warm',
+  };
+  const warm = sa.computeCecl(HOST_EXPOSURE, [], {
+    ...warmPolicy,
     warm_annual_loss_rate: 0.01,
   });
+
   assert.ok(Math.abs(warm.ecl - 2.0) < 1e-12, `${warm.ecl}`);
   assert.equal(warm.methodology, 'warm');
 
@@ -1055,7 +1090,18 @@ test('computeCecl matches the Rust golden and rejects missing evidence', () => {
     (e) => e.kind === 'validation' && /no PD schedule/.test(e.message)
   );
   assert.throws(
-    () => sa.computeCecl(HOST_EXPOSURE, [], { methodology: 'warm' }),
+    () => sa.computeCecl(HOST_EXPOSURE, [], warmPolicy),
     (e) => e.kind === 'validation' && /warm_annual_loss_rate/.test(e.message)
   );
+  const incomplete = { ...warmPolicy, warm_annual_loss_rate: 0.01 };
+  delete incomplete.discount_expected_losses;
+  assert.throws(
+    () => sa.computeCecl(HOST_EXPOSURE, [], incomplete),
+    (e) => e.kind === 'validation' && /missing field `discount_expected_losses`/.test(e.message)
+  );
+});
+
+test('zero origination PD keeps the absolute staging test', () => {
+  assert.equal(sa.classifyStage(HOST_EXPOSURE, 0.001, 0).stage, 'stage1');
+  assert.equal(sa.classifyStage(HOST_EXPOSURE, 0.02, 0).stage, 'stage2');
 });

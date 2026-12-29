@@ -133,7 +133,8 @@ test('accounting identities reject numerically balanced incompatible currencies'
     ],
   };
   assert.throws(
-    () => statements_analytics.runChecks(JSON.stringify(input), JSON.stringify(suite)),
+    () =>
+      statements_analytics.runChecks(JSON.stringify(input), 'full_snapshot', JSON.stringify(suite)),
     /incompatible|currency|USD.*EUR/i
   );
   const stale = evaluateModel(JSON.stringify(input));
@@ -144,6 +145,7 @@ test('accounting identities reject numerically balanced incompatible currencies'
     () =>
       statements_analytics.runChecks(
         JSON.stringify(input),
+        'full_snapshot',
         JSON.stringify(suite),
         JSON.stringify(stale)
       ),
@@ -161,16 +163,23 @@ test('suite validation and execution reject negative thresholds', () => {
     () =>
       statements_analytics.runChecks(
         JSON.stringify(model({ x: values('x', [1]) })),
+        'full_snapshot',
         JSON.stringify(suite)
       ),
     /default_tolerance/
   );
   assert.throws(
-    () => statements_analytics.runChecks('invalid model JSON', JSON.stringify(suite)),
+    () =>
+      statements_analytics.runChecks('invalid model JSON', 'full_snapshot', JSON.stringify(suite)),
     /default_tolerance/
   );
   assert.throws(
-    () => statements_analytics.runChecks('invalid model JSON', '{"name":"bad","extra":true}'),
+    () =>
+      statements_analytics.runChecks(
+        'invalid model JSON',
+        'full_snapshot',
+        '{"name":"bad","extra":true}'
+      ),
     /json: unknown field `extra`/
   );
 });
@@ -358,7 +367,7 @@ test('accounting overflow fails without publishing invalid numbers', () => {
   // An unrepresentable sum is an execution error: no verdict and no
   // non-finite number is published.
   assert.throws(
-    () => statements_analytics.runChecks(input, suite),
+    () => statements_analytics.runChecks(input, 'full_snapshot', suite),
     (e) => /cannot be represented/.test(e.message)
   );
 });

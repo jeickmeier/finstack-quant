@@ -10,7 +10,7 @@ use crate::analysis::{
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::table::TableEnvelope;
-use finstack_quant_statements::checks::{CheckSuite, CheckSuiteSpec};
+use finstack_quant_statements::checks::{CheckOutcome, CheckSuite, CheckSuiteSpec};
 use finstack_quant_statements::evaluator::{Evaluator, ObservationCutoff, StatementResult};
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::{Error, Result};
@@ -168,7 +168,8 @@ impl CorporateAnalysisBuilder {
     /// # Errors
     ///
     /// Rejects incompatible cuts, unidentified dated statement runs, duplicate
-    /// borrowings, an absent required check suite, or any failed evaluation.
+    /// borrowings, a required statement check suite without a passing verdict,
+    /// or any failed evaluation.
     pub fn analyze(self) -> Result<CorporateAnalysis> {
         let Self {
             model,
@@ -229,14 +230,13 @@ impl CorporateAnalysisBuilder {
         } else {
             evaluator.evaluate(&model)?
         };
-        if statement
-            .check_report
-            .as_ref()
-            .is_some_and(|report| report.has_errors())
+        if let Some(report) = &statement.check_report
+            && (report.has_errors() || (needs_checks && report.outcome != CheckOutcome::Pass))
         {
-            return Err(Error::eval(
-                "Corporate analysis blocked by error-severity statement checks".to_string(),
-            ));
+            return Err(Error::eval(format!(
+                "Corporate analysis blocked by statement check verdict: {:?}",
+                report.outcome
+            )));
         }
 
         let equity = dcf

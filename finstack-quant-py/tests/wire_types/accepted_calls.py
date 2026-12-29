@@ -161,6 +161,7 @@ def _statement_model() -> FinancialModelSpec:
 def call_run_checks_with_a_spec_dict() -> None:
     report = run_checks(
         _statement_model(),
+        "full_snapshot",
         {
             "name": "suite",
             "builtin_checks": [],
@@ -182,7 +183,9 @@ def call_run_checks_with_a_spec_dict() -> None:
 
 
 def call_render_check_report_with_a_report_and_its_dict() -> None:
-    report = run_checks(_statement_model(), {"name": "suite", "builtin_checks": [], "formula_checks": []})
+    report = run_checks(
+        _statement_model(), "full_snapshot", {"name": "suite", "builtin_checks": [], "formula_checks": []}
+    )
     assert render_check_report_text(report).startswith("══")
     as_text = render_check_report_text({
         "outcome": "pass",
@@ -212,21 +215,22 @@ def call_render_check_report_with_a_report_and_its_dict() -> None:
 
 def call_credit_checks_with_a_policy_and_its_dict() -> None:
     policy = CreditPolicy(leverage_warn=(4.0, 6.0))
-    typed = run_credit_underwriting_checks(_statement_model(), policy)
-    from_dict = run_credit_underwriting_checks(_statement_model(), {"leverage_warn": [4.0, 6.0]})
+    typed = run_credit_underwriting_checks(_statement_model(), "full_snapshot", policy)
+    from_dict = run_credit_underwriting_checks(_statement_model(), "full_snapshot", {"leverage_warn": [4.0, 6.0]})
     assert typed.to_json() == from_dict.to_json()
-    assert run_credit_underwriting_checks(_statement_model()).to_json()
+    assert run_credit_underwriting_checks(_statement_model(), "full_snapshot").to_json()
 
 
 def call_three_statement_checks_with_a_policy_and_its_dict() -> None:
     policy = ThreeStatementPolicy(opening_cash={"date": "2025-01-01", "value": 80.0})
-    typed = run_three_statement_checks(_statement_model(), policy)
+    typed = run_three_statement_checks(_statement_model(), "full_snapshot", policy)
     from_dict = run_three_statement_checks(
         _statement_model(),
+        "full_snapshot",
         {"opening_cash": {"date": "2025-01-01", "value": 80.0}},
     )
     assert typed.to_json() == from_dict.to_json()
-    assert run_three_statement_checks(_statement_model()).to_json()
+    assert run_three_statement_checks(_statement_model(), "full_snapshot").to_json()
 
 
 def call_compute_multiple_with_typed_metrics() -> None:

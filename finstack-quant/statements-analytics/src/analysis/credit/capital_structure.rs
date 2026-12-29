@@ -11,7 +11,9 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, FxConversionRecord};
 use finstack_quant_statements::evaluator::StatementResult;
-use finstack_quant_statements::types::{FinancialModelSpec, FinancialStatementInstrument};
+use finstack_quant_statements::types::{
+    AmountOrScalar, FinancialModelSpec, FinancialStatementInstrument,
+};
 use finstack_quant_statements::{Error, Result};
 
 use crate::analysis::units::{finite_ratio, require_currency};
@@ -1280,19 +1282,14 @@ fn node_money_at(
     default_currency: Currency,
     _cashflows: &CapitalStructureCashflows,
 ) -> Result<Money> {
-    let value = crate::cell_float(results, node, &period).ok_or_else(|| {
+    let value = crate::cell_amount(results, node, &period).map_err(|gap| {
         Error::invalid_input(format!(
-            "Capital structure summary node '{node}' has no value in period {period}"
+            "Capital structure summary node '{node}' {gap} in period {period}"
         ))
     })?;
-    if !value.is_finite() {
-        return Err(Error::invalid_input(format!(
-            "Capital structure summary node '{node}' is non-finite in period {period}"
-        )));
-    }
-    match results.get_money(node, &period) {
-        Some(money) => Ok(money),
-        None => Ok(Money::new(value, default_currency)?),
+    match value {
+        AmountOrScalar::Amount(money) => Ok(money),
+        AmountOrScalar::Scalar(value) => Ok(Money::new(value, default_currency)?),
     }
 }
 
@@ -1307,15 +1304,15 @@ fn node_values(
     let mut values = Vec::with_capacity(slots.len());
     for slot in slots {
         require_currency(results, node, slot, currency)?;
-        let Some(value) = crate::cell_float(results, node, slot) else {
-            continue;
-        };
-        if !value.is_finite() {
-            return Err(Error::invalid_input(format!(
-                "Capital structure summary node '{node}' is non-finite in period {slot}"
-            )));
+        match crate::cell_amount(results, node, slot) {
+            Ok(value) => values.push(value.value()),
+            Err(crate::CellGap::Absent) => {}
+            Err(gap) => {
+                return Err(Error::invalid_input(format!(
+                    "Capital structure summary node '{node}' {gap} in period {slot}"
+                )));
+            }
         }
-        values.push(value);
     }
     Ok(values)
 }
@@ -1328,19 +1325,14 @@ fn cash_at(
     currency: Currency,
 ) -> Result<Money> {
     require_currency(results, node, &period, currency)?;
-    let value = crate::cell_float(results, node, &period).ok_or_else(|| {
+    let value = crate::cell_amount(results, node, &period).map_err(|gap| {
         Error::invalid_input(format!(
-            "Capital structure summary cash node '{node}' has no value in period {period}"
+            "Capital structure summary cash node '{node}' {gap} in period {period}"
         ))
     })?;
-    if !value.is_finite() {
-        return Err(Error::invalid_input(format!(
-            "Capital structure summary node '{node}' is non-finite in period {period}"
-        )));
-    }
-    match results.get_money(node, &period) {
-        Some(amount) => Ok(amount),
-        None => Ok(Money::new(value, currency)?),
+    match value {
+        AmountOrScalar::Amount(amount) => Ok(amount),
+        AmountOrScalar::Scalar(value) => Ok(Money::new(value, currency)?),
     }
 }
 
@@ -1410,17 +1402,15 @@ fn ltm_claim_interest(
     let mut total_cash = Money::zero(target_currency);
     let ctx = format!("claim interest node '{node}'");
     for &slot in window {
-        let Some(val) = crate::cell_float(results, node, &slot) else {
-            return Ok(None);
-        };
-        if !val.is_finite() {
-            return Err(Error::invalid_input(format!(
-                "Capital structure summary node '{node}' is non-finite in period {slot}"
-            )));
-        }
-        let raw = match results.get_money(node, &slot) {
-            Some(money) => money,
-            None => Money::new(val, target_currency)?,
+        let raw = match crate::cell_amount(results, node, &slot) {
+            Ok(AmountOrScalar::Amount(money)) => money,
+            Ok(AmountOrScalar::Scalar(value)) => Money::new(value, target_currency)?,
+            Err(crate::CellGap::Absent) => return Ok(None),
+            Err(gap) => {
+                return Err(Error::invalid_input(format!(
+                    "Capital structure summary node '{node}' {gap} in period {slot}"
+                )));
+            }
         };
         let converted = convert_money_at(raw, slot, target_currency, cashflows, &ctx, None)?;
         total_cash = total_cash.checked_add(converted)?;

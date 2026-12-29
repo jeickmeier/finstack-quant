@@ -1,7 +1,7 @@
 # STATEMENTS-ANALYTICS-CREDIT-18: WARM exposure-years loss-rate measurement
 
 - Decision status: **Accepted for the full WARM exposure-years measurement contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
+- Implementation status: **Reconciled for the supported direct-rate calculation.** WARM integrates exposure-years across every EAD knot through the exact horizon and rejects credit-impaired exposures. Pool eligibility and rate provenance are caller responsibilities, not properties certified by this calculation.
 - Validation status: **Existing evidence mapped. Independent qualification pending**.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.

@@ -213,7 +213,7 @@ fn wc_consistent_passes() {
 }
 
 #[test]
-fn wc_mismatch_flags_warning() {
+fn wc_mismatch_fails() {
     // NWC(Q1) = 200 - 100 = 100, NWC(Q2) = 220 - 110 = 110
     // Expected WC change on CFS = -10, but CFS shows 0 → diff = 10
     let model = {
@@ -239,6 +239,34 @@ fn wc_mismatch_flags_warning() {
     let result = check.execute(&ctx).unwrap();
 
     assert_eq!(result.findings.len(), 1);
+    assert_eq!(
+        result.outcome,
+        finstack_quant_statements::checks::CheckOutcome::Fail
+    );
     let mat = result.findings[0].materiality.as_ref().unwrap();
     assert!((mat.absolute - 10.0).abs() < 0.01);
+}
+
+#[test]
+fn wc_missing_balance_is_not_a_zero_balance() {
+    let mut builder = ModelBuilder::new("test");
+    builder.periods("2025Q1..Q2", None).unwrap();
+    builder.value("wc_cf", &[(q(2), s(100.0))]);
+    builder.value("ar", &[(q(1), s(100.0))]);
+    builder.value("ap", &[(q(1), s(50.0)), (q(2), s(50.0))]);
+    let model = builder.build().unwrap();
+    let results = Evaluator::new().evaluate(&model).unwrap();
+    let check = WorkingCapitalConsistency {
+        wc_change_cf_node: NodeId::new("wc_cf"),
+        current_assets_nodes: vec![NodeId::new("ar")],
+        current_liabilities_nodes: vec![NodeId::new("ap")],
+        tolerance: None,
+    };
+    let result = check.execute(&CheckContext::new(&model, &results)).unwrap();
+    assert_eq!(
+        result.outcome,
+        finstack_quant_statements::checks::CheckOutcome::Incomplete
+    );
+    assert_eq!(result.findings[0].nodes[0].as_str(), "ar");
+    assert_eq!(result.findings[0].period, Some(q(2)));
 }
