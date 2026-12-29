@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundKind, BoundsType, BreachInclusionReason, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, ConsequenceApplicationOutcome, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantOutcome, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, CureBasis, CureRule, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastMode, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HeadroomOverflow, HierarchyDimension, Id, IndeterminatePolicy, IndeterminateReason, IndexPricing, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MaturityConflictRule, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, RoundingMode, Sampling, SamplingEndpointFlag, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundKind, BoundsType, BreachInclusionReason, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, ClosedUnitIntervalF64Wire, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, ConsequenceApplicationOutcome, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantOutcome, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, CureBasis, CureRule, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastMode, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HeadroomOverflow, HierarchyDimension, Id, IndeterminatePolicy, IndeterminateReason, IndexPricing, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MaturityConflictRule, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, RoundingMode, Sampling, SamplingEndpointFlag, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
 
 /**
  * Zero-coupon Inflation Swap instrument.
@@ -8919,6 +8919,37 @@ export interface CirParams {
   theta: number;
 }
 /**
+ * Security of a claim over one pool.
+ */
+export interface ClaimLien {
+  /**
+   * Pool identifier.
+   */
+  pool: string;
+  /**
+   * Lien rank on the pool. The lowest is paid first and equal ranks share.
+   */
+  rank: number;
+}
+/**
+ * Liability of one entity for a claim.
+ */
+export interface ClaimObligor {
+  /**
+   * Most the entity owes on the claim, as under a capped guarantee. The claim
+   * also counts at no more than this against the entity's other creditors.
+   */
+  cap?: Money | null;
+  /**
+   * Entity identifier.
+   */
+  entity: string;
+  /**
+   * Rank at the entity. The lowest is paid first and equal ranks share.
+   */
+  rank: number;
+}
+/**
  * Recovery on one claim.
  */
 export interface ClaimRecovery {
@@ -8963,6 +8994,27 @@ export interface RecoverySource {
    * Kind of source.
    */
   kind: RecoverySourceKind;
+}
+/**
+ * Assets pledged to claims.
+ */
+export interface CollateralPool {
+  /**
+   * Entity that owns the assets.
+   */
+  entity: string;
+  /**
+   * Fraction of the value lost on realization, from 0 to 1.
+   */
+  haircut?: ClosedUnitIntervalF64Wire;
+  /**
+   * Identifier.
+   */
+  id: string;
+  /**
+   * Value before the haircut.
+   */
+  value: Money;
 }
 /**
  * Agreement-specified rounding applied before covenant compliance comparison.
@@ -11173,6 +11225,27 @@ export interface DrcPosition {
   seniority: DrcSeniority;
 }
 /**
+ * Claim of a creditor outside the group. It needs a lien or an obligor.
+ */
+export interface EntityClaim {
+  /**
+   * Allowed amount: principal, accrued interest and fees.
+   */
+  amount: Money;
+  /**
+   * Identifier.
+   */
+  id: string;
+  /**
+   * Pools pledged to the claim, in the order they pay it.
+   */
+  liens?: ClaimLien[];
+  /**
+   * Borrowers and guarantors, in the order they pay it.
+   */
+  obligors?: ClaimObligor[];
+}
+/**
  * Cash of one entity. What it has and receives is exactly what it pays, the
  * surplus included.
  */
@@ -12057,6 +12130,31 @@ export interface InstrumentEnvelope {
    * Required v1 instrument contract marker.
    */
   schema: InstrumentSchema;
+}
+/**
+ * Loan from one entity of the group to another.
+ */
+export interface IntercompanyClaim {
+  /**
+   * Amount owed.
+   */
+  amount: Money;
+  /**
+   * Entity that owes it.
+   */
+  borrower: string;
+  /**
+   * Identifier.
+   */
+  id: string;
+  /**
+   * Entity that is owed the money.
+   */
+  lender: string;
+  /**
+   * Rank at the borrower, on the same scale as [`ClaimObligor::rank`].
+   */
+  rank: number;
 }
 /**
  * Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
@@ -13436,6 +13534,112 @@ export interface PrimitiveAggregate {
   net_value: Money;
 }
 /**
+ * One band of a scorecard scale: a label, its representative score and the
+ * band's lower bound.
+ */
+export interface RatingLevel {
+  /**
+   * Inclusive lower bound of the band on the 0–100 scale.
+   */
+  min_score: number;
+  /**
+   * Band label, for example `AAA` or `Aaa`; outer whitespace trimmed.
+   */
+  name: string;
+  /**
+   * Representative score of the band on the inclusive 0–100 scale.
+   */
+  score: number;
+}
+/**
+ * One registered scorecard scale with its normalized id and the provenance of its numbers.
+ */
+export interface RatingScaleEntry {
+  /**
+   * Scale identifier, outer-trimmed and ASCII-lowercased.
+   */
+  id: string;
+  /**
+   * The scale definition.
+   */
+  scale: ScorecardScale;
+  /**
+   * Provenance of the scale's numbers (policy, owner, vintage).
+   */
+  source: string;
+}
+/**
+ * Scorecard rating-scale definition: a named, best-to-worst list of bands
+ * that covers the whole `[0, 100]` score domain.
+ *
+ * Named `ScorecardScale` (rather than just `RatingScale`) to disambiguate
+ * from `finstack_quant_models::credit::migration::RatingScale`, which models
+ * the ordered state set of a credit-migration / transition matrix.
+ */
+export interface ScorecardScale {
+  /**
+   * Human-readable description.
+   */
+  description?: string | null;
+  /**
+   * Bands ordered best to worst.
+   */
+  ratings: RatingLevel[];
+  /**
+   * Scale name, for example `Internal corporate`; outer whitespace trimmed.
+   */
+  scale_name: string;
+}
+/**
+ * One legal entity.
+ */
+export interface RecoveryEntity {
+  /**
+   * Cost of the proceedings, paid before every claim on the entity.
+   */
+  administrative_cost?: Money | null;
+  /**
+   * Realizable value of what the entity itself owns, with its cash. Leave out
+   * its collateral pools, its shares in other entities and its intercompany
+   * loans: the engine adds them.
+   */
+  assets: Money;
+  /**
+   * Identifier.
+   */
+  id: string;
+  /**
+   * Entity that holds the shares. Without one the surplus leaves the group.
+   */
+  owner?: string | null;
+}
+/**
+ * A group of entities with everything they own and owe, in one currency.
+ *
+ * Amounts are rounded to the currency's minor unit before use. Identifiers are
+ * case-sensitive and unique within their list.
+ */
+export interface RecoveryStructure {
+  /**
+   * Claims of creditors outside the group.
+   */
+  claims?: EntityClaim[];
+  /**
+   * Legal entities of the group.
+   *
+   * @minItems 1
+   */
+  entities: [RecoveryEntity, ...RecoveryEntity[]];
+  /**
+   * Loans between entities of the group.
+   */
+  intercompany?: IntercompanyClaim[];
+  /**
+   * Collateral pledged to claims.
+   */
+  pools?: CollateralPool[];
+}
+/**
  * Portfolio-level decomposition of total risk across common factors and residuals.
  */
 export interface RiskDecomposition {
@@ -13577,151 +13781,4 @@ export interface SimmCurvatureSensitivity {
    * Signed base-currency `sigma * dPV/dsigma` before SF, HVR, VRW or concentration.
    */
   volatility_weighted_vega: number;
-}
-/**
- * JSON-friendly representation of `SimmSensitivities`.
- */
-export interface SimmSensitivitiesJson {
-  /**
-   * Base currency for the sensitivities.
-   */
-  base_currency: Currency;
-  /**
-   * Commodity delta buckets as `(bucket, amount)`.
-   */
-  commodity_delta?: [string, number][];
-  /**
-   * Commodity vega buckets as `(bucket, amount)`.
-   */
-  commodity_vega?: [string, number][];
-  /**
-   * Credit non-qualifying delta buckets as `(name, tenor, amount)`.
-   */
-  credit_non_qualifying_delta?: [string, string, number][];
-  /**
-   * Credit non-qualifying vega buckets as `(name, tenor, amount)`.
-   */
-  credit_non_qualifying_vega?: [string, string, number][];
-  /**
-   * Credit qualifying deltas as `(sector, name, tenor, amount)`.
-   */
-  credit_qualifying_delta?: [SimmCreditSector, string, string, number][];
-  /**
-   * Credit qualifying vegas as `(sector, name, tenor, amount)`.
-   */
-  credit_qualifying_vega?: [SimmCreditSector, string, string, number][];
-  /**
-   * Expiry-resolved volatility-weighted vega inputs before curvature scaling.
-   */
-  curvature?: SimmCurvatureSensitivity[];
-  /**
-   * Equity delta buckets as `(underlier, amount)`.
-   */
-  equity_delta?: [string, number][];
-  /**
-   * Equity vega buckets as `(underlier, amount)`.
-   */
-  equity_vega?: [string, number][];
-  /**
-   * FX delta buckets as `(currency, amount)`.
-   */
-  fx_delta?: [Currency, number][];
-  /**
-   * FX vega buckets as `(ccy1, ccy2, amount)`.
-   */
-  fx_vega?: [Currency, Currency, number][];
-  /**
-   * Interest-rate delta buckets as `(currency, tenor, amount)`.
-   */
-  ir_delta?: [Currency, string, number][];
-  /**
-   * Interest-rate vega buckets as `(currency, tenor, amount)`.
-   */
-  ir_vega?: [Currency, string, number][];
-}
-/**
- * SVI (Stochastic Volatility Inspired) raw parameterization.
- *
- * Represents one slice of the volatility surface at a fixed expiry
- * using five parameters that control the shape of the smile.
- */
-export interface SviParams {
-  /**
-   * Overall variance level.
-   */
-  a: number;
-  /**
-   * Slope of the wings.
-   */
-  b: number;
-  /**
-   * Translation.
-   */
-  m: number;
-  /**
-   * Rotation / asymmetry parameter.
-   */
-  rho: number;
-  /**
-   * Smoothing parameter.
-   */
-  sigma: number;
-}
-/**
- * A single named column in a [`TableEnvelope`].
- */
-export interface TableColumn {
-  /**
-   * Column values.
-   */
-  data: TableColumnData;
-  /**
-   * Optional per-column metadata.
-   */
-  metadata?: {
-    [k: string]: unknown;
-  };
-  /**
-   * Column name.
-   */
-  name: string;
-  /**
-   * Optional semantic hint for bindings and consumers.
-   */
-  role?: TableColumnRole | null;
-}
-/**
- * Column-oriented table with a shared row count and typed column storage.
- */
-export interface TableEnvelope {
-  /**
-   * Ordered set of columns.
-   */
-  columns: TableColumn[];
-  /**
-   * Table-level metadata for downstream bindings and documentation.
-   */
-  metadata?: {
-    [k: string]: unknown;
-  };
-  /**
-   * Number of rows in the table.
-   */
-  row_count: number;
-}
-/**
- * Bounded collection of diagnostics produced by a validation operation.
- */
-export interface ValidationReport {
-  /**
-   * Individual findings retained up to the configured diagnostic limit.
-   */
-  diagnostics: Diagnostic[];
-  /**
-   * Whether one or more additional findings were omitted due to the limit.
-   *
-   * A truncated report with no retained diagnostics is treated as fatal
-   * because the wire format cannot distinguish omitted warnings from errors.
-   */
-  truncated: boolean;
 }

@@ -3329,6 +3329,7 @@
       "entityRecovery",
       "lgd",
       "liabilityManagement",
+      "lmeRecovery",
       "mertonReport",
       "migration",
       "pd",
@@ -3639,6 +3640,13 @@
     "keys": ["entityRecovery"]
   },
   "models.credit.entityRecovery.entityRecovery": {
+    "kind": "function"
+  },
+  "models.credit.lmeRecovery": {
+    "kind": "namespace",
+    "keys": ["lmeRecovery"]
+  },
+  "models.credit.lmeRecovery.lmeRecovery": {
     "kind": "function"
   },
   "models.credit.scoring": {
@@ -5334,6 +5342,7 @@
       "goalSeek",
       "goalSeekSpec",
       "impairedEclResultTable",
+      "internalScorecardTemplate",
       "lboResultTable",
       "parameterSpecCurveParallelBp",
       "parameterSpecForecastPath",
@@ -5415,7 +5424,7 @@
     "kind": "class",
     "constructor": true,
     "statics": [],
-    "methods": ["config", "execute", "free", "ratingScale"],
+    "methods": ["config", "execute", "free"],
     "getters": []
   },
   "statements_analytics.runSensitivity": {
@@ -5584,6 +5593,9 @@
     "kind": "function"
   },
   "statements_analytics.impairedEclResultTable": {
+    "kind": "function"
+  },
+  "statements_analytics.internalScorecardTemplate": {
     "kind": "function"
   },
   "statements_analytics.weightedImpairedEclResultTable": {

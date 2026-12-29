@@ -10,14 +10,12 @@ use crate::analysis::{
     variance_bridge,
 };
 use crate::extensions::{
-    AccountType, ArticulationCheck, CorkscrewAccount, CorkscrewConfig, CorkscrewExtension,
-    CreditScorecardExtension, ScorecardConfig, ScorecardMetric,
+    AccountType, AnalystScore, ArticulationCheck, CorkscrewAccount, CorkscrewConfig,
+    CorkscrewExtension, CreditScorecardExtension, FactorScoring, NotchAdjustment, ScorecardConfig,
+    internal_scorecard_template,
 };
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::rating_scales::{
-    RatingLevel, RatingScaleEntry, RatingScaleRegistry, ScorecardScale,
-};
 use finstack_quant_core::schema::example;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_statements::builder::ModelBuilder;
@@ -300,53 +298,61 @@ pub(super) fn corkscrew_report_examples() -> Result<Vec<Value>> {
     example(&CorkscrewExtension::new(corkscrew_config()).execute(&model, &results)?)
 }
 
-/// An illustrative three-band internal rating scale.
-fn rating_registry() -> Result<RatingScaleRegistry> {
-    RatingScaleRegistry::new(vec![RatingScaleEntry::new(
-        "illustrative",
-        "Example utility bands; not an agency calibration",
-        ScorecardScale::new(
-            "Illustrative internal scale",
-            vec![
-                RatingLevel::new("A", 90.0, 80.0)?,
-                RatingLevel::new("B", 70.0, 50.0)?,
-                RatingLevel::new("C", 20.0, 0.0)?,
-            ],
-            None,
-        )?,
-    )?])
-}
-
-/// Q4 leverage banded into the illustrative scale with a B floor.
-fn scorecard_config() -> ScorecardConfig {
-    ScorecardConfig {
-        rating_scale: "illustrative".into(),
-        metrics: vec![ScorecardMetric {
-            name: "leverage".into(),
-            formula: "leverage".into(),
-            weight: 1.0,
-            thresholds: IndexMap::from([
-                ("A".into(), (0.0, 3.5)),
-                ("B".into(), (3.5, 5.0)),
-                ("C".into(), (5.0, 100.0)),
-            ]),
-            description: Some("Debt / EBITDA".into()),
-        }],
-        min_rating: Some("B".into()),
-        period: Some("2025Q4".into()),
+/// The bundled template applied to the covenant fixture's last quarter.
+fn scorecard_config() -> Result<ScorecardConfig> {
+    let mut template = internal_scorecard_template()?;
+    // The fixture has leverage and coverage nodes instead of the accounts.
+    for (factor, formula) in template.groups[1]
+        .factors
+        .iter_mut()
+        .zip(["leverage", "dscr"])
+    {
+        if let FactorScoring::Metric { formula: text, .. } = &mut factor.scoring {
+            *text = formula.into();
+        }
     }
+    let score = |rating: &str, rationale: &str| AnalystScore {
+        rating: rating.into(),
+        rationale: rationale.into(),
+    };
+    Ok(ScorecardConfig {
+        template,
+        period: PeriodId::quarter(2025, 4)?,
+        analyst_scores: IndexMap::from([
+            (
+                "market_position".into(),
+                score("Strong", "Leading share in two regions"),
+            ),
+            ("diversification".into(), score("Fair", "Two product lines")),
+            (
+                "earnings_stability".into(),
+                score("Strong", "Long contracts"),
+            ),
+        ]),
+        adjustments: vec![NotchAdjustment {
+            name: "liquidity".into(),
+            notches: -1,
+            date: date(2026, 2, 1)?,
+            rationale: "The revolver matures within a year".into(),
+        }],
+        min_rating: Some("4".into()),
+    })
 }
 
-/// Q4 leverage banded into an illustrative scale with a B floor.
+/// The bundled internal template with analyst scores and one notch down.
 pub(super) fn scorecard_config_examples() -> Result<Vec<Value>> {
-    let config = scorecard_config();
-    config.validate(&rating_registry()?)?;
+    let config = scorecard_config()?;
+    config.validate()?;
     example(&config)
 }
 
-/// The covenant fixture's Q4 leverage scored on the illustrative scale.
+/// The covenant fixture's last quarter graded with the bundled template.
 pub(super) fn scorecard_report_examples() -> Result<Vec<Value>> {
     let (model, results) = covenant_run()?;
-    let extension = CreditScorecardExtension::new(scorecard_config(), &rating_registry()?)?;
-    example(&extension.execute(&model, &results)?)
+    example(&CreditScorecardExtension::new(scorecard_config()?)?.execute(&model, &results)?)
+}
+
+/// The bundled internal template.
+pub(super) fn scorecard_template_examples() -> Result<Vec<Value>> {
+    example(&internal_scorecard_template()?)
 }

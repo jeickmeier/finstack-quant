@@ -294,6 +294,8 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
   );
   assert.throws(() => credit.entityRecovery.entityRecovery({ entities: [] }), kind('validation'));
   assert.throws(() => credit.entityRecovery.entityRecovery(1), invalidType);
+  assert.throws(() => credit.lmeRecovery.lmeRecovery({ entities: [] }, []), kind('validation'));
+  assert.throws(() => credit.lmeRecovery.lmeRecovery({ entities: [] }, 1), invalidType);
 });
 
 // Twin of the Python property `CollateralPiece.liquidation_value`, computed by

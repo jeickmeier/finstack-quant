@@ -264,38 +264,33 @@ impl JsCorkscrewExtension {
     }
 }
 
-/// Credit scorecard extension.
+/// Internal credit scorecard.
 ///
-/// Scores configured metrics against rating thresholds and combines them
-/// into a weighted rating. Twin of the Python `CreditScorecardExtension`
-/// (Rust `CreditScorecardExtension`).
+/// Grades one period of a statement model with a versioned template: factor groups
+/// joined by weights or by a two-way matrix, then moved by capped notches. The
+/// result is an internal score, never an agency rating. Twin of the Python
+/// `CreditScorecardExtension` (Rust `CreditScorecardExtension`).
 ///
 /// @example
 /// ```javascript
-/// import init, { core, statements, statements_analytics } from "finstack-quant-wasm";
+/// import init, { statements, statements_analytics } from "finstack-quant-wasm";
 /// await init();
 /// const builder = new statements.ModelBuilder("demo");
-/// builder.periods("2025Q1..Q1");
-/// builder.valueScalar("debt", { "2025Q1": 300 });
-/// builder.valueScalar("ebitda", { "2025Q1": 100 });
+/// builder.periods("2025..2025", "2025");
+/// builder.sourceSnapshot("accounts-2025");
+/// builder.valueScalar("total_debt", { "2025": 400 });
+/// builder.valueScalar("ebitda", { "2025": 100 });
+/// builder.valueScalar("interest_expense", { "2025": 25 });
 /// const model = builder.build();
 /// const results = new statements.Evaluator().evaluate(model);
-/// const scale = core.scorecardScaleTryNew("Internal", [
-///   core.ratingLevelTryNew("AAA", 95, 90),
-///   core.ratingLevelTryNew("BBB", 60, 0),
-/// ]);
-/// const registry = new core.RatingScaleRegistry([
-///   core.ratingScaleEntryTryNew("internal", "credit policy 2026", scale),
-/// ]);
-/// const extension = new statements_analytics.CreditScorecardExtension(
-///   {
-///     rating_scale: "internal",
-///     metrics: [{ name: "leverage", formula: "debt / ebitda", weight: 1.0, thresholds: { AAA: [0, 1], BBB: [1, 4] } }],
-///   },
-///   registry,
-/// );
-/// extension.execute(model, results).status;
-/// extension.free();
+/// const strong = { rating: "Strong", rationale: "Leading share" };
+/// const scorecard = new statements_analytics.CreditScorecardExtension({
+///   template: statements_analytics.internalScorecardTemplate(),
+///   period: "2025",
+///   analyst_scores: { market_position: strong, diversification: strong, earnings_stability: strong },
+/// });
+/// scorecard.execute(model, results).rating; // "2"
+/// scorecard.free();
 /// ```
 #[wasm_bindgen(js_name = CreditScorecardExtension)]
 pub struct JsCreditScorecardExtension {
@@ -304,37 +299,22 @@ pub struct JsCreditScorecardExtension {
 
 #[wasm_bindgen(js_class = CreditScorecardExtension)]
 impl JsCreditScorecardExtension {
-    /// Create the extension on a scale of the supplied registry; the selected
-    /// entry is resolved once and kept as a snapshot.
+    /// Validate a scorecard and make it ready to run.
     ///
-    /// @param config - `ScorecardConfig`: `rating_scale` (an id in `registry`), the weighted `metrics` with their rating thresholds, and the optional `min_rating` and `period` (object or JSON).
-    /// @param registry - Caller-supplied `RatingScaleRegistry` holding `config.rating_scale`.
+    /// @param config - `ScorecardConfig`: the `template`, the `period` to grade, and optionally `analyst_scores`, `adjustments` and `min_rating` (object or JSON).
     /// @returns The configured extension.
-    /// @throws Error with kind `validation` if `config` is malformed, names a scale the registry does not hold, or uses a threshold or minimum-rating label the selected scale does not hold or repeats.
+    /// @throws Error with kind `validation` if `config` is malformed or breaks a rule that `validateScorecardConfig` lists.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(
             unchecked_param_type = "generated.statements_analytics.ScorecardConfig | string"
         )]
         config: JsValue,
-        registry: &crate::api::core::rating_scales::JsRatingScaleRegistry,
     ) -> Result<JsCreditScorecardExtension, JsValue> {
         let config: ScorecardConfig = from_js_json(&config, "config")?;
-        CreditScorecardExtension::new(config, &registry.inner)
+        CreditScorecardExtension::new(config)
             .map(|inner| JsCreditScorecardExtension { inner })
             .map_err(to_js_err)
-    }
-
-    /// Snapshot of the selected registry entry.
-    ///
-    /// Twin of Python `CreditScorecardExtension.rating_scale` (Rust
-    /// `CreditScorecardExtension::rating_scale`).
-    ///
-    /// @returns The `{ id, source, scale }` entry the extension was built on.
-    /// @throws Error only if the entry cannot be converted to a JavaScript object.
-    #[wasm_bindgen(js_name = ratingScale, unchecked_return_type = "RatingScaleEntry")]
-    pub fn rating_scale(&self) -> Result<JsValue, JsValue> {
-        to_js_value(self.inner.rating_scale())
     }
 
     /// Configuration the extension was created with.
@@ -349,15 +329,15 @@ impl JsCreditScorecardExtension {
         to_js_value(self.inner.config())
     }
 
-    /// Score the configured metrics against evaluated results.
+    /// Grade the configured period.
     ///
     /// Twin of Python `CreditScorecardExtension.execute` (Rust
     /// `CreditScorecardExtension::execute`).
     ///
-    /// @param model - `FinancialModelSpec` that produced the results (object or JSON).
+    /// @param model - `FinancialModelSpec` that produced the results, with a source snapshot (object or JSON).
     /// @param results - Evaluated `StatementResult` (object or JSON).
-    /// @returns `ScorecardReport`: `status`, `message`, the rating and per-metric scores in `data`, `warnings` and `errors` (per-metric evaluation failures are reported there, not thrown).
-    /// @throws Error with kind `validation` if an input is malformed, the configuration is invalid, or the target period is missing.
+    /// @returns `ScorecardReport`: the `rating` and how it was reached, with one entry for each group and factor. A factor without evidence gives its `reason`.
+    /// @throws Error with kind `validation` if an input is malformed, `results` did not come from `model`, the model has no source snapshot or lacks the period, or a formula has other units than its factor declares.
     #[wasm_bindgen(unchecked_return_type = "generated.statements_analytics.ScorecardReport")]
     pub fn execute(
         &self,
@@ -370,28 +350,44 @@ impl JsCreditScorecardExtension {
     }
 }
 
-/// Validate a scorecard configuration.
+/// Check a scorecard without running it.
 ///
-/// Runs Rust `ScorecardConfig::validate` on the supplied configuration and
-/// registry. Returns `undefined` when the configuration is valid.
+/// Runs Rust `ScorecardConfig::validate`. Returns `undefined` when the
+/// configuration is valid.
 /// @param config - `ScorecardConfig` to check (object or JSON).
-/// @param registry - Caller-supplied `RatingScaleRegistry` holding `config.rating_scale`.
 ///
 /// # Errors
 ///
-/// Throws with kind `validation` if `config` is malformed, the registry has no
-/// such rating scale, a threshold or minimum-rating label is unknown to the
-/// selected scale or repeats, a metric weight is negative or non-finite, the
-/// total weight is implausible, or the explicit period is not a valid period
-/// identifier.
+/// Throws with kind `validation`, naming the item, for a blank label, a repeated or
+/// unknown name, scale or grade, a negative weight or a zero total, bands with a gap
+/// or an overlap, a formula that does not parse, a matrix that leaves out a pair, a
+/// `min_evidence` outside `(0, 1]`, an analyst grade or adjustment without a
+/// rationale, or an adjustment beyond its rule.
 #[wasm_bindgen(js_name = validateScorecardConfig)]
 pub fn validate_scorecard_config(
     #[wasm_bindgen(
         unchecked_param_type = "generated.statements_analytics.ScorecardConfig | string"
     )]
     config: JsValue,
-    registry: &crate::api::core::rating_scales::JsRatingScaleRegistry,
 ) -> Result<(), JsValue> {
     let config: ScorecardConfig = from_js_json(&config, "config")?;
-    config.validate(&registry.inner).map_err(to_js_err)
+    config.validate().map_err(to_js_err)
+}
+
+/// An illustrative template of our own for corporate borrowers.
+///
+/// A matrix of business risk, entered by the analyst, by financial risk, read from
+/// `total_debt`, `ebitda` and `interest_expense`. Its numbers are examples and are not
+/// calibrated to defaults. Twin of Python `internal_scorecard_template`.
+///
+/// @returns `ScorecardTemplate` plain object, which you can edit.
+/// @throws Error only if the template cannot be converted to a JavaScript object.
+#[wasm_bindgen(
+    js_name = internalScorecardTemplate,
+    unchecked_return_type = "generated.statements_analytics.ScorecardTemplate"
+)]
+pub fn internal_scorecard_template() -> Result<JsValue, JsValue> {
+    let template = finstack_quant_statements_analytics::extensions::internal_scorecard_template()
+        .map_err(to_js_err)?;
+    to_js_value(&template)
 }

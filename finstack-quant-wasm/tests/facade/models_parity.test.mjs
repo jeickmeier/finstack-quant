@@ -243,6 +243,26 @@ const RECOVERY_STRUCTURE = {
     { id: 'upstream', lender: 'HoldCo', borrower: 'OpCo', amount: usd('40'), rank: 1 },
   ],
 };
+const LME_STEPS = [
+  { kind: 'drop_down', from: 'OpCo', to: 'UnSub', assets: usd('10'), pools: ['plant'] },
+  {
+    kind: 'uptier',
+    exchanges: [
+      { claim: 'term loan', participation: 0.6, exchange_rate: 0.9, new_claim: 'first-out' },
+    ],
+  },
+  {
+    kind: 'double_dip',
+    claim: 'new notes',
+    amount: usd('20'),
+    finance_entity: 'Finance',
+    owner: 'HoldCo',
+    borrower: 'OpCo',
+    loan_rank: 1,
+    guarantors: [{ entity: 'OpCo', rank: 1 }],
+    cash_kept: usd('20'),
+  },
+];
 const WORKOUT = {
   collateral: [{ collateral_type: 'real_estate', book_value: 800_000.0, haircut: 0.3 }],
   costs: { direct_cost_rate: 0.05, indirect_cost_rate: 0.03 },
@@ -568,6 +588,7 @@ const CASES = {
     credit.scoring.creditScoreReport({ model: 'altman_z_score', input: ALTMAN_Z }),
   ],
   entity_recovery: () => credit.entityRecovery.entityRecovery(RECOVERY_STRUCTURE),
+  lme_recovery: () => credit.lmeRecovery.lmeRecovery(RECOVERY_STRUCTURE, LME_STEPS),
   'migration.scale': () => [
     credit.migration.RatingScale.standard().nStates,
     credit.migration.RatingScale.notched().nStates,

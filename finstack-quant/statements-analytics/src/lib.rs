@@ -122,6 +122,7 @@
 
 pub mod analysis;
 mod cell;
+mod run;
 #[cfg(test)]
 #[path = "../tests/support/statement_result.rs"]
 mod test_support;

@@ -5,7 +5,7 @@ liability-management analytics.
 Bindings for ``finstack_quant_models::credit``. Each submodule mirrors the Rust
 module of the same name and is registered at runtime in ``sys.modules``
 so that ``from finstack_quant.models.credit import scoring`` (or ``pd``, ``lgd``,
-``migration``, ``entity_recovery``, ``liability_management``) works
+``migration``, ``entity_recovery``, ``liability_management``, ``lme_recovery``) works
 transparently.
 
 Note that the ``pd`` submodule (probability of default) shadows the common
@@ -34,6 +34,7 @@ from finstack_quant.core.table import ArrowTable, LabeledSeries
 from typing import Any
 from finstack_quant.models.credit import lgd as lgd
 from finstack_quant.models.credit import liability_management as liability_management
+from finstack_quant.models.credit import lme_recovery as lme_recovery
 from finstack_quant.models.credit import migration as migration
 from finstack_quant.models.credit import pd as pd
 from finstack_quant.models.credit import entity_recovery as entity_recovery
@@ -75,6 +76,7 @@ __all__ = [
     "entity_recovery",
     "lgd",
     "liability_management",
+    "lme_recovery",
     "migration",
     "merton_report",
     "pd",

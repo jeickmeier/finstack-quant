@@ -1,0 +1,210 @@
+{
+  "name": "Internal corporate scorecard",
+  "source": "finstack-quant example policy, not calibrated to defaults",
+  "edition": "1",
+  "date": "2026-12-29",
+  "scales": [
+    {
+      "id": "internal",
+      "source": "finstack-quant example policy, not calibrated to defaults",
+      "scale": {
+        "scale_name": "Internal grades",
+        "description": "1 is the strongest grade and 7 the weakest",
+        "ratings": [
+          {
+            "name": "1",
+            "score": 95.0,
+            "min_score": 90.0
+          },
+          {
+            "name": "2",
+            "score": 80.0,
+            "min_score": 75.0
+          },
+          {
+            "name": "3",
+            "score": 65.0,
+            "min_score": 60.0
+          },
+          {
+            "name": "4",
+            "score": 50.0,
+            "min_score": 45.0
+          },
+          {
+            "name": "5",
+            "score": 35.0,
+            "min_score": 30.0
+          },
+          {
+            "name": "6",
+            "score": 20.0,
+            "min_score": 15.0
+          },
+          {
+            "name": "7",
+            "score": 5.0,
+            "min_score": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "risk_profile",
+      "source": "finstack-quant example policy, not calibrated to defaults",
+      "scale": {
+        "scale_name": "Risk profile",
+        "ratings": [
+          {
+            "name": "Strong",
+            "score": 85.0,
+            "min_score": 70.0
+          },
+          {
+            "name": "Fair",
+            "score": 50.0,
+            "min_score": 35.0
+          },
+          {
+            "name": "Weak",
+            "score": 20.0,
+            "min_score": 0.0
+          }
+        ]
+      }
+    }
+  ],
+  "rating_scale": "internal",
+  "groups": [
+    {
+      "name": "business_risk",
+      "rating_scale": "risk_profile",
+      "factors": [
+        {
+          "name": "market_position",
+          "weight": 0.4,
+          "scoring": {
+            "kind": "analyst"
+          },
+          "description": "Share, pricing power and barriers to entry"
+        },
+        {
+          "name": "diversification",
+          "weight": 0.3,
+          "scoring": {
+            "kind": "analyst"
+          },
+          "description": "Spread of products, customers and regions"
+        },
+        {
+          "name": "earnings_stability",
+          "weight": 0.3,
+          "scoring": {
+            "kind": "analyst"
+          },
+          "description": "How far earnings fall in a downturn"
+        }
+      ]
+    },
+    {
+      "name": "financial_risk",
+      "rating_scale": "risk_profile",
+      "factors": [
+        {
+          "name": "leverage",
+          "weight": 0.6,
+          "scoring": {
+            "kind": "metric",
+            "formula": "total_debt / ttm(ebitda)",
+            "unit": {
+              "type": "scalar"
+            },
+            "direction": "lower_is_better",
+            "bands": {
+              "Strong": [
+                0.0,
+                3.0
+              ],
+              "Fair": [
+                3.0,
+                5.0
+              ],
+              "Weak": [
+                5.0,
+                20.0
+              ]
+            }
+          },
+          "description": "Debt over EBITDA of the last twelve months"
+        },
+        {
+          "name": "interest_coverage",
+          "weight": 0.4,
+          "scoring": {
+            "kind": "metric",
+            "formula": "ttm(ebitda) / ttm(interest_expense)",
+            "unit": {
+              "type": "scalar"
+            },
+            "direction": "higher_is_better",
+            "bands": {
+              "Strong": [
+                6.0,
+                1000.0
+              ],
+              "Fair": [
+                2.5,
+                6.0
+              ],
+              "Weak": [
+                0.0,
+                2.5
+              ]
+            }
+          },
+          "description": "EBITDA over interest of the last twelve months"
+        }
+      ]
+    }
+  ],
+  "aggregation": {
+    "kind": "matrix",
+    "rows": "business_risk",
+    "columns": "financial_risk",
+    "grades": {
+      "Strong": {
+        "Strong": "1",
+        "Fair": "2",
+        "Weak": "4"
+      },
+      "Fair": {
+        "Strong": "2",
+        "Fair": "4",
+        "Weak": "5"
+      },
+      "Weak": {
+        "Strong": "4",
+        "Fair": "5",
+        "Weak": "7"
+      }
+    }
+  },
+  "adjustments": [
+    {
+      "name": "liquidity",
+      "max_up": 0,
+      "max_down": 2
+    },
+    {
+      "name": "governance",
+      "max_up": 0,
+      "max_down": 1
+    },
+    {
+      "name": "peer_comparison",
+      "max_up": 1,
+      "max_down": 1
+    }
+  ],
+  "max_total_notches": 2
+}

@@ -124,8 +124,6 @@ from finstack_quant.statements_analytics import (
     ParameterSpec,
     PeerSet,
     ScenarioSet,
-    ScorecardMetric,
-    ScorecardReport,
     ScoringDimension,
     SensitivityConfig,
     SensitivityResult,
@@ -1831,16 +1829,6 @@ def _corkscrew_report() -> CorkscrewReport:
     )
 
 
-def _scorecard_report() -> ScorecardReport:
-    return ScorecardReport.from_json(
-        json.dumps({"status": "success", "message": "ok", "data": {"metric_scores": [], "overall": 1.5}})
-    )
-
-
-def _scorecard_metric() -> ScorecardMetric:
-    return ScorecardMetric("leverage", "total_debt / ebitda", weight=0.5, thresholds={"A": (0.0, 2.0), "B": (2.0, 4.0)})
-
-
 def _composite_history() -> Any:
     def equity(instrument_id: str, price: float) -> dict[str, Any]:
         spec = {
@@ -1993,18 +1981,6 @@ REPLACEMENTS = [
         (CorkscrewReport, "data_json"),
         lambda: _corkscrew_report().data,
         lambda: json.loads(_corkscrew_report().to_json())["data"],
-    ),
-    Replacement(
-        "ScorecardReport.data_json",
-        (ScorecardReport, "data_json"),
-        lambda: _scorecard_report().data,
-        lambda: json.loads(_scorecard_report().to_json())["data"],
-    ),
-    Replacement(
-        "ScorecardMetric.thresholds_json",
-        (ScorecardMetric, "thresholds_json"),
-        lambda: _scorecard_metric().thresholds,
-        lambda: {key: tuple(band) for key, band in json.loads(_scorecard_metric().to_json())["thresholds"].items()},
     ),
     Replacement(
         "CompositeHistoryResult.row_json",

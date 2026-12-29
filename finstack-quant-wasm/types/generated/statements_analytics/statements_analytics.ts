@@ -23,8 +23,11 @@ export type {
   CheckSeverity,
   CheckSuiteSpec,
   CheckSummary,
+  ClaimLien,
+  ClaimObligor,
   ClaimRecovery,
   ClosedUnitIntervalF64Wire,
+  CollateralPool,
   ComparisonRounding,
   Covenant,
   CovenantConsequence,
@@ -46,6 +49,7 @@ export type {
   DistributionParams,
   DownturnLgd,
   DownturnMethod,
+  EntityClaim,
   EntityOutcome,
   EntityRecovery,
   EquityBridge,
@@ -66,6 +70,7 @@ export type {
   Id,
   IndeterminatePolicy,
   IndeterminateReason,
+  IntercompanyClaim,
   IntercompanyRecovery,
   Materiality,
   MeanRevertingParams,
@@ -74,6 +79,7 @@ export type {
   MonteCarloSamplingMeta,
   NodeSelection,
   NodeType,
+  NodeValueType,
   NonFiniteCheck,
   NonFiniteF64Wire,
   NonFiniteSentinel,
@@ -83,8 +89,12 @@ export type {
   PeriodId,
   PeriodScope,
   PositiveF64Wire,
+  RatingLevel,
+  RatingScaleEntry,
+  RecoveryEntity,
   RecoverySource,
   RecoverySourceKind,
+  RecoveryStructure,
   ReportCureStatus,
   ResultsMeta,
   RetainedEarningsReconciliation,
@@ -92,6 +102,7 @@ export type {
   RoundingMode,
   RunProvenance,
   SamplingEndpointFlag,
+  ScorecardScale,
   SeasonalMode,
   SeasonalParams,
   SeedWire,
@@ -509,6 +520,44 @@ export type EclScenarioMeasurement =
  */
 export type ExtremeKind = "min" | "max";
 /**
+ * Where a factor's grade comes from.
+ */
+export type FactorScoring =
+  | {
+      /**
+       * Inclusive `[low, high]` range of each grade. The ranges must follow the
+       * scale's order and touch, so that they cover one domain. A value on a
+       * shared end gets the better grade, and one outside the domain has none.
+       */
+      bands: {
+        /**
+         * @minItems 2
+         * @maxItems 2
+         */
+        [k: string]: [number, number];
+      };
+      /**
+       * Which end of the values is better.
+       */
+      direction: MetricDirection;
+      /**
+       * Statement formula, such as `debt / ttm(ebitda)`.
+       */
+      formula: string;
+      kind: "metric";
+      /**
+       * Units the formula must have in the model.
+       */
+      unit: _common.NodeValueType;
+    }
+  | {
+      kind: "analyst";
+    };
+/**
+ * Which end of a metric's values is better.
+ */
+export type MetricDirection = "higher_is_better" | "lower_is_better";
+/**
  * The two independently selected plan vintages.
  */
 export type ReviewPlanKind = "budget" | "forecast";
@@ -730,6 +779,10 @@ export type Multiple =
   | "spread_per_turn"
   | "yield_per_coverage";
 /**
+ * Outcome of the minimum-grade check.
+ */
+export type MinimumCheck = "passed" | "failed" | "incomplete";
+/**
  * Target varied by one [`ParameterSpec`] in sensitivity analysis.
  */
 export type SensitivityTarget =
@@ -792,6 +845,23 @@ export type ValuationInput =
        * Non-negative finite EV / LTM EBITDA multiple (`5.0` means 5.0x).
        */
       multiple: number;
+    }
+  | {
+      /**
+       * Value of what each entity itself owns, by entity id, before fees and
+       * cash. Leave out its collateral pools, shares in other entities and
+       * intercompany loans. Every entity needs a value, zero included.
+       */
+      entities: {
+        [k: string]: _common.Money;
+      };
+      kind: "group_values";
+      /**
+       * Realizable value of each collateral pool, by pool id.
+       */
+      pools?: {
+        [k: string]: _common.Money;
+      };
     };
 /**
  * How undrawn revolving-credit availability is treated in default claim sizing.
@@ -813,9 +883,42 @@ export type RevolverDefaultDrawPolicy = "drawn_only" | "full_draw_cash_retained"
  */
 export type ScoreDirection = "higher_is_cheap" | "higher_is_rich";
 /**
- * Status of a scorecard run.
+ * How group results give the grade.
  */
-export type ScorecardStatus = "success" | "failed";
+export type ScorecardAggregation =
+  | {
+      kind: "weighted";
+      /**
+       * Weight of every group, not negative, with one above zero. Zero turns the
+       * group off.
+       */
+      weights: {
+        [k: string]: number;
+      };
+    }
+  | {
+      /**
+       * Group whose grade picks the column.
+       */
+      columns: string;
+      /**
+       * Grade by row and then column. Every pair needs one.
+       */
+      grades: {
+        [k: string]: {
+          [k: string]: string;
+        };
+      };
+      kind: "matrix";
+      /**
+       * Group whose grade picks the row.
+       */
+      rows: string;
+    };
+/**
+ * Whether a scorecard gave a grade.
+ */
+export type ScorecardStatus = "complete" | "partial" | "incomplete";
 /**
  * Sensitivity analysis mode.
  */
@@ -911,6 +1014,19 @@ export type StagingTrigger =
  */
 export type WatchStatus = "breach" | "unresolved" | "low_headroom" | "stale_filing" | "flagged" | "clear";
 
+/**
+ * A grade entered by an analyst.
+ */
+export interface AnalystScore {
+  /**
+   * Grade on the scale of the factor's group.
+   */
+  rating: string;
+  /**
+   * Why, never blank.
+   */
+  rationale: string;
+}
 /**
  * Bridge chart for a single target metric and period.
  */
@@ -4229,6 +4345,45 @@ export interface GoalSeekSpec {
   update_model: boolean;
 }
 /**
+ * Who and what stands behind one tranche.
+ */
+export interface GroupClaim {
+  /**
+   * Pools pledged to the tranche, in the order they pay it.
+   */
+  liens?: _common.ClaimLien[];
+  /**
+   * Borrowers and guarantors, in the order they pay it.
+   */
+  obligors?: _common.ClaimObligor[];
+}
+/**
+ * One legal entity of a [`RecoveryGroup`].
+ */
+export interface GroupEntity {
+  /**
+   * Identifier.
+   */
+  id: string;
+  /**
+   * Entity that holds the shares. Without one the surplus leaves the group.
+   */
+  owner?: string | null;
+}
+/**
+ * One collateral pool of a [`RecoveryGroup`].
+ */
+export interface GroupPool {
+  /**
+   * Entity that owns the assets.
+   */
+  entity: string;
+  /**
+   * Identifier.
+   */
+  id: string;
+}
+/**
  * Signed recovery shortfall and nonnegative credit-impaired allowance.
  */
 export interface ImpairedEclResult {
@@ -4870,6 +5025,44 @@ export interface MarketRateShock {
   shift_bp: number;
 }
 /**
+ * A dated change of the grade by whole notches.
+ */
+export interface NotchAdjustment {
+  /**
+   * Date of the decision.
+   */
+  date: _common.DateWire;
+  /**
+   * Name of the template's [`NotchRule`].
+   */
+  name: string;
+  /**
+   * Notches, positive to raise the grade.
+   */
+  notches: number;
+  /**
+   * Why, never blank.
+   */
+  rationale: string;
+}
+/**
+ * One notch adjustment a [`ScorecardTemplate`] allows.
+ */
+export interface NotchRule {
+  /**
+   * Most notches it may lower the grade.
+   */
+  max_down: number;
+  /**
+   * Most notches it may raise the grade.
+   */
+  max_up: number;
+  /**
+   * Name, unique in the template.
+   */
+  name: string;
+}
+/**
  * Parameter to vary in sensitivity analysis.
  *
  * The wire form carries `target` plus exactly one of `perturbations` (direct
@@ -5026,6 +5219,8 @@ export interface RentRollOutputNodes {
 export interface RecoveryCaseResult {
   /**
    * Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).
+   * In a group each entity bears the fraction of its own value, pools included,
+   * up to the assets it has.
    */
   admin_costs: _common.Money;
   /**
@@ -5046,6 +5241,10 @@ export interface RecoveryCaseResult {
    */
   enterprise_value: _common.Money;
   /**
+   * Payments by pool, entity and intercompany loan. Absent for one company.
+   */
+  entity_recovery?: _common.EntityRecovery | null;
+  /**
    * Identifiers of all fulcrum tranches (`0 < recovered < claim`).
    */
   fulcrum_tranche_ids: string[];
@@ -5053,6 +5252,12 @@ export interface RecoveryCaseResult {
    * Residual value left for common equity (`distributable_value - total_recovered`).
    */
   residual_equity_value: _common.Money;
+  /**
+   * Group that was solved, ready for
+   * [`lme_recovery`](finstack_quant_models::credit::lme_recovery::lme_recovery).
+   * Absent for one company.
+   */
+  structure?: _common.RecoveryStructure | null;
   /**
    * Sum of default claims across all tranches.
    */
@@ -5129,8 +5334,43 @@ export interface TrancheRecovery {
   shortfall: _common.Money;
 }
 /**
+ * Legal entities behind a borrower's debt.
+ *
+ * Claim amounts come from the model and values from each case, so the group
+ * holds only who owes, owns and secures what.
+ */
+export interface RecoveryGroup {
+  /**
+   * Entity that holds the estate cash.
+   */
+  cash_entity: string;
+  /**
+   * Liens and obligors of every tranche of the capital structure, by tranche id.
+   */
+  claims: {
+    [k: string]: GroupClaim;
+  };
+  /**
+   * Legal entities.
+   *
+   * @minItems 1
+   */
+  entities: [GroupEntity, ...GroupEntity[]];
+  /**
+   * Loans between the entities.
+   */
+  intercompany?: _common.IntercompanyClaim[];
+  /**
+   * Collateral pools.
+   */
+  pools?: GroupPool[];
+}
+/**
  * Default claim sizing, attachment/detachment points, and optional market
  * creation metrics for one tranche in a [`RecoveryWaterfallReport`].
+ *
+ * Amounts are rounded to the minor unit. Attachment and creation figures rank the
+ * whole debt by payment class; a [`RecoveryGroup`] does not change them.
  */
 export interface RecoveryTrancheClaim {
   /**
@@ -5251,6 +5491,12 @@ export interface RecoveryWaterfallSpec {
    * Non-empty list of reorganization enterprise valuation cases to evaluate.
    */
   cases: RecoveryValuationCase[];
+  /**
+   * Legal entities behind the debt. Without them the borrower is one company
+   * that pays its tranches by payment-class rank. With them every case is
+   * [`ValuationInput::GroupValues`], and ranks come from the group.
+   */
+  group?: RecoveryGroup | null;
   /**
    * Whether `accrued_interest + interest_arrears` from `cs_cashflows` at the
    * reporting period are added to each modeled instrument's default claim
@@ -5745,92 +5991,290 @@ export interface ScenarioSet {
   };
 }
 /**
- * Configuration for credit scorecard analysis.
+ * A scorecard template applied to one borrower and period.
  */
 export interface ScorecardConfig {
   /**
-   * List of metrics to evaluate
+   * Notch adjustments, at most one for each rule of the template.
    */
-  metrics?: ScorecardMetric[];
+  adjustments?: NotchAdjustment[];
   /**
-   * Minimum acceptable rating. A complete grade below it fails the
-   * scorecard but remains available for diagnostics.
+   * Grades the analyst enters, by factor name.
+   */
+  analyst_scores?: {
+    [k: string]: AnalystScore;
+  };
+  /**
+   * Lowest acceptable final grade. Only a complete result can meet it.
    */
   min_rating?: string | null;
   /**
-   * Period to rate, as a parseable `PeriodId` string (e.g. `"2025Q4"`).
-   *
-   * When `None`, the scorecard rates the last *actual* period in the model
-   * if any exists, otherwise the last model period. Metric formulas see
-   * only periods up to (and including) the rated period as history.
+   * Period to grade. Formulas read it and the periods before it.
    */
-  period?: string | null;
+  period: _common.PeriodId;
   /**
-   * Id of the scale in the supplied registry; lookup ignores outer
-   * whitespace and ASCII case. Required: there is no default scale.
+   * Method.
    */
-  rating_scale: string;
+  template: ScorecardTemplate;
 }
 /**
- * Definition of a scorecard metric.
+ * A versioned method for an internal credit score.
+ *
+ * The result is an internal score, never an agency rating. A published agency
+ * grid may be entered only by a caller who is licensed to use it.
  */
-export interface ScorecardMetric {
+export interface ScorecardTemplate {
   /**
-   * Description
+   * Notch adjustments the method allows.
    */
-  description?: string | null;
+  adjustments?: NotchRule[];
   /**
-   * Formula to calculate the metric (DSL syntax)
+   * How the groups give a grade.
    */
-  formula: string;
+  aggregation: ScorecardAggregation;
   /**
-   * Metric name
+   * Date of the edition.
+   */
+  date: _common.DateWire;
+  /**
+   * Edition or version.
+   */
+  edition: string;
+  /**
+   * Groups of factors.
+   *
+   * @minItems 1
+   */
+  groups: [ScorecardGroup, ...ScorecardGroup[]];
+  /**
+   * Most notches, up or down, that all adjustments together may move the grade.
+   */
+  max_total_notches?: number | null;
+  /**
+   * Smallest share of the weight, above 0 and at most 1, that needs evidence for
+   * an advisory partial grade. Without it all evidence is required.
+   */
+  min_evidence?: number | null;
+  /**
+   * Name of the method.
    */
   name: string;
   /**
-   * Rating thresholds: rating → [min, max]
+   * Id of the scale of the final grade. One notch is one level of it.
    */
-  thresholds?: {
-    /**
-     * @minItems 2
-     * @maxItems 2
-     */
-    [k: string]: [number, number];
-  };
+  rating_scale: string;
   /**
-   * Weight in overall score (0.0 to 1.0)
+   * Rating scales the method uses, by id.
+   *
+   * @minItems 1
    */
-  weight?: number;
+  scales: [_common.RatingScaleEntry, ..._common.RatingScaleEntry[]];
+  /**
+   * Who published the method, or the policy it comes from.
+   */
+  source: string;
 }
 /**
- * Report produced by `CreditScorecardExtension::execute`.
+ * Factors that are scored together.
+ */
+export interface ScorecardGroup {
+  /**
+   * Factors of the group.
+   *
+   * @minItems 1
+   */
+  factors: [ScorecardFactor, ...ScorecardFactor[]];
+  /**
+   * Name, unique in the template.
+   */
+  name: string;
+  /**
+   * Scale of the group's factors and result. Defaults to the template's
+   * `rating_scale`, which a weighted aggregation requires.
+   */
+  rating_scale?: string | null;
+}
+/**
+ * One factor of a [`ScorecardGroup`].
+ */
+export interface ScorecardFactor {
+  /**
+   * What the factor measures.
+   */
+  description?: string | null;
+  /**
+   * Name, unique in the template.
+   */
+  name: string;
+  /**
+   * Where the factor's grade comes from.
+   */
+  scoring: FactorScoring;
+  /**
+   * Weight relative to the other factors of the group, not negative. Zero turns
+   * the factor off; each group needs one above zero.
+   */
+  weight: number;
+}
+/**
+ * Result of one factor.
+ */
+export interface ScorecardFactorResult {
+  /**
+   * Share after missing evidence is left out. Zero when there is no grade.
+   */
+  effective_weight: number;
+  /**
+   * Factor.
+   */
+  factor: string;
+  /**
+   * Group of the factor.
+   */
+  group: string;
+  /**
+   * Grade, absent without evidence.
+   */
+  rating?: string | null;
+  /**
+   * The analyst's reason for the score.
+   */
+  rationale?: string | null;
+  /**
+   * Why there is no evidence.
+   */
+  reason?: string | null;
+  /**
+   * Score of the grade, 0 to 100.
+   */
+  score?: number | null;
+  /**
+   * Units of the value.
+   */
+  unit?: _common.NodeValueType | null;
+  /**
+   * Value of the formula, absent for an analyst score.
+   */
+  value?: number | null;
+  /**
+   * Share of the total weight, or of the group's weight in a matrix.
+   */
+  weight: number;
+}
+/**
+ * Result of one group of factors.
+ */
+export interface ScorecardGroupResult {
+  /**
+   * Share of the group's weight with evidence.
+   */
+  coverage: number;
+  /**
+   * Group.
+   */
+  group: string;
+  /**
+   * Grade of the score on the group's scale.
+   */
+  rating?: string | null;
+  /**
+   * Id of the group's scale.
+   */
+  rating_scale: string;
+  /**
+   * Weighted average score of the factors with evidence.
+   */
+  score?: number | null;
+  /**
+   * Share of the total weight, 0 to 1. Always 1 in a matrix.
+   */
+  weight: number;
+}
+/**
+ * Internal credit score with its groups, factors and adjustments.
  */
 export interface ScorecardReport {
   /**
-   * Structured output (rating, total_score, metric_scores, rating_scale).
-   * With incomplete positive-weight evidence or a metric execution failure,
-   * rating and total_score are null, partial is true, and status is Failed.
+   * Notch adjustments as entered.
    */
-  data?: {
-    [k: string]: unknown;
-  };
+  adjustments: NotchAdjustment[];
   /**
-   * Errors (per-metric failures)
+   * Grade before notch adjustments.
    */
-  errors?: string[];
+  anchor_rating?: string | null;
   /**
-   * Human-readable summary
+   * Share of the weight with evidence, 0 to 1. For a matrix, that of the group
+   * with least.
+   */
+  coverage: number;
+  /**
+   * Edition of the template.
+   */
+  edition: string;
+  /**
+   * Date of the edition.
+   */
+  edition_date: _common.DateWire;
+  /**
+   * Results by factor.
+   */
+  factors: ScorecardFactorResult[];
+  /**
+   * Whether the period is a forecast.
+   */
+  forecast: boolean;
+  /**
+   * Results by group.
+   */
+  groups: ScorecardGroupResult[];
+  /**
+   * One-line summary.
    */
   message: string;
   /**
-   * Overall execution status
+   * Minimum grade that was set.
+   */
+  min_rating?: string | null;
+  /**
+   * Whether the minimum is met, when one was set.
+   */
+  minimum_check?: MinimumCheck | null;
+  /**
+   * Notches applied after the caps and the ends of the scale, positive when up.
+   */
+  notches?: number | null;
+  /**
+   * Graded period.
+   */
+  period: _common.PeriodId;
+  /**
+   * Final grade, absent when evidence is too short.
+   */
+  rating?: string | null;
+  /**
+   * Id of the grade's scale.
+   */
+  rating_scale: string;
+  /**
+   * Source of the grade's scale.
+   */
+  rating_scale_source: string;
+  /**
+   * Publisher or policy of the template.
+   */
+  source: string;
+  /**
+   * Whether there is a grade.
    */
   status: ScorecardStatus;
   /**
-   * Warnings (non-fatal)
+   * Name of the template.
    */
-  warnings?: string[];
-  [k: string]: unknown;
+  template: string;
+  /**
+   * Weighted average score, 0 to 100. A matrix has none.
+   */
+  total_score?: number | null;
 }
 /**
  * Sensitivity analysis configuration.

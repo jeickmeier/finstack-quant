@@ -354,6 +354,88 @@
       ]
     }
   },
+  "lme_recovery": {
+    "source": "By hand. Before: 89 of the loan of 100 and 16 of the notes, as in entity_recovery; the 40 and 60 parts of the loan held 35.6 and 53.4. After: UnSub returns 10 and the plant's 40 to OpCo, which has 50 + 20 - 5 + 50 = 115. The first-out 54 and the 20 lent on by Finance are paid in full, and Finance pays the new notes. The last 41 is split equally by the stayed loan of 40 and the intercompany loan of 40. HoldCo's 30.5 is split 20 to 50 between the capped guarantee and the notes: 8.71 and 21.79.",
+    "abs_tol": 1e-12,
+    "expected": {
+      "after": {
+        "distributable_value": {
+          "amount": "130",
+          "currency": "USD"
+        },
+        "total_recovered": {
+          "amount": "125",
+          "currency": "USD"
+        },
+        "outside_equity": {
+          "amount": "0",
+          "currency": "USD"
+        }
+      },
+      "claims": [
+        {
+          "id": "term loan",
+          "recovered_before": {
+            "amount": "35.6",
+            "currency": "USD"
+          },
+          "recovered_after": {
+            "amount": "29.21",
+            "currency": "USD"
+          },
+          "change": {
+            "amount": "-6.39",
+            "currency": "USD"
+          }
+        },
+        {
+          "id": "notes",
+          "recovered_before": {
+            "amount": "16",
+            "currency": "USD"
+          },
+          "recovered_after": {
+            "amount": "21.79",
+            "currency": "USD"
+          },
+          "change": {
+            "amount": "5.79",
+            "currency": "USD"
+          }
+        },
+        {
+          "id": "first-out",
+          "recovered_before": {
+            "amount": "53.4",
+            "currency": "USD"
+          },
+          "recovered_after": {
+            "amount": "54",
+            "currency": "USD"
+          },
+          "change": {
+            "amount": "0.6",
+            "currency": "USD"
+          }
+        },
+        {
+          "id": "new notes",
+          "recovered_before": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "recovered_after": {
+            "amount": "20",
+            "currency": "USD"
+          },
+          "change": {
+            "amount": "20",
+            "currency": "USD"
+          }
+        }
+      ]
+    }
+  },
   "migration.scale": {
     "source": "Agency rating scales, WARF 2720 from models/data/credit/credit_assumptions.v1.json and A/B/D custom scale.",
     "abs_tol": 1e-12,

@@ -2,7 +2,7 @@
 
 Covers every tabular accessor (``to_pandas`` / ``to_polars`` / ``to_arrow`` /
 ``to_*_table``) on the domain's result and spec types: `VarianceReport`,
-`SensitivityResult`, `ScenarioResults`, `BridgeChart`, `ScorecardReport`,
+`SensitivityResult`, `ScenarioResults`, `BridgeChart`,
 `CorkscrewReport`, `Exposure`, and the real-estate template specs.
 
 Fixtures are built inline (public constructors, or ``from_json`` with a
@@ -27,7 +27,6 @@ from finstack_quant.statements_analytics import (
     RenewalSpec,
     RentRollOutputNodes,
     ScenarioResults,
-    ScorecardReport,
     SensitivityConfig,
     SensitivityResult,
     ValuationDiscounts,
@@ -262,105 +261,6 @@ def test_scenario_result_set_unknown_metric_raises_key_error() -> None:
 def test_scenario_result_set_to_dataframe_rejects_empty_metrics() -> None:
     with pytest.raises(ValueError, match="metrics cannot be empty"):
         _scenario_result_set().to_pandas([])
-
-
-# ScorecardReport
-
-
-def _scorecard_report(metric_scores: list[dict[str, object]]) -> ScorecardReport:
-    return ScorecardReport.from_json(
-        json.dumps({
-            "status": "success",
-            "message": "Scorecard complete",
-            "data": {
-                "rating": "BBB",
-                "total_score": 3.5,
-                "metric_scores": metric_scores,
-                "rating_scale": "sp",
-                "period": "2025Q4",
-                "partial": False,
-                "weight_coverage": 1.0,
-            },
-            "warnings": ["leverage metric clipped"],
-            "errors": [],
-        })
-    )
-
-
-def test_scorecard_report_to_dataframe_is_one_row() -> None:
-    df = _scorecard_report([]).to_pandas()
-    assert isinstance(df, pd.DataFrame)
-    assert len(df) == 1
-    assert list(df.columns) == [
-        "status",
-        "message",
-        "rating",
-        "rating_scale",
-        "period",
-        "total_score",
-        "partial",
-        "weight_coverage",
-        "warning_count",
-        "error_count",
-    ]
-    row = df.iloc[0]
-    assert row["status"] == "success"
-    assert row["rating"] == "BBB"
-    assert row["period"] == "2025Q4"
-    assert row["weight_coverage"] == pytest.approx(1.0)
-    assert row["warning_count"] == 1
-    assert row["error_count"] == 0
-
-
-def test_scorecard_report_metric_scores_dataframe() -> None:
-    scores = [
-        {
-            "metric": "leverage",
-            "value": 3.2,
-            "score": 4.0,
-            "weight": 0.6,
-            "weighted_score": 2.4,
-        },
-        {
-            "metric": "coverage",
-            "value": 2.1,
-            "score": 3.0,
-            "weight": 0.4,
-            "weighted_score": 1.2,
-        },
-    ]
-    df = _scorecard_report(scores).to_metric_scores_table().to_pandas()
-
-    assert isinstance(df, pd.DataFrame)
-    assert len(df) == len(scores)
-    assert list(df.columns) == ["metric", "value", "score", "weight", "weighted_score"]
-    assert list(df["metric"]) == ["leverage", "coverage"]
-    assert df.iloc[0]["weighted_score"] == pytest.approx(2.4)
-
-
-def test_scorecard_metric_table_keeps_extra_fields_and_arrow_nulls() -> None:
-    report = _scorecard_report([
-        {"metric": "leverage", "value": 3.2, "admitted": False},
-        {"metric": "coverage", "value": None},
-    ])
-
-    table = report.to_metric_scores_table().to_pyarrow()
-    assert table.column_names == ["metric", "value", "score", "weight", "weighted_score", "admitted"]
-    assert table["admitted"].to_pylist() == [False, None]
-    assert table["value"].to_pylist() == [3.2, None]
-    assert table["score"].to_pylist() == [None, None]
-
-
-def test_scorecard_report_metric_scores_dataframe_keeps_schema_when_empty() -> None:
-    df = _scorecard_report([]).to_metric_scores_table().to_pandas()
-    assert len(df) == 0
-    assert list(df.columns) == [
-        "metric",
-        "value",
-        "score",
-        "weight",
-        "weighted_score",
-    ]
 
 
 # CorkscrewReport

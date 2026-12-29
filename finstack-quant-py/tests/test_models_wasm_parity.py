@@ -46,6 +46,7 @@ from finstack_quant.models.credit import (
     entity_recovery,
     lgd,
     liability_management,
+    lme_recovery,
     migration,
     pd as pd_models,
     scoring,
@@ -218,6 +219,24 @@ RECOVERY_STRUCTURE = {
     ],
     "intercompany": [{"id": "upstream", "lender": "HoldCo", "borrower": "OpCo", "amount": _usd("40"), "rank": 1}],
 }
+LME_STEPS = [
+    {"kind": "drop_down", "from": "OpCo", "to": "UnSub", "assets": _usd("10"), "pools": ["plant"]},
+    {
+        "kind": "uptier",
+        "exchanges": [{"claim": "term loan", "participation": 0.6, "exchange_rate": 0.9, "new_claim": "first-out"}],
+    },
+    {
+        "kind": "double_dip",
+        "claim": "new notes",
+        "amount": _usd("20"),
+        "finance_entity": "Finance",
+        "owner": "HoldCo",
+        "borrower": "OpCo",
+        "loan_rank": 1,
+        "guarantors": [{"entity": "OpCo", "rank": 1}],
+        "cash_kept": _usd("20"),
+    },
+]
 # The same workout model and scoring inputs are in `models_parity.test.mjs`.
 WORKOUT = {
     "collateral": [{"collateral_type": "real_estate", "book_value": 800_000.0, "haircut": 0.3}],
@@ -573,6 +592,7 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
             _json(scoring.credit_score_report({"model": "altman_z_score", "input": ALTMAN_Z})),
         ],
         "entity_recovery": lambda: _json(entity_recovery.entity_recovery(RECOVERY_STRUCTURE)),
+        "lme_recovery": lambda: _json(lme_recovery.lme_recovery(RECOVERY_STRUCTURE, LME_STEPS)),
         "migration.scale": lambda: [
             migration.RatingScale.standard().n_states,
             migration.RatingScale.notched().n_states,

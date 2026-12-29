@@ -188,6 +188,7 @@ from finstack_quant._wire._common import (
     Money as Money,
     NodeSelection as NodeSelection,
     NodeType as NodeType,
+    NodeValueType as NodeValueType,
     NonFiniteCheck as NonFiniteCheck,
     NonFiniteF64Wire as NonFiniteF64Wire,
     NonFiniteSentinel as NonFiniteSentinel,
@@ -1586,32 +1587,6 @@ class NewRow(TypedDict):
     """
     The row's label as reported.
     """
-
-class NodeValueTypeMonetary(TypedDict):
-    """
-    Monetary value with a specific currency (e.g., revenue, costs, balance sheet items)
-    """
-
-    currency: Currency
-    """
-    Currency of the monetary value
-    """
-    type: Literal["monetary"]
-
-class NodeValueTypeScalar(TypedDict):
-    """
-    Unitless scalar value (e.g., ratios, percentages, counts)
-    """
-
-    type: Literal["scalar"]
-
-NodeValueType: TypeAlias = NodeValueTypeMonetary | NodeValueTypeScalar
-"""
-Node value type classification.
-
-Determines whether a node represents monetary values (with a specific currency)
-or scalar values (ratios, percentages, counts, etc.).
-"""
 
 NormalSign: TypeAlias = Literal["positive", "either"]
 """

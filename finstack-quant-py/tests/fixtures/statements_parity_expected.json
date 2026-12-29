@@ -2421,46 +2421,264 @@
     ],
     "scorecard": {
       "config": {
-        "metrics": [
-          {
-            "formula": "profit / revenue",
-            "name": "margin",
-            "thresholds": {
-              "AAA": [
-                0.5,
-                1.0
-              ],
-              "BBB": [
-                0.0,
-                0.5
-              ]
-            },
-            "weight": 1.0
-          }
-        ],
-        "rating_scale": "sp"
-      },
-      "report": {
-        "data": {
-          "metric_scores": [
+        "template": {
+          "name": "Parity card",
+          "source": "Test policy",
+          "edition": "1",
+          "date": "2025-01-31",
+          "scales": [
             {
-              "metric": "margin",
-              "score": 100.0,
-              "value": 0.6,
-              "weight": 1.0,
-              "weighted_score": 100.0
+              "id": "sp",
+              "source": "Test fixture: S&P-style labels with test-owned utility bands; not an agency calibration",
+              "scale": {
+                "scale_name": "S&P-style test scale",
+                "ratings": [
+                  {
+                    "name": "AAA",
+                    "score": 100.0,
+                    "min_score": 96.0
+                  },
+                  {
+                    "name": "AA+",
+                    "score": 95.0,
+                    "min_score": 91.0
+                  },
+                  {
+                    "name": "AA",
+                    "score": 90.0,
+                    "min_score": 86.0
+                  },
+                  {
+                    "name": "AA-",
+                    "score": 85.0,
+                    "min_score": 81.0
+                  },
+                  {
+                    "name": "A+",
+                    "score": 80.0,
+                    "min_score": 76.0
+                  },
+                  {
+                    "name": "A",
+                    "score": 75.0,
+                    "min_score": 71.0
+                  },
+                  {
+                    "name": "A-",
+                    "score": 70.0,
+                    "min_score": 66.0
+                  },
+                  {
+                    "name": "BBB+",
+                    "score": 65.0,
+                    "min_score": 61.0
+                  },
+                  {
+                    "name": "BBB",
+                    "score": 60.0,
+                    "min_score": 56.0
+                  },
+                  {
+                    "name": "BBB-",
+                    "score": 55.0,
+                    "min_score": 51.0
+                  },
+                  {
+                    "name": "BB+",
+                    "score": 50.0,
+                    "min_score": 46.0
+                  },
+                  {
+                    "name": "BB",
+                    "score": 45.0,
+                    "min_score": 41.0
+                  },
+                  {
+                    "name": "BB-",
+                    "score": 40.0,
+                    "min_score": 36.0
+                  },
+                  {
+                    "name": "B+",
+                    "score": 35.0,
+                    "min_score": 31.0
+                  },
+                  {
+                    "name": "B",
+                    "score": 30.0,
+                    "min_score": 26.0
+                  },
+                  {
+                    "name": "B-",
+                    "score": 25.0,
+                    "min_score": 21.0
+                  },
+                  {
+                    "name": "CCC+",
+                    "score": 20.0,
+                    "min_score": 16.0
+                  },
+                  {
+                    "name": "CCC",
+                    "score": 15.0,
+                    "min_score": 11.0
+                  },
+                  {
+                    "name": "CCC-",
+                    "score": 10.0,
+                    "min_score": 6.0
+                  },
+                  {
+                    "name": "CC",
+                    "score": 5.0,
+                    "min_score": 3.0
+                  },
+                  {
+                    "name": "C",
+                    "score": 2.0,
+                    "min_score": 1.0
+                  },
+                  {
+                    "name": "D",
+                    "score": 0.0,
+                    "min_score": 0.0
+                  }
+                ]
+              }
             }
           ],
-          "partial": false,
-          "period": "2025Q1",
-          "rating": "AAA",
           "rating_scale": "sp",
-          "rating_scale_source": "Test fixture: S&P-style labels with test-owned utility bands; not an agency calibration",
-          "total_score": 100.0,
-          "weight_coverage": 1.0
+          "groups": [
+            {
+              "name": "operating",
+              "factors": [
+                {
+                  "name": "margin",
+                  "weight": 1.0,
+                  "scoring": {
+                    "kind": "metric",
+                    "formula": "profit / revenue",
+                    "unit": {
+                      "type": "scalar"
+                    },
+                    "direction": "higher_is_better",
+                    "bands": {
+                      "AAA": [
+                        0.5,
+                        1.0
+                      ],
+                      "BBB": [
+                        0.0,
+                        0.5
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "management",
+                  "weight": 1.0,
+                  "scoring": {
+                    "kind": "analyst"
+                  }
+                }
+              ]
+            }
+          ],
+          "aggregation": {
+            "kind": "weighted",
+            "weights": {
+              "operating": 1.0
+            }
+          },
+          "adjustments": [
+            {
+              "name": "liquidity",
+              "max_up": 0,
+              "max_down": 2
+            }
+          ]
         },
-        "message": "Credit scorecard complete. Rating: AAA (Score: 100.00)",
-        "status": "success"
+        "period": "2025Q1",
+        "analyst_scores": {
+          "management": {
+            "rating": "AA",
+            "rationale": "Long tenure"
+          }
+        },
+        "adjustments": [
+          {
+            "name": "liquidity",
+            "notches": -1,
+            "date": "2025-05-01",
+            "rationale": "Thin revolver"
+          }
+        ],
+        "min_rating": "A"
+      },
+      "report": {
+        "status": "complete",
+        "message": "Internal score: AA",
+        "template": "Parity card",
+        "source": "Test policy",
+        "edition": "1",
+        "edition_date": "2025-01-31",
+        "period": "2025Q1",
+        "forecast": false,
+        "rating_scale": "sp",
+        "rating_scale_source": "Test fixture: S&P-style labels with test-owned utility bands; not an agency calibration",
+        "total_score": 95.0,
+        "anchor_rating": "AA+",
+        "notches": -1,
+        "rating": "AA",
+        "coverage": 1.0,
+        "min_rating": "A",
+        "minimum_check": "passed",
+        "groups": [
+          {
+            "group": "operating",
+            "rating_scale": "sp",
+            "weight": 1.0,
+            "coverage": 1.0,
+            "score": 95.0,
+            "rating": "AA+"
+          }
+        ],
+        "factors": [
+          {
+            "group": "operating",
+            "factor": "margin",
+            "value": 0.6,
+            "unit": {
+              "type": "scalar"
+            },
+            "rating": "AAA",
+            "score": 100.0,
+            "weight": 0.5,
+            "effective_weight": 0.5,
+            "rationale": null,
+            "reason": null
+          },
+          {
+            "group": "operating",
+            "factor": "management",
+            "value": null,
+            "unit": null,
+            "rating": "AA",
+            "score": 90.0,
+            "weight": 0.5,
+            "effective_weight": 0.5,
+            "rationale": "Long tenure",
+            "reason": null
+          }
+        ],
+        "adjustments": [
+          {
+            "name": "liquidity",
+            "notches": -1,
+            "date": "2025-05-01",
+            "rationale": "Thin revolver"
+          }
+        ]
       }
     },
     "sensitivity": {

@@ -6592,6 +6592,25 @@ export type NettingSetId =
  */
 export type NodeType = "value" | "calculated" | "mixed";
 /**
+ * Node value type classification.
+ *
+ * Determines whether a node represents monetary values (with a specific currency)
+ * or scalar values (ratios, percentages, counts, etc.).
+ */
+export type NodeValueType =
+  | {
+      /**
+       * Currency of the monetary value
+       */
+      currency: Currency;
+      type: "monetary";
+      [k: string]: unknown;
+    }
+  | {
+      type: "scalar";
+      [k: string]: unknown;
+    };
+/**
  * An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
  * otherwise one of the strings `"inf"`, `"-inf"` or `"nan"`.
  *

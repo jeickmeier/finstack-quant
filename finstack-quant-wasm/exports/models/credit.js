@@ -1,6 +1,7 @@
 import * as wasm from '../../pkg/finstack_quant_wasm.js';
 import { lgd } from './credit/lgd.js';
 import { liabilityManagement } from './credit/liabilityManagement.js';
+import { lmeRecovery } from './credit/lmeRecovery.js';
 import { migration } from './credit/migration.js';
 import { pd } from './credit/pd.js';
 import { entityRecovery } from './credit/entityRecovery.js';
@@ -31,11 +32,12 @@ export const credit = {
   RatingFactorTable: wasm.RatingFactorTable,
   mertonReport: wasm.mertonReport,
   // Submodules (Rust `credit::{lgd, liability_management, migration, pd,
-  // entity_recovery, scoring}`)
+  // entity_recovery, lme_recovery, scoring}`)
   lgd,
   liabilityManagement,
   migration,
   pd,
   entityRecovery,
+  lmeRecovery,
   scoring,
 };

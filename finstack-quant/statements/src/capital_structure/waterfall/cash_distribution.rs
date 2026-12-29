@@ -497,6 +497,14 @@ mod tests {
         assert_eq!(paid, [Decimal::ZERO, Decimal::ZERO]);
     }
 
+    /// The first claim cannot take a whole cent, so the cent goes to the second.
+    #[test]
+    fn a_cent_that_one_claim_cannot_take_goes_to_another() {
+        let claims = [("a", Decimal::new(6, 3)), ("b", Decimal::new(994, 3))];
+        let paid = allocate_class(&claims, cents(99), cents(1)).expect("allocation");
+        assert_eq!(paid, [Decimal::ZERO, cents(99)]);
+    }
+
     /// Three equal claims at 101: 35, 34 and 34 cents each owe a premium that rounds
     /// to nothing, so 1.03 of cash repays 1.03 of principal.
     #[test]

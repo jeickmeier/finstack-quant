@@ -1,18 +1,26 @@
 //! Enterprise-value-to-tranche absolute-priority (APR) recovery waterfall,
 //! fulcrum detection, attachment/detachment multiples, and distressed market
 //! creation multiples.
+//!
+//! [`entity_recovery`] distributes the value. By default the borrower is one
+//! company; a [`RecoveryGroup`] states which legal entity owes and owns what.
 
+use finstack_quant_core::config::RoundingMode;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_models::credit::entity_recovery::{
+    ClaimLien, ClaimObligor, CollateralPool, EntityClaim, EntityRecovery, IntercompanyClaim,
+    RecoveryEntity, RecoveryStructure, entity_recovery,
+};
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::{Error, Result};
 use indexmap::IndexMap;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::capital_structure::{
     CapitalStructureSummaryConfig, DebtInstrumentKind, capital_structure_summary, convert_money_at,
@@ -57,6 +65,71 @@ pub enum ValuationInput {
         /// Non-negative finite EV / LTM EBITDA multiple (`5.0` means 5.0x).
         multiple: f64,
     },
+    /// Value of each part of a [`RecoveryGroup`], which every case of a group uses.
+    GroupValues {
+        /// Value of what each entity itself owns, by entity id, before fees and
+        /// cash. Leave out its collateral pools, shares in other entities and
+        /// intercompany loans. Every entity needs a value, zero included.
+        entities: IndexMap<String, Money>,
+        /// Realizable value of each collateral pool, by pool id.
+        #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+        pools: IndexMap<String, Money>,
+    },
+}
+
+/// Legal entities behind a borrower's debt.
+///
+/// Claim amounts come from the model and values from each case, so the group
+/// holds only who owes, owns and secures what.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryGroup {
+    /// Legal entities.
+    #[schemars(length(min = 1))]
+    pub entities: Vec<GroupEntity>,
+    /// Collateral pools.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pools: Vec<GroupPool>,
+    /// Liens and obligors of every tranche of the capital structure, by tranche id.
+    pub claims: IndexMap<String, GroupClaim>,
+    /// Loans between the entities.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intercompany: Vec<IntercompanyClaim>,
+    /// Entity that holds the estate cash.
+    pub cash_entity: String,
+}
+
+/// One legal entity of a [`RecoveryGroup`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupEntity {
+    /// Identifier.
+    pub id: String,
+    /// Entity that holds the shares. Without one the surplus leaves the group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+/// One collateral pool of a [`RecoveryGroup`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupPool {
+    /// Identifier.
+    pub id: String,
+    /// Entity that owns the assets.
+    pub entity: String,
+}
+
+/// Who and what stands behind one tranche.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupClaim {
+    /// Pools pledged to the tranche, in the order they pay it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub liens: Vec<ClaimLien>,
+    /// Borrowers and guarantors, in the order they pay it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub obligors: Vec<ClaimObligor>,
 }
 
 /// One reorganization valuation scenario in a [`RecoveryWaterfallSpec`].
@@ -101,10 +174,18 @@ pub struct RecoveryWaterfallSpec {
     /// compute market values and implied enterprise-value creation multiples.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub market_prices_pct: IndexMap<String, f64>,
+    /// Legal entities behind the debt. Without them the borrower is one company
+    /// that pays its tranches by payment-class rank. With them every case is
+    /// [`ValuationInput::GroupValues`], and ranks come from the group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<RecoveryGroup>,
 }
 
 /// Default claim sizing, attachment/detachment points, and optional market
 /// creation metrics for one tranche in a [`RecoveryWaterfallReport`].
+///
+/// Amounts are rounded to the minor unit. Attachment and creation figures rank the
+/// whole debt by payment class; a [`RecoveryGroup`] does not change them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryTrancheClaim {
@@ -192,6 +273,8 @@ pub struct RecoveryCaseResult {
     /// Reorganization enterprise value before fees and cash.
     pub enterprise_value: Money,
     /// Restructuring and professional fees deducted (`enterprise_value * admin_cost_fraction`).
+    /// In a group each entity bears the fraction of its own value, pools included,
+    /// up to the assets it has.
     pub admin_costs: Money,
     /// Estate cash added to distributable value (including retained revolver
     /// draws under `FullDrawCashRetained`).
@@ -211,6 +294,14 @@ pub struct RecoveryCaseResult {
     pub fulcrum_tranche_ids: Vec<String>,
     /// Per-tranche recoveries in seniority and declaration order.
     pub tranches: Vec<TrancheRecovery>,
+    /// Group that was solved, ready for
+    /// [`lme_recovery`](finstack_quant_models::credit::lme_recovery::lme_recovery).
+    /// Absent for one company.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure: Option<RecoveryStructure>,
+    /// Payments by pool, entity and intercompany loan. Absent for one company.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_recovery: Option<EntityRecovery>,
 }
 
 /// Full EV-to-tranche recovery waterfall report returned by
@@ -365,9 +456,9 @@ impl RecoveryWaterfallReport {
 /// Builds the ordered debt stack via [`capital_structure_summary`], sizes each
 /// tranche's default claim (including optional accrued interest/arrears and
 /// default revolver draw behavior), computes structural attachment/detachment
-/// points and optional distressed market creation multiples, and allocates
-/// distributable value down the seniority stack using exact minor-unit
-/// largest-remainder pro-rata allocation inside pari-passu classes.
+/// points and optional distressed market creation multiples, and distributes the
+/// value with [`entity_recovery`]: by payment-class rank and pro rata within a
+/// class, or by the liens and obligors of `spec.group`.
 ///
 /// # Arguments
 ///
@@ -392,8 +483,10 @@ impl RecoveryWaterfallReport {
 /// names; `admin_cost_fraction` is outside `[0.0, 1.0)`; a market price is negative,
 /// non-finite, or names an unknown tranche; an `EnterpriseValue` case is
 /// negative or in the wrong currency; an `EbitdaMultiple` case is negative,
-/// non-finite, or lacks positive LTM EBITDA; or the underlying
-/// [`capital_structure_summary`] fails.
+/// non-finite, or lacks positive LTM EBITDA; group values come without a group or
+/// a group without them; a group leaves out a tranche, an entity's or a pool's value,
+/// or names an unknown one; or the underlying [`capital_structure_summary`] or
+/// [`entity_recovery`] fails.
 pub fn recovery_waterfall(
     results: &StatementResult,
     model: &FinancialModelSpec,
@@ -468,6 +561,16 @@ pub fn recovery_waterfall(
     let mut raw_claims = Vec::with_capacity(summary.tranches.len());
     let mut retained_revolver_draw_cash = Money::zero(currency);
 
+    if let Some(group) = &spec.group {
+        for id in group.claims.keys() {
+            if !known_ids.contains(id.as_str()) {
+                return Err(Error::invalid_input(format!(
+                    "Recovery waterfall group names an unknown tranche '{id}'"
+                )));
+            }
+        }
+    }
+
     for tranche in &summary.tranches {
         let accrued_claim = if spec.include_accrued_interest {
             if let Some(row) = cashflows
@@ -488,7 +591,7 @@ pub fn recovery_waterfall(
                     None,
                 )?;
                 if converted.amount_decimal() > Decimal::ZERO {
-                    converted
+                    in_minor_units(converted)
                 } else {
                     Money::zero(currency)
                 }
@@ -499,28 +602,26 @@ pub fn recovery_waterfall(
             Money::zero(currency)
         };
 
+        let undrawn = tranche
+            .undrawn_capacity
+            .filter(|m| m.amount_decimal() > Decimal::ZERO)
+            .map_or_else(|| Money::zero(currency), in_minor_units);
         let revolver_draw_claim = if tranche.kind == DebtInstrumentKind::RevolvingCredit {
             match spec.revolver_default_draw {
                 RevolverDefaultDrawPolicy::DrawnOnly => Money::zero(currency),
                 RevolverDefaultDrawPolicy::FullDrawCashRetained => {
-                    let draw = tranche
-                        .undrawn_capacity
-                        .filter(|m| m.amount_decimal() > Decimal::ZERO)
-                        .unwrap_or_else(|| Money::zero(currency));
-                    retained_revolver_draw_cash = retained_revolver_draw_cash.checked_add(draw)?;
-                    draw
+                    retained_revolver_draw_cash =
+                        retained_revolver_draw_cash.checked_add(undrawn)?;
+                    undrawn
                 }
-                RevolverDefaultDrawPolicy::FullDrawCashBurned => tranche
-                    .undrawn_capacity
-                    .filter(|m| m.amount_decimal() > Decimal::ZERO)
-                    .unwrap_or_else(|| Money::zero(currency)),
+                RevolverDefaultDrawPolicy::FullDrawCashBurned => undrawn,
             }
         } else {
             Money::zero(currency)
         };
 
         let clamped_bal = if tranche.balance.amount_decimal() > Decimal::ZERO {
-            tranche.balance
+            in_minor_units(tranche.balance)
         } else {
             Money::zero(currency)
         };
@@ -545,7 +646,7 @@ pub fn recovery_waterfall(
         summary
             .cash
             .filter(|m| m.amount_decimal() > Decimal::ZERO)
-            .unwrap_or_else(|| Money::zero(currency))
+            .map_or_else(|| Money::zero(currency), in_minor_units)
     } else {
         Money::zero(currency)
     };
@@ -619,149 +720,89 @@ pub fn recovery_waterfall(
     }
 
     let total_claims = senior_cumulative;
-    let quantum = minor_unit_quantum(currency);
-    let decimals = u32::from(currency.decimals());
-    let admin_pct_dec = Decimal::try_from(spec.admin_cost_fraction).map_err(|_| {
-        Error::invalid_input(format!(
-            "Recovery waterfall admin_cost_fraction '{}' cannot be represented as Decimal",
-            spec.admin_cost_fraction
-        ))
-    })?;
-
+    let one_company;
+    let group = match &spec.group {
+        Some(group) => group,
+        None => {
+            one_company = company_group(&claims);
+            &one_company
+        }
+    };
     let mut case_results = Vec::with_capacity(spec.cases.len());
     for case in &spec.cases {
-        let enterprise_value = match &case.valuation {
-            ValuationInput::EnterpriseValue { amount } => {
-                if amount.currency() != currency {
-                    return Err(Error::invalid_input(format!(
-                        "Recovery waterfall case '{}' enterprise value is in {}, expected \
-                         reporting currency {currency}",
-                        case.name,
-                        amount.currency()
-                    )));
-                }
-                if amount.amount_decimal() < Decimal::ZERO {
-                    return Err(Error::invalid_input(format!(
-                        "Recovery waterfall case '{}' enterprise value must be non-negative",
-                        case.name
-                    )));
-                }
-                *amount
+        let (entity_values, pool_values) = match (&spec.group, &case.valuation) {
+            (Some(_), ValuationInput::GroupValues { entities, pools }) => {
+                (entities.clone(), pools.clone())
             }
-            ValuationInput::EbitdaMultiple { multiple } => {
-                if !multiple.is_finite() || *multiple < 0.0 {
-                    return Err(Error::invalid_input(format!(
-                        "Recovery waterfall case '{}' EBITDA multiple must be finite and \
-                         non-negative, got {multiple}",
-                        case.name
-                    )));
-                }
-                let ebitda = ltm_ebitda
-                    .filter(|m| m.amount_decimal() > Decimal::ZERO)
-                    .ok_or_else(|| {
-                        Error::invalid_input(format!(
-                            "Recovery waterfall case '{}' uses an EBITDA multiple, which \
-                             requires positive full-window LTM EBITDA",
-                            case.name
-                        ))
-                    })?;
-                let mult_dec = Decimal::try_from(*multiple).map_err(|_| {
-                    Error::invalid_input(format!(
-                        "Recovery waterfall case '{}' multiple {multiple} cannot be represented \
-                         as Decimal",
-                        case.name
-                    ))
-                })?;
-                let ev_dec = ebitda
-                    .amount_decimal()
-                    .checked_mul(mult_dec)
-                    .ok_or_else(|| {
-                        Error::invalid_input(format!(
-                            "Recovery waterfall case '{}' enterprise value overflowed",
-                            case.name
-                        ))
-                    })?
-                    .round_dp(decimals);
-                Money::from_decimal(ev_dec, currency)
+            (Some(_), _) => {
+                return Err(Error::invalid_input(format!(
+                    "Recovery waterfall case '{}' must use `group_values`, because the spec has \
+                     a group",
+                    case.name
+                )));
+            }
+            (None, valuation) => {
+                let value = enterprise_value(valuation, ltm_ebitda, currency, &case.name)?;
+                (
+                    IndexMap::from([(COMPANY.to_string(), value)]),
+                    IndexMap::new(),
+                )
             }
         };
-
-        let admin_dec = enterprise_value
-            .amount_decimal()
-            .checked_mul(admin_pct_dec)
-            .ok_or_else(|| Error::eval("Recovery waterfall admin cost overflowed"))?
-            .round_dp(decimals);
-        let admin_costs = Money::from_decimal(admin_dec, currency);
-
-        let net_ev_plus_cash = enterprise_value
-            .checked_sub(admin_costs)?
-            .checked_add(eligible_cash)?;
-        let distributable_value = if net_ev_plus_cash.amount_decimal() > Decimal::ZERO {
-            net_ev_plus_cash
-        } else {
-            Money::zero(currency)
+        let values = CaseValues {
+            case: &case.name,
+            entities: &entity_values,
+            pools: &pool_values,
+            admin_cost_fraction: spec.admin_cost_fraction,
+            cash: eligible_cash,
         };
+        let (enterprise_value, structure) = values.apply(group, &claims)?;
+        let recovery = entity_recovery(&structure)?;
 
-        let mut remaining = distributable_value.amount_decimal();
+        let mut admin_costs = Money::zero(currency);
+        for entity in &recovery.entities {
+            admin_costs = admin_costs.checked_add(entity.administrative_cost)?;
+        }
+        let distributable_value = recovery.distributable_value.checked_sub(admin_costs)?;
+
         let mut tranche_recoveries = Vec::with_capacity(claims.len());
         let mut fulcrum_tranche_ids = Vec::new();
-        let mut total_recovered = Money::zero(currency);
-
-        for rank_group in claims.chunk_by(|a, b| a.rank == b.rank) {
-            let class_claims: Vec<(&str, Decimal)> = rank_group
-                .iter()
-                .map(|c| (c.id.as_str(), c.total_claim.amount_decimal()))
-                .collect();
-            let allocated = allocate_class_apr(&class_claims, remaining, quantum)?;
-            for (claim_row, paid_dec) in rank_group.iter().zip(allocated) {
-                remaining = remaining
-                    .checked_sub(paid_dec)
-                    .ok_or_else(|| Error::eval("Recovery waterfall allocation underflowed"))?;
-                let recovered = Money::from_decimal(paid_dec, currency);
-                total_recovered = total_recovered.checked_add(recovered)?;
-                let shortfall = claim_row.total_claim.checked_sub(recovered)?;
-                let recovery_fraction = if claim_row.total_claim.amount() > 0.0 {
-                    Some(finite_ratio(
-                        recovered.amount(),
-                        claim_row.total_claim.amount(),
-                    )?)
-                } else {
-                    None
-                };
-                let is_fulcrum =
-                    paid_dec > Decimal::ZERO && paid_dec < claim_row.total_claim.amount_decimal();
-                if is_fulcrum {
-                    fulcrum_tranche_ids.push(claim_row.id.clone());
-                }
-                let equity_cushion_before_impairment =
-                    distributable_value.checked_sub(claim_row.detachment_amount)?;
-                tranche_recoveries.push(TrancheRecovery {
-                    id: claim_row.id.clone(),
-                    kind: claim_row.kind,
-                    rank: claim_row.rank,
-                    payment_class: claim_row.payment_class.clone(),
-                    claim: claim_row.total_claim,
-                    recovered,
-                    shortfall,
-                    recovery_fraction,
-                    is_fulcrum,
-                    attachment_multiple: claim_row.attachment_multiple,
-                    detachment_multiple: claim_row.detachment_multiple,
-                    equity_cushion_before_impairment,
-                });
+        for (claim_row, row) in claims.iter().zip(&recovery.claims) {
+            let is_fulcrum = row.recovered.amount_decimal() > Decimal::ZERO
+                && row.shortfall.amount_decimal() > Decimal::ZERO;
+            if is_fulcrum {
+                fulcrum_tranche_ids.push(claim_row.id.clone());
             }
+            tranche_recoveries.push(TrancheRecovery {
+                id: claim_row.id.clone(),
+                kind: claim_row.kind,
+                rank: claim_row.rank,
+                payment_class: claim_row.payment_class.clone(),
+                claim: claim_row.total_claim,
+                recovered: row.recovered,
+                shortfall: row.shortfall,
+                recovery_fraction: row.recovery_rate,
+                is_fulcrum,
+                attachment_multiple: claim_row.attachment_multiple,
+                detachment_multiple: claim_row.detachment_multiple,
+                equity_cushion_before_impairment: distributable_value
+                    .checked_sub(claim_row.detachment_amount)?,
+            });
         }
 
-        let residual_equity_value = distributable_value.checked_sub(total_recovered)?;
         let total_recovery_fraction = if total_claims.amount() > 0.0 {
             Some(finite_ratio(
-                total_recovered.amount(),
+                recovery.total_recovered.amount(),
                 total_claims.amount(),
             )?)
         } else {
             None
         };
-
+        let (structure, entity_recovery) = if spec.group.is_some() {
+            (Some(structure), Some(recovery.clone()))
+        } else {
+            (None, None)
+        };
         case_results.push(RecoveryCaseResult {
             case_name: case.name.clone(),
             enterprise_value,
@@ -769,11 +810,13 @@ pub fn recovery_waterfall(
             eligible_cash,
             distributable_value,
             total_claims,
-            total_recovered,
+            total_recovered: recovery.total_recovered,
             total_recovery_fraction,
-            residual_equity_value,
+            residual_equity_value: recovery.outside_equity,
             fulcrum_tranche_ids,
             tranches: tranche_recoveries,
+            structure,
+            entity_recovery,
         });
     }
 
@@ -786,8 +829,204 @@ pub fn recovery_waterfall(
     })
 }
 
-fn minor_unit_quantum(currency: Currency) -> Decimal {
-    Decimal::new(1, u32::from(currency.decimals()))
+/// Id of the only entity when the borrower is one company.
+const COMPANY: &str = "company";
+
+fn in_minor_units(amount: Money) -> Money {
+    amount.round(RoundingMode::Bankers)
+}
+
+/// Enterprise value of one company in one case.
+fn enterprise_value(
+    valuation: &ValuationInput,
+    ltm_ebitda: Option<Money>,
+    currency: Currency,
+    case: &str,
+) -> Result<Money> {
+    match valuation {
+        ValuationInput::EnterpriseValue { amount } => {
+            if amount.currency() != currency {
+                return Err(Error::invalid_input(format!(
+                    "Recovery waterfall case '{case}' enterprise value is in {}, expected \
+                     reporting currency {currency}",
+                    amount.currency()
+                )));
+            }
+            if amount.amount_decimal() < Decimal::ZERO {
+                return Err(Error::invalid_input(format!(
+                    "Recovery waterfall case '{case}' enterprise value must be non-negative"
+                )));
+            }
+            Ok(in_minor_units(*amount))
+        }
+        ValuationInput::EbitdaMultiple { multiple } => {
+            if !multiple.is_finite() || *multiple < 0.0 {
+                return Err(Error::invalid_input(format!(
+                    "Recovery waterfall case '{case}' EBITDA multiple must be finite and \
+                     non-negative, got {multiple}"
+                )));
+            }
+            let ebitda = ltm_ebitda
+                .filter(|m| m.amount_decimal() > Decimal::ZERO)
+                .ok_or_else(|| {
+                    Error::invalid_input(format!(
+                        "Recovery waterfall case '{case}' uses an EBITDA multiple, which \
+                         requires positive full-window LTM EBITDA"
+                    ))
+                })?;
+            scale_money(ebitda, *multiple, currency)
+        }
+        ValuationInput::GroupValues { .. } => Err(Error::invalid_input(format!(
+            "Recovery waterfall case '{case}' has group values, but the spec has no group"
+        ))),
+    }
+}
+
+/// The borrower as one company that owes every tranche by payment-class rank.
+fn company_group(claims: &[RecoveryTrancheClaim]) -> RecoveryGroup {
+    RecoveryGroup {
+        entities: vec![GroupEntity {
+            id: COMPANY.to_string(),
+            owner: None,
+        }],
+        pools: Vec::new(),
+        claims: claims
+            .iter()
+            .map(|claim| {
+                let obligor = ClaimObligor {
+                    entity: COMPANY.to_string(),
+                    rank: claim.rank,
+                    cap: None,
+                };
+                let terms = GroupClaim {
+                    liens: Vec::new(),
+                    obligors: vec![obligor],
+                };
+                (claim.id.clone(), terms)
+            })
+            .collect(),
+        intercompany: Vec::new(),
+        cash_entity: COMPANY.to_string(),
+    }
+}
+
+/// What the parts of a group are worth in one case.
+struct CaseValues<'a> {
+    case: &'a str,
+    entities: &'a IndexMap<String, Money>,
+    pools: &'a IndexMap<String, Money>,
+    admin_cost_fraction: f64,
+    cash: Money,
+}
+
+impl CaseValues<'_> {
+    /// Total value before fees and cash, and the group with its amounts.
+    fn apply(
+        &self,
+        group: &RecoveryGroup,
+        claims: &[RecoveryTrancheClaim],
+    ) -> Result<(Money, RecoveryStructure)> {
+        let currency = self.cash.currency();
+        let error = |what: String| {
+            Error::invalid_input(format!("Recovery waterfall case '{}' {what}", self.case))
+        };
+        let value = |kind: &str, id: &str, values: &IndexMap<String, Money>| -> Result<Money> {
+            let value = *values
+                .get(id)
+                .ok_or_else(|| error(format!("has no value for {kind} '{id}'")))?;
+            if value.currency() != currency || value.amount_decimal() < Decimal::ZERO {
+                return Err(error(format!(
+                    "needs a non-negative {currency} value for {kind} '{id}', got {value}"
+                )));
+            }
+            Ok(in_minor_units(value))
+        };
+        let unknown =
+            |kind: &str, id: &String| Err(error(format!("values an unknown {kind} '{id}'")));
+        for id in self.entities.keys() {
+            if group.entities.iter().all(|entity| entity.id != *id) {
+                return unknown("entity", id);
+            }
+        }
+        for id in self.pools.keys() {
+            if group.pools.iter().all(|pool| pool.id != *id) {
+                return unknown("pool", id);
+            }
+        }
+        if group
+            .entities
+            .iter()
+            .all(|entity| entity.id != group.cash_entity)
+        {
+            return Err(Error::invalid_input(format!(
+                "Recovery waterfall group names an unknown cash_entity '{}'",
+                group.cash_entity
+            )));
+        }
+
+        let mut total = Money::zero(currency);
+        // Value of each entity with its pools, which its fees are a fraction of.
+        let mut with_pools: HashMap<&str, Money> = HashMap::new();
+        let mut pools = Vec::with_capacity(group.pools.len());
+        for pool in &group.pools {
+            let worth = value("pool", &pool.id, self.pools)?;
+            total = total.checked_add(worth)?;
+            let sum = with_pools
+                .entry(pool.entity.as_str())
+                .or_insert_with(|| Money::zero(currency));
+            *sum = sum.checked_add(worth)?;
+            pools.push(CollateralPool {
+                id: pool.id.clone(),
+                entity: pool.entity.clone(),
+                value: worth,
+                haircut: 0.0,
+            });
+        }
+        let mut entities = Vec::with_capacity(group.entities.len());
+        for entity in &group.entities {
+            let worth = value("entity", &entity.id, self.entities)?;
+            total = total.checked_add(worth)?;
+            let base = match with_pools.get(entity.id.as_str()) {
+                Some(pools) => worth.checked_add(*pools)?,
+                None => worth,
+            };
+            let cash = if entity.id == group.cash_entity {
+                self.cash
+            } else {
+                Money::zero(currency)
+            };
+            entities.push(RecoveryEntity {
+                id: entity.id.clone(),
+                assets: worth.checked_add(cash)?,
+                administrative_cost: Some(scale_money(base, self.admin_cost_fraction, currency)?),
+                owner: entity.owner.clone(),
+            });
+        }
+        let claims = claims
+            .iter()
+            .map(|claim| {
+                let terms = group.claims.get(&claim.id).ok_or_else(|| {
+                    Error::invalid_input(format!(
+                        "Recovery waterfall group has no liens or obligors for tranche '{}'",
+                        claim.id
+                    ))
+                })?;
+                Ok(EntityClaim {
+                    id: claim.id.clone(),
+                    amount: claim.total_claim,
+                    liens: terms.liens.clone(),
+                    obligors: terms.obligors.clone(),
+                })
+            })
+            .collect::<Result<_>>()?;
+        let structure = RecoveryStructure {
+            entities,
+            pools,
+            claims,
+            intercompany: group.intercompany.clone(),
+        };
+        Ok((total, structure))
+    }
 }
 
 fn scale_money(amount: Money, factor: f64, currency: Currency) -> Result<Money> {
@@ -802,98 +1041,6 @@ fn scale_money(amount: Money, factor: f64, currency: Currency) -> Result<Money> 
         .ok_or_else(|| Error::eval("Recovery waterfall scaled amount overflowed"))?
         .round_dp(u32::from(currency.decimals()));
     Ok(Money::from_decimal(scaled, currency))
-}
-
-/// Pro-rata allocation within one pari-passu seniority rank using largest
-/// minor-unit remainders and stable tranche-ID tie breaking.
-///
-/// Guarantees exact conservation: when `available < sum(claims)`, the sum of
-/// allocated amounts equals `available` (absorbing any sub-quantum dust on the
-/// highest-remainder claim with headroom so impaired estates leave zero equity).
-fn allocate_class_apr(
-    claims: &[(&str, Decimal)],
-    available: Decimal,
-    quantum: Decimal,
-) -> Result<Vec<Decimal>> {
-    let overflow = || Error::eval("Recovery waterfall allocation overflowed");
-    let mut total = Decimal::ZERO;
-    for (_, claim) in claims {
-        total = total.checked_add(*claim).ok_or_else(overflow)?;
-    }
-    if total.is_zero() || available <= Decimal::ZERO {
-        return Ok(vec![Decimal::ZERO; claims.len()]);
-    }
-    if available >= total {
-        return Ok(claims.iter().map(|(_, claim)| *claim).collect());
-    }
-
-    let floor_to_quantum = |amount: Decimal| -> Result<Decimal> {
-        (amount.checked_div(quantum).ok_or_else(overflow)?)
-            .floor()
-            .checked_mul(quantum)
-            .ok_or_else(overflow)
-    };
-
-    let payable = floor_to_quantum(available)?;
-    let mut paid = Vec::with_capacity(claims.len());
-    let mut remainders = Vec::with_capacity(claims.len());
-    let mut allocated = Decimal::ZERO;
-
-    for (index, (id, claim)) in claims.iter().enumerate() {
-        let quota = payable
-            .checked_mul(*claim)
-            .and_then(|product| product.checked_div(total))
-            .or_else(|| {
-                claim
-                    .checked_div(total)
-                    .and_then(|share| share.checked_mul(payable))
-            })
-            .ok_or_else(overflow)?;
-        let base = floor_to_quantum(quota)?;
-        allocated = allocated.checked_add(base).ok_or_else(overflow)?;
-        remainders.push((quota - base, *id, index));
-        paid.push(base);
-    }
-
-    // Largest fractional remainder first; stable tranche id breaks ties.
-    remainders.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(right.1)));
-    if allocated > payable {
-        return Err(overflow());
-    }
-    let mut leftover = payable - allocated;
-    let mut progressed = true;
-    while leftover >= quantum && progressed {
-        progressed = false;
-        for (_, _, index) in &remainders {
-            if leftover < quantum {
-                break;
-            }
-            if paid[*index] + quantum <= claims[*index].1 {
-                paid[*index] += quantum;
-                leftover -= quantum;
-                progressed = true;
-            }
-        }
-    }
-
-    // Absorb any sub-quantum dust when the estate is impaired so exact
-    // conservation holds and equity receives exactly zero on impairment.
-    let mut dust = available - paid.iter().copied().fold(Decimal::ZERO, |acc, x| acc + x);
-    if dust > Decimal::ZERO {
-        for (_, _, index) in &remainders {
-            if dust <= Decimal::ZERO {
-                break;
-            }
-            let room = claims[*index].1 - paid[*index];
-            if room > Decimal::ZERO {
-                let take = room.min(dust);
-                paid[*index] += take;
-                dust -= take;
-            }
-        }
-    }
-
-    Ok(paid)
 }
 
 #[cfg(test)]
@@ -1051,6 +1198,7 @@ mod tests {
             include_accrued_interest: false,
             revolver_default_draw: RevolverDefaultDrawPolicy::DrawnOnly,
             market_prices_pct: IndexMap::from([("SUB".into(), 60.0)]),
+            group: None,
         };
 
         let report = recovery_waterfall(&results, &model, &spec).expect("waterfall");
@@ -1119,6 +1267,7 @@ mod tests {
                 include_accrued_interest: include_accrued,
                 revolver_default_draw: policy,
                 market_prices_pct: IndexMap::new(),
+                group: None,
             };
 
         // FullDrawCashBurned + accrued:
@@ -1152,19 +1301,139 @@ mod tests {
         assert_eq!(retained.cases[0].tranches[2].recovered, usd(100.0));
     }
 
+    /// The term loan and revolver share OpCo's plant; the holding company
+    /// guarantees the term loan up to 60, and owes the subordinated bond alone.
+    fn group_spec() -> RecoveryWaterfallSpec {
+        let owes = |entity: &str, cap: Option<f64>| ClaimObligor {
+            entity: entity.into(),
+            rank: 1,
+            cap: cap.map(usd),
+        };
+        let secured = |obligors: Vec<ClaimObligor>| GroupClaim {
+            liens: vec![ClaimLien {
+                pool: "plant".into(),
+                rank: 1,
+            }],
+            obligors,
+        };
+        let mut summary_config = CapitalStructureSummaryConfig::new(q(4), "ebitda");
+        summary_config.cash_node = Some("cash".into());
+        RecoveryWaterfallSpec {
+            summary_config,
+            cases: vec![RecoveryValuationCase {
+                name: "downside".into(),
+                valuation: ValuationInput::GroupValues {
+                    entities: IndexMap::from([
+                        ("HoldCo".to_string(), usd(100.0)),
+                        ("OpCo".to_string(), usd(40.0)),
+                    ]),
+                    pools: IndexMap::from([("plant".to_string(), usd(200.0))]),
+                },
+            }],
+            admin_cost_fraction: 0.05,
+            include_cash: true,
+            include_accrued_interest: false,
+            revolver_default_draw: RevolverDefaultDrawPolicy::DrawnOnly,
+            market_prices_pct: IndexMap::new(),
+            group: Some(RecoveryGroup {
+                entities: vec![
+                    GroupEntity {
+                        id: "HoldCo".into(),
+                        owner: None,
+                    },
+                    GroupEntity {
+                        id: "OpCo".into(),
+                        owner: Some("HoldCo".into()),
+                    },
+                ],
+                pools: vec![GroupPool {
+                    id: "plant".into(),
+                    entity: "OpCo".into(),
+                }],
+                claims: IndexMap::from([
+                    ("RCF".to_string(), secured(vec![owes("OpCo", None)])),
+                    (
+                        "TL".to_string(),
+                        secured(vec![owes("OpCo", None), owes("HoldCo", Some(60.0))]),
+                    ),
+                    (
+                        "SUB".to_string(),
+                        GroupClaim {
+                            liens: vec![],
+                            obligors: vec![owes("HoldCo", None)],
+                        },
+                    ),
+                ]),
+                intercompany: vec![],
+                cash_entity: "OpCo".into(),
+            }),
+        }
+    }
+
+    /// The plant pays 50 and 150. OpCo has 40 + 50 of cash less 5% of 240 = 78 for
+    /// deficiencies of 50 and 150: 19.50 and 58.50. HoldCo has 100 less 5 = 95 for the
+    /// guarantee, which counts at 60, and the bond of 200: 21.92 and 73.08.
     #[test]
-    fn pari_passu_largest_remainder_ties_break_deterministically_by_id() {
-        let claims = [
-            ("B", Decimal::new(2, 2)),
-            ("A", Decimal::new(2, 2)),
-            ("C", Decimal::new(2, 2)),
+    fn a_group_pays_each_tranche_from_its_own_entities() {
+        let (results, model) = recovery_fixture();
+        let report = recovery_waterfall(&results, &model, &group_spec()).expect("group");
+        let case = &report.cases[0];
+        assert_eq!(case.enterprise_value, usd(340.0));
+        assert_eq!(case.admin_costs, usd(17.0));
+        assert_eq!(case.distributable_value, usd(373.0));
+        let recovered: Vec<Money> = case.tranches.iter().map(|row| row.recovered).collect();
+        assert_eq!(recovered, [usd(69.5), usd(230.42), usd(73.08)]);
+        assert_eq!(case.total_recovered, usd(373.0));
+        assert_eq!(case.residual_equity_value, usd(0.0));
+        let sources = &case.entity_recovery.as_ref().expect("sources").claims[1].sources;
+        let paid: Vec<Money> = sources.iter().map(|source| source.amount).collect();
+        assert_eq!(paid, [usd(150.0), usd(58.5), usd(21.92)]);
+    }
+
+    #[test]
+    fn a_group_and_its_values_must_fit_each_other() {
+        let (results, model) = recovery_fixture();
+        let error = |edit: fn(&mut RecoveryWaterfallSpec)| {
+            let mut spec = group_spec();
+            edit(&mut spec);
+            recovery_waterfall(&results, &model, &spec)
+                .expect_err("invalid group")
+                .to_string()
+        };
+        type Change = fn(&mut RecoveryWaterfallSpec);
+        let cases: [(Change, &str); 5] = [
+            (|spec| spec.group = None, "no group"),
+            (
+                |spec| {
+                    spec.cases[0].valuation = ValuationInput::EbitdaMultiple { multiple: 3.0 };
+                },
+                "group_values",
+            ),
+            (
+                |spec| {
+                    let group = spec.group.as_mut().expect("group");
+                    group.claims.shift_remove("SUB");
+                },
+                "'SUB'",
+            ),
+            (
+                |spec| spec.group.as_mut().expect("group").cash_entity = "Other".into(),
+                "'Other'",
+            ),
+            (
+                |spec| {
+                    let ValuationInput::GroupValues { pools, .. } = &mut spec.cases[0].valuation
+                    else {
+                        panic!("group values");
+                    };
+                    pools.clear();
+                },
+                "'plant'",
+            ),
         ];
-        let paid = allocate_class_apr(&claims, Decimal::new(5, 2), Decimal::new(1, 2))
-            .expect("allocation");
-        // Five cents across three equal 2-cent claims -> A gets 2c, B gets 2c, C gets 1c.
-        assert_eq!(
-            paid,
-            vec![Decimal::new(2, 2), Decimal::new(2, 2), Decimal::new(1, 2)]
-        );
+        for (edit, expected) in cases {
+            let message = error(edit);
+            assert!(message.contains(expected), "{expected}: {message}");
+        }
     }
 }

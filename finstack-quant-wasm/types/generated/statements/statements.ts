@@ -158,6 +158,7 @@ export type {
   Money,
   NodeSelection,
   NodeType,
+  NodeValueType,
   NonFiniteCheck,
   NonFiniteF64Wire,
   NonFiniteSentinel,
@@ -694,25 +695,6 @@ export type EvalWarning =
  * How one node's values combine over the source periods of a target period.
  */
 export type RollupMethod = "sum" | "period_end" | "formula";
-/**
- * Node value type classification.
- *
- * Determines whether a node represents monetary values (with a specific currency)
- * or scalar values (ratios, percentages, counts, etc.).
- */
-export type NodeValueType =
-  | {
-      /**
-       * Currency of the monetary value
-       */
-      currency: _common.Currency;
-      type: "monetary";
-      [k: string]: unknown;
-    }
-  | {
-      type: "scalar";
-      [k: string]: unknown;
-    };
 /**
  * Kind of a [`MappingFinding`].
  */
@@ -2477,7 +2459,7 @@ export interface NodeSpec {
   /**
    * Value type (monetary with currency or scalar)
    */
-  value_type?: NodeValueType | null;
+  value_type?: _common.NodeValueType | null;
   /**
    * Explicit values per period (for Value and Mixed nodes)
    */
@@ -3150,7 +3132,7 @@ export interface PercentileSeries {
   /**
    * Units of every value: scalar, or money in one currency.
    */
-  value_type: NodeValueType;
+  value_type: _common.NodeValueType;
   /**
    * Period → `(probability, value)` pairs in ascending probability. The
    * value is the R-7 sample quantile, in `value_type` units. When
@@ -3248,7 +3230,7 @@ export interface NormalizationResult {
   /**
    * Unit and currency shared by the base, adjustments, and final value.
    */
-  value_type: NodeValueType;
+  value_type: _common.NodeValueType;
 }
 /**
  * The monetary node, expected currency, sign convention, required periods and anchor date a pricing caller reads.
@@ -3592,7 +3574,7 @@ export interface StatementResult {
    * Units of each node: scalar, or monetary in one currency.
    */
   node_value_types?: {
-    [k: string]: NodeValueType;
+    [k: string]: _common.NodeValueType;
   };
   /**
    * The ordered configuration of every adjusted metric published into

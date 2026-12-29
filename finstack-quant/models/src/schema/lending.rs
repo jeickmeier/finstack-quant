@@ -12,6 +12,7 @@ use crate::credit::{
     liability_management::{
         ExchangeOffer, ExchangeType, LmeTerms, analyze_exchange_offer, analyze_lme,
     },
+    lme_recovery::{self, LmeStep, UptierExchange},
     scoring::{
         self, AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, CreditScoreRequest,
         OhlsonOScoreInput, ZmijewskiInput,
@@ -157,6 +158,26 @@ pub(super) fn recovery_structure() -> Result<Vec<Value>> {
 
 pub(super) fn entity_recovery() -> Result<Vec<Value>> {
     example(&entity_recovery::entity_recovery(&structure())?)
+}
+
+/// 60% of the term loan moves ahead of the rest at a 10% discount.
+fn uptier() -> LmeStep {
+    LmeStep::Uptier {
+        exchanges: vec![UptierExchange {
+            claim: "term-loan".into(),
+            participation: 0.6,
+            exchange_rate: 0.9,
+            new_claim: "first-out-loan".into(),
+        }],
+    }
+}
+
+pub(super) fn lme_step() -> Result<Vec<Value>> {
+    example(&uptier())
+}
+
+pub(super) fn lme_recovery() -> Result<Vec<Value>> {
+    example(&lme_recovery::lme_recovery(&structure(), &[uptier()])?)
 }
 
 pub(super) fn altman_z_score_input() -> Result<Vec<Value>> {

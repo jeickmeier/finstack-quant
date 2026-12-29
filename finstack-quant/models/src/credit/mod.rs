@@ -14,6 +14,7 @@
 //! - [`RatingFactorTable`] / [`moodys_warf_factor`]: Rating-factor tables and Moody's WARF lookup.
 //! - [`entity_recovery`]: Recoveries on claims against a group of legal entities.
 //! - [`liability_management`]: Distressed-exchange and LME analytics.
+//! - [`lme_recovery`]: Recoveries before and after a drop-down, uptier or double dip.
 //! - [`DynamicRecoverySpec`]: notional-dependent recovery curves for PIK accrual.
 //! - [`EndogenousHazardSpec`]: leverage-dependent hazard-rate feedback functions.
 //! - [`ToggleExerciseModel`]: threshold, stochastic, and nested-MC PIK toggle rules.
@@ -27,6 +28,7 @@ pub mod entity_recovery;
 pub(crate) mod input;
 pub mod lgd;
 pub mod liability_management;
+pub mod lme_recovery;
 pub mod market_anchored;
 mod merton;
 pub mod migration;
