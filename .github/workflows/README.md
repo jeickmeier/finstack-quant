@@ -164,6 +164,9 @@ tier takes over what those two jobs do besides running the fast tests:
   `master`. It builds the same test binaries as **Test Rust**; Rust coverage
   cannot save that key, because its build is instrumented.
 
+Both jobs save their Rust cache even when a test fails (`cache-on-failure`), so
+a red nightly does not leave the next day's pull requests building cold.
+
 Without the input those jobs only restore, and the notebooks do not run here.
 
 ### pr.yml
