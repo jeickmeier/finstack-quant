@@ -8,7 +8,7 @@
 
 1. A pricing grid (`pricing_grids`) lists tiers by an inclusive upper threshold on a borrower metric, usually leverage. A metric exactly on a threshold gets that threshold's tier. The last tier has no threshold, so every value has a tier.
 2. Tier amounts are basis points over the loan's own margin and commitment fee, not over the previous tier. Leaving and re-entering a tier therefore always gives the same rate.
-3. Read the metric at each period close, when the period's statement and `cs.*` values are final. Apply the tier from the first interest period that starts on or after the close plus `delivery_days`, the time the borrower has to deliver its compliance certificate. Nothing depends on its own period.
+3. Read the metric at each period close, when the period's statement and `cs.*` values are final. Apply the tier from the first interest period that starts after the close and at least `delivery_days` after its last day. That is the time the borrower has to deliver its compliance certificate. Nothing depends on its own period.
 4. Default interest (`default_rate`) adds a margin while a facility has fees, interest or principal due and unpaid at a close. If elected, an enforced covenant breach with the `default` consequence also triggers it. It starts the day after the close and ends the day after the close at which the default is cured. A term loan has one rate per interest period, so there each change waits for the next one. The added margin applies to the whole principal. It is not a separate charge on the overdue amount.
 5. A covenant's `rate_increase`, a grid and default interest are separate sources. Their amounts add up, and one can end while the others stay.
 6. Only forecast interest is repriced. The last actual close can set the first forecast period's margin; earlier ones change nothing, because actual periods carry the loan's own dated margin steps.
@@ -41,4 +41,4 @@ Applying the tier from the exact delivery date would split a term loan's interes
 ## Evidence
 
 - **Implementation:** [terms](../../../../finstack-quant/statements/src/capital_structure/pricing.rs) and [application](../../../../finstack-quant/statements/src/evaluator/loan_pricing.rs).
-- **Tests:** [loan pricing](../../../../finstack-quant/statements/tests/statements/loan_pricing.rs): tier up and down, exact thresholds, delivery delay, commitment fee, actual periods, a missing metric, arrears opened and cured, and all three sources together.
+- **Tests:** [loan pricing](../../../../finstack-quant/statements/tests/statements/loan_pricing.rs): tier up and down, exact thresholds, delivery delay to the day, commitment fee, actual periods, a missing metric, arrears opened and cured, and all three sources together.

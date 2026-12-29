@@ -250,6 +250,26 @@ fn the_delivery_delay_moves_a_new_tier_to_a_later_interest_period() {
     );
 }
 
+/// The quarter closes on 31 March and its coupon period starts on 1 April: a
+/// certificate due one day after the close is in time, one due two days after is not.
+#[test]
+fn delivery_days_count_from_the_last_day_of_the_period() {
+    for (delivery_days, due) in [
+        (
+            1,
+            [0.0, 150_000.0, 162_500.0, 150_000.0, 137_500.0, 162_500.0],
+        ),
+        (
+            2,
+            [0.0, 150_000.0, 150_000.0, 162_500.0, 150_000.0, 137_500.0],
+        ),
+    ] {
+        let mut builder = model(&[("TL", loan())], LEVERAGE);
+        builder.pricing_grid(grid(delivery_days));
+        assert_interest(&evaluate(builder).expect("evaluation"), "TL", due);
+    }
+}
+
 /// The first two quarters are actuals. The tier read at their last close prices
 /// the first forecast quarter; the one read before it would price an actual one.
 #[test]

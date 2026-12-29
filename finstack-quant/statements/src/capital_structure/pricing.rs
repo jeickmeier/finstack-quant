@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 /// The metric is read at each period close. The first tier with
 /// `metric <= max_threshold` applies, so a metric exactly on a threshold gets
 /// that threshold's tier. The new pricing starts with the first interest period
-/// that begins on or after the close plus `delivery_days`, and holds until a later
-/// close selects another tier.
+/// that begins after the close and at least `delivery_days` after it, and holds
+/// until a later close selects another tier.
 ///
 /// A tier takes effect only on a date in the forecast. Interest of actual periods
 /// follows the loan's own terms.
@@ -45,7 +45,7 @@ use serde::{Deserialize, Serialize};
 /// };
 /// grid.validate()?;
 /// assert_eq!(grid.tier(4.0).map(|tier| tier.margin_delta_bp), Some(Decimal::ZERO));
-/// # Ok::<(), finstack_quant_statements::error::Error>(())
+/// # Ok::<(), finstack_quant_statements::Error>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -62,7 +62,7 @@ pub struct PricingGridSpec {
     /// threshold and takes every higher value.
     #[schemars(length(min = 1))]
     pub tiers: Vec<PricingTier>,
-    /// Calendar days from the period close until the borrower delivers its
+    /// Calendar days from the last day of the period until the borrower delivers its
     /// compliance certificate. The new tier cannot start earlier.
     #[serde(default)]
     pub delivery_days: u32,

@@ -2,6 +2,13 @@
 
 ## Itemized changes
 
+### Term loans: an early end keeps the repayments before it
+
+- **Fixed:** a term loan whose maturity is brought forward, by a covenant or a
+  refinancing, keeps the instalments due before that date. Linear, level-payment
+  and weighted plans were spread again over the shorter life, and plans with
+  dates after the new maturity failed.
+
 ### Statements capital: refinancing with new debt
 
 - **Refinancing:** `ModelBuilder.refinancing` retires a loan, bond or revolver

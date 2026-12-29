@@ -4,6 +4,7 @@
 //! Interest to 1 October 2025 is 90 days: 150,000.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
+use finstack_quant_cashflows::builder::AmortizationSpec;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, StubKind};
@@ -12,7 +13,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, Rate};
 use finstack_quant_valuations_fixed_income::bond::{
-    Bond, BondRedemption, CallPut, CallPutSchedule, MakeWholeSpec,
+    Bond, BondRedemption, CallPut, CallPutSchedule, CashflowSpec, MakeWholeSpec,
 };
 use time::macros::date;
 
@@ -124,6 +125,44 @@ fn a_make_whole_call_costs_the_reference_value_of_the_remaining_payments() {
         .expect("callable");
     assert!(
         (redemption.price - 1.075).abs() < 1e-9,
+        "{}",
+        redemption.price
+    );
+}
+
+/// One million of principal and a coupon of 300,000 fall due on Sunday 1 March 2026
+/// and are paid on Monday. A call on that Sunday redeems the other 9 million. At a
+/// zero reference rate its remaining payments are two coupons of 270,000 and par:
+/// 106%. The million paid on Monday is not part of the call price.
+#[test]
+fn a_make_whole_call_leaves_out_an_instalment_already_due() {
+    let sunday = date!(2026 - 03 - 01);
+    let maturity = date!(2027 - 03 - 01);
+    let mut whole = call(sunday, date!(2026 - 12 - 31), 100.0);
+    whole.make_whole = Some(MakeWholeSpec {
+        reference_curve_id: CurveId::from("USD-TSY"),
+        spread_bp: 0.0,
+    });
+    let mut amortizing = bond(vec![whole]);
+    amortizing.issue_date = date!(2025 - 03 - 01);
+    amortizing.maturity = maturity;
+    amortizing.cashflow_spec = CashflowSpec::amortizing(
+        amortizing.cashflow_spec.clone(),
+        AmortizationSpec::StepRemaining {
+            schedule: vec![
+                (sunday, Money::from((9_000_000_i64, Currency::USD))),
+                (maturity, Money::from((0_i64, Currency::USD))),
+            ],
+        },
+    );
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-TSY", ISSUE, 0.0, DayCount::Act365F).expect("curve"))
+        .expect("market");
+    let redemption = redeem(&amortizing, &market, sunday)
+        .expect("redemption")
+        .expect("callable");
+    assert!(
+        (redemption.price - 1.06).abs() < 1e-9,
         "{}",
         redemption.price
     );

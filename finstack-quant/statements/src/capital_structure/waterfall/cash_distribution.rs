@@ -235,14 +235,24 @@ fn allocate_prepayment_class(
             .ok_or_else(overflow)?;
     }
     let wanted = request.min(total);
-    // Pro-rata principal costs the claims' average price per unit. Start one
-    // quantum above what the cash buys at that price, so that rounding never
-    // loses a payable quantum, and step down until the exact cost fits.
+    // Exact pro-rata principal costs the claims' average price per unit. Rounding
+    // makes a target cheaper than that by at most half a quantum of premium per
+    // claim, and by less than one quantum of principal per claim at the spread
+    // between the highest and lowest price. A premium is never negative, so the
+    // cash is a bound too. Start at the lower bound and step down until the rounded
+    // cost fits.
+    let prices = || claims.iter().map(|(_, claim)| claim.price);
+    let spread = prices().max().unwrap_or_default() - prices().min().unwrap_or_default();
+    let rounding = Decimal::from(claims.len())
+        .checked_mul(quantum)
+        .and_then(|quanta| quanta.checked_mul(Decimal::new(5, 1).checked_add(spread)?))
+        .ok_or_else(overflow)?;
     let affordable = full_cost
         .checked_div(total)
-        .and_then(|average| cash.checked_div(average))
+        .and_then(|average| cash.checked_add(rounding)?.checked_div(average))
+        .map(|principal| principal.min(cash))
         .and_then(|principal| principal.checked_div(quantum))
-        .and_then(|quanta| (quanta.floor() + Decimal::ONE).checked_mul(quantum))
+        .and_then(|quanta| quanta.floor().checked_mul(quantum))
         .ok_or_else(overflow)?;
     let mut target = wanted.min(affordable);
     let places = quantum.scale();
@@ -477,6 +487,30 @@ mod tests {
         // Cash below one quantum cannot be allocated and stays in the pool.
         let paid = allocate_class(&claims, Decimal::new(4, 3), cents(1)).expect("allocation");
         assert_eq!(paid, [Decimal::ZERO, Decimal::ZERO]);
+    }
+
+    /// Three equal claims at 101: 35, 34 and 34 cents each owe a premium that rounds
+    /// to nothing, so 1.03 of cash repays 1.03 of principal.
+    #[test]
+    fn a_prepayment_repays_every_cent_its_rounded_premiums_allow() {
+        let claim = PricedClaim {
+            principal: cents(100),
+            price: Decimal::new(101, 2),
+        };
+        let paid = allocate_prepayment_class(
+            &[("a", claim), ("b", claim), ("c", claim)],
+            cents(300),
+            cents(103),
+            cents(1),
+        )
+        .expect("allocation");
+        assert_eq!(
+            paid,
+            ClassPrepayment {
+                payments: [35, 34, 34].map(|p| (cents(p), Decimal::ZERO)).to_vec(),
+                out_of_cash: true,
+            }
+        );
     }
 
     /// The row order and the scale of the amounts do not change the total:

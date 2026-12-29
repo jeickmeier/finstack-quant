@@ -2,6 +2,7 @@
 
 use super::EvaluationContext;
 use super::capital_structure_runtime::Instruments;
+use crate::capital_structure::period_flows::period_snapshot_date;
 use crate::capital_structure::waterfall::eval_input;
 use crate::capital_structure::{
     CapitalStructureState, FacilitySelection, LoanPricingChange, LoanPricingSource, MissingMetric,
@@ -35,10 +36,12 @@ pub(super) fn update_loan_pricing(
         return Ok(changes);
     };
     for grid in &spec.pricing_grids {
-        let certificate = period
-            .get_end()
+        // Delivery counts from the last day of the period; the period itself is
+        // closed to repricing.
+        let certificate = period_snapshot_date(period)
             .checked_add(time::Duration::days(i64::from(grid.delivery_days)))
-            .ok_or_else(|| Error::capital_structure("pricing grid date is out of range"))?;
+            .ok_or_else(|| Error::capital_structure("pricing grid date is out of range"))?
+            .max(period.get_end());
         // Read the metric only when some facility still has a period to reprice.
         let mut tier = None;
         for (id, facility) in selected(instruments, &grid.facilities) {

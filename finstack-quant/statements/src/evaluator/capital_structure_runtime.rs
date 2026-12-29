@@ -788,6 +788,31 @@ pub(super) fn rebuild_instrument_schedule(
     )
 }
 
+/// Start carrying an issued debt's contractual schedule and its discount ledger.
+/// Does nothing for a debt whose schedule is already carried.
+pub(super) fn open_schedule(
+    state: &mut crate::capital_structure::CapitalStructureState,
+    instrument_id: &str,
+    instrument: &dyn finstack_quant_valuations::instruments::Instrument,
+    period: &Period,
+    market_ctx: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: Date,
+) -> Result<()> {
+    if state.residual_schedules.contains_key(instrument_id) {
+        return Ok(());
+    }
+    let schedule = instrument.raw_cashflow_schedule(market_ctx, as_of)?;
+    if let Some(ledger) =
+        crate::capital_structure::oid::OidLedger::open(instrument, &schedule, period.get_start())?
+    {
+        state.oid.insert(instrument_id.to_string(), ledger);
+    }
+    state
+        .residual_schedules
+        .insert(instrument_id.to_string(), schedule);
+    Ok(())
+}
+
 /// What a period close's covenant tests recorded and changed.
 struct CovenantEnforcement {
     /// Every breach recorded so far, cured or not.
@@ -1170,7 +1195,7 @@ fn compute_contractual_flows(
     market_ctx: &finstack_quant_core::market_data::context::MarketContext,
     as_of: Date,
 ) -> Result<ContractualFlows> {
-    use crate::capital_structure::oid::{OidLedger, ended_on};
+    use crate::capital_structure::oid::ended_on;
     use crate::capital_structure::period_flows::{
         SuppliedSchedule, calculate_period_flows, is_debt_kind, period_distress_cash,
     };
@@ -1193,16 +1218,15 @@ fn compute_contractual_flows(
             })?;
         let is_debt = is_debt_kind(instrument.key())?;
         let unissued = cs_state.unissued.contains(instrument_id);
-        if is_debt && !unissued && !cs_state.residual_schedules.contains_key(instrument_id) {
-            let schedule = instrument.raw_cashflow_schedule(market_ctx, as_of)?;
-            if let Some(ledger) =
-                OidLedger::open(instrument.as_ref(), &schedule, period.get_start())?
-            {
-                cs_state.oid.insert(instrument_id.clone(), ledger);
-            }
-            cs_state
-                .residual_schedules
-                .insert(instrument_id.clone(), schedule);
+        if is_debt && !unissued {
+            open_schedule(
+                cs_state,
+                instrument_id,
+                instrument.as_ref(),
+                period,
+                market_ctx,
+                as_of,
+            )?;
         }
         // A residual schedule is rebuilt from the instrument's own rows and
         // keeps their holder perspective.

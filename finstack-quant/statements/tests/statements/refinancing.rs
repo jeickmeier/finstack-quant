@@ -27,6 +27,7 @@ use finstack_quant_valuations::instruments::fixed_income::loan_terms::UpfrontFee
 use finstack_quant_valuations::instruments::fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
 };
+use finstack_quant_valuations::metrics::returns::YieldBasis;
 use time::macros::date;
 
 const ISSUE: Date = date!(2025 - 01 - 01);
@@ -319,6 +320,46 @@ fn an_early_refinancing_also_raises_the_call_premium() {
             "old interest after",
         );
     }
+}
+
+/// The loan repays 4.9 million at par on the day it is called at 102. Only the
+/// other 4.9 million owes the premium, so the need is 9,898,000: 98% of 10.1 million.
+#[test]
+fn an_instalment_due_on_the_call_date_owes_no_premium() {
+    let on = date!(2025 - 07 - 01);
+    let mut old = callable(102.0, LoanCallType::Hard);
+    old.amortization = AmortizationSpec::StepRemaining {
+        schedule: vec![(on, usd(4_900_000)), (MATURITY, usd(0))],
+    };
+    let mut builder = loans(old, new_loan(12_000_000, on));
+    builder.refinancing(rule());
+    let cs = evaluate(builder).expect("evaluation");
+    let outcome = only_outcome(&cs, 2);
+    assert_eq!(outcome.status, RefinancingStatus::Issued);
+    close(outcome.principal_repaid, 9_800_000.0, "repaid");
+    close(outcome.premium, 98_000.0, "premium");
+    close(outcome.issued, 10_100_000.0, "issued");
+}
+
+/// The loan was issued a year before the model starts with a fee of 196,000, of
+/// which 101,301.19 is left on 1 January 2025: effective-interest amortization on
+/// act/365, solved outside the engine. Repaying the loan in the first quarter
+/// charges all of it.
+#[test]
+fn a_refinancing_in_the_first_period_writes_off_the_fee_left() {
+    let mut old = term_loan("OLD", 9_800_000, 0.06, date!(2024 - 01 - 01), MATURITY);
+    old.upfront_fee = Some(UpfrontFee::FractionOfCommitment(0.02));
+    old.yield_basis = YieldBasis::Act365F;
+    let mut builder = loans(old, new_loan(12_000_000, date!(2025 - 03 - 01)));
+    builder.refinancing(rule());
+    let cs = evaluate(builder).expect("evaluation");
+    assert_eq!(only_outcome(&cs, 0).status, RefinancingStatus::Issued);
+    let row = &cs.by_instrument["OLD"][&quarter(0)];
+    let amortized = row.oid_amortization.expect("amortization");
+    let written_off = row.oid_write_off.expect("write-off");
+    close(amortized, 15_946.14, "amortization");
+    close(written_off, 85_355.06, "write-off");
+    close(row.unamortized_oid.expect("balance"), 0.0, "balance left");
 }
 
 /// A soft call charges its premium when the loan is refinanced.

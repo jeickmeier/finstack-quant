@@ -1,5 +1,6 @@
 //! Balance lookups on a dated principal path that the caller already holds.
 
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 
@@ -11,6 +12,25 @@ pub(crate) fn balance_on(path: &[(Date, Money)], date: Date, opening: Money) -> 
     path[..path.partition_point(|(event, _)| *event <= date)]
         .last()
         .map_or(opening, |&(_, balance)| balance)
+}
+
+/// Principal that has left the interest-bearing balance by `date` but is paid
+/// later, because its due date is not a business day.
+pub(crate) fn principal_due_unpaid(schedule: &CashFlowSchedule, date: Date) -> f64 {
+    schedule
+        .get_flows()
+        .iter()
+        .filter(|flow| {
+            flow.get_balance_date()
+                .is_some_and(|balance| balance <= date)
+                && flow.get_date() > date
+        })
+        // The pending par is the explicit principal decrease.
+        .map(|flow| {
+            flow.get_principal_delta()
+                .map_or(0.0, |delta| (-delta.amount()).max(0.0))
+        })
+        .sum()
 }
 
 #[cfg(test)]

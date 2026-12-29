@@ -11,7 +11,7 @@
 3. A failed gate, or a gate without a value, means no refinancing. The old debt then falls due and the waterfall reports the arrears. No other debt is assumed.
 4. The issue is the smallest principal whose cash, after its own discount and fees, pays the old principal, the call premium and any new money. The old debt's last interest is paid by the company.
 5. At maturity a maximum that is too small is issued in full, and the rest stays a claim on the company's cash. Before maturity it means no refinancing, because a call repays the debt in full or not at all.
-6. An earlier refinancing pays the call price of that date. A soft call premium is owed, because a refinancing is what it protects against. Debt that cannot be called is not refinanced.
+6. An earlier refinancing pays the call price of that date on the principal called. An instalment due the same day is owed at par and pays no premium. A soft call premium is owed, because a refinancing is what it protects against. Debt that cannot be called is not refinanced.
 7. Proceeds pay the new debt's fees and the old debt directly, before the payment order runs. Only new money joins the cash pool.
 
 `CapitalStructureCashflows.refinancings` records each decision with its status, gate value and amounts.
@@ -42,4 +42,4 @@ A separate refinancing date, or terms for the new debt inside the rule, would st
 ## Evidence
 
 - **Implementation:** [terms](../../../../finstack-quant/statements/src/capital_structure/refinancing.rs), [application](../../../../finstack-quant/statements/src/evaluator/refinancing.rs) and [bond redemption](../../../../finstack-quant/valuations/fixed-income/src/bond/redemption.rs).
-- **Tests:** [refinancing](../../../../finstack-quant/statements/tests/statements/refinancing.rs): the four cases above, a failed and an unavailable gate, soft calls, a date inside an interest period, a bond, a bridge loan that is itself refinanced, simulated paths and rejected rules.
+- **Tests:** [refinancing](../../../../finstack-quant/statements/tests/statements/refinancing.rs): the four cases above, a failed and an unavailable gate, soft calls, an instalment due on the call date, the fee left on a loan retired in the first period, a date inside an interest period, a bond, a bridge loan that is itself refinanced, simulated paths and rejected rules.

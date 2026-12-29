@@ -833,7 +833,7 @@ impl JsModelBuilder {
     /// Twin of Python `ModelBuilder.pricing_grid` (Rust `ModelBuilder::pricing_grid`).
     /// The metric is read at each period close. The first tier whose
     /// `max_threshold` it does not exceed applies from the first interest period
-    /// that starts on or after the close plus `delivery_days`. Call it once per
+    /// that starts after the close and at least `delivery_days` after it. Call it once per
     /// grid; no waterfall is needed. Actual periods keep the loan's own terms.
     ///
     /// @param grid - `PricingGridSpec` with facilities, metric, ascending tiers in basis points over the loan's own terms, delivery days and the missing-metric rule (object or JSON).

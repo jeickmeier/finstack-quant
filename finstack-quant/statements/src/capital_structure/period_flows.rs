@@ -275,6 +275,18 @@ pub(crate) fn period_principal_claims(
         .collect()
 }
 
+/// Principal the schedule repays with effect on `date`.
+pub(crate) fn principal_repaid_on(schedule: &CashFlowSchedule, date: Date) -> Result<Money> {
+    let currency = schedule.get_notional().initial.currency();
+    schedule
+        .get_flows()
+        .iter()
+        .filter(|flow| is_repayment_like(flow) && flow.get_balance_date() == Some(date))
+        .try_fold(Money::zero(currency), |total, flow| {
+            Ok(total.checked_add(repayment_face(flow))?)
+        })
+}
+
 /// Scheduled principal at a period close whose cash and face fall on
 /// opposite sides of it: cash owed for a reduction already effective
 /// (`pending`), and face not yet reduced whose cash was already due

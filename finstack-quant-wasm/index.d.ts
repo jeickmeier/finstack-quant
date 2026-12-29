@@ -5561,85 +5561,65 @@ export interface ModelsCreditPdNamespace {
 }
 
 /**
- * Absolute-priority recovery waterfall over a bankruptcy estate.
- * Mirrors Rust `credit::recovery_waterfall`.
+ * Recoveries on claims against a group of legal entities.
+ * Mirrors Rust `credit::entity_recovery`.
  *
  * @example
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const result = models.credit.recoveryWaterfall.allocateRecovery(80, [
- *   {
- *     id: "TL-B",
- *     seniority: "senior_secured",
- *     priority: 1,
- *     principal: 100,
- *     accrued: 0,
- *     penalties: 0,
- *     collateral_value: null,
- *     collateral_haircut: 0,
- *   },
- * ]);
- * console.log(result.total_distributed); // 80
+ * const result = models.credit.entityRecovery.entityRecovery({
+ *   entities: [{ id: "Borrower", assets: { amount: "40", currency: "USD" } }],
+ *   claims: [
+ *     {
+ *       id: "loan",
+ *       amount: { amount: "100", currency: "USD" },
+ *       obligors: [{ entity: "Borrower", rank: 1 }],
+ *     },
+ *   ],
+ * });
+ * console.log(result.claims[0].recovery_rate); // 0.4
  * ```
  */
-export interface ModelsCreditRecoveryWaterfallNamespace {
+export interface ModelsCreditEntityRecoveryNamespace {
   /**
-   * Check one claim before allocating a recovery estate.
-   * @param input - Claim object or JSON text with ID, seniority, priority, cash amounts in one currency and a fractional collateral haircut. Omit collateral value or use null for unsecured claims.
-   * @returns The claim with finite amounts. The allocator checks ranges and priority constraints.
-   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
-   */
-  readonly recoveryClaim: typeof wasm.recoveryClaim;
-  /**
-   * Allocate a bankruptcy estate across claims under the absolute priority rule.
+   * Distribute the value of a group of legal entities across its creditors.
    *
-   * Secured claims first recover from their own collateral (after the haircut);
-   * the remaining estate is then distributed by `priority`, pro rata within a
-   * priority level.
-   * @param estateValue - Distributable estate value in monetary units; non-negative.
-   * @param claims - Array of `RecoveryClaim` objects, or its JSON text. Each claim holds `id`, `seniority`, `priority` (lower is more senior), `principal`, `accrued`, `penalties`, `collateral_value` (or `null`) and `collateral_haircut` in `[0, 1]`.
-   * @returns The `RecoveryWaterfallResult` object (`allocations`, `total_distributed`, `undistributed_estate`, `apr_satisfied`).
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `claims` is neither a string nor a plain array, and
-   * a `validation` error if the estate or a claim amount is negative or
-   * non-finite, a haircut is out of range, or claim identifiers repeat.
-   */
-  readonly allocateRecovery: typeof wasm.allocateRecovery;
-  /**
-   * Total allowed amount of a recovery claim: principal plus accrued amounts
-   * and penalties.
-   *
-   * Twin of the Rust `RecoveryClaim::total_claim` and the Python property
-   * `RecoveryClaim.total_claim`.
-   * @param claim - `RecoveryClaim` object or JSON, as passed to `allocateRecovery`.
-   * @returns `principal + accrued + penalties`, in the claim's monetary units.
+   * A pool pays its liens by rank and an entity pays its administrative cost and
+   * then its claims by rank, pro rata within a rank. A claim counts in full at
+   * every obligor, less only what collateral of that same obligor paid, and never
+   * collects more than it is owed. An entity's surplus goes to its owner, and what
+   * it pays on an intercompany loan goes to the lender.
+   * @param structure - `RecoveryStructure` object or its JSON text: `entities`, `pools`, `claims` and `intercompany` loans, with amounts in one currency. The lowest rank is paid first. Liens and obligors pay a claim in the order they are listed.
+   * @returns The `EntityRecovery` object: one row per claim with its sources, one per entity and one per intercompany loan, and the value left for outside owners.
    *
    * @example
    * ```typescript
    * import init, { models } from "finstack-quant-wasm";
    * await init();
-   * const claim = {
-   *   id: "TL-B",
-   *   seniority: "senior_secured",
-   *   priority: 1,
-   *   principal: 100,
-   *   accrued: 5,
-   *   penalties: 1,
-   *   collateral_value: null,
-   *   collateral_haircut: 0,
-   * };
-   * console.log(models.credit.recoveryWaterfall.recoveryClaimTotalClaim(claim)); // 106
+   * const usd = (amount: string) => ({ amount, currency: "USD" as const });
+   * const result = models.credit.entityRecovery.entityRecovery({
+   *   entities: [
+   *     { id: "HoldCo", assets: usd("0") },
+   *     { id: "OpCo", assets: usd("100"), owner: "HoldCo" },
+   *   ],
+   *   claims: [
+   *     { id: "OpCo loan", amount: usd("80"), obligors: [{ entity: "OpCo", rank: 1 }] },
+   *     { id: "HoldCo notes", amount: usd("50"), obligors: [{ entity: "HoldCo", rank: 1 }] },
+   *   ],
+   * });
+   * console.log(result.claims.map((claim) => claim.recovery_rate)); // [1, 0.4]
    * ```
    *
    * # Errors
    *
-   * Throws a `TypeError` if `claim` is neither a string nor a plain object,
-   * and a `validation` error if it is malformed.
+   * Throws a `TypeError` if `structure` is neither a string nor a plain object,
+   * and a `validation` error if it is malformed or empty, an id is blank, repeated
+   * or unknown, an amount is negative or in another currency, a haircut is outside
+   * `[0, 1]`, a claim has no lien or obligor, ownership runs in a circle, or
+   * payments that run in a circle do not settle.
    */
-  readonly recoveryClaimTotalClaim: typeof wasm.recoveryClaimTotalClaim;
+  readonly entityRecovery: typeof wasm.entityRecovery;
 }
 
 /**
@@ -5834,7 +5814,7 @@ export interface ModelsCreditNamespace {
   readonly liabilityManagement: ModelsCreditLiabilityManagementNamespace;
   readonly migration: ModelsCreditMigrationNamespace;
   readonly pd: ModelsCreditPdNamespace;
-  readonly recoveryWaterfall: ModelsCreditRecoveryWaterfallNamespace;
+  readonly entityRecovery: ModelsCreditEntityRecoveryNamespace;
   readonly scoring: ModelsCreditScoringNamespace;
 }
 

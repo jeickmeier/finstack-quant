@@ -6,15 +6,15 @@
 
 use crate::term_loan::types::TermLoan;
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType, FeeBase, FeeSpec,
-    PrincipalEventSpec, ScheduleParams,
+    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType, FeeBase,
+    FeeSpec, PrincipalEventSpec, ScheduleParams,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn loan_schedule_params(loan: &TermLoan) -> ScheduleParams {
     ScheduleParams {
@@ -76,6 +76,59 @@ pub(crate) fn generate_cashflows_with_adjustments(
     build_schedule(loan, market, as_of, adjustments)
 }
 
+/// Repayments of a loan that ends early on `end`.
+///
+/// An early end does not change the instalments before it. A plan whose dates or
+/// instalment sizes depend on the maturity therefore becomes the balances that the
+/// full loan reaches on its instalment dates before `end`.
+fn amortization_until(
+    loan: &TermLoan,
+    market: &MarketContext,
+    as_of: Date,
+    adjustments: &crate::loan_terms::LoanScheduleAdjustments<'_>,
+    end: Date,
+) -> finstack_quant_core::Result<AmortizationSpec> {
+    match &loan.amortization {
+        spec @ (AmortizationSpec::None
+        | AmortizationSpec::PercentOfOriginalPerPeriod { .. }
+        | AmortizationSpec::PercentOfRemainingPerPeriod { .. }) => return Ok(spec.clone()),
+        // A negative instalment defers a coupon, which a balance cannot express.
+        AmortizationSpec::Sculpted { items } => {
+            return Ok(AmortizationSpec::Sculpted {
+                items: items
+                    .iter()
+                    .filter(|(date, _)| *date < end)
+                    .copied()
+                    .collect(),
+            });
+        }
+        _ => {}
+    }
+    let full = build_schedule(
+        loan,
+        market,
+        as_of,
+        &crate::loan_terms::LoanScheduleAdjustments {
+            accelerated_maturity: None,
+            ..*adjustments
+        },
+    )?;
+    let instalments: BTreeSet<Date> = full
+        .get_flows()
+        .iter()
+        .filter(|flow| flow.get_kind() == CFKind::Amortization)
+        .filter_map(CashFlow::get_balance_date)
+        .filter(|date| *date < end)
+        .collect();
+    Ok(AmortizationSpec::StepRemaining {
+        schedule: full
+            .outstanding_by_date()?
+            .into_iter()
+            .filter(|(date, _)| instalments.contains(date))
+            .collect(),
+    })
+}
+
 /// Build the contractual (and optionally adjustment-recompiled) cashflow
 /// schedule for a term loan in one canonical pass through [`CashFlowSchedule::builder`].
 fn build_schedule(
@@ -100,6 +153,12 @@ fn build_schedule(
             loan.id
         )));
     }
+
+    let amortization = if effective_maturity < loan.maturity {
+        amortization_until(loan, market, as_of, adjustments, effective_maturity)?
+    } else {
+        loan.amortization.clone()
+    };
 
     let mut principal_events: Vec<PrincipalEventSpec> = Vec::new();
     for posting in adjustments.postings {
@@ -334,7 +393,7 @@ fn build_schedule(
             loan.issue_date,
             effective_maturity,
         )
-        .amortization(loan.amortization.clone())
+        .amortization(amortization)
         .prepayment_application_order(loan.prepayment_application_order);
     for event in principal_events {
         let _ = builder.add_principal_event(event);

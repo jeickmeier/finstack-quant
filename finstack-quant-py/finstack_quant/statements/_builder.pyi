@@ -830,7 +830,7 @@ class ModelBuilder:
 
         The metric is read at each period close. The first tier whose
         ``max_threshold`` it does not exceed applies from the first interest
-        period that starts on or after the close plus ``delivery_days``. Call the
+        period that starts after the close and at least ``delivery_days`` after it. Call the
         method once per grid; no waterfall is needed. Actual periods keep the
         loan's own terms.
 

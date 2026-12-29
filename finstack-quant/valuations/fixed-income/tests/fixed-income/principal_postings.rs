@@ -4,11 +4,11 @@
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowSchedule, CouponType, FloatingLegCompounding, FloatingRateSpec,
-    OvernightIndexConstraintApplication, RateSpec,
+    OvernightIndexConstraintApplication, PrepaymentApplicationOrder, RateSpec,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_fixed_income::loan_terms::{
@@ -1377,5 +1377,106 @@ fn converted_revolver_margin_step_moves_no_coupon_date() {
             assert!((rate - level_rate - margin).abs() < 1e-15, "{date}: {rate}");
         }
         assert_eq!([stepped.len(), level.len()], [6; 2]);
+    }
+}
+
+/// A loan of 100 over four half years repays 25 each half year under every plan
+/// below. Ended early, it still repays 25 on 1 July 2025 and the other 75 on the
+/// end date, whether that is a coupon date or not.
+#[test]
+fn an_early_end_keeps_the_instalments_before_it() {
+    let dates = [
+        date!(2025 - 07 - 01),
+        date!(2026 - 01 - 01),
+        date!(2026 - 07 - 01),
+        date!(2027 - 01 - 01),
+    ];
+    let quarter_each = || dates.map(|date| (date, usd(25.0))).to_vec();
+    let plans = [
+        AmortizationSpec::LinearTo {
+            final_notional: usd(0.0),
+        },
+        AmortizationSpec::StepRemaining {
+            schedule: dates
+                .into_iter()
+                .zip([75.0, 50.0, 25.0, 0.0].map(usd))
+                .collect(),
+        },
+        AmortizationSpec::LinearBetween {
+            start: date!(2025 - 01 - 01),
+            end: date!(2027 - 01 - 01),
+        },
+        AmortizationSpec::CustomPrincipal {
+            items: quarter_each(),
+        },
+        AmortizationSpec::Sculpted {
+            items: quarter_each(),
+        },
+        AmortizationSpec::WeightedSchedule {
+            start: None,
+            end: None,
+            weights: vec![1.0; 4],
+            final_notional: None,
+        },
+    ];
+    for plan in plans {
+        let mut loan = semiannual_loan(CouponType::Cash);
+        loan.maturity = date!(2027 - 01 - 01);
+        loan.stub = StubKind::ShortBack;
+        loan.amortization = plan.clone();
+        for end in [date!(2025 - 10 - 01), date!(2026 - 01 - 01)] {
+            let ended = loan
+                .cashflow_schedule_with_adjustments(
+                    &MarketContext::new(),
+                    loan.issue_date,
+                    &LoanScheduleAdjustments {
+                        accelerated_maturity: Some(end),
+                        ..Default::default()
+                    },
+                )
+                .unwrap_or_else(|error| panic!("{plan:?} ended on {end}: {error}"));
+            let repaid = |on| total(&ended, &[CFKind::Amortization, CFKind::Notional], on);
+            assert_close(repaid(dates[0]), 25.0);
+            assert_close(repaid(end), 75.0);
+        }
+    }
+}
+
+/// A prepayment of 20 on 1 April 2025 changes the next instalment by the loan's own
+/// application order. Ending the loan later must not apply it twice.
+#[test]
+fn an_early_end_does_not_apply_a_prepayment_twice() {
+    for order in [
+        PrepaymentApplicationOrder::ForwardOrder,
+        PrepaymentApplicationOrder::InverseOrder,
+        PrepaymentApplicationOrder::ProRata,
+    ] {
+        let mut loan = semiannual_loan(CouponType::Cash);
+        loan.maturity = date!(2027 - 01 - 01);
+        loan.stub = StubKind::ShortBack;
+        loan.amortization = AmortizationSpec::LinearTo {
+            final_notional: usd(0.0),
+        };
+        loan.prepayment_application_order = order;
+        let repaid = |accelerated_maturity| {
+            let schedule = loan
+                .cashflow_schedule_with_adjustments(
+                    &MarketContext::new(),
+                    loan.issue_date,
+                    &LoanScheduleAdjustments {
+                        postings: &[posting(date!(2025 - 04 - 01), -20.0)],
+                        accelerated_maturity,
+                        ..Default::default()
+                    },
+                )
+                .expect("schedule");
+            [date!(2025 - 07 - 01), date!(2026 - 01 - 01)]
+                .map(|on| total(&schedule, &[CFKind::Amortization], on))
+        };
+        assert_eq!(
+            repaid(Some(date!(2026 - 04 - 01))),
+            repaid(None),
+            "{order:?}"
+        );
     }
 }

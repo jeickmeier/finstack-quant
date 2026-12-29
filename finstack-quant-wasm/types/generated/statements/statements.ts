@@ -1729,15 +1729,15 @@ export interface DefaultRateSpec {
  * The metric is read at each period close. The first tier with
  * `metric <= max_threshold` applies, so a metric exactly on a threshold gets
  * that threshold's tier. The new pricing starts with the first interest period
- * that begins on or after the close plus `delivery_days`, and holds until a later
- * close selects another tier.
+ * that begins after the close and at least `delivery_days` after it, and holds
+ * until a later close selects another tier.
  *
  * A tier takes effect only on a date in the forecast. Interest of actual periods
  * follows the loan's own terms.
  */
 export interface PricingGridSpec {
   /**
-   * Calendar days from the period close until the borrower delivers its
+   * Calendar days from the last day of the period until the borrower delivers its
    * compliance certificate. The new tier cannot start earlier.
    */
   delivery_days?: number;

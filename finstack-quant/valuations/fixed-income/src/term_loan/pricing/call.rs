@@ -1,5 +1,6 @@
 //! Shared clean redemption for dated loan call provisions.
 
+use crate::balance_path::principal_due_unpaid;
 use crate::bond::pricing::tree::BondValuator;
 use crate::earned_interest::EarnedCoupons;
 use crate::term_loan::{LoanCall, LoanCallType, TermLoan};
@@ -8,25 +9,6 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-
-/// Principal that has left the interest-bearing balance by `date` but is paid
-/// later, because its due date is not a business day.
-pub(crate) fn principal_due_unpaid(schedule: &CashFlowSchedule, date: Date) -> f64 {
-    schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| {
-            flow.get_balance_date()
-                .is_some_and(|balance| balance <= date)
-                && flow.get_date() > date
-        })
-        // The pending par is the explicit principal decrease.
-        .map(|flow| {
-            flow.get_principal_delta()
-                .map_or(0.0, |delta| (-delta.amount()).max(0.0))
-        })
-        .sum()
-}
 
 /// Exercise-date claims on one loan schedule. The outstanding path and the native
 /// coupon observations are built once, so pricing every tree step or candidate

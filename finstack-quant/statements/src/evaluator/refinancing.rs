@@ -1,10 +1,10 @@
 //! Issues replacement debt at the start of the period that contains its date.
 
 use super::EvaluationContext;
-use super::capital_structure_runtime::{Instruments, rebuild_instrument_schedule};
+use super::capital_structure_runtime::{Instruments, open_schedule, rebuild_instrument_schedule};
 use crate::capital_structure::oid::OidLedger;
 use crate::capital_structure::period_flows::{
-    period_principal_claims, scheduled_opening_principal,
+    period_principal_claims, principal_repaid_on, scheduled_opening_principal,
 };
 use crate::capital_structure::waterfall::eval_input;
 use crate::capital_structure::{
@@ -147,10 +147,19 @@ fn refinance_one(
         }
     }
 
-    let contractual = match state.residual_schedules.get(id) {
-        Some(schedule) => schedule.clone(),
-        None => retired.raw_cashflow_schedule(projection.0, projection.1)?,
-    };
+    // In the model's first period nothing is carried yet. The discount ledger must
+    // open on the whole schedule, before an early repayment shortens it.
+    open_schedule(
+        state,
+        id,
+        retired.as_ref(),
+        period,
+        projection.0,
+        projection.1,
+    )?;
+    let contractual = state.residual_schedules.get(id).cloned().ok_or_else(|| {
+        Error::capital_structure(format!("'{id}' has no cashflow schedule to end"))
+    })?;
     let (_, stated_maturity) = life(&retired)?;
     let maturity = state
         .accelerated_maturities
@@ -164,6 +173,7 @@ fn refinance_one(
     }
 
     let early = date < maturity;
+    let instalments = principal_repaid_on(&contractual, date)?;
     let (ended, price) = if early {
         match end_early(state, id, retired.as_ref(), &contractual, date, projection)? {
             Some(ended) => ended,
@@ -185,7 +195,12 @@ fn refinance_one(
              period of that payment, on a business day",
         ));
     }
-    let premium = rounded(principal, price - 1.0)?;
+    // An instalment due that day is owed at par whether or not the debt is called.
+    let premium = if early {
+        rounded(principal.checked_sub(instalments)?, price - 1.0)?
+    } else {
+        zero
+    };
 
     let new_money = refinancing.new_money.unwrap_or(zero);
     let need = principal.checked_add(premium)?.checked_add(new_money)?;

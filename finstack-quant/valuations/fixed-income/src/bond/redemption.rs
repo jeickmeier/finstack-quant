@@ -2,6 +2,7 @@
 
 use super::Bond;
 use super::pricing::tree::BondValuator;
+use crate::balance_path::principal_due_unpaid;
 use crate::earned_interest::settle_coupon_on;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
@@ -126,6 +127,8 @@ impl Bond {
             .filter(|flow| flow.get_kind().is_cash_settlement())
             .map(|flow| (flow.get_date(), flow.get_amount()))
             .collect();
+        // An instalment already due but paid later is owed at par beside the call.
+        let pending = principal_due_unpaid(schedule, date);
         let mut price = f64::INFINITY;
         for call in calls {
             let stated = call.price_pct_of_par / 100.0;
@@ -139,7 +142,7 @@ impl Bond {
                         date,
                         &remaining,
                         stated * principal.amount(),
-                        accrued,
+                        accrued + pending,
                     )? / principal.amount()
                 }
             };
