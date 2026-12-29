@@ -3,7 +3,9 @@
 //! The amounts were computed at 40 digits with Python's `decimal`, outside this
 //! repository's code: the present value of the remaining flows at the yield
 //! of a loan funded at face, less the same at the yield of the loan funded net,
-//! both on ACT/365F with the yields found by bisection.
+//! both on ACT/365F with the yields found by bisection. With several draws, each has
+//! its own such pair; cash after a later draw is split in proportion to value at
+//! the yield of the whole loan funded at face.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::{AmortizationSpec, FloatingRateSpec, RateSpec};
@@ -134,8 +136,8 @@ fn a_delayed_draw_loan_adds_each_draws_discount_when_it_is_drawn() {
         &[
             (date!(2025 - 02 - 15), 50_000.0),
             (date!(2025 - 04 - 01), 50_000.0),
-            (second_draw, 126_365.578_341_35),
-            (date!(2026 - 01 - 01), 167_334.542_125_37),
+            (second_draw, 126_311.954_773_64),
+            (date!(2026 - 01 - 01), 167_290.972_767_06),
             (date!(2027 - 01 - 01), 0.0),
         ],
     );
@@ -160,6 +162,47 @@ fn a_delayed_draw_loan_adds_each_draws_discount_when_it_is_drawn() {
     }
     let undrawn = oid(&loan, &MarketContext::new(), ISSUE);
     assert_unamortized(&undrawn, &[(date!(2026 - 01 - 01), 25_000.0)]);
+}
+
+/// USD 1 million at issue and 100 million nine years later, 2% withheld on each, due
+/// after ten years. The late draw's discount does not amortize the 20,000 that
+/// came first.
+#[test]
+fn a_late_draw_leaves_the_first_draws_discount_alone() {
+    let mut loan = loan();
+    loan.maturity = date!(2035 - 01 - 01);
+    loan.notional_limit = usd(101_000_000);
+    loan.upfront_fee = None;
+    let late = date!(2034 - 01 - 01);
+    loan.ddtl = Some(DdtlSpec {
+        commitment: usd(101_000_000),
+        availability_start: ISSUE,
+        availability_end: late,
+        draws: vec![
+            DrawEvent {
+                date: ISSUE,
+                amount: usd(1_000_000),
+            },
+            DrawEvent {
+                date: late,
+                amount: usd(100_000_000),
+            },
+        ],
+        commitment_steps: Vec::new(),
+        usage_fee_bp: Decimal::ZERO,
+        commitment_fee_bp: Decimal::ZERO,
+        fee_base: CommitmentFeeBase::Undrawn,
+        oid_policy: Some(OidPolicy::WithheldBp(dec!(200))),
+    });
+    assert_unamortized(
+        &oid(&loan, &MarketContext::new(), ISSUE),
+        &[
+            (date!(2026 - 01 - 01), 18_640.625_652_85),
+            (date!(2030 - 01 - 01), 11_970.856_852_72),
+            (late, 2_789.626_119_42),
+            (date!(2035 - 01 - 01), 0.0),
+        ],
+    );
 }
 
 /// Issued on 1 January 2025 and valued in June 2027: 400 bp over an index that

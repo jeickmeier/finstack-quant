@@ -592,7 +592,7 @@ pub(crate) fn build_oid_schedule(
     let include_fees = loan.oid_eir.clone().unwrap_or_default().include_fees;
     let mut flows = BTreeMap::<Date, f64>::new();
     let mut discounts = BTreeMap::<Date, f64>::new();
-    let mut first_funding: Option<Date> = None;
+    let mut draws = BTreeMap::<Date, f64>::new();
     for flow in schedule.get_flows() {
         let kind = flow.get_kind();
         let is_fee = matches!(kind, CFKind::Fee | CFKind::CommitmentFee);
@@ -605,7 +605,7 @@ pub(crate) fn build_oid_schedule(
             .get_principal_delta()
             .map_or(0.0, |delta| delta.amount());
         let discount = if kind == CFKind::Notional && principal > 0.0 {
-            first_funding = Some(first_funding.map_or(date, |first| first.min(date)));
+            *draws.entry(date).or_default() += principal;
             principal + cash
         } else if kind == CFKind::Fee && flow.get_accrual().is_none() {
             cash
@@ -616,17 +616,15 @@ pub(crate) fn build_oid_schedule(
             *discounts.entry(date).or_default() += discount;
         }
     }
-    match first_funding {
-        Some(first) => {
-            OidSchedule::effective(&flows, &discounts, first, loan.yield_basis, loan.currency)
-        }
-        None => Ok(OidSchedule::ratable(
+    if draws.is_empty() {
+        return Ok(OidSchedule::ratable(
             &discounts,
             loan.issue_date,
             loan.maturity,
             loan.currency,
-        )),
+        ));
     }
+    OidSchedule::effective(&flows, &discounts, &draws, loan.yield_basis, loan.currency)
 }
 
 /// Build an effective interest rate (EIR) amortization schedule from cashflows.

@@ -36,6 +36,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::metrics::returns::{YieldBasis, xirr_on_basis};
 
 use finstack_quant_cashflows::builder::CashFlowSchedule;
+use std::collections::BTreeMap;
 
 /// The context instrument's quote schedule, built by `build` on first use and
 /// cached on the context's `internal_schedule` for later metrics.
@@ -369,8 +370,6 @@ pub fn oid_eir_schedule_from_flows(
     currency: finstack_quant_core::currency::Currency,
     include_fees: bool,
 ) -> Result<OidEirSchedule> {
-    use std::collections::BTreeMap;
-
     #[derive(Default)]
     struct Bucket {
         total: f64,
@@ -497,7 +496,7 @@ impl OidSchedule {
     /// commitment rather than for funded principal, and a loan whose discount
     /// takes all of its proceeds.
     pub(crate) fn ratable(
-        discounts: &std::collections::BTreeMap<Date, f64>,
+        discounts: &BTreeMap<Date, f64>,
         start: Date,
         end: Date,
         currency: finstack_quant_core::currency::Currency,
@@ -528,19 +527,26 @@ impl OidSchedule {
     /// Effective-interest amortization of the dated `discounts` of a funded
     /// facility.
     ///
-    /// `flows` is the holder's dated cash including the discounts. Two carrying
-    /// values roll at their own effective rates: one funded net of the
-    /// discounts, one funded without them. Their difference is the unamortized
-    /// discount. It equals the discount when it is paid and zero after the last
-    /// flow, and a moving coupon rate does not enter it. A discount paid before
-    /// the first funding is held until then, because no principal is carried
-    /// that could earn it. Without positive net proceeds at the first funding
-    /// there is no effective rate, and the discounts are spread evenly to the last
-    /// flow.
+    /// `flows` is the holder's dated cash including the discounts, and `draws` the
+    /// principal funded on each date. Two carrying values roll at their own
+    /// effective rates: one funded net of a discount, one funded without it. Their
+    /// difference is the unamortized discount. It equals the discount when it is
+    /// paid and zero after the last flow, and a moving coupon rate does not enter
+    /// it.
+    ///
+    /// Each discount belongs to the draw of its date, or to all the principal then
+    /// carried when nothing is drawn. A later draw shares the cash that follows it
+    /// with the earlier ones in proportion to their undiscounted carrying values,
+    /// so its size and discount do not change how theirs amortize. A discount paid
+    /// before the first draw is held until then.
+    ///
+    /// The discounts are spread evenly to the last flow when a draw has no positive
+    /// net proceeds, or when one effective rate for the whole facility leaves
+    /// earlier draws without a positive carrying value.
     pub(crate) fn effective(
-        flows: &std::collections::BTreeMap<Date, f64>,
-        discounts: &std::collections::BTreeMap<Date, f64>,
-        first_funding: Date,
+        flows: &BTreeMap<Date, f64>,
+        discounts: &BTreeMap<Date, f64>,
+        draws: &BTreeMap<Date, f64>,
         basis: YieldBasis,
         currency: finstack_quant_core::currency::Currency,
     ) -> Result<Self> {
@@ -550,57 +556,80 @@ impl OidSchedule {
                 points: Vec::new(),
             });
         }
-        // Cash before the first funding other than a discount, such as a
-        // commitment fee on an undrawn facility, earns no yield.
-        let mut undiscounted: std::collections::BTreeMap<Date, f64> = flows
-            .range(first_funding..)
+        let (Some((&first, _)), Some((&end, _))) =
+            (draws.first_key_value(), flows.last_key_value())
+        else {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        };
+        // Cash before the first draw other than a discount, such as a commitment
+        // fee on an undrawn facility, earns no yield.
+        let mut undiscounted: BTreeMap<Date, f64> = flows
+            .range(first..)
             .map(|(date, amount)| (*date, *amount))
             .collect();
-        for (date, amount) in discounts.range(first_funding..) {
-            *undiscounted.entry(*date).or_default() -= amount;
-        }
-        let mut net = undiscounted.clone();
-        for (date, amount) in discounts {
-            *net.entry((*date).max(first_funding)).or_default() += amount;
-        }
-        if let (Some((_, funded)), Some((end, _))) = (net.first_key_value(), net.last_key_value())
-            && *funded >= 0.0
-        {
-            return Ok(Self::ratable(discounts, first_funding, *end, currency));
-        }
-        let net_path = carrying_path(&net, basis)?;
-        let undiscounted_path = carrying_path(&undiscounted, basis)?;
-
-        let mut points = Vec::with_capacity(net_path.len() + 1);
+        let mut paid_on = BTreeMap::<Date, f64>::new();
+        let mut balances = BTreeMap::<Date, f64>::new();
         let mut held = 0.0;
-        for (date, paid) in discounts.range(..first_funding) {
-            held += paid;
-            points.push(OidPoint {
-                date: *date,
-                paid: *paid,
-                balance: held,
-            });
+        for (date, amount) in discounts {
+            *paid_on.entry((*date).max(first)).or_default() += amount;
+            if *date < first {
+                held += amount;
+                balances.insert(*date, held);
+            } else {
+                *undiscounted.entry(*date).or_default() -= amount;
+            }
         }
-        for ((date, net), (_, undiscounted)) in net_path.iter().zip(&undiscounted_path) {
-            points.push(OidPoint {
-                date: *date,
-                paid: discounts.get(date).copied().unwrap_or(0.0),
-                balance: undiscounted - net,
-            });
+        let carried = carrying_path(&undiscounted, basis)?;
+        let peak = carried
+            .values()
+            .fold(0.0_f64, |peak, balance| peak.max(balance.abs()));
+
+        balances.extend(carried.keys().map(|date| (*date, 0.0)));
+        for (start, discount) in paid_on.range(..end) {
+            let total = carried.get(start).copied().unwrap_or(0.0);
+            let principal = draws.get(start).copied().unwrap_or(total);
+            if principal <= *discount || total <= 0.0 {
+                return Ok(Self::ratable(discounts, first, end, currency));
+            }
+            // Share of the facility that carries this discount.
+            let mut share = principal / total;
+            let mut face = BTreeMap::from([(*start, principal)]);
+            let mut net = BTreeMap::from([(*start, discount - principal)]);
+            for (date, total) in carried.range(*start..).skip(1) {
+                let drawn = draws.get(date).copied().unwrap_or(0.0);
+                let cash = undiscounted.get(date).copied().unwrap_or(0.0) + drawn;
+                net.insert(*date, share * cash);
+                if drawn > 0.0 {
+                    let kept = 1.0 - drawn / total;
+                    // A loan repaid in full before the draw keeps nothing, up to rounding.
+                    if *total <= 0.0 || kept < -1e-9 {
+                        return Ok(Self::ratable(discounts, first, end, currency));
+                    }
+                    share *= kept.max(0.0);
+                }
+                face.insert(*date, share * total);
+            }
+            for (date, net) in carrying_path(&net, basis)? {
+                *balances.entry(date).or_default() += face.get(&date).copied().unwrap_or(0.0) - net;
+            }
         }
-        // Both paths end at zero up to the precision of the solved rates.
-        let peak = undiscounted_path
-            .iter()
-            .fold(0.0_f64, |peak, (_, balance)| peak.max(balance.abs()));
-        if let Some(last) = points.last_mut() {
-            if last.balance.abs() > 1e-7 * peak {
+        // The paths end at zero up to the precision of the solved rates.
+        if let Some(last) = balances.get_mut(&end) {
+            if last.abs() > 1e-7 * peak {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "discount amortization does not close: {} {currency} remains on {}",
-                    last.balance, last.date
+                    "discount amortization does not close: {last} {currency} remains on {end}"
                 )));
             }
-            last.balance = 0.0;
+            *last = 0.0;
         }
+        let points = balances
+            .into_iter()
+            .map(|(date, balance)| OidPoint {
+                date,
+                paid: discounts.get(&date).copied().unwrap_or(0.0),
+                balance,
+            })
+            .collect();
         Ok(Self { currency, points })
     }
 
@@ -684,17 +713,14 @@ impl OidSchedule {
 
 /// Carrying value on each date of `flows`, after that date's cash, rolled at the
 /// effective rate of the flows on `basis`.
-fn carrying_path(
-    flows: &std::collections::BTreeMap<Date, f64>,
-    basis: YieldBasis,
-) -> Result<Vec<(Date, f64)>> {
+fn carrying_path(flows: &BTreeMap<Date, f64>, basis: YieldBasis) -> Result<BTreeMap<Date, f64>> {
     let dated: Vec<(Date, f64)> = flows
         .iter()
         .map(|(date, amount)| (*date, *amount))
         .filter(|(_, amount)| *amount != 0.0)
         .collect();
     let rate = xirr_on_basis(&dated, basis)?;
-    let mut path = Vec::with_capacity(flows.len());
+    let mut path = BTreeMap::new();
     let mut carried: Option<(Date, f64)> = None;
     for (date, amount) in flows {
         let grown = match carried {
@@ -705,7 +731,7 @@ fn carrying_path(
             None => 0.0,
         };
         let balance = grown - amount;
-        path.push((*date, balance));
+        path.insert(*date, balance);
         carried = Some((*date, balance));
     }
     Ok(path)
