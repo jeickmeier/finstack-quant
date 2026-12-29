@@ -674,19 +674,23 @@ pub fn risk_scaled_weights(
             lost_precision |= !ratio.is_zero() && x.abs() < f64::MIN_POSITIVE;
             sample.push(x);
         }
-        let moments = if lost_precision {
-            None
-        } else {
-            Some(fit(&rows, &sample)?)
-        };
-        if let Some(moments) = moments
-            && moments
-                .population_std_scaled()
-                .is_some_and(|sd| sd > 64.0 * f64::EPSILON)
-        {
+        if !lost_precision {
+            let moments = fit(&rows, &sample)?;
+            // Dispersion alone cannot certify the sign of a row at the
+            // mean. Compare each coordinate in the original quotient scale.
+            // A dyadic sum of already rounded quotients cannot recover it.
+            let guard = ScaledFloat::new(64.0 * f64::EPSILON).at_exponent(moments.exponent());
             centered_scaled_deviations(&rows, &sample, &moments, &mut centered)?;
-            assign_weights(&rows, &centered, &mut output)?;
-        } else {
+            // Dividing by a power of two only shifts the exponent. When
+            // every quotient is exact, the dyadic center above suffices.
+            lost_precision = centered.iter().any(|d| d.abs() <= guard)
+                && rows.iter().any(|&row| {
+                    volatility[row].is_some_and(|vol| {
+                        ScaledFloat::new(vol).significand().total_cmp(&0.5).is_ne()
+                    })
+                });
+        }
+        if lost_precision {
             pairs.clear();
             pairs.extend(
                 rows.iter()
@@ -694,6 +698,8 @@ pub fn risk_scaled_weights(
             );
             let exact = at_row(rows[0], exact::centered_ratios(&pairs))?;
             assign_weights(&rows, &exact, &mut output)?;
+        } else {
+            assign_weights(&rows, &centered, &mut output)?;
         }
     }
     validate_output(&output)?;

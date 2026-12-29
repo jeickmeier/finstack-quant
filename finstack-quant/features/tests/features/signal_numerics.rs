@@ -80,30 +80,21 @@ fn signal_numerics() {
 
 #[test]
 fn risk_scaled_weights_large_universe_with_exact_mean_entry_succeeds() {
-    let n = 2_001;
-    let keys = vec!["2025-01-02".to_string(); n];
-    let values: Vec<Option<f64>> = (0..n)
-        .map(|i| Some((i as f64 - 1_000.0) / 1_000.0))
-        .collect();
-    let vols: Vec<Option<f64>> = (0..n)
-        .map(|i| Some(0.15 + 1e-4 * (i as f64 % 37.0)))
-        .collect();
+    // A thousand opposite thirds each side, plus an exact mean observation.
+    let keys = vec!["2025-01-02".to_string(); 2_001];
+    let mut values = [Some(1.0), Some(-2.0)].repeat(1_000);
+    let mut vols = [Some(3.0), Some(6.0)].repeat(1_000);
+    values.push(Some(0.0));
+    vols.push(Some(1.0));
     let out = risk_scaled_weights(&values, &keys, &vols).expect("large symmetric universe");
-    let gross: f64 = out.iter().map(|v| v.unwrap().abs()).sum();
-    let net: f64 = out.iter().map(|v| v.unwrap()).sum();
-    assert!((gross - 1.0).abs() <= 1e-12, "gross={gross}");
-    assert!(net.abs() <= 1e-12, "net={net}");
+    assert_eq!(out[..2_000], [Some(0.0005), Some(-0.0005)].repeat(1_000));
+    assert_eq!(out[2_000..], [Some(0.0)]);
 }
 
 #[test]
 fn cap_weights_conserves_gross_on_large_balanced_universe() {
-    let n_per_side = 1_000;
-    let mut values = Vec::with_capacity(2 * n_per_side);
-    for i in 0..n_per_side {
-        let mag = 0.1 + 1e-4 * (i % 7) as f64;
-        values.push(Some(mag));
-        values.push(Some(-mag));
-    }
+    // Gross signal is 4,000. The cap is inactive on both sides.
+    let values = [Some(1.0), Some(-1.0), Some(3.0), Some(-3.0)].repeat(500);
     let keys = vec!["2025-01-02".to_string(); values.len()];
     let out = transform_cross_sectional(
         &values,
@@ -113,8 +104,8 @@ fn cap_weights_conserves_gross_on_large_balanced_universe() {
         None,
     )
     .expect("large cap_weights universe");
-    let gross: f64 = out.iter().map(|v| v.unwrap().abs()).sum();
-    assert!((gross - 1.0).abs() <= 1e-12, "gross={gross}");
+    let block = [Some(0.00025), Some(-0.00025), Some(0.00075), Some(-0.00075)];
+    assert_eq!(out, block.repeat(500));
 }
 
 #[test]
@@ -141,9 +132,62 @@ fn cap_weights_accepts_a_cap_at_exact_side_capacity() {
             assert!((weight.unwrap() - expected).abs() <= 1e-16, "n={n} row {i}");
         }
     }
-    for n in [1, 49, 98, 200] {
-        let err = run(n, 0.5 / n as f64 * (1.0 - 1e-12)).unwrap_err();
+    for (n, insufficient) in [
+        (1, 0.49999999999999994),
+        (49, 0.010204081632653059),
+        (98, 0.005102040816326529),
+        (200, 0.0024999999999999996),
+    ] {
+        let err = run(n, insufficient).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Validation);
         assert!(err.to_string().contains("infeasible"), "n={n}: {err}");
     }
+}
+
+#[test]
+fn risk_scaled_weights_rejects_unresolved_center_before_reconstruction() {
+    // See partition_sweep::exact_precision_rejection. The first 1,466
+    // reciprocals have a reduced 65,555-bit denominator, beyond 65,536.
+    let vol: Vec<_> = (0..1467)
+        .map(|i| Some(4_503_599_627_370_495.0 - 2.0 * f64::from(i)))
+        .collect();
+    let err =
+        risk_scaled_weights(&vec![Some(1.0); 1467], &vec!["t".to_owned(); 1467], &vol).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Validation);
+    assert!(
+        err.to_string()
+            .contains("exact centering exceeds precision budget")
+    );
+}
+
+#[test]
+fn large_uneven_books_pass_production_conservation_checks() {
+    // Retain varied-denominator and varied-magnitude admission controls.
+    // The independent per-row reference portfolios above check the weights.
+    let values: Vec<_> = (-1000..=1000)
+        .map(|i| Some(f64::from(i) / 1000.0))
+        .collect();
+    let vols: Vec<_> = (0..2001)
+        .map(|i| Some(0.15 + 1e-4 * f64::from(i % 37)))
+        .collect();
+    let keys = vec!["t".to_owned(); 2001];
+    assert_eq!(
+        risk_scaled_weights(&values, &keys, &vols).unwrap().len(),
+        2001
+    );
+    let book: Vec<_> = (0..1000)
+        .flat_map(|i| {
+            let x = 0.1 + 1e-4 * f64::from(i % 7);
+            [Some(x), Some(-x)]
+        })
+        .collect();
+    let output = transform_cross_sectional(
+        &book,
+        &keys[..2000],
+        CrossSectionalOp::CapWeights,
+        Some(&serde_json::json!({ "max_abs": 0.01 })),
+        None,
+    )
+    .unwrap();
+    assert_eq!(output.len(), 2000);
 }

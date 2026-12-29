@@ -27,6 +27,12 @@ fn grouped_operations_and_named_rank_pipeline() {
     let mut grouped = 0;
     for case in cases {
         assert!(seen.insert(case.id.clone()));
+        assert_eq!(case.values.len(), 4);
+        assert!(
+            case.values
+                .iter()
+                .all(|x| matches!(x, None | Some(-1.0 | 0.0 | 1.0)))
+        );
         assert!(inputs.insert(serde_json::to_string(&case.values).unwrap()));
         for op in [
             CrossSectionalOp::Rank,
@@ -73,8 +79,10 @@ fn grouped_operations_and_named_rank_pipeline() {
         assert_eq!(weights.values.len(), 4);
         assert_eq!(case.weights.len(), 4);
         for (value, expected) in weights.values.iter().zip(case.weights) {
-            if let (Some(v), Some(e)) = (value, expected) {
-                assert!((v - e).abs() <= 2e-15, "{}: {v} != {e}", case.id);
+            if let (Some(v), Some(e)) = (value, expected)
+                && e != 0.0
+            {
+                assert!((v - e).abs() <= 2e-15 * e.abs(), "{}: {v} != {e}", case.id);
             } else {
                 assert_eq!(*value, expected, "{}", case.id);
             }
@@ -213,6 +221,17 @@ fn panel_admission_matches_registered_bundled_and_execution_contracts() {
                 }
             }
         } else {
+            let typed = serde_json::from_value::<PanelTransformSpec>(case.spec);
+            if matches!(case.id.as_str(), "lag-null" | "quantile_bucket-null") {
+                assert!(typed.unwrap_err().to_string().contains("not null"));
+            } else {
+                assert_eq!(
+                    transform_panel(&typed.unwrap()).unwrap_err().kind(),
+                    ErrorKind::Validation,
+                    "{}",
+                    case.id
+                );
+            }
             assert_eq!(
                 result.unwrap_err().kind(),
                 ErrorKind::Validation,

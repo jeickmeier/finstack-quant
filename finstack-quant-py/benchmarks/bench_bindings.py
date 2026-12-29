@@ -36,7 +36,9 @@ import subprocess  # nosec B404 # fixed Cargo benchmark command, no shell
 import numpy as np
 import pandas as pd
 import pytest
+from tests._rolling_helpers import check_series, numerical_cases, prepare_panel
 
+from finstack_quant import features, portfolio
 from finstack_quant.analytics import Performance
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
@@ -113,8 +115,7 @@ from finstack_quant.statements_analytics import (
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import list_standard_metrics, price_instrument, validate_instrument_json
 
-from . import _ccm, rolling_cases
-from .rolling_measure import check_series, prepare_panel
+from . import _ccm
 
 
 def _ccm_bench(benchmark, operation, validate, *, parameters, boundary):
@@ -130,7 +131,7 @@ def _ccm_bench(benchmark, operation, validate, *, parameters, boundary):
 
 # Shared data
 
-_ROLLING_CASES = rolling_cases.numerical_cases()
+_ROLLING_CASES = numerical_cases()
 _PRICE_BUILD = prepare_panel(Performance, _ROLLING_CASES["price_10000"])
 _PERFORMANCE_10K = _PRICE_BUILD()
 if [len(xs) for xs in _PERFORMANCE_10K.get_returns()] != [9999, 9999]:
@@ -682,6 +683,56 @@ class TestCoreBenchmarks:
             parameters={"decimal_rate": 0.05, "percent": 5.0, "basis_points": 500},
             boundary="Rate construction, percent/BP access and both round-trip constructors are timed.",
         )
+
+
+_ENGINE = _REPO_ROOT / "finstack-quant"
+_ALLOCATIONS = json.loads((_ENGINE / "portfolio/tests/fixtures/allocation_cases.json").read_text())
+
+
+@pytest.mark.perf
+class TestStatisticsTransport:
+    """End-to-end Python calls with the same fixed targets as the WASM facade."""
+
+    @pytest.mark.parametrize("days", [252, 504])
+    def test_rank_panel(self, benchmark, days) -> None:
+        case = json.loads((_ENGINE / "features/tests/data/panel_transport.json").read_text())
+        spec = {
+            "values": case["values"] * days,
+            "time_key": [str(i) for i in range(days) for _ in case["values"]],
+            "operations": case["operations"],
+        }
+        for result in (features.transform_panel(spec), benchmark(features.transform_panel, spec)):
+            assert result.columns == ["rank", "weights"]
+            assert result.get_column("rank") == case["rank"] * days
+            for value, target in zip(result.get_column("weights"), case["weights"] * days, strict=True):
+                if target is None or target == 0:
+                    assert value == target
+                else:
+                    assert value == pytest.approx(target, rel=2e-15, abs=0)
+
+    @pytest.mark.parametrize("name", _ALLOCATIONS)
+    @pytest.mark.parametrize("stage", ["solve", "restore"])
+    def test_allocation(self, benchmark, name, stage) -> None:
+        case = _ALLOCATIONS[name]
+        request = case["request"]
+        if stage == "solve":
+            operation, arg = portfolio.allocate_weights, request
+        else:
+            operation, arg = portfolio.WeightAllocationResult.from_json, portfolio.allocate_weights(request).to_json()
+        for result in (operation(arg), benchmark(operation, arg)):
+            assert json.loads(result.source.to_json()) == request
+            rows = result.allocations
+            assert [row["capital"] for row in rows] == case["capital"]
+            assert [row["weight"] for row in rows] == pytest.approx(
+                case["weights"], abs=case["weight_tolerance"], rel=0
+            )
+            if "volatility" in case:
+                assert [row["volatility"] for row in rows] == case["volatility"]
+            if "sweeps" in case:
+                assert result.diagnostics["risk_budget"]["sweeps"] == case["sweeps"]
+            if "residuals" in case:
+                assert [row["risk_contribution_residual"] for row in rows] == case["residuals"]
+                assert result.diagnostics["risk_budget"]["max_relative_error"] == case["max_relative_error"]
 
 
 # Analytics domain

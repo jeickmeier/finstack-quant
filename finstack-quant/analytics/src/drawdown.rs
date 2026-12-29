@@ -2,6 +2,7 @@
 
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::elementary::{expm1, log1p, powi};
+use finstack_quant_core::math::growth::CompoundedGrowth;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::{Error, Result};
 
@@ -108,22 +109,43 @@ pub(crate) fn level_drawdowns(levels: &[f64]) -> Vec<f64> {
 pub(crate) fn to_drawdown_series_validated(returns: &[f64]) -> Result<Vec<f64>> {
     // Accumulate relative to the latest peak, so a tiny loss following a
     // large absolute wealth level is not cancelled by subtracting log peaks.
-    let mut relative_log_wealth = NeumaierAccumulator::new();
+    let mut log_sum = NeumaierAccumulator::new();
+    let mut magnitude = 0.0;
+    let mut refinement = CompoundedGrowth::new();
+    let mut peak = 0;
     let mut path = Vec::with_capacity(returns.len());
-    for &value in returns {
+    for (i, &value) in returns.iter().enumerate() {
+        if i == peak && value >= 0.0 {
+            peak = i + 1;
+            path.push(0.0);
+            continue;
+        }
         if value <= -1.0 {
             path.push(-1.0);
             continue;
         }
-        relative_log_wealth.add(log1p(value))?;
-        let wealth = relative_log_wealth.get_total()?;
-        if !wealth.is_finite() {
-            return Err(Error::Internal(
-                "drawdown log wealth is not representable".into(),
-            ));
+        if value == 0.0 {
+            path.push(path.last().copied().unwrap_or(0.0));
+            continue;
+        }
+        let increment = log1p(value);
+        log_sum.add(increment)?;
+        magnitude += increment.abs();
+        let mut wealth = log_sum.get_total()?;
+        // Only a close recovery needs the product. Catch up from the last
+        // such endpoint so repeated near-ties never replay the same prefix.
+        if wealth.abs() <= 8.0 * f64::EPSILON * magnitude {
+            let history = &returns[peak..=i];
+            for &r in &history[refinement.count()..] {
+                refinement.step(r);
+            }
+            wealth = refinement.checked_log_growth(history)?;
         }
         let loss = if wealth >= 0.0 {
-            relative_log_wealth = NeumaierAccumulator::new();
+            log_sum = NeumaierAccumulator::new();
+            magnitude = 0.0;
+            refinement = CompoundedGrowth::new();
+            peak = i + 1;
             0.0
         } else {
             expm1(wealth)
@@ -389,6 +411,36 @@ mod tests {
         assert_eq!(ulcer_index(&[tiny, tiny]).unwrap(), -tiny);
         assert_eq!(mean_drawdown(&[tiny, tiny]).unwrap(), tiny);
         assert!(mean_drawdown(&[-f64::from_bits(1), 0.0]).is_err());
+    }
+
+    #[test]
+    fn opposing_returns_keep_the_exact_loss_until_recovery() {
+        // (1 - 2^-55)(1 + 2^-55) leaves a loss of exactly 2^-110.
+        let path = to_drawdown_series(&[
+            -2.7755575615628914e-17,
+            2.7755575615628914e-17,
+            0.0,
+            0.5,
+            -0.5,
+            1.0,
+        ])
+        .unwrap();
+        assert_eq!(
+            path,
+            [
+                -2.7755575615628914e-17,
+                -7.703719777548943e-34,
+                -7.703719777548943e-34,
+                0.0,
+                -0.5,
+                0.0
+            ]
+        );
+        let grid = dates(7);
+        let episodes = drawdown_details(&path, &grid, 2).unwrap();
+        assert_eq!(episodes.len(), 2);
+        assert_eq!(episodes[0].end, Some(grid[6]));
+        assert_eq!(episodes[1].end, Some(grid[4]));
     }
 
     #[test]

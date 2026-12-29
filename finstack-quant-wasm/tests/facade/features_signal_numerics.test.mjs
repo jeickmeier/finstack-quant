@@ -41,3 +41,13 @@ for (const { id, op, x, keys, params, vol, y, error } of JSON.parse(readFileSync
     });
   });
 }
+
+test('unresolved center exceeds the exact quotient precision budget', () => {
+  // The first 1,466 odd reciprocals have a 65,555-bit reduced denominator.
+  const vol = Array.from({ length: 1467 }, (_, i) => 4_503_599_627_370_495 - 2 * i);
+  assert.throws(() => features.riskScaledWeights(Array(1467).fill(1), Array(1467).fill('t'), vol), {
+    name: 'FinstackError',
+    kind: 'validation',
+    message: /exact centering exceeds precision budget/,
+  });
+});

@@ -381,6 +381,19 @@ test('constrained and multi-factor regressions preserve zero loadings under extr
   );
 });
 
+test('opposing returns leave a loss of 2^-110 before and after restoration', () => {
+  const perf = panel([-2.7755575615628914e-17, 2.7755575615628914e-17, 0]);
+  const restored = analytics.Performance.fromJson(perf.toJson());
+  for (const source of [perf, restored]) {
+    assert.deepEqual(
+      Array.from(source.getDrawdownSeries()[0]),
+      [-2.7755575615628914e-17, -7.703719777548943e-34, -7.703719777548943e-34]
+    );
+    assert.equal(source.drawdownDetails(0, 1)[0].end, null);
+    source.free();
+  }
+});
+
 test('a price back at its peak ends the drawdown, also after a JSON round trip', () => {
   const prices = [100, 96, 100, 90, 100, 86, 100, 105];
   const panel = new analytics.Performance({

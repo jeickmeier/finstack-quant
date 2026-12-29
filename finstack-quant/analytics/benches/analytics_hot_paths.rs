@@ -220,6 +220,15 @@ fn number(s: &str) -> f64 {
 }
 
 fn bench_drawdown(c: &mut Criterion) {
+    // Performance caches paths at construction. Exercise the complete
+    // validated reduction separately from copying the stored path.
+    let history = synthetic_returns(10_000, 11);
+    checked(
+        c,
+        "max_drawdown 10k",
+        || finstack_quant_analytics::max_drawdown(black_box(&history)).unwrap(),
+        |result| compare(&[*result], &[-0.9549462716478364], 1e-12),
+    );
     let perf = perf_from_returns(10_000, 11);
     let reference: Vec<_> = include_str!("support/analytics_hot_paths/drawdown.csv")
         .lines()

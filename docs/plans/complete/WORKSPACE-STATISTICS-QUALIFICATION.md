@@ -1,16 +1,22 @@
-# Workspace statistics: remaining qualification
+# Workspace statistics qualification
 
-**Status:** Open. The [delivered cuts](../complete/WORKSPACE-STATISTICS-DELIVERED-CUTS.md)
-record the initial consolidation and the subsequent implementation in
-`6303cf2aa3`. That work is not a sign-off for the full 48-slice plan. Use the
+**Status:** Complete · 2026-12-29
+
+The qualification review covered all 48 slices and corrected inverse-risk
+centering, cap feasibility and drawdown recovery. The
+[evidence matrix](../../qualification/workspace-statistics/README.md),
+[benchmark comparisons](../../qualification/workspace-statistics/measurements.md)
+and [verification record](../../qualification/workspace-statistics/checks.md)
+document the results. Release sign-off remains open for blocked checks,
+unresolved performance regressions and outstanding resource measurements.
+
+## Original review scope · 2026-12-27
+
+The [delivered cuts](WORKSPACE-STATISTICS-DELIVERED-CUTS.md) record the
+initial consolidation and subsequent implementation in `6303cf2aa3`. The
 [original acceptance sections](../partial/WORKSPACE-STATISTICS-CONSOLIDATION.md)
 and [reopened requirements](../partial/WORKSPACE-STATISTICS-REMEDIATION.md)
-as the baseline; implement only gaps confirmed on the current candidate.
-
-Checked 2026-12-27: every row below is still open, and no evidence matrix or
-benchmark comparison has been published. Since `6303cf2aa3`, later commits
-changed results or work in the scope of this plan. Cover them in the matrix
-and the benchmarks:
+provided the baseline for reviewing the following changes.
 
 - **Slice 20 · `fc81f9048d`.** Removed the scalar volatility and Sharpe
   kernel. Last digits move in `volatility`, `sharpe` and `summary`; a ten-year
@@ -23,12 +29,12 @@ and the benchmarks:
   Out-of-range results are validation errors. Timestamp keys are checked.
 - **Slices 23 and 24 · `717508769a` and `08c8780c3d`.** Perfect multi-factor
   and constrained fits always refine.
-- **Not checked against slices yet:** the portfolio follow-ups in #252 and
+- **Portfolio and scenarios.** The portfolio follow-ups in #252 and
   #253 (slices 21, 31 and 32) and the scenarios simplification in #256.
 
-## Reconcile the reopened slices
+## Review requirements for the reopened slices
 
-| Slice | Remaining evidence or disposition |
+| Slice | Evidence requested |
 | --- | --- |
 | 12 · Signal weights and MAD | Match independent inverse-risk, capped, translated-MAD, and overflow cases to the public host calls. Check permuted and excluded rows, final normalization and exact-path limits. Confirm whether Huber clipping shares only the checked arithmetic while preserving both estimators' distinct scales. |
 | 32 · Allocation | Qualify all four schemes, replay and restored fields, exact authored budgets, capital at decimal limits, and successful and rejected native/wasm32 resource boundaries. Confirm final validation costs under matched solve and restore workloads. |
@@ -38,7 +44,7 @@ and the benchmarks:
 | 20 · Rolling Sharpe | Reconcile reference provenance and tolerances for scalar, first-window, sliding and rebuilt results. Compare cancellation and subnormal cases on all hosts, and verify the effective rebuild cadence against the accepted accuracy and work requirements. |
 | 47 · Features contracts | Use the landed fixed matrices and lag corpus. Verify final registered/bundled schema and runtime behavior for raw and typed admission, error categories and missing values. Reconcile independent neutralization, boundary cases and canonical host examples against the original acceptance list. |
 
-## Close slice 48
+## Slice 48 sign-off criteria
 
 1. **Build the evidence matrix on one final revision.** Record the revision,
    build and generated artifact identities, production route, fixed targets,

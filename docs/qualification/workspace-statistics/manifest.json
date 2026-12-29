@@ -1,0 +1,239 @@
+{
+  "base": "4e893ebba9ae2ffc42dcde338dedf45638196a21",
+  "candidate_source_sha256": {
+    "Cargo.lock": "de86ca2f2c500f508a45393cf00b9d262cf97dcfe6c3a16e626f73124e9edfe2",
+    "finstack-quant/analytics/benches/README.md": "bcde891615270aff9cae2cfc8201c085089a27b40c8109d881421ac2b7e95a9e",
+    "finstack-quant/analytics/benches/analytics_hot_paths.rs": "a193cebfeb799210963b217774ce7c3717aac00285e0b0a94afe4330077e9be1",
+    "finstack-quant/analytics/src/drawdown.rs": "1ee0d9a678c395c86f2a8b22addc2b192f89c10abec1c2c935e7d712099b5386",
+    "finstack-quant/core/Cargo.toml": "ea036b05b40b093b8853e0ca659d122b7eb4dced64040393d78e4176bdc8bc3a",
+    "finstack-quant/core/src/math/growth.rs": "db693742b87ea5f5f9e089da98703d5f6da19b1dc82d11ac163ead384eb08589",
+    "finstack-quant/core/src/math/stats/exact.rs": "e9cd2fcdf31b4475d7bf6327edec9ea36c3d7b18465a9a84c3a33655152ac19e",
+    "finstack-quant/features/src/cross_sectional.rs": "0d4cbec701d19f36761793682fa880b28acf8f90954af48911ef75d92a05cde9",
+    "finstack-quant/features/src/multi.rs": "86a6b80ca1048263a2008bc0e8405a841254c53fa87cb40a37d6bcf7203c376d",
+    "finstack-quant/features/tests/data/README.md": "9dda66eb0fa707fb0ec52b5173aa965ab61c5709e2e51731ef772bed650fff41",
+    "finstack-quant/features/tests/data/signal_numerics.json": "405df6a0aa8cffd3fe064a4f91e0654d35ff9f6ee90bb79f132cf59699420986",
+    "finstack-quant/features/tests/features/panel_contract.rs": "dbd4e21715da2254ebc5768bb1e6fc52b410a78cec6bd98aaca46d8579dda20b",
+    "finstack-quant/features/tests/features/signal_numerics.rs": "b0a609a34544ff950a73e940679f853e9bb0c3f94bb891243b03dfd1ef7cc6ed",
+    "finstack-quant-py/benchmarks/README.md": "d5527c4c9e1dabb3597a5909cdf9d49e722da6a0d75eac17397a07c31b00b83b",
+    "finstack-quant-py/benchmarks/allocation_limits.py": "c40e402fa8e54074905f2d60b9e6e1c859163f7be13e33bfaaebb7131423ab13",
+    "finstack-quant-py/benchmarks/bench_bindings.py": "591fbf2a149b66a39c99c523ea196dd34a0331fdba8ec3bc01d4f3efad36f168",
+    "finstack-quant-py/tests/_rolling_helpers.py": "8d501ee4b3254c91539caffae98b2230d5e307a67b509136f215f311f0aed897",
+    "finstack-quant-py/tests/test_analytics_audit.py": "9259f526fe1fc517a85e523d58c303ec2305ba024f8a4e0e5358e172fe2fe757",
+    "finstack-quant-py/tests/test_features_signal_numerics.py": "e4f3ecd6eaabaa4337c4b488f496ef01261175341cf6f3a4713425c34bc1e787",
+    "finstack-quant-wasm/benchmarks/README.md": "ce22b8c2d5381d0bf5c728a71ff72d06f7024de1c7f7f3f783b1ff6ae6d024eb",
+    "finstack-quant-wasm/benchmarks/allocation-limits.mjs": "565f7f8a34a59d1457a20bec82095a25d388e44134dfa67971ad0293caba483b",
+    "finstack-quant-wasm/benchmarks/statistics.mjs": "690dbba7be90cb1ea67725a5c652ead47fd4a0dd4630dedfff18c1a63203c96d",
+    "finstack-quant-wasm/tests/facade/analytics_audit.test.mjs": "40e2b958a89322fcb391fd1d8276692123246974280f545e71318d12d2daf0bf",
+    "finstack-quant-wasm/tests/facade/features_signal_numerics.test.mjs": "84b834d5f8ce83f28f776541ad43d91352a65c4d841be680ad59a36fe251f896"
+  },
+  "artifacts_sha256": {
+    "finstack-quant-py/finstack_quant/finstack_quant.abi3.so": "317633c84e847719833e131cc16f2005c7a4c7a0143e61c7dcec29d0163bf4a3",
+    "finstack-quant-py/parity_contract.toml": "91fc3d6d4712ebc5e9b680af1852941c5faa9bddcf2b521a12e3226456140349",
+    "finstack-quant-wasm/index.d.ts": "09cd36447a0b4cae4c39505deb1f651c26f97d68caa50e1bbc3698be1cb77513",
+    "finstack-quant-wasm/facade-surface.json": "4436e7641f32cf72e6a651b15edd5321b01987627d13c89e9fb68b874f40efc3",
+    "finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts": "afbe5700bfc59d8253134274580f318030ce3cc7c888f26dfad6722b5f628bf3",
+    "finstack-quant-wasm/pkg/finstack_quant_wasm_bg.wasm": "6c6b7b0fc00367a88ae7277f2704e417b06b3de361208088bb721d47f4271006",
+    "finstack-quant-wasm/pkg-node/finstack_quant_wasm_bg.wasm": "6c6b7b0fc00367a88ae7277f2704e417b06b3de361208088bb721d47f4271006"
+  },
+  "references_sha256": {
+    "finstack-quant/features/tests/data/signal_numerics.json": "405df6a0aa8cffd3fe064a4f91e0654d35ff9f6ee90bb79f132cf59699420986",
+    "finstack-quant/features/tests/data/panel_transport.json": "9b3a011cce016dc1d8cc7387ee10706140cca1041888c46b9b85de30ea27a398",
+    "finstack-quant/features/tests/data/grouped_projection.json": "a46998b442b350418843103210849eeb232934ab524cff764a2f456cf32d5471",
+    "finstack-quant/features/tests/data/panel_admission.json": "da31874713303e2cdf1ae0f757cea3be2c8564010c5212e475ac0d9a99898b7c",
+    "finstack-quant/factor/tests/data/credit_host_cases.json": "328df2ba08108ce5a63062e7fa045774422556e2daa4399fd3e7506c599b5dd5",
+    "finstack-quant/portfolio/tests/fixtures/allocation_cases.json": "0bee14dff0260de17d5ac1e77619f418ae4946015cc829636bd2d09eeba5c30d",
+    "finstack-quant/portfolio/tests/data/linked_return_status.json": "49efe48eece1b595a09e4e10dee01a880accb6995fc84446da4a016448f6c890",
+    "finstack-quant/valuations/tests/fixtures/variance_observations_host.json": "3a729579ee940db94d542a1a3ceaa06fd75be5d1970cf72ad3e0a6ad12ec4a0a",
+    "finstack-quant/analytics/tests/data/risk_v2_manifest.json": "21d18fa0fe8f39816c70d73c92d523895a8213ce376a4bb8a730a19602575923",
+    "finstack-quant/analytics/benches/support/analytics_hot_paths/drawdown.csv": "4c6750d70492e4202eed1ba978364733dd9a85819218ff92b54068fa56b9d787",
+    "finstack-quant/analytics/benches/support/seed17_1.hex": "bf73d1230c69de8c9df22b63a7172bcb5f9da093cd29d5ce883dc436916208f2",
+    "finstack-quant/analytics/benches/support/seed17_2.hex": "f413dbb8c41d5d9b2dda333eaa7f83e09bf7b8ee30f587ef524f93ab8bd610f4"
+  },
+  "target_filters": {
+    "analytics_hot_paths": "volatility 2.5k|sharpe 2.5k|drawdown_series 10k|max_drawdown 10k|multi_factor|monthly|sharpe cancellation|expected_shortfall 2.5k",
+    "features_hot_paths": "risk_scaled_weights|robust_zscore/translated|cap_weights/cap|hampel_filter/replace|grouped::zscore|panel::rank_to_weights",
+    "analytics_scaling": "scaling_(multi_factor_greeks|constrained_least_squares|value_at_risk)/|scaling_rolling_(sharpe|volatility)/(2500|10000|40000)$",
+    "stats_operations": "remediation_stats|batch_moments/mean/",
+    "linalg_operations": "remediation_|cholesky_solve/",
+    "solver_operations": "solver_comparison",
+    "features_scaling": "risk_scaled|scaling_partition/risk/(95x128|100x128|sparse_ties)|scaling_mixed_partitions/risk",
+    "econ": "bootstrap|multi_response|panel_sample|reversion|forecast_kernels/nowcast",
+    "factor_model": "covariance_construction|credit_validate",
+    "credit_factor_calibration": "credit_factor_calibration/",
+    "factor_model_scale": "scaling_covariance_construction",
+    "mc_hot_paths": "lsq_regression|sobol_bridge_price",
+    "portfolio_optimization": "allocation/(solve|restore_json|shape_|reject_|exhaustion|mixed|held_out)",
+    "portfolio_analytics": "twrr",
+    "equity_pricing": "variance",
+    "fx_exotics_pricing": "variance"
+  },
+  "revisions": {
+    "2c9163ca83": {
+      "commit": "2c9163ca836c029f389c17ef672940490bc221b9",
+      "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "locks_sha256": {
+        "Cargo.lock": "e548808593b8670d4b7f51214d3975436719561b58dfa5bfe7141ace0336caeb",
+        "uv.lock": "30def098f53112c4bae24fc09699773e6b53ca3b5ed33b6836f573aa1e4e122a",
+        "finstack-quant-wasm/package-lock.json": "ccbcf7fe309ebce8da2a11576a3b1eef53d784e20ee53b210dcfd294da5d152f"
+      },
+      "bench_sha256": {
+        "analytics_hot_paths": "7862206fd2d04a144e5ee0ae4c0102974779e0f44bb421990cd178dbc142060d",
+        "features_hot_paths": "1bc1512ac2df3bc76e015b4fab5adb6fa063a1ed4247101f9c783cb6a1e2450a",
+        "analytics_scaling": "ad2a5c4d049f7fee67fc3b55dffbaaf282c9f524986b29e5566dc05031c625d1",
+        "stats_operations": "aa958394cd153ff4730f3f174b1f90e87a6cd7663b204fae4c770b6470a24d84",
+        "linalg_operations": "e751612c88a39efb2b529a4b2018374fbe9b35559ca863f781b8b42fd4dd7e14",
+        "solver_operations": "b79518c76915a63cd875be3515317acae5ee50218571a4378dee552473f28724",
+        "features_scaling": "24471750bae036547a4b369fc67f851a9086bf9adc0221953238a97e20628e93",
+        "econ": "c671dda82f0a9ae0f682db2e1afaeb322333eefc0f383e502c98dbbaa5abf33a",
+        "factor_model": "34c3f248295474ce6cac7619205663e108fafa840dcd2a07425a791c8506dece",
+        "credit_factor_calibration": "239baa18297d1a264ed22e59cfe9899979c66cb94d29fb7b29ce22f5be0b7468",
+        "factor_model_scale": "ee118bf032e6a327ecfdb58c5cfab0720c82b2bff50057b0ad7430c7c6e83cad",
+        "mc_hot_paths": "00fdeb9d67e6760380a16a4802217b66a9138ca0e3608690578ae971b7ab47ba",
+        "portfolio_optimization": "71de4827257380049e432d30a1e36e85f68308c612e82ac44528f84924043cc5",
+        "portfolio_analytics": "f741a5060e767b55cbd11af1429cbd71fe3d92487f25a6bbe3c313a1f9c261f7",
+        "equity_pricing": "9f30d8d563441b666758f91b9dbf5fc26793e99aaf4def2c1fc60da8c9b70fd6",
+        "fx_exotics_pricing": "6a5f9f3d4c72121a7c49ebacbf4c89b53e7b41289d19087ae79302c672ad3e57"
+      },
+      "bench_tree_sha256": "8d1833ed0f3a26f6dd9be8e60902b58f1ec428ed8496d35648d162184c1ccf45"
+    },
+    "ccbfeac671": {
+      "commit": "ccbfeac6711b0ddc258dea8374f5908826aabaea",
+      "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "locks_sha256": {
+        "Cargo.lock": "15b479d7e51ef91dcf9e3d9df5b9157f9ab850eb36ce28938623d19848f79d84",
+        "uv.lock": "30def098f53112c4bae24fc09699773e6b53ca3b5ed33b6836f573aa1e4e122a",
+        "finstack-quant-wasm/package-lock.json": "ccbcf7fe309ebce8da2a11576a3b1eef53d784e20ee53b210dcfd294da5d152f"
+      },
+      "bench_sha256": {
+        "analytics_hot_paths": "7862206fd2d04a144e5ee0ae4c0102974779e0f44bb421990cd178dbc142060d",
+        "features_hot_paths": "f1a99905b9cbce61c85b4c23666b8de20a03aa033f40dc08f69c53a5728edeb9",
+        "analytics_scaling": "ad2a5c4d049f7fee67fc3b55dffbaaf282c9f524986b29e5566dc05031c625d1",
+        "stats_operations": "aa958394cd153ff4730f3f174b1f90e87a6cd7663b204fae4c770b6470a24d84",
+        "linalg_operations": "e751612c88a39efb2b529a4b2018374fbe9b35559ca863f781b8b42fd4dd7e14",
+        "solver_operations": "b79518c76915a63cd875be3515317acae5ee50218571a4378dee552473f28724",
+        "features_scaling": "997a4e5055bdcb8c98899e7bb1c211d89b3b97a2cd73ec24d7a02b4acfbc6384",
+        "econ": "c671dda82f0a9ae0f682db2e1afaeb322333eefc0f383e502c98dbbaa5abf33a",
+        "factor_model": "34c3f248295474ce6cac7619205663e108fafa840dcd2a07425a791c8506dece",
+        "credit_factor_calibration": "d97802bfdc82dc856b702b88b89159f1a7e820450e9b025c2233e1d65d895ae0",
+        "factor_model_scale": "ee118bf032e6a327ecfdb58c5cfab0720c82b2bff50057b0ad7430c7c6e83cad",
+        "mc_hot_paths": "00fdeb9d67e6760380a16a4802217b66a9138ca0e3608690578ae971b7ab47ba",
+        "portfolio_optimization": "71de4827257380049e432d30a1e36e85f68308c612e82ac44528f84924043cc5",
+        "portfolio_analytics": "f741a5060e767b55cbd11af1429cbd71fe3d92487f25a6bbe3c313a1f9c261f7",
+        "equity_pricing": "9f30d8d563441b666758f91b9dbf5fc26793e99aaf4def2c1fc60da8c9b70fd6",
+        "fx_exotics_pricing": "6a5f9f3d4c72121a7c49ebacbf4c89b53e7b41289d19087ae79302c672ad3e57"
+      },
+      "bench_tree_sha256": "67a10c5f76cee4c628467802f579c6ff6318e46be6ec5a16660792a3a3136056"
+    },
+    "4c17dc0f90": {
+      "commit": "4c17dc0f90b3579206a5eabf324e0f26e872d76e",
+      "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "locks_sha256": {
+        "Cargo.lock": "9395447a608090a4a39dc71eb4b3ba882739ff695058f601f15925243e4c0be9",
+        "uv.lock": "5f925d2ba5ec2d3872c8f15ce8a20bf21174a00122c77b737a22dfcbc85c2c60",
+        "finstack-quant-wasm/package-lock.json": "6fdcdb92b82c133b9b4f1fc594cd5f84f49c3fdf84f1cd9a47950db9c4af5013"
+      },
+      "bench_sha256": {
+        "analytics_hot_paths": "7862206fd2d04a144e5ee0ae4c0102974779e0f44bb421990cd178dbc142060d",
+        "features_hot_paths": "2696fe2023c8ca13330ef73d83780ffef7be31a602af66d96cae9fbd1ebe0a67",
+        "analytics_scaling": "ad2a5c4d049f7fee67fc3b55dffbaaf282c9f524986b29e5566dc05031c625d1",
+        "stats_operations": "acf4d1ada514d509533c589684ee3317a4853b5f1e4d4b3ffff6bb1a254b277f",
+        "linalg_operations": "a2b40c15e4fe04847570e4ba5d98e2f15f80cf0617671d807470af0f36f56fe6",
+        "solver_operations": "dcc0261882c57d4ea4ed6fb4dc0841dafae29d5cc6965d030b2be4c6d2535b26",
+        "features_scaling": "f54ca5ffa21b404bda862eb50a8facdba760d7e7d6db16b99db3b3f6cedbfb1b",
+        "econ": "cdb6d667317f3b1881e46ccca45b2c2f99f20e0f0974a20da17aa5c2337bf46e",
+        "factor_model": "9e0bff3953e6158ca7512285f7acca202f27b9c110233d3c31792f0684d260cc",
+        "credit_factor_calibration": "a972f1045962003e1ec763a7cc43acc33428d863e41a454731eabda6f3d4cf4a",
+        "factor_model_scale": "cde98096328e268caf52a1b8b73b59e015be87d652440b9045b30e680f55f6c0",
+        "mc_hot_paths": "486fc93335e356d70e6bec527fc96dcb0ffa6d1b413325351a324ce00cab30c8",
+        "portfolio_optimization": "aad76ddc0ad84bc2c92e55c0fb6fbe0fcecd426401bc52dd23b7832419337952",
+        "portfolio_analytics": "75701422d14431454de029d2913166c240af92f51e1957bdb67ed13e46e4da53",
+        "equity_pricing": "13c642db5305d50277d8b331cb4cf9ca5a6dc8c07b725b6629082e1f4c4a07eb",
+        "fx_exotics_pricing": "6f232a61eeeaf7e434ae53a3eed0ec04b86f48be2027e2b2615591cf274a4fb2"
+      },
+      "bench_tree_sha256": "644bb184dde2cbe61f90a2986cd75b78768527ef175a40cb0d11c7b597d0ef7f"
+    },
+    "4e893ebba9": {
+      "commit": "4e893ebba9ae2ffc42dcde338dedf45638196a21",
+      "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "locks_sha256": {
+        "Cargo.lock": "e421814ee7e67335772c9ca8637db7f080eba8bd3c5f1d525cc8d7e3cd7f1183",
+        "uv.lock": "5f925d2ba5ec2d3872c8f15ce8a20bf21174a00122c77b737a22dfcbc85c2c60",
+        "finstack-quant-wasm/package-lock.json": "6fdcdb92b82c133b9b4f1fc594cd5f84f49c3fdf84f1cd9a47950db9c4af5013"
+      },
+      "bench_sha256": {
+        "analytics_hot_paths": "88309f6afa75dd72bb5e1d8cf3de3522ba4643a9dafd791ad783fdc1726edb78",
+        "features_hot_paths": "c9b52f3e4279b25f2913e9b75e7cd7240dac8212a6159bee973621299fad6af0",
+        "analytics_scaling": "2d91091708a8bf411da2298ed24164071fedf03c5b61f5eb9841142440047686",
+        "stats_operations": "5a25053ce9d8a95df43a8dffe6d30de6ab7cc04cc81cb9c0081d9452693b25f2",
+        "linalg_operations": "9fde43d8e331b61e1326dd13343046c8bb74dbc5aa0945d84115d86733f344b1",
+        "solver_operations": "dcc0261882c57d4ea4ed6fb4dc0841dafae29d5cc6965d030b2be4c6d2535b26",
+        "features_scaling": "69c9d513e1b1c4daeaa3f8b9a44f4cdb3540251506954e0ea3e85f439732adb8",
+        "econ": "4830f48a44342d2bcfa82bb7632f15013eeb462a1a48acc092e3541ef6657d9b",
+        "factor_model": "2d9d7be67374456e4a62a303d8868fa1aa06f605ab6cbc458652d4be6acfeb3c",
+        "credit_factor_calibration": "46b70fa2a928b6b0fed0c599e42bbe0419b3109980e931740f0dabc43aaea284",
+        "factor_model_scale": "f911f90ef3769c968658a629e44fd7bfb78fa8a4ad4239c45042839bd4590717",
+        "mc_hot_paths": "805c9c67734d5d1afc14e9bd8fcab3beef6782b9b3514f4b5cd1530b5929f697",
+        "portfolio_optimization": "3bcab002f1cc830aa4e8dcfa6846b6ba6399b496e11d3a46c31b497993200787",
+        "portfolio_analytics": "2faf4f40700656e47afff19095ab239271594a868c28f721225d1ddf71c1aafb",
+        "equity_pricing": "15e4593ced037a6d3d37f5cfe71e0195fdc8531f6e899fe04d585f609d5c7307",
+        "fx_exotics_pricing": "685c55f3b04bb576768f4cc7cb2b97c1664d799a9909aaa10aac1c22ca25524b"
+      },
+      "bench_tree_sha256": "87d2c926d72c3547a83f7ecea0441575f4b56a340c12b12ac54bcf33fdf317d7"
+    },
+    "candidate": {
+      "commit": "4e893ebba9ae2ffc42dcde338dedf45638196a21",
+      "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "locks_sha256": {
+        "Cargo.lock": "de86ca2f2c500f508a45393cf00b9d262cf97dcfe6c3a16e626f73124e9edfe2",
+        "uv.lock": "5f925d2ba5ec2d3872c8f15ce8a20bf21174a00122c77b737a22dfcbc85c2c60",
+        "finstack-quant-wasm/package-lock.json": "6fdcdb92b82c133b9b4f1fc594cd5f84f49c3fdf84f1cd9a47950db9c4af5013"
+      },
+      "bench_sha256": {
+        "analytics_hot_paths": "a193cebfeb799210963b217774ce7c3717aac00285e0b0a94afe4330077e9be1",
+        "features_hot_paths": "c9b52f3e4279b25f2913e9b75e7cd7240dac8212a6159bee973621299fad6af0",
+        "analytics_scaling": "2d91091708a8bf411da2298ed24164071fedf03c5b61f5eb9841142440047686",
+        "stats_operations": "5a25053ce9d8a95df43a8dffe6d30de6ab7cc04cc81cb9c0081d9452693b25f2",
+        "linalg_operations": "9fde43d8e331b61e1326dd13343046c8bb74dbc5aa0945d84115d86733f344b1",
+        "solver_operations": "dcc0261882c57d4ea4ed6fb4dc0841dafae29d5cc6965d030b2be4c6d2535b26",
+        "features_scaling": "69c9d513e1b1c4daeaa3f8b9a44f4cdb3540251506954e0ea3e85f439732adb8",
+        "econ": "4830f48a44342d2bcfa82bb7632f15013eeb462a1a48acc092e3541ef6657d9b",
+        "factor_model": "2d9d7be67374456e4a62a303d8868fa1aa06f605ab6cbc458652d4be6acfeb3c",
+        "credit_factor_calibration": "46b70fa2a928b6b0fed0c599e42bbe0419b3109980e931740f0dabc43aaea284",
+        "factor_model_scale": "f911f90ef3769c968658a629e44fd7bfb78fa8a4ad4239c45042839bd4590717",
+        "mc_hot_paths": "805c9c67734d5d1afc14e9bd8fcab3beef6782b9b3514f4b5cd1530b5929f697",
+        "portfolio_optimization": "3bcab002f1cc830aa4e8dcfa6846b6ba6399b496e11d3a46c31b497993200787",
+        "portfolio_analytics": "2faf4f40700656e47afff19095ab239271594a868c28f721225d1ddf71c1aafb",
+        "equity_pricing": "15e4593ced037a6d3d37f5cfe71e0195fdc8531f6e899fe04d585f609d5c7307",
+        "fx_exotics_pricing": "685c55f3b04bb576768f4cc7cb2b97c1664d799a9909aaa10aac1c22ca25524b"
+      },
+      "bench_tree_sha256": "cf3a0e53c055f2e6aaacb2117298acc0cebaf2e4b3bd022f3e90e665b6eca99b"
+    }
+  },
+  "supplemental_filters": {
+    "groups": "scaling_grouped_zscore",
+    "features-resume": "scaling_partition/risk/(95x128|100x128|sparse_ties)|scaling_mixed_partitions/risk",
+    "phases": "allocation/(decode/|pipeline/|encode/|restore/)",
+    "dd": "max_drawdown 10k"
+  },
+  "repeat_filters": {
+    "analytics_hot_paths": "volatility 2.5k|sharpe 2.5k|max_drawdown 10k|multi_factor_greeks 2.5k",
+    "features_hot_paths": "risk_scaled_weights (100x252|100x504)|risk_scaled_weights/(one-ulp|subnormal|rounded-tie)|cap_weights/cap",
+    "features_scaling": "scaling_partition/risk/(95x128|100x128|sparse_ties)"
+  },
+  "candidate_before_power_of_two_sha256": "7fb7b99c856185651cd14d6de041bb9f476ef4a993a944ada421bb7f66ca34c3",
+  "python_version": "3.14.9",
+  "python_release_report_sha256": "f230e137c4d5ee98fb38fbb037c40c8eced75c27a861620847ec502f4a33dd74",
+  "web_release": {
+    "measuredAt": "2026-12-29T21:44:43.567Z",
+    "rawBytes": 60984535,
+    "optimizedBytes": 53407514,
+    "gzipBytes": 16426615,
+    "brotliBytes": 10262960,
+    "rawSha256": "bc07dbba947607b5e6da622a4a81090b9457cdc393af59a7f525b676e9a1908a",
+    "optimizedSha256": "1010bc7f6f7468fdc841feefbf0ba0d9b70267564f30a9678d2bcf086a5794f0",
+    "method": "Raw is wasm-bindgen output from release-size with --no-opt. Optimized uses wasm-opt -Oz with the existing release feature allowlist. Compression is gzip level 9 and Brotli quality 11."
+  },
+  "schema_registry_sha256": "394d8e146597d1833049b960e5d895a6affc801da3dd4f1c656930b0b85abac8",
+  "generated_sha256": "c1dafd2aef89fca0433af1cd257ec1ca6607337c6bb47bd1008fc8b855b2d9d6",
+  "python_release_wheel_sha256": "2f7ae0660736a9516484c7b3bfaff1f3ce09f86ced1c3a3b905b4219ef5edf1a"
+}

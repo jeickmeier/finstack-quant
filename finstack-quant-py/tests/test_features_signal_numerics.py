@@ -34,3 +34,10 @@ def test_signal_numerics(case: dict) -> None:
             assert observed == pytest.approx(expected, rel=2e-15, abs=0)
         else:
             assert observed == expected
+
+
+def test_unresolved_center_exceeds_precision_budget() -> None:
+    # The first 1,466 odd reciprocals have a 65,555-bit reduced denominator.
+    vol = [4_503_599_627_370_495.0 - 2 * i for i in range(1467)]
+    with pytest.raises(ValueError, match="exact centering exceeds precision budget"):
+        features.risk_scaled_weights([1.0] * 1467, ["t"] * 1467, vol)

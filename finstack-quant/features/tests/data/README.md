@@ -22,9 +22,9 @@ smaller observations. Closed rank is cᵢ/(n−1), or zero for one observation.
 The centered integer scores n·cᵢ−Σcⱼ divided by their summed magnitudes give
 the long-short weights. Zero dispersion gives all zeros. The fixed weights
 use one final conversion of each rational. The production path also rounds
-intermediate ranks, centering and gross normalization. Its absolute allowance
-of 2e−15 covers those operations in units of gross exposure. Missingness and
-named rank values are checked exactly.
+intermediate ranks, centering and gross normalization. For nonzero weights all three suites
+allow 2e−15 relative error. Zero weights, missing cells and named ranks
+are exact.
 
 ## Admission
 

@@ -8,6 +8,7 @@
 use super::normalize_zero;
 use crate::math::scaled::ScaledFloat;
 use num_bigint::BigInt;
+use num_integer::Integer;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 
@@ -482,6 +483,20 @@ fn check_ratio_budget(width: u64, work: u64) -> crate::Result<()> {
     Ok(())
 }
 
+// Add one reduced quotient to a potentially much wider reduced total.
+// For a/b + c/d, let g = gcd(b,d). The numerator a(d/g) + c(b/g)
+// is coprime to both b/g and d/g, so only factors of g can cancel.
+// Take remainders first to keep both GCDs within the input's bit width.
+fn add_quotient(total: BigRational, term: BigRational) -> BigRational {
+    let (a, b) = total.into_raw();
+    let (c, d) = term.into_raw();
+    let common = (&b % &d).gcd(&d);
+    let left = b / &common;
+    let numerator = a * (&d / &common) + c * &left;
+    let cancel = (&numerator % &common).gcd(&common);
+    BigRational::new_raw(numerator / &cancel, left * (d / cancel))
+}
+
 /// Center finite quotients exactly and scale by their range before rounding.
 ///
 /// This is the cold path for a partition whose ratios cannot be distinguished
@@ -553,7 +568,7 @@ pub fn centered_ratios(pairs: &[(f64, f64)]) -> crate::Result<Vec<f64>> {
         if x > max {
             max = x.clone();
         }
-        total += x;
+        total = add_quotient(total, x);
     }
     let mean = total / BigInt::from(pairs.len());
     let width = mean.numer().bits().max(mean.denom().bits());
@@ -562,7 +577,16 @@ pub fn centered_ratios(pairs: &[(f64, f64)]) -> crate::Result<Vec<f64>> {
     let span = max - min;
     pairs
         .iter()
-        .map(|pair| rational_to_f64(&((ratio(pair)? - &mean) / &span)))
+        .map(|pair| {
+            // Only conversion follows. The span is strictly positive and
+            // reducing this potentially wide fraction cannot change rounding.
+            let (n, d) = ratio(pair)?.into_raw();
+            let delta = n * mean.denom() - mean.numer() * &d;
+            rational_to_f64(&BigRational::new_raw(
+                delta * span.denom(),
+                d * mean.denom() * span.numer(),
+            ))
+        })
         .collect()
 }
 
@@ -1318,6 +1342,12 @@ mod tests {
     /// mean zero and range two even when their cross-products overflow.
     #[test]
     fn centered_ratios_preserve_sign_and_tie_both_zeros() {
+        // 1/6 + 1/3 reduces to 1/2 and then cancels exactly.
+        // The centered span is 5/6, so the coordinates are fifths.
+        assert_eq!(
+            centered_ratios(&[(1.0, 6.0), (1.0, 3.0), (-1.0, 2.0)]).unwrap(),
+            [0.2, 0.4, -0.6]
+        );
         let u = f64::from_bits(1);
         assert_eq!(
             centered_ratios(&[(-0.0, u), (0.0, f64::MAX)]).unwrap(),

@@ -3,7 +3,7 @@
 **Historical remediation requirements.** Reviewed tree `4c17dc0f90`;
 original implementation `ccbfeac671`. See the
 [delivered changes](../complete/WORKSPACE-STATISTICS-DELIVERED-CUTS.md)
-and [remaining qualification](../todo/WORKSPACE-STATISTICS-QUALIFICATION.md).
+and [qualification review](../complete/WORKSPACE-STATISTICS-QUALIFICATION.md).
 
 The review reopened **09, 12, 20, 21, 30, 32, 44, 47 and 48** in the
 [48-slice plan](WORKSPACE-STATISTICS-CONSOLIDATION.md). The original

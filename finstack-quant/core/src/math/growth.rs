@@ -224,6 +224,50 @@ impl CompoundedGrowth {
         }
     }
 
+    /// Refine an ambiguous log-growth sign after opposing increments.
+    ///
+    /// # Arguments
+    ///
+    /// * `returns` - The same chronological decimal returns supplied to this
+    ///   state since the last reset, including the current observation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a length mismatch, an invalid history, or a residual outside
+    /// the range of the bounded exact product when refinement is required.
+    pub fn checked_log_growth(&self, returns: &[f64]) -> Result<f64> {
+        if self.invalid || returns.len() != self.count {
+            return Err(Error::Validation("invalid growth history or length".into()));
+        }
+        let log = self.log_growth();
+        // Compensating the sum cannot restore rounding in individual log1p
+        // calls. The guard selects a more precise calculation, never a tie.
+        if self.terminal
+            || self.abs_log_sum == 0.0
+            || log.abs() > 8.0 * f64::EPSILON * self.abs_log_sum
+        {
+            return Ok(log);
+        }
+        if self.dd_valid && self.dd_hi != 0.0 {
+            return Ok(log1p(self.dd_hi));
+        }
+        // Below half a subnormal unit all higher order terms together
+        // round away. Keep the compensated linear term in that case.
+        if self.abs_log_sum * self.abs_log_sum == 0.0 {
+            return Ok(log);
+        }
+        if returns.len() > EXACT_COMPOUND_MAX_LEN {
+            return Err(Error::Internal(
+                "growth sign exceeds exact compounding budget".into(),
+            ));
+        }
+        validate_return_history(returns)?;
+        let total = exact_compound_total(returns)?.ok_or_else(|| {
+            Error::Internal("growth sign exceeds exact compounding budget".into())
+        })?;
+        Ok(log1p(total))
+    }
+
     /// Complete scalar compounded return without replaying slices; returns `Ok(None)` when empty.
     ///
     /// # Arguments

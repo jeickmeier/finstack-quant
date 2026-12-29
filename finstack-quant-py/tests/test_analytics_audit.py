@@ -351,6 +351,18 @@ def test_summary_reports_compounded_total_return() -> None:
     assert list(summary.columns)[-1] == "total_return"
 
 
+def test_opposing_returns_leave_a_loss_after_round_trip() -> None:
+    """Equal and opposite 2^-55 returns leave wealth one minus 2^-110."""
+    perf = panel([-2.7755575615628914e-17, 2.7755575615628914e-17, 0.0])
+    for source in (perf, Performance.from_json(perf.to_json())):
+        assert source.get_drawdown_series()[0] == [
+            -2.7755575615628914e-17,
+            -7.703719777548943e-34,
+            -7.703719777548943e-34,
+        ]
+        assert source.drawdown_details("A", n=1)[0].end is None
+
+
 def test_price_recovery_ends_a_drawdown_and_survives_a_round_trip() -> None:
     prices = [100.0, 96.0, 100.0, 90.0, 100.0, 86.0, 100.0, 105.0]
     perf = Performance(pd.DataFrame({"A": prices}, index=dates(8)), frequency="daily")

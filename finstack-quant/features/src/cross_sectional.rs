@@ -567,12 +567,19 @@ fn cap_weights(
         return Ok(());
     }
     for (side, sign) in [(&mut long, 1.0), (&mut short, -1.0)] {
-        // A cap entered as 0.5 / n, and its product with n, can each round
-        // down. Neither rounding makes an exactly sufficient side infeasible.
-        if (side.len() as f64) * max_abs < 0.5 - f64::EPSILON {
+        // Round the required cap once, in the same units as the input.
+        // A tolerance on n * cap also admits the preceding binary64 value.
+        let required = 0.5 / side.len() as f64;
+        if max_abs < required {
             return Err(Error::Validation(
                 "cap_weights is infeasible: each signal side must support gross exposure 0.5 at max_abs".into(),
             ));
+        }
+        if max_abs.total_cmp(&required).is_eq() {
+            for &(row, _) in side.iter() {
+                output[row] = Some(sign * max_abs);
+            }
+            continue;
         }
         side.sort_by(|left, right| right.1.total_cmp(&left.1));
         // Suffix sums avoid cancellation when a dominant position is capped.

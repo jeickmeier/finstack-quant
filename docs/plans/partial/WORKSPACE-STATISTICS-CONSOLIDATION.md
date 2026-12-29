@@ -1,7 +1,7 @@
 # Workspace statistics and econometrics consolidation plan
 
 **Historical plan.** See the [delivered cuts](../complete/WORKSPACE-STATISTICS-DELIVERED-CUTS.md)
-and [remaining qualification](../todo/WORKSPACE-STATISTICS-QUALIFICATION.md).
+and [qualification review](../complete/WORKSPACE-STATISTICS-QUALIFICATION.md).
 
 **Proposed · 2026-12-15 · Reviewed on `master` at `5b77a55109` · Implementation has not started.**
 

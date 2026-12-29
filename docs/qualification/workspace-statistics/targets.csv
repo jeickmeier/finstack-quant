@@ -1,0 +1,81 @@
+revision,target,result,analyzed_in_main_log,analyzed_supplemental
+2c9163ca83,analytics_hot_paths,sampled,6,1
+2c9163ca83,features_hot_paths,sampled,2,0
+2c9163ca83,analytics_scaling,sampled,14,0
+2c9163ca83,stats_operations,sampled,2,0
+2c9163ca83,linalg_operations,sampled,3,0
+2c9163ca83,solver_operations,sampled,2,0
+2c9163ca83,features_scaling,no match,0,3
+2c9163ca83,econ,sampled,3,0
+2c9163ca83,factor_model,sampled,2,0
+2c9163ca83,credit_factor_calibration,sampled,1,0
+2c9163ca83,factor_model_scale,sampled,4,0
+2c9163ca83,mc_hot_paths,sampled,7,0
+2c9163ca83,portfolio_optimization,no match,0,0
+2c9163ca83,portfolio_analytics,no match,0,0
+2c9163ca83,equity_pricing,sampled,1,0
+2c9163ca83,fx_exotics_pricing,sampled,1,0
+ccbfeac671,analytics_hot_paths,sampled,6,1
+ccbfeac671,features_hot_paths,sampled,3,0
+ccbfeac671,analytics_scaling,sampled,14,0
+ccbfeac671,stats_operations,sampled,2,0
+ccbfeac671,linalg_operations,sampled,3,0
+ccbfeac671,solver_operations,sampled,2,0
+ccbfeac671,features_scaling,no match,0,3
+ccbfeac671,econ,sampled,3,0
+ccbfeac671,factor_model,sampled,2,0
+ccbfeac671,credit_factor_calibration,sampled,1,0
+ccbfeac671,factor_model_scale,sampled,4,0
+ccbfeac671,mc_hot_paths,sampled,7,0
+ccbfeac671,portfolio_optimization,no match,0,0
+ccbfeac671,portfolio_analytics,failed,0,0
+ccbfeac671,equity_pricing,sampled,1,0
+ccbfeac671,fx_exotics_pricing,sampled,1,0
+4c17dc0f90,analytics_hot_paths,sampled,6,1
+4c17dc0f90,features_hot_paths,sampled,3,0
+4c17dc0f90,analytics_scaling,sampled,14,0
+4c17dc0f90,stats_operations,sampled,2,0
+4c17dc0f90,linalg_operations,sampled,3,0
+4c17dc0f90,solver_operations,sampled,2,0
+4c17dc0f90,features_scaling,no match,0,3
+4c17dc0f90,econ,sampled,3,0
+4c17dc0f90,factor_model,sampled,2,0
+4c17dc0f90,credit_factor_calibration,sampled,1,0
+4c17dc0f90,factor_model_scale,sampled,4,0
+4c17dc0f90,mc_hot_paths,sampled,7,0
+4c17dc0f90,portfolio_optimization,no match,0,0
+4c17dc0f90,portfolio_analytics,failed,0,0
+4c17dc0f90,equity_pricing,sampled,1,0
+4c17dc0f90,fx_exotics_pricing,sampled,1,0
+4e893ebba9,analytics_hot_paths,sampled,7,1
+4e893ebba9,features_hot_paths,sampled,16,0
+4e893ebba9,analytics_scaling,sampled,17,0
+4e893ebba9,stats_operations,sampled,12,0
+4e893ebba9,linalg_operations,sampled,10,0
+4e893ebba9,solver_operations,sampled,2,0
+4e893ebba9,features_scaling,failed,0,8
+4e893ebba9,econ,sampled,11,0
+4e893ebba9,factor_model,sampled,3,0
+4e893ebba9,credit_factor_calibration,sampled,8,0
+4e893ebba9,factor_model_scale,sampled,4,0
+4e893ebba9,mc_hot_paths,sampled,7,0
+4e893ebba9,portfolio_optimization,sampled,30,32
+4e893ebba9,portfolio_analytics,sampled,37,0
+4e893ebba9,equity_pricing,sampled,23,0
+4e893ebba9,fx_exotics_pricing,sampled,20,0
+candidate,analytics_hot_paths,sampled,8,0
+candidate,features_hot_paths,sampled,19,0
+candidate,analytics_scaling,sampled,17,0
+candidate,stats_operations,sampled,12,0
+candidate,linalg_operations,sampled,10,0
+candidate,solver_operations,sampled,2,0
+candidate,features_scaling,sampled,6,3
+candidate,econ,sampled,11,0
+candidate,factor_model,sampled,3,0
+candidate,credit_factor_calibration,sampled,8,0
+candidate,factor_model_scale,sampled,4,0
+candidate,mc_hot_paths,sampled,7,0
+candidate,portfolio_optimization,sampled,30,32
+candidate,portfolio_analytics,sampled,37,0
+candidate,equity_pricing,sampled,23,0
+candidate,fx_exotics_pricing,sampled,20,0

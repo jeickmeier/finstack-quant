@@ -20,6 +20,7 @@ _SUPPORT = _DATA.parents[1] / "benches/support"
 _SEEDS = {
     2500: "375a230f6de4d6cbbb1d1ef482839e6a599cc78d3e089909ea1ad2e63b050b19",
     10000: "b8d33f91fc063ccc2a4fba305f1a05b5c813c30cec463c5c63a87669f0db37f6",
+    40000: "97e906c70234961b5ada1dbf626576971acb7480bd649ac770a1d14d25c38dc7",
 }
 
 
@@ -151,13 +152,11 @@ def _overlay(data: dict[str, dict[str, Any]], file: str, sizes: dict[str, int]) 
         data[name]["sharpe_v2"] = data[name]["sharpe"].copy()
     with (_DATA / file).open() as stream:
         for key, index, original, corrected in csv.reader(stream):
-            name = "seed17_10000" if key == "seed17" else key
+            name = "seed17_40000" if key == "seed17" else key
             if name not in seen:
-                continue
+                raise ValueError(f"unregistered V2 case {name}")
             i = int(index)
-            if i >= len(data[name]["sharpe"]):
-                continue
-            if i in seen[name] or i < 0:
+            if i in seen[name] or not 0 <= i < len(data[name]["sharpe"]):
                 raise ValueError(f"invalid V2 row {name} {i}")
             if struct.pack(">d", data[name]["sharpe"][i]).hex() != original or original == corrected:
                 raise ValueError(f"changed original V2 target {name} {i}")
@@ -168,7 +167,7 @@ def _overlay(data: dict[str, dict[str, Any]], file: str, sizes: dict[str, int]) 
 
 
 def numerical_cases() -> dict[str, dict[str, Any]]:
-    """Return the verified fixture family for Python rolling tests (excluding 40k benchmark stream)."""
+    """Return the verified fixture family shared by rolling tests and benchmarks."""
     manifest = json.loads((_DATA / "risk_v2_manifest.json").read_bytes())
     if manifest["version"] != 2:
         raise ValueError("unrecognized risk fixture version")
@@ -206,11 +205,12 @@ def numerical_cases() -> dict[str, dict[str, Any]]:
     for name in ("price_10000", "w60_252"):
         data[name] = _legacy_case(name)
     _overlay(data, "risk_v2_changes.csv", {"price_10000": 1040, "w60_252": 46})
-    _overlay(data, "risk_v2_seed_changes.csv", {"seed17_10000": 1076, "w4_cash": 5, "w63_cash": 5})
-    row = data["seed17_2500"]
-    row["sharpe_v2"] = data["seed17_10000"]["sharpe_v2"][: len(row["sharpe"])]
-    if sum(x != y for x, y in zip(row["sharpe"], row["sharpe_v2"], strict=True)) != 264:
-        raise ValueError("incomplete V2 prefix seed17_2500")
+    _overlay(data, "risk_v2_seed_changes.csv", {"seed17_40000": 4173, "w4_cash": 5, "w63_cash": 5})
+    for name, count in (("seed17_2500", 264), ("seed17_10000", 1076)):
+        row = data[name]
+        row["sharpe_v2"] = data["seed17_40000"]["sharpe_v2"][: len(row["sharpe"])]
+        if sum(x != y for x, y in zip(row["sharpe"], row["sharpe_v2"], strict=True)) != count:
+            raise ValueError(f"incomplete V2 prefix {name}")
     return data
 
 

@@ -14,7 +14,7 @@ checked-in regression baseline.
 | Path                         | Role                                                                                                                                               |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `__init__.py`                | Package marker only. Makes the directory importable; holds no code.                                                                                |
-| `bench_bindings.py`          | The pytest-benchmark suite. 13 `@pytest.mark.perf` classes covering 9 of the 14 binding domains.                                                   |
+| `bench_bindings.py`          | The pytest-benchmark suite. 14 `@pytest.mark.perf` classes including Features and Portfolio transport.                                                   |
 | `_ccm.py`                    | Private value checks, fixed batch sizes and provenance for the 22 core/correlation/model controls. No Finstack runtime is imported by this helper. |
 | `materialization_measure.py` | Standalone CLI (not a pytest module). Writes one raw JSON fragment of release-Python materialization latencies for the regression gate.            |
 
@@ -47,6 +47,7 @@ Every class is marked `perf`. Selection within the suite is by class or by the
 
 | Class                               | Covers                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TestStatisticsTransport` | Rank and weight panels at 252 and 504 dates, plus separate solve and checked JSON restoration calls for the eight shared allocation fixtures. Each operation checks the fixed outputs before and after timing. |
 | `TestCoreBenchmarks`                | `Currency`, `Money` arithmetic, `DayCount.year_fraction`, `DiscountCurve.df`, `ForwardCurve.rate`, `FxMatrix.rate`, `Tenor.parse`, `Rate` conversions, `linalg.cholesky_decomposition`, `stats.mean`/`variance`                                                                                                                              |
 | `TestAnalyticsBenchmarks`           | `Performance` over a 10,000-point two-series panel: `sharpe`, `sortino`, `calmar`, `volatility`, `returns`, `cumulative_returns`, drawdown series and details, VaR/ES, moments, `beta`, `tracking_error`, `rolling_sharpe`, `period_stats`. Construction (`Performance(df)`) is benched separately on a 252-point single-series panel |
 | `TestCorrelationBenchmarks`         | `models.correlation`: `CopulaSpec`, `CorrelatedBernoulli`, `RecoverySpec`, `LatentFactorSpec`/`LatentSingleFactor`, `correlation_bounds`, `validate_correlation_matrix`                                                                                                                                                                      |
@@ -250,3 +251,11 @@ Benchmarks do not run in PR CI.
   — the Rust side of the same materialization measurement
 - [`../../finstack-quant-wasm/benchmarks/README.md`](../../finstack-quant-wasm/benchmarks/README.md)
   — the Node/WASM sibling
+
+## Allocation capacity
+
+Run `uv run --no-sync python finstack-quant-py/benchmarks/allocation_limits.py`
+in a fresh process. The probe decodes a 120,000-sleeve equal book, solves it,
+checks each allocation, restores the serialized result, then checks rejection
+at 125,001 sleeves. Each stage reports input bytes, elapsed nanoseconds and the
+process high-water mark in bytes. Run the matching web probe separately.

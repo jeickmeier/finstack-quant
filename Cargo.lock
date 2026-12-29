@@ -952,6 +952,7 @@ dependencies = [
  "lru",
  "nalgebra",
  "num-bigint 0.4.8",
+ "num-integer",
  "num-rational",
  "num-traits",
  "phf",

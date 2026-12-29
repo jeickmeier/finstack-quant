@@ -1,8 +1,8 @@
 # Workspace statistics: delivered code and API cuts
 
 **Status:** Complete for the implementation cuts identified here. The
-[qualification queue](../todo/WORKSPACE-STATISTICS-QUALIFICATION.md)
-owns the remaining evidence. This is not a sign-off for the 48-slice plan.
+[qualification review](WORKSPACE-STATISTICS-QUALIFICATION.md)
+records the evidence and remaining release conditions for the 48-slice plan.
 
 - `ccbfeac671` delivered the consolidated implementation across Rust and
   the host surfaces. Use the

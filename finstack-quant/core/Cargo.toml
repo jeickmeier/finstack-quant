@@ -28,6 +28,7 @@ libm = { workspace = true }
 nalgebra = { version = "0.35", default-features = false, features = ["std", "serde-serialize"] }
 # Exact binary-rational weights preserve consequential quantile/tail residuals.
 num-bigint = "0.4"
+num-integer = "0.1"
 num-rational = "0.4"
 num-traits = "0.2"
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }

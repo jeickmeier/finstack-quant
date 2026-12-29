@@ -12,10 +12,21 @@ core/model controls use fixed batches to keep tiny calls above clock overhead.
 | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `bench.mjs`       | ESM entry point; invoke as `node benchmarks/bench.mjs`. Contains the finance fixtures and checked operations.    |
 | `ccm-measure.mjs` | Private fixed core/model row identities, selector parsing, batched observation and deterministic handle cleanup. |
+| `statistics.mjs`  | Public allocation solve, checked JSON restoration and panel transport using the Python benchmark worksheets.     |
 | `econ.mjs`        | Panel inference, bootstrap regression and wide PCA using the built web artifact in `pkg/`.                       |
 
 Nothing here is published. `scripts` and `benchmarks` are absent from the
 `files` list in `package.json`, so this directory ships to nobody.
+
+## Statistics with the web package
+
+Run `node finstack-quant-wasm/benchmarks/statistics.mjs` at the repository root
+after `mise run wasm-pkg`. Each of the 18 rows records ten one-call samples in
+milliseconds after two warmups. Checks use the allocation and panel references
+shared with Python's `TestStatisticsTransport`. Restoration reads a previously
+serialized result. Its source and outputs must match the fixed worksheet.
+Linear memory is the module capacity at the start and end of a row. Process
+peak RSS is cumulative across the run. Neither measures live object size.
 
 ## Econometrics with the web package
 
@@ -280,3 +291,12 @@ is written unless the relevant `FQ_CCM_RAW_OUTPUT` or
   — the Python sibling
 - [`../../finstack-quant/portfolio/benches/README.md`](../../finstack-quant/portfolio/benches/README.md)
   — the Rust side of the same materialization measurement
+
+## Allocation capacity
+
+Run `node finstack-quant-wasm/benchmarks/allocation-limits.mjs` in a fresh
+process. It checks the same 120,000-sleeve solve, restore and 125,001-sleeve
+rejection as Python's `allocation_limits.py`. Each stage includes JSON decoding,
+reports nanoseconds, input bytes and cumulative peak RSS in bytes, and records
+linear memory capacity on entry and exit. Serialized results may differ in
+length because JavaScript and Rust use different number formatting.
