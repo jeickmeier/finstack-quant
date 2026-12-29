@@ -102,8 +102,11 @@ It takes dated, linear assumptions and rechecks the resulting book.
 Refresh them when data, covenants, facility priority or pricing change.
 The case reprices B as an 8% loan on a 2% discount curve and 650 bp swap
 quotes. Its return and stress loss replace the typed rates, and the ticket
-falls to $1,295,820. A keeps its typed stress loss, so repricing A too would
-change the room left for B. Check market risk, correlated losses,
+falls to $1,295,820. Both rates are per dollar of B's market value, so the
+ticket is cash spent at today's price of 100.66% of par, not principal. For a
+loan priced far from par, convert it to principal before comparing it with the
+facility size or a claim. A keeps its typed stress loss, so repricing A too
+would change the room left for B. Check market risk, correlated losses,
 draws, settlement, executable lots and approval separately. Keep market
 loss and physical credit loss separate wherever the shocks overlap.
 

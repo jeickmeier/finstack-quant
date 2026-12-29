@@ -366,7 +366,8 @@ fn repriced_loan_sets_the_ticket() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(ticket.action, CreditAction::Buy);
     assert_eq!(ticket.position_id, "B");
     assert_eq!(ticket.binding_limits, ["stress_limit"]);
-    // USD 150,000 of stress room over the reference stress loss.
+    // USD 150,000 of stress room over the reference stress loss. That loss is
+    // per dollar of market value, so the ticket is cash spent, not principal.
     assert!((ticket.amount / 1_293_977. - 1.).abs() < 2e-3);
 
     let mut policies: Value = data["credit_policies"].clone();

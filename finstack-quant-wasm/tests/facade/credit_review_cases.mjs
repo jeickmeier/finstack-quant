@@ -116,7 +116,8 @@ function checkRepricedReview(facade, data) {
   equal('repriced facility', ticket.position_id, 'B');
   equal('repriced limit', ticket.binding_limits.join(), 'stress_limit');
   // A separate flat-hazard discounting of the loan gives a 11.59% stress loss
-  // and so USD 1,293,977 from the USD 150,000 of room, to within 0.2%.
+  // and so USD 1,293,977 from the USD 150,000 of room, to within 0.2%. The loss
+  // is per dollar of market value, so the ticket is cash spent, not principal.
   equal('repriced ticket', Math.abs(ticket.amount / 1_293_977 - 1) < 0.002, true);
 
   const comparison = portfolio.creditPolicies({ allocation, ...data.credit_policies });
