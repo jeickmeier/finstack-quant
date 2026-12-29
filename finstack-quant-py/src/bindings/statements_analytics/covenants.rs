@@ -10,7 +10,9 @@ use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::core_to_py;
-use finstack_quant_statements_analytics::analysis::{CovenantCushionBinding, CovenantCushionRow};
+use finstack_quant_statements_analytics::analysis::{
+    CovenantBridgePoint, CovenantCushionBinding, CovenantCushionRow,
+};
 use pyo3::prelude::*;
 
 #[pyclass(
@@ -331,6 +333,42 @@ fn covenant_cushions_table(
     crate::bindings::core::table::PyArrowTable::from_envelope(&table)
 }
 
+/// One side of a bridge: the assessment, its statement run and the period label.
+type BridgeSide<'py> = (
+    PyRef<'py, PyStatementCovenantAssessment>,
+    PyRef<'py, PyStatementResult>,
+    String,
+);
+
+fn bridge_point<'a>(side: &'a BridgeSide<'_>) -> PyResult<CovenantBridgePoint<'a>> {
+    let (assessment, results, period) = side;
+    Ok(CovenantBridgePoint {
+        assessment: &assessment.inner,
+        results: &results.inner,
+        period: crate::bindings::statements::parse_period_id(period)?,
+    })
+}
+
+#[doc = pydoc!("finstack_quant.statements_analytics._covenants", "covenant_bridge")]
+#[pyfunction]
+#[pyo3(text_signature = "(before, after, binding)")]
+fn covenant_bridge<'py>(
+    py: Python<'py>,
+    before: BridgeSide<'py>,
+    after: BridgeSide<'py>,
+    binding: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let binding: CovenantCushionBinding =
+        crate::bindings::json_bridge::py_to_serde(py, binding, "binding")?;
+    let (before, after) = (bridge_point(&before)?, bridge_point(&after)?);
+    let bridge = py
+        .detach(|| {
+            finstack_quant_statements_analytics::analysis::covenant_bridge(before, after, &binding)
+        })
+        .map_err(core_to_py)?;
+    crate::bindings::json_bridge::serde_to_py(py, &bridge)
+}
+
 /// Register the statement covenant functions.
 pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyStatementCovenantSpec>()?;
@@ -341,5 +379,6 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(forecast_statement_covenants, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(compute_covenant_cushions, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(covenant_cushions_table, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(covenant_bridge, m)?)?;
     Ok(())
 }

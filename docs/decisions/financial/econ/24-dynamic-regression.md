@@ -35,25 +35,16 @@ unstable candidates and withhold the forecast if none are stable.
 ## Projection and evidence
 
 The [recursive prediction](../../../../finstack-quant/econ/src/forecast/ardl.rs) uses
-contemporaneous economic drivers. A driver outside the common macro list
-is an issuer exposure at exactly t−1 in training. Projection holds the
-last disclosed exposure fixed until a newer value is available. This
-assumption can matter for fast-changing balance sheets.
+contemporaneous economic drivers. The caller supplies every driver value.
 
 Start at the last released borrower outcome. Evaluate every subsequent
 quarter through the target, feeding the predicted outcomes back as lags.
 From Q2 to Q4 takes two steps even at a Q3 decision. A missing driver at
-an intervening step prevents the projection. With `growth_of`, compound
-`level[t] = level[t−1] × (1 + growth[t])` from the positive observed base.
-The `arima` benchmark fits an [AR(1) with intercept](16-arima.md) for
-each required macro driver using its own consecutive quarters inside
-the estimation window. Each series keeps every visible observation and
-extends only beyond its last publication. An internal gap prevents
-extrapolating that series. A late rate disclosure therefore leaves
-revenue growth based on released output and costs unchanged.
-The `dynamic` [joint model](26-conditional-paths.md) fits the VAR on
-complete macro rows for cross-driver dependence. Both models estimate
-the same borrower equation using only its required observed predictors.
+an intervening step prevents the projection. The driver path can come from
+the [joint model](26-conditional-paths.md), which fits a VAR on complete
+macro rows, or from a separate [AR(1)](16-arima.md) per driver. The borrower
+equation reads only its own `names`, so a late value of an unused driver
+does not affect it.
 
 For zero initial conditions, `y[t] = 0.5 y[t−1] + 0.3 x[t] + 0.1 x[t−1]`
 and a permanent unit increase in x, substitution gives 0.3, 0.55, 0.675

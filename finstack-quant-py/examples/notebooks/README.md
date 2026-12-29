@@ -482,6 +482,7 @@ Complete workflows from market inputs to a decision.
 | [`10_capstone/credit_extension`](10_capstone/credit_extension.ipynb) | Stress a credit sleeve: a CLO note, a revolver and a convertible |
 | [`10_capstone/volatility_extension`](10_capstone/volatility_extension.ipynb) | Stress a volatility book: a variance swap, Treasury futures and an oil spread |
 | [`10_capstone/credit_review`](10_capstone/credit_review.ipynb) | Review a borrower and size a loan: Juniper Packaging |
+| [`10_capstone/credit_pilot`](10_capstone/credit_pilot.ipynb) | Pilot a credit workflow before relying on it |
 
 ## Related
 

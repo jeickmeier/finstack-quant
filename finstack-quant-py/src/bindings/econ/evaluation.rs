@@ -78,6 +78,15 @@ pub(super) fn conditional_var<'py>(
     estimate(py, spec, "ConditionalVarSpec", econ::conditional_var)
 }
 
+#[doc = pydoc!("finstack_quant.econ._evaluation", "releases_as_of")]
+#[pyfunction]
+pub(super) fn releases_as_of<'py>(
+    py: Python<'py>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    estimate(py, spec, "ReleasesAsOfSpec", econ::releases_as_of)
+}
+
 #[doc = pydoc!("finstack_quant.econ._evaluation", "splice_drivers")]
 #[pyfunction]
 pub(super) fn splice_drivers<'py>(

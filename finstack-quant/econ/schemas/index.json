@@ -1351,6 +1351,24 @@
       "type_name": "RegimeSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/release_row.schema.json",
+      "bytes": 1496,
+      "kind": "output",
+      "path": "schemas/econ/1/release_row.schema.json",
+      "summary": "Latest visible value, source ID and publication day of each requested series in one quarter.",
+      "title": "ReleaseRow",
+      "type_name": "ReleaseRow"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/releases_as_of_spec.schema.json",
+      "bytes": 3328,
+      "kind": "input",
+      "path": "schemas/econ/1/releases_as_of_spec.schema.json",
+      "summary": "Dated release archive, entity, series names, last quarter and information cutoff.",
+      "title": "ReleasesAsOfSpec",
+      "type_name": "ReleasesAsOfSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_report.schema.json",
       "bytes": 20051,
       "kind": "output",

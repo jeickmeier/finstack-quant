@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from finstack_quant.core.table import ArrowTable
 
 from finstack_quant._wire.statements_analytics import (
     CreditDownside,
     CreditDownsideSpec,
+    CreditWatchlistSpec,
     FinancialReview,
     FinancialReviewSpec,
+    WatchlistRow,
 )
 
 def financial_review(spec: FinancialReviewSpec) -> FinancialReview:
@@ -86,7 +90,10 @@ def credit_downside(spec: CreditDownsideSpec) -> CreditDownside:
     CreditDownside
         Dictionary of funded and committed balances, exposure at default and
         scenario results in the input currency. Each scenario reports its first
-        breach and funding gaps, or None if unobserved. Missing or nonpositive
+        breach and funding gaps, or None if unobserved. ``first_constraint``
+        gives the earliest date with every constraint reached on it, or the
+        date of a missing leverage test that leaves the order unknown. A
+        maturity gap is always a cash shortfall too, so both are listed. Missing or nonpositive
         EBITDA leaves the leverage test unavailable. Undiscounted one-year expected
         loss is None without a PD or a material LGD. Recovery uses the separate
         net estate assumption and is None if that assumption is missing.
@@ -143,6 +150,72 @@ def credit_downside(spec: CreditDownsideSpec) -> CreditDownside:
     ... })
     >>> result["ead"], result["base"]["periods"][0]["ebitda_boundary"]
     (90.0, 80.0)
+    """
+    ...
+
+def credit_watchlist(spec: CreditWatchlistSpec | dict[str, Any]) -> list[WatchlistRow]:
+    """Rank borrowers for follow-up at one review date.
+
+    Breaches come first, then missing evidence, headroom below the minimum,
+    stale filings, escalated flags and clear borrowers. Within a category the
+    smallest headroom comes first, borrowers without a numeric test come last
+    and the issuer breaks ties. The rank is an order, not a score. Waived,
+    inactive and untriggered tests do not count.
+
+    Parameters
+    ----------
+    spec : CreditWatchlistSpec | dict[str, Any]
+        Dictionary with the ISO ``as_of`` date, ``maximum_filing_age`` in days
+        from the end of the latest filed quarter, ``minimum_headroom`` as a
+        decimal share of the threshold, ``flags`` to escalate, matched exactly,
+        and ``borrowers``. Each borrower has the ``review`` returned by
+        :func:`financial_review` and optional ``covenants`` returned by
+        :func:`assess_statement_covenants`, both at ``as_of``. A borrower
+        without covenant tests is unresolved.
+
+    Returns
+    -------
+    list[WatchlistRow]
+        One dictionary per borrower in rank order, with its category, tightest
+        test, filing age in days and every reason. ``headroom`` is None without
+        a numeric test.
+
+    Raises
+    ------
+    TypeError
+        The specification is not a dictionary or contains unsupported Python objects.
+    ValueError
+        A limit is negative or nonfinite, an issuer is repeated, evidence uses
+        another date or a filing was published after ``as_of``.
+
+    Examples
+    --------
+    >>> from finstack_quant.statements_analytics import credit_watchlist, financial_review
+    >>> review = financial_review({
+    ...     "issuer": "Acme",
+    ...     "currency": "USD",
+    ...     "as_of": "2025-05-01",
+    ...     "observations": [
+    ...         {
+    ...             "period": "2025Q1",
+    ...             "period_end": "2025-03-31",
+    ...             "available": "2025-04-30",
+    ...             "source": "10Q-p5",
+    ...             "revenue": 1000,
+    ...             "ebitda": 200,
+    ...             "free_cash_flow": 120,
+    ...         }
+    ...     ],
+    ... })
+    >>> rows = credit_watchlist({
+    ...     "as_of": "2025-05-01",
+    ...     "maximum_filing_age": 30,
+    ...     "minimum_headroom": 0.1,
+    ...     "flags": [],
+    ...     "borrowers": [{"review": review}],
+    ... })
+    >>> rows[0]["status"], [reason["detail"] for reason in rows[0]["reasons"]]
+    ('unresolved', ['covenant_tests', 'filing_age'])
     """
     ...
 

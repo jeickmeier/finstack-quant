@@ -7,6 +7,47 @@ The original Rust baseline passed 262 regular tests. The independent
 controls below use synthetic data. They do not qualify a lending model
 or establish Julia parity.
 
+## Where each review ID stands
+
+Checked 29 December 2026. The forecast engine that several findings concerned
+has been removed. "Retired" means the code with the defect is gone, and the
+listed test covers the same rule in the kernel that remains. Test names are
+Rust unless a host file is given.
+
+| ID | Status | Current test |
+| --- | --- | --- |
+| Q1 | Covered | `iv::projected_rank_is_invariant_to_controls_in_the_excluded_instrument` |
+| Q2 | Covered | `gmm::two_step_rejects_unsupported_moment_directions_before_scaling`, `gmm::response_translation_only_changes_the_intercept` |
+| Q3 | Retired | `evaluation::tests::decisions_must_match_origin_and_target_fiscal_ends` |
+| Q4 | Retired | `forecast::ardl::tests::fixed_window_excludes_earlier_lags_and_future_drivers` |
+| Q5 | Covered | `linear::score_support_is_specific_to_the_coefficient_and_estimator`, `linear::roundoff_alone_cannot_make_coefficient_tests_significant` |
+| Q6 | Covered | `dependence::exact_fit_issuers_stay_excluded_when_outcome_units_change` |
+| Q7 | Covered | `var::var_stationarity_decision_has_a_margin_at_unit_roots`, `forecast::scenarios::tests::unit_root_with_innovations_withholds_the_macro_path` |
+| Q8 | Covered | `state_space::exact_observations_leave_no_density_for_a_repeat_even_after_gaps`, `state_space::tiny_independent_noise_still_gives_a_density` |
+| Q9 | Retired | `replay::late_values_of_unused_series_leave_the_forecast_unchanged` in the [replay tests](../forecast/replay.rs) |
+| Q10 | Covered | `forecast::nowcast::tests::juniper_nowcast_uncertainty_tracks_the_current_monthly_outage`, `forecast::nowcast::tests::replay_matches_the_missing_feed_and_delayed_target_lag` |
+| Q11 | Covered | `forecast::scenarios::tests::distant_guidance_preserves_the_conditioned_marginal_on_the_requested_dates` and [quarterly_borrower.test.mjs](../../../../finstack-quant-wasm/tests/facade/quarterly_borrower.test.mjs) |
+| Q12 | Covered | `evaluation::tests::crossing_tests::crossed_evidence_and_explicit_intervals_are_distinct` |
+| Q13 | Covered | `evaluation::tests::contradictory_evidence_is_rejected_and_unknown_or_mixed_depth_is_descriptive`, `evaluation::scoring::tests::pure_loss_and_calibration_kernels_match_all_r_reference_depths` |
+| Q14 | Covered | `evaluation::cohorts::tests::calendar_shift_preserves_seven_physical_dates_under_either_labeling` |
+| B1 | Covered | [test_econ_masks.py](../../../../finstack-quant-py/tests/test_econ_masks.py) |
+| B2 | Covered | [econ_serialization.test.mjs](../../../../finstack-quant-wasm/tests/facade/econ_serialization.test.mjs) |
+| B3 | Covered | `pca::published_pca_fit_projects_and_reconstructs_after_schema_rounding` |
+| B4 | Covered | `test_specs_and_saved_fits_require_named_dictionaries` in [test_econ.py](../../../../finstack-quant-py/tests/test_econ.py) |
+| C1 | Retired | `kernels::nowcast_estimates_unfinished_macro_block_and_reconciles_updates` checks the source IDs that remain in nowcast rows |
+| C2 | Covered | `io::inconsistent_ill_conditioned_baseline_is_rejected_before_extraction`, `balance::decomposition_checks_both_solved_baselines_before_switching` |
+| C3 | Covered | `arima::arima_rejects_unresolved_innovations_on_the_common_scoring_sample` |
+| C4 | Covered | `did::singleton_treatment_and_control_keep_effect_and_deterministic_reference`, `did::support_is_local_to_contributing_cohorts` |
+| C5 | Covered | `bellman::discount_product_roundoff_cannot_certify_tight_absolute_tolerance` |
+| F1 | Retired | Same as Q4 |
+| F2 | Retired | `forecast::combination::tests::latest_eight_common_matured_decisions` |
+| F3 | Covered | Same as Q3 and Q13 |
+| F4 | Covered | `forecast::ardl::tests::borrowed_draws_reset_after_partial_failure_and_propagate_each_shock` |
+| F5 | Covered | `series::var::tests::reduced_form_validates_the_design_without_reserving_reports` |
+| F6 | Covered | `dependence::saved_fit_requires_original_sample_and_finite_residuals` |
+| F7 | Retired | No parallel submission record exists. `evaluate_forecasts` takes one row per forecast. |
+| F8 | Covered | `quantile::one_design_predicts_all_deciles_and_rejects_late_invalid_coefficients` |
+
 ## What the controls measure
 
 | Area | Reproduction and interpretation |
@@ -57,6 +98,10 @@ These counts describe the combined checkout, including the concurrent
 diagnostics work.
 
 ## Resource measurements
+
+These measurements describe the removed forecast engine, except the VAR and
+quantile rows. They are kept as history and cannot be reproduced from the
+current kernels.
 
 Apple silicon, Rust 1.97.1, CPython 3.14.8, Node 24.14.0 and R 4.6.1.
 The [Juniper input](../../examples/quarterly_borrower.json) uses seed

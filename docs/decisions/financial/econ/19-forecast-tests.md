@@ -1,6 +1,8 @@
 # ECON-019 · Named forecast calibration and predictive accuracy
 
-**Decision status** — Draft, acceptance pending.
+**Decision status** — Accepted 2026-12-29. The owner approved the record as
+built, including tests at one verified reporting depth and suppression of
+unknown or mixed depths.
 
 **Implementation** — [Forecast evaluation](../../../../finstack-quant/econ/src/evaluation/forecast.rs),
 [scoring](../../../../finstack-quant/econ/src/evaluation/scoring.rs) and
@@ -39,8 +41,8 @@ nowcast retains the closed period as its origin. Use
 at the decision. This applies across any consecutive integer fiscal ordinal grid.
 
 Keep fiscal horizon `h = period − origin` separate from observable reporting
-depth `d = period − base_period`. The replay selects the most recent
-published target period at issue, retaining its release ID. For a Q4
+depth `d = period − base_period`. The caller selects the most recent
+published target period at issue and retains its release ID. For a Q4
 forecast issued during Q3 with Q2 just reported, h is one and d is two.
 The January budget in the borrower example has d equal to five at the
 September review. Use the original issue day of external guidance, the

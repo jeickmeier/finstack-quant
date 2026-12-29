@@ -6,12 +6,12 @@ use super::fixtures::{
     cushion_bindings, date, first, quarterly_usd, quarters,
 };
 use crate::analysis::{
-    CapitalStructureSummaryConfig, CreditContextSpec, CreditDownsideSpec, CreditMeasure,
-    CreditScoringModel, DownsideFacility, DownsidePeriod, DownsideScenario, RecoveryValuationCase,
-    RecoveryWaterfallSpec, RevolverDefaultDrawPolicy, StatementCovenantAssessment, ValuationInput,
-    assess_statement_covenants, capital_structure_summary, compute_covenant_cushions,
-    credit_assessment, credit_downside, evaluate_credit_context, forecast_statement_covenants,
-    recovery_waterfall,
+    CapitalStructureSummaryConfig, CovenantBridgePoint, CreditContextSpec, CreditDownsideSpec,
+    CreditMeasure, CreditScoringModel, DownsideFacility, DownsidePeriod, DownsideScenario,
+    RecoveryValuationCase, RecoveryWaterfallSpec, RevolverDefaultDrawPolicy,
+    StatementCovenantAssessment, ValuationInput, assess_statement_covenants,
+    capital_structure_summary, compute_covenant_cushions, covenant_bridge, credit_assessment,
+    credit_downside, evaluate_credit_context, forecast_statement_covenants, recovery_waterfall,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
@@ -234,4 +234,21 @@ pub(super) fn covenant_cushion_row_examples() -> Result<Vec<Value>> {
     let (_, results) = covenant_run()?;
     let rows = compute_covenant_cushions(&assessment()?, &results, &cushion_bindings())?;
     first(&rows, "covenant cushion row")
+}
+
+/// Leverage from 3.0x to 5.0x between Q1 and Q2, all from the higher debt.
+pub(super) fn covenant_bridge_examples() -> Result<Vec<Value>> {
+    let (_, results) = covenant_run()?;
+    let assessment = assessment()?;
+    let [q1, q2, ..] = quarters()?;
+    let point = |period| CovenantBridgePoint {
+        assessment: &assessment,
+        results: &results,
+        period,
+    };
+    let bindings = cushion_bindings();
+    let leverage = bindings
+        .first()
+        .ok_or_else(|| Error::Internal("covenant bridge example needs a binding".into()))?;
+    example(&covenant_bridge(point(q1), point(q2), leverage)?)
 }

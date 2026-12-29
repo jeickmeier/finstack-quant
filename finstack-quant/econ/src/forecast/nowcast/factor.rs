@@ -1,6 +1,9 @@
 //! Joint factor estimates for the pending macroeconomic quarters in borrower replay.
 
-use super::{Archive, BridgeEstimate, NowcastFit, NowcastStatus, Slot, bridge::update};
+use super::{
+    Archive, BridgeEstimate, NowcastFit, NowcastStatus, Slot, bridge::update,
+    releases::latest_available,
+};
 use crate::{
     DynamicFactorSpec, FactorAggregation, FactorRelease, FactorSeries, check_names,
     factors::{quarter_block, quarter_updates},
@@ -60,9 +63,7 @@ impl NowcastFactors {
                     .monthly
                     .range((s.name.as_str(), start, 1)..=(s.name.as_str(), slot.last, 3))
                 {
-                    if let Some(row) =
-                        Archive::latest_available(versions, slot.cutoff, |r| r.available)
-                    {
+                    if let Some(row) = latest_available(versions, slot.cutoff, |r| r.available) {
                         releases.push(FactorRelease {
                             id: row.id.clone(),
                             name: s.name.clone(),
@@ -77,9 +78,7 @@ impl NowcastFactors {
                     .quarterly
                     .range((s.name.as_str(), start)..=(s.name.as_str(), slot.last))
                 {
-                    if let Some(row) =
-                        Archive::latest_available(versions, slot.cutoff, |r| r.available)
-                    {
+                    if let Some(row) = latest_available(versions, slot.cutoff, |r| r.available) {
                         releases.push(FactorRelease {
                             id: row.id.clone(),
                             name: s.name.clone(),

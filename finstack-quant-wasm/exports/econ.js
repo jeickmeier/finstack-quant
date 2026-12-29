@@ -127,6 +127,7 @@ export const econ = {
   combineForecasts: wasm.combineForecasts,
   simulateArdl: wasm.simulateArdl,
   ardlSimulationTable: wasm.ardlSimulationTable,
+  releasesAsOf: wasm.releasesAsOf,
   spliceDrivers: wasm.spliceDrivers,
   explainForecast: wasm.explainForecast,
   evaluateForecasts: wasm.evaluateForecasts,

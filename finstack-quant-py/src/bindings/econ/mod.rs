@@ -56,6 +56,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(evaluation::combine_forecasts, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::conditional_var, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::conditional_var_table, &m)?)?;
+    m.add_function(wrap_pyfunction!(evaluation::releases_as_of, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::splice_drivers, &m)?)?;
     m.add_function(wrap_pyfunction!(models::correlogram, &m)?)?;
     m.add_function(wrap_pyfunction!(research::cusum_test, &m)?)?;
@@ -263,6 +264,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "recalibrate",
             "reconstruct_pca",
             "regime",
+            "releases_as_of",
             "reversion_report",
             "reversion_table",
             "risk_backtest",

@@ -137,7 +137,7 @@ pub use forecast::combination::{
 pub use forecast::nowcast::{
     Aggregation, BridgeEquation, BridgeEstimate, BridgeRule, BridgeUpdate, FiscalPeriod,
     MonthlyRelease, NowcastAttempt, NowcastFactors, NowcastFit, NowcastSpec, NowcastStatus,
-    Release, nowcast,
+    Release, ReleaseRow, ReleasesAsOfSpec, nowcast, releases_as_of,
 };
 pub use forecast::scenarios::{
     ConditionalVarFit, ConditionalVarSpec, DriverSpliceSpec, InitialMoments, MacroPath,

@@ -3,15 +3,15 @@
 Juniper Packaging beat its quarterly sales budget by $32 million and
 missed its free cash flow budget by $6 million. The investment committee
 has room for **at most $1.5 million** of its second loan under the supplied
-assumptions. The downside forecast still has a **$5 million funding gap**
-while leverage passes. The committee needs evidence of a funding source
+assumptions, and **$1.3 million** once the loan is repriced. The downside
+forecast still has a **$5 million funding gap** while leverage passes. The committee needs evidence of a funding source
 before approving a purchase.
 
 The borrower, observations and choices are synthetic. The
 [notebook](../../finstack-quant-py/examples/notebooks/10_capstone/credit_review.ipynb)
 walks through the decision as of 15 February 2026, with its inputs typed as tables. The
 [shared inputs](../../finstack-quant/tests/fixtures/credit_review.json) hold the same
-case as six independent specifications. The [Rust checks](../../finstack-quant/tests/umbrella/credit_review.rs)
+case as independent specifications. The [Rust checks](../../finstack-quant/tests/umbrella/credit_review.rs)
 and [web checks](../../finstack-quant-wasm/tests/facade/credit_review_cases.mjs)
 show how to reconcile them.
 
@@ -24,9 +24,14 @@ show how to reconcile them.
 | Was an earlier forecast better? | `econ.evaluate_forecasts` | `econ.evaluateForecasts` | At the September origin, management, seasonal and challenger forecasts have absolute errors of $6m, $8m and $2m on the same first release. |
 | Who warranted review? | `econ.evaluate_events` | `econ.evaluateEvents` | One September slot, three issuers. The model selected Juniper, the only subsequent low-conversion event. The policy missed it. |
 | Which constraint binds first? | `statements_analytics.credit_downside` | `statements_analytics.creditDownside` | Downside liquidity runs out at $80m EBITDA. The severe path at $79m breaches the inclusive 5× covenant on $400m debt. |
+| Which constraint moves? | `statements_analytics.goal_seek`, `first_constraint` in `credit_downside` | `statements_analytics.goalSeek`, `creditDownside` | On the February cash plan the payments need $100m of EBITDA. Collecting $6m of late receivables lowers that to $76m, below the $80m covenant boundary. |
+| What did the restatement do? | `statements_analytics.covenant_bridge` | `statements_analytics.covenantBridge` | Leverage moves from 4.00× to 4.08×, all of it from EBITDA. |
+| Whom to call first? | `statements_analytics.credit_watchlist` | `statements_analytics.creditWatchlist` | Alder has 4% of covenant headroom, Juniper a cash conversion flag, Spruce neither. |
 | What fits? | `portfolio.credit_allocation` | `portfolio.creditAllocation` | Buy B up to $1.5m, subject to underwriting. A $2m minimum blocks B and leaves C at $1.5m as an alternative. |
+| What does repricing change? | `scenarios.compute_horizon_return` | `scenarios.computeHorizonReturn` | B loses 11.6% if Juniper's swap quotes double, not the typed 10%, so the ticket falls to $1,295,820. |
+| Is it better than a simple rule? | `portfolio.credit_policies` | `portfolio.creditPolicies` | Today's $2m rule breaks the stress limit and equal tickets fall below the minimum. |
 
-Rust exposes the two borrower functions under
+Rust exposes the borrower functions under
 `finstack_quant::statements_analytics::analysis`. All wire fields use
 snake case. In Python the input file can be loaded directly.
 
@@ -95,7 +100,13 @@ The [sizing calculation](../../finstack-quant/portfolio/README.md#sizing-a-credi
 compares one continuous cash-funded ticket at a time with holding cash.
 It takes dated, linear assumptions and rechecks the resulting book.
 Refresh them when data, covenants, facility priority or pricing change.
-Reprice the proposed holdings and check market risk, correlated losses,
+The case reprices B as an 8% loan on a 2% discount curve and 650 bp swap
+quotes. Its return and stress loss replace the typed rates, and the ticket
+falls to $1,295,820. Both rates are per dollar of B's market value, so the
+ticket is cash spent at today's price of 100.66% of par, not principal. For a
+loan priced far from par, convert it to principal before comparing it with the
+facility size or a claim. A keeps its typed stress loss, so repricing A too
+would change the room left for B. Check market risk, correlated losses,
 draws, settlement, executable lots and approval separately. Keep market
 loss and physical credit loss separate wherever the shocks overlap.
 
@@ -124,6 +135,10 @@ To repeat in a browser, serve the repository root over loopback with
 `/finstack-quant-wasm/tests/browser/credit-review.html` on that server.
 The page prints the summary after all checks pass.
 
+The installed packages run the same case outside the checkout:
+`mise run wasm-consumer-check -- <tarball>` for the packed npm module and
+`python scripts/release/smoke_python_wheel.py` for an installed wheel.
+
 ### Development replay on 14 December 2026
 
 The uncommitted implementation on `d7dd2bd6ed` used original synthetic
@@ -141,7 +156,7 @@ Both refer to this replay only.
   examples in each of the canonical and bundled profiles, and the
   vintage forecast worker. A separate Rust consumer verified a saved
   Python fit and its WASM prediction using the packaged crates.
-- All six operations ran on the shared study. The synthetic issuer
+- Six operations ran on the shared study of that date. The synthetic issuer
   and opportunity set exercise deterministic reconciliations. Live
   suitability, operational coverage and release approval remain open.
 
@@ -159,11 +174,32 @@ The example accepts 340 of 400 baseline minutes in the blind replay
 was unavailable and has an unresolved mandate issue. Adding `--check`
 returns status 1 on synthetic data even when a period clears 80%.
 
-For a real study, freeze the decision definitions, policy version,
-input hashes, as-of dates and original minutes before the holdout.
-Keep confidential records outside this repository. Include rejected,
-unsupported, abandoned and manual work. Assign each unit of exposure
-once per period. A second reviewer must be able to reproduce each
+### Work through a full pilot
+
+The [pilot notebook](../../finstack-quant-py/examples/notebooks/10_capstone/credit_pilot.ipynb)
+runs six invented borrowers through a baseline year, a blind replay of the
+fourth-quarter 2025 review and a live shadow of the first-quarter 2026 review.
+The library produces every statement, watchlist, downside, forecast and
+allocation answer. The reviewers' answers and the minutes are typed.
+
+The replay matches 17 of 19 cases, or 82.4% of the minutes. The live quarter
+matches 16 of 19, or 76.7%, so the pilot recommends another live quarter
+rather than a switch. The [pilot ledger](credit-pilot.csv) holds the same 38
+cases for the coverage report.
+
+```sh
+uv run --no-sync python scripts/ci/measure_credit_coverage.py docs/examples/credit-pilot.csv
+```
+
+It is a worked example, marked `synthetic`, so the report never treats it as
+evidence. It says nothing about time saved or loan selection on a real desk.
+
+### Run a real study
+
+Freeze the decision definitions, policy version, input hashes, as-of dates
+and original minutes before the holdout. Keep confidential records outside
+this repository. Include rejected, unsupported, abandoned and manual work.
+Assign each unit of exposure once per period. A second reviewer must be able to reproduce each
 accepted decision and explain exceptions. A correct escalation earns
 credit only for an escalation task.
 
@@ -172,6 +208,5 @@ an accepted decision in each of statements, credit and allocation,
 and zero unresolved material failures. Report time savings and funded
 and committed coverage separately. The command checks the supplied
 records. Reviewers must verify sample completeness and attestations.
-The [credit pilot plan](../plans/todo/ECON-CREDIT-AND-FORECAST-REMAINDER.md)
-tracks further work, including real opportunity replay, policy comparisons
-and research conditional on adequate historical outcomes.
+The [completed credit plan](../plans/complete/ECON-CREDIT-AND-FORECAST-REMAINDER.md)
+lists what a real study needs from the desk.

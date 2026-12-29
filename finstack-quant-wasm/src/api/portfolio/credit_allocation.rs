@@ -2,7 +2,7 @@
 
 use crate::utils::input::{from_js_json, invalid_type, is_plain_object};
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_portfolio::credit_decision::CreditAllocationSpec;
+use finstack_quant_portfolio::credit_decision::{CreditAllocationSpec, CreditPoliciesSpec};
 use wasm_bindgen::prelude::*;
 
 /// Choose one credit purchase or trim against the expected profit of making no trade.
@@ -53,4 +53,31 @@ pub fn credit_allocation(
     let allocation =
         finstack_quant_portfolio::credit_decision::credit_allocation(&spec).map_err(to_js_err)?;
     to_js_value(&allocation)
+}
+
+/// Compare the recommended ticket with simple policies on one opportunity set.
+///
+/// Every policy starts from the same opening book and is checked against the
+/// same mandate. No trade keeps that book. Equal funds each facility with a
+/// zero opening balance and a positive maximum by one common amount, the
+/// largest that keeps the whole book inside the mandate, and is infeasible if
+/// that is below any of their minimum tickets. The incumbent policy uses the
+/// balances supplied and may break limits. To replay several dates, call this
+/// once per date. Each date stands alone, so results do not compound.
+///
+/// @param spec - `allocation` in the form `creditAllocation` takes, optional `incumbent` closing balances in base currency by facility ID (facilities left out keep their opening balance) and optional `realized` horizon returns by facility ID, as decimal fractions of closing funded principal before trade cost.
+/// @returns The policies `no_trade`, `equal`, `incumbent` (when supplied) and `recommended`, each with its closing book, expected profit after costs in `net_return`, every broken limit and the realized profit in base currency. Realized profit is null unless every funded facility has a realized return.
+/// @throws TypeError if the request is not a plain object or contains nonfinite numbers.
+/// @throws FinstackError if required fields are missing, dates disagree, the opening book violates the mandate, a facility ID is unknown or an incumbent balance is negative.
+#[wasm_bindgen(js_name = creditPolicies, unchecked_return_type = "generated.portfolio.CreditPolicies")]
+pub fn credit_policies(
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.CreditPoliciesSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    if !is_plain_object(&spec) {
+        return Err(invalid_type("spec", "expected a credit policies object"));
+    }
+    let spec: CreditPoliciesSpec = from_js_json(&spec, "spec")?;
+    let policies =
+        finstack_quant_portfolio::credit_decision::credit_policies(&spec).map_err(to_js_err)?;
+    to_js_value(&policies)
 }

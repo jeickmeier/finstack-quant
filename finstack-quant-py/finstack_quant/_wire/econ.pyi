@@ -4683,6 +4683,54 @@ ReleasePolicy: TypeAlias = Literal["first", "latest"]
 Version of each outcome to use for scoring.
 """
 
+class ReleaseRow(TypedDict):
+    """
+    Latest visible value, source ID and publication day of each requested series in one quarter.
+    """
+
+    available: list[int | None]
+    """
+    Publication days of the selected releases, in days since 1970-01-01.
+    """
+    ids: list[str | None]
+    """
+    Source IDs of the selected releases.
+    """
+    period: int
+    """
+    Fiscal quarter ordinal being measured.
+    """
+    values: list[float | None]
+    """
+    Latest visible observations in the units of their series.
+    """
+
+class ReleasesAsOfSpec(TypedDict):
+    """
+    Dated release archive, entity, series names, last quarter and information cutoff.
+    """
+
+    cutoff: int
+    """
+    Inclusive information cutoff in whole days since 1970-01-01.
+    """
+    entity: str
+    """
+    Entity to select, matched exactly.
+    """
+    last: int
+    """
+    Inclusive last fiscal quarter ordinal.
+    """
+    names: list[str]
+    """
+    Distinct nonblank series names in output column order.
+    """
+    releases: list[Release]
+    """
+    Unsorted releases of any entity and series. Every row is validated.
+    """
+
 class ResidualDependence(TypedDict):
     """
     Sample diagnostic for the assumed independence of future macro and borrower shocks.
@@ -10721,6 +10769,8 @@ __all__ = [
     "Release",
     "ReleaseContribution",
     "ReleasePolicy",
+    "ReleaseRow",
+    "ReleasesAsOfSpec",
     "ResidualDependence",
     "Restriction",
     "RestrictionResult",

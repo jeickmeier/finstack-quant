@@ -29,8 +29,7 @@ point-in-time snapshot uses the latest
 eligible scalar release per entity, series and quarter. Preserve original
 release IDs and positions. Keep guidance separate from observations since
 a budget can cover a future target. Use the latest visible guidance from
-the named provider. The replay
-processes decisions in chronological order. The quarterly seasonal
+the named provider. Process decisions in chronological order. The quarterly seasonal
 benchmark looks up exactly `period − 4`. If that year-ago value is still
 unpublished, the forecast is unavailable. This can happen at horizon four.
 For fitting, supply a window length in quarters or omit it to expand.
@@ -39,37 +38,26 @@ Use archived predictions from earlier decisions when reproducing
 For each archived forward forecast include both fiscal ends in the
 calendar. A forward decision after its origin quarter closed is invalid.
 Changing the ID cannot turn a duplicate scheduled attempt into new evidence.
-The replay looks up first or latest outcomes through the new cutoff.
+Look up first or latest outcomes through the new cutoff.
 
-The external model name `management` supplies the reference for
-`guidance_gap`. Keep the `base` economic path separate from named
-restrictions. Only `dynamic`, `pooled` and `within` take conditional
-paths directly. A combination also requires all its components to
-support the selected path. A constraint on a published current-quarter
-driver is invalid. If a valid scenario cannot be solved, retain the
-unrestricted path and other successful scenarios and report the failure.
+Keep the `base` economic path separate from named restrictions. Only
+[`predict_ardl` and `simulate_ardl`](24-dynamic-regression.md) take
+conditional paths directly. A constraint on a published current-quarter
+driver is invalid.
 
-## Direct quantile evidence
+## Composition
 
-For a direct quantile fit, fix the
-predictor lags visible at today's cutoff. When this cutoff equals the first
-filing day of the preceding target quarter, anchor each historical cutoff
-to the corresponding filing. Otherwise keep the same signed offset from
-the fiscal close. Carry the same cutoff-to-decision delay into each row.
-The historical decision must follow the prior close and precede first
-publication of the outcome. Forward decisions must also occur by the
-origin close. A July 10 filing review cannot train a June 30 forward
-forecast even if the outcome is still unpublished.
+No function runs the whole schedule. The caller loops over the decisions and
+composes the kernels: select the visible releases, estimate pending macro
+quarters with [`nowcast`](25-bridge-nowcasts.md), project them with
+[`conditional_var`](26-conditional-paths.md), fit and project the borrower
+equation, [combine](29-forecast-attribution.md), then
+[evaluate](19-forecast-tests.md). Carry each issued forecast forward as the
+archive for later weights. Record a decision that yields no forecast as a
+missing value with its reason.
 
-`DecisionResult.source_ids` identifies the current snapshot. The
-`direct` evidence on each fitted horizon separately identifies the
-feature vintages available at each historical cutoff and the outcomes
-known by today's cutoff. Resolve the zero-based indices in `features`,
-`labels`, `current` and any filing anchors through `release_ids` and look
-up those IDs in the original release archive. An absent ID prevents
-reconstruction. Keep the original calendar positions in `calendar_rows`
-when aligning bootstrap clusters. Omitted historical origins have a
-reason at their original position in `exclusions`.
+`nowcast` reports the release IDs behind each equation in
+`rows[].equations[].source_ids`, and `observed_id` for a released value.
 
 ## Evaluation and checks
 

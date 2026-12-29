@@ -58,6 +58,7 @@ const EXPORTED_KEYS = [
   'constraintExposureMinimum',
   'constraintLabel',
   'creditAllocation',
+  'creditPolicies',
   'csrQuoteDelta',
   'excessReturns',
   'factorBrinsonAttribution',
@@ -179,6 +180,42 @@ test('creditAllocation rejects stale facilities and malformed requests', () => {
     (error) => error.kind === 'validation' && /unknown field/.test(error.message)
   );
   assert.throws(() => portfolio.creditAllocation(JSON.stringify(spec)), TypeError);
+});
+
+test('creditPolicies compares the ticket with simple rules', () => {
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual}`);
+  const spec = {
+    allocation: creditBook(),
+    incumbent: { B: 3_000_000 },
+    realized: { A: 0.07, B: -0.4 },
+  };
+  const result = assertStructured(portfolio.creditPolicies(spec), 'credit policies');
+  assert.deepEqual(portfolio.schema.validate('credit_policies.schema.json', result), []);
+  const names = result.policies.map((row) => row.policy);
+  assert.deepEqual(names, ['no_trade', 'equal', 'incumbent', 'recommended']);
+  const [noTrade, equal, incumbent, recommended] = result.policies;
+  const ticket = portfolio.creditAllocation(creditBook());
+  assert.deepEqual(noTrade.book, ticket.before);
+  assert.deepEqual(recommended.book, ticket.after);
+  near(equal.book.funded, 9_500_000);
+  assert.equal(incumbent.feasible, false);
+  assert.deepEqual(
+    incumbent.breaches.map((breach) => breach.limit),
+    ['parent_cap', 'stress_limit']
+  );
+  // 560k on A less 1.2m on B, less 3k of costs, plus 1.78m on cash.
+  near(incumbent.realized_return, 1_137_000);
+  near(noTrade.realized_return, 2_400_000);
+
+  const plain = portfolio.creditPolicies({ allocation: creditBook() });
+  assert.equal(plain.policies.length, 3);
+  assert.equal(plain.policies[0].realized_return, null);
+  for (const bad of [{ incumbent: { Z: 1 } }, { incumbent: { B: -1 } }, { unexpected: 1 }]) {
+    assert.throws(() => portfolio.creditPolicies({ allocation: creditBook(), ...bad }), {
+      kind: 'validation',
+    });
+  }
+  assert.throws(() => portfolio.creditPolicies(JSON.stringify(spec)), TypeError);
 });
 
 const allocationCases = JSON.parse(
