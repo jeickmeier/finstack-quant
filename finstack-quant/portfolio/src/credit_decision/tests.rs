@@ -404,6 +404,27 @@ fn equal_amounts_shrink_together_and_the_recommended_book_is_unchanged() {
 }
 
 #[test]
+fn equal_amounts_reach_a_limit_shared_by_many_facilities() {
+    // 950k of stress room over 1,000 new facilities at 10% gives 9.5k each.
+    let mut spec = policies();
+    let template = spec.allocation.positions[1].clone();
+    spec.allocation.positions = (0..1_000)
+        .map(|i| {
+            let mut p = template.clone();
+            p.id = format!("N{i}");
+            p.parent = format!("parent {i}");
+            p.minimum_ticket = 0.0;
+            p.stress_loss = 0.1;
+            p
+        })
+        .collect();
+    let result = credit_policies(&spec).unwrap();
+    let equal = policy(&result, AllocationPolicy::Equal);
+    close(equal.book.positions[1].funded, 9_500.0);
+    assert!(equal.feasible, "{:?}", equal.breaches);
+}
+
+#[test]
 fn equal_amounts_respect_each_shared_limit() {
     // 2m of room at the parent, shared by two new facilities.
     let mut spec = policies();

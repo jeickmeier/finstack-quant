@@ -104,7 +104,7 @@ fn is_new(p: &CreditOpportunity) -> bool {
 }
 
 /// Largest common amount for the new facilities that every limit allows.
-fn equal_amount(spec: &CreditAllocationSpec, opening: &CreditBook) -> f64 {
+fn equal_amount(spec: &CreditAllocationSpec, opening: &CreditBook) -> Result<f64> {
     let m = &spec.limits;
     let new = || {
         spec.positions
@@ -113,26 +113,31 @@ fn equal_amount(spec: &CreditAllocationSpec, opening: &CreditBook) -> f64 {
             .filter(|(p, _)| is_new(p))
     };
     // Exposure added to the whole book, or to one group, per unit of the amount.
-    let rate = |value: fn(&CreditOpportunity) -> f64| new().map(|(p, _)| value(p)).sum::<f64>();
+    // Summed as `measure` sums the book, so a limit is met exactly.
+    let rate = |value: fn(&CreditOpportunity) -> f64| neumaier_sum(new().map(|(p, _)| value(p)));
     let share = |same: fn(&CreditOpportunity, &CreditOpportunity) -> bool, p| {
         new().filter(|(q, _)| same(p, q)).count() as f64
     };
-    let count = rate(|_| 1.0);
+    let count = rate(|_| 1.0)?;
     let whole_book = [
         m.turnover_cap * spec.capital / count,
         capacity(opening.cash, m.cash_floor, count),
         capacity(
             m.loss_limit,
             opening.expected_loss,
-            rate(|p| p.expected_loss),
+            rate(|p| p.expected_loss)?,
         ),
-        capacity(m.stress_limit, opening.stress_loss, rate(|p| p.stress_loss)),
+        capacity(
+            m.stress_limit,
+            opening.stress_loss,
+            rate(|p| p.stress_loss)?,
+        ),
         capacity(
             m.committed_limit,
             opening.committed,
-            rate(|p| p.commitment_ratio),
+            rate(|p| p.commitment_ratio)?,
         ),
-        capacity(m.duration_limit, opening.duration, rate(|p| p.duration)) * spec.capital,
+        capacity(m.duration_limit, opening.duration, rate(|p| p.duration)?) * spec.capital,
     ];
     let facilities = new().flat_map(|(p, room)| {
         [
@@ -147,10 +152,10 @@ fn equal_amount(spec: &CreditAllocationSpec, opening: &CreditBook) -> f64 {
         .chain(facilities)
         .fold(f64::INFINITY, f64::min);
     // Dividing by a decimal rate can land just below an affordable minimum.
-    new()
+    Ok(new()
         .map(|(p, _)| p.minimum_ticket)
         .filter(|&least| amount < least && least - amount <= ROUNDING * least)
-        .fold(amount, f64::max)
+        .fold(amount, f64::max))
 }
 
 /// Compare the recommended ticket with simple policies on one opportunity set.
@@ -216,7 +221,7 @@ pub fn credit_policies(spec: &CreditPoliciesSpec) -> Result<CreditPolicies> {
         })
     };
 
-    let amount = equal_amount(book, &choice.before);
+    let amount = equal_amount(book, &choice.before)?;
     let closing: Vec<_> = book
         .positions
         .iter()
