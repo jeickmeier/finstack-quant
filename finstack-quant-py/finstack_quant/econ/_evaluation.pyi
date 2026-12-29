@@ -423,7 +423,8 @@ def releases_as_of(spec: ReleasesAsOfSpec) -> list[ReleaseRow]:
     ValueError
         The entity is blank; a name is blank or repeated; or the archive holds a
         blank label, a repeated source ID, a nonfinite value, inconsistent quarter
-        ends or two releases of one series and quarter on the same day.
+        ends or two releases of one series and quarter on the same day. Also when
+        the table of visible quarters by names exceeds the workspace limit.
 
     Examples
     --------

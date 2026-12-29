@@ -148,12 +148,12 @@ def test_quarterly_borrower_replay_records_every_attempt() -> None:
     # The Rust and JavaScript tests expect the same counts.
     assert Counter(row["model"] for row in forecasts if row["value"] is not None) == {
         "management": 39,
-        "seasonal": 51,
+        "seasonal": 39,
         "supplied": 5,
         "dynamic": 51,
         "arima": 51,
         "quantile": 50,
-        "equal": 39,
+        "equal": 36,
         "inverse_mse": 7,
     }
     # Independent seasonal OLS on conditional VAR means, in USD.

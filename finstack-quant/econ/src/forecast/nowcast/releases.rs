@@ -76,7 +76,8 @@ pub struct ReleaseRow {
 ///
 /// Rejects a blank entity, blank or repeated names, and an archive holding a
 /// blank label, a repeated source ID, a nonfinite value, inconsistent quarter
-/// ends or two releases of one series and quarter on the same day.
+/// ends or two releases of one series and quarter on the same day. Also rejects
+/// a request whose table of visible quarters by names exceeds the workspace limit.
 ///
 /// # Examples
 ///
@@ -103,12 +104,12 @@ pub struct ReleaseRow {
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn releases_as_of(spec: &ReleasesAsOfSpec) -> Result<Vec<ReleaseRow>> {
-    check_workspace(
-        spec.releases
-            .len()
-            .saturating_add(spec.names.len())
-            .saturating_mul(32),
-    )?;
+    let selection = spec
+        .releases
+        .len()
+        .saturating_add(spec.names.len())
+        .saturating_mul(32);
+    check_workspace(selection)?;
     if spec.entity.trim().is_empty() {
         return Err(Error::Validation(
             "Release selection requires a nonblank entity".into(),
@@ -131,13 +132,26 @@ pub fn releases_as_of(spec: &ReleasesAsOfSpec) -> Result<Vec<ReleaseRow>> {
             versions.entry((row.period, column)).or_default().push(row);
         }
     }
-    let width = spec.names.len();
-    let mut rows: BTreeMap<i32, ReleaseRow> = BTreeMap::new();
+    let mut visible = Vec::with_capacity(versions.len());
     for ((period, column), mut candidates) in versions {
         candidates.sort_unstable_by_key(|r| r.available);
-        let Some(latest) = latest_available(&candidates, spec.cutoff, |r| r.available) else {
-            continue;
-        };
+        if let Some(latest) = latest_available(&candidates, spec.cutoff, |r| r.available) {
+            visible.push((period, column, latest));
+        }
+    }
+    // Every visible quarter gets a full row, however few of its cells are filled.
+    let width = spec.names.len();
+    let quarters = visible.chunk_by(|a, b| a.0 == b.0).count();
+    let cell = size_of::<Option<f64>>() + size_of::<Option<String>>() + size_of::<Option<i32>>();
+    let id_bytes = visible.iter().map(|(_, _, r)| r.id.len()).sum::<usize>();
+    let output = quarters
+        .saturating_mul(width)
+        .saturating_mul(cell)
+        .saturating_add(id_bytes)
+        .div_ceil(size_of::<f64>());
+    check_workspace(selection.saturating_add(output))?;
+    let mut rows: BTreeMap<i32, ReleaseRow> = BTreeMap::new();
+    for (period, column, latest) in visible {
         let row = rows.entry(period).or_insert_with(|| ReleaseRow {
             period,
             values: vec![None; width],
@@ -266,6 +280,25 @@ mod tests {
             assert_eq!(releases_as_of(&spec).unwrap()[1].values[1], Some(expected));
         }
         spec.cutoff = 59;
+        assert_eq!(releases_as_of(&spec).unwrap(), []);
+    }
+
+    #[test]
+    fn sparse_archives_with_an_oversized_dense_table_are_rejected() {
+        let mut spec = ReleasesAsOfSpec {
+            releases: (0..10_000)
+                .map(|i| release(&format!("fcf-{i}"), "fcf", i, 0, 1.0))
+                .collect(),
+            entity: "Juniper Packaging".into(),
+            names: (0..10_000).map(|i| format!("series-{i}")).collect(),
+            last: 10_000,
+            cutoff: 100,
+        };
+        spec.names[0] = "fcf".into();
+        let error = releases_as_of(&spec).unwrap_err().to_string();
+        assert!(error.contains("workspace exceeds"), "{error}");
+        // Only quarters visible at the cutoff count towards the limit.
+        spec.cutoff = -1;
         assert_eq!(releases_as_of(&spec).unwrap(), []);
     }
 

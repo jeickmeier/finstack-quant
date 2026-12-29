@@ -156,6 +156,12 @@ def _plan(plan, provider):
     return {"value": plan["values"][column], "issued": plan["available"][column]}
 
 
+def _year_ago(filed, ids, base):
+    if base not in filed:
+        return {"value": None, "reason": "No year-ago filing published by the cutoff"}
+    return {"value": filed[base], "base_period": base, "base_id": ids[base], "steps": 4}
+
+
 def _combine(archive, day, item, combination, forecasts, issued):
     """Weight the components on earlier decisions whose outcomes are visible now."""
     models = combination["models"]
@@ -232,10 +238,8 @@ def replay(archive, decisions, simulation, schedule=(), forecasts=()):
                 "cutoff": day["cutoff"],
             }
             base = {"base_period": last, "base_id": seen["filing_ids"][last], "steps": period - last}
-            season = next(p for p in (period - 4, period - 8) if p in filed)
-            season_base = {"base_period": season, "base_id": seen["filing_ids"][season], "steps": period - season}
             attempts = {provider: _plan(seen["plans"].get(period), provider) for provider in PROVIDERS}
-            attempts["seasonal"] = {"value": filed[season], **season_base}
+            attempts["seasonal"] = _year_ago(filed, seen["filing_ids"], period - 4)
             for model, path in paths.items():
                 attempts[model] = {**path.get(period, path), **base}
             attempts["quantile"] = {**_attempt(lambda day=day, horizon=horizon: _quantile(archive, day, horizon)), **base}

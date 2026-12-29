@@ -216,11 +216,11 @@ fn every_attempt_is_recorded() {
     let expected = [
         ("arima", 51),
         ("dynamic", 51),
-        ("equal", 39),
+        ("equal", 36),
         ("inverse_mse", 7),
         ("management", 39),
         ("quantile", 50),
-        ("seasonal", 51),
+        ("seasonal", 39),
         ("supplied", 5),
     ];
     assert_eq!(issued, BTreeMap::from(expected));

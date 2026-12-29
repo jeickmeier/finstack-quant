@@ -552,10 +552,6 @@ pub fn replay(
             let direct = direct_quantile(archive, day, horizon);
             let seen = archive.at(day.cutoff)?;
             let last = *seen.filed.keys().next_back().ok_or("no filed cash flow")?;
-            let season = [period - 4, period - 8]
-                .into_iter()
-                .find(|p| seen.filed.contains_key(p))
-                .ok_or("no filing for the same season")?;
             let based = |point: ForecastPoint, base: i32| -> Result<ForecastPoint> {
                 Ok(ForecastPoint {
                     base_period: Some(base),
@@ -569,13 +565,16 @@ pub fn replay(
             for model in &models {
                 let mut issue_day = day.cutoff;
                 let point = match model.as_str() {
-                    "seasonal" => based(
-                        ForecastPoint {
-                            value: Some(seen.filed[&season]),
-                            ..ForecastPoint::default()
-                        },
-                        season,
-                    )?,
+                    "seasonal" => match seen.filed.get(&(period - 4)) {
+                        Some(&value) => based(
+                            ForecastPoint {
+                                value: Some(value),
+                                ..ForecastPoint::default()
+                            },
+                            period - 4,
+                        )?,
+                        None => failed("No year-ago filing published by the cutoff"),
+                    },
                     "dynamic" | "arima" => {
                         let point = match &paths[model.as_str()] {
                             Ok(path) => path[&period].clone(),

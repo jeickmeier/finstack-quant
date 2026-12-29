@@ -102,7 +102,7 @@ pub fn conditional_var(
 /// has no row, and a series missing from a quarter is null in that row.
 /// @param spec - `ReleasesAsOfSpec`: unsorted dated `releases` of any entity and series, the `entity` to select, distinct series `names` in output column order, inclusive last fiscal quarter ordinal `last` and inclusive information `cutoff` in whole days since 1970-01-01.
 /// @returns One row per quarter in increasing order. `values` (in series units), source `ids` and publication days `available` follow `names`, with null where nothing was published by the cutoff.
-/// @throws Error - Throws for a blank entity, blank or repeated names, and archives with blank labels, repeated source IDs, nonfinite values, inconsistent quarter ends or two releases of one series and quarter on the same day.
+/// @throws Error - Throws for a blank entity, blank or repeated names, and archives with blank labels, repeated source IDs, nonfinite values, inconsistent quarter ends or two releases of one series and quarter on the same day. Also throws when the table of visible quarters by names exceeds the workspace limit.
 /// @example
 /// ```ts
 /// import { econ } from "finstack-quant-wasm";

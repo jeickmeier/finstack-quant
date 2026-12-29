@@ -253,7 +253,6 @@ export function replay(archive, decisions, simulation, earlier = { schedule: [],
         decision: day.decision,
         cutoff: day.cutoff,
       };
-      const season = [period - 4, period - 8].find((p) => seen.filed.has(p));
       const base = (p) => ({
         base_period: p,
         base_id: seen.filingIds.get(p),
@@ -261,7 +260,9 @@ export function replay(archive, decisions, simulation, earlier = { schedule: [],
       });
       const attempts = {
         ...Object.fromEntries(providers.map((p) => [p, planned(seen.plans.get(period), p)])),
-        seasonal: { value: seen.filed.get(season), ...base(season) },
+        seasonal: seen.filed.has(period - 4)
+          ? { value: seen.filed.get(period - 4), ...base(period - 4) }
+          : { value: null, reason: 'No year-ago filing published by the cutoff' },
         dynamic: { ...at(dynamic, period), ...base(last) },
         arima: { ...at(univariate, period), ...base(last) },
         quantile: { ...attempt(() => directQuantile(archive, day, horizon)), ...base(last) },

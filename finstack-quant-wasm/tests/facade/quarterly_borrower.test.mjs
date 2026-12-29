@@ -228,12 +228,12 @@ test('Juniper borrower forecast keeps scenarios, guidance and published outcomes
   }
   assert.deepEqual(issued, {
     management: 39,
-    seasonal: 51,
+    seasonal: 39,
     supplied: 5,
     dynamic: 51,
     arima: 51,
     quantile: 50,
-    equal: 39,
+    equal: 36,
     inverse_mse: 7,
   });
   assert.deepEqual(report.first_errors_usd, { management: 6e6, seasonal: 8e6, supplied: 2e6 });

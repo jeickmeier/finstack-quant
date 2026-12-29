@@ -195,17 +195,18 @@ Unavailable attempts stay in the record with their reason.
 
 | Model | Issued | Unavailable |
 | --- | ---: | --- |
-| Seasonal, dynamic, ARIMA | 131 each | None |
+| Dynamic, ARIMA | 131 each | None |
+| Seasonal | 99 | 32, every target four quarters ahead, with no year-ago filing published by the cutoff |
 | Management | 99 | 32 with no guidance published by the cutoff |
 | Supplied challenger | 5 | 126 with no estimate published by the cutoff |
 | Quantile | 130, of which 3 crossed | 1 with no comparable history, on 4 November 2025 |
-| Equal weights | 99 | 32 without management guidance |
-| Inverse MSE | 62 | 32 without management guidance, 37 with fewer than 8 matched decisions |
+| Equal weights | 91 | 40 without management guidance, the seasonal value or both |
+| Inverse MSE | 62 | 40 without management guidance, the seasonal value or both, 29 with fewer than 8 matched decisions |
 
 Errors use the latest published outcome at 6 March 2026 and the quarter-end
 reviews that every model except the supplied challenger could forecast.
-Amounts are USD millions. Management guidance never reaches four quarters
-ahead, so that horizon has no common sample.
+Amounts are USD millions. The seasonal benchmark is never available four
+quarters ahead, so that horizon has no common sample.
 
 | Mean absolute error | Current quarter | 1 ahead | 2 ahead |
 | --- | ---: | ---: | ---: |
