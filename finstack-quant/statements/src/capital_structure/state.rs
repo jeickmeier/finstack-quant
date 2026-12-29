@@ -5,20 +5,24 @@
 //! sequential evaluation and is therefore the runtime counterpart to the
 //! static [`WaterfallSpec`](super::WaterfallSpec).
 
-use crate::capital_structure::CashflowBreakdown;
 use crate::capital_structure::principal::{
     PeriodPrincipalFlows, PrincipalAllocation, PrincipalClaim,
 };
+use crate::capital_structure::{CashflowBreakdown, LoanPricingChange, LoanPricingSource};
 use crate::error::Result;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Period};
+use finstack_quant_core::decimal::decimal_to_f64_nearest;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::fixed_income::loan_terms::{
-    CouponElection, MarginStep, PrincipalPosting, ProceedsSource,
+    CouponElection, FeeStep, MarginStep, PrincipalPosting, ProceedsSource,
 };
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use rust_decimal::Decimal;
+
+/// A debt or hedge instrument as the capital-structure runtime holds it.
+pub(crate) type Debt = std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument>;
 
 /// Period-level enforcement flags derived from uncured covenant breaches.
 #[derive(Debug, Clone, Default)]
@@ -29,8 +33,8 @@ pub(crate) struct ActiveCovenantFlags {
     pub(crate) covenant_sweep_floor: f64,
     /// Active covenant cash-trap fractions keyed by optional target reserve id.
     pub(crate) trapped_reserves: IndexMap<Option<String>, f64>,
-    /// Currently active covenant penalty margin (in basis points) applied per instrument id.
-    pub(crate) active_rate_penalties: IndexMap<String, Decimal>,
+    /// Whether an uncured breach with the `Default` consequence is enforced.
+    pub(crate) default: bool,
 }
 
 /// Capital structure state tracking for dynamic evaluation.
@@ -39,7 +43,7 @@ pub(crate) struct ActiveCovenantFlags {
 ///
 /// This state is mutated by the waterfall engine during sequential evaluation
 /// and is therefore the runtime counterpart to the static [`WaterfallSpec`](super::WaterfallSpec).
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CapitalStructureState {
     /// Opening balances by instrument ID at the start of the current period
     pub(crate) opening_balances: IndexMap<String, Money>,
@@ -93,6 +97,9 @@ pub(crate) struct CapitalStructureState {
     /// close. The owner recompiles the schedule from its terms and this ledger.
     pub(crate) postings: IndexMap<String, Vec<PrincipalPosting>>,
 
+    /// Unamortized discount and upfront fees per term loan and revolver.
+    pub(crate) oid: IndexMap<String, crate::capital_structure::oid::OidLedger>,
+
     /// Dated current-period claims, supplied by market-aware evaluation or
     /// explicitly by callers allocating schedules with separate cash dates.
     pub(crate) period_principal_flows: IndexMap<String, PeriodPrincipalFlows>,
@@ -100,8 +107,16 @@ pub(crate) struct CapitalStructureState {
     /// Live reserve account balances carried across periods (keyed by `ReserveSpec::id`).
     pub(crate) reserve_balances: IndexMap<String, Money>,
 
-    /// Dynamic margin steps applied per instrument (covenant step-ups and PIK toggle steps).
+    /// Dynamic margin steps applied per instrument (pricing grids, default
+    /// interest and covenant step-ups).
     pub(crate) margin_steps: IndexMap<String, Vec<MarginStep>>,
+
+    /// Dynamic commitment-fee steps applied per revolver by pricing grids.
+    pub(crate) fee_steps: IndexMap<String, Vec<FeeStep>>,
+
+    /// Margin and commitment fee each source last set on an instrument, in
+    /// basis points over its own terms. The steps above hold the differences.
+    pub(crate) pricing_levels: IndexMap<(String, LoanPricingSource), (Decimal, Decimal)>,
 
     /// Active dynamic draw-stop date per instrument.
     pub(crate) draw_stops: IndexMap<String, Date>,
@@ -112,6 +127,18 @@ pub(crate) struct CapitalStructureState {
     /// Active waterfall/consequence enforcement flags from maintenance covenants.
     pub(crate) active_covenant_flags: ActiveCovenantFlags,
 
+    /// Replacement debt of a refinancing that has not been issued. It has no
+    /// balance and no cashflows.
+    pub(crate) unissued: IndexSet<String>,
+
+    /// Issued replacement debt with its final principal, in place of the
+    /// model's instrument, which states the maximum.
+    pub(crate) issued: IndexMap<String, Debt>,
+
+    /// Gate metric of each pending refinancing at the last period close, by
+    /// replacement id. Absent when the metric had no value.
+    pub(crate) gate_readings: IndexMap<String, f64>,
+
     /// Closed-loop maintenance covenant engine cloned atomically per path and period.
     pub(crate) covenant_engine: Option<finstack_quant_covenants::CovenantEngine>,
 }
@@ -120,6 +147,62 @@ impl CapitalStructureState {
     /// Create a new empty state.
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// Set the pricing `change.source` contributes to its instrument from
+    /// `change.effective_date`. Only the difference from its last level is
+    /// posted, so sources add up and each can end on its own.
+    ///
+    /// Returns the change, or `None` when the level is already in force.
+    pub(crate) fn set_pricing(
+        &mut self,
+        change: LoanPricingChange,
+    ) -> Result<Option<LoanPricingChange>> {
+        let id = &change.instrument_id;
+        let level = self
+            .pricing_levels
+            .entry((id.clone(), change.source))
+            .or_default();
+        let (Some(margin), Some(fee)) = (
+            change.margin_delta_bp.checked_sub(level.0),
+            change.commitment_fee_delta_bp.checked_sub(level.1),
+        ) else {
+            return Err(crate::error::Error::capital_structure(format!(
+                "pricing change of instrument '{id}' overflowed"
+            )));
+        };
+        *level = (change.margin_delta_bp, change.commitment_fee_delta_bp);
+        if !margin.is_zero() {
+            self.margin_steps
+                .entry(id.clone())
+                .or_default()
+                .push(MarginStep {
+                    date: change.effective_date,
+                    delta_bp: margin,
+                });
+        }
+        if !fee.is_zero() {
+            self.fee_steps.entry(id.clone()).or_default().push(FeeStep {
+                date: change.effective_date,
+                commitment_delta_bp: decimal_to_f64_nearest(fee),
+                usage_delta_bp: 0.0,
+                facility_delta_bp: 0.0,
+            });
+        }
+        Ok((!margin.is_zero() || !fee.is_zero()).then_some(change))
+    }
+
+    /// The model's instruments, with each issued replacement at its final
+    /// principal.
+    pub(crate) fn current_instruments(
+        &self,
+        instruments: &IndexMap<String, Debt>,
+    ) -> IndexMap<String, Debt> {
+        let mut current = instruments.clone();
+        for (id, issued) in &self.issued {
+            current.insert(id.clone(), std::sync::Arc::clone(issued));
+        }
+        current
     }
 
     /// Get opening balance for an instrument, defaulting to zero if not present.

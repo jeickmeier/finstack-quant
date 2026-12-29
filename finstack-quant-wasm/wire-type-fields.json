@@ -1127,6 +1127,8 @@
     "equity_distribution",
     "fx_conversions",
     "prepayments",
+    "pricing_changes",
+    "refinancings",
     "reporting_currency",
     "reserve_balances",
     "reserve_funding",
@@ -1147,8 +1149,11 @@
   "CapitalStructureSpec": [
     "covenants",
     "debt_instruments",
+    "default_rate",
     "fx_policy",
     "meta",
+    "pricing_grids",
+    "refinancings",
     "reporting_currency",
     "waterfall"
   ],
@@ -1326,7 +1331,10 @@
     "interest_income_cash",
     "lc_outstanding",
     "mandatory_prepayment",
+    "oid_amortization",
+    "oid_write_off",
     "opening_balance",
+    "prepayment_premium",
     "principal_advance_reserve",
     "principal_arrears",
     "principal_payment",
@@ -1337,6 +1345,7 @@
     "scheduled_principal",
     "scheduled_principal_due",
     "sweep_prepayment",
+    "unamortized_oid",
     "undrawn_capacity",
     "voluntary_prepayment"
   ],
@@ -1615,6 +1624,9 @@
   ],
   "ChowTest": ["denominator_df", "df", "n_obs", "p_value", "split", "statistic"],
   "CirParams": ["kappa", "sigma", "theta"],
+  "ClaimLien": ["pool", "rank"],
+  "ClaimObligor": ["cap", "entity", "rank"],
+  "ClaimRecovery": ["amount", "id", "recovered", "recovery_rate", "shortfall", "sources"],
   "ClawbackSpec": ["holdback_decimal"],
   "ClearingStatus": [],
   "CliquetOption": [
@@ -1777,6 +1789,7 @@
   ],
   "CollateralEntry": [],
   "CollateralPiece": ["book_value", "collateral_type", "haircut"],
+  "CollateralPool": ["entity", "haircut", "id", "value"],
   "CollateralSpec": ["collateral_type", "instrument_id", "market_value_id", "quantity"],
   "CollateralType": [],
   "ColumnBasis": [],
@@ -2942,6 +2955,7 @@
   "DecompositionMethod": [],
   "DecompositionSpec": ["base", "breakdown", "current", "factors", "method"],
   "DefaultModelSpec": ["curve"],
+  "DefaultRateSpec": ["facilities", "margin_step_bp", "on_covenant_default"],
   "DefaultedValuation": [],
   "DeflatedSharpe": [
     "kurtosis",
@@ -3119,7 +3133,7 @@
     "scale",
     "spec"
   ],
-  "DistributionGateSpec": ["condition", "trap_sweep_facilities"],
+  "DistributionGateSpec": ["condition", "trap_sweep_facilities", "trap_sweep_price"],
   "DistributionParams": [
     "correlation",
     "correlation_with",
@@ -3315,6 +3329,7 @@
     "deductions",
     "facilities",
     "payment_lag_days",
+    "price",
     "step_down",
     "sweep_fraction"
   ],
@@ -3387,6 +3402,24 @@
     "trend"
   ],
   "Entity": ["id", "meta", "name", "tags"],
+  "EntityClaim": ["amount", "id", "liens", "obligors"],
+  "EntityOutcome": [
+    "administrative_cost",
+    "assets",
+    "id",
+    "paid_intercompany",
+    "paid_to_creditors",
+    "received",
+    "surplus"
+  ],
+  "EntityRecovery": [
+    "claims",
+    "distributable_value",
+    "entities",
+    "intercompany",
+    "outside_equity",
+    "total_recovered"
+  ],
   "EnvelopeError": [
     "available",
     "datum_index",
@@ -5333,6 +5366,8 @@
     "unavailable"
   ],
   "InstrumentType": [],
+  "IntercompanyClaim": ["amount", "borrower", "id", "lender", "rank"],
+  "IntercompanyRecovery": ["amount", "id", "recovered"],
   "InterestRateFuture": [
     "attributes",
     "compounding",
@@ -5838,6 +5873,14 @@
   "LoanCall": ["call_type", "date", "price_pct_of_par"],
   "LoanCallSchedule": ["calls"],
   "LoanCallType": [],
+  "LoanPricingChange": [
+    "commitment_fee_delta_bp",
+    "effective_date",
+    "instrument_id",
+    "margin_delta_bp",
+    "source"
+  ],
+  "LoanPricingSource": [],
   "LocalProjectionSpec": ["rows", "spec"],
   "LocalVolGridKind": [],
   "LocalVolParams": ["q", "r", "surface"],
@@ -6265,6 +6308,7 @@
   "MigrationSimulator": ["generator", "horizon"],
   "MigrationSpec": ["as_of", "grades", "names", "ridge", "rows"],
   "MissingInput": ["id", "needs"],
+  "MissingMetric": [],
   "MissingMetricPolicy": [],
   "MissingValueCheck": ["required_nodes", "scope"],
   "MixedAlternative": ["criterion_gap", "issuer", "offset", "variance_ratio", "weight"],
@@ -7285,9 +7329,18 @@
   ],
   "PrepaymentApplicationOrder": [],
   "PrepaymentModelSpec": ["curve"],
-  "PrepaymentOutcome": ["carried", "kind", "paid", "requested", "unpaid"],
+  "PrepaymentOutcome": [
+    "carried",
+    "kind",
+    "not_callable",
+    "paid",
+    "premium",
+    "requested",
+    "unpaid"
+  ],
   "PrepaymentPenalty": ["kind"],
-  "PrepaymentSpec": ["amount", "facilities"],
+  "PrepaymentPrice": [],
+  "PrepaymentSpec": ["amount", "facilities", "price"],
   "PriceCurveKind": [],
   "PriceCurveOptions": [
     "baseDate",
@@ -7312,6 +7365,8 @@
   "PricingCapture": ["error", "events", "paths", "source", "streamed_paths", "tree"],
   "PricingEvent": ["continuation", "exercise", "kind", "step", "time", "value"],
   "PricingFlowSelection": ["currency", "date_convention", "node_id", "periods", "sign"],
+  "PricingGridSpec": ["delivery_days", "facilities", "metric", "missing_metric", "tiers"],
+  "PricingTier": ["commitment_fee_delta_bp", "margin_delta_bp", "max_threshold"],
   "PrimitiveAggregate": [
     "gross_measures",
     "gross_quantity",
@@ -7661,17 +7716,6 @@
   "Recipient": ["calculation", "id", "recipient_type", "weight"],
   "RecipientType": [],
   "ReconciliationReport": ["closure_error", "is_reconciled", "tolerance"],
-  "RecoveryAllocation": [
-    "collateral_recovery",
-    "deficiency",
-    "general_recovery",
-    "id",
-    "priority",
-    "recovery_rate",
-    "seniority",
-    "total_claim",
-    "total_recovery"
-  ],
   "RecoveryCaseResult": [
     "admin_costs",
     "case_name",
@@ -7685,21 +7729,15 @@
     "total_recovery_fraction",
     "tranches"
   ],
-  "RecoveryClaim": [
-    "accrued",
-    "collateral_haircut",
-    "collateral_value",
-    "id",
-    "penalties",
-    "principal",
-    "priority",
-    "seniority"
-  ],
   "RecoveryContribution": ["date", "native_pv", "pv"],
+  "RecoveryEntity": ["administrative_cost", "assets", "id", "owner"],
   "RecoveryEvidence": ["amount", "date", "source_id"],
   "RecoveryModelClass": ["prototype"],
   "RecoveryModelSpec": ["rate", "recovery_lag", "severity_vector"],
+  "RecoverySource": ["amount", "id", "kind"],
+  "RecoverySourceKind": [],
   "RecoverySpec": ["type"],
+  "RecoveryStructure": ["claims", "entities", "intercompany", "pools"],
   "RecoveryTrancheClaim": [
     "accrued_claim",
     "attachment_amount",
@@ -7719,12 +7757,6 @@
   ],
   "RecoveryValuationCase": ["name", "valuation"],
   "RecoveryWaterfallReport": ["as_of", "cases", "claims", "currency", "ltm_ebitda"],
-  "RecoveryWaterfallResult": [
-    "allocations",
-    "apr_satisfied",
-    "total_distributed",
-    "undistributed_estate"
-  ],
   "RecoveryWaterfallSpec": [
     "admin_cost_fraction",
     "cases",
@@ -7735,6 +7767,24 @@
     "summary_config"
   ],
   "ReferenceReturn": ["duration", "total_return"],
+  "RefinancingGate": ["limit", "metric"],
+  "RefinancingLimit": [],
+  "RefinancingOutcome": [
+    "date",
+    "fees",
+    "gate_value",
+    "issued",
+    "new_money",
+    "premium",
+    "principal_repaid",
+    "proceeds",
+    "replacement",
+    "retires",
+    "status",
+    "uncovered"
+  ],
+  "RefinancingSpec": ["gate", "new_money", "replacement", "retires"],
+  "RefinancingStatus": [],
   "RegimeFit": [
     "coefficients",
     "durations",
@@ -7905,6 +7955,7 @@
     "id",
     "opening_balance",
     "release_excess",
+    "sweep_trapped_price",
     "sweep_trapped_to",
     "target"
   ],
@@ -8684,6 +8735,7 @@
   "StatementEvalStats": ["eval_time_ms", "num_nodes", "num_periods", "parallel", "warnings"],
   "StatementProceedsSweepSpec": [
     "facilities",
+    "price",
     "proceeds_expression",
     "reinvestment_expression",
     "rule"

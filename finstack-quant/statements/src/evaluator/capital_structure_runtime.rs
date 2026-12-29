@@ -6,17 +6,16 @@
 
 use super::engine::PeriodEval;
 use super::{EvaluationContext, Evaluator};
+use crate::capital_structure::{LoanPricingChange, LoanPricingSource};
 use crate::error::Result;
 use crate::evaluator::DependencyGraph;
 use crate::types::{FinancialModelSpec, NodeId};
 use finstack_quant_core::dates::{Date, Period, PeriodId};
 use finstack_quant_core::money::Money;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use std::collections::HashSet;
-use std::sync::Arc;
 
-pub(super) type Instruments =
-    IndexMap<String, Arc<dyn finstack_quant_valuations::instruments::Instrument>>;
+pub(super) type Instruments = IndexMap<String, crate::capital_structure::Debt>;
 
 /// Capital-structure inputs of [`Evaluator::evaluate_period_dynamic`].
 pub(crate) struct CapitalStructureRun<'a> {
@@ -99,10 +98,33 @@ impl Evaluator {
         let mut staged_state = committed_state.clone();
         let cs_state = &mut staged_state;
 
+        // New debt is decided before anything else in the period, on metrics of
+        // the period before.
+        let refinancings = model
+            .capital_structure
+            .as_ref()
+            .map_or(&[][..], |spec| spec.refinancings.as_slice());
+        let refinanced = super::refinancing::refinance(
+            cs_state,
+            refinancings,
+            instruments,
+            period,
+            (market_ctx, as_of),
+        )?;
+        let instruments = &cs_state.current_instruments(instruments);
+
         let ContractualFlows {
-            flows: contractual_flows,
+            flows: mut contractual_flows,
             distress: distress_cash,
         } = compute_contractual_flows(instruments, cs_state, period, market_ctx, as_of)?;
+        for outcome in refinanced
+            .iter()
+            .filter(|outcome| outcome.premium.amount() != 0.0)
+        {
+            if let Some(retired) = contractual_flows.get_mut(&outcome.retires) {
+                retired.prepayment_premium = Some(outcome.premium);
+            }
+        }
         let mut waterfall_warnings = Vec::new();
 
         let fx_ctx = build_fx_context(model, market_ctx, period)?;
@@ -130,15 +152,16 @@ impl Evaluator {
             // The debt ledger and the schedules the owners rebuild from
             // this period's principal changes live on the staged state, so
             // they commit together or not at all.
-            let runtime_meta = build_waterfall_runtime_meta(
+            let mut runtime_meta = build_waterfall_runtime_meta(
                 instruments,
                 &contractual_flows,
                 cs_state,
                 period,
-                as_of,
-                model.capital_structure_currency()?,
+                (market_ctx, as_of),
+                (waterfall_spec, model.capital_structure_currency()?),
             )?;
-            let waterfall_result = crate::capital_structure::waterfall::execute_waterfall(
+            runtime_meta.refinancings.clone_from(&refinanced);
+            let mut waterfall_result = crate::capital_structure::waterfall::execute_waterfall(
                 context,
                 waterfall_spec,
                 cs_state,
@@ -155,6 +178,13 @@ impl Evaluator {
                     postings: &waterfall_result.postings,
                     pik_request: waterfall_result.pik_request,
                 },
+            )?;
+            write_off_prepaid_discount(
+                cs_state,
+                instruments,
+                period,
+                &waterfall_result.postings,
+                &mut waterfall_result.flows,
             )?;
 
             merge_updated_flows(&mut cs_cashflows, &waterfall_result.flows, period_id);
@@ -204,31 +234,80 @@ impl Evaluator {
             )?;
         }
 
+        // All statement and `cs.*` values of the period are final. Covenant
+        // consequences and loan pricing read them here and act from the next
+        // period, so same-period DAG acyclicity is preserved.
+        let mut breaches = Vec::new();
+        let mut pricing_changes = Vec::new();
+        if let Some(cs_spec) = &model.capital_structure {
+            let mut changed = IndexSet::new();
+            if let Some(covenants_spec) = &cs_spec.covenants {
+                let enforced = evaluate_and_enforce_covenants(
+                    cs_state,
+                    covenants_spec,
+                    instruments,
+                    (context, self.node_value_types.as_ref()),
+                    period,
+                )?;
+                breaches = enforced.breaches;
+                pricing_changes = enforced.pricing_changes;
+                changed = enforced.changed_instruments;
+            }
+            let forecast_start = model
+                .periods
+                .iter()
+                .find(|period| !period.is_actual())
+                .map(Period::get_start);
+            pricing_changes.extend(super::loan_pricing::update_loan_pricing(
+                cs_state,
+                cs_spec,
+                instruments,
+                context,
+                period,
+                forecast_start,
+            )?);
+            changed.extend(
+                pricing_changes
+                    .iter()
+                    .map(|change| change.instrument_id.clone()),
+            );
+            for instrument_id in changed {
+                if let Some(instrument) = instruments.get(&instrument_id)
+                    && !cs_state.unissued.contains(&instrument_id)
+                {
+                    let schedule = rebuild_instrument_schedule(
+                        cs_state,
+                        &instrument_id,
+                        instrument.as_ref(),
+                        market_ctx,
+                        as_of,
+                    )?;
+                    cs_state.residual_schedules.insert(instrument_id, schedule);
+                }
+            }
+        }
+
+        super::refinancing::read_gates(cs_state, refinancings, context)?;
+
         let mut period_cs_cashflows = context
             .capital_structure_cashflows
             .take()
             .unwrap_or_default();
+        if !breaches.is_empty() {
+            period_cs_cashflows
+                .covenant_breaches
+                .insert(period_id, breaches);
+        }
+        if !pricing_changes.is_empty() {
+            period_cs_cashflows
+                .pricing_changes
+                .insert(period_id, pricing_changes);
+        }
 
-        // Post-Pass-2 closed-loop maintenance covenant evaluation.
-        // All statement and `cs.*` metrics for this period are final; any
-        // consequences take effect starting at `period.get_end()` (period t + 1) so
-        // same-period DAG acyclicity is preserved.
-        if let Some(cs_spec) = &model.capital_structure
-            && let Some(covenants_spec) = &cs_spec.covenants
-        {
-            let breaches = evaluate_and_enforce_covenants(
-                cs_state,
-                covenants_spec,
-                instruments,
-                (context, self.node_value_types.as_ref()),
-                period,
-                (market_ctx, as_of),
-            )?;
-            if !breaches.is_empty() {
-                period_cs_cashflows
-                    .covenant_breaches
-                    .insert(period_id, breaches);
-            }
+        if !refinanced.is_empty() {
+            period_cs_cashflows
+                .refinancings
+                .insert(period_id, refinanced);
         }
 
         // The second `evaluate_nodes_in_order` pass re-evaluates cs-affected
@@ -249,20 +328,57 @@ fn build_waterfall_runtime_meta(
     contractual_flows: &IndexMap<String, crate::capital_structure::CashflowBreakdown>,
     cs_state: &crate::capital_structure::CapitalStructureState,
     period: &Period,
-    as_of: Date,
-    pool_currency: Option<finstack_quant_core::currency::Currency>,
+    (market_ctx, as_of): (
+        &finstack_quant_core::market_data::context::MarketContext,
+        Date,
+    ),
+    (waterfall_spec, pool_currency): (
+        &crate::capital_structure::WaterfallSpec,
+        Option<finstack_quant_core::currency::Currency>,
+    ),
 ) -> Result<crate::capital_structure::waterfall::WaterfallRuntimeMeta> {
-    use crate::capital_structure::waterfall::{InstrumentWaterfallMeta, WaterfallRuntimeMeta};
+    use crate::capital_structure::PrepaymentPrice;
+    use crate::capital_structure::waterfall::{
+        CallCost, InstrumentWaterfallMeta, WaterfallRuntimeMeta,
+    };
+    use finstack_quant_valuations::instruments::fixed_income::loan_terms::PrepaymentPurpose;
     use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
     use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
 
+    // A prepayment is paid at the period close.
+    let close = period.get_end() - time::Duration::days(1);
+    let prepayments = waterfall_spec.prepayments();
     let mut inst_meta = IndexMap::with_capacity(instruments.len());
     for (id, instrument) in instruments {
         let any = instrument.as_any();
-        let prepayment_eligible = if let Some(loan) = any.downcast_ref::<TermLoan>() {
-            loan.call_schedule.is_none()
-        } else {
-            any.downcast_ref::<RevolvingCredit>().is_some()
+        let loan = any.downcast_ref::<TermLoan>();
+        let prepayment_eligible = loan.is_some() || any.is::<RevolvingCredit>();
+        let has_principal = contractual_flows
+            .get(id)
+            .is_some_and(|flow| flow.debt_balance.amount() > 0.0);
+        let pays_call_price = prepayments.iter().any(|(_, terms)| {
+            terms.price == Some(PrepaymentPrice::CallSchedule) && terms.facilities.includes(id)
+        });
+        let call_cost = match (loan, cs_state.residual_schedules.get(id)) {
+            (Some(loan), Some(schedule)) if has_principal && pays_call_price => {
+                match loan.prepayment_price(
+                    schedule,
+                    market_ctx,
+                    close,
+                    PrepaymentPurpose::Ordinary,
+                ) {
+                    Ok(Some(price)) => match rust_decimal::Decimal::try_from(price) {
+                        Ok(price) => CallCost::Price(price),
+                        Err(error) => CallCost::Unavailable(error.to_string()),
+                    },
+                    Ok(None) => CallCost::NotCallable,
+                    Err(error) => CallCost::Unavailable(error.to_string()),
+                }
+            }
+            (Some(_), None) if has_principal && pays_call_price => {
+                CallCost::Unavailable("it has no residual schedule".to_string())
+            }
+            _ => CallCost::Price(rust_decimal::Decimal::ONE),
         };
         let (revolver_draw_capacity, revolver_repay_eligible) = if let Some(revolver) =
             any.downcast_ref::<RevolvingCredit>()
@@ -321,6 +437,7 @@ fn build_waterfall_runtime_meta(
             id.clone(),
             InstrumentWaterfallMeta {
                 prepayment_eligible,
+                call_cost,
                 revolver_draw_capacity,
                 revolver_repay_eligible,
             },
@@ -331,6 +448,7 @@ fn build_waterfall_runtime_meta(
         pool_currency,
         is_actual: period.is_actual(),
         instruments: inst_meta,
+        refinancings: Vec::new(),
     })
 }
 
@@ -419,6 +537,9 @@ fn settle_postings(
     if let (Some(pik), Some(request), false) = (pik_toggle, changes.pik_request, period.is_actual())
     {
         for election in &pik.elections {
+            if state.unissued.contains(&election.instrument_id) {
+                continue;
+            }
             let instrument = find(&election.instrument_id)?;
             let loan = instrument
                 .as_any()
@@ -590,9 +711,47 @@ fn settle_postings(
     Ok(())
 }
 
+/// Write off the unamortized discount of each term loan the waterfall prepaid.
+///
+/// A revolver repayment writes nothing off: its fee paid for the commitment,
+/// which remains. Runs after the postings have rebuilt the schedules.
+fn write_off_prepaid_discount(
+    state: &mut crate::capital_structure::CapitalStructureState,
+    instruments: &Instruments,
+    period: &Period,
+    postings: &IndexMap<String, Money>,
+    flows: &mut IndexMap<String, crate::capital_structure::CashflowBreakdown>,
+) -> Result<()> {
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+
+    for (instrument_id, delta) in postings {
+        let (Some(instrument), Some(schedule), Some(ledger), Some(breakdown)) = (
+            instruments.get(instrument_id),
+            state.residual_schedules.get(instrument_id),
+            state.oid.get_mut(instrument_id),
+            flows.get_mut(instrument_id),
+        ) else {
+            continue;
+        };
+        if !instrument.as_any().is::<TermLoan>() {
+            continue;
+        }
+        let ended = crate::capital_structure::oid::ended_on(
+            instrument.as_ref(),
+            schedule,
+            None,
+            breakdown.debt_balance,
+            period,
+        )
+        .is_some();
+        ledger.prepay(delta.checked_neg(), ended, breakdown)?;
+    }
+    Ok(())
+}
+
 /// Recompile one instrument's residual schedule using every dynamic adjustment
 /// currently recorded on `state`.
-fn rebuild_instrument_schedule(
+pub(super) fn rebuild_instrument_schedule(
     state: &crate::capital_structure::CapitalStructureState,
     instrument_id: &str,
     instrument: &dyn finstack_quant_valuations::instruments::Instrument,
@@ -613,6 +772,10 @@ fn rebuild_instrument_schedule(
             .margin_steps
             .get(instrument_id)
             .map_or(&[][..], Vec::as_slice),
+        fee_steps: state
+            .fee_steps
+            .get(instrument_id)
+            .map_or(&[][..], Vec::as_slice),
         draw_stop: state.draw_stops.get(instrument_id).copied(),
         accelerated_maturity: state.accelerated_maturities.get(instrument_id).copied(),
     };
@@ -622,6 +785,41 @@ fn rebuild_instrument_schedule(
         as_of,
         &adjustments,
     )
+}
+
+/// Start carrying an issued debt's contractual schedule and its discount ledger.
+/// Does nothing for a debt whose schedule is already carried.
+pub(super) fn open_schedule(
+    state: &mut crate::capital_structure::CapitalStructureState,
+    instrument_id: &str,
+    instrument: &dyn finstack_quant_valuations::instruments::Instrument,
+    period: &Period,
+    market_ctx: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: Date,
+) -> Result<()> {
+    if state.residual_schedules.contains_key(instrument_id) {
+        return Ok(());
+    }
+    let schedule = instrument.raw_cashflow_schedule(market_ctx, as_of)?;
+    if let Some(ledger) =
+        crate::capital_structure::oid::OidLedger::open(instrument, &schedule, period.get_start())?
+    {
+        state.oid.insert(instrument_id.to_string(), ledger);
+    }
+    state
+        .residual_schedules
+        .insert(instrument_id.to_string(), schedule);
+    Ok(())
+}
+
+/// What a period close's covenant tests recorded and changed.
+struct CovenantEnforcement {
+    /// Every breach recorded so far, cured or not.
+    breaches: Vec<finstack_quant_covenants::CovenantBreach>,
+    /// Rate increases imposed or lifted.
+    pricing_changes: Vec<LoanPricingChange>,
+    /// Instruments whose schedule the caller must rebuild.
+    changed_instruments: IndexSet<String>,
 }
 
 /// Evaluate maintenance covenants at period close after Pass 2 and apply any
@@ -635,11 +833,7 @@ fn evaluate_and_enforce_covenants(
         &IndexMap<crate::types::NodeId, crate::types::NodeValueType>,
     ),
     period: &Period,
-    (market_ctx, as_of): (
-        &finstack_quant_core::market_data::context::MarketContext,
-        Date,
-    ),
-) -> Result<Vec<finstack_quant_covenants::CovenantBreach>> {
+) -> Result<CovenantEnforcement> {
     use crate::capital_structure::CovenantStatementUnit;
     use crate::evaluator::value::Value;
     use crate::types::NodeValueType;
@@ -648,7 +842,6 @@ fn evaluate_and_enforce_covenants(
         CovenantConsequence, CovenantMetricId, CovenantMetricSource, CovenantValue,
         MaturityConflictRule, RateConflictRule, SweepConflictRule, TrackingScope,
     };
-    use finstack_quant_valuations::instruments::fixed_income::loan_terms::MarginStep;
     use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
     use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
     use rust_decimal::Decimal;
@@ -711,8 +904,14 @@ fn evaluate_and_enforce_covenants(
     }
 
     let Some(mut engine) = state.covenant_engine.take() else {
-        return Ok(Vec::new());
+        return Ok(CovenantEnforcement {
+            breaches: Vec::new(),
+            pricing_changes: Vec::new(),
+            changed_instruments: IndexSet::new(),
+        });
     };
+    let mut pricing_changes = Vec::new();
+    let mut changed_instruments = IndexSet::new();
     let close = crate::capital_structure::period_flows::period_snapshot_date(period);
     let source = ContextMetricSource {
         context,
@@ -806,6 +1005,7 @@ fn evaluate_and_enforce_covenants(
         }
 
         let mut block_distributions = false;
+        let mut in_default = false;
         let mut sweep_floor_dec = Decimal::ZERO;
         let mut apply_draw_stop = false;
         let mut trapped_reserves_dec: IndexMap<Option<String>, Decimal> = IndexMap::new();
@@ -816,6 +1016,7 @@ fn evaluate_and_enforce_covenants(
             for consequence in consequences {
                 match consequence {
                     CovenantConsequence::Default => {
+                        in_default = true;
                         block_distributions = true;
                         apply_draw_stop = true;
                     }
@@ -883,6 +1084,7 @@ fn evaluate_and_enforce_covenants(
             }
         }
 
+        state.active_covenant_flags.default = in_default;
         state.active_covenant_flags.block_distributions = block_distributions;
         state.active_covenant_flags.covenant_sweep_floor = decimal_to_f64_nearest(sweep_floor_dec);
         state.active_covenant_flags.trapped_reserves = trapped_reserves_dec
@@ -892,9 +1094,10 @@ fn evaluate_and_enforce_covenants(
 
         // Apply instrument-level adjustments (margin step-up, draw stops,
         // and accelerated maturity) to targeted loans and revolvers.
-        let mut changed_instruments: Vec<String> = Vec::new();
         for (instrument_id, instrument) in instruments {
-            if !spec.consequence_targets.includes(instrument_id) {
+            if !spec.consequence_targets.includes(instrument_id)
+                || state.unissued.contains(instrument_id)
+            {
                 continue;
             }
             let any = instrument.as_any();
@@ -919,32 +1122,15 @@ fn evaluate_and_enforce_covenants(
             }
 
             let mut changed = false;
-            let prev_penalty = state
-                .active_covenant_flags
-                .active_rate_penalties
-                .get(instrument_id)
-                .copied()
-                .unwrap_or(Decimal::ZERO);
-            let diff = desired_penalty_bp
-                .checked_sub(prev_penalty)
-                .ok_or_else(|| {
-                    crate::error::Error::capital_structure(format!(
-                        "covenant rate penalty delta overflowed for instrument '{instrument_id}'"
-                    ))
-                })?;
-            if !diff.is_zero() {
-                state
-                    .margin_steps
-                    .entry(instrument_id.clone())
-                    .or_default()
-                    .push(MarginStep {
-                        date: period.get_end(),
-                        delta_bp: diff,
-                    });
-                state
-                    .active_covenant_flags
-                    .active_rate_penalties
-                    .insert(instrument_id.clone(), desired_penalty_bp);
+            let rate_increase = state.set_pricing(LoanPricingChange {
+                instrument_id: instrument_id.clone(),
+                source: LoanPricingSource::Covenant,
+                effective_date: period.get_end(),
+                margin_delta_bp: desired_penalty_bp,
+                commitment_fee_delta_bp: Decimal::ZERO,
+            })?;
+            if let Some(change) = rate_increase {
+                pricing_changes.push(change);
                 changed = true;
             }
 
@@ -969,27 +1155,18 @@ fn evaluate_and_enforce_covenants(
             }
 
             if changed {
-                changed_instruments.push(instrument_id.clone());
-            }
-        }
-
-        for instrument_id in changed_instruments {
-            if let Some(instrument) = instruments.get(&instrument_id) {
-                let schedule = rebuild_instrument_schedule(
-                    state,
-                    &instrument_id,
-                    instrument.as_ref(),
-                    market_ctx,
-                    as_of,
-                )?;
-                state.residual_schedules.insert(instrument_id, schedule);
+                changed_instruments.insert(instrument_id.clone());
             }
         }
     }
 
-    let snapshot = engine.breach_history.clone();
+    let breaches = engine.breach_history.clone();
     state.covenant_engine = Some(engine);
-    Ok(snapshot)
+    Ok(CovenantEnforcement {
+        breaches,
+        pricing_changes,
+        changed_instruments,
+    })
 }
 
 pub(crate) fn resolve_opening_balance(
@@ -1017,9 +1194,11 @@ fn compute_contractual_flows(
     market_ctx: &finstack_quant_core::market_data::context::MarketContext,
     as_of: Date,
 ) -> Result<ContractualFlows> {
+    use crate::capital_structure::oid::ended_on;
     use crate::capital_structure::period_flows::{
         SuppliedSchedule, calculate_period_flows, is_debt_kind, period_distress_cash,
     };
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
 
     let mut flows = IndexMap::new();
     let mut distress = Vec::new();
@@ -1037,19 +1216,27 @@ fn compute_contractual_flows(
                 ))
             })?;
         let is_debt = is_debt_kind(instrument.key())?;
-        if is_debt && !cs_state.residual_schedules.contains_key(instrument_id) {
-            let schedule = instrument.raw_cashflow_schedule(market_ctx, as_of)?;
-            cs_state
-                .residual_schedules
-                .insert(instrument_id.clone(), schedule);
+        let unissued = cs_state.unissued.contains(instrument_id);
+        if is_debt && !unissued {
+            open_schedule(
+                cs_state,
+                instrument_id,
+                instrument.as_ref(),
+                period,
+                market_ctx,
+                as_of,
+            )?;
         }
         // A residual schedule is rebuilt from the instrument's own rows and
         // keeps their holder perspective.
-        let residual = cs_state
-            .residual_schedules
-            .get(instrument_id.as_str())
+        let nothing = unissued
+            .then(|| no_cashflows(opening_balance.currency()))
+            .transpose()?;
+        let residual = nothing
+            .as_ref()
+            .or_else(|| cs_state.residual_schedules.get(instrument_id.as_str()))
             .map(SuppliedSchedule::holder);
-        let (breakdown, closing_balance, _) = calculate_period_flows(
+        let (mut breakdown, closing_balance, _) = calculate_period_flows(
             instrument.as_ref(),
             period,
             opening_balance,
@@ -1072,6 +1259,22 @@ fn compute_contractual_flows(
             period,
         ));
         let residual = residual.map(|supplied| supplied.schedule);
+        if let (Some(schedule), Some(ledger)) = (residual, cs_state.oid.get_mut(instrument_id)) {
+            let ended = ended_on(
+                instrument.as_ref(),
+                schedule,
+                cs_state.accelerated_maturities.get(instrument_id).copied(),
+                closing_balance,
+                period,
+            );
+            ledger.amortize(period, ended, &mut breakdown)?;
+        } else if unissued && instrument.as_any().is::<TermLoan>() {
+            // The components exist from the start, so formulas may name them.
+            let zero = Money::zero(opening_balance.currency());
+            breakdown.oid_amortization = Some(zero);
+            breakdown.oid_write_off = Some(zero);
+            breakdown.unamortized_oid = Some(zero);
+        }
         // Every instrument has dated principal claims for the period: a
         // borrowing's scheduled repayments, and none for a hedge, whose
         // notional is not borrowed principal.
@@ -1084,6 +1287,19 @@ fn compute_contractual_flows(
         cs_state.set_closing_balance(instrument_id.to_string(), closing_balance);
     }
     Ok(ContractualFlows { flows, distress })
+}
+
+/// The schedule of debt that has not been issued.
+fn no_cashflows(
+    currency: finstack_quant_core::currency::Currency,
+) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+    Ok(CashFlowSchedule::from_flows(
+        Vec::new(),
+        Notional::par(0.0, currency)?,
+        finstack_quant_core::dates::DayCount::Act365F,
+        CashFlowMeta::default(),
+    )?)
 }
 
 /// Build the reporting-FX context for one period's `cs.*` totals.
@@ -1494,6 +1710,9 @@ mod fx_policy_tests {
             fx_policy: None,
             waterfall: None,
             covenants: None,
+            pricing_grids: Vec::new(),
+            default_rate: None,
+            refinancings: Vec::new(),
         });
 
         let market_ctx = MarketContext::new();

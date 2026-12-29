@@ -1740,6 +1740,10 @@
                   "amount": "20000000",
                   "currency": "USD"
                 },
+                "prepayment_premium": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
                 "principal_advance_reserve": {
                   "amount": "0",
                   "currency": "USD"
@@ -1832,6 +1836,10 @@
                 },
                 "opening_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "prepayment_premium": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "principal_advance_reserve": {
@@ -1928,6 +1936,10 @@
                   "amount": "20000000",
                   "currency": "USD"
                 },
+                "prepayment_premium": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
                 "principal_advance_reserve": {
                   "amount": "0",
                   "currency": "USD"
@@ -2020,6 +2032,10 @@
                 },
                 "opening_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "prepayment_premium": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "principal_advance_reserve": {
@@ -2120,6 +2136,10 @@
                 "amount": "20000000",
                 "currency": "USD"
               },
+              "prepayment_premium": {
+                "amount": "0",
+                "currency": "USD"
+              },
               "principal_advance_reserve": {
                 "amount": "0",
                 "currency": "USD"
@@ -2212,6 +2232,10 @@
               },
               "opening_balance": {
                 "amount": "20000000",
+                "currency": "USD"
+              },
+              "prepayment_premium": {
+                "amount": "0",
                 "currency": "USD"
               },
               "principal_advance_reserve": {
@@ -2308,6 +2332,10 @@
                 "amount": "20000000",
                 "currency": "USD"
               },
+              "prepayment_premium": {
+                "amount": "0",
+                "currency": "USD"
+              },
               "principal_advance_reserve": {
                 "amount": "0",
                 "currency": "USD"
@@ -2400,6 +2428,10 @@
               },
               "opening_balance": {
                 "amount": "20000000",
+                "currency": "USD"
+              },
+              "prepayment_premium": {
+                "amount": "0",
                 "currency": "USD"
               },
               "principal_advance_reserve": {
@@ -2499,6 +2531,10 @@
                   "amount": "20000000",
                   "currency": "USD"
                 },
+                "prepayment_premium": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
                 "principal_advance_reserve": {
                   "amount": "0",
                   "currency": "USD"
@@ -2591,6 +2627,10 @@
                 },
                 "opening_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "prepayment_premium": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "principal_advance_reserve": {
@@ -2687,6 +2727,10 @@
                   "amount": "20000000",
                   "currency": "USD"
                 },
+                "prepayment_premium": {
+                  "amount": "0",
+                  "currency": "USD"
+                },
                 "principal_advance_reserve": {
                   "amount": "0",
                   "currency": "USD"
@@ -2779,6 +2823,10 @@
                 },
                 "opening_balance": {
                   "amount": "20000000",
+                  "currency": "USD"
+                },
+                "prepayment_premium": {
+                  "amount": "0",
                   "currency": "USD"
                 },
                 "principal_advance_reserve": {

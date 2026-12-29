@@ -43,11 +43,11 @@ from finstack_quant.models.credit import (
     MertonModel,
     RatingFactorTable,
     ToggleExerciseModel,
+    entity_recovery,
     lgd,
     liability_management,
     migration,
     pd as pd_models,
-    recovery_waterfall,
     scoring,
 )
 from finstack_quant.models.factor import credit as factor_credit, risk as factor_risk
@@ -193,21 +193,31 @@ def _gbm(option_type: str) -> dict[str, Any]:
 GRADES = [("A", 0.01, 0.005), ("B", 0.10, 0.04), ("C", 1.0, 0.30)]
 TRANSITIONS = [[0.90, 0.08, 0.02], [0.10, 0.80, 0.10], [0.0, 0.0, 1.0]]
 GENERATOR = [[-0.10, 0.08, 0.02], [0.10, -0.20, 0.10], [0.0, 0.0, 0.0]]
-CLAIM_FIELDS = (
-    "id",
-    "seniority",
-    "priority",
-    "principal",
-    "accrued",
-    "penalties",
-    "collateral_haircut",
-    "collateral_value",
-)
-CLAIMS = [
-    dict(zip(CLAIM_FIELDS, ("secured", "senior_secured", 1, 100.0, 5.0, 0.0, 0.25, 60.0), strict=True)),
-    dict(zip(CLAIM_FIELDS, ("unsecured", "senior_unsecured", 2, 80.0, 0.0, 0.0, 0.0, None), strict=True)),
-    dict(zip(CLAIM_FIELDS, ("junior", "subordinated", 3, 50.0, 0.0, 1.0, 0.0, None), strict=True)),
-]
+
+
+def _usd(amount: str) -> dict[str, str]:
+    return {"amount": amount, "currency": "USD"}
+
+
+# A term loan with a pledged plant and a guarantee, notes at the holding company
+# and an intercompany loan. The same structure is in `models_parity.test.mjs`.
+RECOVERY_STRUCTURE = {
+    "entities": [
+        {"id": "HoldCo", "assets": _usd("10")},
+        {"id": "OpCo", "assets": _usd("60"), "administrative_cost": _usd("5"), "owner": "HoldCo"},
+    ],
+    "pools": [{"id": "plant", "entity": "OpCo", "value": _usd("50"), "haircut": 0.2}],
+    "claims": [
+        {
+            "id": "term loan",
+            "amount": _usd("100"),
+            "liens": [{"pool": "plant", "rank": 1}],
+            "obligors": [{"entity": "OpCo", "rank": 1}, {"entity": "HoldCo", "rank": 1, "cap": _usd("50")}],
+        },
+        {"id": "notes", "amount": _usd("50"), "obligors": [{"entity": "HoldCo", "rank": 1}]},
+    ],
+    "intercompany": [{"id": "upstream", "lender": "HoldCo", "borrower": "OpCo", "amount": _usd("40"), "rank": 1}],
+}
 # The same workout model and scoring inputs are in `models_parity.test.mjs`.
 WORKOUT = {
     "collateral": [{"collateral_type": "real_estate", "book_value": 800_000.0, "haircut": 0.3}],
@@ -562,9 +572,7 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
             _json(scoring.credit_score_report({"model": "zmijewski_score", "input": ZMIJEWSKI})),
             _json(scoring.credit_score_report({"model": "altman_z_score", "input": ALTMAN_Z})),
         ],
-        "recovery_waterfall": lambda: _json(
-            recovery_waterfall.allocate_recovery(120.0, [recovery_waterfall.RecoveryClaim(**claim) for claim in CLAIMS])
-        ),
+        "entity_recovery": lambda: _json(entity_recovery.entity_recovery(RECOVERY_STRUCTURE)),
         "migration.scale": lambda: [
             migration.RatingScale.standard().n_states,
             migration.RatingScale.notched().n_states,
@@ -1287,8 +1295,6 @@ def test_credit_authoring_rejects_nonfinite_fields_before_json(bad: float) -> No
         correlation.PortfolioLossConfig(100, 42, bad, correlation.CopulaSpec.gaussian())
     with pytest.raises(ValueError, match="finite"):
         pd_models.MasterScaleGrade("BBB", 0.01, bad)
-    with pytest.raises(ValueError, match="finite"):
-        recovery_waterfall.RecoveryClaim(**{**CLAIMS[0], "collateral_value": bad})
     for make, fields in [
         (scoring.AltmanZScoreInput, ALTMAN_Z),
         (scoring.AltmanZPrimeInput, ALTMAN_Z_PRIME),
@@ -1302,7 +1308,6 @@ def test_credit_authoring_rejects_nonfinite_fields_before_json(bad: float) -> No
         correlation.CreditExposure("firm", 100.0, 0.05, 0.4, [0.1]),
         correlation.PortfolioLossConfig(100, 42, 0.99, correlation.CopulaSpec.gaussian()),
         pd_models.MasterScaleGrade("BBB", 0.01, 0.005),
-        recovery_waterfall.RecoveryClaim(**CLAIMS[1]),
         scoring.ZmijewskiInput(**ZMIJEWSKI),
     ):
         assert pickle.loads(pickle.dumps(value)).to_json() == value.to_json()  # noqa: S301 - local round trip

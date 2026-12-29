@@ -183,6 +183,7 @@ impl<'a> CashflowEngine<'a> {
             super::super::schedule_projection::build_payment_periods_to(
                 self.facility,
                 revolving_end,
+                revolving_end,
             )?
         } else {
             self.payment_periods.clone()
@@ -475,12 +476,7 @@ impl<'a> CashflowEngine<'a> {
                                             "forward curve required for floating rate".into(),
                                         )
                                     })?;
-                                    self.term_index_rate(
-                                        spec,
-                                        fwd.as_ref(),
-                                        &phase1_periods,
-                                        reset_effective,
-                                    )?
+                                    self.term_index_rate(spec, fwd.as_ref(), reset_effective)?
                                 }
                             };
                             projected_fixings.push(
@@ -752,7 +748,8 @@ impl<'a> CashflowEngine<'a> {
 
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(converted_balance, conversion, self.effective_maturity)
+            .principal(converted_balance, conversion, self.facility.maturity)
+            .early_end(self.effective_maturity)
             .principal_exchange(PrincipalExchange::InitialAndFinal)
             .amortization(term_out.amortization.clone());
 
@@ -785,7 +782,8 @@ impl<'a> CashflowEngine<'a> {
         {
             if step.date <= conversion {
                 base_delta_bp += step.delta_bp;
-            } else if step.date <= self.effective_maturity {
+            } else if step.date <= self.facility.maturity {
+                // Also after an early end: these rates size a level payment.
                 *post_deltas.entry(step.date).or_default() += step.delta_bp;
             }
         }

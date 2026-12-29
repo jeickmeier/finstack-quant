@@ -1,6 +1,6 @@
 # STATEMENTS-CAPITAL-001: Instrument construction and supported capital-structure domains
 
-**Decision status:** Accepted for opt-in waterfall prepayments and explicit bond and swap construction (2026-11-15).
+**Decision status:** Accepted for opt-in waterfall prepayments and explicit bond and swap construction (2026-11-15); call prices amended 2026-12-29.
 **Implementation status:** The accepted prepayment contract is enforced by the default stack, waterfall validation and capital-structure validation. The Statements construction helpers `add_bond`, `add_bond_with_convention`, `add_swap` and `add_swap_with_conventions`, their Python and WASM counterparts and their parameter types and schemas are removed (2026-11-17); every caller builds the canonical Valuations instrument and attaches it through `add_debt` or `addDebt`. The sections below describe the implementation audited before reconciliation.
 **Validation status:** Scoped Rust, Python and WASM regression checks passed for opt-in prepayments on 2026-11-15. Attachment and wire replay are qualified: the model holds the canonical bond and swap unchanged, with resolved terms, elected convention and dated schedule equal before and after a round trip, in Rust, Python and WASM. Independent contractual schedule qualification remains open under the capital evidence entry.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; [scope and file ledger](README.md).
@@ -13,7 +13,9 @@ Statements uses the typed Valuations instrument registry and its cashflow implem
 
 The default waterfall pays fees, interest, scheduled principal and then equity. This stack supports scheduled debt service for admitted bonds, loans and hedged capital structures without an inactive sweep priority triggering prepayment validation.
 
-An excess-cash-flow sweep requires an explicit `Sweep` priority and an `ecf_sweep` sizing specification, including when the sweep percentage is zero. Mandatory and voluntary prepayments each require their own explicit priority and matching sizing expression. Any prepayment priority restricts the entire capital structure to term loans and revolving credit facilities, whose residual schedules the prepayment engine can rebuild.
+An excess-cash-flow sweep requires an explicit `Sweep` priority and an `ecf_sweep` sizing specification, including when the sweep percentage is zero. Mandatory and voluntary prepayments each require their own explicit priority and matching sizing expression. A prepayment repays only term loans and revolving credit facilities, whose residual schedules the prepayment engine can rebuild; bonds, convertibles and hedges may stand beside them but cannot be elected.
+
+A term loan with a call schedule states its own payoff terms (amended 2026-12-29). A prepayment that may repay one must state its price: `at_par` or `call_schedule`. There is no default. `call_schedule` rejects a loan callable below par, since a prepayment cannot cost less than the principal it repays. [Price of a prepayment](07-prepayments-and-ecf.md#accepted-decision-for-agreement-defined-prepayments-and-ecf-sweeps).
 
 ## Accepted decision for explicit bond and swap construction
 

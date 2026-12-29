@@ -3,7 +3,12 @@
 //! Each export is built from the real model or engine output and checked for
 //! column order, column types, row count and values derived from the input.
 
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumnData, TableEnvelope};
+use finstack_quant_models::credit::entity_recovery::{
+    ClaimObligor, EntityClaim, RecoveryEntity, RecoveryStructure, entity_recovery,
+};
 use finstack_quant_models::credit::lgd::{
     BetaRecovery, CollateralPiece, WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
 };
@@ -12,7 +17,6 @@ use finstack_quant_models::credit::liability_management::{
 };
 use finstack_quant_models::credit::migration::{GeneratorMatrix, RatingScale, TransitionMatrix};
 use finstack_quant_models::credit::pd::{MasterScale, MasterScaleGrade, MasterScaleResult};
-use finstack_quant_models::credit::recovery_waterfall::{RecoveryClaim, allocate_recovery};
 use finstack_quant_models::credit::scoring::{AltmanZScoreInput, ScoringZone, altman_z_score};
 use finstack_quant_models::credit::{DynamicRecoverySpec, EndogenousHazardSpec, MertonModel};
 
@@ -149,63 +153,50 @@ fn recovery_and_hazard_specs_export_reference_points_and_models() {
     );
 }
 
-fn claim(id: &str, priority: u32, principal: f64, collateral: Option<f64>) -> RecoveryClaim {
-    RecoveryClaim {
-        id: id.to_string(),
-        seniority: format!("priority_{priority}"),
-        priority,
-        principal,
-        accrued: 0.0,
-        penalties: 0.0,
-        collateral_value: collateral,
-        collateral_haircut: 0.25,
-    }
-}
-
 #[test]
-fn recovery_waterfall_tables_export_allocations_in_priority_order() {
-    let claims = vec![
-        claim("junior", 2, 50.0, None),
-        claim("secured", 1, 100.0, Some(60.0)),
-    ];
-    let result = allocate_recovery(120.0, &claims).expect("waterfall");
-    let table = result.to_table().expect("waterfall table");
+fn entity_recovery_table_exports_claims_in_input_order() {
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let claim = |id: &str, amount, rank| EntityClaim {
+        id: id.into(),
+        amount: usd(amount),
+        liens: vec![],
+        obligors: vec![ClaimObligor {
+            entity: "borrower".into(),
+            rank,
+            cap: None,
+        }],
+    };
+    let result = entity_recovery(&RecoveryStructure {
+        entities: vec![RecoveryEntity {
+            id: "borrower".into(),
+            assets: usd(120),
+            administrative_cost: None,
+            owner: None,
+        }],
+        pools: vec![],
+        claims: vec![claim("junior", 50, 2), claim("senior", 100, 1)],
+        intercompany: vec![],
+    })
+    .expect("recoveries");
+    let table = result.to_table().expect("recovery table");
     assert_eq!(
         names(&table),
         [
             "id",
-            "seniority",
-            "priority",
-            "total_claim",
-            "collateral_recovery",
-            "general_recovery",
-            "total_recovery",
-            "recovery_rate",
-            "deficiency",
+            "currency",
+            "amount",
+            "recovered",
+            "shortfall",
+            "recovery_rate"
         ]
     );
-    assert_eq!(table.row_count, 2);
-    assert_eq!(*data(&table, "id"), nstr(&["secured", "junior"]));
-    assert_eq!(
-        *data(&table, "seniority"),
-        nstr(&["priority_1", "priority_2"])
-    );
-    assert_eq!(
-        *data(&table, "priority"),
-        TableColumnData::NullableInt64(vec![Some(1), Some(2)])
-    );
-    assert_eq!(*data(&table, "total_claim"), nf64(&[100.0, 50.0]));
-    // Net collateral is 60 * (1 - 0.25) = 45 and the secured claim is then
-    // made whole from the general estate before the junior claim recovers 20.
-    assert_eq!(*data(&table, "collateral_recovery"), nf64(&[45.0, 0.0]));
-    assert_eq!(*data(&table, "total_recovery"), nf64(&[100.0, 20.0]));
-    assert_eq!(*data(&table, "recovery_rate"), nf64(&[1.0, 0.4]));
-    assert_eq!(*data(&table, "deficiency"), nf64(&[0.0, 30.0]));
-
-    let single = result.allocations[1].to_table().expect("allocation table");
-    assert_eq!(single.row_count, 1);
-    assert_eq!(names(&single), names(&table));
-    assert_eq!(*data(&single, "id"), nstr(&["junior"]));
+    // The senior claim is paid in full, which leaves 20 of 50 for the junior.
+    assert_eq!(*data(&table, "id"), nstr(&["junior", "senior"]));
+    assert_eq!(*data(&table, "currency"), nstr(&["USD", "USD"]));
+    assert_eq!(*data(&table, "amount"), nf64(&[50.0, 100.0]));
+    assert_eq!(*data(&table, "recovered"), nf64(&[20.0, 100.0]));
+    assert_eq!(*data(&table, "shortfall"), nf64(&[30.0, 0.0]));
+    assert_eq!(*data(&table, "recovery_rate"), nf64(&[0.4, 1.0]));
 }
 
 #[test]

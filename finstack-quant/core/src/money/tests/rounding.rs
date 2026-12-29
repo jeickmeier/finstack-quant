@@ -1,4 +1,6 @@
 use super::*;
+use crate::currency::Currency;
+use crate::money::Money;
 use std::str::FromStr;
 
 #[test]
@@ -503,4 +505,51 @@ fn repr_scale_pct_rounds_once_and_preserves_tiny_shocks() {
     // Tiny shock beyond 1e-75% leaves a valid Decimal unchanged.
     let one = Decimal::ONE;
     assert_eq!(repr_scale_pct(one, 1e-80).ok(), Some(one));
+}
+
+/// Units left over by rounding down go to the largest remainders, and the earlier
+/// of two equal remainders is first.
+#[test]
+fn round_parts_adds_up_to_the_total() {
+    for (total, parts, expected) in [
+        ("10", ["3.333", "3.333", "3.334"], ["3.33", "3.33", "3.34"]),
+        ("0.02", ["0.005", "0.005", "0.01"], ["0.01", "0.00", "0.01"]),
+        ("1", ["0.25", "0.75", "0"], ["0.25", "0.75", "0.00"]),
+    ] {
+        let usd = |text: &str| Money::from_decimal_str(text, Currency::USD).expect("amount");
+        assert_eq!(
+            usd(total).round_parts(&parts.map(usd)).expect("rounded"),
+            expected.map(usd)
+        );
+    }
+    // Yen have no minor unit.
+    let yen = |text: &str| Money::from_decimal_str(text, Currency::JPY).expect("amount");
+    assert_eq!(
+        yen("1")
+            .round_parts(&[yen("0.4"), yen("0.6")])
+            .expect("rounded"),
+        [yen("0"), yen("1")]
+    );
+}
+
+#[test]
+fn round_parts_rejects_parts_that_cannot_give_the_total() {
+    let usd = |text: &str| Money::from_decimal_str(text, Currency::USD).expect("amount");
+    let eur = Money::from_decimal_str("1", Currency::EUR).expect("amount");
+    for (total, parts) in [
+        ("1", vec![usd("0.5")]),
+        ("1", vec![usd("2")]),
+        ("1.005", vec![usd("1.005")]),
+        // A whole part does not take the unit left over.
+        ("0.01", vec![usd("0")]),
+        ("1.01", vec![usd("0.5"), usd("0.5")]),
+        ("1", vec![usd("2"), usd("-1")]),
+        ("1", vec![eur]),
+    ] {
+        assert!(
+            usd(total).round_parts(&parts).is_err(),
+            "{total}: {parts:?}"
+        );
+    }
+    assert_eq!(usd("0").round_parts(&[]).expect("nothing to round"), []);
 }

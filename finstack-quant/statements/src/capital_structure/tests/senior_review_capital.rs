@@ -577,6 +577,7 @@ fn ecf_sweep() -> EcfSweepSpec {
         facilities: crate::capital_structure::FacilitySelection::Named(vec!["TL".into()]),
         payment_lag_days: None,
         step_down: None,
+        price: None,
     }
 }
 
@@ -1493,12 +1494,14 @@ fn named_prepayment_without_its_priority_is_rejected_before_state_changes() {
                 crate::capital_structure::PrepaymentSpec {
                     amount,
                     facilities: crate::capital_structure::FacilitySelection::AllEligible,
+                    price: None,
                 }
             }),
             voluntary_prepayment: ((!mandatory).then(|| "20".into())).map(|amount: String| {
                 crate::capital_structure::PrepaymentSpec {
                     amount,
                     facilities: crate::capital_structure::FacilitySelection::AllEligible,
+                    price: None,
                 }
             }),
             ..Default::default()
@@ -1537,10 +1540,12 @@ fn named_prepayment_priorities_consume_the_shared_cash_pool() {
         mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {
             amount: "20".into(),
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
+            price: None,
         }),
         voluntary_prepayment: Some(crate::capital_structure::PrepaymentSpec {
             amount: "20".into(),
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
+            price: None,
         }),
         ..Default::default()
     };
@@ -1572,12 +1577,14 @@ fn positive_ecf_requires_sweep_even_with_other_prepayment_priorities() {
                 crate::capital_structure::PrepaymentSpec {
                     amount: "0".into(),
                     facilities: crate::capital_structure::FacilitySelection::AllEligible,
+                    price: None,
                 }
             }),
             voluntary_prepayment: (priority == PaymentPriority::VoluntaryPrepayment).then(|| {
                 crate::capital_structure::PrepaymentSpec {
                     amount: "0".into(),
                     facilities: crate::capital_structure::FacilitySelection::AllEligible,
+                    price: None,
                 }
             }),
             ecf_sweep: Some(ecf_sweep()),

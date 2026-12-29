@@ -102,9 +102,9 @@ function checkRepricedReview(facade, data) {
 
   const both = financials.creditDownside(data.proposed_downside);
   close('expected loss on both loans', both.base.expected_loss, 92_500);
-  const [senior, second] = both.severe.recovery.allocations;
-  close('unpaid on A', senior.deficiency, 800_000);
-  close('unpaid on B', second.deficiency, 125_000);
+  const [senior, second] = both.severe.recovery.claims;
+  close('unpaid on A', Number(senior.shortfall.amount), 800_000);
+  close('unpaid on B', Number(second.shortfall.amount), 125_000);
 
   const horizon = (scenario) =>
     scenarios.computeHorizonReturn(repricing.instrument, repricing.market, decision, scenario)
@@ -194,7 +194,7 @@ export function checkCreditReview(facade, data) {
   close('exposure', risk.ead, 8_000_000);
   // USD 8m exposure, 1% base expected loss and 90% severe recovery.
   close('base expected loss', risk.base.expected_loss, 80_000);
-  close('severe distributions', risk.severe.recovery.total_distributed, 7_200_000);
+  close('severe distributions', Number(risk.severe.recovery.total_recovered.amount), 7_200_000);
 
   const book = data.credit_allocation;
   const trade = portfolio.creditAllocation(book);

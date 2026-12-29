@@ -292,34 +292,13 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
     () => credit.scoring.creditScoreReport({ model: 'beaver', input: altman }),
     kind('validation')
   );
-  assert.throws(() => credit.recoveryWaterfall.allocateRecovery(-1, []), kind('validation'));
-  assert.throws(
-    () => credit.recoveryWaterfall.allocateRecovery(100, [{ id: 'x' }]),
-    kind('validation')
-  );
+  assert.throws(() => credit.entityRecovery.entityRecovery({ entities: [] }), kind('validation'));
+  assert.throws(() => credit.entityRecovery.entityRecovery(1), invalidType);
 });
 
-// Twins of the Python properties `RecoveryClaim.total_claim` and
-// `CollateralPiece.liquidation_value`, computed by the same Rust methods.
-test('recovery-claim and collateral-piece derived values are computed in Rust', () => {
-  const claim = {
-    id: 'TL-B',
-    seniority: 'senior_secured',
-    priority: 1,
-    principal: 100,
-    accrued: 5,
-    penalties: 1,
-    collateral_value: null,
-    collateral_haircut: 0,
-  };
-  assert.equal(credit.recoveryWaterfall.recoveryClaimTotalClaim(claim), 106);
-  assert.equal(credit.recoveryWaterfall.recoveryClaimTotalClaim(JSON.stringify(claim)), 106);
-  assert.throws(
-    () => credit.recoveryWaterfall.recoveryClaimTotalClaim({ id: 'x' }),
-    kind('validation')
-  );
-  assert.throws(() => credit.recoveryWaterfall.recoveryClaimTotalClaim(1), invalidType);
-
+// Twin of the Python property `CollateralPiece.liquidation_value`, computed by
+// the same Rust method.
+test('collateral-piece derived values are computed in Rust', () => {
   const piece = { collateral_type: 'real_estate', book_value: 800_000, haircut: 0.25 };
   assert.deepEqual(credit.lgd.collateralPiece(piece), piece);
   assert.deepEqual(credit.lgd.collateralPiece(JSON.stringify(piece)), piece);

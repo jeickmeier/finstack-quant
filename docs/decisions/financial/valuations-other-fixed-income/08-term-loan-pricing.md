@@ -257,6 +257,14 @@
    before the call but payable after it, because its due date is not
    a business day, is owed at par in addition to the call price.
 
+   `TermLoan::prepayment_price` gives the clean price a borrower pays
+   to prepay from its own cash, per unit of principal (added
+   2026-12-29). It uses the provision in force and the make-whole law
+   above, for the schedule the caller supplies. It has no price
+   before the first provision, and pays par under a soft call, whose
+   premium is contingent on a repricing. A make-whole on a date
+   before its reference curve starts is an error.
+
    Under price friction use explicit nonnegative `f` in cents per
    100 par, including zero. At the admitted simultaneous phase select
    the cheapest legally available complete borrower redemption
@@ -417,7 +425,7 @@ Call-grid exercise and the reset-boundary restriction approximate continuous bor
 
 ### Evidence
 
-[Tree-pricing tests](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/tree_pricing.rs), [pricing tests](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/pricing.rs), and colocated tree tests exercise dispatch, timing and call behavior; they are not a universal convergence certificate. [Hull–White numerical procedures](../../../REFERENCES.md#hull-white-1994-numerical-procedures) and [Duffie–Singleton](../../../REFERENCES.md#duffie-singleton-1999) are reference context.
+[Tree-pricing tests](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/tree_pricing.rs), [pricing tests](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/pricing.rs), [prepayment-price tests](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/prepayment_price.rs), and colocated tree tests exercise dispatch, timing and call behavior; they are not a universal convergence certificate. [Hull–White numerical procedures](../../../REFERENCES.md#hull-white-1994-numerical-procedures) and [Duffie–Singleton](../../../REFERENCES.md#duffie-singleton-1999) are reference context.
 
 ## Independent arithmetic and qualification
 

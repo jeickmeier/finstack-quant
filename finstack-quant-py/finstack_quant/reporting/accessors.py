@@ -25,9 +25,9 @@ from .plots._analytics import DatedSeriesPlots, LookbackReturnsPlots
 from .plots._attribution import PnlAttributionPlots, PortfolioAttributionPlots, ReturnContributionResultPlots
 from .plots._benchmark import MultiFactorResultPlots, RollingGreeksPlots
 from .plots._capital import (
+    EntityRecoveryPlots,
     LboResultPlots,
     RecoveryWaterfallReportPlots,
-    RecoveryWaterfallResultPlots,
     RelativeValueDimensionPlots,
     RelativeValueReportPlots,
     WeightedEclResultPlots,
@@ -135,6 +135,7 @@ __all__ = [
     "DiagnosticsPlots",
     "DiscountCurvePlots",
     "EadResultPlots",
+    "EntityRecoveryPlots",
     "EquityOptionPlots",
     "ExposureProfilePlots",
     "FacilityProjectionPlots",
@@ -178,7 +179,6 @@ __all__ = [
     "PublishedCurvePlots",
     "RealEstateAssetPlots",
     "RecoveryWaterfallReportPlots",
-    "RecoveryWaterfallResultPlots",
     "RelativeValueDimensionPlots",
     "RelativeValueReportPlots",
     "ReplayResultPlots",

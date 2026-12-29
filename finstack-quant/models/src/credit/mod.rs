@@ -12,7 +12,7 @@
 //! - [`lgd`]: Loss-given-default, recovery, and exposure-at-default models.
 //! - [`scoring`]: Altman, Ohlson, and Zmijewski credit-scoring models.
 //! - [`RatingFactorTable`] / [`moodys_warf_factor`]: Rating-factor tables and Moody's WARF lookup.
-//! - [`recovery_waterfall`]: Absolute-priority recovery allocation.
+//! - [`entity_recovery`]: Recoveries on claims against a group of legal entities.
 //! - [`liability_management`]: Distressed-exchange and LME analytics.
 //! - [`DynamicRecoverySpec`]: notional-dependent recovery curves for PIK accrual.
 //! - [`EndogenousHazardSpec`]: leverage-dependent hazard-rate feedback functions.
@@ -23,16 +23,17 @@
 
 mod dynamic_recovery;
 mod endogenous_hazard;
+pub mod entity_recovery;
 pub(crate) mod input;
 pub mod lgd;
 pub mod liability_management;
 pub mod market_anchored;
 mod merton;
 pub mod migration;
+mod payment_rounding;
 pub mod pd;
 pub mod pool;
 mod rating_factors;
-pub mod recovery_waterfall;
 pub(crate) mod registry;
 pub mod scoring;
 mod tables;

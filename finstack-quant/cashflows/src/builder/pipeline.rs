@@ -40,6 +40,9 @@ pub struct CompiledCashFlowPlan {
     pub(super) maturity: Date,
     /// Coupon legs in date order.
     pub(super) coupon_legs: Vec<CouponLeg>,
+    /// Coupon legs of the full term, whose rates size the level payment of an
+    /// instrument that ends early.
+    pub(super) contractual_legs: Option<Vec<CouponLeg>>,
     pub(super) periodic_fees: Vec<PeriodicFee>,
     pub(super) fixed_fees: Vec<(Date, Money)>,
     pub(super) principal_events: Vec<PrincipalEventSpec>,
@@ -212,7 +215,7 @@ impl CompiledCashFlowPlan {
             dates.push(entry.period.accrual_end);
         }
         for &(date, _) in dated_amort {
-            if date > self.issue {
+            if date > self.issue && date <= self.redemption_effective_date {
                 dates.push(date);
             }
         }
@@ -314,7 +317,18 @@ impl CompiledCashFlowPlan {
             Some(projected) => projected,
             None => project_coupons(&self.coupon_legs, &sources)?,
         };
-        let active_rates = self.level_payment_rates(&projected.periods);
+        let contractual = match &self.contractual_legs {
+            Some(legs) => {
+                let sources: Vec<_> = legs
+                    .iter()
+                    .map(|leg| IndexSource::new(leg, curves, as_of))
+                    .collect();
+                Some(project_coupons(legs, &sources)?)
+            }
+            None => None,
+        };
+        let active_rates =
+            self.level_payment_rates(&contractual.as_ref().unwrap_or(&projected).periods);
         let mut coupons = self
             .coupon_legs
             .iter()

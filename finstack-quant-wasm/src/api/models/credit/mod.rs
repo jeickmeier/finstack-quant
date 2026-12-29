@@ -5,6 +5,7 @@
 //! handle wraps the Rust type in `inner`; the JS facade nests the exports under
 //! `models.credit`.
 
+pub mod entity_recovery;
 pub mod lgd;
 pub mod liability_management;
 mod merton;
@@ -13,7 +14,6 @@ mod paths;
 pub mod pd;
 mod rating;
 mod recovery_hazard;
-pub mod recovery_waterfall;
 pub mod scoring;
 mod toggle;
 

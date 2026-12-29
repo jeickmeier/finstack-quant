@@ -1,10 +1,10 @@
 //! Python bindings for structural credit model specifications.
 
+mod entity_recovery;
 pub(crate) mod lgd;
 mod liability_management;
 mod migration;
 mod pd;
-mod recovery_waterfall;
 mod scoring;
 pub(crate) use scoring::PyScoringResult;
 mod merton;
@@ -40,12 +40,12 @@ pub(crate) fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "RatingFactorTable",
             "SimulatedPaths",
             "ToggleExerciseModel",
+            "entity_recovery",
             "lgd",
             "liability_management",
             "merton_report",
             "migration",
             "pd",
-            "recovery_waterfall",
             "scoring",
         ],
         |m| {
@@ -64,7 +64,7 @@ pub(crate) fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             pd::register(m)?;
             lgd::register(m)?;
             migration::register(m)?;
-            recovery_waterfall::register(m)?;
+            entity_recovery::register(m)?;
             liability_management::register(m)?;
             Ok(())
         },

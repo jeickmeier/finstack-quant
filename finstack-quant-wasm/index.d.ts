@@ -5580,85 +5580,65 @@ export interface ModelsCreditPdNamespace {
 }
 
 /**
- * Absolute-priority recovery waterfall over a bankruptcy estate.
- * Mirrors Rust `credit::recovery_waterfall`.
+ * Recoveries on claims against a group of legal entities.
+ * Mirrors Rust `credit::entity_recovery`.
  *
  * @example
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const result = models.credit.recoveryWaterfall.allocateRecovery(80, [
- *   {
- *     id: "TL-B",
- *     seniority: "senior_secured",
- *     priority: 1,
- *     principal: 100,
- *     accrued: 0,
- *     penalties: 0,
- *     collateral_value: null,
- *     collateral_haircut: 0,
- *   },
- * ]);
- * console.log(result.total_distributed); // 80
+ * const result = models.credit.entityRecovery.entityRecovery({
+ *   entities: [{ id: "Borrower", assets: { amount: "40", currency: "USD" } }],
+ *   claims: [
+ *     {
+ *       id: "loan",
+ *       amount: { amount: "100", currency: "USD" },
+ *       obligors: [{ entity: "Borrower", rank: 1 }],
+ *     },
+ *   ],
+ * });
+ * console.log(result.claims[0].recovery_rate); // 0.4
  * ```
  */
-export interface ModelsCreditRecoveryWaterfallNamespace {
+export interface ModelsCreditEntityRecoveryNamespace {
   /**
-   * Check one claim before allocating a recovery estate.
-   * @param input - Claim object or JSON text with ID, seniority, priority, cash amounts in one currency and a fractional collateral haircut. Omit collateral value or use null for unsecured claims.
-   * @returns The claim with finite amounts. The allocator checks ranges and priority constraints.
-   * @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
-   */
-  readonly recoveryClaim: typeof wasm.recoveryClaim;
-  /**
-   * Allocate a bankruptcy estate across claims under the absolute priority rule.
+   * Distribute the value of a group of legal entities across its creditors.
    *
-   * Secured claims first recover from their own collateral (after the haircut);
-   * the remaining estate is then distributed by `priority`, pro rata within a
-   * priority level.
-   * @param estateValue - Distributable estate value in monetary units; non-negative.
-   * @param claims - Array of `RecoveryClaim` objects, or its JSON text. Each claim holds `id`, `seniority`, `priority` (lower is more senior), `principal`, `accrued`, `penalties`, `collateral_value` (or `null`) and `collateral_haircut` in `[0, 1]`.
-   * @returns The `RecoveryWaterfallResult` object (`allocations`, `total_distributed`, `undistributed_estate`, `apr_satisfied`).
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `claims` is neither a string nor a plain array, and
-   * a `validation` error if the estate or a claim amount is negative or
-   * non-finite, a haircut is out of range, or claim identifiers repeat.
-   */
-  readonly allocateRecovery: typeof wasm.allocateRecovery;
-  /**
-   * Total allowed amount of a recovery claim: principal plus accrued amounts
-   * and penalties.
-   *
-   * Twin of the Rust `RecoveryClaim::total_claim` and the Python property
-   * `RecoveryClaim.total_claim`.
-   * @param claim - `RecoveryClaim` object or JSON, as passed to `allocateRecovery`.
-   * @returns `principal + accrued + penalties`, in the claim's monetary units.
+   * A pool pays its liens by rank and an entity pays its administrative cost and
+   * then its claims by rank, pro rata within a rank. A claim counts in full at
+   * every obligor, less only what collateral of that same obligor paid, and never
+   * collects more than it is owed. An entity's surplus goes to its owner, and what
+   * it pays on an intercompany loan goes to the lender.
+   * @param structure - `RecoveryStructure` object or its JSON text: `entities`, `pools`, `claims` and `intercompany` loans, with amounts in one currency. The lowest rank is paid first. Liens and obligors pay a claim in the order they are listed.
+   * @returns The `EntityRecovery` object: one row per claim with its sources, one per entity and one per intercompany loan, and the value left for outside owners.
    *
    * @example
    * ```typescript
    * import init, { models } from "finstack-quant-wasm";
    * await init();
-   * const claim = {
-   *   id: "TL-B",
-   *   seniority: "senior_secured",
-   *   priority: 1,
-   *   principal: 100,
-   *   accrued: 5,
-   *   penalties: 1,
-   *   collateral_value: null,
-   *   collateral_haircut: 0,
-   * };
-   * console.log(models.credit.recoveryWaterfall.recoveryClaimTotalClaim(claim)); // 106
+   * const usd = (amount: string) => ({ amount, currency: "USD" as const });
+   * const result = models.credit.entityRecovery.entityRecovery({
+   *   entities: [
+   *     { id: "HoldCo", assets: usd("0") },
+   *     { id: "OpCo", assets: usd("100"), owner: "HoldCo" },
+   *   ],
+   *   claims: [
+   *     { id: "OpCo loan", amount: usd("80"), obligors: [{ entity: "OpCo", rank: 1 }] },
+   *     { id: "HoldCo notes", amount: usd("50"), obligors: [{ entity: "HoldCo", rank: 1 }] },
+   *   ],
+   * });
+   * console.log(result.claims.map((claim) => claim.recovery_rate)); // [1, 0.4]
    * ```
    *
    * # Errors
    *
-   * Throws a `TypeError` if `claim` is neither a string nor a plain object,
-   * and a `validation` error if it is malformed.
+   * Throws a `TypeError` if `structure` is neither a string nor a plain object,
+   * and a `validation` error if it is malformed or empty, an id is blank, repeated
+   * or unknown, an amount is negative or in another currency, a haircut is outside
+   * `[0, 1]`, a claim has no lien or obligor, ownership runs in a circle, or
+   * payments that run in a circle do not settle.
    */
-  readonly recoveryClaimTotalClaim: typeof wasm.recoveryClaimTotalClaim;
+  readonly entityRecovery: typeof wasm.entityRecovery;
 }
 
 /**
@@ -5853,7 +5833,7 @@ export interface ModelsCreditNamespace {
   readonly liabilityManagement: ModelsCreditLiabilityManagementNamespace;
   readonly migration: ModelsCreditMigrationNamespace;
   readonly pd: ModelsCreditPdNamespace;
-  readonly recoveryWaterfall: ModelsCreditRecoveryWaterfallNamespace;
+  readonly entityRecovery: ModelsCreditEntityRecoveryNamespace;
   readonly scoring: ModelsCreditScoringNamespace;
 }
 
@@ -10338,7 +10318,7 @@ export interface StatementsNamespace {
    * payment priorities; incomplete available-cash priorities; invalid PIK,
    * payment-class, prepayment, or ECF-sweep settings; or failure to serialize
    * the validated waterfall.
-   * @param json - Canonical JSON string for a `WaterfallSpec`, including `available_cash_node` and optional `priority_of_payments`, `ecf_sweep`, `pik_toggle`, `payment_classes`, `mandatory_prepayment`, and `voluntary_prepayment` (each `{amount, facilities}`).
+   * @param json - Canonical JSON string for a `WaterfallSpec`, including `available_cash_node` and optional `priority_of_payments`, `ecf_sweep`, `pik_toggle`, `payment_classes`, `mandatory_prepayment`, and `voluntary_prepayment` (each `{amount, facilities, price}`). A prepayment's `price` is `"at_par"` or `"call_schedule"` (the loan's own call price on the last day of the period, paid as a premium on top of the principal); the reserve and distribution-gate sweeps take it as `sweep_trapped_price` and `trap_sweep_price`.
    * @returns Canonical waterfall JSON after schema validation.
    */
   readonly validateWaterfallSpecJson: typeof wasm.validateWaterfallSpecJson;
@@ -10355,7 +10335,7 @@ export interface StatementsNamespace {
    * outside `[0.0, 1.0]`, an empty cash measure or input expression, an empty
    * or repeated named facility, or failure to serialize the validated
    * ECF-sweep specification.
-   * @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_fraction` (decimal fraction in `[0, 1]`) and `facilities` (`"all_eligible"` or `{named: [...]}`).
+   * @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_fraction` (decimal fraction in `[0, 1]`), `facilities` (`"all_eligible"` or `{named: [...]}`) and optional `price` (`"at_par"` or `"call_schedule"`), required in a model when an elected term loan has a call schedule.
    * @returns Canonical ECF-sweep JSON after schema validation.
    */
   readonly validateEcfSweepSpecJson: typeof wasm.validateEcfSweepSpecJson;
@@ -11145,10 +11125,10 @@ export interface StatementsNamespace {
    *
    * * `cashflows_json` - Capital-structure cashflows object or its serialized JSON.
    * * `component` - One of `interest_expense` (cash plus PIK), `interest_expense_cash`,
-   *   `interest_expense_pik`, `interest_income`, `principal_payment`, `debt_balance`,
-   *   `fees`, `accrued_interest` (cash interest earned and not yet due),
+   *   `interest_expense_pik`, `interest_income`, `principal_payment`,
+   *   `prepayment_premium`, `debt_balance`, `fees`, `accrued_interest` (cash interest earned and not yet due),
    *   `interest_arrears` (cash interest due and unpaid), `principal_pending`,
-   *   `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`, or `distress_cash` (signed company cash of recoveries, accrual paid on default and protection payments, outside debt service). Flows are positive payment/receipt magnitudes;
+   *   `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`, `distress_cash` (signed company cash of recoveries, accrual paid on default and protection payments, outside debt service), or the non-cash discount amounts of term loans and revolvers `oid_amortization`, `oid_write_off` and `unamortized_oid` (balance at the close). Flows are positive payment/receipt magnitudes;
    *   debt balance is closing principal. Rate hedges have zero debt balance and
    *   debt accrued interest.
    * * `instrument_or_total` - Instrument identifier for native-currency amounts,
@@ -11165,7 +11145,7 @@ export interface StatementsNamespace {
    * with no data for the period (including a consolidated total that could not
    * be formed), or a component the breakdown does not record.
    * @param cashflowsJson - Capital-structure cashflows object or its serialized JSON.
-   * @param component - One of `interest_expense` (cash plus PIK), `interest_expense_cash`, `interest_expense_pik`, `interest_income`, `net_interest_expense_cash`, `principal_payment` and its parts `scheduled_principal`, `mandatory_prepayment`, `voluntary_prepayment` and `sweep_prepayment`, `scheduled_cash_interest_due` and `scheduled_principal_due` (scheduled service recognized once on its contractual due date, paid or not), `fees`, `opening_balance`, `debt_balance`, `accrued_interest`, `interest_arrears`, `principal_pending`, `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`, or `distress_cash` (signed company cash of recoveries, accrual paid on default and protection payments, outside debt service). Flows are positive magnitudes; balances are period-close economic principal.
+   * @param component - One of `interest_expense` (cash plus PIK), `interest_expense_cash`, `interest_expense_pik`, `interest_income`, `net_interest_expense_cash`, `principal_payment` and its parts `scheduled_principal`, `mandatory_prepayment`, `voluntary_prepayment` and `sweep_prepayment`, `prepayment_premium` (call premium paid on top of the principal), `scheduled_cash_interest_due` and `scheduled_principal_due` (scheduled service recognized once on its contractual due date, paid or not), `fees`, `opening_balance`, `debt_balance`, `accrued_interest`, `interest_arrears`, `principal_pending`, `principal_arrears`, `principal_advance_reserve`, the receipts `fee_rebates` and `repayment_refunds`, or the funding amounts `funding_proceeds` (signed company cash) and `funding_principal`, `distress_cash` (signed company cash of recoveries, accrual paid on default and protection payments, outside debt service), or the non-cash discount amounts of term loans and revolvers `oid_amortization`, `oid_write_off` and `unamortized_oid` (balance at the close). Flows are positive magnitudes; balances are period-close economic principal.
    * @param instrumentOrTotal - The scope: an instrument identifier for its native-currency amount, `total` for the consolidated total in the reporting currency, or `total.<CCY>` (for example `total.EUR`) for the total of the instruments in one native currency. This lookup performs no FX.
    * @param periodId - Reporting-period label such as `2025Q1` present in the result.
    */

@@ -132,6 +132,7 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
                     ]),
                     payment_lag_days: None,
                     step_down: None,
+                    price: None,
                 }),
                 ..Default::default()
             });
@@ -416,6 +417,7 @@ fn evaluator_prepays_a_term_loan_and_a_revolver_and_records_the_outcome() {
             mandatory_prepayment: Some(PrepaymentSpec {
                 amount: amount.into(),
                 facilities: FacilitySelection::AllEligible,
+                price: None,
             }),
             ..Default::default()
         });
@@ -532,6 +534,7 @@ fn prepay_then_equity(amount: &str) -> WaterfallSpec {
         mandatory_prepayment: Some(crate::capital_structure::PrepaymentSpec {
             amount: amount.into(),
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
+            price: None,
         }),
         ..Default::default()
     }
@@ -1213,6 +1216,7 @@ fn a_lagged_sweep_is_paid_when_due_and_its_arrears_are_carried() {
             facilities: crate::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: Some(45),
             step_down: None,
+            price: None,
         }),
         ..Default::default()
     };

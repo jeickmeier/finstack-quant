@@ -91,12 +91,25 @@ pub struct LoanScheduleAdjustments<'a> {
     /// Additional dated margin steps (may carry negative `delta_bp` when
     /// reversing a previously imposed penalty or grid step-up).
     pub margin_steps: &'a [MarginStep],
+    /// Additional dated steps of the running fees (revolving credit facilities
+    /// only). Each delta is relative, like a margin step.
+    pub fee_steps: &'a [FeeStep],
     /// Optional dynamic draw-stop date halting contractual draws dated on or
     /// after this date.
     pub draw_stop: Option<Date>,
     /// Optional accelerated maturity date truncating coupons, fees, and
     /// amortization and redeeming remaining principal early.
     pub accelerated_maturity: Option<Date>,
+}
+
+/// Why a borrower repays a loan before its maturity, which decides whether a
+/// soft-call premium is owed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrepaymentPurpose {
+    /// Repayment from the borrower's own cash.
+    Ordinary,
+    /// Repayment from new debt that replaces the loan, treated as a repricing.
+    Refinancing,
 }
 
 /// Event-driven mandatory prepayment proceeds source category.

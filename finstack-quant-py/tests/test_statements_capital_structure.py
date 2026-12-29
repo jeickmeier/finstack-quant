@@ -73,6 +73,18 @@ class TestEcfSweepSpec:
         restored = statements.EcfSweepSpec.from_json(ecf.to_json())
         assert restored.to_json() == ecf.to_json()
 
+    def test_price_is_optional_and_keyword_named(self) -> None:
+        assert (
+            statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible").price is None
+        )
+        ecf = statements.EcfSweepSpec(
+            cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible", price="call_schedule"
+        )
+        assert ecf.price == "call_schedule"
+        assert statements.EcfSweepSpec.from_json(ecf.to_json()).price == "call_schedule"
+        with pytest.raises(ValueError, match="at_par"):
+            statements.EcfSweepSpec(cash_measure="ebitda", sweep_fraction=0.5, facilities="all_eligible", price="par")
+
 
 class TestPikToggleSpec:
     def test_defaults_min_coupon_periods_to_zero(self) -> None:
@@ -433,3 +445,267 @@ def test_pik_elections_are_required_and_checked() -> None:
     )
     explicit.validate()
     assert explicit.elections[0]["instrument_id"] == "TL"
+
+
+def _called_loan() -> TermLoan:
+    """A 20m zero-coupon loan callable at 101 for the whole of 2025."""
+    return (
+        TermLoan
+        .builder()
+        .id("TL")
+        .currency("USD")
+        .notional_limit(Money(20_000_000.0, "USD"))
+        .issue_date(date(2025, 1, 1))
+        .maturity(date(2030, 1, 1))
+        .rate(0.0)
+        .frequency("1Y")
+        .quote_compounding("periodic(1)")
+        .day_count("30_360")
+        .yield_basis("act_365f")
+        .business_day_convention("unadjusted")
+        .stub("none")
+        .amortization("none")
+        .coupon_type("cash")
+        .settlement_days(0)
+        .discount_curve_id("USD-OIS")
+        .call_schedule({"calls": [{"date": "2025-01-01", "price_pct_of_par": 101.0}]})
+        .build()
+    )
+
+
+def _prepaying_model(price: str | None) -> statements.FinancialModelSpec:
+    prepayment: dict[str, object] = {"amount": "request", "facilities": "all_eligible"}
+    if price is not None:
+        prepayment["price"] = price
+    builder = statements.ModelBuilder("prepaying").periods("2025Q1..Q1", None)
+    builder.value("cash", [("2025Q1", 10_100_000.0)])
+    builder.value("request", [("2025Q1", 20_000_000.0)])
+    builder.add_debt("TL", _called_loan())
+    builder.waterfall(
+        statements.WaterfallSpec(
+            priority_of_payments=["fees", "interest", "amortization", "voluntary_prepayment", "equity"],
+            available_cash_node="cash",
+            voluntary_prepayment=prepayment,
+        )
+    )
+    return builder.build()
+
+
+def test_called_loan_prepayment_pays_the_elected_price() -> None:
+    # At 101, 10.10m repays 10.00m and pays 0.10m of premium.
+    flows = statements.Evaluator().evaluate(_prepaying_model("call_schedule")).cs_cashflows
+    assert flows.get_component("voluntary_prepayment", "TL", "2025Q1") == 10_000_000.0
+    assert flows.get_component("prepayment_premium", "TL", "2025Q1") == 100_000.0
+    assert "Prepayment premium" in [text.get_text() for text in flows.plot().get_legend().get_texts()]
+
+    at_par = statements.Evaluator().evaluate(_prepaying_model("at_par")).cs_cashflows
+    assert at_par.get_component("voluntary_prepayment", "TL", "2025Q1") == 10_100_000.0
+    assert at_par.get_component("prepayment_premium", "TL", "2025Q1") == 0.0
+    assert "Prepayment premium" not in [text.get_text() for text in at_par.plot().get_legend().get_texts()]
+
+
+def test_called_loan_prepayment_needs_a_price() -> None:
+    with pytest.raises(ValueError, match="call schedule"):
+        statements.Evaluator().evaluate(_prepaying_model(None))
+
+
+def test_upfront_fee_amortizes_outside_interest() -> None:
+    # The Rust statement tests derive these amounts: a 2% fee on 10m at 8% for
+    # three years, a quarter of the loan repaid at the end of the second quarter.
+    loan = (
+        TermLoan
+        .builder()
+        .id("TL")
+        .currency("USD")
+        .notional_limit(Money(10_000_000.0, "USD"))
+        .issue_date(date(2025, 1, 1))
+        .maturity(date(2028, 1, 1))
+        .rate(0.08)
+        .frequency("1Y")
+        .quote_compounding("periodic(1)")
+        .day_count("30_360")
+        .yield_basis("act_365f")
+        .business_day_convention("unadjusted")
+        .stub("none")
+        .amortization("none")
+        .coupon_type("cash")
+        .settlement_days(0)
+        .discount_curve_id("USD-OIS")
+        .upfront_fee({"amount": Money(200_000.0, "USD")})
+        .build()
+    )
+    builder = statements.ModelBuilder("fee").periods("2025Q1..Q2", None)
+    # The first quarter's cash pays the fee itself.
+    builder.value("cash", [("2025Q1", 200_000.0), ("2025Q2", 2_500_000.0)])
+    builder.add_debt("TL", loan)
+    builder.waterfall(
+        statements.WaterfallSpec(
+            priority_of_payments=["fees", "interest", "amortization", "voluntary_prepayment", "equity"],
+            available_cash_node="cash",
+            voluntary_prepayment={"amount": "cash", "facilities": "all_eligible"},
+        )
+    )
+    builder.compute("book_interest", "cs.interest_expense.TL + cs.oid_amortization.TL + cs.oid_write_off.TL")
+    result = statements.Evaluator().evaluate(builder.build())
+
+    flows = result.cs_cashflows
+    expected = {
+        "oid_amortization": [15_074.91, 15_242.41],
+        "oid_write_off": [0.0, 42_420.67],
+        "unamortized_oid": [184_925.09, 127_262.01],
+        "interest_expense": [0.0, 0.0],
+    }
+    for component, amounts in expected.items():
+        actual = [flows.get_component(component, "TL", period) for period in ("2025Q1", "2025Q2")]
+        assert actual == pytest.approx(amounts, abs=0.01), component
+    assert result.get("book_interest", "2025Q2") == pytest.approx(57_663.08, abs=0.01)
+
+
+def _quarterly_loan() -> TermLoan:
+    # 10m at 6% on 30/360: 150,000 a quarter, and 12,500 for each 50 bp.
+    return (
+        TermLoan
+        .builder()
+        .id("TL")
+        .currency("USD")
+        .notional_limit(Money(10_000_000.0, "USD"))
+        .issue_date(date(2025, 1, 1))
+        .maturity(date(2030, 1, 1))
+        .rate(0.06)
+        .frequency("3M")
+        .quote_compounding("periodic(4)")
+        .day_count("30_360")
+        .yield_basis("act_365f")
+        .business_day_convention("unadjusted")
+        .stub("none")
+        .amortization("none")
+        .coupon_type("cash")
+        .settlement_days(0)
+        .discount_curve_id("USD-OIS")
+        .build()
+    )
+
+
+def test_pricing_grid_and_default_interest_reprice_a_loan() -> None:
+    quarters = ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+    builder = statements.ModelBuilder("pricing").periods("2025Q1..Q4", None)
+    builder.value("leverage", list(zip(quarters, [4.5, 4.0, 4.0, 4.0], strict=True)))
+    builder.value("cash", list(zip(quarters, [0.0, 100_000.0, 500_000.0, 500_000.0], strict=True)))
+    builder.add_debt("TL", _quarterly_loan())
+    builder.pricing_grid(
+        grid={
+            "facilities": "all_eligible",
+            "metric": "leverage",
+            "tiers": [
+                {"max_threshold": 4.0, "margin_delta_bp": "0"},
+                {"margin_delta_bp": "50"},
+            ],
+        }
+    )
+    builder.default_rate(default_rate={"facilities": {"named": ["TL"]}, "margin_step_bp": "200"})
+    builder.waterfall(
+        statements.WaterfallSpec(
+            priority_of_payments=["fees", "interest", "amortization", "equity"],
+            available_cash_node="cash",
+        )
+    )
+    flows = statements.Evaluator().evaluate(builder.build()).cs_cashflows
+
+    # 6.0%, 6.5% on the grid, then 8.0% while 50,000 is in arrears.
+    due = [flows.get_component("scheduled_cash_interest_due", "TL", period) for period in quarters]
+    assert due == pytest.approx([0.0, 150_000.0, 162_500.0, 200_000.0], abs=0.01)
+    assert flows.pricing_changes["2025Q1"] == [
+        {
+            "instrument_id": "TL",
+            "source": "pricing_grid",
+            "effective_date": "2025-04-01",
+            "margin_delta_bp": "50",
+            "commitment_fee_delta_bp": "0",
+        }
+    ]
+    sources = [(row["source"], row["margin_delta_bp"]) for row in flows.pricing_changes["2025Q2"]]
+    assert sources == [("pricing_grid", "0"), ("default_interest", "200")]
+
+
+def test_pricing_grid_without_an_open_last_tier_is_rejected() -> None:
+    builder = statements.ModelBuilder("pricing").periods("2025Q1..Q2", None)
+    builder.value("leverage", [("2025Q1", 4.0), ("2025Q2", 4.0)])
+    builder.add_debt("TL", _quarterly_loan())
+    builder.pricing_grid({
+        "facilities": "all_eligible",
+        "metric": "leverage",
+        "tiers": [{"max_threshold": 4.0, "margin_delta_bp": "0"}],
+    })
+    with pytest.raises(ValueError, match="last tier"):
+        builder.build()
+
+
+def _refinancing_model(leverage: float) -> statements.ModelBuilder:
+    # A 9.8m loan matures on 1 Oct 2025; its replacement pays a 2% fee.
+    quarters = ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
+    builder = statements.ModelBuilder("refinancing").periods("2025Q1..Q4", None)
+    builder.value("leverage", [(period, leverage) for period in quarters])
+    builder.value("cash", [(period, 1_000_000.0) for period in quarters])
+    for name, amount, issue, maturity, fee in (
+        ("OLD", 9_800_000, date(2025, 1, 1), date(2025, 10, 1), 0.0),
+        ("NEW", 12_000_000, date(2025, 10, 1), date(2030, 10, 1), 0.02),
+    ):
+        loan = (
+            TermLoan
+            .builder()
+            .id(name)
+            .currency("USD")
+            .notional_limit(Money(amount, "USD"))
+            .issue_date(issue)
+            .maturity(maturity)
+            .rate(0.06)
+            .frequency("3M")
+            .quote_compounding("periodic(4)")
+            .day_count("30_360")
+            .yield_basis("act_365f")
+            .business_day_convention("unadjusted")
+            .stub("none")
+            .amortization("none")
+            .coupon_type("cash")
+            .settlement_days(0)
+            .discount_curve_id("USD-OIS")
+            .upfront_fee({"fraction_of_commitment": fee})
+            .build()
+        )
+        builder.add_debt(name, loan)
+    builder.waterfall(
+        statements.WaterfallSpec(
+            priority_of_payments=["fees", "interest", "amortization", "equity"],
+            available_cash_node="cash",
+        )
+    )
+    return builder
+
+
+@pytest.mark.parametrize(
+    ("leverage", "status", "new_debt", "arrears"),
+    [(5.0, "issued", 10_000_000.0, 0.0), (5.1, "gate_failed", 0.0, 8_947_000.0)],
+)
+def test_refinancing_depends_on_the_previous_close(
+    leverage: float, status: str, new_debt: float, arrears: float
+) -> None:
+    builder = _refinancing_model(leverage)
+    builder.refinancing(
+        refinancing={
+            "retires": "OLD",
+            "replacement": "NEW",
+            "gate": {"metric": "leverage", "limit": {"at_most": 5.0}},
+        }
+    )
+    flows = statements.Evaluator().evaluate(builder.build()).cs_cashflows
+    (outcome,) = flows.refinancings["2025Q4"]
+    assert (outcome["status"], outcome["gate_value"], outcome["date"]) == (status, leverage, "2025-10-01")
+    assert flows.get_component("debt_balance", "NEW", "2025Q4") == pytest.approx(new_debt, abs=0.01)
+    assert flows.get_component("principal_arrears", "OLD", "2025Q4") == pytest.approx(arrears, abs=0.01)
+
+
+def test_refinancing_names_an_unknown_replacement() -> None:
+    builder = _refinancing_model(4.0)
+    builder.refinancing({"retires": "OLD", "replacement": "OTHER"})
+    with pytest.raises(ValueError, match="'OTHER'"):
+        builder.build()

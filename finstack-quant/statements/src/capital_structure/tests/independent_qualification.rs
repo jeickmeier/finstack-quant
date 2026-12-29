@@ -188,6 +188,7 @@ impl Agreement {
                 facilities: FacilitySelection::AllEligible,
                 payment_lag_days: None,
                 step_down: None,
+                price: None,
             }),
             pik_toggle: Some(PikToggleSpec {
                 liquidity_metric: "liquidity".into(),

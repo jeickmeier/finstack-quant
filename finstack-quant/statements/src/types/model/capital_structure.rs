@@ -101,6 +101,20 @@ pub struct CapitalStructureSpec {
     /// Optional closed-loop maintenance covenant package evaluated at period close
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covenants: Option<crate::capital_structure::CapitalStructureCovenantsSpec>,
+
+    /// Margin grids that reprice loans on a metric of the borrower, read at each
+    /// period close. A facility can be in one grid only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pricing_grids: Vec<crate::capital_structure::PricingGridSpec>,
+
+    /// Optional extra margin while a facility is in default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_rate: Option<crate::capital_structure::DefaultRateSpec>,
+
+    /// New debt that retires old debt on a date. The replacement is one of
+    /// `debt_instruments` and is issued only if its refinancing goes ahead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refinancings: Vec<crate::capital_structure::RefinancingSpec>,
 }
 
 impl CapitalStructureSpec {
@@ -150,11 +164,10 @@ impl CapitalStructureSpec {
             }
             // Each prepayment names its eligible facilities. Bonds, convertibles,
             // and interest-rate hedges may coexist in the capital structure
-            // alongside swept loans, provided they are not targeted for at-par
-            // prepayment. A term loan with a call schedule also cannot be repaid
-            // at par here.
-            for (_, name, facilities) in waterfall.prepayments() {
-                match facilities {
+            // alongside swept loans, provided they are not targeted for
+            // prepayment. A term loan with a call schedule needs an elected price.
+            for (name, terms) in waterfall.prepayments() {
+                match terms.facilities {
                     crate::capital_structure::FacilitySelection::Named(ids) => {
                         for id in ids {
                             let Some(debt) =
@@ -170,7 +183,7 @@ impl CapitalStructureSpec {
                                 | FinancialStatementInstrument::ConvertibleBond(_) => {
                                     return Err(Error::build(format!(
                                         "WaterfallSpec: `{name}.facilities` targets bond '{}'; \
-                                         bonds and convertibles cannot be prepaid at par by the \
+                                         bonds and convertibles cannot be prepaid by the \
                                          loan/revolver waterfall. Exclude it from `{name}.facilities`.",
                                         debt.id
                                     )));
@@ -184,19 +197,10 @@ impl CapitalStructureSpec {
                                         debt.id
                                     )));
                                 }
-                                FinancialStatementInstrument::TermLoan(loan)
-                                    if loan.call_schedule.is_some() =>
-                                {
-                                    return Err(Error::build(format!(
-                                        "WaterfallSpec: `{name}` would repay '{}' at par, but \
-                                         that loan has a call schedule with its own payoff terms, \
-                                         which the waterfall does not price. Exclude it from \
-                                         `{name}.facilities`.",
-                                        debt.id
-                                    )));
+                                FinancialStatementInstrument::TermLoan(loan) => {
+                                    validate_prepayment_price(name, &debt.id, loan, terms.price)?;
                                 }
-                                FinancialStatementInstrument::TermLoan(_)
-                                | FinancialStatementInstrument::RevolvingCredit(_) => {}
+                                FinancialStatementInstrument::RevolvingCredit(_) => {}
                             }
                         }
                     }
@@ -204,19 +208,11 @@ impl CapitalStructureSpec {
                         let mut eligible_count = 0usize;
                         for debt in &self.debt_instruments {
                             match &debt.spec {
-                                FinancialStatementInstrument::TermLoan(loan)
-                                    if loan.call_schedule.is_some() =>
-                                {
-                                    return Err(Error::build(format!(
-                                        "WaterfallSpec: `{name}` would repay '{}' at par, but \
-                                         that loan has a call schedule with its own payoff terms, \
-                                         which the waterfall does not price. Exclude it from \
-                                         `{name}.facilities`.",
-                                        debt.id
-                                    )));
+                                FinancialStatementInstrument::TermLoan(loan) => {
+                                    validate_prepayment_price(name, &debt.id, loan, terms.price)?;
+                                    eligible_count += 1;
                                 }
-                                FinancialStatementInstrument::TermLoan(_)
-                                | FinancialStatementInstrument::RevolvingCredit(_) => {
+                                FinancialStatementInstrument::RevolvingCredit(_) => {
                                     eligible_count += 1;
                                 }
                                 FinancialStatementInstrument::Bond(_)
@@ -230,7 +226,7 @@ impl CapitalStructureSpec {
                             return Err(Error::build(format!(
                                 "WaterfallSpec: `{name}` targets `all_eligible`, but the capital \
                                  structure has no eligible term loan or revolver (bonds, \
-                                 convertibles, and hedges cannot be prepaid at par)."
+                                 convertibles, and hedges cannot be prepaid)."
                             )));
                         }
                     }
@@ -329,7 +325,261 @@ impl CapitalStructureSpec {
                 }
             }
         }
+        self.validate_loan_pricing()?;
+        self.validate_refinancings()
+    }
+
+    /// Validate `pricing_grids` and `default_rate` against the instruments and
+    /// the covenants.
+    fn validate_loan_pricing(&self) -> Result<()> {
+        let mut priced = std::collections::HashSet::new();
+        for grid in &self.pricing_grids {
+            grid.validate()?;
+            for id in self.repriced_facilities("pricing_grids", &grid.facilities)? {
+                if !priced.insert(id) {
+                    return Err(Error::build(format!(
+                        "PricingGridSpec: '{id}' is in more than one of `pricing_grids`; a \
+                         facility follows one grid."
+                    )));
+                }
+            }
+        }
+        let Some(default_rate) = &self.default_rate else {
+            return Ok(());
+        };
+        default_rate.validate()?;
+        let facilities = self.repriced_facilities("default_rate", &default_rate.facilities)?;
+        if default_rate.on_covenant_default
+            && !self.covenants.as_ref().is_some_and(|covenants| {
+                covenants.enforce_consequences
+                    && covenants.specs.iter().any(|spec| {
+                        spec.covenant
+                            .consequences
+                            .contains(&finstack_quant_covenants::CovenantConsequence::Default)
+                    })
+                    && facilities
+                        .iter()
+                        .any(|id| covenants.consequence_targets.includes(id))
+            })
+        {
+            return Err(Error::build(
+                "DefaultRateSpec: `on_covenant_default` needs `covenants` that enforce their \
+                 consequences on one of its facilities and include a `default` consequence.",
+            ));
+        }
         Ok(())
+    }
+
+    /// Check each refinancing against the debt it names.
+    fn validate_refinancings(&self) -> Result<()> {
+        let mut retired_ids = std::collections::HashSet::new();
+        let mut replacement_ids = std::collections::HashSet::new();
+        for refinancing in &self.refinancings {
+            refinancing.validate()?;
+            let (retires, replacement) = (&refinancing.retires, &refinancing.replacement);
+            let invalid = |why: String| Error::build(format!("RefinancingSpec: {why}"));
+            let find = |id: &str| {
+                self.debt_instruments
+                    .iter()
+                    .find(|debt| debt.id == id)
+                    .map(|debt| &debt.spec)
+                    .ok_or_else(|| {
+                        invalid(format!(
+                            "'{id}' is not a debt instrument of the capital structure."
+                        ))
+                    })
+            };
+            if !retired_ids.insert(retires) {
+                return Err(invalid(format!(
+                    "'{retires}' is retired by more than one refinancing."
+                )));
+            }
+            if !replacement_ids.insert(replacement) {
+                return Err(invalid(format!(
+                    "'{replacement}' is the replacement of more than one refinancing."
+                )));
+            }
+            let (issued, currency) = match find(retires)? {
+                FinancialStatementInstrument::TermLoan(loan) => (loan.issue_date, loan.currency),
+                FinancialStatementInstrument::Bond(bond) => {
+                    (bond.issue_date, bond.notional.currency())
+                }
+                FinancialStatementInstrument::RevolvingCredit(revolver)
+                    if revolver.is_deterministic() =>
+                {
+                    (revolver.issue_date, revolver.commitment.currency())
+                }
+                _ => {
+                    return Err(invalid(format!(
+                        "'{retires}' is not a term loan, a bond or a deterministic revolver, so \
+                         it cannot be refinanced."
+                    )));
+                }
+            };
+            let new_debt = find(replacement)?;
+            let (date, new_currency) = replacement_terms(new_debt)
+                .map_err(|why| invalid(format!("'{replacement}' cannot be sized: {why}")))?;
+            if new_currency != currency
+                || refinancing
+                    .new_money
+                    .is_some_and(|new_money| new_money.currency() != currency)
+            {
+                return Err(invalid(format!(
+                    "'{replacement}' and its `new_money` must be in {currency}, the currency of \
+                     '{retires}'."
+                )));
+            }
+            if date <= issued {
+                return Err(invalid(format!(
+                    "'{replacement}' is issued on {date}, but '{retires}' only on {issued}. A \
+                     replacement comes after the debt it retires."
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Ids under `facilities` that loan pricing terms can reprice. A named
+    /// facility that cannot be repriced is an error, and so is an empty result.
+    fn repriced_facilities(
+        &self,
+        owner: &str,
+        facilities: &crate::capital_structure::FacilitySelection,
+    ) -> Result<Vec<&str>> {
+        if let crate::capital_structure::FacilitySelection::Named(ids) = facilities
+            && let Some(id) = ids
+                .iter()
+                .find(|id| !self.debt_instruments.iter().any(|debt| &debt.id == *id))
+        {
+            return Err(Error::build(format!(
+                "CapitalStructureSpec: `{owner}.facilities` names '{id}', which is not a debt \
+                 instrument of the capital structure."
+            )));
+        }
+        let mut repriced = Vec::new();
+        for debt in &self.debt_instruments {
+            if !facilities.includes(&debt.id) {
+                continue;
+            }
+            let eligible = match &debt.spec {
+                FinancialStatementInstrument::TermLoan(_) => true,
+                FinancialStatementInstrument::RevolvingCredit(revolver) => {
+                    revolver.is_deterministic()
+                }
+                _ => false,
+            };
+            if eligible {
+                repriced.push(debt.id.as_str());
+            } else if matches!(
+                facilities,
+                crate::capital_structure::FacilitySelection::Named(_)
+            ) {
+                return Err(Error::build(format!(
+                    "CapitalStructureSpec: `{owner}.facilities` names '{}', which is neither a \
+                     term loan nor a deterministic revolving credit facility.",
+                    debt.id
+                )));
+            }
+        }
+        if repriced.is_empty() {
+            return Err(Error::build(format!(
+                "CapitalStructureSpec: `{owner}.facilities` covers no term loan or deterministic \
+                 revolving credit facility."
+            )));
+        }
+        Ok(repriced)
+    }
+}
+
+/// Issue date and currency of refinancing debt, or why its principal cannot be
+/// changed without changing its other terms.
+fn replacement_terms(
+    debt: &FinancialStatementInstrument,
+) -> std::result::Result<
+    (
+        finstack_quant_core::dates::Date,
+        finstack_quant_core::currency::Currency,
+    ),
+    &'static str,
+> {
+    use finstack_quant_cashflows::builder::AmortizationSpec;
+    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
+    let scales = |amortization: &AmortizationSpec| {
+        matches!(
+            amortization,
+            AmortizationSpec::None
+                | AmortizationSpec::PercentOfOriginalPerPeriod { .. }
+                | AmortizationSpec::PercentOfRemainingPerPeriod { .. }
+                | AmortizationSpec::LinearBetween { .. }
+        )
+    };
+    const AMOUNTS: &str = "its amortization is stated in amounts. State it in percent.";
+    match debt {
+        FinancialStatementInstrument::TermLoan(loan) => {
+            if !scales(&loan.amortization) {
+                return Err(AMOUNTS);
+            }
+            if loan.ddtl.as_ref().is_some_and(|ddtl| {
+                ddtl.commitment != loan.notional_limit
+                    || !ddtl.commitment_steps.is_empty()
+                    || !matches!(
+                        ddtl.draws.as_slice(),
+                        [draw] if draw.date == loan.issue_date && draw.amount == ddtl.commitment
+                    )
+            }) {
+                return Err("its `ddtl` must draw the whole commitment on the issue date.");
+            }
+            Ok((loan.issue_date, loan.currency))
+        }
+        FinancialStatementInstrument::Bond(bond) => {
+            if bond.custom_cashflows.is_some() {
+                return Err("it has custom cashflows.");
+            }
+            if let CashflowSpec::Amortizing { schedule, .. } = &bond.cashflow_spec
+                && !scales(schedule)
+            {
+                return Err(AMOUNTS);
+            }
+            Ok((bond.issue_date, bond.notional.currency()))
+        }
+        _ => Err("it is not a term loan or a bond."),
+    }
+}
+
+/// A loan with a call schedule states its own payoff terms, so a prepayment that
+/// may repay it must elect the price, and can pay the schedule's price only when
+/// that is at or above par.
+fn validate_prepayment_price(
+    name: &str,
+    id: &str,
+    loan: &finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan,
+    price: Option<crate::capital_structure::PrepaymentPrice>,
+) -> Result<()> {
+    use crate::capital_structure::PrepaymentPrice;
+    let Some(schedule) = &loan.call_schedule else {
+        return Ok(());
+    };
+    match price {
+        None => Err(Error::build(format!(
+            "WaterfallSpec: `{name}` may repay '{id}', which has a call schedule, and states no \
+             price. Set its price to `at_par` or `call_schedule`."
+        ))),
+        Some(PrepaymentPrice::AtPar) => Ok(()),
+        Some(PrepaymentPrice::CallSchedule) => {
+            match schedule
+                .calls
+                .iter()
+                .find(|call| call.price_pct_of_par < 100.0)
+            {
+                Some(call) => Err(Error::build(format!(
+                    "WaterfallSpec: `{name}` pays the call schedule of '{id}', which is callable \
+                     below par ({}% from {}); a prepayment cannot pay less than the principal it \
+                     repays.",
+                    call.price_pct_of_par, call.date
+                ))),
+                None => Ok(()),
+            }
+        }
     }
 }
 

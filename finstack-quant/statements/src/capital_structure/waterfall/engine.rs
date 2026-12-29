@@ -9,8 +9,8 @@ use finstack_quant_core::money::Money;
 use indexmap::IndexMap;
 
 use super::cash_distribution::{
-    PrincipalComponent, StagedInstrumentFlow, allocate_by_class, apply_cash_cap_to_category,
-    apply_prepayment,
+    CallCost, PrepaymentPaid, PrincipalComponent, StagedInstrumentFlow, allocate_by_class,
+    apply_cash_cap_to_category, apply_prepayment,
 };
 use super::excess_cash_flow::{PaidAhead, calculate_ecf_sweep};
 use super::payment_in_kind::evaluate_pik_toggle;
@@ -20,10 +20,11 @@ use super::payment_stack::waterfall_currency;
 /// waterfall engine.
 #[derive(Debug, Clone)]
 pub(crate) struct InstrumentWaterfallMeta {
-    /// Whether this instrument can receive at-par waterfall prepayments
-    /// (term loans without call schedules and revolvers; false for bonds,
-    /// convertibles, and hedges).
+    /// Whether the waterfall can prepay this instrument (term loans and
+    /// revolvers; false for bonds, convertibles, and hedges).
     pub(crate) prepayment_eligible: bool,
+    /// What the instrument's call terms charge for a prepayment this period.
+    pub(crate) call_cost: CallCost,
     /// Maximum additional dynamic revolver draw permitted at `period.end`,
     /// or `None` when the instrument is not an active draw-eligible revolver.
     pub(crate) revolver_draw_capacity: Option<Money>,
@@ -42,9 +43,12 @@ pub(crate) struct WaterfallRuntimeMeta {
     pub(crate) is_actual: bool,
     /// Per-instrument eligibility metadata. Instruments absent from this map
     /// (e.g. unit-test fixtures without real instruments) default to
-    /// `prepayment_eligible = true` and derive revolver eligibility from
+    /// `prepayment_eligible = true` at par and derive revolver eligibility from
     /// `breakdown.undrawn_capacity` / `breakdown.commitment`.
     pub(crate) instruments: IndexMap<String, InstrumentWaterfallMeta>,
+    /// Refinancings decided for the period. The proceeds of an issued one repay
+    /// the retired debt before any priority runs.
+    pub(crate) refinancings: Vec<crate::capital_structure::RefinancingOutcome>,
 }
 
 /// Result of executing the waterfall for a single period.
@@ -63,16 +67,18 @@ pub(crate) struct WaterfallPeriodResult {
     /// Residual cash kept by the company: the cash left after the payment
     /// stack when `Equity` is not a priority, zero otherwise. With the
     /// allocations in `flows`,
-    /// `fees + cash interest + principal + equity + retained == available cash`
-    /// exactly. `None` as for `equity_distribution`.
+    /// `fees + cash interest + principal + prepayment premium + reserve funding +
+    /// equity + retained == available cash` exactly. `None` as for `equity_distribution`.
     pub(crate) retained_cash: Option<Money>,
     /// What each configured prepayment requested, paid and left unpaid, in
     /// priority order.
     pub(crate) prepayments: Vec<crate::capital_structure::PrepaymentOutcome>,
     /// Cash the waterfall allocated from: pre-debt-service cash plus dynamic
-    /// revolver draws, floored at zero, in the waterfall's currency. With the
+    /// revolver draws, floored at zero, plus reserve releases and the proceeds of
+    /// refinancings, in the waterfall's currency. With the
     /// allocations in `flows` it satisfies
-    /// `fees + cash interest + principal + equity + retained == available cash`.
+    /// `fees + cash interest + principal + prepayment premium + reserve funding +
+    /// equity + retained == available cash`.
     /// `None` as for `equity_distribution`.
     pub(crate) available_cash: Option<Money>,
     /// Total dynamic revolving-credit liquidity draws funded by the waterfall
@@ -100,7 +106,7 @@ pub(crate) struct WaterfallPeriodResult {
 /// `warnings`. The expression runs against a scratch copy of the context, so
 /// without this they would be dropped with the copy: an expression that guards
 /// its own bad arithmetic (`coalesce(a / 0, 0)`) would otherwise hide it.
-pub(super) fn eval_input(
+pub(crate) fn eval_input(
     context: &EvaluationContext,
     expr: &str,
     warnings: &mut Vec<EvalWarning>,
@@ -284,15 +290,9 @@ pub(super) fn apply_named_prepay(
     remaining_cash: &mut Money,
     warnings: &mut Vec<EvalWarning>,
     component: PrincipalComponent,
-) -> Result<(Money, Money)> {
+) -> Result<(Money, PrepaymentPaid)> {
     let requested = eval_money(context, &spec.amount, remaining_cash.currency(), warnings)?;
-    let paid = apply_prepayment(
-        staged,
-        remaining_cash,
-        requested,
-        &spec.facilities,
-        component,
-    )?;
+    let paid = apply_prepayment(staged, remaining_cash, requested, spec.terms(), component)?;
     Ok((requested, paid))
 }
 
@@ -352,8 +352,7 @@ fn apply_untargeted_cash_trap(
 ///
 /// Allocation within a payment category is pro-rata inside each payment
 /// class, walking class rank. Empty `payment_classes` is one implicit class.
-/// Prepayment penalties, call premiums, and OID are not modeled (prepayments
-/// apply at par). See [`WaterfallSpec`] for details.
+/// OID accretion is not modeled. See [`WaterfallSpec`] for details.
 ///
 /// # Errors
 ///
@@ -448,8 +447,8 @@ pub(crate) fn execute_waterfall(
     // actually name an instrument in this period. A typo (e.g. a trailing
     // space) would otherwise silently disable the mechanism, materially
     // shifting IRRs.
-    for (_, name, facilities) in waterfall_spec.prepayments() {
-        if let crate::capital_structure::FacilitySelection::Named(ids) = facilities {
+    for (name, terms) in waterfall_spec.prepayments() {
+        if let crate::capital_structure::FacilitySelection::Named(ids) = terms.facilities {
             for id in ids {
                 if !contractual_flows.contains_key(id) {
                     return Err(crate::error::Error::build(format!(
@@ -570,6 +569,7 @@ pub(crate) fn execute_waterfall(
         staged_breakdown.mandatory_prepayment = Some(zero);
         staged_breakdown.sweep_prepayment = Some(zero);
         staged_breakdown.voluntary_prepayment = Some(zero);
+        staged_breakdown.prepayment_premium = Some(zero);
         if staged_breakdown.revolver_draw.is_some() {
             staged_breakdown.revolver_draw = Some(zero);
         }
@@ -581,15 +581,17 @@ pub(crate) fn execute_waterfall(
             zero
         });
         let class_rank = class_rank_for(waterfall_spec, instrument_id)?;
-        let (prepayment_eligible, revolver_draw_capacity, revolver_repay_eligible) =
+        let (prepayment_eligible, call_cost, revolver_draw_capacity, revolver_repay_eligible) =
             match runtime.instruments.get(instrument_id.as_str()) {
                 Some(meta) => (
                     meta.prepayment_eligible,
+                    meta.call_cost.clone(),
                     meta.revolver_draw_capacity,
                     meta.revolver_repay_eligible,
                 ),
                 None => (
                     true,
+                    CallCost::Price(rust_decimal::Decimal::ONE),
                     staged_breakdown.undrawn_capacity,
                     staged_breakdown.commitment.is_some(),
                 ),
@@ -601,10 +603,44 @@ pub(crate) fn execute_waterfall(
             class_rank,
             scheduled_principal,
             prepayment_eligible,
+            call_cost,
             revolver_draw_capacity,
             revolver_repay_eligible,
+            refinanced_fees: zero,
         });
     }
+
+    // --- Step 3b: Refinancings ---
+    //
+    // Proceeds pay the replacement's own fees and the retired debt directly.
+    // Those payments are no claims on the pool; only what is left joins it.
+    let mut refinanced_cash = zero_cash;
+    let mut new_money = zero_cash;
+    for refinancing in runtime
+        .refinancings
+        .iter()
+        .filter(|outcome| outcome.status == crate::capital_structure::RefinancingStatus::Issued)
+    {
+        for s in &mut staged {
+            if s.instrument_id == refinancing.replacement {
+                s.breakdown.fees = s.breakdown.fees.checked_sub(refinancing.fees)?;
+                s.refinanced_fees = refinancing.fees;
+            }
+            if s.instrument_id == refinancing.retires {
+                let repaid = refinancing.principal_repaid;
+                s.principal.pay_scheduled(repaid)?;
+                s.breakdown.principal_payment = repaid;
+                s.breakdown.scheduled_principal = Some(repaid);
+                s.breakdown.prepayment_premium = Some(refinancing.premium);
+                s.scheduled_principal = s.principal.get_scheduled_capacity()?;
+            }
+        }
+        refinanced_cash = refinanced_cash
+            .checked_add(refinancing.proceeds)?
+            .checked_sub(refinancing.new_money)?;
+        new_money = new_money.checked_add(refinancing.new_money)?;
+    }
+    let raw_cash = raw_cash.checked_add(new_money)?;
 
     // --- Step 4a: Debt-service reserve draws (before revolver auto-draw or shortfalls) ---
     // Seed any uninitialized reserve accounts from their opening balances and
@@ -792,18 +828,23 @@ pub(crate) fn execute_waterfall(
             }
             Ok(())
         };
-        let mut record =
-            |kind: PaymentPriority, requested: Money, paid: Money, carried: bool| -> Result<()> {
-                let unpaid = requested.checked_sub(paid)?;
-                prepayments.push(crate::capital_structure::PrepaymentOutcome {
-                    kind,
-                    requested,
-                    paid,
-                    unpaid,
-                    carried: if carried { unpaid } else { zero_cash },
-                });
-                Ok(())
-            };
+        let mut record = |kind: PaymentPriority,
+                          requested: Money,
+                          paid: PrepaymentPaid,
+                          carried: bool|
+         -> Result<()> {
+            let unpaid = requested.checked_sub(paid.principal)?;
+            prepayments.push(crate::capital_structure::PrepaymentOutcome {
+                kind,
+                requested,
+                paid: paid.principal,
+                premium: paid.premium,
+                unpaid,
+                carried: if carried { unpaid } else { zero_cash },
+                not_callable: paid.not_callable,
+            });
+            Ok(())
+        };
         for priority in &waterfall_spec.priority_of_payments {
             match priority {
                 PaymentPriority::Fees => {
@@ -961,7 +1002,7 @@ pub(crate) fn execute_waterfall(
 
                         // 2. Apply cash trap if triggered (sweeping to facilities or trapping in reserve).
                         if effective_trap_fraction > 0.0 {
-                            let mut excess = spendable_excess(remaining_cash, min_cash)?;
+                            let excess = spendable_excess(remaining_cash, min_cash)?;
                             if excess.amount_decimal() > rust_decimal::Decimal::ZERO {
                                 let to_trap = excess
                                     .checked_mul_f64(effective_trap_fraction)?
@@ -974,17 +1015,20 @@ pub(crate) fn execute_waterfall(
                                 } else {
                                     to_trap
                                 };
-                                let swept = if let Some(facs) = &reserve.sweep_trapped_to {
-                                    let paid_amt = apply_prepayment(
+                                let swept = if let Some(terms) = reserve.terms() {
+                                    // A premium comes out of the trapped cash.
+                                    let mut trapped = to_trap;
+                                    let paid = apply_prepayment(
                                         &mut staged,
-                                        &mut excess,
+                                        &mut trapped,
                                         to_trap,
-                                        facs,
+                                        terms,
                                         |b| &mut b.sweep_prepayment,
                                     )?;
-                                    remaining_cash = remaining_cash.checked_sub(paid_amt)?;
-                                    record(PaymentPriority::Sweep, to_trap, paid_amt, false)?;
-                                    paid_amt
+                                    let cash = paid.cash()?;
+                                    remaining_cash = remaining_cash.checked_sub(cash)?;
+                                    record(PaymentPriority::Sweep, to_trap, paid, false)?;
+                                    cash
                                 } else {
                                     zero_cash
                                 };
@@ -1007,7 +1051,7 @@ pub(crate) fn execute_waterfall(
                     run_auto_repay(&mut staged, &mut remaining_cash, &mut auto_repay_done)?;
                     if let Some(spec) = &waterfall_spec.mandatory_prepayment {
                         let mut excess = spendable_excess(remaining_cash, min_cash)?;
-                        let (requested, paid_amt) = apply_named_prepay(
+                        let (requested, prepaid) = apply_named_prepay(
                             context,
                             spec,
                             &mut staged,
@@ -1015,8 +1059,8 @@ pub(crate) fn execute_waterfall(
                             &mut warnings,
                             |b| &mut b.mandatory_prepayment,
                         )?;
-                        remaining_cash = remaining_cash.checked_sub(paid_amt)?;
-                        record(*priority, requested, paid_amt, false)?;
+                        remaining_cash = remaining_cash.checked_sub(prepaid.cash()?)?;
+                        record(*priority, requested, prepaid, false)?;
                     }
                     for ps in &waterfall_spec.proceeds_sweeps {
                         let net_proceeds = eval_money(
@@ -1066,15 +1110,12 @@ pub(crate) fn execute_waterfall(
                                     due = due.checked_add(*amount)?;
                                 }
                             }
-                            let paid_amt = apply_prepayment(
-                                &mut staged,
-                                &mut excess,
-                                due,
-                                &ps.facilities,
-                                |b| &mut b.mandatory_prepayment,
-                            )?;
-                            remaining_cash = remaining_cash.checked_sub(paid_amt)?;
-                            let mut left = paid_amt;
+                            let prepaid =
+                                apply_prepayment(&mut staged, &mut excess, due, ps.terms(), |b| {
+                                    &mut b.mandatory_prepayment
+                                })?;
+                            remaining_cash = remaining_cash.checked_sub(prepaid.cash()?)?;
+                            let mut left = prepaid.principal;
                             for (date, amount) in queue.iter_mut() {
                                 if *date <= close {
                                     let settled = if left.amount_decimal() < amount.amount_decimal()
@@ -1091,23 +1132,23 @@ pub(crate) fn execute_waterfall(
                                 amount.amount_decimal() > rust_decimal::Decimal::ZERO
                             });
                             if due.amount_decimal() > rust_decimal::Decimal::ZERO
-                                || paid_amt.amount_decimal() > rust_decimal::Decimal::ZERO
+                                || prepaid.principal.amount_decimal() > rust_decimal::Decimal::ZERO
                             {
-                                record(*priority, due, paid_amt, true)?;
+                                record(*priority, due, prepaid, true)?;
                             }
                         } else {
-                            let paid_amt = apply_prepayment(
+                            let prepaid = apply_prepayment(
                                 &mut staged,
                                 &mut excess,
                                 measured,
-                                &ps.facilities,
+                                ps.terms(),
                                 |b| &mut b.mandatory_prepayment,
                             )?;
-                            remaining_cash = remaining_cash.checked_sub(paid_amt)?;
+                            remaining_cash = remaining_cash.checked_sub(prepaid.cash()?)?;
                             if measured.amount_decimal() > rust_decimal::Decimal::ZERO
-                                || paid_amt.amount_decimal() > rust_decimal::Decimal::ZERO
+                                || prepaid.principal.amount_decimal() > rust_decimal::Decimal::ZERO
                             {
-                                record(*priority, measured, paid_amt, false)?;
+                                record(*priority, measured, prepaid, false)?;
                             }
                         }
                     }
@@ -1132,10 +1173,10 @@ pub(crate) fn execute_waterfall(
                                 &mut staged,
                                 &mut excess,
                                 measured,
-                                &spec.facilities,
+                                spec.terms(),
                                 |b| &mut b.sweep_prepayment,
                             )?;
-                            remaining_cash = remaining_cash.checked_sub(swept)?;
+                            remaining_cash = remaining_cash.checked_sub(swept.cash()?)?;
                             record(*priority, measured, swept, false)?;
                             continue;
                         };
@@ -1163,15 +1204,12 @@ pub(crate) fn execute_waterfall(
                                 due = due.checked_add(*amount)?;
                             }
                         }
-                        let swept = apply_prepayment(
-                            &mut staged,
-                            &mut excess,
-                            due,
-                            &spec.facilities,
-                            |b| &mut b.sweep_prepayment,
-                        )?;
-                        remaining_cash = remaining_cash.checked_sub(swept)?;
-                        let mut left = swept;
+                        let swept =
+                            apply_prepayment(&mut staged, &mut excess, due, spec.terms(), |b| {
+                                &mut b.sweep_prepayment
+                            })?;
+                        remaining_cash = remaining_cash.checked_sub(swept.cash()?)?;
+                        let mut left = swept.principal;
                         for (date, amount) in &mut state.sweep_obligations {
                             if *date <= close {
                                 let settled = if left.amount_decimal() < amount.amount_decimal() {
@@ -1193,7 +1231,7 @@ pub(crate) fn execute_waterfall(
                     run_auto_repay(&mut staged, &mut remaining_cash, &mut auto_repay_done)?;
                     if let Some(spec) = &waterfall_spec.voluntary_prepayment {
                         let mut excess = spendable_excess(remaining_cash, min_cash)?;
-                        let (requested, paid_amt) = apply_named_prepay(
+                        let (requested, prepaid) = apply_named_prepay(
                             context,
                             spec,
                             &mut staged,
@@ -1201,10 +1239,10 @@ pub(crate) fn execute_waterfall(
                             &mut warnings,
                             |b| &mut b.voluntary_prepayment,
                         )?;
-                        remaining_cash = remaining_cash.checked_sub(paid_amt)?;
+                        remaining_cash = remaining_cash.checked_sub(prepaid.cash()?)?;
                         paid.voluntary_prepayment =
-                            paid.voluntary_prepayment.checked_add(paid_amt)?;
-                        record(*priority, requested, paid_amt, false)?;
+                            paid.voluntary_prepayment.checked_add(prepaid.principal)?;
+                        record(*priority, requested, prepaid, false)?;
                     }
                 }
                 PaymentPriority::Equity => {
@@ -1238,13 +1276,13 @@ pub(crate) fn execute_waterfall(
                         },
                     });
                     if let Some(gate) = &waterfall_spec.distribution_gate
-                        && let Some(facs) = &gate.trap_sweep_facilities
+                        && let Some(terms) = gate.terms()
                     {
                         let swept =
-                            apply_prepayment(&mut staged, &mut excess, blocked, facs, |b| {
+                            apply_prepayment(&mut staged, &mut excess, blocked, terms, |b| {
                                 &mut b.sweep_prepayment
                             })?;
-                        remaining_cash = remaining_cash.checked_sub(swept)?;
+                        remaining_cash = remaining_cash.checked_sub(swept.cash()?)?;
                         record(PaymentPriority::Sweep, blocked, swept, false)?;
                     }
                 }
@@ -1299,10 +1337,17 @@ pub(crate) fn execute_waterfall(
             }
         }
 
+        for s in &mut staged {
+            s.breakdown.fees = s.breakdown.fees.checked_add(s.refinanced_fees)?;
+        }
+
         // Whatever cash survives the priority stack is the residual. Total
-        // sources (operating pool + revolver draws + reserve releases) reconcile
-        // exactly to total uses (debt service + reserve funding + equity + retained).
-        available_cash = floored_operating.checked_add(total_reserve_release)?;
+        // sources (operating pool + revolver draws + reserve releases +
+        // refinancing proceeds) reconcile exactly to total uses (debt service +
+        // reserve funding + equity + retained).
+        available_cash = floored_operating
+            .checked_add(total_reserve_release)?
+            .checked_add(refinanced_cash)?;
         let mut uses = equity_distribution
             .checked_add(retained_cash)?
             .checked_add(total_reserve_funding)?;
@@ -1311,6 +1356,9 @@ pub(crate) fn execute_waterfall(
                 .checked_add(s.breakdown.fees)?
                 .checked_add(s.breakdown.interest_expense_cash)?
                 .checked_add(s.breakdown.principal_payment)?;
+            if let Some(premium) = s.breakdown.prepayment_premium {
+                uses = uses.checked_add(premium)?;
+            }
         }
         if uses != available_cash {
             return Err(crate::error::Error::capital_structure(format!(
@@ -1344,8 +1392,10 @@ pub(crate) fn execute_waterfall(
             class_rank: _,
             scheduled_principal: _,
             prepayment_eligible: _,
+            call_cost: _,
             revolver_draw_capacity: _,
             revolver_repay_eligible: _,
+            refinanced_fees: _,
         } = s;
         let currency = breakdown.interest_expense_cash.currency();
         let zero = Money::from((0_i64, currency));

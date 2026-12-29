@@ -20,6 +20,7 @@ mod merton_mc_convergence;
 mod merton_mc_reference;
 mod metrics;
 mod pricing;
+mod redemption;
 mod test_bond_pricing;
 mod test_bond_pricing_parity;
 mod test_ytm_edge_cases;

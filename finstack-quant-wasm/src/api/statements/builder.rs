@@ -13,7 +13,9 @@ use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::{MixedNodeBuilder, ModelBuilder};
-use finstack_quant_statements::capital_structure::{CapitalStructureCovenantsSpec, WaterfallSpec};
+use finstack_quant_statements::capital_structure::{
+    CapitalStructureCovenantsSpec, DefaultRateSpec, PricingGridSpec, RefinancingSpec, WaterfallSpec,
+};
 use finstack_quant_statements::source::{SourceMapping, SourceTable};
 use finstack_quant_statements::taxonomy::Taxonomy;
 use finstack_quant_statements::types::{
@@ -823,6 +825,72 @@ impl JsModelBuilder {
     ) -> Result<(), JsValue> {
         let spec: CapitalStructureCovenantsSpec = from_js_json(&covenants_spec, "covenantsSpec")?;
         self.builder_mut()?.covenants(spec);
+        Ok(())
+    }
+
+    /// Add a margin grid that follows a metric of the borrower, such as leverage.
+    ///
+    /// Twin of Python `ModelBuilder.pricing_grid` (Rust `ModelBuilder::pricing_grid`).
+    /// The metric is read at each period close. The first tier whose
+    /// `max_threshold` it does not exceed applies from the first interest period
+    /// that starts after the close and at least `delivery_days` after it. Call it once per
+    /// grid; no waterfall is needed. Actual periods keep the loan's own terms.
+    ///
+    /// @param grid - `PricingGridSpec` with facilities, metric, ascending tiers in basis points over the loan's own terms, delivery days and the missing-metric rule (object or JSON).
+    /// @throws Error with kind `validation` if `grid` is malformed or the builder was consumed. Thresholds, facilities and the metric are checked at `build`.
+    #[wasm_bindgen(js_name = pricingGrid)]
+    pub fn pricing_grid(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.statements.PricingGridSpec | string")]
+        grid: JsValue,
+    ) -> Result<(), JsValue> {
+        let spec: PricingGridSpec = from_js_json(&grid, "grid")?;
+        self.builder_mut()?.pricing_grid(spec);
+        Ok(())
+    }
+
+    /// Charge default interest on facilities that are in default.
+    ///
+    /// Twin of Python `ModelBuilder.default_rate` (Rust `ModelBuilder::default_rate`).
+    /// A facility is in default at a period close when the waterfall leaves its
+    /// fees, interest or principal due and unpaid or, if elected, while a covenant
+    /// breach with the `default` consequence is uncured. The extra margin runs from
+    /// the next day until the default is cured and replaces an earlier setting.
+    ///
+    /// @param defaultRate - `DefaultRateSpec` with facilities, a positive margin step in basis points and the covenant election (object or JSON).
+    /// @throws Error with kind `validation` if `defaultRate` is malformed or the builder was consumed. Facilities and covenants are checked at `build`.
+    #[wasm_bindgen(js_name = defaultRate)]
+    pub fn default_rate(
+        &mut self,
+        #[wasm_bindgen(
+            js_name = "defaultRate",
+            unchecked_param_type = "generated.statements.DefaultRateSpec | string"
+        )]
+        default_rate: JsValue,
+    ) -> Result<(), JsValue> {
+        let spec: DefaultRateSpec = from_js_json(&default_rate, "defaultRate")?;
+        self.builder_mut()?.default_rate(spec);
+        Ok(())
+    }
+
+    /// Retire one debt instrument with the proceeds of another.
+    ///
+    /// Twin of Python `ModelBuilder.refinancing` (Rust `ModelBuilder::refinancing`).
+    /// The new debt's issue date is the refinancing date and its principal is a
+    /// maximum: the engine issues what the old principal, a call premium, the new
+    /// debt's discount and fees, and any new money need. It is never issued if the
+    /// refinancing does not happen. Call it once per refinancing.
+    ///
+    /// @param refinancing - `RefinancingSpec` with the ids of the retired debt and its replacement, the optional gate on the previous period's close and optional new money (object or JSON).
+    /// @throws Error with kind `validation` if `refinancing` is malformed or the builder was consumed. Instruments, dates and the gate metric are checked at `build`.
+    #[wasm_bindgen(js_name = refinancing)]
+    pub fn refinancing(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.statements.RefinancingSpec | string")]
+        refinancing: JsValue,
+    ) -> Result<(), JsValue> {
+        let spec: RefinancingSpec = from_js_json(&refinancing, "refinancing")?;
+        self.builder_mut()?.refinancing(spec);
         Ok(())
     }
 

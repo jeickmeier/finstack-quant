@@ -138,6 +138,7 @@ from finstack_quant._wire._common import (
     CheckSeverity as CheckSeverity,
     CheckSuiteSpec as CheckSuiteSpec,
     CheckSummary as CheckSummary,
+    ClaimRecovery as ClaimRecovery,
     ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
     ComparisonRounding as ComparisonRounding,
     Covenant as Covenant,
@@ -160,6 +161,8 @@ from finstack_quant._wire._common import (
     DistributionParams as DistributionParams,
     DownturnLgd as DownturnLgd,
     DownturnMethod as DownturnMethod,
+    EntityOutcome as EntityOutcome,
+    EntityRecovery as EntityRecovery,
     EquityBridge as EquityBridge,
     FadeToTargetParams as FadeToTargetParams,
     FiscalConfig as FiscalConfig,
@@ -178,6 +181,7 @@ from finstack_quant._wire._common import (
     Id as Id,
     IndeterminatePolicy as IndeterminatePolicy,
     IndeterminateReason as IndeterminateReason,
+    IntercompanyRecovery as IntercompanyRecovery,
     Materiality as Materiality,
     MeanRevertingParams as MeanRevertingParams,
     MissingValueCheck as MissingValueCheck,
@@ -194,8 +198,8 @@ from finstack_quant._wire._common import (
     PeriodId as PeriodId,
     PeriodScope as PeriodScope,
     PositiveF64Wire as PositiveF64Wire,
-    RecoveryAllocation as RecoveryAllocation,
-    RecoveryWaterfallResult as RecoveryWaterfallResult,
+    RecoverySource as RecoverySource,
+    RecoverySourceKind as RecoverySourceKind,
     ReportCureStatus as ReportCureStatus,
     ResultsMeta as ResultsMeta,
     RetainedEarningsReconciliation as RetainedEarningsReconciliation,
@@ -4717,10 +4721,11 @@ class DownsidePath(TypedDict):
     """
     Reconciled results in ascending test-date order.
     """
-    recovery: NotRequired[RecoveryWaterfallResult | None]
+    recovery: NotRequired[EntityRecovery | None]
     """
     Allocation of those proceeds to assumed EAD claims by tranche identifier.
     Independent of the LGD assumptions used in expected loss.
+    One row per facility, in input order.
     """
     run_id: str
     """
@@ -7054,6 +7059,7 @@ __all__ = [
     "CheckSeverity",
     "CheckSuiteSpec",
     "CheckSummary",
+    "ClaimRecovery",
     "ClosedUnitIntervalF64Wire",
     "CompanyId",
     "CompanyMetrics",
@@ -7147,6 +7153,8 @@ __all__ = [
     "EclScenario",
     "EclScenarioMeasurement",
     "EclScenarioOutcome",
+    "EntityOutcome",
+    "EntityRecovery",
     "EquityBridge",
     "Explanation",
     "ExplanationStep",
@@ -7186,6 +7194,7 @@ __all__ = [
     "ImpairedExposure",
     "IndeterminatePolicy",
     "IndeterminateReason",
+    "IntercompanyRecovery",
     "LboAcquisition",
     "LboCheckPolicies",
     "LboCheckSuite",
@@ -7234,13 +7243,13 @@ __all__ = [
     "PropertyTemplateNodes",
     "QualitativeFlags",
     "RateShockCurveKind",
-    "RecoveryAllocation",
     "RecoveryCaseResult",
     "RecoveryEvidence",
+    "RecoverySource",
+    "RecoverySourceKind",
     "RecoveryTrancheClaim",
     "RecoveryValuationCase",
     "RecoveryWaterfallReport",
-    "RecoveryWaterfallResult",
     "RecoveryWaterfallSpec",
     "RegressionResult",
     "RelativeValueCompany",

@@ -34,6 +34,8 @@ use crate::{
     credit::RatingFactorTable,
     credit::SimulatedPaths,
     credit::ToggleExerciseModel,
+    credit::entity_recovery::EntityRecovery,
+    credit::entity_recovery::RecoveryStructure,
     credit::lgd::DownturnLgd,
     credit::lgd::EadCalculator,
     credit::lgd::SeniorityCalibration,
@@ -54,8 +56,6 @@ use crate::{
     credit::pool::PoolGranularity,
     credit::pool::StochasticDefaultSpec,
     credit::pool::StochasticPrepaySpec,
-    credit::recovery_waterfall::RecoveryClaim,
-    credit::recovery_waterfall::RecoveryWaterfallResult,
     credit::scoring::AltmanZDoublePrimeInput,
     credit::scoring::AltmanZPrimeInput,
     credit::scoring::AltmanZScoreInput,
@@ -200,6 +200,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = artifacts! {
         "Exposure at Default calculator.";
     Input EndogenousHazardSpec = credit::endogenous_hazard_spec,
         "Specification for endogenous (leverage-dependent) hazard rate.";
+    Output EntityRecovery = lending::entity_recovery,
+        "Recoveries of claims on a group of legal entities.";
     Input EquityComparisonParams = credit::equity_comparison_params,
         "Explicit path, monitoring, work and replay controls for one PIK election.";
     Output EquityDecision = credit::equity_decision,
@@ -306,12 +308,10 @@ pub const ARTIFACTS: &[SchemaArtifact] = artifacts! {
         "A simulated rating trajectory: sequence of (time, state_index) pairs.";
     Output RatingPaths = credit::rating_paths,
         "Batch of simulated rating migration paths produced by MigrationSimulator::simulate.";
-    Component RecoveryClaim = lending::recovery_claim,
-        "A claim participating in a recovery waterfall.";
     Input RecoverySpec = risk::recovery_spec,
         "Recovery model specification for configuration and serialization.";
-    Output RecoveryWaterfallResult = lending::recovery_waterfall_result,
-        "Result of allocating a distributable estate across claims.";
+    Input RecoveryStructure = lending::recovery_structure,
+        "Group of legal entities with their assets, collateral, claims and intercompany loans.";
     Input RoughBergomiParams = process::rough_bergomi_params,
         "rBergomi model parameters.";
     Input RoughHestonControls = market::rough_heston_controls,

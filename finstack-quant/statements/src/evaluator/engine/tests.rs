@@ -451,6 +451,7 @@ fn waterfall_errors_preserve_state_and_retry_matches_a_clean_run() {
             mandatory_prepayment: Some(PrepaymentSpec {
                 amount: "50 / denominator".into(),
                 facilities: FacilitySelection::AllEligible,
+                price: None,
             }),
             ..Default::default()
         });

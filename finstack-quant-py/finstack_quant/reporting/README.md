@@ -269,7 +269,7 @@ Find the class of the object you hold. `obj.plot()` draws the main chart and
 | `MonteCarloBreachResult` | [Simulated breach probability by period](../../examples/notebooks/09_reporting/dcf_and_scenarios.ipynb) |  |
 | `WeightedEclResult` | [Expected loss by scenario and its weighted share](../../examples/notebooks/04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) | [`profile`](../../examples/notebooks/04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) |
 | `RecoveryWaterfallReport` | [Recovery and shortfall by tranche](../../examples/notebooks/04_statement_modeling/models/debt_waterfall.ipynb) |  |
-| `RecoveryWaterfallResult` | [Recovery and shortfall by claim](../../examples/notebooks/02_pricing/credit/credit_events_and_restructuring.ipynb) |  |
+| `EntityRecovery` | [Recovery and shortfall by claim](../../examples/notebooks/02_pricing/credit/credit_events_and_restructuring.ipynb) |  |
 
 #### Company valuation
 

@@ -96,9 +96,8 @@ from finstack_quant.models.credit import EndogenousHazardSpec as _host_Endogenou
 from finstack_quant.models.credit import MertonBarrierType as _host_MertonBarrierType
 from finstack_quant.models.credit import MertonModel as _host_MertonModel
 from finstack_quant.models.credit import ToggleExerciseModel as _host_ToggleExerciseModel
+from finstack_quant.models.credit.entity_recovery import EntityRecovery as _host_EntityRecovery
 from finstack_quant.models.credit.lgd import DownturnLgd as _host_DownturnLgd
-from finstack_quant.models.credit.recovery_waterfall import RecoveryAllocation as _host_RecoveryAllocation
-from finstack_quant.models.credit.recovery_waterfall import RecoveryWaterfallResult as _host_RecoveryWaterfallResult
 from finstack_quant.models.factor import FactorCovarianceMatrix as _host_FactorCovarianceMatrix
 from finstack_quant.models.factor import FactorDefinition as _host_FactorDefinition
 from finstack_quant.models.factor import FactorModelConfig as _host_FactorModelConfig
@@ -7903,48 +7902,6 @@ RecipientType: TypeAlias = (
 Recipient of waterfall payments
 """
 
-class RecoveryAllocationDict(TypedDict):
-    """
-    Recovery allocated to one claim.
-    """
-
-    collateral_recovery: float
-    """
-    Recovery funded by net pledged collateral.
-    """
-    deficiency: float
-    """
-    Unrecovered allowed claim amount.
-    """
-    general_recovery: float
-    """
-    Recovery funded by the residual general estate.
-    """
-    id: str
-    """
-    Stable claim identifier.
-    """
-    priority: int
-    """
-    Absolute-priority rank.
-    """
-    recovery_rate: float
-    """
-    Total recovery divided by the allowed claim; zero for a zero claim.
-    """
-    seniority: str
-    """
-    Caller-defined seniority label.
-    """
-    total_claim: float
-    """
-    Total allowed claim amount.
-    """
-    total_recovery: float
-    """
-    Total recovery from collateral and the general estate.
-    """
-
 class RecoveryModelSpecDict(TypedDict):
     """
     Recovery model specification.
@@ -7964,6 +7921,11 @@ class RecoveryModelSpecDict(TypedDict):
     `[0, 1]`, month 1 first; the last value is held. When present it
     replaces `rate` for defaults in that month.
     """
+
+RecoverySourceKind: TypeAlias = Literal["collateral", "obligor"]
+"""
+Kind of a [`RecoverySource`].
+"""
 
 class RecoverySpecConstant(TypedDict):
     """
@@ -8002,28 +7964,6 @@ Recovery model specification for configuration and serialization.
 
 Allows recovery model selection without constructing the full model.
 """
-
-class RecoveryWaterfallResultDict(TypedDict):
-    """
-    Result of allocating a distributable estate across claims.
-    """
-
-    allocations: list[RecoveryAllocation]
-    """
-    Per-claim allocations ordered by priority, then original input order.
-    """
-    apr_satisfied: bool
-    """
-    Whether the residual estate was allocated in absolute-priority order.
-    """
-    total_distributed: float
-    """
-    Total value distributed to claims.
-    """
-    undistributed_estate: float
-    """
-    Estate value remaining after all allowed claims are satisfied.
-    """
 
 class ReinvestmentAssumptions(TypedDict):
     """
@@ -13979,6 +13919,41 @@ class EndogenousHazardSpecDict(TypedDict):
     Mapping function from leverage to hazard rate.
     """
 
+class EntityOutcome(TypedDict):
+    """
+    Cash of one entity. What it has and receives is exactly what it pays, the
+    surplus included.
+    """
+
+    administrative_cost: Money
+    """
+    Administrative cost paid. Below the input when the entity has too little.
+    """
+    assets: Money
+    """
+    Its own assets plus what its pools did not need for liens.
+    """
+    id: str
+    """
+    Entity identifier.
+    """
+    paid_intercompany: Money
+    """
+    Paid on intercompany claims.
+    """
+    paid_to_creditors: Money
+    """
+    Paid from general assets to creditors outside the group.
+    """
+    received: Money
+    """
+    Received from subsidiaries and on intercompany claims.
+    """
+    surplus: Money
+    """
+    Surplus passed to the owner.
+    """
+
 class EquityComparison(TypedDict):
     """
     Validated comparison of two actions under a common discretely monitored GBM.
@@ -15060,6 +15035,24 @@ class InstrumentExerciseOverride(TypedDict):
     put: NotRequired[PutExercisePolicy | None]
     """
     Put policy for this instrument; `None` keeps the deal-level policy.
+    """
+
+class IntercompanyRecovery(TypedDict):
+    """
+    Payment on one intercompany claim.
+    """
+
+    amount: Money
+    """
+    Amount owed.
+    """
+    id: str
+    """
+    Intercompany claim identifier.
+    """
+    recovered: Money
+    """
+    Amount paid.
     """
 
 class IssuePriceAmount(TypedDict):
@@ -16616,6 +16609,24 @@ class Recipient(TypedDict):
     Weight for pro-rata distribution (None = equal weight)
     """
 
+class RecoverySource(TypedDict):
+    """
+    Payment on a claim by one pool or entity.
+    """
+
+    amount: Money
+    """
+    Amount paid.
+    """
+    id: str
+    """
+    Pool or entity identifier.
+    """
+    kind: RecoverySourceKind
+    """
+    Kind of source.
+    """
+
 class RetainedEarningsReconciliation(TypedDict):
     """
     Reconciles retained earnings in every model period:
@@ -18160,6 +18171,36 @@ class CheckSuiteSpecDict(TypedDict):
     Suite name.
     """
 
+class ClaimRecovery(TypedDict):
+    """
+    Recovery on one claim.
+    """
+
+    amount: Money
+    """
+    Amount owed.
+    """
+    id: str
+    """
+    Claim identifier.
+    """
+    recovered: Money
+    """
+    Total paid.
+    """
+    recovery_rate: NotRequired[float | None]
+    """
+    `recovered / amount`, absent for a zero claim.
+    """
+    shortfall: Money
+    """
+    `amount - recovered`.
+    """
+    sources: list[RecoverySource]
+    """
+    Payments by source. They add up to `recovered`.
+    """
+
 class ConsequenceApplication(TypedDict):
     """
     Immutable dated record of a committed consequence application.
@@ -19068,6 +19109,36 @@ Draw and repayment specification.
 Determines whether the facility uses a known (deterministic) schedule
 or stochastic utilization for Monte Carlo pricing.
 """
+
+class EntityRecoveryDict(TypedDict):
+    """
+    Recoveries of claims on a group of legal entities.
+    """
+
+    claims: list[ClaimRecovery]
+    """
+    One row per claim, in input order.
+    """
+    distributable_value: Money
+    """
+    Assets of all entities plus pools after haircut.
+    """
+    entities: list[EntityOutcome]
+    """
+    One row per entity, in input order.
+    """
+    intercompany: list[IntercompanyRecovery]
+    """
+    One row per intercompany claim, in input order.
+    """
+    outside_equity: Money
+    """
+    Surplus paid to owners outside the group.
+    """
+    total_recovered: Money
+    """
+    Paid to all claims.
+    """
 
 class FixedCouponSpecDict(TypedDict):
     """
@@ -31648,6 +31719,8 @@ EligibleCollateralSchedule: TypeAlias = _host_EligibleCollateralSchedule | Eligi
 
 EndogenousHazardSpec: TypeAlias = _host_EndogenousHazardSpec | EndogenousHazardSpecDict
 
+EntityRecovery: TypeAlias = _host_EntityRecovery | EntityRecoveryDict
+
 Equity: TypeAlias = _host_Equity | EquityDict
 
 EquityBridge: TypeAlias = _host_EquityBridge | EquityBridgeDict
@@ -31796,11 +31869,7 @@ RangeAccrual: TypeAlias = _host_RangeAccrual | RangeAccrualDict
 
 RealEstateAsset: TypeAlias = _host_RealEstateAsset | RealEstateAssetDict
 
-RecoveryAllocation: TypeAlias = _host_RecoveryAllocation | RecoveryAllocationDict
-
 RecoveryModelSpec: TypeAlias = _host_RecoveryModelSpec | RecoveryModelSpecDict
-
-RecoveryWaterfallResult: TypeAlias = _host_RecoveryWaterfallResult | RecoveryWaterfallResultDict
 
 RepLine: TypeAlias = _host_RepLine | RepLineDict
 
@@ -31997,6 +32066,7 @@ __all__ = [
     "CheckSummary",
     "CheyetteRoughVolParams",
     "CirParams",
+    "ClaimRecovery",
     "ClawbackSpec",
     "ClearingStatus",
     "CliquetOption",
@@ -32144,6 +32214,8 @@ __all__ = [
     "EligibilityRule",
     "EligibleCollateralSchedule",
     "EndogenousHazardSpec",
+    "EntityOutcome",
+    "EntityRecovery",
     "Equity",
     "EquityBridge",
     "EquityComparison",
@@ -32278,6 +32350,7 @@ __all__ = [
     "InstrumentPricingOverrides",
     "InstrumentSchema",
     "InstrumentType",
+    "IntercompanyRecovery",
     "InterestRateFuture",
     "InterestRateFutureOption",
     "InterestRateProcessSpec",
@@ -32460,10 +32533,10 @@ __all__ = [
     "RebalanceRule",
     "Recipient",
     "RecipientType",
-    "RecoveryAllocation",
     "RecoveryModelSpec",
+    "RecoverySource",
+    "RecoverySourceKind",
     "RecoverySpec",
-    "RecoveryWaterfallResult",
     "ReinvestmentAssumptions",
     "ReinvestmentCriteria",
     "ReinvestmentPeriod",

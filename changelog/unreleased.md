@@ -2,6 +2,110 @@
 
 ## Itemized changes
 
+### Models credit: recoveries by legal entity
+
+- **New:** `models.credit.entity_recovery` (WASM
+  `models.credit.entityRecovery.entityRecovery`) distributes a group's value
+  across its creditors. Collateral, guarantees with caps, holding companies,
+  deficiency claims and intercompany loans, circular ones included, are all
+  inputs. Results show what each pool and entity paid on each claim, and add
+  up to the value distributed to the cent.
+- **Removed:** `credit.recovery_waterfall` with `RecoveryClaim`,
+  `RecoveryAllocation`, `RecoveryWaterfallResult` and `allocate_recovery`
+  (WASM `recoveryWaterfall`). Pass one entity instead. Its assets no longer
+  include the collateral, which goes in `pools`. A secured claim's deficiency
+  ranks where its obligor entry puts it.
+- **Downside paths:** `DownsidePath.recovery` is an `EntityRecovery`, with one
+  row per facility in input order and amounts as money.
+- **Core:** `Money::round_parts` rounds amounts to the minor unit so that they
+  add up to a total.
+- **Rounding:** entity recoveries are rounded together, so each entity pays out
+  exactly what it has and receives, and each claim's sources add up to it.
+
+### Term loans: an early end keeps the repayments before it
+
+- **Fixed:** a term loan whose maturity is brought forward, by a covenant or a
+  refinancing, keeps the instalments due before that date. Linear, level-payment
+  and weighted plans were spread again over the shorter life, and plans with
+  dates after the new maturity failed. Coupon, fee and rate-reset dates before
+  the early end also stay where they were, for term loans and revolvers.
+- **New:** `CashFlowBuilder::early_end` ends a schedule before its maturity, and
+  `build_periods_until` does the same for a list of periods.
+- **Make-whole:** `TermLoan::prepayment_price` never returns a price below the
+  stated call price.
+
+### Statements capital: a bond can be issued on the first day of a period
+
+- **Fixed:** a bond issued on the first day of any period after the first failed
+  with a balance error.
+
+### Statements capital: refinancing with new debt
+
+- **Refinancing:** `ModelBuilder.refinancing` retires a loan, bond or revolver
+  with a new loan or bond, at maturity or earlier at its call price. The new
+  debt's issue date is the refinancing date and its principal is a maximum; the
+  engine issues only what is needed.
+- **Gate:** an optional metric, such as leverage, read at the close of the
+  period before. If it fails, nothing is issued and the unpaid maturity shows
+  as arrears. Simulated paths each decide for themselves.
+- **Reporting:** `CapitalStructureCashflows.refinancings` gives the status, the
+  gate value and the use of the proceeds.
+- **Rust:** `CapitalStructureSpec` literals need `refinancings`.
+  `TermLoan::prepayment_price` takes a `PrepaymentPurpose`, because a soft call
+  premium is owed only on a refinancing. `Bond::redeem` is new.
+
+### Statements capital: pricing grids and default interest
+
+- **Pricing grids:** `ModelBuilder.pricing_grid` (WASM `pricingGrid`) moves a
+  loan's margin and a revolver's commitment fee with a metric such as leverage.
+  The metric is read at each period close, and the new tier starts with the
+  next interest period after the compliance certificate is due.
+- **Default interest:** `ModelBuilder.default_rate` (WASM `defaultRate`) adds a
+  margin while a facility has unpaid amounts due or, if elected, while a
+  covenant default is uncured. It adds to grids and covenant rate increases.
+- **Reporting:** `CapitalStructureCashflows.pricing_changes` lists every change
+  with its source and effective date, covenant rate increases included.
+- **Rust:** `CapitalStructureSpec` literals need `pricing_grids` and
+  `default_rate`. `LoanScheduleAdjustments` gains `fee_steps`, and
+  `RevolvingCredit::coupon_period_starts` is new.
+
+### Statements capital: issue discount and upfront fees are amortized
+
+- **Three new components:** `cs.oid_amortization`, `cs.oid_write_off` and
+  `cs.unamortized_oid` report the discount and upfront fees of term loans and
+  revolvers in Rust, Python and WASM. They are non-cash and stay outside
+  `cs.interest_expense` and the cash check. Rust struct literals of
+  `CashflowBreakdown` need the three fields.
+- **Method:** a term loan amortizes at its effective rate, and a prepayment
+  writes off its share of what is left. A revolver's fee is spread evenly to
+  maturity.
+- **`TermLoan::oid_schedule` and `RevolvingCredit::oid_schedule` (Rust):** the
+  contractual unamortized balance by date.
+- **Fix: effective rate of a loan with cash sweeps.** `oid_eir_rate` and the
+  carrying values that go with it left cash sweeps and other prepayments out of
+  the lender's receipts. They now count them, so these metrics change for loans
+  with `cash_sweeps` or proceeds sweeps.
+
+### Statements capital: prepayments can pay a loan's call price (breaking)
+
+- **Price election:** every waterfall prepayment takes a price, `at_par` or
+  `call_schedule`, in Rust, Python, WASM and the schema: `price` on
+  `mandatory_prepayment`, `voluntary_prepayment`, `ecf_sweep` and
+  `proceeds_sweeps`, `trap_sweep_price` on `distribution_gate` and
+  `sweep_trapped_price` on a reserve. It is required when an elected term loan
+  has a call schedule, and has no default. Such a loan could not be prepaid
+  before. Rust struct literals need the new field.
+- **Call price:** `call_schedule` pays the loan's hard call price or make-whole
+  on the last day of the period. It pays par under a soft call, and skips a loan
+  that has no call provision in force yet.
+- **Premium reported:** `cs.prepayment_premium` is the premium paid in cash. It
+  is not principal or interest expense, and it joins the exact cash check. Each
+  prepayment outcome gains `premium` and `not_callable`. A requested amount is
+  principal, and cash that cannot also cover the premium repays less.
+- **`TermLoan::prepayment_price` (Rust):** the clean price per unit of principal
+  a borrower pays to prepay on a date.
+- Prepayments of loans without a call schedule, and of revolvers, are unchanged.
+
 ### Valuation results and historical risk
 
 - **Breaking change.** Construct `MarketHistory(base_date, scenarios)` with

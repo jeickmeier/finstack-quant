@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundKind, BoundsType, BreachInclusionReason, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, ConsequenceApplicationOutcome, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantOutcome, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, CureBasis, CureRule, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastMode, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HeadroomOverflow, HierarchyDimension, Id, IndeterminatePolicy, IndeterminateReason, IndexPricing, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MaturityConflictRule, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, RoundingMode, Sampling, SamplingEndpointFlag, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundKind, BoundsType, BreachInclusionReason, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, ConsequenceApplicationOutcome, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantOutcome, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, CureBasis, CureRule, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastMode, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HeadroomOverflow, HierarchyDimension, Id, IndeterminatePolicy, IndeterminateReason, IndexPricing, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MaturityConflictRule, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, RoundingMode, Sampling, SamplingEndpointFlag, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
 
 /**
  * Zero-coupon Inflation Swap instrument.
@@ -8919,6 +8919,52 @@ export interface CirParams {
   theta: number;
 }
 /**
+ * Recovery on one claim.
+ */
+export interface ClaimRecovery {
+  /**
+   * Amount owed.
+   */
+  amount: Money;
+  /**
+   * Claim identifier.
+   */
+  id: string;
+  /**
+   * Total paid.
+   */
+  recovered: Money;
+  /**
+   * `recovered / amount`, absent for a zero claim.
+   */
+  recovery_rate?: number | null;
+  /**
+   * `amount - recovered`.
+   */
+  shortfall: Money;
+  /**
+   * Payments by source. They add up to `recovered`.
+   */
+  sources: RecoverySource[];
+}
+/**
+ * Payment on a claim by one pool or entity.
+ */
+export interface RecoverySource {
+  /**
+   * Amount paid.
+   */
+  amount: Money;
+  /**
+   * Pool or entity identifier.
+   */
+  id: string;
+  /**
+   * Kind of source.
+   */
+  kind: RecoverySourceKind;
+}
+/**
  * Agreement-specified rounding applied before covenant compliance comparison.
  */
 export interface ComparisonRounding {
@@ -11127,6 +11173,86 @@ export interface DrcPosition {
   seniority: DrcSeniority;
 }
 /**
+ * Cash of one entity. What it has and receives is exactly what it pays, the
+ * surplus included.
+ */
+export interface EntityOutcome {
+  /**
+   * Administrative cost paid. Below the input when the entity has too little.
+   */
+  administrative_cost: Money;
+  /**
+   * Its own assets plus what its pools did not need for liens.
+   */
+  assets: Money;
+  /**
+   * Entity identifier.
+   */
+  id: string;
+  /**
+   * Paid on intercompany claims.
+   */
+  paid_intercompany: Money;
+  /**
+   * Paid from general assets to creditors outside the group.
+   */
+  paid_to_creditors: Money;
+  /**
+   * Received from subsidiaries and on intercompany claims.
+   */
+  received: Money;
+  /**
+   * Surplus passed to the owner.
+   */
+  surplus: Money;
+}
+/**
+ * Recoveries of claims on a group of legal entities.
+ */
+export interface EntityRecovery {
+  /**
+   * One row per claim, in input order.
+   */
+  claims: ClaimRecovery[];
+  /**
+   * Assets of all entities plus pools after haircut.
+   */
+  distributable_value: Money;
+  /**
+   * One row per entity, in input order.
+   */
+  entities: EntityOutcome[];
+  /**
+   * One row per intercompany claim, in input order.
+   */
+  intercompany: IntercompanyRecovery[];
+  /**
+   * Surplus paid to owners outside the group.
+   */
+  outside_equity: Money;
+  /**
+   * Paid to all claims.
+   */
+  total_recovered: Money;
+}
+/**
+ * Payment on one intercompany claim.
+ */
+export interface IntercompanyRecovery {
+  /**
+   * Amount owed.
+   */
+  amount: Money;
+  /**
+   * Intercompany claim identifier.
+   */
+  id: string;
+  /**
+   * Amount paid.
+   */
+  recovered: Money;
+}
+/**
  * Container for detailed execution traces of financial computations.
  *
  * Traces are organized by type (calibration, pricing, waterfall) and contain
@@ -13308,70 +13434,6 @@ export interface PrimitiveAggregate {
    * Algebraic reporting-currency value.
    */
   net_value: Money;
-}
-/**
- * Recovery allocated to one claim.
- */
-export interface RecoveryAllocation {
-  /**
-   * Recovery funded by net pledged collateral.
-   */
-  collateral_recovery: number;
-  /**
-   * Unrecovered allowed claim amount.
-   */
-  deficiency: number;
-  /**
-   * Recovery funded by the residual general estate.
-   */
-  general_recovery: number;
-  /**
-   * Stable claim identifier.
-   */
-  id: string;
-  /**
-   * Absolute-priority rank.
-   */
-  priority: number;
-  /**
-   * Total recovery divided by the allowed claim; zero for a zero claim.
-   */
-  recovery_rate: number;
-  /**
-   * Caller-defined seniority label.
-   */
-  seniority: string;
-  /**
-   * Total allowed claim amount.
-   */
-  total_claim: number;
-  /**
-   * Total recovery from collateral and the general estate.
-   */
-  total_recovery: number;
-  [k: string]: unknown;
-}
-/**
- * Result of allocating a distributable estate across claims.
- */
-export interface RecoveryWaterfallResult {
-  /**
-   * Per-claim allocations ordered by priority, then original input order.
-   */
-  allocations: RecoveryAllocation[];
-  /**
-   * Whether the residual estate was allocated in absolute-priority order.
-   */
-  apr_satisfied: boolean;
-  /**
-   * Total value distributed to claims.
-   */
-  total_distributed: number;
-  /**
-   * Estate value remaining after all allowed claims are satisfied.
-   */
-  undistributed_estate: number;
-  [k: string]: unknown;
 }
 /**
  * Portfolio-level decomposition of total risk across common factors and residuals.

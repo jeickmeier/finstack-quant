@@ -397,8 +397,8 @@ class CapitalStructureCashflowsPlots(_ObjectPlots):
         """Stack each period's cash interest, principal and equity distribution, with principal left unpaid.
 
         Bars read the consolidated totals in the reporting currency: cash interest,
-        principal paid and the waterfall's equity distribution. Principal due and unpaid
-        (arrears) sits hatched on top.
+        principal paid, any call premium paid on prepayments and the waterfall's equity
+        distribution. Principal due and unpaid (arrears) sits hatched on top.
 
         Parameters
         ----------
@@ -431,8 +431,11 @@ class CapitalStructureCashflowsPlots(_ObjectPlots):
         paid = {
             "Interest": [cashflows.get_component("interest_expense_cash", "total", p) for p in periods],
             "Principal": [cashflows.get_component("principal_payment", "total", p) for p in periods],
+            "Prepayment premium": [cashflows.get_component("prepayment_premium", "total", p) for p in periods],
             "Equity": [equity[p].amount if p in equity else 0.0 for p in periods],
         }
+        if not any(paid["Prepayment premium"]):
+            del paid["Prepayment premium"]
         unpaid = [cashflows.get_component("principal_arrears", "total", p) for p in periods]
         ylabel = f"Amount ({unit or currency})"
         ax = _axes(ax, title="Capital structure cashflows", xlabel="Period", ylabel=ylabel)

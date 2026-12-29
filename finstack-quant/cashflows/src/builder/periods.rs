@@ -608,6 +608,60 @@ pub fn build_periods(
     generate_periods(&params, |period, cal| enrich_period(period, &params, cal))
 }
 
+/// Build the periods of a full schedule that ends early.
+///
+/// The dates before `end` are those of the full schedule. The period that
+/// contains `end` stops there.
+///
+/// # Arguments
+///
+/// * `params` - Boundaries and conventions of the full schedule.
+/// * `end` - Date on which the schedule stops, after `params.start`. A date on
+///   or after `params.end` returns the full schedule.
+///
+/// # Errors
+///
+/// Returns the errors of [`build_periods`], and a validation error when `end`
+/// is not after `params.start`.
+pub fn build_periods_until(
+    params: BuildPeriodsParams<'_>,
+    end: Date,
+) -> finstack_quant_core::Result<Vec<SchedulePeriod>> {
+    if end <= params.start {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "schedule end {end} must be after its start {}",
+            params.start
+        )));
+    }
+    let mut periods = build_periods(params)?;
+    periods.retain(|period| period.unadjusted_start < end);
+    if let Some(last) = periods.last_mut()
+        && last.unadjusted_end > end
+    {
+        let cal = calendar_by_id_strict(params.calendar_id)?;
+        let cut = build_schedule_period(
+            last.unadjusted_start,
+            end,
+            params.business_day_convention,
+            params.payment_lag_days,
+            cal,
+            params.adjust_accrual_dates,
+        )?;
+        *last = SchedulePeriod {
+            accrual_year_fraction: period_accrual_with_cal(
+                last,
+                cut.accrual_start,
+                cut.accrual_end,
+                &params,
+                cal,
+            )?,
+            reset_date: last.reset_date,
+            ..cut
+        };
+    }
+    Ok(periods)
+}
+
 /// Resolve a floating coupon's term-rate reset grid within its payment periods.
 ///
 /// Returns every reset date on the coupon's own roll day and every coupon

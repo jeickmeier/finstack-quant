@@ -630,12 +630,12 @@
       "sha256": "9783bd2b187054b5ec8bdf95cc87db8e223be86bd3c5485e8a147f02be45161c"
     },
     {
-      "path": "finstack-quant/models/src/credit/recovery_waterfall.rs",
+      "path": "finstack-quant/models/src/credit/entity_recovery.rs",
       "classification": "algorithm",
       "records": [
         "MODELS-AND-VALUATIONS-CREDIT-06"
       ],
-      "reason": "Collateral-first payouts, priority sorting, deficiency pro rata and conservation repair.",
+      "reason": "Recoveries by legal entity: liens, ranks, guarantees, intercompany loans and rounding.",
       "sha256": "c56d37134423cc84ce459d47bf35d52b2b38a2ba8f41b6c0fc96b231daae646c"
     },
     {

@@ -663,6 +663,8 @@ pub struct CashFlowBuilder {
     pub(super) amortization: AmortizationSpec,
     pub(super) issue: Option<Date>,
     pub(super) maturity: Option<Date>,
+    /// Date on which the instrument ends before its maturity.
+    pub(super) early_end: Option<Date>,
     pub(super) fees: Vec<FeeSpec>,
     pub(super) principal_events: Vec<PrincipalEventSpec>,
     pub(super) coupon_program: Vec<(ProgramWindow, CouponSpec)>,
@@ -745,7 +747,8 @@ impl CashFlowBuilder {
     /// terminal accrual boundary, even if it falls before raw maturity.
     /// Dated amortization is subject to the same effective terminal boundary;
     /// a `LinearBetween` start before issue or an end without a coupon accrual
-    /// boundary is also rejected.
+    /// boundary is also rejected. With an [early end](Self::early_end) the
+    /// amortization is still checked against the full term.
     ///
     /// # Arguments
     ///
@@ -776,9 +779,9 @@ impl CashFlowBuilder {
         }
         let (notional, issue, maturity) = validate_core_inputs(self)?;
 
-        let coupon_legs = compute_coupon_schedules(self, issue, maturity)?;
+        let mut coupon_legs = compute_coupon_schedules(self, issue, maturity)?;
         let FeeSchedules {
-            periodic_fees,
+            mut periodic_fees,
             fixed_fees,
         } = build_fee_schedules(issue, maturity, &self.fees)?;
 
@@ -798,14 +801,7 @@ impl CashFlowBuilder {
             });
         }
 
-        if let Some(ev) = principal_events.iter().find(|ev| ev.date > maturity) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Date {} is outside the allowed range [{issue} to {maturity}]",
-                ev.date
-            )));
-        }
-
-        let (redemption_date, redemption_effective_date) =
+        let (mut redemption_date, mut redemption_effective_date) =
             compute_redemption_dates(maturity, &coupon_legs);
         let (win_start, win_end) = notional.amort.window_bounds();
         if let Some(start) = win_start
@@ -832,6 +828,37 @@ impl CashFlowBuilder {
                  final economic balance boundary"
             )));
         }
+        let amort_setup = derive_amortization_setup(&notional, &coupon_legs)?;
+
+        let mut end = maturity;
+        let mut contractual_legs = None;
+        if let Some(early) = self.early_end.filter(|early| *early < maturity) {
+            if early <= issue {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "early end {early} must be after the issue date {issue}"
+                )));
+            }
+            end = early;
+            if matches!(amort_setup.rule, PreparedAmortization::LevelPayment { .. }) {
+                contractual_legs = Some(coupon_legs.clone());
+            }
+            for leg in &mut coupon_legs {
+                leg.grid.end_early(end)?;
+            }
+            coupon_legs.retain(|leg| !leg.grid.periods.is_empty());
+            for fee in &mut periodic_fees {
+                fee.grid.end_early(end)?;
+            }
+            (redemption_date, redemption_effective_date) =
+                compute_redemption_dates(end, &coupon_legs);
+        }
+
+        if let Some(ev) = principal_events.iter().find(|ev| ev.date > end) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Date {} is outside the allowed range [{issue} to {end}]",
+                ev.date
+            )));
+        }
         if let Some(event) = principal_events
             .iter()
             .find(|event| event.date > redemption_effective_date)
@@ -842,13 +869,13 @@ impl CashFlowBuilder {
                 event.date, redemption_effective_date
             )));
         }
-        let amort_setup = derive_amortization_setup(&notional, &coupon_legs)?;
 
         let mut plan = CompiledCashFlowPlan {
             notional,
             issue,
-            maturity,
+            maturity: end,
             coupon_legs,
+            contractual_legs,
             periodic_fees,
             fixed_fees,
             principal_events,
@@ -863,7 +890,7 @@ impl CashFlowBuilder {
         debug!(
             dates = plan.dates.len(),
             %issue,
-            %maturity,
+            maturity = %end,
             %redemption_date,
             "cashflow schedule: dates collected"
         );

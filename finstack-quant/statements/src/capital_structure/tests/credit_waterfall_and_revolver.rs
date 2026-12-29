@@ -186,6 +186,7 @@ fn mixed_loan_bond_hedge_stack_allows_all_eligible_and_named_loan_sweep() {
                 facilities,
                 payment_lag_days: None,
                 step_down: None,
+                price: None,
             }),
             ..Default::default()
         });
@@ -307,6 +308,7 @@ fn step_down_ecf_sweep_and_paid_voluntary_prepayment_credit() {
         voluntary_prepayment: Some(PrepaymentSpec {
             amount: "vol_prepay".into(),
             facilities: FacilitySelection::AllEligible,
+            price: None,
         }),
         ecf_sweep: Some(EcfSweepSpec {
             cash_measure: "ecf_base".into(),
@@ -329,6 +331,7 @@ fn step_down_ecf_sweep_and_paid_voluntary_prepayment_credit() {
                     },
                 ],
             }),
+            price: None,
         }),
         ..Default::default()
     });
@@ -419,6 +422,7 @@ fn distribution_gate_blocks_or_sweeps_excess_and_rejects_non_boolean() {
             distribution_gate: Some(DistributionGateSpec {
                 condition: condition.into(),
                 trap_sweep_facilities: trap_sweep,
+                trap_sweep_price: None,
             }),
             ..Default::default()
         });
@@ -690,6 +694,7 @@ fn pre_sweep_leverage_step_down_and_dsra_cash_trap_conserve_cash() {
                 trap_fraction: 1.0,
             }),
             sweep_trapped_to: None,
+            sweep_trapped_price: None,
         }],
         ecf_sweep: Some(EcfSweepSpec {
             cash_measure: "ebitda".into(),
@@ -715,6 +720,7 @@ fn pre_sweep_leverage_step_down_and_dsra_cash_trap_conserve_cash() {
                     },
                 ],
             }),
+            price: None,
         }),
         ..Default::default()
     });
@@ -797,6 +803,7 @@ fn pre_sweep_leverage_step_down_and_dsra_cash_trap_conserve_cash() {
                     sweep_fraction: 0.25,
                 }],
             }),
+            price: None,
         }),
         ..Default::default()
     });
@@ -879,6 +886,7 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
             facilities: FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         ..Default::default()
     });
@@ -1133,6 +1141,7 @@ fn cure_deadline_boundary_protects_inclusive_deadline_and_zero_day_cure() {
                 facilities: FacilitySelection::AllEligible,
                 payment_lag_days: None,
                 step_down: None,
+                price: None,
             }),
             ..Default::default()
         });
@@ -1569,6 +1578,7 @@ fn uncured_breach_consequences_persist_across_waiver_and_untriggered_springing()
                 facilities: FacilitySelection::AllEligible,
                 payment_lag_days: None,
                 step_down: None,
+                price: None,
             }),
             ..Default::default()
         });
@@ -1794,6 +1804,7 @@ fn statement_proceeds_sweeps_handle_immediate_and_deferred_reinvestment_window_a
                 proceeds_expression: "debt_proceeds".into(),
                 reinvestment_expression: None,
                 facilities: FacilitySelection::AllEligible,
+                price: None,
             },
             StatementProceedsSweepSpec {
                 rule: ProceedsSweepRule {
@@ -1806,6 +1817,7 @@ fn statement_proceeds_sweeps_handle_immediate_and_deferred_reinvestment_window_a
                 proceeds_expression: "asset_sales".into(),
                 reinvestment_expression: Some("reinvested".into()),
                 facilities: FacilitySelection::AllEligible,
+                price: None,
             },
         ],
         ..Default::default()

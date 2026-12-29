@@ -1137,6 +1137,7 @@ fn the_capital_table_reports_exact_amounts() {
         ("mandatory_prepayment", "0", 0.),
         ("sweep_prepayment", "0", 0.),
         ("voluntary_prepayment", "0", 0.),
+        ("prepayment_premium", "0", 0.),
         ("interest_arrears", "0", 0.),
         ("principal_pending", "0", 0.),
         ("principal_arrears", "0", 0.),
@@ -1149,12 +1150,12 @@ fn the_capital_table_reports_exact_amounts() {
         ("funding_principal", "0", 0.),
         ("distress_cash", "0", 0.),
     ];
-    assert_eq!(table.row_count, 46);
-    assert_eq!(amounts.len(), 46);
-    assert_eq!(values.len(), 46);
+    assert_eq!(table.row_count, 48);
+    assert_eq!(amounts.len(), 48);
+    assert_eq!(values.len(), 48);
     for (instrument, currency) in [("euro", "EUR"), ("dollar", "USD")] {
         for (component, expected_text, expected_amount) in entries {
-            let row = (0..46)
+            let row = (0..48)
                 .find(|&i| {
                     strings("instrument")[i] == instrument && strings("flow_type")[i] == component
                 })

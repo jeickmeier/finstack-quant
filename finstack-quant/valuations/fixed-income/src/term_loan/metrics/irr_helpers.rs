@@ -53,7 +53,7 @@ pub(crate) fn quoted_dirty_from_clean_px(
 ) -> finstack_quant_core::Result<Money> {
     let settlement = loan.settlement_date(as_of)?;
     let outstanding = schedule.outstanding_at_dates(&[settlement])?[0].amount();
-    let pending_principal = super::super::pricing::call::principal_due_unpaid(schedule, settlement);
+    let pending_principal = crate::balance_path::principal_due_unpaid(schedule, settlement);
     let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
         schedule,
         settlement,
@@ -286,14 +286,12 @@ pub(super) fn exercisable_call_candidates(
             .map(|cf| cf.get_date())
             .filter(|date| *date > settlement)
             .min();
-        if let Some(exercise) = first_coupon_after_settlement {
-            let active = cs.calls.iter().rfind(|c| c.date <= exercise);
-            if let Some(call) = active
-                && exercise < loan.maturity
-                && !candidates.iter().any(|(d, _)| *d == exercise)
-            {
-                candidates.push((exercise, call));
-            }
+        if let Some(exercise) = first_coupon_after_settlement
+            && let Some(call) = cs.call_in_force(exercise)
+            && exercise < loan.maturity
+            && !candidates.iter().any(|(d, _)| *d == exercise)
+        {
+            candidates.push((exercise, call));
         }
     }
 

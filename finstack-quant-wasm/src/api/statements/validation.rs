@@ -174,7 +174,7 @@ pub fn validate_capital_structure_spec_json(
 /// payment priorities; incomplete available-cash priorities; invalid PIK,
 /// payment-class, prepayment, or ECF-sweep settings; or failure to serialize
 /// the validated waterfall.
-/// @param json - Canonical JSON string for a `WaterfallSpec`, including `available_cash_node` and optional `priority_of_payments`, `ecf_sweep`, `pik_toggle`, `payment_classes`, `mandatory_prepayment`, and `voluntary_prepayment` (each `{amount, facilities}`).
+/// @param json - Canonical JSON string for a `WaterfallSpec`, including `available_cash_node` and optional `priority_of_payments`, `ecf_sweep`, `pik_toggle`, `payment_classes`, `mandatory_prepayment`, and `voluntary_prepayment` (each `{amount, facilities, price}`). A prepayment's `price` is `"at_par"` or `"call_schedule"` (the loan's own call price on the last day of the period, paid as a premium on top of the principal); the reserve and distribution-gate sweeps take it as `sweep_trapped_price` and `trap_sweep_price`.
 /// @returns Canonical waterfall JSON after schema validation.
 #[wasm_bindgen(js_name = validateWaterfallSpecJson)]
 pub fn validate_waterfall_spec_json(
@@ -198,7 +198,7 @@ pub fn validate_waterfall_spec_json(
 /// outside `[0.0, 1.0]`, an empty cash measure or input expression, an empty
 /// or repeated named facility, or failure to serialize the validated
 /// ECF-sweep specification.
-/// @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_fraction` (decimal fraction in `[0, 1]`) and `facilities` (`"all_eligible"` or `{named: [...]}`).
+/// @param json - Canonical JSON string for an `EcfSweepSpec`: `cash_measure` (a formula in the pool currency), `deductions` and `credits` (lists of `{type: "input", expression}`, `{type: "paid_cash_interest"}`, `{type: "paid_fees"}` or `{type: "paid_scheduled_principal"}`), `sweep_fraction` (decimal fraction in `[0, 1]`), `facilities` (`"all_eligible"` or `{named: [...]}`) and optional `price` (`"at_par"` or `"call_schedule"`), required in a model when an elected term loan has a call schedule.
 /// @returns Canonical ECF-sweep JSON after schema validation.
 #[wasm_bindgen(js_name = validateEcfSweepSpecJson)]
 pub fn validate_ecf_sweep_spec_json(

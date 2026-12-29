@@ -46,16 +46,18 @@ pub(crate) fn resolve_fixings<'a>(
 pub(crate) fn build_payment_periods(
     facility: &RevolvingCredit,
 ) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
-    build_payment_periods_to(facility, facility.maturity)
+    build_payment_periods_to(facility, facility.maturity, facility.maturity)
 }
 
 /// Build the canonical accrual/payment periods for a revolving credit facility
-/// up to an explicit `effective_maturity`.
+/// that ends on `effective_maturity`. The periods are those of the grid that
+/// runs to `grid_end`, so an early end does not move the dates before it.
 pub(crate) fn build_payment_periods_to(
     facility: &RevolvingCredit,
+    grid_end: Date,
     effective_maturity: Date,
 ) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
-    use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
+    use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods_until};
 
     if effective_maturity <= facility.issue_date {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -64,9 +66,9 @@ pub(crate) fn build_payment_periods_to(
         )));
     }
 
-    let periods = build_periods(BuildPeriodsParams {
+    let params = BuildPeriodsParams {
         start: facility.issue_date,
-        end: effective_maturity,
+        end: grid_end,
         frequency: facility.frequency,
         stub: facility.stub,
         business_day_convention: facility.business_day_convention,
@@ -77,7 +79,8 @@ pub(crate) fn build_payment_periods_to(
         reset_lag_days: None,
         adjust_accrual_dates: false,
         roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    })?;
+    };
+    let periods = build_periods_until(params, effective_maturity)?;
 
     if periods.is_empty() {
         return Err(finstack_quant_core::InputError::TooFewPoints.into());
@@ -341,21 +344,13 @@ pub(crate) fn index_basis_at(
 ///
 /// Returns an error if the schedule builder fails for floating rate facilities.
 pub(crate) fn build_reset_dates(facility: &RevolvingCredit) -> Result<Option<Vec<Date>>> {
-    build_reset_dates_to(facility, facility.maturity)
-}
-
-/// Build reset schedule dates up to an explicit `effective_maturity`.
-pub(crate) fn build_reset_dates_to(
-    facility: &RevolvingCredit,
-    effective_maturity: Date,
-) -> Result<Option<Vec<Date>>> {
     match &facility.rate {
         RateSpec::Floating(spec) => {
             use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
 
             let periods = build_periods(BuildPeriodsParams {
                 start: facility.issue_date,
-                end: effective_maturity,
+                end: facility.maturity,
                 frequency: spec.reset_frequency,
                 stub: facility.stub,
                 business_day_convention: facility.business_day_convention,

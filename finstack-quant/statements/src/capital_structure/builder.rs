@@ -20,6 +20,9 @@ fn ensure_capital_structure(cs: &mut Option<CapitalStructureSpec>) -> &mut Capit
         fx_policy: None,
         waterfall: None,
         covenants: None,
+        pricing_grids: Vec::new(),
+        default_rate: None,
+        refinancings: Vec::new(),
     })
 }
 
@@ -142,6 +145,7 @@ impl ModelBuilder {
     ///         facilities: FacilitySelection::Named(vec!["TL-A".to_string()]),
     ///         payment_lag_days: None,
     ///         step_down: None,
+    ///         price: None,
     ///     }),
     ///     ..WaterfallSpec::default()
     /// };
@@ -173,6 +177,55 @@ impl ModelBuilder {
         covenants_spec: crate::capital_structure::CapitalStructureCovenantsSpec,
     ) -> &mut Self {
         ensure_capital_structure(&mut self.capital_structure).covenants = Some(covenants_spec);
+        self
+    }
+
+    /// Add a margin grid that follows a metric of the borrower.
+    ///
+    /// Call it once per grid. Grids are validated at `build` and need no
+    /// waterfall.
+    ///
+    /// # Arguments
+    ///
+    /// * `grid` - Facilities, metric, tiers in basis points and the days until
+    ///   the compliance certificate is due. A facility can be in one grid only.
+    pub fn pricing_grid(&mut self, grid: crate::capital_structure::PricingGridSpec) -> &mut Self {
+        ensure_capital_structure(&mut self.capital_structure)
+            .pricing_grids
+            .push(grid);
+        self
+    }
+
+    /// Set the default interest of the capital structure, replacing an earlier one.
+    ///
+    /// # Arguments
+    ///
+    /// * `default_rate` - Facilities, extra margin in basis points, and whether a
+    ///   covenant default also charges it.
+    pub fn default_rate(
+        &mut self,
+        default_rate: crate::capital_structure::DefaultRateSpec,
+    ) -> &mut Self {
+        ensure_capital_structure(&mut self.capital_structure).default_rate = Some(default_rate);
+        self
+    }
+
+    /// Add a refinancing: a debt instrument of the model issued to retire another.
+    ///
+    /// Call it once per refinancing. It is validated at `build` and needs no
+    /// waterfall, but only a waterfall pays principal the new debt does not cover.
+    ///
+    /// # Arguments
+    ///
+    /// * `refinancing` - The debt retired, its replacement, the optional gate on
+    ///   the previous period's close and the optional new money.
+    pub fn refinancing(
+        &mut self,
+        refinancing: crate::capital_structure::RefinancingSpec,
+    ) -> &mut Self {
+        ensure_capital_structure(&mut self.capital_structure)
+            .refinancings
+            .push(refinancing);
         self
     }
 }

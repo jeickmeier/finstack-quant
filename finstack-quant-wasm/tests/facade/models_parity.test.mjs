@@ -218,30 +218,31 @@ const GENERATOR = [
   [0.1, -0.2, 0.1],
   [0.0, 0.0, 0.0],
 ];
-const claim = (
-  id,
-  seniority,
-  priority,
-  principal,
-  accrued,
-  penalties,
-  collateral_value,
-  collateral_haircut
-) => ({
-  id,
-  seniority,
-  priority,
-  principal,
-  accrued,
-  penalties,
-  collateral_value,
-  collateral_haircut,
-});
-const CLAIMS = [
-  claim('secured', 'senior_secured', 1, 100.0, 5.0, 0.0, 60.0, 0.25),
-  claim('unsecured', 'senior_unsecured', 2, 80.0, 0.0, 0.0, null, 0.0),
-  claim('junior', 'subordinated', 3, 50.0, 0.0, 1.0, null, 0.0),
-];
+const usd = (amount) => ({ amount, currency: 'USD' });
+// A term loan with a pledged plant and a guarantee, notes at the holding company
+// and an intercompany loan. The same structure is in `test_models_wasm_parity.py`.
+const RECOVERY_STRUCTURE = {
+  entities: [
+    { id: 'HoldCo', assets: usd('10') },
+    { id: 'OpCo', assets: usd('60'), administrative_cost: usd('5'), owner: 'HoldCo' },
+  ],
+  pools: [{ id: 'plant', entity: 'OpCo', value: usd('50'), haircut: 0.2 }],
+  claims: [
+    {
+      id: 'term loan',
+      amount: usd('100'),
+      liens: [{ pool: 'plant', rank: 1 }],
+      obligors: [
+        { entity: 'OpCo', rank: 1 },
+        { entity: 'HoldCo', rank: 1, cap: usd('50') },
+      ],
+    },
+    { id: 'notes', amount: usd('50'), obligors: [{ entity: 'HoldCo', rank: 1 }] },
+  ],
+  intercompany: [
+    { id: 'upstream', lender: 'HoldCo', borrower: 'OpCo', amount: usd('40'), rank: 1 },
+  ],
+};
 const WORKOUT = {
   collateral: [{ collateral_type: 'real_estate', book_value: 800_000.0, haircut: 0.3 }],
   costs: { direct_cost_rate: 0.05, indirect_cost_rate: 0.03 },
@@ -566,7 +567,7 @@ const CASES = {
     credit.scoring.creditScoreReport({ model: 'zmijewski_score', input: ZMIJEWSKI }),
     credit.scoring.creditScoreReport({ model: 'altman_z_score', input: ALTMAN_Z }),
   ],
-  recovery_waterfall: () => credit.recoveryWaterfall.allocateRecovery(120.0, CLAIMS),
+  entity_recovery: () => credit.entityRecovery.entityRecovery(RECOVERY_STRUCTURE),
   'migration.scale': () => [
     credit.migration.RatingScale.standard().nStates,
     credit.migration.RatingScale.notched().nStates,
@@ -1345,13 +1346,12 @@ test('direct SVI fit rejects a negative annual volatility error budget', () => {
   );
 });
 
-test('credit input factories reject nonfinite data without turning optional amounts into null', () => {
+test('credit input factories reject nonfinite data', () => {
   const config = { num_paths: 100, seed: '42', confidence: 0.99, copula: { type: 'gaussian' } };
   const factories = [
     [correlation.creditExposure, EXPOSURES[0], 'notional'],
     [correlation.portfolioLossConfig, config, 'confidence'],
     [credit.pd.masterScaleGrade, GRADES[0], 'upper_pd'],
-    [credit.recoveryWaterfall.recoveryClaim, CLAIMS[0], 'collateral_value'],
     [credit.scoring.altmanZScoreInput, ALTMAN_Z, 'ebit_to_total_assets'],
     [credit.scoring.altmanZPrimeInput, ALTMAN_Z_PRIME, 'sales_to_total_assets'],
     [
@@ -1376,5 +1376,4 @@ test('credit input factories reject nonfinite data without turning optional amou
     () => correlation.creditExposure({ ...EXPOSURES[0], factor_loadings: [0.1, NaN] }),
     (e) => e.kind === 'invalid_type'
   );
-  assert.equal(credit.recoveryWaterfall.recoveryClaim(CLAIMS[1]).collateral_value, null);
 });

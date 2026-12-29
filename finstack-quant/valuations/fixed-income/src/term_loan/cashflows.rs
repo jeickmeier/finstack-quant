@@ -94,6 +94,13 @@ fn build_schedule(
         )));
     }
 
+    if !adjustments.fee_steps.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "term loan '{}': running-fee steps apply to revolving credit facilities only",
+            loan.id
+        )));
+    }
+
     let mut principal_events: Vec<PrincipalEventSpec> = Vec::new();
     for posting in adjustments.postings {
         if posting.delta.currency() != loan.currency {
@@ -126,22 +133,27 @@ fn build_schedule(
 
     // DDTL draws or upfront funding
     if let Some(ddtl) = &loan.ddtl {
-        let valid_draws: Vec<&crate::loan_terms::DrawEvent> = ddtl
+        let contractual_stop = effective_draw_stop(loan);
+        let contractual_draws: Vec<&crate::loan_terms::DrawEvent> = ddtl
             .draws
             .iter()
             .filter(|ev| {
                 ev.date >= ddtl.availability_start
                     && ev.date <= ddtl.availability_end
-                    && ev.date <= effective_maturity
-                    && draw_stop.is_none_or(|ds| ev.date < ds)
+                    && ev.date <= loan.maturity
+                    && contractual_stop.is_none_or(|ds| ev.date < ds)
             })
             .collect();
         // Fixed-amount OID policies apply ONCE per facility, pro-rated across
-        // the valid draws by draw size. Applying the full amount to every draw
-        // would withhold (or charge) N× the contractual OID on a multi-draw
-        // facility.
-        let total_drawn: f64 = valid_draws.iter().map(|ev| ev.amount.amount()).sum();
-        for ev in valid_draws {
+        // the contractual draws by draw size. Applying the full amount to every
+        // draw would withhold (or charge) N× the contractual OID on a multi-draw
+        // facility. A draw cancelled later takes its share with it: the shares of
+        // the draws before it are already paid.
+        let total_drawn: f64 = contractual_draws.iter().map(|ev| ev.amount.amount()).sum();
+        for ev in contractual_draws
+            .into_iter()
+            .filter(|ev| ev.date <= effective_maturity && draw_stop.is_none_or(|ds| ev.date < ds))
+        {
             let draw_share = if total_drawn > 0.0 {
                 ev.amount.amount() / total_drawn
             } else {
@@ -263,7 +275,7 @@ fn build_schedule(
         build_periods(BuildPeriodsParams::from_schedule(
             &schedule,
             loan.issue_date,
-            effective_maturity,
+            loan.maturity,
             None,
         ))?
         .into_iter()
@@ -275,7 +287,7 @@ fn build_schedule(
     let mut toggle_events = BTreeMap::<Date, (CouponType, Decimal)>::new();
     if let Some(cov) = &loan.covenants {
         for t in &cov.pik_toggles {
-            if t.date < effective_maturity {
+            if t.date < loan.maturity {
                 toggle_events.insert(
                     t.date,
                     (
@@ -293,7 +305,7 @@ fn build_schedule(
     // A dated election starts at a coupon-period boundary and replaces a
     // contractual toggle of the same date.
     for election in adjustments.elections {
-        if election.effective_date >= effective_maturity {
+        if election.effective_date >= loan.maturity {
             continue;
         }
         if !accrual_starts.contains(&election.effective_date) {
@@ -325,8 +337,9 @@ fn build_schedule(
         .principal(
             Money::from((0_i64, loan.currency)),
             loan.issue_date,
-            effective_maturity,
+            loan.maturity,
         )
+        .early_end(effective_maturity)
         .amortization(loan.amortization.clone())
         .prepayment_application_order(loan.prepayment_application_order);
     for event in principal_events {
@@ -334,17 +347,18 @@ fn build_schedule(
     }
 
     // Merge static covenant margin steps, dynamic adjustment margin steps
-    // (which may be negative on cure), and paired PIK spread deltas.
+    // (which may be negative on cure), and paired PIK spread deltas. Steps after
+    // an early end stay in: they are part of the rates that size a level payment.
     let mut combined_margin_deltas = BTreeMap::<Date, Decimal>::new();
     if let Some(cov) = &loan.covenants {
         for step in &cov.margin_steps {
-            if step.date <= effective_maturity {
+            if step.date <= loan.maturity {
                 *combined_margin_deltas.entry(step.date).or_default() += step.delta_bp;
             }
         }
     }
     for step in adjustments.margin_steps {
-        if step.date <= effective_maturity {
+        if step.date <= loan.maturity {
             *combined_margin_deltas.entry(step.date).or_default() += step.delta_bp;
         }
     }
@@ -437,18 +451,16 @@ fn build_commitment_fee_flows(
         return Ok(Vec::new());
     }
 
-    use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods, period_accrual};
+    use finstack_quant_cashflows::builder::{
+        BuildPeriodsParams, build_periods_until, period_accrual,
+    };
 
     // Fees accrue on the loan's own period grid and are paid once per period
     // on its payment date; the availability window may start and end off it.
     let schedule_params = loan_schedule_params(loan);
-    let period_params = BuildPeriodsParams::from_schedule(
-        &schedule_params,
-        loan.issue_date,
-        effective_maturity,
-        None,
-    );
-    let periods = build_periods(period_params)?;
+    let period_params =
+        BuildPeriodsParams::from_schedule(&schedule_params, loan.issue_date, loan.maturity, None);
+    let periods = build_periods_until(period_params, effective_maturity)?;
     let mut dates: Vec<Date> = vec![fee_start, fee_end];
     dates.extend(
         periods
@@ -566,7 +578,54 @@ fn cumulative_drawn_at(ddtl: &super::spec::DdtlSpec, draw_stop: Option<Date>, da
     total
 }
 
-use crate::loan_quotes::OidEirSchedule;
+use crate::loan_quotes::{OidEirSchedule, OidSchedule};
+
+/// Amortization of the loan's withheld discount and one-time fees, read from
+/// its contractual `schedule`.
+///
+/// Withheld discount is the principal of a funding row beyond its cash. A
+/// one-time fee is a fee row without an accrual period.
+pub(crate) fn build_oid_schedule(
+    loan: &TermLoan,
+    schedule: &CashFlowSchedule,
+) -> finstack_quant_core::Result<OidSchedule> {
+    let include_fees = loan.oid_eir.clone().unwrap_or_default().include_fees;
+    let mut flows = BTreeMap::<Date, f64>::new();
+    let mut discounts = BTreeMap::<Date, f64>::new();
+    let mut draws = BTreeMap::<Date, f64>::new();
+    for flow in schedule.get_flows() {
+        let kind = flow.get_kind();
+        let is_fee = matches!(kind, CFKind::Fee | CFKind::CommitmentFee);
+        if !kind.is_cash_settlement() || (is_fee && !include_fees) {
+            continue;
+        }
+        let (date, cash) = (flow.get_date(), flow.get_amount().amount());
+        *flows.entry(date).or_default() += cash;
+        let principal = flow
+            .get_principal_delta()
+            .map_or(0.0, |delta| delta.amount());
+        let discount = if kind == CFKind::Notional && principal > 0.0 {
+            *draws.entry(date).or_default() += principal;
+            principal + cash
+        } else if kind == CFKind::Fee && flow.get_accrual().is_none() {
+            cash
+        } else {
+            0.0
+        };
+        if discount > 0.0 {
+            *discounts.entry(date).or_default() += discount;
+        }
+    }
+    if draws.is_empty() {
+        return Ok(OidSchedule::ratable(
+            &discounts,
+            loan.issue_date,
+            loan.maturity,
+            loan.currency,
+        ));
+    }
+    OidSchedule::effective(&flows, &discounts, &draws, loan.yield_basis, loan.currency)
+}
 
 /// Build an effective interest rate (EIR) amortization schedule from cashflows.
 pub(crate) fn build_oid_eir_schedule(
