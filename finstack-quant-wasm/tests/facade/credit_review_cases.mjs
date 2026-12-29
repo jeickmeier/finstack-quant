@@ -63,7 +63,9 @@ function checkRepricedReview(facade, data) {
   close('EBITDA effect', bridge.denominator_effect, 0.081632653061225);
   close('leverage headroom', bridge.after.headroom, 0.918367346938775);
 
-  const reviews = [data.financial_review, ...data.watchlist_reviews].map(financials.financialReview);
+  const reviews = [data.financial_review, ...data.watchlist_reviews].map(
+    financials.financialReview
+  );
   const watchlist = financials.creditWatchlist({
     ...tests.watchlist,
     as_of: decision,
@@ -91,7 +93,11 @@ function checkRepricedReview(facade, data) {
     const solved = financials.goalSeek(plan.model, plan[name].goal, market);
     equal(`${name} cash break-even`, Math.abs(solved.solved_value - breakEven) < 0.05, true);
     const constraint = financials.creditDownside(plan[name].downside).downside.first_constraint;
-    equal(`${name} first constraint`, (constraint.constraints ?? [constraint.status]).join(), first);
+    equal(
+      `${name} first constraint`,
+      (constraint.constraints ?? [constraint.status]).join(),
+      first
+    );
   }
 
   const both = financials.creditDownside(data.proposed_downside);
