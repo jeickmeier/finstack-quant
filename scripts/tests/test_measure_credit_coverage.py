@@ -9,6 +9,7 @@ import pytest
 from scripts.ci.measure_credit_coverage import main, measure
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "docs/examples/credit-coverage.csv"
+PILOT = EXAMPLE.with_name("credit-pilot.csv")
 
 
 def _rows() -> list[dict[str, str]]:
@@ -47,6 +48,22 @@ def test_example_reports_coverage_and_actual_time_by_team(capsys) -> None:
     assert shadow["missing_accepted_areas"] == ["portfolio"]
     assert shadow["material_failures"] == {"mandate": 1}
     assert main([str(EXAMPLE), "--check"]) == 1
+
+
+def test_pilot_example_passes_the_replay_and_misses_the_live_quarter() -> None:
+    """The worked pilot scores as its notebook says and is never evidence."""
+    report = measure(PILOT)
+    holdout, shadow = (report["periods"][period] for period in ("holdout", "shadow"))
+    assert (holdout["accepted_cases"], holdout["cases"]) == (17, 19)
+    assert (holdout["accepted_baseline_minutes"], holdout["baseline_minutes"]) == (2670, 3240)
+    assert (holdout["minutes_saved"], holdout["funded_coverage"]) == (1690, 1.0)
+    assert holdout["meets_period_criteria"]
+    assert (shadow["accepted_cases"], shadow["cases"]) == (16, 19)
+    assert (shadow["accepted_baseline_minutes"], shadow["baseline_minutes"]) == (2540, 3310)
+    assert (shadow["minutes_saved"], shadow["funded_coverage"]) == (1625, 75 / 85)
+    assert not shadow["meets_coverage_target"]
+    assert report["sample"] == "synthetic"
+    assert not report["evidence_gate_passed"]
 
 
 def test_gate_requires_both_observed_periods_at_eighty_percent(tmp_path: Path) -> None:

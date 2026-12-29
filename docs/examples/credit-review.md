@@ -171,7 +171,29 @@ The example accepts 340 of 400 baseline minutes in the blind replay
 was unavailable and has an unresolved mandate issue. Adding `--check`
 returns status 1 on synthetic data even when a period clears 80%.
 
-For a real study, freeze the decision definitions, policy version,
+### Work through a full pilot
+
+The [pilot notebook](../../finstack-quant-py/examples/notebooks/10_capstone/credit_pilot.ipynb)
+runs six invented borrowers through a baseline year, a blind replay of the
+fourth-quarter 2025 review and a live shadow of the first-quarter 2026 review.
+The library produces every statement, watchlist, downside, forecast and
+allocation answer. The reviewers' answers and the minutes are typed.
+
+The replay matches 17 of 19 cases, or 82.4% of the minutes. The live quarter
+matches 16 of 19, or 76.7%, so the pilot recommends another live quarter
+rather than a switch. The [pilot ledger](credit-pilot.csv) holds the same 38
+cases for the coverage report.
+
+```sh
+uv run --no-sync python scripts/ci/measure_credit_coverage.py docs/examples/credit-pilot.csv
+```
+
+It is a worked example, marked `synthetic`, so the report never treats it as
+evidence. It says nothing about time saved or loan selection on a real desk.
+
+### Run a real study
+
+Freeze the decision definitions, policy version,
 input hashes, as-of dates and original minutes before the holdout.
 Keep confidential records outside this repository. Include rejected,
 unsupported, abandoned and manual work. Assign each unit of exposure

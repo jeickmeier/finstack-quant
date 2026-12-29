@@ -4890,6 +4890,9 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **examples:** `10_capstone/credit_review` adds the covenant bridge, watchlist, cash
   break-even, both loans in the downside, a repriced ticket and the policy comparison. The
   installed wheel and npm package checks run the same borrower case.
+- **examples:** new `10_capstone/credit_pilot` works through a pilot of the credit workflow on
+  six invented borrowers: a baseline year, a blind replay and a live shadow quarter. Its 38
+  cases are in `docs/examples/credit-pilot.csv` for `measure_credit_coverage.py`.
 - **econ:** `releases_as_of` (Python `econ.releases_as_of`, WASM `econ.releasesAsOf`)
   returns the values, source IDs and publication days of chosen series visible at one
   cutoff, one row per quarter. The quarterly borrower examples use it to replay every
