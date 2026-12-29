@@ -288,15 +288,24 @@ its ledger, docs and tests, and is the commit the pull request checks passed on.
 | Browser pages: credit review, quarterly borrower, vintage forecast, Econ | Passed |
 | Installed wheel and npm package, outside the checkout | Borrower case passed |
 
-Both slow-suite failures are the same reference price,
+Both slow-suite failures were the same reference price,
 `aapl_equity_vol_self_test`: NPV 1,865.0990 against 1,865.1133. The nightly run
-on `master` at `84d6980d` fails on it with the same value, and this work does
-not change its pricing or calibration code.
+on `master` at `84d6980d` failed on it with the same value. The reference was
+out of date. `e3ea7142` replaces it with values from an
+[independent calculation](../../../valuations/tests/golden/generate_aapl_equity_vol.py),
+and the case then passes in Rust and Python. The rest of the slow suites was
+not run again.
+
+`e3ea7142` also merges `master` and repairs the other failures of that nightly
+run. The doctests of `finstack-quant-cashflows` and
+`finstack-quant-statements-analytics` pass (54 and 36), including
+`CreditAssessment`. The barrier boundary tests, now one per barrier type, take
+at most 271 s with coverage instrumentation, against a 600 s limit.
 
 Not tested or not supported:
 
-- Doctests were left to the nightly run at the owner's request. They include
-  the repaired `CreditAssessment` example.
+- Doctests of the other crates, Python and WASM were left to the nightly run at
+  the owner's request.
 - The npm check used a development build, not the optimized release build.
 - The local audit tools were not installed; the supply chain check covers them.
 - Forecast ranges are not calibrated, as the table above shows.

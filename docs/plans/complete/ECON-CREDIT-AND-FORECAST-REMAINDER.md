@@ -1,9 +1,9 @@
 # Econ borrower forecasts and credit pilot: completed work
 
 **Status:** Implementation complete, 2026-12-29. The owner approved D1 to D5
-as recommended, and slices 1 to 8 are delivered. The full gate has one
-failure, which is also on `master`, and its doctests were left to the nightly
-run. The [final gate](../../../finstack-quant/econ/tests/golden/EVIDENCE.md#final-gate--2026-12-29)
+as recommended, and slices 1 to 8 are delivered. The full gate's one failure
+was an out-of-date reference price on `master`, since corrected. Most doctests
+were left to the nightly run. The [final gate](../../../finstack-quant/econ/tests/golden/EVIDENCE.md#final-gate--2026-12-29)
 lists every result and what was not tested.
 
 **Part B changed.** The owner asked for a realistic example instead of real
