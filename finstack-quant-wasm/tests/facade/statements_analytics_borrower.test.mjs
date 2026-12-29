@@ -53,7 +53,7 @@ test('credit downside distinguishes equality, breaches and missing assumptions',
   assert.equal(severe.first_maturity_gap, '2026-03-31');
   assert.equal(severe.periods[0].cash_shortfall, 30);
   assert.equal(severe.periods[0].cash_headroom, -30);
-  assert.equal(severe.recovery.allocations.length, 1);
+  assert.equal(severe.recovery.claims.length, 1);
 
   spec.severe.periods[0].ebitda = null;
   spec.severe.pd = null;

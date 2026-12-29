@@ -18,6 +18,7 @@ export type {
   CashflowRepresentation,
   CheyetteRoughVolParams,
   CirParams,
+  ClaimRecovery,
   ClosedUnitIntervalF64Wire,
   CopulaSpec,
   CorrelationStructure,
@@ -37,6 +38,8 @@ export type {
   DynamicRecoveryModel,
   DynamicRecoverySpec,
   EndogenousHazardSpec,
+  EntityOutcome,
+  EntityRecovery,
   EquityComparison,
   ExerciseStyle,
   FactorDescriptor,
@@ -50,6 +53,7 @@ export type {
   HullWhiteCalibrationParams,
   HurstExponent,
   Id,
+  IntercompanyRecovery,
   Interpolation,
   LevelPaymentResetPolicy,
   LeverageHazardMap,
@@ -74,9 +78,9 @@ export type {
   PricingEvent,
   ProcessSpec,
   ProjectedFixing,
-  RecoveryAllocation,
+  RecoverySource,
+  RecoverySourceKind,
   RecoverySpec,
-  RecoveryWaterfallResult,
   RollRule,
   RoughHestonControls,
   RunMetadata,
@@ -978,6 +982,37 @@ export interface BsGreeks {
   vega: number;
 }
 /**
+ * Security of a claim over one pool.
+ */
+export interface ClaimLien {
+  /**
+   * Pool identifier.
+   */
+  pool: string;
+  /**
+   * Lien rank on the pool. The lowest is paid first and equal ranks share.
+   */
+  rank: number;
+}
+/**
+ * Liability of one entity for a claim.
+ */
+export interface ClaimObligor {
+  /**
+   * Most the entity owes on the claim, as under a capped guarantee. The claim
+   * also counts at no more than this against the entity's other creditors.
+   */
+  cap?: _common.Money | null;
+  /**
+   * Entity identifier.
+   */
+  entity: string;
+  /**
+   * Rank at the entity. The lowest is paid first and equal ranks share.
+   */
+  rank: number;
+}
+/**
  * A single piece of collateral in the recovery waterfall.
  */
 export interface CollateralPiece {
@@ -993,6 +1028,27 @@ export interface CollateralPiece {
    * Liquidation haircut in \[0, 1\]. Applied as: liquidation_value = book_value * (1 - haircut).
    */
   haircut: number;
+}
+/**
+ * Assets pledged to claims.
+ */
+export interface CollateralPool {
+  /**
+   * Entity that owns the assets.
+   */
+  entity: string;
+  /**
+   * Fraction of the value lost on realization, from 0 to 1.
+   */
+  haircut?: _common.ClosedUnitIntervalF64Wire;
+  /**
+   * Identifier.
+   */
+  id: string;
+  /**
+   * Value before the haircut.
+   */
+  value: _common.Money;
 }
 /**
  * COS method configuration.
@@ -1363,6 +1419,27 @@ export interface EadCalculator {
   ccf: CreditConversionFactor;
   drawn: _common.NonNegativeF64Wire;
   undrawn: _common.NonNegativeF64Wire;
+}
+/**
+ * Claim of a creditor outside the group. It needs a lien or an obligor.
+ */
+export interface EntityClaim {
+  /**
+   * Allowed amount: principal, accrued interest and fees.
+   */
+  amount: _common.Money;
+  /**
+   * Identifier.
+   */
+  id: string;
+  /**
+   * Pools pledged to the claim, in the order they pay it.
+   */
+  liens?: ClaimLien[];
+  /**
+   * Borrowers and guarantors, in the order they pay it.
+   */
+  obligors?: ClaimObligor[];
 }
 /**
  * Explicit path, monitoring, work and replay controls for one PIK election.
@@ -1912,6 +1989,31 @@ export interface ImpactEstimate {
    * Total expected impact in currency.
    */
   total_cost: number;
+}
+/**
+ * Loan from one entity of the group to another.
+ */
+export interface IntercompanyClaim {
+  /**
+   * Amount owed.
+   */
+  amount: _common.Money;
+  /**
+   * Entity that owes it.
+   */
+  borrower: string;
+  /**
+   * Identifier.
+   */
+  id: string;
+  /**
+   * Entity that is owed the money.
+   */
+  lender: string;
+  /**
+   * Rank at the borrower, on the same scale as [`ClaimObligor::rank`].
+   */
+  rank: number;
 }
 /**
  * Search interval and paired premium replay tolerances. No defaults are inferred.
@@ -2709,41 +2811,50 @@ export interface RatingPaths {
   paths: RatingPath[];
 }
 /**
- * A claim participating in a recovery waterfall.
+ * One legal entity.
  */
-export interface RecoveryClaim {
+export interface RecoveryEntity {
   /**
-   * Accrued amount.
+   * Cost of the proceedings, paid before every claim on the entity.
    */
-  accrued: number;
+  administrative_cost?: _common.Money | null;
   /**
-   * Collateral haircut as a decimal fraction between 0 and 1 inclusive.
+   * Realizable value of what the entity itself owns, with its cash. Leave out
+   * its collateral pools, its shares in other entities and its intercompany
+   * loans: the engine adds them.
    */
-  collateral_haircut: number;
+  assets: _common.Money;
   /**
-   * Gross value of collateral pledged exclusively to this claim.
-   */
-  collateral_value?: number | null;
-  /**
-   * Stable claim identifier.
+   * Identifier.
    */
   id: string;
   /**
-   * Allowed penalties or fees.
+   * Entity that holds the shares. Without one the surplus leaves the group.
    */
-  penalties: number;
+  owner?: string | null;
+}
+/**
+ * Group of legal entities with their assets, collateral, claims and intercompany loans.
+ */
+export interface RecoveryStructure {
   /**
-   * Principal amount.
+   * Claims of creditors outside the group.
    */
-  principal: number;
+  claims?: EntityClaim[];
   /**
-   * Absolute-priority rank; lower values recover before higher values.
+   * Legal entities of the group.
+   *
+   * @minItems 1
    */
-  priority: number;
+  entities: [RecoveryEntity, ...RecoveryEntity[]];
   /**
-   * Caller-defined seniority label used for reporting.
+   * Loans between entities of the group.
    */
-  seniority: string;
+  intercompany?: IntercompanyClaim[];
+  /**
+   * Collateral pledged to claims.
+   */
+  pools?: CollateralPool[];
 }
 /**
  * rBergomi model parameters.

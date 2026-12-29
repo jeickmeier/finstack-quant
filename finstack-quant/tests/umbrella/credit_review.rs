@@ -161,7 +161,7 @@ fn reconcile_borrower_to_ticket() -> Result<(), Box<dyn std::error::Error>> {
         80_000.,
     );
     let recovery = paths.severe.recovery.as_ref().ok_or("missing recovery")?;
-    close(recovery.total_distributed, 7_200_000.);
+    close(recovery.total_recovered.amount(), 7_200_000.);
 
     let choice = credit_allocation(&mandate)?;
     assert_eq!(choice.action, CreditAction::Buy);

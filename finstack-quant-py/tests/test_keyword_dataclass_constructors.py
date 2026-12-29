@@ -29,7 +29,6 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.margin import SaCcrTrade
-from finstack_quant.models.credit.recovery_waterfall import RecoveryClaim
 from finstack_quant.models.credit.scoring import AltmanZScoreInput, OhlsonOScoreInput
 from finstack_quant.models.liquidity import LiquidityProfile
 from finstack_quant.statements import CheckConfig, ForecastSpec, NodeSpec, NodeType
@@ -204,19 +203,6 @@ CASES: dict[str, Any] = {
         ask=100.05,
         avg_daily_volume=1_000_000.0,
         spread_volatility={"kind": "absolute", "value": 0.0002},
-    ),
-    "RecoveryClaim.min": lambda: RecoveryClaim(
-        id="SEN", seniority="secured", priority=1, principal=100.0, accrued=0.0, penalties=0.0, collateral_haircut=0.0
-    ),
-    "RecoveryClaim.full": lambda: RecoveryClaim(
-        id="SEN",
-        seniority="secured",
-        priority=1,
-        principal=100.0,
-        accrued=5.0,
-        penalties=1.0,
-        collateral_haircut=0.25,
-        collateral_value=60.0,
     ),
     "OhlsonOScoreInput": lambda: OhlsonOScoreInput(
         log_total_assets_adjusted=1.0,
@@ -580,7 +566,6 @@ def test_policy_config_none_uses_the_constructor_default_only(
     "build",
     [
         lambda: FloatingRateSpec("USD-SOFR", "0", Tenor.parse("3M")),
-        lambda: RecoveryClaim("SEN", "secured", 1, 100.0, 0.0, 0.0, 0.0),
         lambda: FixedLegSpec("USD-OIS", "0.04", Tenor.semi_annual(), DayCount.THIRTY_360, START, END),
         lambda: NodeSpec("revenue", NodeType.VALUE),
         lambda: ThreeStatementPolicy({"date": "2025-01-01", "value": 80.0}),
@@ -602,16 +587,6 @@ def test_positional_fields_are_rejected(build: Any) -> None:
             calendar_id="x",
             lag=1,
             business_day_convention="modified_following",
-        ),
-        lambda: RecoveryClaim(
-            id="SEN",
-            seniority="secured",
-            priority=1,
-            principal=1.0,
-            accrued=0.0,
-            penalties=0.0,
-            collateral_haircut=0.0,
-            total_claim=1.0,
         ),
         lambda: _pool().with_accounts(assets=[]),
         lambda: QualitativeFlags(watch_list=True),

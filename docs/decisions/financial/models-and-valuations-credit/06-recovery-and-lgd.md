@@ -126,42 +126,31 @@
    implies a beta recovery class. [PD and rating-data decisions](02-pd-scales-and-rating-data.md),
    [empirical default and recovery research](https://www.jstor.org/stable/10.1086/497044).
 
-9. **Require one net inclusive estate and exclusive collateral pools.**
-   Supply finite nonnegative distributable estate `E` on one net,
-   post-haircut basis, including the full net value of each pledged
-   pool exactly once. Supply unique trimmed case-sensitive claim IDs,
-   finite nonnegative principal, accrued and allowed fees, and an
-   explicit numeric deficiency priority. Labels describe the claims.
-   Each optional collateral pool has a unique ID, finite nonnegative
-   gross value and haircut in `[0,1]`. The caller partitions and
-   assigns pools exclusively. Reject duplicate pools and reject a
-   checked sum of full net pool values above `E` before applying claim
-   caps. Pay secured recovery `min(net_pool,allowed_claim)` and deduct
-   actual secured payments from `E`. Surplus pledged value remains in
-   the general estate. The caller owns claim allowance, lien sharing,
-   collateral valuation, any costs already netted and entitlement to
-   share in the general estate. [UNCITRAL insolvency guidance](https://uncitral.un.org/sites/default/files/media-documents/uncitral/en/05-80722_ebook.pdf).
+9. **Solve recoveries by legal entity.** *Replaced on 2026-12-29: the first
+   version shared one estate by rank.* A structure lists entities, collateral
+   pools, claims and intercompany loans in one currency.
+   A pool pays its liens by rank, and what is left belongs to the entity that
+   owns it. An entity pays its administrative cost and then its claims by
+   rank, pro rata within a rank. A claim counts in full at every obligor,
+   less only what collateral of that same obligor paid, and at no more than a
+   guarantee's cap. An entity's surplus goes to its owner. A payment on an
+   intercompany loan goes to the lender, which pays its own creditors with it.
+   The caller owns the validity of claims, guarantees and liens, and any
+   consolidation of the entities. [UNCITRAL insolvency guidance](https://uncitral.un.org/sites/default/files/media-documents/uncitral/en/05-80722_ebook.pdf).
 
-10. **Distribute general estate by checked deficiency pro rata.** Visit
-    ascending supplied ranks. Pay each fully fundable rank's deficiencies
-    in full. In the first underfunded rank with budget `A`, allocate
-    `A*d_i/Σd` for each remaining positive deficiency `d_i`. No junior
-    rank receives general funds after that rank. Use checked scaled
-    ratios and compensated totals. Keep presentation order by rank and
-    original input order, with no special payment for the last claim.
-    Require nonnegative payouts within allowed claims, class budgets and
-    total estate. Reject unresolved arithmetic, overspend and required
-    positive shares lost to zero. Use an output-only maximum relative
-    discrepancy of `64*EPSILON` on the affected amount scale, with exact
-    zero requiring exact zero. Report bounded numerical underfill as
-    undistributed value and identify it separately. Keep it out of
-    junior allocations. Report pledged and general recovery, total,
-    deficiency, recovery rate and undistributed estate. A zero claim
-    has zero payment and unavailable rate. An empty claim list leaves
-    the entire estate undistributed. Remove the always-true
-    `apr_satisfied` field. The ordering implements supplied ranks and
-    exclusive pool terms, while legal priority and plan compliance stay
-    with their owners.
+10. **Fix the payment order, the start and the rounding.** No creditor
+    receives more than it is owed. Its pools pay first and then its obligors,
+    in the order the claim lists them, each up to what is still unpaid.
+    Without an order the answer is not unique: in 627 of 3,000 random
+    structures it depended on which entity was processed first. With the
+    order, none did.
+    Payments can run in a circle, so the rules repeat, starting with no
+    payments, until none moves by a millionth of a minor unit. A structure
+    that does not settle is an error.
+    Round once, at the end. Costs, claims and outside equity then add up to
+    the distributable value exactly. The largest remainder gets the odd unit,
+    and the identifier decides ties, so the order of the inputs has no
+    effect. A zero claim has no recovery rate.
 
 11. **Restore validated state and reconcile actual consumers.** Use
     private immutable model inputs, strict variants and the same
@@ -194,14 +183,13 @@
   deviation can underflow variance and admit infinite beta shapes.
   Seeded recovery draws use only a seed, and quantiles delegate directly
   to the statrs inverse.
-- The waterfall compares estate with the sum of claim-capped pledged
-  payments. It uses the last row to absorb pro rata residue, can reduce
-  prior computed payouts in reverse order, and always emits
-  `apr_satisfied=true`. [Embedded assumptions](../../../../finstack-quant/models/data/credit/credit_assumptions.v1.json).
+- The first waterfall shared one estate by rank, used the last row to absorb
+  the pro rata residue and always reported absolute priority as satisfied. The
+  entity solver replaced it on 2026-12-29. [Embedded assumptions](../../../../finstack-quant/models/data/credit/credit_assumptions.v1.json).
 
 ## Evidence
 
-Owners: [dynamic_recovery.rs](../../../../finstack-quant/models/src/credit/dynamic_recovery.rs), [LGD implementations](../../../../finstack-quant/models/src/credit/lgd), [recovery_waterfall.rs](../../../../finstack-quant/models/src/credit/recovery_waterfall.rs), [registry.rs](../../../../finstack-quant/models/src/credit/registry.rs). [recovery_waterfall.rs tests](../../../../finstack-quant/models/tests/models/recovery_waterfall.rs) check payout conservation; inline LGD tests check domains, beta moments and formulas; none establishes empirical default-loss calibration. References: [LGD](../../../REFERENCES.md#schuermann-2004-lgd), [Recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery).
+Owners: [dynamic_recovery.rs](../../../../finstack-quant/models/src/credit/dynamic_recovery.rs), [LGD implementations](../../../../finstack-quant/models/src/credit/lgd), [entity_recovery.rs](../../../../finstack-quant/models/src/credit/entity_recovery.rs), [registry.rs](../../../../finstack-quant/models/src/credit/registry.rs). [entity_recovery.rs tests](../../../../finstack-quant/models/tests/models/entity_recovery.rs) check cases worked by hand (structural subordination, guarantees and caps, deficiencies, a double dip and a circle of loans) and 60 random groups against a [separate Python solution](../../../../finstack-quant/models/tests/fixtures/generate_entity_recovery_references.py); inline LGD tests check domains, beta moments and formulas; none establishes empirical default-loss calibration. References: [LGD](../../../REFERENCES.md#schuermann-2004-lgd), [Recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery).
 
 ### Independent review evidence
 

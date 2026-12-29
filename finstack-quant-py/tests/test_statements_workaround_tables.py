@@ -215,7 +215,7 @@ def test_credit_downside_table() -> None:
     assert table["leverage"].iloc[0] == 4.0
     assert table["expected_loss"].tolist() == [result[p]["expected_loss"] for p in ("base", "downside", "severe")]
     assert table["recovery"].tolist() == [
-        result[p]["recovery"]["total_distributed"] for p in ("base", "downside", "severe")
+        float(result[p]["recovery"]["total_recovered"]["amount"]) for p in ("base", "downside", "severe")
     ]
 
 

@@ -1206,7 +1206,7 @@ note = "Typed rates/fixed-income instruments (Bond, Deposit, ForwardRateAgreemen
 # WASM binds the same typed handles under `models.credit` (MertonModel, the
 # PIK specifications, ToggleExerciseModel, RatingFactorTable) and nests the
 # submodules like Rust and Python (`models.credit.{lgd, liabilityManagement,
-# migration, pd, recoveryWaterfall, scoring}`); CreditState and the result
+# entityRecovery, migration, pd, scoring}`); CreditState and the result
 # types cross as plain objects. The [parity] ledger pins the per-name accounting.
 [crates.models.module_symbols.credit]
 public = [
@@ -1220,12 +1220,12 @@ public = [
     "RatingFactorTable",
     "SimulatedPaths",
     "ToggleExerciseModel",
+    "entity_recovery",
     "lgd",
     "liability_management",
     "merton_report",
     "migration",
     "pd",
-    "recovery_waterfall",
     "scoring",
 ]
 
@@ -1282,12 +1282,10 @@ public = [
     "zmijewski_score",
 ]
 
-[crates.models.module_symbols."credit.recovery_waterfall"]
+[crates.models.module_symbols."credit.entity_recovery"]
 public = [
-    "RecoveryAllocation",
-    "RecoveryClaim",
-    "RecoveryWaterfallResult",
-    "allocate_recovery",
+    "EntityRecovery",
+    "entity_recovery",
 ]
 
 [crates.models.module_symbols."credit.liability_management"]
@@ -2119,6 +2117,7 @@ public = [
     "DiagnosticsPlots",
     "DiscountCurvePlots",
     "EadResultPlots",
+    "EntityRecoveryPlots",
     "EquityOptionPlots",
     "ExposureProfilePlots",
     "FacilityProjectionPlots",
@@ -2162,7 +2161,6 @@ public = [
     "PublishedCurvePlots",
     "RealEstateAssetPlots",
     "RecoveryWaterfallReportPlots",
-    "RecoveryWaterfallResultPlots",
     "RelativeValueDimensionPlots",
     "RelativeValueReportPlots",
     "ReplayResultPlots",
@@ -2719,12 +2717,9 @@ js = "models.credit.pd"
 constructors = { MasterScaleGrade = "models.credit.pd.masterScaleGrade" }
 types = { MasterScaleGrade = "MasterScaleGrade", MasterScaleResult = "MasterScaleResult" }
 
-# RecoveryWaterfallResult's Python to_json/from_json restore the stored Rust
-# aggregate and allocations; both existing wire methods are documented in stubs.
-[parity.modules."finstack_quant.models.credit.recovery_waterfall"]
-js = "models.credit.recoveryWaterfall"
-constructors = { RecoveryClaim = "models.credit.recoveryWaterfall.recoveryClaim" }
-types = { RecoveryAllocation = "RecoveryAllocation", RecoveryClaim = "RecoveryClaim", RecoveryWaterfallResult = "RecoveryWaterfallResult" }
+[parity.modules."finstack_quant.models.credit.entity_recovery"]
+js = "models.credit.entityRecovery"
+types = { EntityRecovery = "EntityRecovery" }
 
 [parity.modules."finstack_quant.models.credit.scoring"]
 js = "models.credit.scoring"
@@ -2831,6 +2826,7 @@ DeltaHedgeLedgerPlots = "pure-python"
 DiagnosticsPlots = "pure-python"
 DiscountCurvePlots = "pure-python"
 EadResultPlots = "pure-python"
+EntityRecoveryPlots = "pure-python"
 EquityOptionPlots = "pure-python"
 ExposureProfilePlots = "pure-python"
 FacilityProjectionPlots = "pure-python"
@@ -2874,7 +2870,6 @@ PrivateMarketsFundPlots = "pure-python"
 PublishedCurvePlots = "pure-python"
 RealEstateAssetPlots = "pure-python"
 RecoveryWaterfallReportPlots = "pure-python"
-RecoveryWaterfallResultPlots = "pure-python"
 RelativeValueDimensionPlots = "pure-python"
 RelativeValueReportPlots = "pure-python"
 ReplayResultPlots = "pure-python"
@@ -3465,9 +3460,6 @@ excluded = { grid_shape = "literal" }
 
 [parity.members."finstack_quant.models.credit.lgd.CollateralPiece".renames]
 liquidation_value = { js = "models.credit.lgd.collateralPieceLiquidationValue", reason = "free-function twin of the Rust method behind the Python property: the type crosses the boundary as a plain object" }
-
-[parity.members."finstack_quant.models.credit.recovery_waterfall.RecoveryClaim".renames]
-total_claim = { js = "models.credit.recoveryWaterfall.recoveryClaimTotalClaim", reason = "free-function twin of the Rust method behind the Python property: the type crosses the boundary as a plain object" }
 
 [parity.members."finstack_quant.models.liquidity.LiquidationHorizon"]
 excluded = { days = "literal" }

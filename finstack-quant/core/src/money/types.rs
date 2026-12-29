@@ -1047,6 +1047,74 @@ impl Money {
         )
     }
 
+    /// Round amounts to the currency's minor unit so that they add up to this one.
+    ///
+    /// Each part is rounded down, and the units left over go one at a time to the
+    /// parts with the largest remainder. Among equal remainders the earlier part
+    /// is first.
+    ///
+    /// # Arguments
+    ///
+    /// * `parts` - Nonnegative amounts in the receiver's currency that add up to
+    ///   the receiver before rounding.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::CurrencyMismatch` when a currency differs, and a validation
+    /// error when a part is negative or no rounding of the parts gives the
+    /// receiver, as when it is not a whole number of minor units.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use finstack_quant_core::currency::Currency;
+    /// use finstack_quant_core::money::Money;
+    /// # fn main() -> finstack_quant_core::Result<()> {
+    /// let usd = |text| Money::from_decimal_str(text, Currency::USD);
+    /// let thirds = [usd("33.3333")?, usd("33.3333")?, usd("33.3334")?];
+    /// assert_eq!(
+    ///     usd("100")?.round_parts(&thirds)?,
+    ///     [usd("33.33")?, usd("33.33")?, usd("33.34")?]
+    /// );
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn round_parts(self, parts: &[Self]) -> Result<Vec<Self>, Error> {
+        let mut rounded = Vec::with_capacity(parts.len());
+        let mut remainders = Vec::with_capacity(parts.len());
+        for (index, part) in parts.iter().enumerate() {
+            ensure_same_currency(&self, part)?;
+            if part.amount < rust_decimal::Decimal::ZERO {
+                return Err(Error::Validation(format!(
+                    "parts to round cannot be negative, got {part}"
+                )));
+            }
+            let down = part.round(RoundingMode::Floor);
+            remainders.push((part.checked_sub(down)?.amount, index));
+            rounded.push(down);
+        }
+        remainders.sort_by_key(|(remainder, _)| std::cmp::Reverse(*remainder));
+
+        let unit = Self::from_decimal(
+            rust_decimal::Decimal::new(1, u32::from(self.currency.decimals())),
+            self.currency,
+        );
+        let mut left_over =
+            self.checked_sub(Self::zero(self.currency).checked_sum(rounded.iter().copied())?)?;
+        for (_, index) in remainders {
+            if left_over.amount < unit.amount {
+                break;
+            }
+            rounded[index] = rounded[index].checked_add(unit)?;
+            left_over = left_over.checked_sub(unit)?;
+        }
+        if !left_over.amount.is_zero() {
+            return Err(Error::Validation(format!(
+                "parts do not round to a total of {self}"
+            )));
+        }
+        Ok(rounded)
+    }
+
     /// Financially round the exact amount to an explicit scale and mode
     /// (record 012 #8), preserving its currency.
     ///

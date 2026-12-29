@@ -18,7 +18,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.margin import FrtbSensitivities
 from finstack_quant.models.correlation import PortfolioLossResult
 from finstack_quant.models.credit import MertonModel
-from finstack_quant.models.credit.recovery_waterfall import RecoveryClaim, allocate_recovery
+from finstack_quant.models.credit.entity_recovery import entity_recovery
 from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
 from finstack_quant.reporting import plots
 from finstack_quant.statements import Evaluator, ModelBuilder, NormalizationResult, StatementResult, WaterfallSpec
@@ -163,27 +163,22 @@ def test_simulated_paths_draws_merton_asset_paths() -> None:
     assert list(ax.lines[0].get_xdata()) == paths.times
 
 
-def test_recovery_waterfall_reads_an_estate_allocation() -> None:
+def test_entity_recovery_plots_each_claim() -> None:
+    def usd(amount: int) -> dict[str, str]:
+        return {"amount": str(amount), "currency": "USD"}
+
+    borrower = {"id": "borrower", "assets": usd(100)}
     claims = [
-        RecoveryClaim(
-            id=name,
-            seniority=rank,
-            priority=priority,
-            principal=60.0,
-            accrued=0.0,
-            penalties=0.0,
-            collateral_haircut=0.0,
-            collateral_value=None,
-        )
-        for name, rank, priority in (("senior", "senior_unsecured", 1), ("junior", "subordinated", 2))
+        {"id": name, "amount": usd(60), "obligors": [{"entity": "borrower", "rank": rank}]}
+        for name, rank in (("senior", 1), ("junior", 2))
     ]
-    # Absolute priority: an estate of 100 pays the senior 60 in full and the junior 40 of its 60.
-    ax = allocate_recovery(100.0, claims).plot(currency="USD", ax=Figure().subplots())
+    # Assets of 100 pay the senior 60 in full and the junior 40 of its 60.
+    ax = entity_recovery({"entities": [borrower], "claims": claims}).plot(ax=Figure().subplots())
     assert [t.get_text() for t in ax.get_yticklabels()] == ["senior · 100.0%", "junior · 66.7%"]
     assert [p.get_width() for p in ax.patches] == [60.0, 40.0, 0.0, 20.0]
     assert ax.get_xlabel() == "Claim (USD)"
     with pytest.raises(ValueError, match="no claims"):
-        allocate_recovery(0.0, []).plot(ax=Figure().subplots())
+        entity_recovery({"entities": [borrower]}).plot(ax=Figure().subplots())
 
 
 def test_normalization_walk_uses_capped_add_backs_and_the_engine_total() -> None:

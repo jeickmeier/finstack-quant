@@ -89,7 +89,7 @@ export function checkCreditReview({ econ, statements_analytics: financials, port
   close('exposure', risk.ead, 8_000_000);
   // USD 8m exposure, 1% base expected loss and 90% severe recovery.
   close('base expected loss', risk.base.expected_loss, 80_000);
-  close('severe distributions', risk.severe.recovery.total_distributed, 7_200_000);
+  close('severe distributions', Number(risk.severe.recovery.total_recovered.amount), 7_200_000);
 
   const book = data.credit_allocation;
   const trade = portfolio.creditAllocation(book);

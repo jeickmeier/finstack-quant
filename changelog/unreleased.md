@@ -2,6 +2,24 @@
 
 ## Itemized changes
 
+### Models credit: recoveries by legal entity
+
+- **New:** `models.credit.entity_recovery` (WASM
+  `models.credit.entityRecovery.entityRecovery`) distributes a group's value
+  across its creditors. Collateral, guarantees with caps, holding companies,
+  deficiency claims and intercompany loans, circular ones included, are all
+  inputs. Results show what each pool and entity paid on each claim, and add
+  up to the value distributed to the cent.
+- **Removed:** `credit.recovery_waterfall` with `RecoveryClaim`,
+  `RecoveryAllocation`, `RecoveryWaterfallResult` and `allocate_recovery`
+  (WASM `recoveryWaterfall`). Pass one entity instead. Its assets no longer
+  include the collateral, which goes in `pools`. A secured claim's deficiency
+  ranks where its obligor entry puts it.
+- **Downside paths:** `DownsidePath.recovery` is an `EntityRecovery`, with one
+  row per facility in input order and amounts as money.
+- **Core:** `Money::round_parts` rounds amounts to the minor unit so that they
+  add up to a total.
+
 ### Term loans: an early end keeps the repayments before it
 
 - **Fixed:** a term loan whose maturity is brought forward, by a covenant or a

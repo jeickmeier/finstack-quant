@@ -43,7 +43,6 @@ from finstack_quant.models.credit.migration import TransitionMatrix as _host_Tra
 from finstack_quant.models.credit.pd import MasterScale as _host_MasterScale
 from finstack_quant.models.credit.pd import MasterScaleGrade as _host_MasterScaleGrade
 from finstack_quant.models.credit.pd import MasterScaleResult as _host_MasterScaleResult
-from finstack_quant.models.credit.recovery_waterfall import RecoveryClaim as _host_RecoveryClaim
 from finstack_quant.models.credit.scoring import AltmanZDoublePrimeInput as _host_AltmanZDoublePrimeInput
 from finstack_quant.models.credit.scoring import AltmanZPrimeInput as _host_AltmanZPrimeInput
 from finstack_quant.models.credit.scoring import AltmanZScoreInput as _host_AltmanZScoreInput
@@ -95,6 +94,7 @@ from finstack_quant._wire._common import (
     CashflowRepresentation as CashflowRepresentation,
     CheyetteRoughVolParams as CheyetteRoughVolParams,
     CirParams as CirParams,
+    ClaimRecovery as ClaimRecovery,
     ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
     CopulaSpec as CopulaSpec,
     CorrelationStructure as CorrelationStructure,
@@ -114,6 +114,8 @@ from finstack_quant._wire._common import (
     DynamicRecoveryModel as DynamicRecoveryModel,
     DynamicRecoverySpec as DynamicRecoverySpec,
     EndogenousHazardSpec as EndogenousHazardSpec,
+    EntityOutcome as EntityOutcome,
+    EntityRecovery as EntityRecovery,
     EquityComparison as EquityComparison,
     ExerciseStyle as ExerciseStyle,
     FactorDescriptor as FactorDescriptor,
@@ -127,6 +129,7 @@ from finstack_quant._wire._common import (
     HullWhiteCalibrationParams as HullWhiteCalibrationParams,
     HurstExponent as HurstExponent,
     Id as Id,
+    IntercompanyRecovery as IntercompanyRecovery,
     Interpolation as Interpolation,
     LevelPaymentResetPolicy as LevelPaymentResetPolicy,
     LeverageHazardMap as LeverageHazardMap,
@@ -151,9 +154,9 @@ from finstack_quant._wire._common import (
     PricingEvent as PricingEvent,
     ProcessSpec as ProcessSpec,
     ProjectedFixing as ProjectedFixing,
-    RecoveryAllocation as RecoveryAllocation,
+    RecoverySource as RecoverySource,
+    RecoverySourceKind as RecoverySourceKind,
     RecoverySpec as RecoverySpec,
-    RecoveryWaterfallResult as RecoveryWaterfallResult,
     RollRule as RollRule,
     RoughHestonControls as RoughHestonControls,
     RunMetadata as RunMetadata,
@@ -453,6 +456,61 @@ class CheckCoverage(TypedDict):
     Outcome for this family; any criterion breach takes precedence.
     """
 
+class ClaimLien(TypedDict):
+    """
+    Security of a claim over one pool.
+    """
+
+    pool: str
+    """
+    Pool identifier.
+    """
+    rank: int
+    """
+    Lien rank on the pool. The lowest is paid first and equal ranks share.
+    """
+
+class ClaimObligor(TypedDict):
+    """
+    Liability of one entity for a claim.
+    """
+
+    cap: NotRequired[Money | None]
+    """
+    Most the entity owes on the claim, as under a capped guarantee. The claim
+    also counts at no more than this against the entity's other creditors.
+    """
+    entity: str
+    """
+    Entity identifier.
+    """
+    rank: int
+    """
+    Rank at the entity. The lowest is paid first and equal ranks share.
+    """
+
+class CollateralPool(TypedDict):
+    """
+    Assets pledged to claims.
+    """
+
+    entity: str
+    """
+    Entity that owns the assets.
+    """
+    haircut: NotRequired[ClosedUnitIntervalF64Wire]
+    """
+    Fraction of the value lost on realization, from 0 to 1.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    value: Money
+    """
+    Value before the haircut.
+    """
+
 class CosConfig(TypedDict):
     """
     COS method configuration.
@@ -673,6 +731,28 @@ class EadCalculatorDict(TypedDict):
     ccf: CreditConversionFactor
     drawn: NonNegativeF64Wire
     undrawn: NonNegativeF64Wire
+
+class EntityClaim(TypedDict):
+    """
+    Claim of a creditor outside the group. It needs a lien or an obligor.
+    """
+
+    amount: Money
+    """
+    Allowed amount: principal, accrued interest and fees.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    liens: NotRequired[list[ClaimLien]]
+    """
+    Pools pledged to the claim, in the order they pay it.
+    """
+    obligors: NotRequired[list[ClaimObligor]]
+    """
+    Borrowers and guarantors, in the order they pay it.
+    """
 
 class EquityComparisonParams(TypedDict):
     """
@@ -1039,6 +1119,32 @@ class ImpactEstimateDict(TypedDict):
     total_cost: float
     """
     Total expected impact in currency.
+    """
+
+class IntercompanyClaim(TypedDict):
+    """
+    Loan from one entity of the group to another.
+    """
+
+    amount: Money
+    """
+    Amount owed.
+    """
+    borrower: str
+    """
+    Entity that owes it.
+    """
+    id: str
+    """
+    Identifier.
+    """
+    lender: str
+    """
+    Entity that is owed the money.
+    """
+    rank: int
+    """
+    Rank at the borrower, on the same scale as [`ClaimObligor::rank`].
     """
 
 class IvControls(TypedDict):
@@ -2135,42 +2241,50 @@ class RatingScaleDict(TypedDict):
     index_map: dict[str, int]
     labels: list[str]
 
-class RecoveryClaimDict(TypedDict):
+class RecoveryEntity(TypedDict):
     """
-    A claim participating in a recovery waterfall.
+    One legal entity.
     """
 
-    accrued: float
+    administrative_cost: NotRequired[Money | None]
     """
-    Accrued amount.
+    Cost of the proceedings, paid before every claim on the entity.
     """
-    collateral_haircut: float
+    assets: Money
     """
-    Collateral haircut as a decimal fraction between 0 and 1 inclusive.
-    """
-    collateral_value: NotRequired[float | None]
-    """
-    Gross value of collateral pledged exclusively to this claim.
+    Realizable value of what the entity itself owns, with its cash. Leave out
+    its collateral pools, its shares in other entities and its intercompany
+    loans: the engine adds them.
     """
     id: str
     """
-    Stable claim identifier.
+    Identifier.
     """
-    penalties: float
+    owner: NotRequired[str | None]
     """
-    Allowed penalties or fees.
+    Entity that holds the shares. Without one the surplus leaves the group.
     """
-    principal: float
+
+class RecoveryStructure(TypedDict):
     """
-    Principal amount.
+    Group of legal entities with their assets, collateral, claims and intercompany loans.
     """
-    priority: int
+
+    claims: NotRequired[list[EntityClaim]]
     """
-    Absolute-priority rank; lower values recover before higher values.
+    Claims of creditors outside the group.
     """
-    seniority: str
+    entities: list[RecoveryEntity]
     """
-    Caller-defined seniority label used for reporting.
+    Legal entities of the group.
+    """
+    intercompany: NotRequired[list[IntercompanyClaim]]
+    """
+    Loans between entities of the group.
+    """
+    pools: NotRequired[list[CollateralPool]]
+    """
+    Collateral pledged to claims.
     """
 
 class RoughBergomiParams(TypedDict):
@@ -3636,8 +3750,6 @@ RatingPaths: TypeAlias = _host_RatingPaths | RatingPathsDict
 
 RatingScale: TypeAlias = _host_RatingScale | RatingScaleDict
 
-RecoveryClaim: TypeAlias = _host_RecoveryClaim | RecoveryClaimDict
-
 SabrCalibrationOutcome: TypeAlias = _host_SabrCalibrationOutcome | SabrCalibrationOutcomeDict
 
 ScoringResult: TypeAlias = _host_ScoringResult | ScoringResultDict
@@ -3702,8 +3814,12 @@ __all__ = [
     "CheckCoverage",
     "CheyetteRoughVolParams",
     "CirParams",
+    "ClaimLien",
+    "ClaimObligor",
+    "ClaimRecovery",
     "ClosedUnitIntervalF64Wire",
     "CollateralPiece",
+    "CollateralPool",
     "CopulaSpec",
     "CorrelationStructure",
     "CorrelationWire",
@@ -3732,6 +3848,9 @@ __all__ = [
     "DynamicRecoverySpec",
     "EadCalculator",
     "EndogenousHazardSpec",
+    "EntityClaim",
+    "EntityOutcome",
+    "EntityRecovery",
     "EquityComparison",
     "EquityComparisonParams",
     "EquityDecision",
@@ -3763,6 +3882,8 @@ __all__ = [
     "HurstExponent",
     "Id",
     "ImpactEstimate",
+    "IntercompanyClaim",
+    "IntercompanyRecovery",
     "Interpolation",
     "IvControls",
     "KyleLambdaModel",
@@ -3830,10 +3951,11 @@ __all__ = [
     "RatingPath",
     "RatingPaths",
     "RatingScale",
-    "RecoveryAllocation",
-    "RecoveryClaim",
+    "RecoveryEntity",
+    "RecoverySource",
+    "RecoverySourceKind",
     "RecoverySpec",
-    "RecoveryWaterfallResult",
+    "RecoveryStructure",
     "RollRule",
     "RoughBergomiParams",
     "RoughHestonControls",

@@ -62,7 +62,7 @@ Roughly one module per binding area. The recurring groups:
 | `test_factor_model_*`, `test_credit_factor_model_bindings`, `test_merton_model`, `test_credit_validation` | factor primitives and risk, the credit factor hierarchy, Merton structural credit, non-finite input rejection |
 | `test_statements*`, `test_statements_analytics_*` | model graph, DCF/ECL, capital structure |
 | `test_margin_*`, `models/test_monte_carlo`, `test_features_*`, `test_scenario_resolution_mode` | margin/IM/MVA, Monte Carlo, panel feature transforms, scenario resolution mode |
-| `test_structured_credit_bindings`, `test_recovery_waterfall`, `test_envelope_diagnostics` | tranche analytics, recovery waterfalls, calibration-envelope diagnostics |
+| `test_structured_credit_bindings`, `test_entity_recovery`, `test_envelope_diagnostics` | tranche analytics, recovery waterfalls, calibration-envelope diagnostics |
 | `test_plots_*` | Matplotlib notebook plots, including overlays, missing observations and agreement with engine results |
 | `test_*_dataframes`, `test_leaf_dataframes`, `test_to_arrow_producers`, `test_arrow_interchange` | pandas/Arrow exits from result wrappers |
 | `test_namespace`, `test_schema_access`, `test_schema_registry` | package topology, `__all__`, and the per-domain `finstack_quant.<domain>.schema` and workspace-wide `finstack_quant.schema` registries |

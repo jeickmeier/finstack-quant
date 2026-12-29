@@ -4328,7 +4328,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 508367
+            "bytes": 508381
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -8985,6 +8985,14 @@
           },
           {
             "domain": "models",
+            "path": "schemas/models/1/entity_recovery.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/entity_recovery.schema.json",
+            "type_name": "EntityRecovery",
+            "kind": "output",
+            "bytes": 30112
+          },
+          {
+            "domain": "models",
             "path": "schemas/models/1/equity_comparison_params.schema.json",
             "$id": "https://finstack_quant.dev/schemas/models/1/equity_comparison_params.schema.json",
             "type_name": "EquityComparisonParams",
@@ -9457,14 +9465,6 @@
           },
           {
             "domain": "models",
-            "path": "schemas/models/1/recovery_claim.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/recovery_claim.schema.json",
-            "type_name": "RecoveryClaim",
-            "kind": "component",
-            "bytes": 1833
-          },
-          {
-            "domain": "models",
             "path": "schemas/models/1/recovery_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/models/1/recovery_spec.schema.json",
             "type_name": "RecoverySpec",
@@ -9473,11 +9473,11 @@
           },
           {
             "domain": "models",
-            "path": "schemas/models/1/recovery_waterfall_result.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/recovery_waterfall_result.schema.json",
-            "type_name": "RecoveryWaterfallResult",
-            "kind": "output",
-            "bytes": 3700
+            "path": "schemas/models/1/recovery_structure.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/recovery_structure.schema.json",
+            "type_name": "RecoveryStructure",
+            "kind": "input",
+            "bytes": 29292
           },
           {
             "domain": "models",
@@ -10285,7 +10285,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 508367
+            "bytes": 508381
           },
           {
             "domain": "statements",
@@ -10573,7 +10573,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
             "type_name": "CreditDownside",
             "kind": "output",
-            "bytes": 39941
+            "bytes": 48605
           },
           {
             "domain": "statements_analytics",

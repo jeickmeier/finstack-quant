@@ -1,10 +1,10 @@
 //! Typed table projections for credit models and their results.
 
+use super::entity_recovery::EntityRecovery;
 use super::lgd::{BetaRecovery, WorkoutLgd, WorkoutLgdResult};
 use super::liability_management::{ExchangeOfferAnalysis, LeverageImpact, LmeAnalysis};
 use super::migration::{GeneratorMatrix, RatingScale, TransitionMatrix};
 use super::pd::{MasterScale, MasterScaleResult};
-use super::recovery_waterfall::{RecoveryAllocation, RecoveryWaterfallResult};
 use super::scoring::ScoringResult;
 use super::{DynamicRecoverySpec, EndogenousHazardSpec, MertonModel, SimulatedPaths};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
@@ -137,57 +137,42 @@ impl EndogenousHazardSpec {
     }
 }
 
-impl RecoveryAllocation {
-    /// Export this allocation as one row of claim amounts and decimal recovery rates.
+impl EntityRecovery {
+    /// Export one row per claim in input order, with the currency of its amounts
+    /// and a decimal recovery rate that is null for a zero claim.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the columns fail table validation.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        allocation_table(std::slice::from_ref(self))
-    }
-}
-
-impl RecoveryWaterfallResult {
-    /// Export per-claim allocations ordered by priority, then input order within each priority.
-    pub fn to_table(&self) -> Result<TableEnvelope> {
-        allocation_table(&self.allocations)
-    }
-}
-
-fn allocation_table(rows: &[RecoveryAllocation]) -> Result<TableEnvelope> {
-    TableEnvelope::new(
-        vec![
-            TableColumn::nullable_string_values("id", rows.iter().map(|row| row.id.clone())),
-            TableColumn::nullable_string_values(
-                "seniority",
-                rows.iter().map(|row| row.seniority.clone()),
-            ),
-            TableColumn::new(
-                "priority",
-                TableColumnData::NullableInt64(
-                    rows.iter()
-                        .map(|row| Some(i64::from(row.priority)))
-                        .collect(),
+        let rows = &self.claims;
+        TableEnvelope::new(
+            vec![
+                TableColumn::nullable_string_values("id", rows.iter().map(|row| row.id.clone())),
+                TableColumn::nullable_string_values(
+                    "currency",
+                    rows.iter().map(|row| row.amount.currency().to_string()),
                 ),
-            ),
-            TableColumn::nullable_finite_f64("total_claim", rows.iter().map(|row| row.total_claim)),
-            TableColumn::nullable_finite_f64(
-                "collateral_recovery",
-                rows.iter().map(|row| row.collateral_recovery),
-            ),
-            TableColumn::nullable_finite_f64(
-                "general_recovery",
-                rows.iter().map(|row| row.general_recovery),
-            ),
-            TableColumn::nullable_finite_f64(
-                "total_recovery",
-                rows.iter().map(|row| row.total_recovery),
-            ),
-            TableColumn::nullable_finite_f64(
-                "recovery_rate",
-                rows.iter().map(|row| row.recovery_rate),
-            ),
-            TableColumn::nullable_finite_f64("deficiency", rows.iter().map(|row| row.deficiency)),
-        ],
-        Default::default(),
-    )
+                TableColumn::nullable_finite_f64(
+                    "amount",
+                    rows.iter().map(|row| row.amount.amount()),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "recovered",
+                    rows.iter().map(|row| row.recovered.amount()),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "shortfall",
+                    rows.iter().map(|row| row.shortfall.amount()),
+                ),
+                TableColumn::nullable_finite_f64(
+                    "recovery_rate",
+                    rows.iter().map(|row| row.recovery_rate),
+                ),
+            ],
+            Default::default(),
+        )
+    }
 }
 
 impl MertonModel {

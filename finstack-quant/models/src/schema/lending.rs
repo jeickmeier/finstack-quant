@@ -1,6 +1,10 @@
 //! Published lending examples with results computed from their corresponding inputs.
 
 use crate::credit::{
+    entity_recovery::{
+        self, ClaimLien, ClaimObligor, CollateralPool, EntityClaim, RecoveryEntity,
+        RecoveryStructure,
+    },
     lgd::{
         BetaRecovery, CollateralPiece, CreditConversionFactor, DownturnLgd, EadCalculator,
         SeniorityCalibration, SeniorityClass, WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
@@ -8,7 +12,6 @@ use crate::credit::{
     liability_management::{
         ExchangeOffer, ExchangeType, LmeTerms, analyze_exchange_offer, analyze_lme,
     },
-    recovery_waterfall::{RecoveryClaim, allocate_recovery},
     scoring::{
         self, AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, CreditScoreRequest,
         OhlsonOScoreInput, ZmijewskiInput,
@@ -99,35 +102,61 @@ pub(super) fn lme_analysis() -> Result<Vec<Value>> {
     example(&analyze_lme(&tender())?)
 }
 
-fn secured_claim() -> RecoveryClaim {
-    RecoveryClaim {
-        id: "term-loan".into(),
-        seniority: "secured".into(),
-        priority: 1,
-        principal: 80.0,
-        accrued: 2.0,
-        penalties: 0.0,
-        collateral_value: Some(60.0),
-        collateral_haircut: 0.2,
+fn structure() -> RecoveryStructure {
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let owes = |entity: &str| ClaimObligor {
+        entity: entity.into(),
+        rank: 1,
+        cap: None,
+    };
+    RecoveryStructure {
+        entities: vec![
+            RecoveryEntity {
+                id: "HoldCo".into(),
+                assets: usd(5),
+                administrative_cost: None,
+                owner: None,
+            },
+            RecoveryEntity {
+                id: "OpCo".into(),
+                assets: usd(40),
+                administrative_cost: Some(usd(2)),
+                owner: Some("HoldCo".into()),
+            },
+        ],
+        pools: vec![CollateralPool {
+            id: "plant".into(),
+            entity: "OpCo".into(),
+            value: usd(75),
+            haircut: 0.2,
+        }],
+        claims: vec![
+            EntityClaim {
+                id: "term-loan".into(),
+                amount: usd(80),
+                liens: vec![ClaimLien {
+                    pool: "plant".into(),
+                    rank: 1,
+                }],
+                obligors: vec![owes("OpCo"), owes("HoldCo")],
+            },
+            EntityClaim {
+                id: "notes".into(),
+                amount: usd(50),
+                liens: vec![],
+                obligors: vec![owes("HoldCo")],
+            },
+        ],
+        intercompany: vec![],
     }
 }
 
-pub(super) fn recovery_claim() -> Result<Vec<Value>> {
-    example(&secured_claim())
+pub(super) fn recovery_structure() -> Result<Vec<Value>> {
+    example(&structure())
 }
 
-pub(super) fn recovery_waterfall_result() -> Result<Vec<Value>> {
-    let junior = RecoveryClaim {
-        id: "notes".into(),
-        seniority: "unsecured".into(),
-        priority: 2,
-        principal: 40.0,
-        accrued: 0.0,
-        penalties: 0.0,
-        collateral_value: None,
-        collateral_haircut: 0.0,
-    };
-    example(&allocate_recovery(100.0, &[secured_claim(), junior])?)
+pub(super) fn entity_recovery() -> Result<Vec<Value>> {
+    example(&entity_recovery::entity_recovery(&structure())?)
 }
 
 pub(super) fn altman_z_score_input() -> Result<Vec<Value>> {

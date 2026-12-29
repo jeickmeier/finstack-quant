@@ -5,11 +5,17 @@
 //! Criterion cases, outside `b.iter`.
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::integration::GaussHermiteQuadrature;
 use finstack_quant_core::math::stats::mean;
+use finstack_quant_core::money::Money;
 use finstack_quant_models::correlation::{
     CopulaSpec, CreditExposure, PortfolioLossConfig, PortfolioLossResult, PreparedMarginal,
     RecoverySpec, simulate_portfolio_loss, student_t_mixing_quadrature,
+};
+use finstack_quant_models::credit::entity_recovery::{
+    ClaimLien, ClaimObligor, CollateralPool, EntityClaim, RecoveryEntity, RecoveryStructure,
+    entity_recovery,
 };
 use finstack_quant_models::credit::lgd::{
     CollateralPiece, WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
@@ -18,7 +24,6 @@ use finstack_quant_models::credit::pool::{
     PerNameCopulaDefault, StochasticDefault, StochasticDefaultSpec, StochasticPrepaySpec,
     StochasticPrepayment,
 };
-use finstack_quant_models::credit::recovery_waterfall::{RecoveryClaim, allocate_recovery};
 use finstack_quant_models::credit::{
     AssetDynamics, CreditState, MertonBarrierType, MertonModel, ToggleExerciseModel,
 };
@@ -780,68 +785,58 @@ fn bench_credit_toggle_lgd_waterfall(c: &mut Criterion) {
         b.iter(|| black_box(eval(black_box(&eads))));
     });
 
-    // 3. recovery_waterfall_50
+    // 3. entity_recovery_50
     group.throughput(Throughput::Elements(50));
-    group.bench_function("recovery_waterfall_50", |b| {
-        // Interleaved in reverse priority order so sorting is exercised.
-        let claims: Vec<RecoveryClaim> = (0..50)
-            .rev()
-            .map(|i| {
-                let priority = (i / 10) as u32 + 1;
-                let (collateral_value, collateral_haircut) = if priority <= 2 {
-                    (Some(40.0), 0.25)
-                } else {
-                    (None, 0.0)
-                };
-                RecoveryClaim {
+    group.bench_function("entity_recovery_50", |b| {
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+        let secured = |i: usize| i < 20;
+        let structure = RecoveryStructure {
+            entities: vec![RecoveryEntity {
+                id: "borrower".into(),
+                assets: usd(1_800),
+                administrative_cost: None,
+                owner: None,
+            }],
+            pools: (0..50)
+                .filter(|i| secured(*i))
+                .map(|i| CollateralPool {
+                    id: format!("pool_{i:02}"),
+                    entity: "borrower".into(),
+                    value: usd(40),
+                    haircut: 0.25,
+                })
+                .collect(),
+            claims: (0..50)
+                .map(|i| EntityClaim {
                     id: format!("claim_{i:02}"),
-                    seniority: format!("tier_{priority}"),
-                    priority,
-                    principal: 100.0,
-                    accrued: 4.0,
-                    penalties: 1.0,
-                    collateral_value,
-                    collateral_haircut,
-                }
-            })
-            .collect();
-        let estate_value = 2_400.0_f64;
+                    amount: usd(105),
+                    liens: secured(i)
+                        .then(|| ClaimLien {
+                            pool: format!("pool_{i:02}"),
+                            rank: 1,
+                        })
+                        .into_iter()
+                        .collect(),
+                    obligors: vec![ClaimObligor {
+                        entity: "borrower".into(),
+                        rank: (i / 10) as u32 + 1,
+                        cap: None,
+                    }],
+                })
+                .collect(),
+            intercompany: vec![],
+        };
 
-        let res1 = allocate_recovery(estate_value, &claims).expect("allocate_recovery");
-        let res2 = allocate_recovery(estate_value, &claims).expect("allocate_recovery repeat");
-        assert!(res1.apr_satisfied);
-        assert_eq!(res1.allocations.len(), 50);
-        assert!((res1.total_distributed - 2400.0).abs() < 1e-11);
-        assert_eq!(res1.undistributed_estate, 0.0);
-        // Estate includes net collateral. The first two tiers are paid
-        // in full, with 300 left for ten equal third-tier claims.
-        let tiers = [105.0, 105.0, 30.0, 0.0, 0.0];
-        for (rank, (rows, expected)) in res1.allocations.chunks_exact(10).zip(tiers).enumerate() {
-            for alloc in rows {
-                assert_eq!(alloc.priority, rank as u32 + 1);
-                assert!((alloc.total_recovery - expected).abs() < 1e-12);
-            }
+        // 1,800 plus 600 of net collateral pays the first two ranks in full and
+        // leaves 300 for ten equal claims of the third.
+        let result = entity_recovery(&structure).expect("entity_recovery");
+        let ranks = [105, 105, 30, 0, 0];
+        for (rows, expected) in result.claims.chunks_exact(10).zip(ranks) {
+            assert!(rows.iter().all(|row| row.recovered == usd(expected)));
         }
-        assert_eq!(
-            res1.total_distributed.to_bits(),
-            res2.total_distributed.to_bits()
-        );
-        assert_eq!(
-            res1.undistributed_estate.to_bits(),
-            res2.undistributed_estate.to_bits()
-        );
-        assert!(
-            res1.allocations
-                .iter()
-                .map(|a| a.total_recovery.to_bits())
-                .eq(res2.allocations.iter().map(|a| a.total_recovery.to_bits()))
-        );
 
         b.iter(|| {
-            black_box(
-                allocate_recovery(black_box(estate_value), black_box(&claims))
-                    .expect("bench: recovery waterfall"),
-            )
+            black_box(entity_recovery(black_box(&structure)).expect("bench: entity recovery"))
         });
     });
 

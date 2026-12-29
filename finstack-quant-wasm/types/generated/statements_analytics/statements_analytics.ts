@@ -23,6 +23,7 @@ export type {
   CheckSeverity,
   CheckSuiteSpec,
   CheckSummary,
+  ClaimRecovery,
   ClosedUnitIntervalF64Wire,
   ComparisonRounding,
   Covenant,
@@ -45,6 +46,8 @@ export type {
   DistributionParams,
   DownturnLgd,
   DownturnMethod,
+  EntityOutcome,
+  EntityRecovery,
   EquityBridge,
   FadeToTargetParams,
   FiscalConfig,
@@ -63,6 +66,7 @@ export type {
   Id,
   IndeterminatePolicy,
   IndeterminateReason,
+  IntercompanyRecovery,
   Materiality,
   MeanRevertingParams,
   MissingValueCheck,
@@ -79,8 +83,8 @@ export type {
   PeriodId,
   PeriodScope,
   PositiveF64Wire,
-  RecoveryAllocation,
-  RecoveryWaterfallResult,
+  RecoverySource,
+  RecoverySourceKind,
   ReportCureStatus,
   ResultsMeta,
   RetainedEarningsReconciliation,
@@ -2378,8 +2382,9 @@ export interface DownsidePath {
   /**
    * Allocation of those proceeds to assumed EAD claims by tranche identifier.
    * Independent of the LGD assumptions used in expected loss.
+   * One row per facility, in input order.
    */
-  recovery?: _common.RecoveryWaterfallResult | null;
+  recovery?: _common.EntityRecovery | null;
   /**
    * Statement run identity for this path.
    */

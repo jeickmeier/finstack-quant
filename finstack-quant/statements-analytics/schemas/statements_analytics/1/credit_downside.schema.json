@@ -1,5 +1,50 @@
 {
   "$defs": {
+    "ClaimRecovery": {
+      "additionalProperties": false,
+      "description": "Recovery on one claim.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount owed."
+        },
+        "id": {
+          "description": "Claim identifier.",
+          "type": "string"
+        },
+        "recovered": {
+          "$ref": "#/$defs/Money",
+          "description": "Total paid."
+        },
+        "recovery_rate": {
+          "description": "`recovered / amount`, absent for a zero claim.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shortfall": {
+          "$ref": "#/$defs/Money",
+          "description": "`amount - recovered`."
+        },
+        "sources": {
+          "description": "Payments by source. They add up to `recovered`.",
+          "items": {
+            "$ref": "#/$defs/RecoverySource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "amount",
+        "recovered",
+        "shortfall",
+        "sources"
+      ],
+      "type": "object"
+    },
     "ClosedUnitIntervalF64Wire": {
       "description": "Finite JSON number in the closed interval `[0, 1]`.",
       "format": "double",
@@ -822,6 +867,11 @@
       "format": "date",
       "type": "string"
     },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    },
     "DownsideExposure": {
       "additionalProperties": false,
       "description": "One facility tranche and its decision-date physical exposure.",
@@ -990,13 +1040,13 @@
         "recovery": {
           "anyOf": [
             {
-              "$ref": "#/$defs/RecoveryWaterfallResult"
+              "$ref": "#/$defs/EntityRecovery"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Allocation of those proceeds to assumed EAD claims by tranche identifier.\nIndependent of the LGD assumptions used in expected loss."
+          "description": "Allocation of those proceeds to assumed EAD claims by tranche identifier.\nIndependent of the LGD assumptions used in expected loss.\nOne row per facility, in input order."
         },
         "run_id": {
           "description": "Statement run identity for this path.",
@@ -1126,105 +1176,185 @@
       ],
       "type": "object"
     },
+    "EntityOutcome": {
+      "additionalProperties": false,
+      "description": "Cash of one entity. Each amount is rounded on its own, so a row can be off by a\nfew minor units.",
+      "properties": {
+        "administrative_cost": {
+          "$ref": "#/$defs/Money",
+          "description": "Administrative cost paid. Below the input when the entity has too little."
+        },
+        "assets": {
+          "$ref": "#/$defs/Money",
+          "description": "Its own assets plus what its pools did not need for liens."
+        },
+        "id": {
+          "description": "Entity identifier.",
+          "type": "string"
+        },
+        "paid_intercompany": {
+          "$ref": "#/$defs/Money",
+          "description": "Paid on intercompany claims."
+        },
+        "paid_to_creditors": {
+          "$ref": "#/$defs/Money",
+          "description": "Paid from general assets to creditors outside the group."
+        },
+        "received": {
+          "$ref": "#/$defs/Money",
+          "description": "Received from subsidiaries and on intercompany claims."
+        },
+        "surplus": {
+          "$ref": "#/$defs/Money",
+          "description": "Surplus passed to the owner."
+        }
+      },
+      "required": [
+        "id",
+        "assets",
+        "received",
+        "administrative_cost",
+        "paid_to_creditors",
+        "paid_intercompany",
+        "surplus"
+      ],
+      "type": "object"
+    },
+    "EntityRecovery": {
+      "additionalProperties": false,
+      "description": "Who gets what in a [`RecoveryStructure`].\n\n`total_recovered`, `administrative_cost` of all entities and `outside_equity`\nadd up to `distributable_value` exactly.",
+      "properties": {
+        "claims": {
+          "description": "One row per claim, in input order.",
+          "items": {
+            "$ref": "#/$defs/ClaimRecovery"
+          },
+          "type": "array"
+        },
+        "distributable_value": {
+          "$ref": "#/$defs/Money",
+          "description": "Assets of all entities plus pools after haircut."
+        },
+        "entities": {
+          "description": "One row per entity, in input order.",
+          "items": {
+            "$ref": "#/$defs/EntityOutcome"
+          },
+          "type": "array"
+        },
+        "intercompany": {
+          "description": "One row per intercompany claim, in input order.",
+          "items": {
+            "$ref": "#/$defs/IntercompanyRecovery"
+          },
+          "type": "array"
+        },
+        "outside_equity": {
+          "$ref": "#/$defs/Money",
+          "description": "Surplus paid to owners outside the group."
+        },
+        "total_recovered": {
+          "$ref": "#/$defs/Money",
+          "description": "Paid to all claims."
+        }
+      },
+      "required": [
+        "distributable_value",
+        "total_recovered",
+        "outside_equity",
+        "claims",
+        "entities",
+        "intercompany"
+      ],
+      "type": "object"
+    },
+    "IntercompanyRecovery": {
+      "additionalProperties": false,
+      "description": "Payment on one intercompany claim.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount owed."
+        },
+        "id": {
+          "description": "Intercompany claim identifier.",
+          "type": "string"
+        },
+        "recovered": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount paid."
+        }
+      },
+      "required": [
+        "id",
+        "amount",
+        "recovered"
+      ],
+      "type": "object"
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion."
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    },
     "NonNegativeF64Wire": {
       "description": "Finite JSON number greater than or equal to zero.",
       "format": "double",
       "minimum": 0.0,
       "type": "number"
     },
-    "RecoveryAllocation": {
-      "description": "Recovery allocated to one claim.",
+    "RecoverySource": {
+      "additionalProperties": false,
+      "description": "Payment on a claim by one pool or entity.",
       "properties": {
-        "collateral_recovery": {
-          "description": "Recovery funded by net pledged collateral.",
-          "format": "double",
-          "type": "number"
-        },
-        "deficiency": {
-          "description": "Unrecovered allowed claim amount.",
-          "format": "double",
-          "type": "number"
-        },
-        "general_recovery": {
-          "description": "Recovery funded by the residual general estate.",
-          "format": "double",
-          "type": "number"
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Amount paid."
         },
         "id": {
-          "description": "Stable claim identifier.",
+          "description": "Pool or entity identifier.",
           "type": "string"
         },
-        "priority": {
-          "description": "Absolute-priority rank.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "recovery_rate": {
-          "description": "Total recovery divided by the allowed claim; zero for a zero claim.",
-          "format": "double",
-          "type": "number"
-        },
-        "seniority": {
-          "description": "Caller-defined seniority label.",
-          "type": "string"
-        },
-        "total_claim": {
-          "description": "Total allowed claim amount.",
-          "format": "double",
-          "type": "number"
-        },
-        "total_recovery": {
-          "description": "Total recovery from collateral and the general estate.",
-          "format": "double",
-          "type": "number"
+        "kind": {
+          "$ref": "#/$defs/RecoverySourceKind",
+          "description": "Kind of source."
         }
       },
       "required": [
+        "kind",
         "id",
-        "seniority",
-        "priority",
-        "total_claim",
-        "collateral_recovery",
-        "general_recovery",
-        "total_recovery",
-        "recovery_rate",
-        "deficiency"
+        "amount"
       ],
       "type": "object"
     },
-    "RecoveryWaterfallResult": {
-      "description": "Result of allocating a distributable estate across claims.",
-      "properties": {
-        "allocations": {
-          "description": "Per-claim allocations ordered by priority, then original input order.",
-          "items": {
-            "$ref": "#/$defs/RecoveryAllocation"
-          },
-          "type": "array"
+    "RecoverySourceKind": {
+      "description": "Kind of a [`RecoverySource`].",
+      "oneOf": [
+        {
+          "const": "collateral",
+          "description": "Pledged collateral.",
+          "type": "string"
         },
-        "apr_satisfied": {
-          "description": "Whether the residual estate was allocated in absolute-priority order.",
-          "type": "boolean"
-        },
-        "total_distributed": {
-          "description": "Total value distributed to claims.",
-          "format": "double",
-          "type": "number"
-        },
-        "undistributed_estate": {
-          "description": "Estate value remaining after all allowed claims are satisfied.",
-          "format": "double",
-          "type": "number"
+        {
+          "const": "obligor",
+          "description": "An obligor's general assets.",
+          "type": "string"
         }
-      },
-      "required": [
-        "total_distributed",
-        "undistributed_estate",
-        "apr_satisfied",
-        "allocations"
-      ],
-      "type": "object"
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
@@ -1264,22 +1394,76 @@
           }
         ],
         "recovery": {
-          "allocations": [
+          "claims": [
             {
-              "collateral_recovery": 0.0,
-              "deficiency": 0.0,
-              "general_recovery": 90.0,
+              "amount": {
+                "amount": "90",
+                "currency": "USD"
+              },
               "id": "R1",
-              "priority": 0,
+              "recovered": {
+                "amount": "90",
+                "currency": "USD"
+              },
               "recovery_rate": 1.0,
-              "seniority": "rank 0",
-              "total_claim": 90.0,
-              "total_recovery": 90.0
+              "shortfall": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "sources": [
+                {
+                  "amount": {
+                    "amount": "90",
+                    "currency": "USD"
+                  },
+                  "id": "A",
+                  "kind": "obligor"
+                }
+              ]
             }
           ],
-          "apr_satisfied": true,
-          "total_distributed": 90.0,
-          "undistributed_estate": 0.0
+          "distributable_value": {
+            "amount": "90",
+            "currency": "USD"
+          },
+          "entities": [
+            {
+              "administrative_cost": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "assets": {
+                "amount": "90",
+                "currency": "USD"
+              },
+              "id": "A",
+              "paid_intercompany": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "paid_to_creditors": {
+                "amount": "90",
+                "currency": "USD"
+              },
+              "received": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "surplus": {
+                "amount": "0",
+                "currency": "USD"
+              }
+            }
+          ],
+          "intercompany": [],
+          "outside_equity": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_recovered": {
+            "amount": "90",
+            "currency": "USD"
+          }
         },
         "run_id": "base"
       },
@@ -1315,22 +1499,76 @@
           }
         ],
         "recovery": {
-          "allocations": [
+          "claims": [
             {
-              "collateral_recovery": 0.0,
-              "deficiency": 30.0,
-              "general_recovery": 60.0,
+              "amount": {
+                "amount": "90",
+                "currency": "USD"
+              },
               "id": "R1",
-              "priority": 0,
+              "recovered": {
+                "amount": "60",
+                "currency": "USD"
+              },
               "recovery_rate": 0.666666666667,
-              "seniority": "rank 0",
-              "total_claim": 90.0,
-              "total_recovery": 60.0
+              "shortfall": {
+                "amount": "30",
+                "currency": "USD"
+              },
+              "sources": [
+                {
+                  "amount": {
+                    "amount": "60",
+                    "currency": "USD"
+                  },
+                  "id": "A",
+                  "kind": "obligor"
+                }
+              ]
             }
           ],
-          "apr_satisfied": true,
-          "total_distributed": 60.0,
-          "undistributed_estate": 0.0
+          "distributable_value": {
+            "amount": "60",
+            "currency": "USD"
+          },
+          "entities": [
+            {
+              "administrative_cost": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "assets": {
+                "amount": "60",
+                "currency": "USD"
+              },
+              "id": "A",
+              "paid_intercompany": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "paid_to_creditors": {
+                "amount": "60",
+                "currency": "USD"
+              },
+              "received": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "surplus": {
+                "amount": "0",
+                "currency": "USD"
+              }
+            }
+          ],
+          "intercompany": [],
+          "outside_equity": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_recovered": {
+            "amount": "60",
+            "currency": "USD"
+          }
         },
         "run_id": "downside"
       },
@@ -1384,22 +1622,76 @@
           }
         ],
         "recovery": {
-          "allocations": [
+          "claims": [
             {
-              "collateral_recovery": 0.0,
-              "deficiency": 90.0,
-              "general_recovery": 0.0,
+              "amount": {
+                "amount": "90",
+                "currency": "USD"
+              },
               "id": "R1",
-              "priority": 0,
+              "recovered": {
+                "amount": "0",
+                "currency": "USD"
+              },
               "recovery_rate": 0.0,
-              "seniority": "rank 0",
-              "total_claim": 90.0,
-              "total_recovery": 0.0
+              "shortfall": {
+                "amount": "90",
+                "currency": "USD"
+              },
+              "sources": [
+                {
+                  "amount": {
+                    "amount": "0",
+                    "currency": "USD"
+                  },
+                  "id": "A",
+                  "kind": "obligor"
+                }
+              ]
             }
           ],
-          "apr_satisfied": true,
-          "total_distributed": 0.0,
-          "undistributed_estate": 0.0
+          "distributable_value": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "entities": [
+            {
+              "administrative_cost": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "assets": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "id": "A",
+              "paid_intercompany": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "paid_to_creditors": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "received": {
+                "amount": "0",
+                "currency": "USD"
+              },
+              "surplus": {
+                "amount": "0",
+                "currency": "USD"
+              }
+            }
+          ],
+          "intercompany": [],
+          "outside_equity": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "total_recovered": {
+            "amount": "0",
+            "currency": "USD"
+          }
         },
         "run_id": "severe"
       }

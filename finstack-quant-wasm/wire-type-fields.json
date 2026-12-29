@@ -1623,6 +1623,9 @@
   ],
   "ChowTest": ["denominator_df", "df", "n_obs", "p_value", "split", "statistic"],
   "CirParams": ["kappa", "sigma", "theta"],
+  "ClaimLien": ["pool", "rank"],
+  "ClaimObligor": ["cap", "entity", "rank"],
+  "ClaimRecovery": ["amount", "id", "recovered", "recovery_rate", "shortfall", "sources"],
   "ClawbackSpec": ["holdback_decimal"],
   "ClearingStatus": [],
   "CliquetOption": [
@@ -1785,6 +1788,7 @@
   ],
   "CollateralEntry": [],
   "CollateralPiece": ["book_value", "collateral_type", "haircut"],
+  "CollateralPool": ["entity", "haircut", "id", "value"],
   "CollateralSpec": ["collateral_type", "instrument_id", "market_value_id", "quantity"],
   "CollateralType": [],
   "ColumnBasis": [],
@@ -3369,6 +3373,24 @@
     "trend"
   ],
   "Entity": ["id", "meta", "name", "tags"],
+  "EntityClaim": ["amount", "id", "liens", "obligors"],
+  "EntityOutcome": [
+    "administrative_cost",
+    "assets",
+    "id",
+    "paid_intercompany",
+    "paid_to_creditors",
+    "received",
+    "surplus"
+  ],
+  "EntityRecovery": [
+    "claims",
+    "distributable_value",
+    "entities",
+    "intercompany",
+    "outside_equity",
+    "total_recovered"
+  ],
   "EnvelopeError": [
     "available",
     "datum_index",
@@ -5314,6 +5336,8 @@
     "unavailable"
   ],
   "InstrumentType": [],
+  "IntercompanyClaim": ["amount", "borrower", "id", "lender", "rank"],
+  "IntercompanyRecovery": ["amount", "id", "recovered"],
   "InterestRateFuture": [
     "attributes",
     "compounding",
@@ -7663,17 +7687,6 @@
   "Recipient": ["calculation", "id", "recipient_type", "weight"],
   "RecipientType": [],
   "ReconciliationReport": ["closure_error", "is_reconciled", "tolerance"],
-  "RecoveryAllocation": [
-    "collateral_recovery",
-    "deficiency",
-    "general_recovery",
-    "id",
-    "priority",
-    "recovery_rate",
-    "seniority",
-    "total_claim",
-    "total_recovery"
-  ],
   "RecoveryCaseResult": [
     "admin_costs",
     "case_name",
@@ -7687,21 +7700,15 @@
     "total_recovery_fraction",
     "tranches"
   ],
-  "RecoveryClaim": [
-    "accrued",
-    "collateral_haircut",
-    "collateral_value",
-    "id",
-    "penalties",
-    "principal",
-    "priority",
-    "seniority"
-  ],
   "RecoveryContribution": ["date", "native_pv", "pv"],
+  "RecoveryEntity": ["administrative_cost", "assets", "id", "owner"],
   "RecoveryEvidence": ["amount", "date", "source_id"],
   "RecoveryModelClass": ["prototype"],
   "RecoveryModelSpec": ["rate", "recovery_lag", "severity_vector"],
+  "RecoverySource": ["amount", "id", "kind"],
+  "RecoverySourceKind": [],
   "RecoverySpec": ["type"],
+  "RecoveryStructure": ["claims", "entities", "intercompany", "pools"],
   "RecoveryTrancheClaim": [
     "accrued_claim",
     "attachment_amount",
@@ -7721,12 +7728,6 @@
   ],
   "RecoveryValuationCase": ["name", "valuation"],
   "RecoveryWaterfallReport": ["as_of", "cases", "claims", "currency", "ltm_ebitda"],
-  "RecoveryWaterfallResult": [
-    "allocations",
-    "apr_satisfied",
-    "total_distributed",
-    "undistributed_estate"
-  ],
   "RecoveryWaterfallSpec": [
     "admin_cost_fraction",
     "cases",

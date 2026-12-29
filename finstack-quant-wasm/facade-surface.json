@@ -3322,12 +3322,12 @@
       "SimulatedPaths",
       "ToggleExerciseModel",
       "creditState",
+      "entityRecovery",
       "lgd",
       "liabilityManagement",
       "mertonReport",
       "migration",
       "pd",
-      "recoveryWaterfall",
       "scoring"
     ]
   },
@@ -3630,17 +3630,11 @@
   "models.credit.pd.centralTendency": {
     "kind": "function"
   },
-  "models.credit.recoveryWaterfall": {
+  "models.credit.entityRecovery": {
     "kind": "namespace",
-    "keys": ["allocateRecovery", "recoveryClaim", "recoveryClaimTotalClaim"]
+    "keys": ["entityRecovery"]
   },
-  "models.credit.recoveryWaterfall.recoveryClaim": {
-    "kind": "function"
-  },
-  "models.credit.recoveryWaterfall.allocateRecovery": {
-    "kind": "function"
-  },
-  "models.credit.recoveryWaterfall.recoveryClaimTotalClaim": {
+  "models.credit.entityRecovery.entityRecovery": {
     "kind": "function"
   },
   "models.credit.scoring": {

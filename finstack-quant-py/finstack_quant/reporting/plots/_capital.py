@@ -20,7 +20,7 @@ from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _SECONDARY, _axes, _legend,
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from finstack_quant.models.credit.recovery_waterfall import RecoveryWaterfallResult
+    from finstack_quant.models.credit.entity_recovery import EntityRecovery
     from finstack_quant.statements_analytics import (
         LboResult,
         RecoveryWaterfallReport,
@@ -259,40 +259,33 @@ class RecoveryWaterfallReportPlots(_ObjectPlots):
         return _recovery(f"Recovery waterfall · {case}", labels, recovered, shortfall, report.currency, ax)
 
 
-class RecoveryWaterfallResultPlots(_ObjectPlots):
-    """Charts of a ``RecoveryWaterfallResult``, reached as ``result.plot``.
+class EntityRecoveryPlots(_ObjectPlots):
+    """Charts of an ``EntityRecovery``, reached as ``result.plot``.
 
     ``result.plot()`` compares recoveries and shortfalls by claim.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.models.credit.recovery_waterfall import RecoveryClaim, allocate_recovery
-    >>> claim = RecoveryClaim(
-    ...     id="SEN",
-    ...     seniority="secured",
-    ...     priority=1,
-    ...     principal=100.0,
-    ...     accrued=0.0,
-    ...     penalties=0.0,
-    ...     collateral_haircut=0.0,
-    ... )
-    >>> ax = allocate_recovery(40.0, [claim]).plot(currency="USD", ax=Figure().subplots())
+    >>> from finstack_quant.models.credit.entity_recovery import entity_recovery
+    >>> usd = lambda amount: {"amount": str(amount), "currency": "USD"}
+    >>> result = entity_recovery({
+    ...     "entities": [{"id": "Borrower", "assets": usd(40)}],
+    ...     "claims": [{"id": "loan", "amount": usd(100), "obligors": [{"entity": "Borrower", "rank": 1}]}],
+    ... })
+    >>> ax = result.plot(ax=Figure().subplots())
     >>> [float(bar.get_width()) for bar in ax.patches]
     [40.0, 60.0]
     """
 
     __slots__ = ()
-    _obj: RecoveryWaterfallResult
+    _obj: EntityRecovery
 
-    def __call__(self, *, currency: str | None = None, ax: Axes | None = None) -> Axes:
-        """Compare recovered amounts and shortfalls by claim in payment priority order.
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Compare recovered amounts and shortfalls by claim, in input order.
 
         Parameters
         ----------
-        currency : str or None
-            Currency code for the axis label, such as "USD". The allocation
-            carries no currency, so omit it to label the axis without one.
         ax : matplotlib.axes.Axes or None
             Destination axes. Omit to create a new figure.
 
@@ -300,24 +293,31 @@ class RecoveryWaterfallResultPlots(_ObjectPlots):
         -------
         matplotlib.axes.Axes
             Stacked recovered and shortfall amounts per claim, titled with the
-            distributed estate. The most senior row appears first. Amounts from one
-            million read in millions or billions, as the axis label states.
+            distributable value. Amounts from one million read in millions or
+            billions, as the axis label states.
 
         Raises:
         ------
         ValueError
-            If the allocation has no claims.
+            If the result has no claims.
         ModuleNotFoundError
             If Matplotlib is unavailable.
         """
-        result = self._obj
-        claims = result.allocations
-        if not claims:
-            raise ValueError("The allocation has no claims.")
-        labels = [f"{c.id} · {c.recovery_rate:.1%}" for c in claims]
-        title = f"Recovery waterfall · estate {result.total_distributed:,.0f}"
+        value = self._obj.distributable_value
+        table = self._obj.to_arrow().to_dict()
+        if not table["id"]:
+            raise ValueError("The result has no claims.")
+        labels = [
+            claim if rate is None else f"{claim} · {rate:.1%}"
+            for claim, rate in zip(table["id"], table["recovery_rate"], strict=True)
+        ]
         return _recovery(
-            title, labels, [c.total_recovery for c in claims], [c.deficiency for c in claims], currency, ax
+            f"Recovery by claim · value {value.amount:,.0f}",
+            labels,
+            table["recovered"],
+            table["shortfall"],
+            str(value.currency),
+            ax,
         )
 
 

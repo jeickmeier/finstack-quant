@@ -16,10 +16,10 @@ use finstack_quant_core::wire::{
     ClosedUnitIntervalF64Wire, DateWire, NonNegativeF64Wire, PositiveF64Wire,
 };
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::credit::lgd::{CreditConversionFactor, EadCalculator};
-use finstack_quant_models::credit::recovery_waterfall::{
-    RecoveryClaim, RecoveryWaterfallResult, allocate_recovery,
+use finstack_quant_models::credit::entity_recovery::{
+    ClaimObligor, EntityClaim, EntityRecovery, RecoveryEntity, RecoveryStructure, entity_recovery,
 };
+use finstack_quant_models::credit::lgd::{CreditConversionFactor, EadCalculator};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -171,7 +171,8 @@ pub struct DownsidePath {
     pub estate: Option<f64>,
     /// Allocation of those proceeds to assumed EAD claims by tranche identifier.
     /// Independent of the LGD assumptions used in expected loss.
-    pub recovery: Option<RecoveryWaterfallResult>,
+    /// One row per facility, in input order.
+    pub recovery: Option<EntityRecovery>,
     /// Earliest positive cash shortfall, including unpaid maturities.
     #[schemars(with = "Option<DateWire>")]
     pub first_cash_shortfall: Option<Date>,
@@ -290,15 +291,15 @@ pub fn credit_downside(spec: &CreditDownsideSpec) -> Result<CreditDownside> {
                 Some(0.0)
             },
         });
-        claims.push(RecoveryClaim {
+        claims.push(EntityClaim {
             id: facility.tranche_id.clone(),
-            seniority: format!("rank {}", facility.rank),
-            priority: facility.rank,
-            principal: ead,
-            accrued: 0.0,
-            penalties: 0.0,
-            collateral_value: None,
-            collateral_haircut: 0.0,
+            amount: Money::new(ead, spec.currency)?,
+            liens: Vec::new(),
+            obligors: vec![ClaimObligor {
+                entity: spec.obligor_id.clone(),
+                rank: facility.rank,
+                cap: None,
+            }],
         });
     }
     let loss_at_default = if facilities.iter().all(|f| f.loss_at_default.is_some()) {
@@ -335,7 +336,7 @@ fn scaled_loss(amount: f64, fraction: f64) -> Result<f64> {
 fn compare_path(
     spec: &CreditDownsideSpec,
     scenario: &DownsideScenario,
-    claims: &[RecoveryClaim],
+    claims: &[EntityClaim],
     loss_at_default: Option<f64>,
 ) -> Result<DownsidePath> {
     if let Some(pd) = scenario.pd {
@@ -343,7 +344,19 @@ fn compare_path(
     }
     let recovery = scenario
         .estate
-        .map(|estate| allocate_recovery(estate, claims))
+        .map(|estate| {
+            entity_recovery(&RecoveryStructure {
+                entities: vec![RecoveryEntity {
+                    id: spec.obligor_id.clone(),
+                    assets: Money::new(estate, spec.currency)?,
+                    administrative_cost: None,
+                    owner: None,
+                }],
+                pools: Vec::new(),
+                claims: claims.to_vec(),
+                intercompany: Vec::new(),
+            })
+        })
         .transpose()?;
     let mut previous = spec.as_of;
     let mut periods = Vec::with_capacity(scenario.periods.len());
@@ -521,7 +534,7 @@ impl CreditDownside {
                 number("recovery", |(_, path, _)| {
                     path.recovery
                         .as_ref()
-                        .map(|recovery| recovery.total_distributed)
+                        .map(|recovery| recovery.total_recovered.amount())
                 }),
                 number("debt", |(_, _, period)| Some(period.observation.debt)),
                 number("ebitda", |(_, _, period)| period.observation.ebitda),
