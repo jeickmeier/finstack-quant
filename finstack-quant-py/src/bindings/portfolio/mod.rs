@@ -148,6 +148,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "attribute_portfolio_pnl",
         "allocate_weights",
         "credit_allocation",
+        "credit_policies",
         "optimize_portfolio",
         "rebalance_from_spec",
         "replay_portfolio",

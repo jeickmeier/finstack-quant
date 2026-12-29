@@ -110,3 +110,34 @@ test('econ: spliceDrivers appends one macro path in the fit driver order', () =>
   ]);
   assert.throws(() => econ.spliceDrivers({ names: ['output'], path, end: 13 }), /end 13/);
 });
+
+test('econ: releasesAsOf returns the versions visible on the cutoff day', () => {
+  const release = (id, name, period, available, value) => ({
+    id,
+    entity: 'macro',
+    name,
+    period,
+    period_end: 91 * (period - 8000),
+    available,
+    value,
+  });
+  const releases = [
+    release('b2', 'rate', 8001, 130, 0.05),
+    release('a1-revised', 'output', 8001, 121, 0.03),
+    release('a1', 'output', 8001, 120, 0.02),
+  ];
+  const at = (cutoff) =>
+    econ.releasesAsOf({ releases, entity: 'macro', names: ['output', 'rate'], last: 8001, cutoff });
+  assert.deepEqual(at(120), [
+    { period: 8001, values: [0.02, null], ids: ['a1', null], available: [120, null] },
+  ]);
+  assert.deepEqual(at(130), [
+    {
+      period: 8001,
+      values: [0.03, 0.05],
+      ids: ['a1-revised', 'b2'],
+      available: [121, 130],
+    },
+  ]);
+  assert.throws(() => econ.releasesAsOf({ releases: [...releases, releases[0]] }), /names|field/);
+});

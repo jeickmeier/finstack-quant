@@ -58,13 +58,17 @@ pub use credit::capital_structure::{
     CapitalStructureTranche, DebtInstrumentKind, DebtRateKind, DebtRateMix, MaturityWallBucket,
     capital_structure_summary,
 };
+pub use credit::covenant_bridge::{
+    CovenantBridge, CovenantBridgePoint, CovenantBridgeSide, covenant_bridge,
+};
 pub use credit::credit_context::{
     CreditContextReport, CreditContextSpec, CreditMeasure, CreditMeasureCoverage, CreditMeasureRow,
     CreditMeasureValue, CreditReferenceValue, evaluate_credit_context,
 };
 pub use credit::downside::{
-    CreditDownside, CreditDownsideSpec, DownsideExposure, DownsideFacility, DownsidePath,
-    DownsidePeriod, DownsidePeriodResult, DownsideScenario, credit_downside,
+    CreditDownside, CreditDownsideSpec, DownsideConstraint, DownsideExposure, DownsideFacility,
+    DownsidePath, DownsidePeriod, DownsidePeriodResult, DownsideScenario, FirstConstraint,
+    credit_downside,
 };
 pub use credit::recovery_waterfall::{
     RecoveryCaseResult, RecoveryTrancheClaim, RecoveryValuationCase, RecoveryWaterfallReport,
@@ -78,6 +82,10 @@ pub use credit::verified_covenants::{
     CovenantCushionBinding, CovenantCushionRow, StatementCovenantAssessment,
     StatementCovenantForecast, StatementCovenantPeriod, StatementCovenantSpec,
     assess_statement_covenants, compute_covenant_cushions, forecast_statement_covenants,
+};
+pub use credit::watchlist::{
+    CreditWatchlistSpec, WatchReason, WatchStatus, WatchlistBorrower, WatchlistRow,
+    credit_watchlist,
 };
 pub use financial_review::{
     FinancialObservation, FinancialPlan, FinancialQuarter, FinancialReview, FinancialReviewSpec,

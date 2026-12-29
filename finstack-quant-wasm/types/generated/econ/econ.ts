@@ -8997,6 +8997,52 @@ export interface RegimeSpec {
   y: number[];
 }
 /**
+ * Latest visible value, source ID and publication day of each requested series in one quarter.
+ */
+export interface ReleaseRow {
+  /**
+   * Publication days of the selected releases, in days since 1970-01-01.
+   */
+  available: (number | null)[];
+  /**
+   * Source IDs of the selected releases.
+   */
+  ids: (string | null)[];
+  /**
+   * Fiscal quarter ordinal being measured.
+   */
+  period: number;
+  /**
+   * Latest visible observations in the units of their series.
+   */
+  values: (number | null)[];
+}
+/**
+ * Dated release archive, entity, series names, last quarter and information cutoff.
+ */
+export interface ReleasesAsOfSpec {
+  /**
+   * Inclusive information cutoff in whole days since 1970-01-01.
+   */
+  cutoff: number;
+  /**
+   * Entity to select, matched exactly.
+   */
+  entity: string;
+  /**
+   * Inclusive last fiscal quarter ordinal.
+   */
+  last: number;
+  /**
+   * Distinct nonblank series names in output column order.
+   */
+  names: string[];
+  /**
+   * Unsorted releases of any entity and series. Every row is validated.
+   */
+  releases: Release[];
+}
+/**
  * Stationarity evidence, shock decay, deviation from equilibrium and stability diagnostics.
  */
 export interface ReversionReport {

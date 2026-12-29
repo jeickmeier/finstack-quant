@@ -6,13 +6,13 @@
     "description": "Self-test fixture for SABR equity vol surface calibration. AAPL 1Y call option, strike 175 (ATM), 100-share notional. Two-step envelope: USD-OIS discount + AAPL-EQUITY-VOL SABR surface calibrated from 9 OptionVol quotes (3 expiries × 3 strikes, beta=0.5). Closes the surface-step coverage gap (plan §18 follow-up #2). Note: SABR fit has rmse ~1e-3 (typical for vol-surface calibration); the self-test contract is cross-platform round-trip reproduction of the priced metrics, not zero rmse.",
     "valuation_date": "2026-05-08",
     "source": "formula",
-    "source_detail": "Self-test fixture closing the surface-step coverage gap. Reuses the AAPL equity-vol reference envelope (calibration example 08_equity_vol_surface.json) as the calibration plan. Supplies AAPL-SPOT and AAPL-DIVYIELD prices through market_data and an AAPL 1Y ATM call option to price against the calibrated SABR surface. Expected outputs captured from Finstack Quant's own calibrate + black76-price round-trip; cross-platform reproduction within documented numerical tolerance is the contract. Regenerated 2026-06-11 (docs/reviews/2026-06-09-core-quant-review.md): core Levenberg-Marquardt minimize now uses eps^(1/3) central-difference steps with rank-aware scale-invariant damping and errors on non-convergence, so the SABR/SVI calibration trajectory (and the fitted surface) shifted slightly. Expected values re-captured from the library itself via the fixture's regen_command; fit quality verified from the calibration report residuals (see source_detail fit note). Fit note: per-expiry SABR fits now use the calibrator's production defaults (SSE tolerance 1e-4, 2000 iterations) instead of the envelope's Brent root-finding tolerance (1e-12), which is unattainable for the vega-weighted SSE objective and made every expiry bucket fail loudly. Surface residuals across the 9 quotes after regeneration: max |model-market| = 6.55e-4, RMSE = 5.08e-4 (vol units). Re-baselined 2026-09-18 after commit 413953021's finite-difference Greeks and SABR surface-calibration changes; drift is at the 1e-5 relative level.",
+    "source_detail": "Self-test fixture closing the surface-step coverage gap. Reuses the AAPL equity-vol reference envelope (calibration example 08_equity_vol_surface.json) as the calibration plan. Supplies AAPL-SPOT and AAPL-DIVYIELD prices through market_data and an AAPL 1Y ATM call option to price against the calibrated SABR surface. Expected outputs captured from Finstack Quant's own calibrate + black76-price round-trip; cross-platform reproduction within documented numerical tolerance is the contract. Regenerated 2026-06-11 (docs/reviews/2026-06-09-core-quant-review.md): core Levenberg-Marquardt minimize now uses eps^(1/3) central-difference steps with rank-aware scale-invariant damping and errors on non-convergence, so the SABR/SVI calibration trajectory (and the fitted surface) shifted slightly. Expected values re-captured from the library itself via the fixture's regen_command; fit quality verified from the calibration report residuals (see source_detail fit note). Fit note: per-expiry SABR fits now use the calibrator's production defaults (SSE tolerance 1e-4, 2000 iterations) instead of the envelope's Brent root-finding tolerance (1e-12), which is unattainable for the vega-weighted SSE objective and made every expiry bucket fail loudly. Surface residuals across the 9 quotes after regeneration: max |model-market| = 6.55e-4, RMSE = 5.08e-4 (vol units). Re-baselined 2026-09-18 after commit 413953021's finite-difference Greeks and SABR surface-calibration changes; drift is at the 1e-5 relative level. Replaced 2026-12-29 with values from generate_aapl_equity_vol.py, an independent SABR fit and Black price that takes only the one-year discount factor from the library. Commit 84d6980d moved SABR quotes to the exact CEV distance accepted in MODELS-ANALYTIC-13 and left the older values here. The same independent calculation with the former truncated-moneyness distance returns those older values.",
     "captured_by": "claude",
     "captured_on": "2026-05-09",
     "last_reviewed_by": "claude",
-    "last_reviewed_on": "2026-09-18",
+    "last_reviewed_on": "2026-12-29",
     "review_interval_months": 12,
-    "regen_command": "uv run pytest finstack-quant-py/tests/golden/test_pricing.py -v -k aapl_equity_vol_self_test",
+    "regen_command": "uv run --no-project --with scipy --with mpmath python finstack-quant/valuations/tests/golden/generate_aapl_equity_vol.py",
     "screenshots": []
   },
   "kind": "pricing",
@@ -364,11 +364,11 @@
     }
   },
   "expected": {
-    "npv": 1865.113324477632,
-    "delta": 59.7088259152374,
-    "gamma": 0.9442567431337485,
-    "vega": 66.3280664599395,
-    "theta": -2.8408769486741243
+    "npv": 1865.0990471553164,
+    "delta": 59.70884008407283,
+    "gamma": 0.9442655097135634,
+    "vega": 66.3280597849976,
+    "theta": -2.8408593947777994
   },
   "tolerances": {
     "npv": {

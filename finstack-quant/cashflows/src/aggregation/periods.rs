@@ -23,17 +23,12 @@ use std::collections::BTreeMap;
 ///
 /// ```rust
 /// use finstack_quant_cashflows::aggregation::{aggregate_by_period, PeriodAggregation};
-/// use finstack_quant_core::{currency::Currency, dates::{Date, Period, PeriodId}, money::Money};
+/// use finstack_quant_core::{currency::Currency, dates::{Date, Period, PeriodCalendar, PeriodId}, money::Money};
 /// use time::Month;
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
 /// let flows = vec![(Date::from_calendar_date(2025, Month::March, 15).expect("date"), Money::from((100_i64, Currency::USD)))];
-/// let periods = vec![Period {
-///     id: PeriodId::quarter(2025, 1).expect("valid period fixture"),
-///     start: Date::from_calendar_date(2025, Month::January, 1).expect("date"),
-///     end: Date::from_calendar_date(2025, Month::April, 1).expect("date"),
-///     is_actual: true,
-/// }];
+/// let periods = vec![Period::new(PeriodId::quarter(2025, 1)?, PeriodCalendar::Gregorian, true)?];
 /// let agg: PeriodAggregation = aggregate_by_period(&flows, &periods)?;
 /// assert_eq!(agg.rows().len(), 1);
 /// assert!(agg.contains_key(&PeriodId::quarter(2025, 1).expect("valid period fixture")));
@@ -267,7 +262,7 @@ fn validate_periods(periods: &[Period]) -> finstack_quant_core::Result<()> {
 /// ```rust
 /// use finstack_quant_cashflows::aggregation::aggregate_by_period;
 /// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::dates::{Date, Period, PeriodId};
+/// use finstack_quant_core::dates::{Date, Period, PeriodCalendar, PeriodId};
 /// use finstack_quant_core::money::Money;
 /// use time::Month;
 ///
@@ -275,12 +270,7 @@ fn validate_periods(periods: &[Period]) -> finstack_quant_core::Result<()> {
 ///     Date::from_calendar_date(2025, Month::March, 15).expect("valid date"),
 ///     Money::from((100_i64, Currency::USD)),
 /// )];
-/// let periods = vec![Period {
-///     id: PeriodId::quarter(2025, 1).expect("valid period fixture"),
-///     start: Date::from_calendar_date(2025, Month::January, 1).expect("valid date"),
-///     end: Date::from_calendar_date(2025, Month::April, 1).expect("valid date"),
-///     is_actual: true,
-/// }];
+/// let periods = vec![Period::new(PeriodId::quarter(2025, 1)?, PeriodCalendar::Gregorian, true)?];
 ///
 /// let aggregated = aggregate_by_period(&flows, &periods)?;
 /// assert!(aggregated.contains_key(&PeriodId::quarter(2025, 1).expect("valid period fixture")));

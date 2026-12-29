@@ -218,6 +218,24 @@ test('combineForecasts computes inverse-MSE weights and empirical mixture quanti
 test('Juniper borrower forecast keeps scenarios, guidance and published outcomes distinct', () => {
   const spec = JSON.parse(readFileSync(fixture, 'utf8'));
   const report = runQuarterlyBorrower(spec);
+  // The Rust and Python tests expect the same counts.
+  assert.equal(report.schedule.length, 51);
+  assert.equal(report.forecasts.length, 408);
+  const issued = {};
+  for (const { model, value, reason } of report.forecasts) {
+    assert.notEqual(value === null, reason === undefined);
+    issued[model] = (issued[model] ?? 0) + (value === null ? 0 : 1);
+  }
+  assert.deepEqual(issued, {
+    management: 39,
+    seasonal: 39,
+    supplied: 5,
+    dynamic: 51,
+    arima: 51,
+    quantile: 50,
+    equal: 36,
+    inverse_mse: 7,
+  });
   assert.deepEqual(report.first_errors_usd, { management: 6e6, seasonal: 8e6, supplied: 2e6 });
   assert.deepEqual(report.revised_errors_usd, { management: 7e6, seasonal: 9e6, supplied: 3e6 });
   assert.equal(report.guidance_change, -2e6);
@@ -229,11 +247,10 @@ test('Juniper borrower forecast keeps scenarios, guidance and published outcomes
   // Compact report uses five driver periods and 49 PCG64 paths.
   // Independent NumPy seasonal ARDL, symmetric Gaussian root and four-quarter
   // residual blocks. Dollar tolerances are below one cent, frequencies exact.
-  for (const [row, point, change, p10, p50, p90, negative] of [
+  for (const [row, point, p10, p50, p90, negative] of [
     [
       base,
       6164987.4789035935,
-      0,
       219528.03192863354,
       5621666.131112013,
       11648322.143045975,
@@ -242,7 +259,6 @@ test('Juniper borrower forecast keeps scenarios, guidance and published outcomes
     [
       stressed,
       1189106.0026856866,
-      -4975881.476217907,
       -4195971.159487307,
       864983.0050045522,
       6367143.3634106675,
@@ -250,7 +266,6 @@ test('Juniper borrower forecast keeps scenarios, guidance and published outcomes
     ],
   ]) {
     assert.ok(Math.abs(row.forecast - point) < 0.001);
-    assert.ok(Math.abs(row.change_from_base - change) < 0.001);
     assert.ok(Math.abs(row.p10 - p10) < 0.001);
     assert.ok(Math.abs(row.p50 - p50) < 0.001);
     assert.ok(Math.abs(row.p90 - p90) < 0.001);

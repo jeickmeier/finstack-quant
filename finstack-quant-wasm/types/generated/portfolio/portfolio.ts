@@ -122,6 +122,10 @@ export type {
 } from '../_common.js';
 
 /**
+ * Rule that sets the closing balances.
+ */
+export type AllocationPolicy = "no_trade" | "equal" | "incumbent" | "recommended";
+/**
  * Strategy allocation scheme.
  */
 export type AllocationScheme = "equal" | "fixed" | "inverse_volatility" | "risk_budget";
@@ -1300,7 +1304,8 @@ export interface CreditAllocation {
  */
 export interface CreditBook {
   /**
-   * Uninvested base-currency capital before horizon P&L.
+   * Uninvested base-currency capital before horizon P&L, negative when a
+   * compared policy funds more than the capital.
    */
   cash: number;
   /**
@@ -1558,6 +1563,103 @@ export interface CreditOpportunity {
    * One-way implementation cost per absolute unit traded, charged to horizon P&L.
    */
   trade_cost: number;
+}
+/**
+ * One limit that a book breaks.
+ */
+export interface CreditBreach {
+  /**
+   * Amount in the book, in the units of the limit. Group caps use base currency.
+   */
+  actual: number;
+  /**
+   * Limit that applies, a floor for `cash_floor`, `min_funded` and `minimum_ticket`.
+   */
+  allowed: number;
+  /**
+   * Facility, parent, sector or grade concerned, absent for a whole-book limit.
+   */
+  key?: string | null;
+  /**
+   * Mandate or facility field, for example `parent_cap` or `minimum_ticket`.
+   */
+  limit: string;
+}
+/**
+ * The recommended credit ticket beside no trade, equal amounts and the incumbent policy.
+ */
+export interface CreditPolicies {
+  /**
+   * Common decision and input date.
+   */
+  as_of: _common.DateWire;
+  /**
+   * Currency used for every amount.
+   */
+  base_currency: _common.Currency;
+  /**
+   * Funded capital including cash in base currency.
+   */
+  capital: number;
+  /**
+   * Common return horizon in months.
+   */
+  horizon_months: number;
+  /**
+   * No trade, equal, incumbent (when supplied) and recommended, in that order.
+   */
+  policies: CreditPolicyResult[];
+}
+/**
+ * One policy's book, the limits it breaks and its outcome.
+ */
+export interface CreditPolicyResult {
+  /**
+   * Closing book, with expected profit after costs in `net_return`.
+   */
+  book: CreditBook;
+  /**
+   * Every limit the book breaks.
+   */
+  breaches: CreditBreach[];
+  /**
+   * True when `breaches` is empty.
+   */
+  feasible: boolean;
+  /**
+   * Rule that produced the book.
+   */
+  policy: AllocationPolicy;
+  /**
+   * Realized profit after trade cost in base currency, including cash
+   * earnings. Absent unless every funded facility has a realized return.
+   */
+  realized_return?: number | null;
+}
+/**
+ * One credit opportunity set with an optional incumbent policy and realized returns.
+ */
+export interface CreditPoliciesSpec {
+  /**
+   * Opening book, candidates and mandate shared by every policy.
+   */
+  allocation: CreditAllocationSpec;
+  /**
+   * Closing funded balance by facility ID under the policy in use today, in
+   * base currency. Facilities left out keep their opening balance. Omit the
+   * map when there is no such policy.
+   */
+  incumbent?: {
+    [k: string]: number;
+  } | null;
+  /**
+   * Realized return by facility ID as a decimal fraction of closing funded
+   * principal over the horizon. Include income, exit proceeds and credit
+   * losses, net of funding and hedging, but exclude trade cost.
+   */
+  realized?: {
+    [k: string]: number;
+  } | null;
 }
 /**
  * Aggregated credit risk grouped by hierarchy level.

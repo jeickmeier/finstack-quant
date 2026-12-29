@@ -14,7 +14,7 @@ use crate::{
     brinson::{BrinsonAttributionSource, CarinoLinkedAttribution, SectorPeriod},
     cashflows::CashflowAggregationOptions,
     cashflows::PortfolioCashflows,
-    credit_decision::{CreditAllocation, CreditAllocationSpec},
+    credit_decision::{CreditAllocation, CreditAllocationSpec, CreditPolicies, CreditPoliciesSpec},
     dependencies::MarketFactorKey,
     excess_return::CellConfig,
     excess_return::DurationCellTable,
@@ -313,6 +313,24 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::credit_allocation_spec),
+    finstack_quant_core::schema_artifact!(
+        CreditPolicies,
+        "portfolio",
+        "credit_policies",
+        Output,
+        "The recommended credit ticket beside no trade, equal amounts and the incumbent policy."
+    )
+    .with_packager(package_materialization_schema)
+    .with_examples(super::examples::credit_policies),
+    finstack_quant_core::schema_artifact!(
+        CreditPoliciesSpec,
+        "portfolio",
+        "credit_policies_spec",
+        Input,
+        "One credit opportunity set with an optional incumbent policy and realized returns."
+    )
+    .with_packager(package_materialization_schema)
+    .with_examples(super::examples::credit_policies_spec),
     finstack_quant_core::schema_artifact!(
         CreditVolReport,
         "portfolio",

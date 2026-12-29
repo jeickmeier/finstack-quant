@@ -4969,6 +4969,28 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   those units; Python `FactorPnlProfile.to_pandas` is indexed by `move`, and
   `FactorPnlProfile.plot()` draws P&L against the market move (`F move (bp)`) instead of
   bump multiples.
+- **statements_analytics:** `covenant_bridge` (WASM `covenantBridge`) splits the change in a
+  covenant ratio between two assessments, such as a filing and its restatement, into
+  numerator, denominator and interaction, with the headroom on each side.
+- **statements_analytics:** `credit_watchlist` (WASM `creditWatchlist`) ranks borrowers for
+  follow-up from their filings and covenant tests against caller-set limits, with a reason for
+  each entry. Missing evidence ranks above a pass.
+- **statements_analytics (breaking wire):** each `credit_downside` path carries
+  `first_constraint`: the first date on which the covenant breaks, cash falls short or a
+  maturity is unfunded, with every constraint reached that day.
+- **portfolio:** `credit_policies` (WASM `creditPolicies`) compares no trade, equal amounts,
+  the incumbent rule and the recommended ticket under one mandate, with each policy's limit
+  breaches and, when supplied, its outcome on realized returns.
+- **examples:** `10_capstone/credit_review` adds the covenant bridge, watchlist, cash
+  break-even, both loans in the downside, a repriced ticket and the policy comparison. The
+  installed wheel and npm package checks run the same borrower case.
+- **examples:** new `10_capstone/credit_pilot` works through a pilot of the credit workflow on
+  six invented borrowers: a baseline year, a blind replay and a live shadow quarter. Its 38
+  cases are in `docs/examples/credit-pilot.csv` for `measure_credit_coverage.py`.
+- **econ:** `releases_as_of` (Python `econ.releases_as_of`, WASM `econ.releasesAsOf`)
+  returns the values, source IDs and publication days of chosen series visible at one
+  cutoff, one row per quarter. The quarterly borrower examples use it to replay every
+  decision in Rust (`--example quarterly_borrower`), Python and JavaScript.
 - **econ:** `splice_drivers` (Python `econ.splice_drivers`, WASM `econ.spliceDrivers`)
   appends one `conditional_var` path's mean driver rows to the released rows, in a
   fit's driver order, giving `predict_ardl` its `drivers` for a scenario.

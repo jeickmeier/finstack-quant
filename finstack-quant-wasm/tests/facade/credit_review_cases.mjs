@@ -28,7 +28,112 @@ function rejects(label, run) {
   throw new Error(`${label}: invalid input was accepted`);
 }
 
-export function checkCreditReview({ econ, statements_analytics: financials, portfolio }, data) {
+// The leverage test on one borrower's filings as known on a date.
+function leverageTest({ covenants, core, statements, statements_analytics }, input, name, cutoff) {
+  const model = input.models[name];
+  const market = new core.MarketContext();
+  const evaluator = new statements.Evaluator();
+  const engine = covenants.CovenantEngine.fromJson(JSON.stringify(input.engine));
+  try {
+    const results = evaluator.evaluateWithMarket(model, market.toJson(), cutoff, cutoff);
+    const spec = { ...input.spec, observed_through: cutoff };
+    const assessment = statements_analytics.assessStatementCovenants(engine, model, results, spec);
+    return { assessment, results, period: '2025Q4' };
+  } finally {
+    engine.free();
+    evaluator.free();
+    market.free();
+  }
+}
+
+// The restatement, the ranked follow-up list, the revised cash plan, both loans
+// in the downside, and the ticket after repricing loan B.
+function checkRepricedReview(facade, data) {
+  const { portfolio, scenarios, statements_analytics: financials } = facade;
+  const decision = data.financial_review.as_of;
+  const { covenants: tests, repricing, cash_plan: plan } = data;
+
+  const february = leverageTest(facade, tests, 'Juniper Packaging', decision);
+  const restated = leverageTest(facade, tests, 'restated', tests.restated_as_of);
+  const bridge = financials.covenantBridge(february, restated, tests.binding);
+  // USD 400m of debt over trailing EBITDA of USD 100m, restated to USD 98m.
+  close('filed leverage', bridge.before.ratio, 4);
+  close('restated leverage', bridge.after.ratio, 4.081632653061225);
+  close('debt effect', bridge.numerator_effect, 0);
+  close('EBITDA effect', bridge.denominator_effect, 0.081632653061225);
+  close('leverage headroom', bridge.after.headroom, 0.918367346938775);
+
+  const reviews = [data.financial_review, ...data.watchlist_reviews].map(
+    financials.financialReview
+  );
+  const watchlist = financials.creditWatchlist({
+    ...tests.watchlist,
+    as_of: decision,
+    borrowers: reviews.map((review) => ({
+      review,
+      covenants: leverageTest(facade, tests, review.issuer, decision).assessment,
+    })),
+  });
+  equal(
+    'watchlist',
+    watchlist.map((row) => `${row.issuer}:${row.status}`).join(),
+    'Alder:low_headroom,Juniper Packaging:flagged,Spruce:clear'
+  );
+  // Alder: 336 / 70 = 4.8 times against 5 times.
+  close('Alder headroom', watchlist[0].headroom, 0.04);
+
+  const empty = new facade.core.MarketContext();
+  const market = empty.toJson();
+  empty.free();
+  const cases = [
+    ['february', 100_000_000, 'cash_shortfall,maturity_gap'],
+    ['revised', 76_000_000, 'none'],
+  ];
+  for (const [name, breakEven, first] of cases) {
+    const solved = financials.goalSeek(plan.model, plan[name].goal, market);
+    equal(`${name} cash break-even`, Math.abs(solved.solved_value - breakEven) < 0.05, true);
+    const constraint = financials.creditDownside(plan[name].downside).downside.first_constraint;
+    equal(
+      `${name} first constraint`,
+      (constraint.constraints ?? [constraint.status]).join(),
+      first
+    );
+  }
+
+  const both = financials.creditDownside(data.proposed_downside);
+  close('expected loss on both loans', both.base.expected_loss, 92_500);
+  const [senior, second] = both.severe.recovery.allocations;
+  close('unpaid on A', senior.deficiency, 800_000);
+  close('unpaid on B', second.deficiency, 125_000);
+
+  const horizon = (scenario) =>
+    scenarios.computeHorizonReturn(repricing.instrument, repricing.market, decision, scenario)
+      .summary.total_return;
+  const allocation = structuredClone(data.credit_allocation);
+  allocation.positions[1].return_before_loss = horizon(repricing.hold);
+  allocation.positions[1].stress_loss = -horizon(repricing.stress);
+  const ticket = portfolio.creditAllocation(allocation);
+  equal('repriced facility', ticket.position_id, 'B');
+  equal('repriced limit', ticket.binding_limits.join(), 'stress_limit');
+  // A separate flat-hazard discounting of the loan gives a 11.59% stress loss
+  // and so USD 1,293,977 from the USD 150,000 of room, to within 0.2%. The loss
+  // is per dollar of market value, so the ticket is cash spent, not principal.
+  equal('repriced ticket', Math.abs(ticket.amount / 1_293_977 - 1) < 0.002, true);
+
+  const comparison = portfolio.creditPolicies({ allocation, ...data.credit_policies });
+  equal(
+    'policies that fit',
+    comparison.policies
+      .filter((row) => row.feasible)
+      .map((row) => row.policy)
+      .join(),
+    'no_trade,recommended'
+  );
+  return { repriced_facility: ticket.position_id, repriced_amount: ticket.amount };
+}
+
+export function checkCreditReview(facade, data) {
+  const { econ, statements_analytics: financials, portfolio } = facade;
   const review = financials.financialReview(data.financial_review);
   const sample = econ.sample(data.sample);
   equal('issuer', review.issuer, 'Juniper Packaging');
@@ -136,5 +241,6 @@ export function checkCreditReview({ econ, statements_analytics: financials, port
     facility: trade.position_id,
     amount: trade.amount,
     incremental_return: trade.incremental_return,
+    ...checkRepricedReview(facade, data),
   };
 }

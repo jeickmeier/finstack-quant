@@ -57,9 +57,9 @@ def _reshape(name: str, args: list[Any]) -> None:
 
 
 def _joint_mean(rows: list[list[float]]) -> dict[str, float]:
-    """Use the same production statistic on the supplied x and xy columns."""
+    """Pass the caller statistic that the facade case uses, the means of x and x times y."""
     x = stats.mean([row[0] for row in rows])
-    xy = stats.mean([row[1] for row in rows])
+    xy = stats.mean([row[0] * row[1] for row in rows])
     if x is None or xy is None:
         raise ValueError("Empty resampled panel")
     return {"x": x, "xy": xy}
@@ -86,7 +86,12 @@ def _compare(actual: _Value, expected: _Value, path: str) -> float:
 
 def main() -> None:
     """Read the facade call array on stdin and reject any unexercised operation."""
-    operations = {name: getattr(econ, name) for name in econ.__all__ if name != "schema"}
+    # `test_econ_tables.py` covers the table views, which rearrange the results compared here.
+    operations = {
+        name: getattr(econ, name)
+        for name in econ.__all__
+        if name != "schema" and (name == "coefficient_table" or not name.endswith("_table"))
+    }
     seen = set()
     peak = 0.0
     calls = json.load(sys.stdin)

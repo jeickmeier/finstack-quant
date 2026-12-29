@@ -545,6 +545,25 @@ pub(super) fn credit_allocation() -> Result<Vec<Value>> {
     )?)
 }
 
+/// The incumbent funds 3 million of B, breaking the parent cap and stress limit.
+fn credit_policies_example() -> Result<crate::credit_decision::CreditPoliciesSpec> {
+    Ok(crate::credit_decision::CreditPoliciesSpec {
+        allocation: credit_example()?,
+        incumbent: Some([("B".to_owned(), 3_000_000.0)].into()),
+        realized: Some([("A".to_owned(), 0.07), ("B".to_owned(), -0.02)].into()),
+    })
+}
+
+pub(super) fn credit_policies_spec() -> Result<Vec<Value>> {
+    example(&credit_policies_example()?)
+}
+
+pub(super) fn credit_policies() -> Result<Vec<Value>> {
+    example(&crate::credit_decision::credit_policies(
+        &credit_policies_example()?,
+    )?)
+}
+
 // ---------------------------------------------------------------------------
 // Strategy weight allocation
 // ---------------------------------------------------------------------------

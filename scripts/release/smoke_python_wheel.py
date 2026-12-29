@@ -5,11 +5,14 @@ from __future__ import annotations
 import importlib
 import json
 import math
+from pathlib import Path
 from types import ModuleType
 
 import finstack_quant
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
+
+_CREDIT_REVIEW = Path(__file__).resolve().parents[2] / "finstack-quant" / "tests" / "fixtures" / "credit_review.json"
 
 
 def _require(condition: bool, message: str) -> None:
@@ -38,6 +41,27 @@ def _import_public_packages() -> dict[str, ModuleType]:
     return {name: importlib.import_module(f"finstack_quant.{name}") for name in package_names}
 
 
+def _borrower_to_ticket(packages: dict[str, ModuleType]) -> None:
+    """Take one borrower from its filings to a loan ticket with the installed wheel."""
+    case = json.loads(_CREDIT_REVIEW.read_bytes())
+    analytics = packages["statements_analytics"]
+
+    review = analytics.financial_review(case["financial_review"])
+    trailing = review["quarters"][-1]["ttm"]["contractual_ebitda"]
+    _require(math.isclose(trailing, 100_000_000.0), f"Trailing EBITDA changed: {trailing}")
+
+    downside = analytics.credit_downside(case["proposed_downside"])
+    loss = downside["base"]["expected_loss"]
+    _require(math.isclose(loss, 92_500.0), f"Expected loss on the two loans changed: {loss}")
+
+    # USD 150,000 of stress room over a 10% stress loss on loan B.
+    ticket = packages["portfolio"].credit_allocation(case["credit_allocation"])
+    _require(
+        ticket.position_id == "B" and math.isclose(ticket.amount, 1_500_000.0),
+        f"Credit ticket changed: {ticket.position_id} {ticket.amount}",
+    )
+
+
 def main() -> None:
     """Exercise the installed wheel's package surface and pricing primitives."""
     packages = _import_public_packages()
@@ -47,6 +71,8 @@ def main() -> None:
     prediction = econ.predict(stored, [[2.0]], ["x"])
     _require(math.isclose(prediction["mean"][0], 4.6, rel_tol=1e-12), "Econ saved-fit prediction changed")
     _require(prediction["level"] == stored["level"], "Econ prediction lost the fit's confidence level")
+
+    _borrower_to_ticket(packages)
 
     version = finstack_quant.__version__
     _require(isinstance(version, str) and bool(version), "finstack_quant.__version__ must be a non-empty str")

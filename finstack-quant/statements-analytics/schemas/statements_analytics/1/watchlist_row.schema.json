@@ -1,0 +1,177 @@
+{
+  "$defs": {
+    "PeriodId": {
+      "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
+      "type": "string"
+    },
+    "WatchReason": {
+      "additionalProperties": false,
+      "description": "One criterion that a borrower met.",
+      "properties": {
+        "detail": {
+          "description": "Covenant ID, quality flag or name of the missing evidence.",
+          "type": "string"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PeriodId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fiscal period concerned, absent when no period was supplied."
+        },
+        "status": {
+          "$ref": "#/$defs/WatchStatus",
+          "description": "Category the criterion belongs to."
+        }
+      },
+      "required": [
+        "status",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "WatchStatus": {
+      "description": "Follow-up category, from most to least urgent.",
+      "oneOf": [
+        {
+          "const": "breach",
+          "description": "A monitored covenant test is breached.",
+          "type": "string"
+        },
+        {
+          "const": "unresolved",
+          "description": "Covenant tests or filings are missing, so compliance cannot be stated.",
+          "type": "string"
+        },
+        {
+          "const": "low_headroom",
+          "description": "A test passes with less headroom than the caller requires.",
+          "type": "string"
+        },
+        {
+          "const": "stale_filing",
+          "description": "The latest filed quarter is older than the caller allows.",
+          "type": "string"
+        },
+        {
+          "const": "flagged",
+          "description": "The latest filed quarter carries a flag the caller escalates.",
+          "type": "string"
+        },
+        {
+          "const": "clear",
+          "description": "No criterion applies.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/watchlist_row.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One borrower's follow-up rank with every reason behind it.",
+  "examples": [
+    {
+      "covenant_id": null,
+      "filed_period": "2025Q1",
+      "filing_age": 31,
+      "headroom": null,
+      "issuer": "Acme",
+      "period": null,
+      "rank": 1,
+      "reasons": [
+        {
+          "detail": "covenant_tests",
+          "period": null,
+          "status": "unresolved"
+        },
+        {
+          "detail": "missing:total_assets",
+          "period": "2025Q1",
+          "status": "flagged"
+        }
+      ],
+      "status": "unresolved"
+    }
+  ],
+  "properties": {
+    "covenant_id": {
+      "description": "Covenant with the smallest headroom.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "filed_period": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PeriodId"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Latest filed quarter known at the review date."
+    },
+    "filing_age": {
+      "description": "Days from the end of that quarter to the review date.",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "headroom": {
+      "description": "Smallest headroom over all numeric tests, as a decimal share of the threshold.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "issuer": {
+      "description": "Issuer identifier.",
+      "type": "string"
+    },
+    "period": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PeriodId"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Period of the smallest headroom."
+    },
+    "rank": {
+      "description": "Position in the list, from 1.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "reasons": {
+      "description": "Every criterion met, from most to least urgent. Empty for a clear borrower.",
+      "items": {
+        "$ref": "#/$defs/WatchReason"
+      },
+      "type": "array"
+    },
+    "status": {
+      "$ref": "#/$defs/WatchStatus",
+      "description": "Most urgent category among `reasons`."
+    }
+  },
+  "required": [
+    "rank",
+    "issuer",
+    "status",
+    "reasons"
+  ],
+  "title": "WatchlistRow",
+  "type": "object"
+}

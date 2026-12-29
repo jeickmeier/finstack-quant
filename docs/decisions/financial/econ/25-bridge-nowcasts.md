@@ -1,6 +1,9 @@
 # ECON-025 · Monthly releases and quarterly nowcasts
 
-**Decision status** — Draft, acceptance pending. [Inventory and evidence scope](README.md).
+**Decision status** — Accepted 2026-12-29. The owner approved the method as
+built. Acceptance does not cover calibration: in the replay below the nominal
+80% bands covered between 6 and 10 of 11 outcomes, fewest when no current
+month was available. [Inventory and evidence scope](README.md).
 
 ## Choice and scope
 

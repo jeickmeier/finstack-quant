@@ -37,6 +37,7 @@ from finstack_quant.statements_analytics._covenants import (
     StatementCovenantForecast as StatementCovenantForecast,
     assess_statement_covenants as assess_statement_covenants,
     compute_covenant_cushions as compute_covenant_cushions,
+    covenant_bridge as covenant_bridge,
     covenant_cushions_table as covenant_cushions_table,
     forecast_statement_covenants as forecast_statement_covenants,
 )
@@ -129,6 +130,7 @@ from finstack_quant.statements_analytics._credit_context import (
 from finstack_quant.statements_analytics._review import (
     credit_downside as credit_downside,
     credit_downside_table as credit_downside_table,
+    credit_watchlist as credit_watchlist,
     financial_review as financial_review,
     financial_review_table as financial_review_table,
     financial_review_variance_table as financial_review_variance_table,
@@ -357,6 +359,7 @@ __all__ = [
     "capital_structure_summary",
     "classify_stage",
     "compute_covenant_cushions",
+    "covenant_bridge",
     "covenant_cushions_table",
     "compute_cecl",
     "compute_ecl",
@@ -365,6 +368,7 @@ __all__ = [
     "credit_assessment",
     "credit_downside",
     "credit_downside_table",
+    "credit_watchlist",
     "StatementCovenantSpec",
     "StatementCovenantAssessment",
     "StatementCovenantForecast",

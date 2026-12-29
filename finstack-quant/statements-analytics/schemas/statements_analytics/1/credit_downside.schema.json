@@ -822,6 +822,26 @@
       "format": "date",
       "type": "string"
     },
+    "DownsideConstraint": {
+      "description": "Constraint that a downside path can reach.",
+      "oneOf": [
+        {
+          "const": "covenant_breach",
+          "description": "Leverage above the inclusive limit.",
+          "type": "string"
+        },
+        {
+          "const": "cash_shortfall",
+          "description": "Cash below all payments due. Every maturity gap is also a shortfall.",
+          "type": "string"
+        },
+        {
+          "const": "maturity_gap",
+          "description": "Principal left unpaid after dedicated refinancing.",
+          "type": "string"
+        }
+      ]
+    },
     "DownsideExposure": {
       "additionalProperties": false,
       "description": "One facility tranche and its decision-date physical exposure.",
@@ -950,6 +970,10 @@
           ],
           "description": "Earliest positive cash shortfall, including unpaid maturities."
         },
+        "first_constraint": {
+          "$ref": "#/$defs/FirstConstraint",
+          "description": "Constraint reached first, with ties, or the reason the order is unknown."
+        },
         "first_maturity_gap": {
           "anyOf": [
             {
@@ -1005,6 +1029,7 @@
       },
       "required": [
         "run_id",
+        "first_constraint",
         "periods"
       ],
       "type": "object"
@@ -1126,6 +1151,71 @@
       ],
       "type": "object"
     },
+    "FirstConstraint": {
+      "description": "Which constraint a path reaches first.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Every test on every date passed.",
+          "properties": {
+            "status": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Leverage could not be tested on or before the first constraint, or at\nall on a path without one, so the order is unknown.",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "First date without a usable leverage test."
+            },
+            "status": {
+              "const": "leverage_unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "At least one constraint was reached, and leverage was tested until then.",
+          "properties": {
+            "constraints": {
+              "description": "Every constraint reached on that date.",
+              "items": {
+                "$ref": "#/$defs/DownsideConstraint"
+              },
+              "type": "array"
+            },
+            "date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Earliest date with a constraint."
+            },
+            "status": {
+              "const": "reached",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "date",
+            "constraints"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "NonNegativeF64Wire": {
       "description": "Finite JSON number greater than or equal to zero.",
       "format": "double",
@@ -1239,6 +1329,9 @@
         "expected_loss": 0.72,
         "first_breach": null,
         "first_cash_shortfall": null,
+        "first_constraint": {
+          "status": "none"
+        },
         "first_maturity_gap": null,
         "first_unavailable_leverage": null,
         "pd": 0.02,
@@ -1290,6 +1383,14 @@
         "expected_loss": 1.44,
         "first_breach": null,
         "first_cash_shortfall": "2026-03-31",
+        "first_constraint": {
+          "constraints": [
+            "cash_shortfall",
+            "maturity_gap"
+          ],
+          "date": "2026-03-31",
+          "status": "reached"
+        },
         "first_maturity_gap": "2026-03-31",
         "first_unavailable_leverage": null,
         "pd": 0.04,
@@ -1359,6 +1460,15 @@
         "expected_loss": 3.6,
         "first_breach": "2026-03-31",
         "first_cash_shortfall": "2026-03-31",
+        "first_constraint": {
+          "constraints": [
+            "covenant_breach",
+            "cash_shortfall",
+            "maturity_gap"
+          ],
+          "date": "2026-03-31",
+          "status": "reached"
+        },
         "first_maturity_gap": "2026-03-31",
         "first_unavailable_leverage": null,
         "pd": 0.1,

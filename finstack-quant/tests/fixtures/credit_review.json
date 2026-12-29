@@ -329,7 +329,11 @@
   "evaluate_forecasts": {
     "as_of": 20499,
     "policy": "first",
-    "models": ["challenger", "management", "seasonal"],
+    "models": [
+      "challenger",
+      "management",
+      "seasonal"
+    ],
     "schedule": [
       {
         "id": "juniper-fcf-sep",
@@ -561,5 +565,1620 @@
         "trade_cost": 0.001
       }
     ]
+  },
+  "watchlist_reviews": [
+    {
+      "issuer": "Alder",
+      "currency": "USD",
+      "as_of": "2026-02-15",
+      "conversion_floor": 0.5,
+      "observations": [
+        {
+          "period": "2025Q1",
+          "period_end": "2025-03-31",
+          "available": "2025-05-06",
+          "revision": 1,
+          "source": "Alder management accounts / 2025-05-06",
+          "revenue": 95000000,
+          "cogs": 57000000,
+          "ebitda": 17000000,
+          "contractual_ebitda": 17000000,
+          "net_income": 7000000,
+          "operating_cash_flow": 13000000,
+          "capex": 3000000,
+          "free_cash_flow": 10000000,
+          "opening_cash": 10000000,
+          "cash": 11000000,
+          "cash_change": 1000000,
+          "cash_interest": 6000000,
+          "total_debt": 336000000,
+          "total_assets": 420000000,
+          "total_liabilities": 360000000,
+          "total_equity": 60000000,
+          "accounts_receivable": 12000000,
+          "inventory": 10000000,
+          "accounts_payable": 9000000
+        },
+        {
+          "period": "2025Q2",
+          "period_end": "2025-06-30",
+          "available": "2025-08-06",
+          "revision": 1,
+          "source": "Alder management accounts / 2025-08-06",
+          "revenue": 97000000,
+          "cogs": 58200000,
+          "ebitda": 17500000,
+          "contractual_ebitda": 17500000,
+          "net_income": 7500000,
+          "operating_cash_flow": 13000000,
+          "capex": 3000000,
+          "free_cash_flow": 10000000,
+          "opening_cash": 11000000,
+          "cash": 12000000,
+          "cash_change": 1000000,
+          "cash_interest": 6000000,
+          "total_debt": 336000000,
+          "total_assets": 420000000,
+          "total_liabilities": 360000000,
+          "total_equity": 60000000,
+          "accounts_receivable": 12000000,
+          "inventory": 10000000,
+          "accounts_payable": 9000000
+        },
+        {
+          "period": "2025Q3",
+          "period_end": "2025-09-30",
+          "available": "2025-11-05",
+          "revision": 1,
+          "source": "Alder management accounts / 2025-11-05",
+          "revenue": 98000000,
+          "cogs": 58800000,
+          "ebitda": 17500000,
+          "contractual_ebitda": 17500000,
+          "net_income": 7500000,
+          "operating_cash_flow": 13500000,
+          "capex": 3000000,
+          "free_cash_flow": 10500000,
+          "opening_cash": 12000000,
+          "cash": 13000000,
+          "cash_change": 1000000,
+          "cash_interest": 6000000,
+          "total_debt": 336000000,
+          "total_assets": 420000000,
+          "total_liabilities": 360000000,
+          "total_equity": 60000000,
+          "accounts_receivable": 12000000,
+          "inventory": 10000000,
+          "accounts_payable": 9000000
+        },
+        {
+          "period": "2025Q4",
+          "period_end": "2025-12-31",
+          "available": "2026-02-05",
+          "revision": 1,
+          "source": "Alder management accounts / 2026-02-05",
+          "revenue": 100000000,
+          "cogs": 60000000,
+          "ebitda": 18000000,
+          "contractual_ebitda": 18000000,
+          "net_income": 8000000,
+          "operating_cash_flow": 13500000,
+          "capex": 3000000,
+          "free_cash_flow": 10500000,
+          "opening_cash": 13000000,
+          "cash": 14000000,
+          "cash_change": 1000000,
+          "cash_interest": 6000000,
+          "total_debt": 336000000,
+          "total_assets": 420000000,
+          "total_liabilities": 360000000,
+          "total_equity": 60000000,
+          "accounts_receivable": 12000000,
+          "inventory": 10000000,
+          "accounts_payable": 9000000
+        }
+      ]
+    },
+    {
+      "issuer": "Spruce",
+      "currency": "USD",
+      "as_of": "2026-02-15",
+      "conversion_floor": 0.5,
+      "observations": [
+        {
+          "period": "2025Q1",
+          "period_end": "2025-03-31",
+          "available": "2025-05-06",
+          "revision": 1,
+          "source": "Spruce management accounts / 2025-05-06",
+          "revenue": 96000000,
+          "cogs": 57600000,
+          "ebitda": 23000000,
+          "contractual_ebitda": 23000000,
+          "net_income": 12000000,
+          "operating_cash_flow": 19000000,
+          "capex": 4000000,
+          "free_cash_flow": 15000000,
+          "opening_cash": 10000000,
+          "cash": 11000000,
+          "cash_change": 1000000,
+          "cash_interest": 4000000,
+          "total_debt": 285000000,
+          "total_assets": 500000000,
+          "total_liabilities": 310000000,
+          "total_equity": 190000000,
+          "accounts_receivable": 12000000,
+          "inventory": 10000000,
+          "accounts_payable": 9000000
+        },
+        {
+          "period": "2025Q2",
+          "period_end": "2025-06-30",
+          "available": "2025-08-06",
+          "revision": 1,
+          "source": "Spruce management accounts / 2025-08-06",
+          "revenue": 98000000,
+          "cogs": 58800000,
+          "ebitda": 24000000,
+          "contractual_ebitda": 24000000,
+          "net_income": 12500000,
+          "operating_cash_flow": 19000000,
+          "capex": 4000000,
+          "free_cash_flow": 15000000,
+          "opening_cash": 11000000,
+          "cash": 12000000,
+          "cash_change": 1000000,
+          "cash_interest": 4000000,
+          "total_debt": 285000000,
+          "total_assets": 500000000,
+          "total_liabilities": 310000000,
+          "total_equity": 190000000,
+          "accounts_receivable": 12000000,
+          "inventory": 10000000,
+          "accounts_payable": 9000000
+        },
+        {
+          "period": "2025Q3",
+          "period_end": "2025-09-30",
+          "available": "2025-11-05",
+          "revision": 1,
+          "source": "Spruce management accounts / 2025-11-05",
+          "revenue": 99000000,
+          "cogs": 59400000,
+          "ebitda": 24000000,
+          "contractual_ebitda": 24000000,
+          "net_income": 12500000,
+          "operating_cash_flow": 19000000,
+          "capex": 4000000,
+          "free_cash_flow": 15000000,
+          "opening_cash": 12000000,
+          "cash": 13000000,
+          "cash_change": 1000000,
+          "cash_interest": 4000000,
+          "total_debt": 285000000,
+          "total_assets": 500000000,
+          "total_liabilities": 310000000,
+          "total_equity": 190000000,
+          "accounts_receivable": 12000000,
+          "inventory": 10000000,
+          "accounts_payable": 9000000
+        },
+        {
+          "period": "2025Q4",
+          "period_end": "2025-12-31",
+          "available": "2026-02-05",
+          "revision": 1,
+          "source": "Spruce management accounts / 2026-02-05",
+          "revenue": 100000000,
+          "cogs": 60000000,
+          "ebitda": 24000000,
+          "contractual_ebitda": 24000000,
+          "net_income": 12500000,
+          "operating_cash_flow": 19000000,
+          "capex": 4000000,
+          "free_cash_flow": 15000000,
+          "opening_cash": 13000000,
+          "cash": 14000000,
+          "cash_change": 1000000,
+          "cash_interest": 4000000,
+          "total_debt": 285000000,
+          "total_assets": 500000000,
+          "total_liabilities": 310000000,
+          "total_equity": 190000000,
+          "accounts_receivable": 12000000,
+          "inventory": 10000000,
+          "accounts_payable": 9000000
+        }
+      ]
+    }
+  ],
+  "covenants": {
+    "engine": {
+      "breach_history": [],
+      "specs": [
+        {
+          "covenant": {
+            "consequences": [],
+            "covenant_type": {
+              "kind": "max_total_leverage",
+              "threshold": 5.0
+            },
+            "cure_period_days": 30,
+            "indeterminate_policy": "indeterminate",
+            "is_active": true,
+            "label": "max_leverage",
+            "scope": "maintenance",
+            "test_frequency": {
+              "count": 3,
+              "unit": "months"
+            }
+          },
+          "denominator_metric_id": "ttm_ebitda",
+          "metric_id": "leverage"
+        }
+      ],
+      "waivers": [],
+      "windows": []
+    },
+    "spec": {
+      "scope": "maintenance",
+      "covenant_ids": [
+        "max_leverage"
+      ],
+      "periods": [
+        "2025Q4"
+      ],
+      "observed_through": "2026-02-15",
+      "bindings": {
+        "leverage": {
+          "node": "leverage",
+          "unit": {
+            "kind": "ratio"
+          }
+        },
+        "ttm_ebitda": {
+          "node": "ttm_ebitda",
+          "unit": {
+            "kind": "money",
+            "currency": "USD"
+          }
+        }
+      }
+    },
+    "binding": {
+      "covenant_id": "max_leverage",
+      "numerator_node": "debt",
+      "denominator_node": "ttm_ebitda"
+    },
+    "restated_as_of": "2026-03-06",
+    "models": {
+      "Juniper Packaging": {
+        "id": "Juniper Packaging",
+        "periods": {
+          "calendar": "gregorian",
+          "periods": [
+            {
+              "id": "2025Q1",
+              "start": "2025-01-01",
+              "end": "2025-04-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q2",
+              "start": "2025-04-01",
+              "end": "2025-07-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q3",
+              "start": "2025-07-01",
+              "end": "2025-10-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q4",
+              "start": "2025-10-01",
+              "end": "2026-01-01",
+              "is_actual": true
+            }
+          ]
+        },
+        "nodes": {
+          "ebitda": {
+            "node_id": "ebitda",
+            "node_type": "value",
+            "values": {
+              "2025Q1": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "2025Q2": {
+                "amount": "24000000",
+                "currency": "USD"
+              },
+              "2025Q3": {
+                "amount": "26000000",
+                "currency": "USD"
+              },
+              "2025Q4": {
+                "amount": "30000000",
+                "currency": "USD"
+              }
+            },
+            "availability_dates": {
+              "2025Q1": "2025-05-01",
+              "2025Q2": "2025-08-07",
+              "2025Q3": "2025-11-03",
+              "2025Q4": "2026-02-10"
+            },
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "debt": {
+            "node_id": "debt",
+            "node_type": "value",
+            "values": {
+              "2025Q1": {
+                "amount": "400000000",
+                "currency": "USD"
+              },
+              "2025Q2": {
+                "amount": "400000000",
+                "currency": "USD"
+              },
+              "2025Q3": {
+                "amount": "400000000",
+                "currency": "USD"
+              },
+              "2025Q4": {
+                "amount": "400000000",
+                "currency": "USD"
+              }
+            },
+            "availability_dates": {
+              "2025Q1": "2025-05-01",
+              "2025Q2": "2025-08-07",
+              "2025Q3": "2025-11-03",
+              "2025Q4": "2026-02-10"
+            },
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "ttm_ebitda": {
+            "node_id": "ttm_ebitda",
+            "node_type": "calculated",
+            "formula_text": "ttm(ebitda)",
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "leverage": {
+            "node_id": "leverage",
+            "node_type": "calculated",
+            "formula_text": "debt / ttm_ebitda",
+            "value_type": {
+              "type": "scalar"
+            }
+          }
+        },
+        "source_snapshot": "Juniper Packaging filings / 2026-02-15",
+        "schema_version": 1
+      },
+      "restated": {
+        "id": "Juniper Packaging",
+        "periods": {
+          "calendar": "gregorian",
+          "periods": [
+            {
+              "id": "2025Q1",
+              "start": "2025-01-01",
+              "end": "2025-04-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q2",
+              "start": "2025-04-01",
+              "end": "2025-07-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q3",
+              "start": "2025-07-01",
+              "end": "2025-10-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q4",
+              "start": "2025-10-01",
+              "end": "2026-01-01",
+              "is_actual": true
+            }
+          ]
+        },
+        "nodes": {
+          "ebitda": {
+            "node_id": "ebitda",
+            "node_type": "value",
+            "values": {
+              "2025Q1": {
+                "amount": "20000000",
+                "currency": "USD"
+              },
+              "2025Q2": {
+                "amount": "24000000",
+                "currency": "USD"
+              },
+              "2025Q3": {
+                "amount": "26000000",
+                "currency": "USD"
+              },
+              "2025Q4": {
+                "amount": "28000000",
+                "currency": "USD"
+              }
+            },
+            "availability_dates": {
+              "2025Q1": "2025-05-01",
+              "2025Q2": "2025-08-07",
+              "2025Q3": "2025-11-03",
+              "2025Q4": "2026-03-06"
+            },
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "debt": {
+            "node_id": "debt",
+            "node_type": "value",
+            "values": {
+              "2025Q1": {
+                "amount": "400000000",
+                "currency": "USD"
+              },
+              "2025Q2": {
+                "amount": "400000000",
+                "currency": "USD"
+              },
+              "2025Q3": {
+                "amount": "400000000",
+                "currency": "USD"
+              },
+              "2025Q4": {
+                "amount": "400000000",
+                "currency": "USD"
+              }
+            },
+            "availability_dates": {
+              "2025Q1": "2025-05-01",
+              "2025Q2": "2025-08-07",
+              "2025Q3": "2025-11-03",
+              "2025Q4": "2026-03-06"
+            },
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "ttm_ebitda": {
+            "node_id": "ttm_ebitda",
+            "node_type": "calculated",
+            "formula_text": "ttm(ebitda)",
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "leverage": {
+            "node_id": "leverage",
+            "node_type": "calculated",
+            "formula_text": "debt / ttm_ebitda",
+            "value_type": {
+              "type": "scalar"
+            }
+          }
+        },
+        "source_snapshot": "Juniper Packaging filings / 2026-03-06",
+        "schema_version": 1
+      },
+      "Alder": {
+        "id": "Alder",
+        "periods": {
+          "calendar": "gregorian",
+          "periods": [
+            {
+              "id": "2025Q1",
+              "start": "2025-01-01",
+              "end": "2025-04-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q2",
+              "start": "2025-04-01",
+              "end": "2025-07-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q3",
+              "start": "2025-07-01",
+              "end": "2025-10-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q4",
+              "start": "2025-10-01",
+              "end": "2026-01-01",
+              "is_actual": true
+            }
+          ]
+        },
+        "nodes": {
+          "ebitda": {
+            "node_id": "ebitda",
+            "node_type": "value",
+            "values": {
+              "2025Q1": {
+                "amount": "17000000",
+                "currency": "USD"
+              },
+              "2025Q2": {
+                "amount": "17500000",
+                "currency": "USD"
+              },
+              "2025Q3": {
+                "amount": "17500000",
+                "currency": "USD"
+              },
+              "2025Q4": {
+                "amount": "18000000",
+                "currency": "USD"
+              }
+            },
+            "availability_dates": {
+              "2025Q1": "2025-05-06",
+              "2025Q2": "2025-08-06",
+              "2025Q3": "2025-11-05",
+              "2025Q4": "2026-02-05"
+            },
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "debt": {
+            "node_id": "debt",
+            "node_type": "value",
+            "values": {
+              "2025Q1": {
+                "amount": "336000000",
+                "currency": "USD"
+              },
+              "2025Q2": {
+                "amount": "336000000",
+                "currency": "USD"
+              },
+              "2025Q3": {
+                "amount": "336000000",
+                "currency": "USD"
+              },
+              "2025Q4": {
+                "amount": "336000000",
+                "currency": "USD"
+              }
+            },
+            "availability_dates": {
+              "2025Q1": "2025-05-06",
+              "2025Q2": "2025-08-06",
+              "2025Q3": "2025-11-05",
+              "2025Q4": "2026-02-05"
+            },
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "ttm_ebitda": {
+            "node_id": "ttm_ebitda",
+            "node_type": "calculated",
+            "formula_text": "ttm(ebitda)",
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "leverage": {
+            "node_id": "leverage",
+            "node_type": "calculated",
+            "formula_text": "debt / ttm_ebitda",
+            "value_type": {
+              "type": "scalar"
+            }
+          }
+        },
+        "source_snapshot": "Alder filings / 2026-02-15",
+        "schema_version": 1
+      },
+      "Spruce": {
+        "id": "Spruce",
+        "periods": {
+          "calendar": "gregorian",
+          "periods": [
+            {
+              "id": "2025Q1",
+              "start": "2025-01-01",
+              "end": "2025-04-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q2",
+              "start": "2025-04-01",
+              "end": "2025-07-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q3",
+              "start": "2025-07-01",
+              "end": "2025-10-01",
+              "is_actual": true
+            },
+            {
+              "id": "2025Q4",
+              "start": "2025-10-01",
+              "end": "2026-01-01",
+              "is_actual": true
+            }
+          ]
+        },
+        "nodes": {
+          "ebitda": {
+            "node_id": "ebitda",
+            "node_type": "value",
+            "values": {
+              "2025Q1": {
+                "amount": "23000000",
+                "currency": "USD"
+              },
+              "2025Q2": {
+                "amount": "24000000",
+                "currency": "USD"
+              },
+              "2025Q3": {
+                "amount": "24000000",
+                "currency": "USD"
+              },
+              "2025Q4": {
+                "amount": "24000000",
+                "currency": "USD"
+              }
+            },
+            "availability_dates": {
+              "2025Q1": "2025-05-06",
+              "2025Q2": "2025-08-06",
+              "2025Q3": "2025-11-05",
+              "2025Q4": "2026-02-05"
+            },
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "debt": {
+            "node_id": "debt",
+            "node_type": "value",
+            "values": {
+              "2025Q1": {
+                "amount": "285000000",
+                "currency": "USD"
+              },
+              "2025Q2": {
+                "amount": "285000000",
+                "currency": "USD"
+              },
+              "2025Q3": {
+                "amount": "285000000",
+                "currency": "USD"
+              },
+              "2025Q4": {
+                "amount": "285000000",
+                "currency": "USD"
+              }
+            },
+            "availability_dates": {
+              "2025Q1": "2025-05-06",
+              "2025Q2": "2025-08-06",
+              "2025Q3": "2025-11-05",
+              "2025Q4": "2026-02-05"
+            },
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "ttm_ebitda": {
+            "node_id": "ttm_ebitda",
+            "node_type": "calculated",
+            "formula_text": "ttm(ebitda)",
+            "value_type": {
+              "type": "monetary",
+              "currency": "USD"
+            }
+          },
+          "leverage": {
+            "node_id": "leverage",
+            "node_type": "calculated",
+            "formula_text": "debt / ttm_ebitda",
+            "value_type": {
+              "type": "scalar"
+            }
+          }
+        },
+        "source_snapshot": "Spruce filings / 2026-02-15",
+        "schema_version": 1
+      }
+    },
+    "watchlist": {
+      "maximum_filing_age": 60,
+      "minimum_headroom": 0.1,
+      "flags": [
+        "weak_cash_conversion"
+      ]
+    }
+  },
+  "cash_plan": {
+    "model": {
+      "id": "juniper-cash-plan",
+      "periods": {
+        "calendar": "gregorian",
+        "periods": [
+          {
+            "id": "2026Q1",
+            "start": "2026-01-01",
+            "end": "2026-04-01",
+            "is_actual": false
+          }
+        ]
+      },
+      "nodes": {
+        "ebitda": {
+          "node_id": "ebitda",
+          "node_type": "value",
+          "values": {
+            "2026Q1": 100000000.0
+          },
+          "value_type": {
+            "type": "scalar"
+          }
+        },
+        "late_collections": {
+          "node_id": "late_collections",
+          "node_type": "value",
+          "values": {
+            "2026Q1": 6000000.0
+          },
+          "value_type": {
+            "type": "scalar"
+          }
+        },
+        "headroom_february": {
+          "node_id": "headroom_february",
+          "node_type": "calculated",
+          "formula_text": "10000000 + 0.25 * ebitda - 35000000",
+          "value_type": {
+            "type": "scalar"
+          }
+        },
+        "headroom_revised": {
+          "node_id": "headroom_revised",
+          "node_type": "calculated",
+          "formula_text": "headroom_february + late_collections",
+          "value_type": {
+            "type": "scalar"
+          }
+        }
+      },
+      "source_snapshot": "March cash plan / 2026-02-15",
+      "schema_version": 1
+    },
+    "february": {
+      "goal": {
+        "driver": {
+          "kind": "cell",
+          "node": "ebitda",
+          "period": "2026Q1"
+        },
+        "target": {
+          "kind": "cell",
+          "node": "headroom_february",
+          "period": "2026Q1"
+        },
+        "target_value": 0.0,
+        "target_tolerance": 0.01,
+        "driver_tolerance": 0.01,
+        "max_iterations": 100,
+        "search": {
+          "kind": "bracket",
+          "lower": 60000000.0,
+          "upper": 140000000.0
+        },
+        "as_of": "2026-02-15",
+        "observed_through": "2026-02-15",
+        "update_model": false
+      },
+      "downside": {
+        "obligor_id": "Juniper Packaging",
+        "as_of": "2026-02-15",
+        "currency": "USD",
+        "leverage_limit": 5,
+        "facilities": [
+          {
+            "facility_id": "A",
+            "tranche_id": "senior",
+            "rank": 0,
+            "drawn": 8000000,
+            "undrawn": 0,
+            "ccf": 0.5,
+            "lgd": 0.4
+          }
+        ],
+        "base": {
+          "run_id": "base",
+          "pd": 0.025,
+          "estate": 8000000,
+          "periods": [
+            {
+              "date": "2026-03-31",
+              "debt": 400000000,
+              "ebitda": 100000000,
+              "cash_available": 35000000,
+              "cash_due": 10000000,
+              "principal_due": 30000000,
+              "refinancing": 5000000
+            }
+          ]
+        },
+        "downside": {
+          "run_id": "downside",
+          "pd": 0.05,
+          "estate": 7600000,
+          "periods": [
+            {
+              "date": "2026-03-31",
+              "debt": 400000000,
+              "ebitda": 90000000,
+              "cash_available": 32500000,
+              "cash_due": 10000000,
+              "principal_due": 30000000,
+              "refinancing": 5000000
+            }
+          ]
+        },
+        "severe": {
+          "run_id": "severe",
+          "pd": 0.1,
+          "estate": 7200000,
+          "periods": [
+            {
+              "date": "2026-03-31",
+              "debt": 400000000,
+              "ebitda": 78000000,
+              "cash_available": 29500000,
+              "cash_due": 10000000,
+              "principal_due": 30000000,
+              "refinancing": 5000000
+            }
+          ]
+        }
+      }
+    },
+    "revised": {
+      "goal": {
+        "driver": {
+          "kind": "cell",
+          "node": "ebitda",
+          "period": "2026Q1"
+        },
+        "target": {
+          "kind": "cell",
+          "node": "headroom_revised",
+          "period": "2026Q1"
+        },
+        "target_value": 0.0,
+        "target_tolerance": 0.01,
+        "driver_tolerance": 0.01,
+        "max_iterations": 100,
+        "search": {
+          "kind": "bracket",
+          "lower": 60000000.0,
+          "upper": 140000000.0
+        },
+        "as_of": "2026-02-15",
+        "observed_through": "2026-02-15",
+        "update_model": false
+      },
+      "downside": {
+        "obligor_id": "Juniper Packaging",
+        "as_of": "2026-02-15",
+        "currency": "USD",
+        "leverage_limit": 5,
+        "facilities": [
+          {
+            "facility_id": "A",
+            "tranche_id": "senior",
+            "rank": 0,
+            "drawn": 8000000,
+            "undrawn": 0,
+            "ccf": 0.5,
+            "lgd": 0.4
+          }
+        ],
+        "base": {
+          "run_id": "base",
+          "pd": 0.025,
+          "estate": 8000000,
+          "periods": [
+            {
+              "date": "2026-03-31",
+              "debt": 400000000,
+              "ebitda": 100000000,
+              "cash_available": 41000000,
+              "cash_due": 10000000,
+              "principal_due": 30000000,
+              "refinancing": 5000000
+            }
+          ]
+        },
+        "downside": {
+          "run_id": "downside",
+          "pd": 0.05,
+          "estate": 7600000,
+          "periods": [
+            {
+              "date": "2026-03-31",
+              "debt": 400000000,
+              "ebitda": 90000000,
+              "cash_available": 38500000,
+              "cash_due": 10000000,
+              "principal_due": 30000000,
+              "refinancing": 5000000
+            }
+          ]
+        },
+        "severe": {
+          "run_id": "severe",
+          "pd": 0.1,
+          "estate": 7200000,
+          "periods": [
+            {
+              "date": "2026-03-31",
+              "debt": 400000000,
+              "ebitda": 78000000,
+              "cash_available": 35500000,
+              "cash_due": 10000000,
+              "principal_due": 30000000,
+              "refinancing": 5000000
+            }
+          ]
+        }
+      }
+    }
+  },
+  "proposed_downside": {
+    "obligor_id": "Juniper Packaging",
+    "as_of": "2026-02-15",
+    "currency": "USD",
+    "leverage_limit": 5,
+    "facilities": [
+      {
+        "facility_id": "A",
+        "tranche_id": "senior",
+        "rank": 0,
+        "drawn": 8000000,
+        "undrawn": 0,
+        "ccf": 0.5,
+        "lgd": 0.4
+      },
+      {
+        "facility_id": "B",
+        "tranche_id": "second_loan",
+        "rank": 0,
+        "drawn": 1250000,
+        "undrawn": 0,
+        "ccf": 0.5,
+        "lgd": 0.4
+      }
+    ],
+    "base": {
+      "run_id": "base",
+      "pd": 0.025,
+      "estate": 9250000,
+      "periods": [
+        {
+          "date": "2026-03-31",
+          "debt": 400000000,
+          "ebitda": 100000000,
+          "cash_available": 35000000,
+          "cash_due": 10000000,
+          "principal_due": 30000000,
+          "refinancing": 5000000
+        }
+      ]
+    },
+    "downside": {
+      "run_id": "downside",
+      "pd": 0.05,
+      "estate": 8787500,
+      "periods": [
+        {
+          "date": "2026-03-31",
+          "debt": 400000000,
+          "ebitda": 80000000,
+          "cash_available": 30000000,
+          "cash_due": 10000000,
+          "principal_due": 30000000,
+          "refinancing": 5000000
+        }
+      ]
+    },
+    "severe": {
+      "run_id": "severe",
+      "pd": 0.1,
+      "estate": 8325000,
+      "periods": [
+        {
+          "date": "2026-03-31",
+          "debt": 400000000,
+          "ebitda": 79000000,
+          "cash_available": 5000000,
+          "cash_due": 10000000,
+          "principal_due": 30000000,
+          "refinancing": 5000000
+        }
+      ]
+    }
+  },
+  "repricing": {
+    "instrument": {
+      "schema": "finstack_quant.instrument/1",
+      "instrument": {
+        "type": "term_loan",
+        "spec": {
+          "id": "B",
+          "currency": "USD",
+          "notional_limit": {
+            "amount": "1500000",
+            "currency": "USD"
+          },
+          "issue_date": "2025-11-14",
+          "maturity": "2028-11-15",
+          "rate": {
+            "fixed": {
+              "rate": 0.08
+            }
+          },
+          "frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "quote_compounding": {
+            "periodic": 4
+          },
+          "day_count": "act_360",
+          "yield_basis": "act_360",
+          "business_day_convention": "modified_following",
+          "calendar_id": null,
+          "stub": "short_front",
+          "discount_curve_id": "USD-OIS",
+          "credit_curve_id": "JUNIPER-HZD",
+          "amortization": "none",
+          "coupon_type": "cash",
+          "upfront_fee": null,
+          "ddtl": null,
+          "covenants": null,
+          "oid_eir": null,
+          "call_schedule": null,
+          "settlement_days": 2,
+          "attributes": {}
+        }
+      }
+    },
+    "market": {
+      "schema_version": 1,
+      "curves": [
+        {
+          "type": "hazard",
+          "id": "JUNIPER-HZD",
+          "base": "2026-02-15",
+          "day_count": "act_360",
+          "recovery_rate": 0.6,
+          "knot_points": [
+            [
+              0.8555555555555555,
+              0.16209860062420847
+            ],
+            [
+              2.886111111111111,
+              0.16212385842714974
+            ],
+            [
+              4.913888888888889,
+              0.1621230484132368
+            ]
+          ],
+          "issuer": "JUNIPER",
+          "seniority": "senior",
+          "currency": "USD",
+          "hazard_calibration": {
+            "hazard_params": {
+              "base_date": "2026-02-15",
+              "currency": "USD",
+              "curve_id": "JUNIPER-HZD",
+              "discount_curve_id": "USD-OIS",
+              "entity": "JUNIPER",
+              "method": "bootstrap",
+              "notional": 1.0,
+              "recovery_rate": 0.6,
+              "seniority": "senior"
+            },
+            "calibration_inputs": [
+              {
+                "quote": {
+                  "convention": {
+                    "currency": "USD",
+                    "doc_clause": "isda_na"
+                  },
+                  "entity": "JUNIPER",
+                  "id": "JUNIPER-CDS-1Y",
+                  "pillar": {
+                    "tenor": {
+                      "count": 1,
+                      "unit": "years"
+                    }
+                  },
+                  "recovery_rate": 0.6,
+                  "spread_bp": 650.0,
+                  "type": "cds_par_spread"
+                },
+                "pillar_date": "2026-12-20",
+                "pillar_time": 0.8555555555555555
+              },
+              {
+                "quote": {
+                  "convention": {
+                    "currency": "USD",
+                    "doc_clause": "isda_na"
+                  },
+                  "entity": "JUNIPER",
+                  "id": "JUNIPER-CDS-3Y",
+                  "pillar": {
+                    "tenor": {
+                      "count": 3,
+                      "unit": "years"
+                    }
+                  },
+                  "recovery_rate": 0.6,
+                  "spread_bp": 650.0,
+                  "type": "cds_par_spread"
+                },
+                "pillar_date": "2028-12-20",
+                "pillar_time": 2.886111111111111
+              },
+              {
+                "quote": {
+                  "convention": {
+                    "currency": "USD",
+                    "doc_clause": "isda_na"
+                  },
+                  "entity": "JUNIPER",
+                  "id": "JUNIPER-CDS-5Y",
+                  "pillar": {
+                    "tenor": {
+                      "count": 5,
+                      "unit": "years"
+                    }
+                  },
+                  "recovery_rate": 0.6,
+                  "spread_bp": 650.0,
+                  "type": "cds_par_spread"
+                },
+                "pillar_date": "2030-12-20",
+                "pillar_time": 4.913888888888889
+              }
+            ],
+            "spread_risk_inputs": [
+              {
+                "quote": {
+                  "convention": {
+                    "currency": "USD",
+                    "doc_clause": "isda_na"
+                  },
+                  "entity": "JUNIPER",
+                  "id": "JUNIPER-CDS-1Y",
+                  "pillar": {
+                    "tenor": {
+                      "count": 1,
+                      "unit": "years"
+                    }
+                  },
+                  "recovery_rate": 0.6,
+                  "spread_bp": 650.0,
+                  "type": "cds_par_spread"
+                },
+                "pillar_date": "2026-12-20",
+                "pillar_time": 0.8555555555555555
+              },
+              {
+                "quote": {
+                  "convention": {
+                    "currency": "USD",
+                    "doc_clause": "isda_na"
+                  },
+                  "entity": "JUNIPER",
+                  "id": "JUNIPER-CDS-3Y",
+                  "pillar": {
+                    "tenor": {
+                      "count": 3,
+                      "unit": "years"
+                    }
+                  },
+                  "recovery_rate": 0.6,
+                  "spread_bp": 650.0,
+                  "type": "cds_par_spread"
+                },
+                "pillar_date": "2028-12-20",
+                "pillar_time": 2.886111111111111
+              },
+              {
+                "quote": {
+                  "convention": {
+                    "currency": "USD",
+                    "doc_clause": "isda_na"
+                  },
+                  "entity": "JUNIPER",
+                  "id": "JUNIPER-CDS-5Y",
+                  "pillar": {
+                    "tenor": {
+                      "count": 5,
+                      "unit": "years"
+                    }
+                  },
+                  "recovery_rate": 0.6,
+                  "spread_bp": 650.0,
+                  "type": "cds_par_spread"
+                },
+                "pillar_date": "2030-12-20",
+                "pillar_time": 4.913888888888889
+              }
+            ],
+            "calibration_config": {
+              "compute_diagnostics": false,
+              "discount_curve": {
+                "bootstrap_seed_global_solve": true,
+                "df_hard_max": 1000000.0,
+                "df_hard_min": 1e-12,
+                "jacobian_step_size": 1e-06,
+                "min_scan_grid_points": 20,
+                "scan_grid_points": 48,
+                "scan_grid_step": 0.0001,
+                "validation_tolerance": 1e-08,
+                "weighting_scheme": "sqrt_time"
+              },
+              "fail_on_bad_fit": true,
+              "forward_curve": {
+                "validation_tolerance": 1e-08,
+                "weighting_scheme": "sqrt_time"
+              },
+              "hazard_curve": {
+                "hazard_hard_max": 10.0,
+                "hazard_hard_min": 0.0,
+                "validation_tolerance": 1e-08,
+                "weighting_scheme": "sqrt_time"
+              },
+              "inflation_curve": {
+                "cpi_hard_max": 10000.0,
+                "cpi_hard_min": 1.0,
+                "validation_tolerance": 1e-08,
+                "weighting_scheme": "sqrt_time"
+              },
+              "rate_bounds": {
+                "max_rate": 0.5,
+                "min_rate": -0.02
+              },
+              "rate_bounds_policy": "auto_currency",
+              "solver": {
+                "max_iterations": 100,
+                "tolerance": 1e-12
+              },
+              "use_parallel": false,
+              "validation": {
+                "allow_negative_rates": false,
+                "check_arbitrage": true,
+                "check_forward_positivity": true,
+                "check_monotonicity": true,
+                "max_cpi_growth": 0.5,
+                "max_forward_rate": 0.5,
+                "max_fwd_inflation": 0.5,
+                "max_hazard_rate": null,
+                "max_volatility": 5.0,
+                "min_cpi_growth": -0.1,
+                "min_forward_rate": -0.01,
+                "min_fwd_inflation": -0.2,
+                "minimum_lgd_for_hazard_guess": 1e-06,
+                "recovery_rate_abs_tolerance": 1e-12,
+                "tolerance": 1e-10
+              },
+              "validation_mode": "error",
+              "vol_surface": {
+                "validation_tolerance": 0.001
+              }
+            }
+          },
+          "fx_policy": null
+        },
+        {
+          "type": "discount",
+          "id": "USD-OIS",
+          "base": "2026-02-15",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              0.25205479452054796,
+              0.9949144585695792
+            ],
+            [
+              1.0191780821917809,
+              0.9797472622840299
+            ],
+            [
+              3.021917808219178,
+              0.9411390525059744
+            ],
+            [
+              5.016438356164383,
+              0.9041994409611848
+            ]
+          ],
+          "interp_style": "log_linear",
+          "extrapolation": "extend",
+          "rate_calibration": {
+            "execution": {
+              "bindings": [
+                {
+                  "quote_id": "USD-OIS-3M",
+                  "pillar_date": "2026-05-18",
+                  "pillar_time": 0.25205479452054796
+                },
+                {
+                  "quote_id": "USD-OIS-1Y",
+                  "pillar_date": "2027-02-22",
+                  "pillar_time": 1.0191780821917809
+                },
+                {
+                  "quote_id": "USD-OIS-3Y",
+                  "pillar_date": "2029-02-22",
+                  "pillar_time": 3.021917808219178
+                },
+                {
+                  "quote_id": "USD-OIS-5Y",
+                  "pillar_date": "2031-02-20",
+                  "pillar_time": 5.016438356164383
+                }
+              ],
+              "step_params": {
+                "base_date": "2026-02-15",
+                "conventions": {
+                  "curve_day_count": null,
+                  "ois_compounding": null
+                },
+                "currency": "USD",
+                "curve_id": "USD-OIS",
+                "extrapolation": "extend",
+                "interpolation": "log_linear",
+                "kind": "discount",
+                "method": "bootstrap",
+                "overnight_projection": {
+                  "index_id": "USD-SOFR-OIS",
+                  "projection_curve_id": "USD-OIS"
+                },
+                "pricing_forward_id": null
+              },
+              "calibration_config": {
+                "compute_diagnostics": false,
+                "discount_curve": {
+                  "bootstrap_seed_global_solve": true,
+                  "df_hard_max": 1000000.0,
+                  "df_hard_min": 1e-12,
+                  "jacobian_step_size": 1e-06,
+                  "min_scan_grid_points": 20,
+                  "scan_grid_points": 48,
+                  "scan_grid_step": 0.0001,
+                  "validation_tolerance": 1e-08,
+                  "weighting_scheme": "sqrt_time"
+                },
+                "fail_on_bad_fit": true,
+                "forward_curve": {
+                  "validation_tolerance": 1e-08,
+                  "weighting_scheme": "sqrt_time"
+                },
+                "hazard_curve": {
+                  "hazard_hard_max": 10.0,
+                  "hazard_hard_min": 0.0,
+                  "validation_tolerance": 1e-08,
+                  "weighting_scheme": "sqrt_time"
+                },
+                "inflation_curve": {
+                  "cpi_hard_max": 10000.0,
+                  "cpi_hard_min": 1.0,
+                  "validation_tolerance": 1e-08,
+                  "weighting_scheme": "sqrt_time"
+                },
+                "rate_bounds": {
+                  "max_rate": 0.5,
+                  "min_rate": -0.02
+                },
+                "rate_bounds_policy": "auto_currency",
+                "solver": {
+                  "max_iterations": 100,
+                  "tolerance": 1e-12
+                },
+                "use_parallel": false,
+                "validation": {
+                  "allow_negative_rates": false,
+                  "check_arbitrage": true,
+                  "check_forward_positivity": true,
+                  "check_monotonicity": true,
+                  "max_cpi_growth": 0.5,
+                  "max_forward_rate": 0.5,
+                  "max_fwd_inflation": 0.5,
+                  "max_hazard_rate": null,
+                  "max_volatility": 5.0,
+                  "min_cpi_growth": -0.1,
+                  "min_forward_rate": -0.01,
+                  "min_fwd_inflation": -0.2,
+                  "minimum_lgd_for_hazard_guess": 1e-06,
+                  "recovery_rate_abs_tolerance": 1e-12,
+                  "tolerance": 1e-10
+                },
+                "validation_mode": "error",
+                "vol_surface": {
+                  "validation_tolerance": 0.001
+                }
+              },
+              "accepted": true
+            },
+            "currency": "USD",
+            "method": "bootstrap",
+            "curve_day_count": "act_365f",
+            "ois_compounding": null,
+            "role": {
+              "linked_overnight": {
+                "discount_curve_id": "USD-OIS",
+                "projection_curve_id": "USD-OIS",
+                "index_id": "USD-SOFR-OIS"
+              }
+            },
+            "quotes": [
+              {
+                "deposit": {
+                  "index_id": "USD-SOFR-OIS",
+                  "pillar": {
+                    "tenor": {
+                      "count": 3,
+                      "unit": "months"
+                    }
+                  },
+                  "rate": 0.02
+                }
+              },
+              {
+                "swap": {
+                  "index_id": "USD-SOFR-OIS",
+                  "pillar": {
+                    "tenor": {
+                      "count": 1,
+                      "unit": "years"
+                    }
+                  },
+                  "rate": 0.02,
+                  "spread_decimal": null
+                }
+              },
+              {
+                "swap": {
+                  "index_id": "USD-SOFR-OIS",
+                  "pillar": {
+                    "tenor": {
+                      "count": 3,
+                      "unit": "years"
+                    }
+                  },
+                  "rate": 0.02,
+                  "spread_decimal": null
+                }
+              },
+              {
+                "swap": {
+                  "index_id": "USD-SOFR-OIS",
+                  "pillar": {
+                    "tenor": {
+                      "count": 5,
+                      "unit": "years"
+                    }
+                  },
+                  "rate": 0.02,
+                  "spread_decimal": null
+                }
+              }
+            ]
+          },
+          "fx_policy": null
+        }
+      ],
+      "overnight_projections": {
+        "USD-OIS": {
+          "index_id": "USD-SOFR-OIS",
+          "projection_curve_id": "USD-OIS"
+        }
+      },
+      "fx": null,
+      "surfaces": [],
+      "prices": {},
+      "series": [],
+      "inflation_indices": [],
+      "dividends": [],
+      "credit_indices": [],
+      "fx_delta_vol_surfaces": [],
+      "vol_cubes": [],
+      "hierarchy": null
+    },
+    "hold": {
+      "id": "hold-12m",
+      "name": null,
+      "description": null,
+      "operations": [
+        {
+          "kind": "time_roll_forward",
+          "period": "12M",
+          "apply_shocks": true,
+          "roll_mode": "business_days"
+        }
+      ],
+      "priority": 0,
+      "resolution_mode": "most_specific_wins"
+    },
+    "stress": {
+      "id": "spreads-double",
+      "name": null,
+      "description": null,
+      "operations": [
+        {
+          "kind": "curve_parallel_bp",
+          "curve_kind": "par_cds",
+          "curve_id": "JUNIPER-HZD",
+          "discount_curve_id": "USD-OIS",
+          "bp": 650.0
+        }
+      ],
+      "priority": 0,
+      "resolution_mode": "most_specific_wins"
+    }
+  },
+  "credit_policies": {
+    "incumbent": {
+      "B": 2000000
+    },
+    "realized": {
+      "A": -0.02,
+      "B": -0.03,
+      "C": 0.055
+    }
   }
 }

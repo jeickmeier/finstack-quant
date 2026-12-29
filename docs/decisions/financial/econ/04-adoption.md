@@ -1,6 +1,8 @@
 # ECON-004 · Cohort and event-time treatment effects
 
-**Decision status** — Draft, acceptance pending.
+**Decision status** — Accepted 2026-12-29. The owner approved the record as
+built, including null standard errors and bounds for a cell with one treated
+or one control entity.
 
 **Implementation status** — Observed in [`did`](../../../../finstack-quant/econ/src/causal/did.rs).
 

@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_allocation.schema.json",
-      "bytes": 31902,
+      "bytes": 31964,
       "kind": "output",
       "path": "schemas/portfolio/1/credit_allocation.schema.json",
       "summary": "Single credit ticket and independently checked post-trade balances.",
@@ -62,6 +62,24 @@
       "summary": "Dated funded credit book, eligible facilities and hard allocation limits.",
       "title": "CreditAllocationSpec",
       "type_name": "CreditAllocationSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_policies.schema.json",
+      "bytes": 34729,
+      "kind": "output",
+      "path": "schemas/portfolio/1/credit_policies.schema.json",
+      "summary": "The recommended credit ticket beside no trade, equal amounts and the incumbent policy.",
+      "title": "CreditPolicies",
+      "type_name": "CreditPolicies"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_policies_spec.schema.json",
+      "bytes": 30127,
+      "kind": "input",
+      "path": "schemas/portfolio/1/credit_policies_spec.schema.json",
+      "summary": "One credit opportunity set with an optional incumbent policy and realized returns.",
+      "title": "CreditPoliciesSpec",
+      "type_name": "CreditPoliciesSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_vol_report.schema.json",

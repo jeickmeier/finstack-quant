@@ -8,8 +8,9 @@ use crate::{
     CombinationResult, CombinationSpec, ConditionalVarFit, ConditionalVarSpec, DriverSpliceSpec,
     DynamicFactorSpec, ExplanationSpec, FactorAggregation, FactorNowcastSpec, FactorRelease,
     FactorSeries, FiscalPeriod, ForecastComponent, ForecastOutcome, MonthlyRelease, NewsSpec,
-    NowcastFit, NowcastSpec, Release, Restriction, Scenario, SimulationSpec, ardl,
-    combine_forecasts, conditional_var, nowcast, predict_ardl, simulate_ardl,
+    NowcastFit, NowcastSpec, Release, ReleaseRow, ReleasesAsOfSpec, Restriction, Scenario,
+    SimulationSpec, ardl, combine_forecasts, conditional_var, nowcast, predict_ardl,
+    releases_as_of, simulate_ardl,
 };
 use finstack_quant_core::Result;
 
@@ -145,6 +146,37 @@ pub(super) fn driver_splice_spec() -> Result<DriverSpliceSpec> {
         end: path.first + 1,
         path,
     })
+}
+
+pub(super) fn releases_as_of_spec() -> ReleasesAsOfSpec {
+    let release = |id: &str, available, value| Release {
+        id: id.into(),
+        entity: "macro".into(),
+        name: "output".into(),
+        period: 8101,
+        period_end: 20269,
+        available,
+        value,
+    };
+    ReleasesAsOfSpec {
+        releases: vec![
+            release("output-first", 20292, 0.010),
+            release("output-revised", 20320, 0.012),
+        ],
+        entity: "macro".into(),
+        names: vec!["output".into(), "cost".into()],
+        last: 8101,
+        cutoff: 20320,
+    }
+}
+
+pub(super) fn release_row() -> Result<ReleaseRow> {
+    releases_as_of(&releases_as_of_spec())?
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Internal("example archive has no visible release".into())
+        })
 }
 
 pub(super) fn combination_spec() -> CombinationSpec {

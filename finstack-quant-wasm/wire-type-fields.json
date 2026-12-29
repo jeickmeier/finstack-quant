@@ -126,6 +126,7 @@
     "weights_sum"
   ],
   "AllocationMode": [],
+  "AllocationPolicy": [],
   "AllocationSampleProvenance": [
     "currency",
     "cutoff",
@@ -2275,6 +2276,27 @@
     "threshold",
     "threshold_source"
   ],
+  "CovenantBridge": [
+    "after",
+    "before",
+    "change",
+    "covenant_id",
+    "denominator_effect",
+    "interaction",
+    "numerator_effect"
+  ],
+  "CovenantBridgeSide": [
+    "date",
+    "denominator",
+    "headroom",
+    "headroom_fraction",
+    "numerator",
+    "observed_through",
+    "outcome",
+    "period",
+    "ratio",
+    "threshold"
+  ],
   "CovenantConsequence": ["kind"],
   "CovenantCushionBinding": ["covenant_id", "denominator_node", "numerator_node"],
   "CovenantCushionRow": [
@@ -2440,6 +2462,7 @@
     "trade_cost",
     "turnover"
   ],
+  "CreditBreach": ["actual", "allowed", "key", "limit"],
   "CreditCalibrationConfig": [
     "allow_global_residual_proxy",
     "allow_unit_beta_proxy",
@@ -2649,7 +2672,10 @@
     "trade_cost"
   ],
   "CreditParams": ["credit_curve_id", "recovery_rate", "reference_entity"],
+  "CreditPolicies": ["as_of", "base_currency", "capital", "horizon_months", "policies"],
+  "CreditPoliciesSpec": ["allocation", "incumbent", "realized"],
   "CreditPolicy": ["config", "coverage_min_warn", "leverage_warn"],
+  "CreditPolicyResult": ["book", "breaches", "feasible", "policy", "realized_return"],
   "CreditRating": [],
   "CreditReferenceValue": ["amount", "date", "measure", "source_id"],
   "CreditScoreReport": ["grade", "result"],
@@ -2674,6 +2700,7 @@
     "measure",
     "total"
   ],
+  "CreditWatchlistSpec": ["as_of", "borrowers", "flags", "maximum_filing_age", "minimum_headroom"],
   "CreditXvaRow": [
     "contribution",
     "discount_factor",
@@ -3143,6 +3170,7 @@
     "term",
     "trade_date"
   ],
+  "DownsideConstraint": [],
   "DownsideExposure": ["committed", "ead", "facility", "loss_at_default"],
   "DownsideFacility": ["ccf", "drawn", "facility_id", "lgd", "rank", "tranche_id", "undrawn"],
   "DownsidePath": [
@@ -3150,6 +3178,7 @@
     "expected_loss",
     "first_breach",
     "first_cash_shortfall",
+    "first_constraint",
     "first_maturity_gap",
     "first_unavailable_leverage",
     "pd",
@@ -4064,6 +4093,7 @@
   "FinstackConfig": ["extensions", "rounding", "tolerances"],
   "FinstackError": ["code", "kind", "name"],
   "FinstackErrorKind": [],
+  "FirstConstraint": ["status"],
   "FiscalConfig": ["start_day", "start_month"],
   "FiscalPeriod": ["period", "period_end"],
   "FitQuality": ["n_obs", "r_squared", "residual_std"],
@@ -7785,6 +7815,8 @@
   "Release": ["available", "entity", "id", "name", "period", "period_end", "value"],
   "ReleaseContribution": ["id", "impact", "previous_id", "surprise", "weight"],
   "ReleasePolicy": [],
+  "ReleaseRow": ["available", "ids", "period", "values"],
+  "ReleasesAsOfSpec": ["cutoff", "entity", "last", "names", "releases"],
   "RenewalSpec": [
     "downtime_periods",
     "free_rent_periods",
@@ -9548,6 +9580,20 @@
     "vol_surface_id"
   ],
   "WasmOwned": [],
+  "WatchReason": ["detail", "period", "status"],
+  "WatchStatus": [],
+  "WatchlistBorrower": ["covenants", "review"],
+  "WatchlistRow": [
+    "covenant_id",
+    "filed_period",
+    "filing_age",
+    "headroom",
+    "issuer",
+    "period",
+    "rank",
+    "reasons",
+    "status"
+  ],
   "Waterfall": ["coverage_rules", "currency", "tiers"],
   "WaterfallDistribution": [
     "coverage_tests",

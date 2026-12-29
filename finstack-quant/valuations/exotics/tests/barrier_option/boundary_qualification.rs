@@ -155,13 +155,17 @@ fn engines(case: &Case) -> &'static [ModelKey] {
     }
 }
 
-#[test]
-fn equity_barrier_engines_match_quantlib_on_beyond_and_adjacent_to_the_barrier() {
+/// Check every row of one barrier type against QuantLib. Each type has its own
+/// test: the simulated rows together are too slow for one coverage-build test.
+fn assert_engines_match_quantlib(barrier_type: BarrierType, expected_rows: usize) {
     let suite = suite();
-    assert_eq!(suite.cases.len(), 40);
     let mut checked = 0;
     let mut failures = Vec::new();
-    for case in &suite.cases {
+    for case in suite
+        .cases
+        .iter()
+        .filter(|case| case.barrier_type == barrier_type)
+    {
         let market = market(&suite, case.spot);
         let option = option(&suite, case);
         for &model in engines(case) {
@@ -181,8 +185,28 @@ fn equity_barrier_engines_match_quantlib_on_beyond_and_adjacent_to_the_barrier()
             }
         }
     }
-    assert_eq!(checked, 96);
+    assert_eq!(checked, expected_rows);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn equity_up_and_out_engines_match_quantlib_around_the_barrier() {
+    assert_engines_match_quantlib(BarrierType::UpAndOut, 30);
+}
+
+#[test]
+fn equity_up_and_in_engines_match_quantlib_around_the_barrier() {
+    assert_engines_match_quantlib(BarrierType::UpAndIn, 18);
+}
+
+#[test]
+fn equity_down_and_out_engines_match_quantlib_around_the_barrier() {
+    assert_engines_match_quantlib(BarrierType::DownAndOut, 30);
+}
+
+#[test]
+fn equity_down_and_in_engines_match_quantlib_around_the_barrier() {
+    assert_engines_match_quantlib(BarrierType::DownAndIn, 18);
 }
 
 #[test]
