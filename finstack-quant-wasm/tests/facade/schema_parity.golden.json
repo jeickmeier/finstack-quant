@@ -4489,7 +4489,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 150026
+            "bytes": 150111
           },
           {
             "path": "schemas/statements/1/taxonomy.schema.json",
@@ -9033,7 +9033,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/entity_recovery.schema.json",
             "type_name": "EntityRecovery",
             "kind": "output",
-            "bytes": 30112
+            "bytes": 30107
           },
           {
             "domain": "models",
@@ -10497,7 +10497,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 150026
+            "bytes": 150111
           },
           {
             "domain": "statements",
@@ -10641,7 +10641,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
             "type_name": "CreditDownside",
             "kind": "output",
-            "bytes": 51850
+            "bytes": 51902
           },
           {
             "domain": "statements_analytics",
