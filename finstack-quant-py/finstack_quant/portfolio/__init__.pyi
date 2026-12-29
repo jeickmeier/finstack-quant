@@ -85,6 +85,7 @@ from finstack_quant.portfolio._allocation import (
 )
 from finstack_quant.portfolio._credit_allocation import CreditAllocation as CreditAllocation
 from finstack_quant.portfolio._credit_allocation import credit_allocation as credit_allocation
+from finstack_quant.portfolio._credit_allocation import credit_policies as credit_policies
 from finstack_quant.portfolio._replay import (
     ReplayConfig as ReplayConfig,
     ReplayResult as ReplayResult,
@@ -285,6 +286,7 @@ __all__ = [
     "aggregate_metrics",
     "allocate_weights",
     "credit_allocation",
+    "credit_policies",
     "apply_scenario_and_revalue",
     "attribute_portfolio_pnl",
     "attribute_scenario_pnl",

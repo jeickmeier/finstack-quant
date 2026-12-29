@@ -281,6 +281,11 @@ class AllocationCovarianceProvenance(TypedDict):
     Symmetric `n × n` covariance matrix values in row-major nested-list form.
     """
 
+AllocationPolicy: TypeAlias = Literal["no_trade", "equal", "incumbent", "recommended"]
+"""
+Rule that sets the closing balances.
+"""
+
 class AllocationSampleProvenance(TypedDict):
     """
     Ordered return sample provenance required by `inverse_volatility`.
@@ -595,6 +600,28 @@ CreditAction: TypeAlias = Literal["buy", "hold", "trim", "pass"]
 """
 Direction of a single cash-funded decision.
 """
+
+class CreditBreach(TypedDict):
+    """
+    One limit that a book breaks.
+    """
+
+    actual: float
+    """
+    Amount in the book, in the units of the limit. Group caps use base currency.
+    """
+    allowed: float
+    """
+    Limit that applies, a floor for `cash_floor`, `min_funded` and `minimum_ticket`.
+    """
+    key: NotRequired[str | None]
+    """
+    Facility, parent, sector or grade concerned, absent for a whole-book limit.
+    """
+    limit: str
+    """
+    Mandate or facility field, for example `parent_cap` or `minimum_ticket`.
+    """
 
 class CreditContribution(TypedDict):
     """
@@ -3476,7 +3503,8 @@ class CreditBook(TypedDict):
 
     cash: float
     """
-    Uninvested base-currency capital before horizon P&L.
+    Uninvested base-currency capital before horizon P&L, negative when a
+    compared policy funds more than the capital.
     """
     committed: float
     """
@@ -3521,6 +3549,55 @@ class CreditBook(TypedDict):
     turnover: float
     """
     One-way traded principal divided by capital, excluding the cash leg.
+    """
+
+class CreditPoliciesSpec(TypedDict):
+    """
+    One credit opportunity set with an optional incumbent policy and realized returns.
+    """
+
+    allocation: CreditAllocationSpec
+    """
+    Opening book, candidates and mandate shared by every policy.
+    """
+    incumbent: NotRequired[dict[str, float] | None]
+    """
+    Closing funded balance by facility ID under the policy in use today, in
+    base currency. Facilities left out keep their opening balance. Omit the
+    map when there is no such policy.
+    """
+    realized: NotRequired[dict[str, float] | None]
+    """
+    Realized return by facility ID as a decimal fraction of closing funded
+    principal over the horizon. Include income, exit proceeds and credit
+    losses, net of funding and hedging, but exclude trade cost.
+    """
+
+class CreditPolicyResult(TypedDict):
+    """
+    One policy's book, the limits it breaks and its outcome.
+    """
+
+    book: CreditBook
+    """
+    Closing book, with expected profit after costs in `net_return`.
+    """
+    breaches: list[CreditBreach]
+    """
+    Every limit the book breaks.
+    """
+    feasible: bool
+    """
+    True when `breaches` is empty.
+    """
+    policy: AllocationPolicy
+    """
+    Rule that produced the book.
+    """
+    realized_return: NotRequired[float | None]
+    """
+    Realized profit after trade cost in base currency, including cash
+    earnings. Absent unless every funded facility has a realized return.
     """
 
 class CreditVolReportDict(TypedDict):
@@ -4247,6 +4324,32 @@ class CreditAllocationDict(TypedDict):
     position_id: str
     """
     Highest-ranked facility, including the evaluated name for a pass or hold.
+    """
+
+class CreditPolicies(TypedDict):
+    """
+    The recommended credit ticket beside no trade, equal amounts and the incumbent policy.
+    """
+
+    as_of: DateWire
+    """
+    Common decision and input date.
+    """
+    base_currency: Currency
+    """
+    Currency used for every amount.
+    """
+    capital: float
+    """
+    Funded capital including cash in base currency.
+    """
+    horizon_months: int
+    """
+    Common return horizon in months.
+    """
+    policies: list[CreditPolicyResult]
+    """
+    No trade, equal, incumbent (when supplied) and recommended, in that order.
     """
 
 class CsrQuoteDeltaDict(TypedDict):
@@ -5182,6 +5285,7 @@ __all__ = [
     "AggregatedMetric",
     "AllocationCovarianceProvenance",
     "AllocationDiagnostics",
+    "AllocationPolicy",
     "AllocationSampleProvenance",
     "AllocationSampleSummary",
     "AllocationScheme",
@@ -5221,12 +5325,16 @@ __all__ = [
     "CreditAllocation",
     "CreditAllocationSpec",
     "CreditBook",
+    "CreditBreach",
     "CreditCarryByLevel",
     "CreditCarryDecomposition",
     "CreditContribution",
     "CreditFactorAttribution",
     "CreditMandate",
     "CreditOpportunity",
+    "CreditPolicies",
+    "CreditPoliciesSpec",
+    "CreditPolicyResult",
     "CreditTicket",
     "CreditVolReport",
     "CrossFactorDetail",

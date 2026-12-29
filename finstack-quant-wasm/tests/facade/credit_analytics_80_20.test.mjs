@@ -355,6 +355,25 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
     assert.equal(rows[1].debt_paydown_required.amount, '100');
     const table = sa.covenantCushionsTable(rows);
     assert.equal(table.columns[0].data.values.length, 2);
+
+    // Leverage goes from 4.0x to 6.0x on debt alone, through the 5.0x maximum.
+    const binding = { covenant_id: 'max_lev', numerator_node: 'debt', denominator_node: 'ebitda' };
+    const side = (period) => ({ assessment, results: covRes, period });
+    const bridge = sa.covenantBridge(side('2025Q1'), side('2025Q2'), binding);
+    assert.deepEqual(
+      [bridge.change, bridge.numerator_effect, bridge.denominator_effect, bridge.interaction],
+      [2, 2, 0, 0]
+    );
+    assert.deepEqual([bridge.before.headroom, bridge.after.headroom], [1, -1]);
+    assert.deepEqual([bridge.before.outcome, bridge.after.outcome], ['passed', 'breached']);
+    assert.equal(bridge.after.numerator.amount, '600');
+    for (const [before, after, terms] of [
+      [side('2025Q1'), side('2025Q3'), binding],
+      [side('2025Q1'), side('2025Q2'), { covenant_id: 'max_lev' }],
+      [{ ...side('2025Q1'), extra: 1 }, side('2025Q2'), binding],
+    ]) {
+      assert.throws(() => sa.covenantBridge(before, after, terms), { kind: 'validation' });
+    }
   } finally {
     engine.free();
     market.free();

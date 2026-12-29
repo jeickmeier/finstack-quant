@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 import json
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -39,6 +40,7 @@ from finstack_quant.statements_analytics import (
     assess_statement_covenants,
     capital_structure_summary,
     compute_covenant_cushions,
+    covenant_bridge,
     credit_assessment,
     evaluate_lbo,
     evaluate_scenario_set,
@@ -49,6 +51,9 @@ from finstack_quant.statements_analytics import (
 )
 from finstack_quant.valuations.instruments import Bond, RevolvingCredit, TermLoan
 from tests.tests_typed_helpers import projection_curve
+
+if TYPE_CHECKING:
+    from finstack_quant._wire.statements_analytics import CovenantCushionBinding
 
 QUARTERS = ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
 
@@ -471,6 +476,28 @@ def test_slice5_market_sensitivity_scenarios_horizon_goal_seek_and_covenant_cush
     assert cushions[1].denominator_cushion_amount == Money(-20.0, "USD")
     assert cushions[1].equity_cure_required == Money(20.0, "USD")
     assert cushions[1].debt_paydown_required == Money(100.0, "USD")
+
+    # Leverage goes from 4.0x to 6.0x on debt alone, through the 5.0x maximum.
+    binding: CovenantCushionBinding = {
+        "covenant_id": "max_lev",
+        "numerator_node": "debt",
+        "denominator_node": "ebitda",
+    }
+    bridge = covenant_bridge(
+        before=(assessment, c_res, "2025Q1"),
+        after=(assessment, c_res, "2025Q2"),
+        binding=binding,
+    )
+    assert [bridge[key] for key in ("numerator_effect", "denominator_effect", "interaction")] == [2.0, 0.0, 0.0]
+    assert (bridge["change"], bridge["before"]["headroom"], bridge["after"]["headroom"]) == (2.0, 1.0, -1.0)
+    assert (bridge["before"]["outcome"], bridge["after"]["outcome"]) == ("passed", "breached")
+    assert bridge["after"]["numerator"] == {"amount": "600", "currency": "USD"}
+    with pytest.raises(ValueError, match="no assessment in 2025Q3"):
+        covenant_bridge((assessment, c_res, "2025Q1"), (assessment, c_res, "2025Q3"), binding)
+    with pytest.raises(ValueError, match="numerator_node"):
+        covenant_bridge((assessment, c_res, "2025Q1"), (assessment, c_res, "2025Q2"), {"covenant_id": "max_lev"})
+    with pytest.raises(TypeError):
+        covenant_bridge(assessment, (assessment, c_res, "2025Q2"), binding)  # type: ignore[arg-type]
 
 
 def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:

@@ -264,6 +264,183 @@ fn first_events_are_independent_and_dates_must_align() {
 }
 
 #[test]
+fn first_constraint_names_the_earliest_with_ties() {
+    use DownsideConstraint::{CashShortfall, CovenantBreach, MaturityGap};
+    let mut input = spec();
+    for path in [&mut input.base, &mut input.downside, &mut input.severe] {
+        path.periods.push(DownsidePeriod {
+            date: SECOND,
+            ..path.periods[0].clone()
+        });
+    }
+    // Base: senior cash uses go unpaid in March, leverage breaks in June.
+    let row = &mut input.base.periods[0];
+    (row.cash_available, row.principal_due, row.refinancing) = (8.0, 0.0, 0.0);
+    input.base.periods[1].ebitda = Some(75.0);
+    // Downside: leverage breaks in March, cash runs out in June.
+    input.downside.periods[0].ebitda = Some(75.0);
+    input.downside.periods[1].cash_available = 5.0;
+    let first = |input: &CreditDownsideSpec| {
+        let report = credit_downside(input).unwrap();
+        [report.base, report.downside, report.severe].map(|path| path.first_constraint)
+    };
+    let reached = |date, constraints: &[DownsideConstraint]| FirstConstraint::Reached {
+        date,
+        constraints: constraints.to_vec(),
+    };
+    assert_eq!(
+        first(&input),
+        [
+            reached(FIRST, &[CashShortfall]),
+            reached(FIRST, &[CovenantBreach]),
+            // Severe EBITDA of 79 is 1 below the boundary and 5 of cash
+            // leaves principal unpaid on the same date.
+            reached(FIRST, &[CovenantBreach, CashShortfall, MaturityGap]),
+        ]
+    );
+
+    // An untested ratio on or before the first event hides the order. A later
+    // one does not.
+    input.base.periods[0].ebitda = None;
+    input.downside.periods[1].ebitda = None;
+    input.severe.periods[0].ebitda = Some(100.0);
+    input.severe.periods[0].cash_available = 35.0;
+    input.severe.periods[1].ebitda = None;
+    let unavailable = |date| FirstConstraint::LeverageUnavailable { date };
+    assert_eq!(
+        first(&input),
+        [
+            unavailable(FIRST),
+            reached(FIRST, &[CovenantBreach]),
+            unavailable(SECOND)
+        ]
+    );
+    assert_eq!(
+        credit_downside(&spec()).unwrap().base.first_constraint,
+        FirstConstraint::None
+    );
+}
+
+#[test]
+fn cash_break_even_shows_whether_cash_or_the_covenant_fails_first() {
+    // Cash available is 60% of EBITDA less 25 of reserve needs, against 35 due
+    // after refinancing, so cash reaches zero at an EBITDA of 100.
+    let period = PeriodId::quarter(2026, 1).unwrap();
+    let mut builder = ModelBuilder::new("cash");
+    builder.source_snapshot("cash-fixture");
+    builder.periods("2026Q1..Q1", None).unwrap();
+    builder.value("ebitda", &[(period, AmountOrScalar::Scalar(120.0))]);
+    builder
+        .compute("cash_available", "0.6 * ebitda - 25")
+        .unwrap();
+    builder.compute("headroom", "cash_available - 35").unwrap();
+    let mut input = spec();
+    let solve = GoalSeekSpec {
+        driver: GoalSeekDriver::Cell {
+            node: "ebitda".into(),
+            period,
+        },
+        target: GoalSeekTarget::Cell {
+            node: "headroom".into(),
+            period,
+        },
+        target_value: AmountOrScalar::Scalar(0.0),
+        target_tolerance: AmountOrScalar::Scalar(1e-9),
+        driver_tolerance: 1e-10,
+        max_iterations: 100,
+        search: GoalSeekSearch::Bracket {
+            lower: 60.0,
+            upper: 140.0,
+        },
+        as_of: input.as_of,
+        observed_through: input.as_of,
+        update_model: false,
+    };
+    let model = builder.build().unwrap();
+    let solved = goal_seek(&model, &solve, &MarketContext::new()).unwrap();
+    assert!((solved.solved_value.value() - 100.0).abs() < 1e-8);
+
+    // Replay the break-even EBITDA and one unit less. At 5x the covenant
+    // allows 80, so cash fails first. At 3.9x it needs 102.56, so it is
+    // already broken where cash just holds.
+    let cases = [(100.0, 35.0), (99.0, 34.4)];
+    for (path, (earnings, cash)) in [&mut input.base, &mut input.downside]
+        .into_iter()
+        .zip(cases)
+    {
+        path.periods[0].ebitda = Some(earnings);
+        path.periods[0].cash_available = cash;
+    }
+    let reached = |constraints: &[DownsideConstraint]| FirstConstraint::Reached {
+        date: FIRST,
+        constraints: constraints.to_vec(),
+    };
+    use DownsideConstraint::{CashShortfall, CovenantBreach, MaturityGap};
+    let wide = credit_downside(&input).unwrap();
+    assert_eq!(wide.base.periods[0].cash_headroom, 0.0);
+    assert_eq!(wide.base.first_constraint, FirstConstraint::None);
+    assert!((wide.downside.periods[0].cash_shortfall - 0.6).abs() < 1e-12);
+    assert_eq!(
+        wide.downside.first_constraint,
+        reached(&[CashShortfall, MaturityGap])
+    );
+    input.leverage_limit = 3.9;
+    let tight = credit_downside(&input).unwrap();
+    assert_eq!(tight.base.periods[0].cash_headroom, 0.0);
+    assert_eq!(tight.base.first_constraint, reached(&[CovenantBreach]));
+}
+
+#[test]
+fn three_facilities_share_one_estate_by_rank() {
+    // Senior loan of 100 drawn and an undrawn revolver of 40 converted at
+    // 50% rank together, ahead of a junior loan of 50.
+    let mut input = spec();
+    let facility = |id: &str, rank, drawn, undrawn, lgd| DownsideFacility {
+        facility_id: id.into(),
+        tranche_id: id.into(),
+        rank,
+        drawn,
+        undrawn,
+        ccf: 0.5,
+        lgd: Some(lgd),
+    };
+    input.facilities = vec![
+        facility("senior", 0, 100.0, 0.0, 0.25),
+        facility("revolver", 0, 0.0, 40.0, 0.25),
+        facility("junior", 1, 50.0, 0.0, 0.8),
+    ];
+    input.base.estate = Some(150.0);
+    input.downside.estate = Some(90.0);
+    let result = credit_downside(&input).unwrap();
+    assert_eq!(
+        (result.funded, result.committed, result.ead),
+        (150.0, 190.0, 170.0)
+    );
+    // Worked by hand. 150 repays 120 of senior claims and 30 of junior. 90
+    // covers 75% of the senior claims.
+    let paid = |path: &DownsidePath| {
+        let recovery = path.recovery.as_ref().unwrap();
+        ["senior", "revolver", "junior"].map(|id| {
+            let row = recovery.allocations.iter().find(|a| a.id == id).unwrap();
+            row.total_recovery
+        })
+    };
+    assert_eq!(paid(&result.base), [100.0, 20.0, 30.0]);
+    assert_eq!(paid(&result.downside), [75.0, 15.0, 0.0]);
+    assert_eq!(paid(&result.severe), [0.0, 0.0, 0.0]);
+    // 2% of 25 + 5 + 40.
+    assert!((result.base.expected_loss.unwrap() - 1.4).abs() < 1e-12);
+
+    input.facilities[2].lgd = None;
+    input.base.estate = None;
+    let partial = credit_downside(&input).unwrap();
+    assert_eq!(partial.facilities[2].loss_at_default, None);
+    assert_eq!(partial.base.expected_loss, None);
+    assert!(partial.base.recovery.is_none());
+    assert_eq!(paid(&partial.downside), [75.0, 15.0, 0.0]);
+}
+
+#[test]
 fn exactly_covered_payments_leave_positive_zero_headroom() {
     // Downside path: cash 35 plus refinancing 5 meets 10 due and 30 principal.
     let result = credit_downside(&spec()).unwrap();

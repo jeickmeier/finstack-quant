@@ -16,6 +16,7 @@ from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, Fut
 from finstack_quant.reporting.accessors import StatementCovenantAssessmentPlots
 from finstack_quant.statements import FinancialModelSpec, StatementResult
 from finstack_quant._wire.statements_analytics import (
+    CovenantBridge,
     CovenantCushionBinding,
     CovenantObservationBinding,
     RunProvenance,
@@ -1301,5 +1302,88 @@ def covenant_cushions_table(rows: Sequence[CovenantCushionRow]) -> ArrowTable:
     >>> rows = compute_covenant_cushions(assess_statement_covenants(engine, model, res, spec), res)
     >>> covenant_cushions_table(rows).num_rows
     1
+    """
+    ...
+
+def covenant_bridge(
+    before: tuple[StatementCovenantAssessment, StatementResult, str],
+    after: tuple[StatementCovenantAssessment, StatementResult, str],
+    binding: CovenantCushionBinding,
+) -> CovenantBridge:
+    """Split the change in one covenant ratio between two assessments.
+
+    Compare two quarters of one statement run, or one quarter as first filed
+    and as restated by running the statement at two publication cutoffs. With
+    numerator ``n`` and denominator ``d``, the numerator effect is
+    ``(n1 - n0) / d0``, the denominator effect is ``n0 * (1/d1 - 1/d0)`` and the
+    interaction is ``(n1 - n0) * (1/d1 - 1/d0)``.
+
+    Parameters
+    ----------
+    before : tuple[StatementCovenantAssessment, StatementResult, str]
+        Earlier side as the assessment, the statement results behind it and the
+        assessed period label, for example ``"2025Q3"``.
+    after : tuple[StatementCovenantAssessment, StatementResult, str]
+        Later side in the same form.
+    binding : CovenantCushionBinding
+        Covenant ID with both ``numerator_node`` and ``denominator_node``. The
+        nodes hold money in one currency and their quotient is the tested ratio.
+
+    Returns
+    -------
+    CovenantBridge
+        Dictionary with the covenant ID, both tests with their components,
+        thresholds and headroom, and ``change``, ``numerator_effect``,
+        ``denominator_effect`` and ``interaction`` in turns of the ratio. The
+        three effects sum to ``change``.
+
+    Raises
+    ------
+    TypeError
+        A side is not a tuple of an assessment, a result and a period label.
+    ValueError
+        A period label does not parse, a side has no numeric test, its results
+        come from another run, a component is missing, the currencies differ, a
+        denominator is not positive or the bound nodes do not give the tested ratio.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.covenants import Covenant, CovenantEngine, CovenantSpec, CovenantType
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import (
+    ...     StatementCovenantSpec,
+    ...     assess_statement_covenants,
+    ...     covenant_bridge,
+    ... )
+    >>> usd = lambda *amounts: list(zip(["2025Q1", "2025Q2"], [Money(x, "USD") for x in amounts]))
+    >>> builder = ModelBuilder("borrower").source_snapshot("filings")
+    >>> _ = builder.periods("2025Q1..Q2", None)
+    >>> _ = builder.value_money("debt", usd(400.0, 450.0))
+    >>> _ = builder.value_money("ebitda", usd(100.0, 80.0))
+    >>> _ = builder.compute("leverage", "debt / ebitda")
+    >>> model = builder.build()
+    >>> results = Evaluator().evaluate_with_market(model, MarketContext(), "2024-12-31", "2024-12-31")
+    >>> terms = Covenant(CovenantType.max_total_leverage(5.0), "leverage", "maintenance", "3M", True, 30)
+    >>> engine = CovenantEngine([CovenantSpec.with_metric(terms, "leverage").with_denominator_metric("ebitda")])
+    >>> spec = StatementCovenantSpec(
+    ...     scope="maintenance",
+    ...     covenant_ids=["leverage"],
+    ...     periods=["2025Q1", "2025Q2"],
+    ...     observed_through="2024-12-31",
+    ...     bindings={
+    ...         "leverage": {"node": "leverage", "unit": {"kind": "ratio"}},
+    ...         "ebitda": {"node": "ebitda", "unit": {"kind": "money", "currency": "USD"}},
+    ...     },
+    ... )
+    >>> tests = assess_statement_covenants(engine, model, results, spec)
+    >>> bridge = covenant_bridge(
+    ...     (tests, results, "2025Q1"),
+    ...     (tests, results, "2025Q2"),
+    ...     {"covenant_id": "leverage", "numerator_node": "debt", "denominator_node": "ebitda"},
+    ... )
+    >>> [round(bridge[key], 3) for key in ("numerator_effect", "denominator_effect", "interaction", "change")]
+    [0.5, 1.0, 0.125, 1.625]
     """
     ...

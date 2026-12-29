@@ -3777,7 +3777,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_allocation.schema.json",
             "type_name": "CreditAllocation",
             "kind": "output",
-            "bytes": 31902
+            "bytes": 31964
           },
           {
             "path": "schemas/portfolio/1/credit_allocation_spec.schema.json",
@@ -3785,6 +3785,20 @@
             "type_name": "CreditAllocationSpec",
             "kind": "input",
             "bytes": 28414
+          },
+          {
+            "path": "schemas/portfolio/1/credit_policies.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_policies.schema.json",
+            "type_name": "CreditPolicies",
+            "kind": "output",
+            "bytes": 34729
+          },
+          {
+            "path": "schemas/portfolio/1/credit_policies_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_policies_spec.schema.json",
+            "type_name": "CreditPoliciesSpec",
+            "kind": "input",
+            "bytes": 30127
           },
           {
             "path": "schemas/portfolio/1/credit_vol_report.schema.json",
@@ -9795,7 +9809,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_allocation.schema.json",
             "type_name": "CreditAllocation",
             "kind": "output",
-            "bytes": 31902
+            "bytes": 31964
           },
           {
             "domain": "portfolio",
@@ -9804,6 +9818,22 @@
             "type_name": "CreditAllocationSpec",
             "kind": "input",
             "bytes": 28414
+          },
+          {
+            "domain": "portfolio",
+            "path": "schemas/portfolio/1/credit_policies.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_policies.schema.json",
+            "type_name": "CreditPolicies",
+            "kind": "output",
+            "bytes": 34729
+          },
+          {
+            "domain": "portfolio",
+            "path": "schemas/portfolio/1/credit_policies_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_policies_spec.schema.json",
+            "type_name": "CreditPoliciesSpec",
+            "kind": "input",
+            "bytes": 30127
           },
           {
             "domain": "portfolio",
@@ -10543,6 +10573,14 @@
           },
           {
             "domain": "statements_analytics",
+            "path": "schemas/statements_analytics/1/covenant_bridge.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_bridge.schema.json",
+            "type_name": "CovenantBridge",
+            "kind": "output",
+            "bytes": 28021
+          },
+          {
+            "domain": "statements_analytics",
             "path": "schemas/statements_analytics/1/covenant_cushion_binding.schema.json",
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_cushion_binding.schema.json",
             "type_name": "CovenantCushionBinding",
@@ -10587,7 +10625,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
             "type_name": "CreditDownside",
             "kind": "output",
-            "bytes": 39941
+            "bytes": 43186
           },
           {
             "domain": "statements_analytics",
@@ -10604,6 +10642,14 @@
             "type_name": "CreditScoringModel",
             "kind": "input",
             "bytes": 24922
+          },
+          {
+            "domain": "statements_analytics",
+            "path": "schemas/statements_analytics/1/credit_watchlist_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_watchlist_spec.schema.json",
+            "type_name": "CreditWatchlistSpec",
+            "kind": "input",
+            "bytes": 103275
           },
           {
             "domain": "statements_analytics",
@@ -11116,6 +11162,14 @@
             "type_name": "WaccInputs",
             "kind": "input",
             "bytes": 2210
+          },
+          {
+            "domain": "statements_analytics",
+            "path": "schemas/statements_analytics/1/watchlist_row.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/watchlist_row.schema.json",
+            "type_name": "WatchlistRow",
+            "kind": "output",
+            "bytes": 4517
           },
           {
             "domain": "statements_analytics",

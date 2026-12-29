@@ -51,6 +51,12 @@ test('credit downside distinguishes equality, breaches and missing assumptions',
   assert.equal(severe.first_breach, '2026-03-31');
   assert.equal(severe.first_cash_shortfall, '2026-03-31');
   assert.equal(severe.first_maturity_gap, '2026-03-31');
+  assert.deepEqual(result.base.first_constraint, { status: 'none' });
+  assert.deepEqual(severe.first_constraint, {
+    status: 'reached',
+    date: '2026-03-31',
+    constraints: ['covenant_breach', 'cash_shortfall', 'maturity_gap'],
+  });
   assert.equal(severe.periods[0].cash_shortfall, 30);
   assert.equal(severe.periods[0].cash_headroom, -30);
   assert.equal(severe.recovery.allocations.length, 1);
@@ -60,15 +66,41 @@ test('credit downside distinguishes equality, breaches and missing assumptions',
   spec.severe.estate = null;
   const missing = sa.creditDownside(spec).severe;
   assert.equal(missing.first_unavailable_leverage, '2026-03-31');
+  assert.deepEqual(missing.first_constraint, {
+    status: 'leverage_unavailable',
+    date: '2026-03-31',
+  });
   assert.equal(missing.periods[0].breach, null);
   assert.equal(missing.expected_loss, null);
   assert.equal(missing.recovery, null);
+});
+
+test('watchlist ranks borrowers and keeps missing tests unresolved', () => {
+  const spec = example('credit_watchlist_spec');
+  const [row] = sa.creditWatchlist(spec);
+  assertMatches(row, example('watchlist_row'), 'creditWatchlist');
+  assert.deepEqual([row.rank, row.status, row.headroom], [1, 'unresolved', null]);
+  assert.equal(row.reasons[0].detail, 'covenant_tests');
+
+  const [filed] = spec.borrowers;
+  const other = { ...filed, review: { ...filed.review, issuer: 'Aardvark', quarters: [] } };
+  const names = sa
+    .creditWatchlist({ ...spec, borrowers: [filed, other] })
+    .map((borrower) => borrower.issuer);
+  assert.deepEqual(names, [...names].sort());
+  assert.throws(() => sa.creditWatchlist({ ...spec, borrowers: [filed, filed] }), {
+    kind: 'validation',
+  });
+  assert.throws(() => sa.creditWatchlist({ ...spec, as_of: '2030-01-01' }), {
+    kind: 'validation',
+  });
 });
 
 test('borrower review requires plain specs, known keys and aligned forecast dates', () => {
   for (const [run, name] of [
     [sa.financialReview, 'financial_review_spec'],
     [sa.creditDownside, 'credit_downside_spec'],
+    [sa.creditWatchlist, 'credit_watchlist_spec'],
   ]) {
     const spec = example(name);
     assert.throws(() => run(JSON.stringify(spec)), { kind: 'invalid_type' });

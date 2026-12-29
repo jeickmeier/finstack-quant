@@ -141,6 +141,63 @@ pub fn compute_covenant_cushions(
     to_js_value(&rows)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BridgeSide {
+    assessment: finstack_quant_statements_analytics::analysis::StatementCovenantAssessment,
+    results: finstack_quant_statements::evaluator::StatementResult,
+    period: finstack_quant_core::dates::PeriodId,
+}
+
+impl BridgeSide {
+    fn point(&self) -> finstack_quant_statements_analytics::analysis::CovenantBridgePoint<'_> {
+        finstack_quant_statements_analytics::analysis::CovenantBridgePoint {
+            assessment: &self.assessment,
+            results: &self.results,
+            period: self.period,
+        }
+    }
+}
+
+/// Split the change in one covenant ratio between two assessments.
+///
+/// Compare two quarters of one statement run, or one quarter as first filed and
+/// as restated by running the statement at two publication cutoffs. With
+/// numerator `n` and denominator `d`, the numerator effect is `(n1 - n0) / d0`,
+/// the denominator effect is `n0 * (1/d1 - 1/d0)` and the interaction is
+/// `(n1 - n0) * (1/d1 - 1/d0)`.
+/// @param before - Earlier side: the assessment from `assessStatementCovenants`, the statement results behind it and the assessed period label, for example `2025Q3`.
+/// @param after - Later side in the same form.
+/// @param binding - Covenant ID with both `numerator_node` and `denominator_node`, monetary nodes in one currency whose quotient is the tested ratio.
+/// @returns Both tests with components, thresholds and headroom, and the change with its numerator, denominator and interaction effects in turns of the ratio. The effects sum to the change.
+/// @throws Error with kind `validation` if an input is malformed, a side has no numeric test, its results come from another run, a component is missing, currencies differ, a denominator is not positive or the bound nodes do not give the tested ratio.
+#[wasm_bindgen(js_name = covenantBridge, unchecked_return_type = "generated.statements_analytics.CovenantBridge")]
+pub fn covenant_bridge(
+    #[wasm_bindgen(
+        unchecked_param_type = "{ assessment: generated.statements_analytics.StatementCovenantAssessment; results: StatementResult; period: string }"
+    )]
+    before: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "{ assessment: generated.statements_analytics.StatementCovenantAssessment; results: StatementResult; period: string }"
+    )]
+    after: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.CovenantCushionBinding | string"
+    )]
+    binding: JsValue,
+) -> Result<JsValue, JsValue> {
+    let before: BridgeSide = from_js_json(&before, "before")?;
+    let after: BridgeSide = from_js_json(&after, "after")?;
+    let binding = from_js_json(&binding, "binding")?;
+    let bridge = finstack_quant_statements_analytics::analysis::covenant_bridge(
+        before.point(),
+        after.point(),
+        &binding,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&bridge)
+}
+
 /// Export covenant cushion rows using the Rust `CovenantCushionRow::to_table` contract.
 ///
 /// @param rows - Array of `CovenantCushionRow` objects returned by `computeCovenantCushions` (or JSON).

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 // Relative tolerance for comparing computed slacks and rate differences.
-const ROUNDING: f64 = 32.0 * f64::EPSILON;
+pub(super) const ROUNDING: f64 = 32.0 * f64::EPSILON;
 
 /// Dated, long-only credit book and frozen candidates in one currency.
 /// Cash equals capital less current funded balances. Cash consumes no risk limits.
@@ -146,7 +146,8 @@ pub struct CreditContribution {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditBook {
-    /// Uninvested base-currency capital before horizon P&L.
+    /// Uninvested base-currency capital before horizon P&L, negative when a
+    /// compared policy funds more than the capital.
     pub cash: f64,
     /// Capital invested in credit, in base currency.
     pub funded: f64,
@@ -170,6 +171,31 @@ pub struct CreditBook {
     pub committed_return: Option<f64>,
     /// Per-facility contributions and remaining group limits in input order.
     pub positions: Vec<CreditContribution>,
+}
+
+/// One limit that a book breaks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreditBreach {
+    /// Mandate or facility field, for example `parent_cap` or `minimum_ticket`.
+    pub limit: String,
+    /// Facility, parent, sector or grade concerned, absent for a whole-book limit.
+    pub key: Option<String>,
+    /// Amount in the book, in the units of the limit. Group caps use base currency.
+    pub actual: f64,
+    /// Limit that applies, a floor for `cash_floor`, `min_funded` and `minimum_ticket`.
+    pub allowed: f64,
+}
+
+impl CreditBreach {
+    pub(super) fn new(limit: &str, key: Option<&str>, actual: f64, allowed: f64) -> Self {
+        Self {
+            limit: limit.to_owned(),
+            key: key.map(str::to_owned),
+            actual,
+            allowed,
+        }
+    }
 }
 
 /// Standalone alternative to the best ticket, measured against no trade.
@@ -478,60 +504,98 @@ fn validate(spec: &CreditAllocationSpec) -> Result<()> {
     Ok(())
 }
 
-// Recompute balances from the position inputs. In particular, checking the
-// selected book does not consume the headroom used during ticket selection.
-fn room(name: &str, limit: f64, used: f64) -> Result<f64> {
-    let slack = limit - used;
-    let tolerance = ROUNDING * limit.abs().max(used.abs());
-    if !slack.is_finite() || slack < -tolerance {
-        return Err(Error::invalid_input(format!(
-            "credit mandate '{name}' exceeded: {used} exceeds {limit}"
-        )));
-    }
-    // A product such as 100 × 0.07 can round a binding cap upward.
-    Ok(if slack <= tolerance { 0.0 } else { slack })
-}
-
 type Exposure<'a> = BTreeMap<&'a str, NeumaierAccumulator>;
 
-fn group_room(exposure: &Exposure<'_>, key: &str, cap: f64) -> Result<f64> {
-    let amount = exposure
-        .get(key)
-        .ok_or_else(|| Error::invalid_input("missing concentration bucket"))?;
-    room(key, cap, amount.get_total()?)
+/// Mandate and facility limits that a proposed book breaks.
+#[derive(Default)]
+struct Limits(Vec<CreditBreach>);
+
+impl Limits {
+    // Signed room, with differences at rounding level treated as none. A
+    // product such as 100 × 0.07 can round a binding cap upward.
+    fn room(limit: f64, used: f64) -> Result<f64> {
+        let slack = limit - used;
+        if !slack.is_finite() {
+            return Err(Error::invalid_input("credit limit is not representable"));
+        }
+        let tolerance = ROUNDING * limit.abs().max(used.abs());
+        Ok(if slack.abs() <= tolerance { 0.0 } else { slack })
+    }
+
+    fn check(&mut self, room: f64, breach: CreditBreach) {
+        if room < 0.0 && !self.0.contains(&breach) {
+            self.0.push(breach);
+        }
+    }
+
+    fn at_most(&mut self, name: &str, key: Option<&str>, actual: f64, limit: f64) -> Result<f64> {
+        let room = Self::room(limit, actual)?;
+        self.check(room, CreditBreach::new(name, key, actual, limit));
+        Ok(room)
+    }
+
+    fn at_least(&mut self, name: &str, key: Option<&str>, actual: f64, limit: f64) -> Result<f64> {
+        let room = Self::room(actual, limit)?;
+        self.check(room, CreditBreach::new(name, key, actual, limit));
+        Ok(room)
+    }
 }
 
-fn book(spec: &CreditAllocationSpec, trade: Option<&CreditTicket>) -> Result<CreditBook> {
+/// Closing balance of one facility and the principal traded to reach it.
+pub(super) struct Closing {
+    pub(super) funded: f64,
+    pub(super) traded: f64,
+}
+
+/// Closing balances under at most one ticket, in position order.
+fn closing(spec: &CreditAllocationSpec, trade: Option<&CreditTicket>) -> Vec<Closing> {
+    let one = |p: &CreditOpportunity| {
+        let Some(t) = trade.filter(|t| t.position_id == p.id) else {
+            return Closing {
+                funded: p.funded,
+                traded: 0.0,
+            };
+        };
+        // When selling the full permitted balance, reconstruct directly
+        // from the floor to avoid subtracting two nearly equal balances.
+        let funded = if t.amount == 0.0 {
+            p.funded
+        } else if t.action == CreditAction::Buy {
+            p.funded + t.amount
+        } else if t.amount >= p.funded - p.min_funded {
+            p.min_funded
+        } else {
+            p.funded - t.amount
+        };
+        Closing {
+            funded,
+            traded: t.amount,
+        }
+    };
+    spec.positions.iter().map(one).collect()
+}
+
+/// Recompute a book from its closing balances and list every limit it breaks.
+/// In particular, checking a selected book does not consume the headroom used
+/// during ticket selection.
+pub(super) fn measure(
+    spec: &CreditAllocationSpec,
+    closing: &[Closing],
+) -> Result<(CreditBook, Vec<CreditBreach>)> {
+    let mut limits = Limits::default();
     let mut parents = Exposure::new();
     let mut sectors = Exposure::new();
     let mut ratings = Exposure::new();
     let mut profit = NeumaierAccumulator::new();
     let mut duration = NeumaierAccumulator::new();
-    let mut cost = 0.0;
-    let mut turnover = 0.0;
     let mut positions = Vec::with_capacity(spec.positions.len());
-    for p in &spec.positions {
-        let mut funded = p.funded;
-        if let Some(t) = trade.filter(|t| t.position_id == p.id && t.amount > 0.0) {
-            if t.amount < p.minimum_ticket {
-                return Err(Error::invalid_input(
-                    "proposed amount is below the minimum ticket",
-                ));
-            }
-            // When selling the full permitted balance, reconstruct directly
-            // from the floor to avoid subtracting two nearly equal balances.
-            funded = if t.action == CreditAction::Buy {
-                funded + t.amount
-            } else if t.amount >= funded - p.min_funded {
-                p.min_funded
-            } else {
-                funded - t.amount
-            };
-            cost = t.amount * p.trade_cost;
-            turnover = t.amount / spec.capital;
+    for (p, &Closing { funded, traded }) in spec.positions.iter().zip(closing) {
+        let id = Some(p.id.as_str());
+        if traded > 0.0 {
+            limits.at_least("minimum_ticket", id, traded, p.minimum_ticket)?;
         }
-        room("max_funded", p.max_funded, funded)?;
-        room("min_funded", funded, p.min_funded)?;
+        limits.at_most("max_funded", id, funded, p.max_funded)?;
+        limits.at_least("min_funded", id, funded, p.min_funded)?;
         parents.entry(&p.parent).or_default().add(funded)?;
         sectors.entry(&p.sector).or_default().add(funded)?;
         ratings.entry(&p.rating).or_default().add(funded)?;
@@ -552,25 +616,38 @@ fn book(spec: &CreditAllocationSpec, trade: Option<&CreditTicket>) -> Result<Cre
     }
     let m = &spec.limits;
     let capital = spec.capital;
+    let mut group_room = |name, exposure: &Exposure<'_>, key: &str, cap: f64| {
+        let amount = exposure
+            .get(key)
+            .ok_or_else(|| Error::invalid_input("missing concentration bucket"))?;
+        limits.at_most(name, Some(key), amount.get_total()?, capital * cap)
+    };
     for (p, row) in spec.positions.iter().zip(&mut positions) {
-        row.parent_room = group_room(&parents, &p.parent, capital * m.parent_cap)?;
-        row.sector_room = group_room(&sectors, &p.sector, capital * m.sector_cap)?;
-        row.rating_room = group_room(&ratings, &p.rating, capital * m.rating_cap)?;
+        row.parent_room = group_room("parent_cap", &parents, &p.parent, m.parent_cap)?;
+        row.sector_room = group_room("sector_cap", &sectors, &p.sector, m.sector_cap)?;
+        row.rating_room = group_room("rating_cap", &ratings, &p.rating, m.rating_cap)?;
     }
     let funded = neumaier_sum(positions.iter().map(|p| p.funded))?;
-    room("funded capital", capital, funded)?;
-    let cash = (capital - funded).max(0.0);
+    let cash = Limits::room(capital, funded)?;
+    let traded = neumaier_sum(closing.iter().map(|c| c.traded))?;
+    let turnover = traded / capital;
+    let trade_cost = neumaier_sum(
+        spec.positions
+            .iter()
+            .zip(closing)
+            .map(|(p, c)| c.traded * p.trade_cost),
+    )?;
     let committed = neumaier_sum(positions.iter().map(|p| p.committed))?;
     let expected_loss = neumaier_sum(positions.iter().map(|p| p.expected_loss))?;
     let stress_loss = neumaier_sum(positions.iter().map(|p| p.stress_loss))?;
     let duration = duration.get_total()?;
-    room("cash_floor", cash, m.cash_floor)?;
-    room("turnover_cap", m.turnover_cap, turnover)?;
-    room("committed_limit", m.committed_limit, committed)?;
-    room("duration_limit", m.duration_limit, duration)?;
-    room("loss_limit", m.loss_limit, expected_loss)?;
-    room("stress_limit", m.stress_limit, stress_loss)?;
-    profit.add(-cost)?;
+    limits.at_least("cash_floor", None, cash, m.cash_floor)?;
+    limits.at_most("turnover_cap", None, turnover, m.turnover_cap)?;
+    limits.at_most("committed_limit", None, committed, m.committed_limit)?;
+    limits.at_most("duration_limit", None, duration, m.duration_limit)?;
+    limits.at_most("loss_limit", None, expected_loss, m.loss_limit)?;
+    limits.at_most("stress_limit", None, stress_loss, m.stress_limit)?;
+    profit.add(-trade_cost)?;
     let credit_profit = profit.get_total()?;
     let net_return = neumaier_sum([credit_profit, cash * spec.cash_return])?;
     let funded_return = (funded > 0.0).then(|| credit_profit / funded);
@@ -582,7 +659,7 @@ fn book(spec: &CreditAllocationSpec, trade: Option<&CreditTicket>) -> Result<Cre
     {
         return Err(Error::invalid_input("credit return overflow"));
     }
-    Ok(CreditBook {
+    let book = CreditBook {
         cash,
         funded,
         committed,
@@ -590,15 +667,33 @@ fn book(spec: &CreditAllocationSpec, trade: Option<&CreditTicket>) -> Result<Cre
         turnover,
         expected_loss,
         stress_loss,
-        trade_cost: cost,
+        trade_cost,
         net_return,
         funded_return,
         committed_return,
         positions,
-    })
+    };
+    Ok((book, limits.0))
 }
 
-fn capacity(limit: f64, used: f64, rate: f64) -> f64 {
+fn book(spec: &CreditAllocationSpec, trade: Option<&CreditTicket>) -> Result<CreditBook> {
+    let (book, breaches) = measure(spec, &closing(spec, trade))?;
+    match breaches.first() {
+        None => Ok(book),
+        Some(b) => Err(Error::invalid_input(format!(
+            "credit mandate '{}' is broken{}: {} against a limit of {}",
+            b.limit,
+            b.key
+                .as_ref()
+                .map_or(String::new(), |key| format!(" by '{key}'")),
+            b.actual,
+            b.allowed
+        ))),
+    }
+}
+
+/// Largest balance that `rate` per unit leaves inside a limit.
+pub(super) fn capacity(limit: f64, used: f64, rate: f64) -> f64 {
     if rate <= 0.0 {
         return f64::INFINITY;
     }

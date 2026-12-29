@@ -28,7 +28,7 @@ pub fn financial_review(
 
 /// Compare one borrower's base, downside and severe scenarios under a leverage limit.
 /// @param spec - Disjoint tranches in major units of one currency, an inclusive debt-to-EBITDA limit in turns and three runs with unique IDs and matching, increasing ISO dates after as_of. Use contractual trailing EBITDA and decimal fractions in [0, 1] for one-year physical PD, LGD and credit conversion factors.
-/// @returns Balances, exposure at default, leverage tests and first funding gaps. Absent events and tests with missing or nonpositive EBITDA are null. Undiscounted expected loss needs PD and LGD on material exposures. Recoveries require a separate net estate, paid to lower ranks first.
+/// @returns Balances, exposure at default, leverage tests and first funding gaps. `first_constraint` gives the earliest date with every constraint reached on it, or the date of a missing leverage test that leaves the order unknown. A maturity gap is always a cash shortfall too, so both are listed. Absent events and tests with missing or nonpositive EBITDA are null. Undiscounted expected loss needs PD and LGD on material exposures. Recoveries require a separate net estate, paid to lower ranks first.
 /// @throws TypeError for a non-object specification or non-JSON values. Throws Error for invalid exposures, scenario dates, probabilities, missing fields or numerical failure.
 #[wasm_bindgen(js_name = creditDownside, unchecked_return_type = "generated.statements_analytics.CreditDownside")]
 pub fn credit_downside(
@@ -37,6 +37,24 @@ pub fn credit_downside(
 ) -> Result<JsValue, JsValue> {
     let spec: analysis::CreditDownsideSpec = specification(&spec)?;
     to_js_value(&analysis::credit_downside(&spec).map_err(to_js_err)?)
+}
+
+/// Rank borrowers for follow-up at one review date.
+///
+/// Breaches come first, then missing evidence, headroom below the minimum,
+/// stale filings, escalated flags and clear borrowers. Within a category the
+/// smallest headroom comes first and the issuer breaks ties. The rank is an
+/// order, not a score. Waived, inactive and untriggered tests do not count.
+/// @param spec - ISO `as_of` date, `maximum_filing_age` in days from the end of the latest filed quarter, `minimum_headroom` as a decimal share of the threshold, `flags` to escalate and `borrowers`. Each borrower has the `review` returned by `financialReview` and optional `covenants` returned by `assessStatementCovenants`, both at `as_of`. A borrower without covenant tests is unresolved.
+/// @returns One row per borrower in rank order with its category, tightest test, filing age in days and every reason. Headroom is null without a numeric test.
+/// @throws TypeError for a non-object specification or non-JSON values. Throws Error for negative or nonfinite limits, repeated issuers, evidence at another date or a filing published after `as_of`.
+#[wasm_bindgen(js_name = creditWatchlist, unchecked_return_type = "generated.statements_analytics.WatchlistRow[]")]
+pub fn credit_watchlist(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements_analytics.CreditWatchlistSpec")]
+    spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let spec: analysis::CreditWatchlistSpec = specification(&spec)?;
+    to_js_value(&analysis::credit_watchlist(&spec).map_err(to_js_err)?)
 }
 
 /// Tabulate a financial review: one row per quarter, in date order.

@@ -11722,7 +11722,7 @@ export interface StatementsAnalyticsNamespace {
   /**
    * Compare one borrower's base, downside and severe scenarios under a leverage limit.
    * @param spec - Disjoint tranches in major units of one currency, an inclusive debt-to-EBITDA limit in turns and three runs with unique IDs and matching, increasing ISO dates after as_of. Use contractual trailing EBITDA and decimal fractions in [0, 1] for one-year physical PD, LGD and credit conversion factors.
-   * @returns Balances, exposure at default, leverage tests and first funding gaps. Absent events and tests with missing or nonpositive EBITDA are null. Undiscounted expected loss needs PD and LGD on material exposures. Recoveries require a separate net estate, paid to lower ranks first.
+   * @returns Balances, exposure at default, leverage tests and first funding gaps. `first_constraint` gives the earliest date with every constraint reached on it, or the date of a missing leverage test that leaves the order unknown. A maturity gap is always a cash shortfall too, so both are listed. Absent events and tests with missing or nonpositive EBITDA are null. Undiscounted expected loss needs PD and LGD on material exposures. Recoveries require a separate net estate, paid to lower ranks first.
    * @throws TypeError for a non-object specification or non-JSON values. Throws Error for invalid exposures, scenario dates, probabilities, missing fields or numerical failure.
    */
   readonly creditDownside: typeof wasm.creditDownside;
@@ -11735,6 +11735,18 @@ export interface StatementsAnalyticsNamespace {
    * @throws Error if `downside` does not match the `CreditDownside` schema.
    */
   readonly creditDownsideTable: typeof wasm.creditDownsideTable;
+  /**
+   * Rank borrowers for follow-up at one review date.
+   *
+   * Breaches come first, then missing evidence, headroom below the minimum,
+   * stale filings, escalated flags and clear borrowers. Within a category the
+   * smallest headroom comes first and the issuer breaks ties. The rank is an
+   * order, not a score. Waived, inactive and untriggered tests do not count.
+   * @param spec - ISO `as_of` date, `maximum_filing_age` in days from the end of the latest filed quarter, `minimum_headroom` as a decimal share of the threshold, `flags` to escalate and `borrowers`. Each borrower has the `review` returned by `financialReview` and optional `covenants` returned by `assessStatementCovenants`, both at `as_of`. A borrower without covenant tests is unresolved.
+   * @returns One row per borrower in rank order with its category, tightest test, filing age in days and every reason. Headroom is null without a numeric test.
+   * @throws TypeError for a non-object specification or non-JSON values. Throws Error for negative or nonfinite limits, repeated issuers, evidence at another date or a filing published after `as_of`.
+   */
+  readonly creditWatchlist: typeof wasm.creditWatchlist;
   /**
    * Tabulate a financial review: one row per quarter, in date order.
    *
@@ -11969,6 +11981,21 @@ export interface StatementsAnalyticsNamespace {
    * @throws Error with kind `validation` if `rows` does not decode or table construction fails.
    */
   readonly covenantCushionsTable: typeof wasm.covenantCushionsTable;
+  /**
+   * Split the change in one covenant ratio between two assessments.
+   *
+   * Compare two quarters of one statement run, or one quarter as first filed and
+   * as restated by running the statement at two publication cutoffs. With
+   * numerator `n` and denominator `d`, the numerator effect is `(n1 - n0) / d0`,
+   * the denominator effect is `n0 * (1/d1 - 1/d0)` and the interaction is
+   * `(n1 - n0) * (1/d1 - 1/d0)`.
+   * @param before - Earlier side: the assessment from `assessStatementCovenants`, the statement results behind it and the assessed period label, for example `2025Q3`.
+   * @param after - Later side in the same form.
+   * @param binding - Covenant ID with both `numerator_node` and `denominator_node`, monetary nodes in one currency whose quotient is the tested ratio.
+   * @returns Both tests with components, thresholds and headroom, and the change with its numerator, denominator and interaction effects in turns of the ratio. The effects sum to the change.
+   * @throws Error with kind `validation` if an input is malformed, a side has no numeric test, its results come from another run, a component is missing, currencies differ, a denominator is not positive or the bound nodes do not give the tested ratio.
+   */
+  readonly covenantBridge: typeof wasm.covenantBridge;
   /**
    * Run checks from a suite spec against a model.
    *
@@ -13883,6 +13910,23 @@ export interface PortfolioNamespace {
    * ```
    */
   readonly creditAllocation: typeof wasm.creditAllocation;
+  /**
+   * Compare the recommended ticket with simple policies on one opportunity set.
+   *
+   * Every policy starts from the same opening book and is checked against the
+   * same mandate. No trade keeps that book. Equal funds each facility with a
+   * zero opening balance and a positive maximum by one common amount, the
+   * largest that keeps the whole book inside the mandate, and is infeasible if
+   * that is below any of their minimum tickets. The incumbent policy uses the
+   * balances supplied and may break limits. To replay several dates, call this
+   * once per date. Each date stands alone, so results do not compound.
+   *
+   * @param spec - `allocation` in the form `creditAllocation` takes, optional `incumbent` closing balances in base currency by facility ID (facilities left out keep their opening balance) and optional `realized` horizon returns by facility ID, as decimal fractions of closing funded principal before trade cost.
+   * @returns The policies `no_trade`, `equal`, `incumbent` (when supplied) and `recommended`, each with its closing book, expected profit after costs in `net_return`, every broken limit and the realized profit in base currency. Realized profit is null unless every funded facility has a realized return.
+   * @throws TypeError if the request is not a plain object or contains nonfinite numbers.
+   * @throws FinstackError if required fields are missing, dates disagree, the opening book violates the mandate, a facility ID is unknown or an incumbent balance is negative.
+   */
+  readonly creditPolicies: typeof wasm.creditPolicies;
   /**
    * Build a credit volatility report from a risk decomposition and a credit factor model.
    *

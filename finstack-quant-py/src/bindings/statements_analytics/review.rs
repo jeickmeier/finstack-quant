@@ -31,6 +31,20 @@ fn credit_downside<'py>(py: Python<'py>, spec: &Bound<'py, PyDict>) -> PyResult<
     serde_to_py(py, &downside)
 }
 
+#[doc = pydoc!("finstack_quant.statements_analytics._review", "credit_watchlist")]
+#[pyfunction]
+fn credit_watchlist<'py>(
+    py: Python<'py>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let spec: analysis::CreditWatchlistSpec =
+        py_to_serde(py, spec.as_any(), "CreditWatchlistSpec")?;
+    let rows = py
+        .detach(|| analysis::credit_watchlist(&spec))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &rows)
+}
+
 #[doc = pydoc!("finstack_quant.statements_analytics._review", "financial_review_table")]
 #[pyfunction]
 fn financial_review_table(
@@ -82,6 +96,7 @@ fn credit_downside_table(
 pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(financial_review, m)?)?;
     m.add_function(wrap_pyfunction!(credit_downside, m)?)?;
+    m.add_function(wrap_pyfunction!(credit_watchlist, m)?)?;
     m.add_function(wrap_pyfunction!(financial_review_table, m)?)?;
     m.add_function(wrap_pyfunction!(financial_review_variance_table, m)?)?;
     m.add_function(wrap_pyfunction!(financial_review_flags_table, m)?)?;

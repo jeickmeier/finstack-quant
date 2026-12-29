@@ -30,7 +30,7 @@
       "description": "Reconciled book totals with fixed horizon economics and the cash leg.",
       "properties": {
         "cash": {
-          "description": "Uninvested base-currency capital before horizon P&L.",
+          "description": "Uninvested base-currency capital before horizon P&L, negative when a\ncompared policy funds more than the capital.",
           "format": "double",
           "type": "number"
         },

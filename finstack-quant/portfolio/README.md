@@ -180,6 +180,15 @@ multi-position portfolio use `optimization::optimize` and
 `optimization::rebalance`. Reprice and check factor risk, correlated
 default losses and execution restrictions before trading.
 
+Use [`credit_policies`](src/credit_decision/policies.rs) to see whether the
+recommendation beats something simpler on the same date and mandate. It returns
+no trade, equal new tickets, the balances of the policy in use today and the
+recommended ticket. Equal amounts shrink together until the whole book fits.
+In the [example](schemas/portfolio/1/credit_policies.schema.json) the incumbent
+funds 3 million and breaks both the parent cap and the stress limit. Add
+realized returns by facility to compare outcomes. For several dates, call it
+once per date and read the results side by side: the dates do not compound.
+
 ## From an instrument measure to a portfolio total
 
 1. Each product declares which requested metrics apply to its terms. The

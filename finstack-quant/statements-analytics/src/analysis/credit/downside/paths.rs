@@ -156,6 +156,41 @@ pub struct DownsidePeriodResult {
     pub cash_headroom: f64,
 }
 
+/// Constraint that a downside path can reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DownsideConstraint {
+    /// Leverage above the inclusive limit.
+    CovenantBreach,
+    /// Cash below all payments due. Every maturity gap is also a shortfall.
+    CashShortfall,
+    /// Principal left unpaid after dedicated refinancing.
+    MaturityGap,
+}
+
+/// Which constraint a path reaches first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FirstConstraint {
+    /// Every test on every date passed.
+    None,
+    /// Leverage could not be tested on or before the first constraint, or at
+    /// all on a path without one, so the order is unknown.
+    LeverageUnavailable {
+        /// First date without a usable leverage test.
+        #[schemars(with = "DateWire")]
+        date: Date,
+    },
+    /// At least one constraint was reached, and leverage was tested until then.
+    Reached {
+        /// Earliest date with a constraint.
+        #[schemars(with = "DateWire")]
+        date: Date,
+        /// Every constraint reached on that date.
+        constraints: Vec<DownsideConstraint>,
+    },
+}
+
 /// One forecast path with the earliest observed constraints and default results.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -184,6 +219,8 @@ pub struct DownsidePath {
     /// Earliest missing or nonpositive EBITDA. Absence of a breach alone cannot certify compliance.
     #[schemars(with = "Option<DateWire>")]
     pub first_unavailable_leverage: Option<Date>,
+    /// Constraint reached first, with ties, or the reason the order is unknown.
+    pub first_constraint: FirstConstraint,
     /// Reconciled results in ascending test-date order.
     pub periods: Vec<DownsidePeriodResult>,
 }
@@ -367,6 +404,30 @@ fn compare_path(
             .find(|row| matches(row))
             .map(|row| row.observation.date)
     };
+    let first_cash_shortfall = first(|row| row.cash_shortfall > 0.0);
+    let first_maturity_gap = first(|row| row.maturity_gap > 0.0);
+    let first_breach = first(|row| row.breach == Some(true));
+    let first_unavailable_leverage = first(|row| row.breach.is_none());
+    let reached = [
+        (DownsideConstraint::CovenantBreach, first_breach),
+        (DownsideConstraint::CashShortfall, first_cash_shortfall),
+        (DownsideConstraint::MaturityGap, first_maturity_gap),
+    ];
+    let earliest = reached.iter().filter_map(|(_, date)| *date).min();
+    let first_constraint = match (first_unavailable_leverage, earliest) {
+        (Some(date), first) if first.is_none_or(|first| date <= first) => {
+            FirstConstraint::LeverageUnavailable { date }
+        }
+        (_, None) => FirstConstraint::None,
+        (_, Some(date)) => FirstConstraint::Reached {
+            date,
+            constraints: reached
+                .into_iter()
+                .filter(|(_, first)| *first == Some(date))
+                .map(|(constraint, _)| constraint)
+                .collect(),
+        },
+    };
     Ok(DownsidePath {
         run_id: scenario.run_id.clone(),
         pd: scenario.pd,
@@ -377,10 +438,11 @@ fn compare_path(
             .transpose()?,
         estate: scenario.estate,
         recovery,
-        first_cash_shortfall: first(|row| row.cash_shortfall > 0.0),
-        first_maturity_gap: first(|row| row.maturity_gap > 0.0),
-        first_breach: first(|row| row.breach == Some(true)),
-        first_unavailable_leverage: first(|row| row.breach.is_none()),
+        first_cash_shortfall,
+        first_maturity_gap,
+        first_breach,
+        first_unavailable_leverage,
+        first_constraint,
         periods,
     })
 }
