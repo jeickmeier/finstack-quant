@@ -597,7 +597,7 @@ and implementation and validation evidence.
   spread distribution, payer–receiver parity and price strikes.
   Section 2.5 specifies upward benchmark and credit moves of 1 bp.
   The
-  [CDX reconciliation](../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+  [CDX reconciliation](../goldens/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
   lists the inputs still needed to compare models.
 
 <a id="white-cds-options"></a>

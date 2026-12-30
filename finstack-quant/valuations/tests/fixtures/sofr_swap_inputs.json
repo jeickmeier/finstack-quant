@@ -1,0 +1,472 @@
+{
+  "description": "Five-year SOFR swap starting on its valuation date, with the quoted Curve 490 envelope. Inputs only.",
+  "valuation_date": "2026-05-04",
+  "model": "discounting",
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "interest_rate_swap",
+      "spec": {
+        "id": "USD-SOFR-5Y-RCV-FIXED-SWPM-20260430",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "side": "receive",
+        "fixed_leg": {
+          "discount_curve_id": "USD-SOFR",
+          "rate": "0.035",
+          "frequency": {
+            "count": 1,
+            "unit": "years"
+          },
+          "day_count": "act_360",
+          "calendar_id": "usny",
+          "stub": "none",
+          "start": "2026-05-04",
+          "end": "2031-05-04",
+          "payment_lag_days": 2
+        },
+        "float_leg": {
+          "discount_curve_id": "USD-SOFR",
+          "index_id": "USD-SOFR",
+          "forward_curve_id": "USD-SOFR",
+          "spread_bp": "0",
+          "frequency": {
+            "count": 1,
+            "unit": "years"
+          },
+          "day_count": "act_360",
+          "calendar_id": "usny",
+          "stub": "none",
+          "reset_lag_days": 0,
+          "payment_lag_days": 2,
+          "fixing_calendar_id": "sofr",
+          "start": "2026-05-04",
+          "end": "2031-05-04",
+          "compounding": {
+            "compounded_with_rate_cutoff": {
+              "cutoff_days": 1
+            }
+          }
+        },
+        "attributes": {
+          "tags": [],
+          "meta": {}
+        },
+        "adjust_fixed_accrual_dates": true,
+        "adjust_float_accrual_dates": true
+      }
+    }
+  },
+  "envelope": {
+    "schema": "finstack_quant.calibration/1",
+    "plan": {
+      "id": "usd_sofr_5y_swpm_calibrated",
+      "description": "USD-SOFR discount curve calibrated from Bloomberg SWPM Curve 490 Market Rates (transcribed 2026-04-30). 26 quotes total: 3 short-end deposits (1W-3W) and 23 OIS swaps (1M-12Y). The step's `conventions.ois_compounding` override sets the bootstrap-internal float-leg compounding to `CompoundedWithRateCutoff{cutoff_days: 1}` to match Bloomberg SWPM's convention (which differs from ARRC's `CompoundedInArrears{lookback_days: 2}` default). Without this override, calibrated DFs at the 5Y zone drift by ~3-4e-4 from Bloomberg's screen values.",
+      "quote_sets": {
+        "swpm_490_rates": [
+          "USD-SOFR-DEPOSIT-1W",
+          "USD-SOFR-DEPOSIT-2W",
+          "USD-SOFR-DEPOSIT-3W",
+          "USD-SOFR-SWAP-1M",
+          "USD-SOFR-SWAP-2M",
+          "USD-SOFR-SWAP-3M",
+          "USD-SOFR-SWAP-4M",
+          "USD-SOFR-SWAP-5M",
+          "USD-SOFR-SWAP-6M",
+          "USD-SOFR-SWAP-7M",
+          "USD-SOFR-SWAP-8M",
+          "USD-SOFR-SWAP-9M",
+          "USD-SOFR-SWAP-10M",
+          "USD-SOFR-SWAP-11M",
+          "USD-SOFR-SWAP-12M",
+          "USD-SOFR-SWAP-18M",
+          "USD-SOFR-SWAP-2Y",
+          "USD-SOFR-SWAP-3Y",
+          "USD-SOFR-SWAP-4Y",
+          "USD-SOFR-SWAP-5Y",
+          "USD-SOFR-SWAP-6Y",
+          "USD-SOFR-SWAP-7Y",
+          "USD-SOFR-SWAP-8Y",
+          "USD-SOFR-SWAP-9Y",
+          "USD-SOFR-SWAP-10Y",
+          "USD-SOFR-SWAP-12Y"
+        ]
+      },
+      "steps": [
+        {
+          "id": "USD-SOFR",
+          "quote_set": "swpm_490_rates",
+          "kind": "discount",
+          "curve_id": "USD-SOFR",
+          "overnight_projection": {
+            "index_id": "USD-SOFR",
+            "projection_curve_id": "USD-SOFR"
+          },
+          "currency": "USD",
+          "base_date": "2026-04-30",
+          "method": "bootstrap",
+          "interpolation": "piecewise_quadratic_forward",
+          "extrapolation": "extend",
+          "pricing_forward_id": null,
+          "conventions": {
+            "curve_day_count": "act_365f",
+            "ois_compounding": {
+              "compounded_with_rate_cutoff": {
+                "cutoff_days": 1
+              }
+            }
+          }
+        }
+      ],
+      "settings": {
+        "fx": {
+          "pivot_currency": "USD",
+          "cache_capacity": 256
+        }
+      }
+    },
+    "market_data": [
+      {
+        "kind": "rate_quote",
+        "type": "deposit",
+        "id": "USD-SOFR-DEPOSIT-1W",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 1,
+            "unit": "weeks"
+          }
+        },
+        "rate": 0.036355
+      },
+      {
+        "kind": "rate_quote",
+        "type": "deposit",
+        "id": "USD-SOFR-DEPOSIT-2W",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 2,
+            "unit": "weeks"
+          }
+        },
+        "rate": 0.036425
+      },
+      {
+        "kind": "rate_quote",
+        "type": "deposit",
+        "id": "USD-SOFR-DEPOSIT-3W",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 3,
+            "unit": "weeks"
+          }
+        },
+        "rate": 0.036379999999999996
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-1M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 1,
+            "unit": "months"
+          }
+        },
+        "rate": 0.03644
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-2M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 2,
+            "unit": "months"
+          }
+        },
+        "rate": 0.0365342
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-3M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 3,
+            "unit": "months"
+          }
+        },
+        "rate": 0.0365665
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-4M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 4,
+            "unit": "months"
+          }
+        },
+        "rate": 0.0365978
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-5M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 5,
+            "unit": "months"
+          }
+        },
+        "rate": 0.0366465
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-6M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 6,
+            "unit": "months"
+          }
+        },
+        "rate": 0.036695000000000005
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-7M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 7,
+            "unit": "months"
+          }
+        },
+        "rate": 0.036749000000000004
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-8M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 8,
+            "unit": "months"
+          }
+        },
+        "rate": 0.036840000000000005
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-9M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 9,
+            "unit": "months"
+          }
+        },
+        "rate": 0.036924
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-10M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 10,
+            "unit": "months"
+          }
+        },
+        "rate": 0.037010999999999995
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-11M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 11,
+            "unit": "months"
+          }
+        },
+        "rate": 0.037124000000000004
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-12M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 12,
+            "unit": "months"
+          }
+        },
+        "rate": 0.03722
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-18M",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 18,
+            "unit": "months"
+          }
+        },
+        "rate": 0.0372225
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-2Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 2,
+            "unit": "years"
+          }
+        },
+        "rate": 0.037075
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-3Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 3,
+            "unit": "years"
+          }
+        },
+        "rate": 0.036739
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-4Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 4,
+            "unit": "years"
+          }
+        },
+        "rate": 0.036764899999999996
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-5Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 5,
+            "unit": "years"
+          }
+        },
+        "rate": 0.0370075
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-6Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 6,
+            "unit": "years"
+          }
+        },
+        "rate": 0.0374452
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-7Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 7,
+            "unit": "years"
+          }
+        },
+        "rate": 0.03789
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-8Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 8,
+            "unit": "years"
+          }
+        },
+        "rate": 0.0383675
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-9Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 9,
+            "unit": "years"
+          }
+        },
+        "rate": 0.0388245
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-10Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 10,
+            "unit": "years"
+          }
+        },
+        "rate": 0.0392685
+      },
+      {
+        "kind": "rate_quote",
+        "type": "swap",
+        "id": "USD-SOFR-SWAP-12Y",
+        "index": "USD-SOFR",
+        "pillar": {
+          "tenor": {
+            "count": 12,
+            "unit": "years"
+          }
+        },
+        "rate": 0.0401351
+      }
+    ],
+    "prior_market": []
+  }
+}

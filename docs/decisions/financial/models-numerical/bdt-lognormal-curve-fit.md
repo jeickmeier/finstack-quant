@@ -221,8 +221,8 @@ calculator floors its down bump at 1e−8.
 Source-backed Bloomberg callable-bond cases provide instrument-specific
 comparison inputs. The BHCCN embedded-option metric has an open
 benchmark issue. These fixtures were located and remain unrun here.
-[IBM EUR callable case](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/ibm_eur_2034_callable_bloomberg.json),
-[BHCCN callable case](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json)
+[IBM EUR callable case](../../../../goldens/data/pricing/bloomberg/bond/ibm_eur_2034_callable_bloomberg.json),
+[BHCCN callable case](../../../../goldens/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json)
 
 ## Follow-up tracking
 

@@ -11,6 +11,7 @@ the goldens that still have to move here.
 | [fixtures.toml](fixtures.toml) | The origin of every test data file in the repository |
 | `data/` | External reference data, by domain. Nothing else goes here. |
 | `generators/` | Generator suites that write several folders: [QuantLib](generators/quantlib/), [Bloomberg](generators/bloomberg/) and [cited formulas](generators/academic/) |
+| [known_discrepancies.json](known_discrepancies.json) | The recorded gaps between the engine and a reference that still have to be explained |
 | [rust/](rust/) | The `finstack-quant-goldens` crate. Not published. |
 | [python/](python/) | The pytest package |
 | [wasm/](wasm/) | The Node test suite |
@@ -67,7 +68,7 @@ share the package and are deliberately not merged — different schemas, differe
 scenarios:
 
 - **pricing** — `finstack_quant.golden/1` fixtures under
-  `finstack-quant/valuations/tests/golden/data/pricing/quantlib/`.
+  `goldens/data/pricing/quantlib/`.
 - **attribution** — T0/T1 plus expected-attribution JSON under
   `finstack-quant/valuations/tests/data/quantlib_parity/`.
 
@@ -113,7 +114,7 @@ captures (they are not hand-coded pricing references):
   The forward spread limit is temporarily 0.35 bp for IG 46 and stays at 0.07 bp
   for IG 47. The temporary IR DV01 limits for these USD 100 million tickets are
   USD 35 per bp for IG and USD 100 per bp for HY.
-  The [CDX reconciliation](../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+  The [CDX reconciliation](data/pricing/bloomberg/cds_option/RECONCILIATION.md)
   also reports the results under the original limits.
   The CSV includes model-minus-screen errors, the dated
   price on the same curves and the original dated IG 46 control. The script

@@ -2,8 +2,18 @@
 //!
 //! A golden calls public API and compares the result with values produced
 //! outside this repository. The rules are in ADR 0051 and `goldens/README.md`.
+//!
+//! The pricing goldens share one fixture schema, `finstack_quant.golden/1`,
+//! defined in [`schema`]. [`walk`] validates a fixture, [`pricing`] prices it,
+//! [`tolerance`] compares it and [`runner`] reports the comparison.
 
 #![forbid(unsafe_code)]
+
+pub mod pricing;
+pub mod runner;
+pub mod schema;
+pub mod tolerance;
+pub mod walk;
 
 use std::path::PathBuf;
 

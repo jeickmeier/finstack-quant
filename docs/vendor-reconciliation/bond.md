@@ -1,6 +1,6 @@
 # Callable bond controls and remaining gaps
 
-The [original BHCCN case](../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json)
+The [original BHCCN case](../../goldens/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json)
 still has two unresolved metrics. The [independent Rust controls](../../finstack-quant/valuations/tests/instruments/vendor_bond.rs)
 separate settlement and street yield inversion from the short-rate model.
 All numerical references below were prepared outside test execution.
@@ -27,7 +27,7 @@ these prices. Absolute tolerances of 1e−7 USD for invoice arithmetic and
 1e−10 decimal yield cover binary conversion and inversion error well
 inside the vendor quote resolutions.
 
-The [OAS1 display](../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/screenshots/bhccn_10_2032_callable__oas.png)
+The [OAS1 display](../../goldens/data/pricing/bloomberg/bond/screenshots/bhccn_10_2032_callable__oas.png)
 has a USD 50 half-tick on option value. Even the endpoints of the
 displayed 8.815% yield's rounding interval imply holder values from
 −USD 19,872.38 to −USD 19,825.32 on this settlement basis.
@@ -113,6 +113,6 @@ coupon is 163 days from settlement. An exact uniform grid requires
 2,176-day horizon.
 
 The reconstructed S23 discount factors, spread and exercise conventions
-remain unverified. The [existing reconciliation](../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/RECONCILIATION.md)
+remain unverified. The [existing reconciliation](../../goldens/data/pricing/bloomberg/bond/RECONCILIATION.md)
 records the pricing and evidence limitations. Neither the source
 observations nor the USD 10 and 0.000005 acceptance thresholds change.

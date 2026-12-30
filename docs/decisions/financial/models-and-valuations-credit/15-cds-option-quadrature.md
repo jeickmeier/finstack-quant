@@ -324,7 +324,7 @@ continuous premiums for the simulated spreads. Both conventions supersede
 the November zero-discount approximation.
 The remaining lifecycle and market qualification requirements still apply.
 
-The [CDX comparison](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+The [CDX comparison](../../../../goldens/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
 records the instrument results and the outstanding Bloomberg inputs.
 
 ## Observed behavior

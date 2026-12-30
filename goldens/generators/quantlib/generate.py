@@ -92,7 +92,7 @@ from .tranche import TRANCHE_BUILDERS
 from .variance import VARIANCE_BUILDERS
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_PRICING_ROOT = WORKSPACE_ROOT / "finstack-quant/valuations/tests/golden/data/pricing/quantlib"
+DEFAULT_PRICING_ROOT = WORKSPACE_ROOT / "goldens/data/pricing/quantlib"
 DEFAULT_ATTRIBUTION_ROOT = WORKSPACE_ROOT / "finstack-quant/valuations/tests/data/quantlib_parity"
 
 PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
@@ -289,27 +289,27 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
         build_yoy_inflation_floor_normal,
     ),
     "tf_convertible_at_the_money": (
-        "../regression_goldens/convertible/usd_convertible_tf_atm_3y.json",
+        "../published/convertible/usd_convertible_tf_atm_3y.json",
         build_tf_convertible_at_the_money,
     ),
     "tf_convertible_out_of_the_money": (
-        "../regression_goldens/convertible/usd_convertible_tf_otm_3y.json",
+        "../published/convertible/usd_convertible_tf_otm_3y.json",
         build_tf_convertible_out_of_the_money,
     ),
     "tf_convertible_in_the_money": (
-        "../regression_goldens/convertible/usd_convertible_tf_itm_3y.json",
+        "../published/convertible/usd_convertible_tf_itm_3y.json",
         build_tf_convertible_in_the_money,
     ),
     "tf_convertible_coupon": (
-        "../regression_goldens/convertible/usd_convertible_tf_coupon_3y.json",
+        "../published/convertible/usd_convertible_tf_coupon_3y.json",
         build_tf_convertible_coupon,
     ),
     "tf_convertible_call": (
-        "../regression_goldens/convertible/usd_convertible_tf_call_3y.json",
+        "../published/convertible/usd_convertible_tf_call_3y.json",
         build_tf_convertible_call,
     ),
     "tf_convertible_put": (
-        "../regression_goldens/convertible/usd_convertible_tf_put_3y.json",
+        "../published/convertible/usd_convertible_tf_put_3y.json",
         build_tf_convertible_put,
     ),
     "quanto_option": (

@@ -266,7 +266,7 @@ mise run rust-lint
 ```
 
 Golden data and screenshots live in
-[`tests/golden/data/pricing/bloomberg/cds_option/`](../../../tests/golden/data/pricing/bloomberg/cds_option/);
+[`goldens/data/pricing/bloomberg/cds_option/`](../../../../../goldens/data/pricing/bloomberg/cds_option/);
 the regression suite is
 [`tests/instruments/cds_option/`](../../../tests/instruments/cds_option/),
 including `test_bloomberg_cdsw_parity.rs`, `test_cdx_hy_price_strike.rs` and

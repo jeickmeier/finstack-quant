@@ -20,10 +20,7 @@ from statistics import mean
 from finstack_quant.calibration import calibrate
 from finstack_quant.valuations.instruments import price_instrument
 
-IG46 = (
-    Path(__file__).resolve().parents[3]
-    / "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_46_payer_atm_jun26.json"
-)
+IG46 = Path(__file__).resolve().parents[3] / "goldens/data/pricing/bloomberg/cds_option/cdx_ig_46_payer_atm_jun26.json"
 
 
 def _ig46_dated(fixture):
@@ -60,7 +57,7 @@ def _calibrate(envelope):
 
 
 def _comparison(actual, expected, tol):
-    """Match valuations/tests/golden/tolerance.rs, including the denominator floor."""
+    """Match goldens/python/tolerance.py, including the denominator floor."""
     if not (isfinite(actual) and isfinite(expected)):
         raise ValueError("Non-finite CDX comparison")
     error = actual - expected

@@ -22,16 +22,16 @@ const wasm = await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const golden = JSON.parse(
+const inputs = JSON.parse(
   readFileSync(
     new URL(
-      '../../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_barrier_option/eurusd_up_out_call_3m_quantlib.json',
+      '../../../finstack-quant/valuations/tests/fixtures/fx_barrier_inputs.json',
       import.meta.url
     )
   )
 );
-const AS_OF = golden.metadata.valuation_date;
-const MODEL = golden.model;
+const AS_OF = inputs.valuation_date;
+const MODEL = inputs.model;
 const { priceInstrument } = valuations.instruments;
 
 /** A valuation without its wall-clock `meta.timestamp`. */
@@ -74,10 +74,7 @@ test('date arguments take YYYY-MM-DD only and never drop a time or offset', () =
     const rejected = (error) =>
       error.kind === 'validation' && error.message.includes(`Invalid date '${text}'`);
     assert.throws(() => core.DiscountCurve.flat('USD-OIS', text, 0.04, 'act_365f'), rejected);
-    assert.throws(
-      () => priceInstrument(golden.instrument, golden.market.data, text, MODEL),
-      rejected
-    );
+    assert.throws(() => priceInstrument(inputs.instrument, inputs.market, text, MODEL), rejected);
   }
   const curve = core.DiscountCurve.flat('USD-OIS', '2025-03-31', 0.04, 'act_365f');
   assert.equal(curve.baseDate, '2025-03-31');
@@ -86,75 +83,71 @@ test('date arguments take YYYY-MM-DD only and never drop a time or offset', () =
 
 test('structured inputs accept a JSON string or the same plain object', () => {
   const fromText = priceInstrument(
-    JSON.stringify(golden.instrument),
-    JSON.stringify(golden.market.data),
+    JSON.stringify(inputs.instrument),
+    JSON.stringify(inputs.market),
     AS_OF,
     MODEL
   );
   const fromObjects = priceInstrument(
-    structuredClone(golden.instrument),
-    structuredClone(golden.market.data),
+    structuredClone(inputs.instrument),
+    structuredClone(inputs.market),
     AS_OF,
     MODEL
   );
   assert.deepEqual(stable(fromObjects), stable(fromText));
-  assert.ok(Math.abs(fromText.value.amount - golden.expected.npv) < 1e-6);
 });
 
 test('plain-object inputs keep the Rust unknown-field checks', () => {
-  const instrument = structuredClone(golden.instrument);
+  const instrument = structuredClone(inputs.instrument);
   instrument.instrument.spec.not_a_field = 1;
   assert.throws(
-    () => priceInstrument(instrument, golden.market.data, AS_OF, MODEL),
+    () => priceInstrument(instrument, inputs.market, AS_OF, MODEL),
     (error) => error.kind === 'validation' && /not_a_field/.test(error.message)
   );
 });
 
 test('structured inputs reject values JSON cannot represent', () => {
-  const nan = structuredClone(golden.instrument);
+  const nan = structuredClone(inputs.instrument);
   nan.instrument.spec.strike = Number.NaN;
   assert.throws(
-    () => priceInstrument(nan, golden.market.data, AS_OF, MODEL),
+    () => priceInstrument(nan, inputs.market, AS_OF, MODEL),
     invalidType('instrumentJson')
   );
   const handle = new core.Currency('USD');
   assert.throws(
-    () => priceInstrument(handle, golden.market.data, AS_OF, MODEL),
+    () => priceInstrument(handle, inputs.market, AS_OF, MODEL),
     invalidType('instrumentJson')
   );
-  const nested = structuredClone(golden.instrument);
+  const nested = structuredClone(inputs.instrument);
   nested.instrument.spec.notional.currency = handle;
   assert.throws(
-    () => priceInstrument(nested, golden.market.data, AS_OF, MODEL),
+    () => priceInstrument(nested, inputs.market, AS_OF, MODEL),
     invalidType('instrumentJson')
   );
   assert.throws(
-    () => priceInstrument(golden.instrument, golden.market.data, AS_OF, MODEL, ['npv', 7]),
+    () => priceInstrument(inputs.instrument, inputs.market, AS_OF, MODEL, ['npv', 7]),
     invalidType('metrics[1]')
   );
+  assert.throws(() => priceInstrument(42, inputs.market, AS_OF), invalidType('instrumentJson'));
   assert.throws(
-    () => priceInstrument(42, golden.market.data, AS_OF),
-    invalidType('instrumentJson')
-  );
-  assert.throws(
-    () => priceInstrument(golden.instrument, golden.market.data, 20260430),
+    () => priceInstrument(inputs.instrument, inputs.market, 20260430),
     invalidType('asOf')
   );
 });
 
 test('typed arrays become JSON arrays and BigInt values are rejected', () => {
-  const market = structuredClone(golden.market.data);
+  const market = structuredClone(inputs.market);
   const surface = market.surfaces.find((s) => Array.isArray(s.expiries));
-  assert.ok(surface, 'golden market carries a gridded vol surface');
-  const plain = priceInstrument(golden.instrument, market, AS_OF, MODEL);
+  assert.ok(surface, 'inputs market carries a gridded vol surface');
+  const plain = priceInstrument(inputs.instrument, market, AS_OF, MODEL);
   surface.expiries = Float64Array.from(surface.expiries);
-  const typed = priceInstrument(golden.instrument, market, AS_OF, MODEL);
+  const typed = priceInstrument(inputs.instrument, market, AS_OF, MODEL);
   assert.deepEqual(stable(typed), stable(plain));
 
-  const bigintMarket = structuredClone(golden.market.data);
+  const bigintMarket = structuredClone(inputs.market);
   bigintMarket.fx.config.cache_capacity = 256n;
   assert.throws(
-    () => priceInstrument(golden.instrument, bigintMarket, AS_OF, MODEL),
+    () => priceInstrument(inputs.instrument, bigintMarket, AS_OF, MODEL),
     invalidType('marketJson')
   );
 });
@@ -264,7 +257,7 @@ test('string arrays must be arrays of strings (portfolio metrics)', () => {
   assert.equal(
     typeof portfolio.valuePortfolio(
       portfolio.Portfolio.fromSpec(spec),
-      core.MarketContext.fromJson(golden.market.data),
+      core.MarketContext.fromJson(inputs.market),
       false,
       []
     ),
@@ -275,7 +268,7 @@ test('string arrays must be arrays of strings (portfolio metrics)', () => {
       () =>
         portfolio.valuePortfolio(
           portfolio.Portfolio.fromSpec(spec),
-          core.MarketContext.fromJson(golden.market.data),
+          core.MarketContext.fromJson(inputs.market),
           false,
           bad
         ),

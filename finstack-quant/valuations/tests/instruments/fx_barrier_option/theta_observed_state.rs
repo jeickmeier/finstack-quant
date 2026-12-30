@@ -19,26 +19,21 @@ use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, In
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
 
-const GOLDEN: &str = include_str!(
-    "../../golden/data/pricing/quantlib/fx_barrier_option/eurusd_up_out_call_3m_quantlib.json"
-);
-
-/// The QuantLib up-and-out golden: instrument, market and valuation date.
+/// An up-and-out call: instrument, market and valuation date.
 /// Its monitoring starts on the valuation date, so any theta roll enters the
 /// monitored window with no observed barrier state.
-fn golden() -> (FxBarrierOption, MarketContext, Date) {
-    let fixture: serde_json::Value = serde_json::from_str(GOLDEN).expect("golden JSON");
-    let market: MarketContext =
-        serde_json::from_value(fixture["market"]["data"].clone()).expect("golden market");
+fn inputs() -> (FxBarrierOption, MarketContext, Date) {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../fixtures/fx_barrier_inputs.json"))
+            .expect("inputs JSON");
+    let market: MarketContext = serde_json::from_value(fixture["market"].clone()).expect("market");
     let envelope: InstrumentEnvelope =
-        serde_json::from_value(fixture["instrument"].clone()).expect("golden instrument");
+        serde_json::from_value(fixture["instrument"].clone()).expect("instrument");
     let InstrumentJson::FxBarrierOption(option) = envelope.instrument else {
-        panic!("golden instrument is an FX barrier option");
+        panic!("the instrument is an FX barrier option");
     };
     let as_of = finstack_quant_core::dates::parse_iso_date(
-        fixture["metadata"]["valuation_date"]
-            .as_str()
-            .expect("valuation date"),
+        fixture["valuation_date"].as_str().expect("valuation date"),
     )
     .expect("ISO valuation date");
     (option, market, as_of)
@@ -78,13 +73,10 @@ fn assert_close(actual: f64, expected: f64, label: &str) {
 }
 
 #[test]
-fn fx_barrier_golden_theta_rolls_observed_state_with_spot_held() {
-    let (option, market, as_of) = golden();
+fn fx_barrier_theta_rolls_observed_state_with_spot_held() {
+    let (option, market, as_of) = inputs();
     let spot = eurusd_spot(&market, as_of);
-    assert!(
-        spot < option.barrier,
-        "golden spot sits below the up barrier"
-    );
+    assert!(spot < option.barrier, "spot sits below the up barrier");
 
     let rolled_date = as_of + time::Duration::days(1);
     let rolled_market = market.condition(rolled_date).expect("condition market");
@@ -106,7 +98,7 @@ fn fx_barrier_golden_theta_rolls_observed_state_with_spot_held() {
 
 #[test]
 fn fx_barrier_theta_with_spot_beyond_barrier_rolls_as_breached() {
-    let (mut option, market, as_of) = golden();
+    let (mut option, market, as_of) = inputs();
     option.barrier = 1.122;
     option.barrier_type = finstack_quant_core::types::BarrierType::DownAndIn;
     assert!(eurusd_spot(&market, as_of) < option.barrier);
@@ -120,7 +112,7 @@ fn fx_barrier_theta_with_spot_beyond_barrier_rolls_as_breached() {
     );
 }
 
-/// One-touch EURUSD option on the golden market, monitored from `as_of`.
+/// One-touch EURUSD option on the same market, monitored from `as_of`.
 fn touch(market_as_of: Date, barrier: f64, direction: BarrierDirection) -> FxTouchOption {
     let mut option = FxTouchOption::example().expect("example touch option");
     option.barrier = barrier;
@@ -136,7 +128,7 @@ fn touch(market_as_of: Date, barrier: f64, direction: BarrierDirection) -> FxTou
 
 #[test]
 fn fx_touch_theta_rolls_observed_state_with_spot_held() {
-    let (_, market, as_of) = golden();
+    let (_, market, as_of) = inputs();
     // Independently evaluated USD one-day changes from the lognormal
     // first-passage probability and, once touched, the expiry cash claim.
     // Both use the same 91-to-90-day roll and rates as the barrier case.

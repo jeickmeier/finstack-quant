@@ -18,7 +18,7 @@ import QuantLib  # type: ignore[import-not-found]
 
 TICKET = (
     Path(__file__).resolve().parents[3]
-    / "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/swaption"
+    / "goldens/data/pricing/bloomberg/swaption"
     / "usd_swaption_1y_into_5y_payer_5pct_20261216.json"
 )
 BASE = QuantLib.Date(16, 12, 2026)

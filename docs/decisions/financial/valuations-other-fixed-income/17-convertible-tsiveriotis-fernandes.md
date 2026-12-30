@@ -120,7 +120,7 @@ spread or a match across differing settlement dates and clocks.
 
 Checked 2026-12-27 on the working tree based on `02cf197bc521809ef2a0b41a67376a245c644f6f`
 with rustc 1.100.1 (optimized test profile), Python 3.14.9 and Node 24.14.0
-using the 0.11.0 development bindings. The [six TF fixtures](../../../../finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/)
+using the 0.11.0 development bindings. The [six TF fixtures](../../../../goldens/data/pricing/published/convertible/)
 run from 2026-04-30 to 2029-04-30 on a 1,096-step daily grid. USD 1,000,000
 face converts into 10,000 shares. ACT/365F continuous rates: risk-free 4%,
 dividend yield 3%, hazard 2%, recovery zero. Volatility is 30%.
@@ -176,7 +176,7 @@ The [registry](../../../../finstack-quant/valuations/tests/instruments/convertib
 [OAS](../../../../finstack-quant/valuations/fixed-income/tests/convertible/test_oas.rs),
 [Python ladder](../../../../finstack-quant-py/tests/test_convertible_spot_ladder.py)
 and [WASM facade](../../../../finstack-quant-wasm/tests/facade/valuations_parity.test.mjs)
-tests passed. The Rust regression runner, [Python runner](../../../../finstack-quant-py/tests/golden/test_pricing.py)
+tests passed. The Rust regression runner, [Python runner](../../../../goldens/python/test_pricing.py)
 and a direct WASM `ConvertibleBond.price` replay used the same fixture inputs
 and bounds. Both hosts rejected TF `jump_to_default` on the ATM credit case.
 
@@ -190,7 +190,7 @@ the coupon on conversion. At **17,536 matched steps**, the generator's
 ATM case with 2% spread. The roughly 0.25% gap is a difference between
 formulations, not a 17,536-step production result or a tolerance.
 
-The separate [credit-free QuantLib case](../../../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/convertible/usd_convertible_zero_coupon_3y_quantlib.json)
+The separate [credit-free QuantLib case](../../../../goldens/data/pricing/quantlib/convertible/usd_convertible_zero_coupon_3y_quantlib.json)
 uses `tree` and zero coupons. PV 1100823.998850 versus 1100812.680370 and
 DV01 -140.394778 versus -140.383128 pass the respective `1e-4` and `1e-3`
 relative bounds. This does not qualify QuantLib as a credit-bearing TF target.

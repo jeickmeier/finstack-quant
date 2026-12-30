@@ -3,7 +3,7 @@
 Two generator families share ``generate.py``:
 
 - **pricing** — ``finstack_quant.golden/1`` fixtures under
-  ``valuations/tests/golden/data/pricing/quantlib/``
+  ``goldens/data/pricing/quantlib/``
   (``uv run python -m goldens.generators.quantlib.generate --family pricing --product all [--check]``)
 - **attribution** — T0/T1 + expected attribution JSON under
   ``valuations/tests/data/quantlib_parity/``

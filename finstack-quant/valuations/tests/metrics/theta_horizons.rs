@@ -19,12 +19,12 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 /// Theta horizons as `(label, metric_pricing_overrides.theta_period)`.
-pub(crate) const HORIZONS: [(&str, u32, &str); 3] =
+const HORIZONS: [(&str, u32, &str); 3] =
     [("1D", 1, "days"), ("1M", 1, "months"), ("6M", 6, "months")];
 
 /// `(case, horizons, diagnostic substring)` for a known theta limitation.
 /// A different error or a successful roll fails the test.
-pub(crate) type ExpectedFailure = (&'static str, &'static [&'static str], &'static str);
+type ExpectedFailure = (&'static str, &'static [&'static str], &'static str);
 
 /// Bond futures are physically delivered; horizons reaching `delivery_start`
 /// are intentionally rejected in favor of the typed delivery result.
@@ -34,12 +34,12 @@ const EXPECTED_FAILURES: &[ExpectedFailure] = &[(
     "theta horizon reaches physical delivery",
 )];
 
-pub(crate) struct Case {
-    pub(crate) name: String,
-    pub(crate) instrument: String,
-    pub(crate) market: MarketContext,
-    pub(crate) as_of: String,
-    pub(crate) model: String,
+struct Case {
+    name: String,
+    instrument: String,
+    market: MarketContext,
+    as_of: String,
+    model: String,
 }
 
 fn pin_cases() -> Vec<Case> {
@@ -164,7 +164,7 @@ fn survey(
 }
 
 /// Runs the requested horizons against one set of resolved markets.
-pub(crate) fn assert_theta_finite(
+fn assert_theta_finite(
     family: &str,
     cases: &[Case],
     horizons: &[(&str, u32, &str)],

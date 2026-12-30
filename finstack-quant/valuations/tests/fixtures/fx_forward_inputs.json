@@ -1,0 +1,99 @@
+{
+  "description": "One-year EUR/USD forward and its flat market. Inputs only.",
+  "valuation_date": "2026-04-30",
+  "model": "discounting",
+  "instrument": {
+    "instrument": {
+      "spec": {
+        "attributes": {
+          "meta": {},
+          "tags": []
+        },
+        "base_currency": "EUR",
+        "contract_rate": 1.1,
+        "domestic_discount_curve_id": "USD-OIS",
+        "foreign_discount_curve_id": "EUR-OIS",
+        "id": "EURUSD-1Y-FORWARD-QUANTLIB",
+        "maturity": "2027-04-30",
+        "notional": {
+          "amount": "1000000",
+          "currency": "EUR"
+        },
+        "quote_currency": "USD",
+        "spot_basis": {
+          "type": "cash"
+        }
+      },
+      "type": "fx_forward"
+    },
+    "schema": "finstack_quant.instrument/1"
+  },
+  "market": {
+    "credit_indices": [],
+    "curves": [
+      {
+        "base": "2026-04-30",
+        "day_count": "act_365f",
+        "extrapolation": "extend",
+        "id": "USD-OIS",
+        "interp_style": "log_linear",
+        "knot_points": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            30.0,
+            0.30119421191220214
+          ]
+        ],
+        "rate_calibration": null,
+        "type": "discount"
+      },
+      {
+        "base": "2026-04-30",
+        "day_count": "act_365f",
+        "extrapolation": "extend",
+        "id": "EUR-OIS",
+        "interp_style": "log_linear",
+        "knot_points": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            30.0,
+            0.5488116360940264
+          ]
+        ],
+        "rate_calibration": null,
+        "type": "discount"
+      }
+    ],
+    "dividends": [],
+    "fx": {
+      "config": {
+        "cache_capacity": 256,
+        "pivot_currency": "USD"
+      },
+      "pinned_quotes": [],
+      "provider_pinned_quotes": [],
+      "provider_quotes": [],
+      "quotes": [
+        [
+          "EUR",
+          "USD",
+          1.1
+        ]
+      ]
+    },
+    "fx_delta_vol_surfaces": [],
+    "hierarchy": null,
+    "inflation_indices": [],
+    "prices": {},
+    "schema_version": 1,
+    "series": [],
+    "surfaces": [],
+    "vol_cubes": []
+  }
+}

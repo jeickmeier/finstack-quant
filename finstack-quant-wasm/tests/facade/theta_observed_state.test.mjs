@@ -13,17 +13,17 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const golden = JSON.parse(
+const inputs = JSON.parse(
   readFileSync(
     new URL(
-      '../../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_barrier_option/eurusd_up_out_call_3m_quantlib.json',
+      '../../../finstack-quant/valuations/tests/fixtures/fx_barrier_inputs.json',
       import.meta.url
     )
   )
 );
 const AS_OF = '2026-04-30';
 const ROLLED = '2026-05-01';
-const MARKET = JSON.stringify(golden.market.data);
+const MARKET = JSON.stringify(inputs.market);
 
 /** Theta of a typed option as of `AS_OF`, read off its `price` result. */
 const thetaOf = (option, market) => option.price(market, AS_OF, null, ['theta']).measures.theta;
@@ -35,7 +35,7 @@ function withSpec(envelope, fields) {
   return JSON.stringify(copy);
 }
 
-/** Up one-touch on the golden EURUSD market, monitored from the valuation date. */
+/** Up one-touch on the same EURUSD market, monitored from the valuation date. */
 function touchEnvelope(fields = {}) {
   return {
     schema: 'finstack_quant.instrument/1',
@@ -64,7 +64,7 @@ function touchEnvelope(fields = {}) {
 }
 
 test('FxBarrierOption theta rolls the barrier state with spot held fixed', () => {
-  const option = valuations.instruments.FxBarrierOption.fromJson(JSON.stringify(golden.instrument));
+  const option = valuations.instruments.FxBarrierOption.fromJson(JSON.stringify(inputs.instrument));
   const theta = thetaOf(option, MARKET);
   // QuantLib 1.43 AnalyticBarrierEngine at 91 and 90 ACT/365F days.
   // USD subtraction tolerance for spot 1.10, 10% vol and USD/EUR 4%/2.5%.
@@ -73,12 +73,12 @@ test('FxBarrierOption theta rolls the barrier state with spot held fixed', () =>
 
   // Spot 1.10 sits below the 1.25 barrier, so the roll observes no breach.
   const observed = valuations.instruments.FxBarrierOption.fromJson(
-    withSpec(golden.instrument, { observed_barrier_breached: false })
+    withSpec(inputs.instrument, { observed_barrier_breached: false })
   );
   assert.equal(theta, thetaOf(observed, MARKET));
   assert.equal(
     theta,
-    valuations.instruments.priceInstrument(JSON.stringify(golden.instrument), MARKET, AS_OF, null, [
+    valuations.instruments.priceInstrument(JSON.stringify(inputs.instrument), MARKET, AS_OF, null, [
       'theta',
     ]).measures.theta
   );
@@ -99,10 +99,10 @@ test('FxTouchOption theta rolls the touch state with spot held fixed', () => {
 });
 
 test('standard option Greeks include theta for an FX barrier quoted through fx_spot_id', () => {
-  const market = structuredClone(golden.market.data);
+  const market = structuredClone(inputs.market);
   market.prices['EURUSD-SPOT'] = { unitless: 1.1 };
   const option = valuations.instruments.FxBarrierOption.fromJson(
-    withSpec(golden.instrument, { fx_spot_id: 'EURUSD-SPOT' })
+    withSpec(inputs.instrument, { fx_spot_id: 'EURUSD-SPOT' })
   );
   const marketJson = JSON.stringify(market);
   const greeks = valuations.instruments.standardOptionGreeks(option.toJson(), marketJson, AS_OF);

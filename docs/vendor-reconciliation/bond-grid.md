@@ -1,6 +1,6 @@
 # BHCCN exercise and grid diagnostics
 
-The [original observations](../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/RECONCILIATION.md)
+The [original observations](../../goldens/data/pricing/bloomberg/bond/RECONCILIATION.md)
 and [independent price and yield controls](bond.md) remain in force. B1 and
 B2 are open. The following probes distinguish the holder comparison, date
 geometry and exercise decision. No probe supplies a new target.

@@ -3,7 +3,7 @@
 Builders, collateral rows, deal terms, projections and analytics without any
 JSON hand-editing.
 
-The CLO regression golden is rebuilt from typed calls alone and must reproduce
+The CLO regression pin is rebuilt from typed calls alone and must reproduce
 both the canonical wire form and the recorded NPV.
 """
 
@@ -17,6 +17,7 @@ import pickle
 
 import pytest
 
+from finstack_quant.calibration import calibrate
 from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
@@ -41,13 +42,11 @@ from finstack_quant.valuations.instruments import (
     tranche_metrics,
     validate_instrument_json,
 )
-from tests.golden.runners.pricing_common import _resolve_market
-from tests.golden.schema import GoldenFixture
 
 USD = Currency("USD")
 CLOSE = datetime.date(2024, 1, 1)
 MATURITY = datetime.date(2032, 1, 1)
-GOLDEN = (
+PIN = (
     Path(__file__).resolve().parents[2]
     / "finstack-quant"
     / "valuations"
@@ -775,8 +774,8 @@ def _tenor(value: dict) -> Tenor:
     return Tenor(value["count"], unit)
 
 
-def _typed_deal_from_golden(spec: dict) -> StructuredCredit:
-    """Rebuild the golden's deal from typed calls only (no ``from_json``)."""
+def _typed_deal_from_pin(spec: dict) -> StructuredCredit:
+    """Rebuild the pin's deal from typed calls only (no ``from_json``)."""
     pool_spec = spec["pool"]
     assets = [
         (
@@ -875,25 +874,26 @@ def _typed_deal_from_golden(spec: dict) -> StructuredCredit:
     return builder.build()
 
 
-def test_typed_only_clo_reproduces_the_regression_golden() -> None:
-    fixture = GoldenFixture.from_path(GOLDEN)
-    body = fixture.body
-    spec = body["instrument"]["instrument"]["spec"]
+def test_typed_only_clo_reproduces_the_regression_pin() -> None:
+    pin = json.loads(PIN.read_text())
+    spec = pin["instrument"]["instrument"]["spec"]
 
-    deal = _typed_deal_from_golden(spec)
+    deal = _typed_deal_from_pin(spec)
     # Everything except the Rust-only pricing-override bags must match the
     # canonical deal field for field (both sides rendered by the same Rust
     # serializer, so serde defaults the fixture omits compare equal).
     overrides = {"instrument_pricing_overrides", "metric_pricing_overrides", "scenario_pricing_overrides"}
     typed_spec = {k: v for k, v in deal.to_dict().items() if k not in overrides}
-    canonical = StructuredCredit.from_json(json.dumps(body["instrument"]))
+    canonical = StructuredCredit.from_json(json.dumps(pin["instrument"]))
     expected_spec = {k: v for k, v in canonical.to_dict().items() if k not in overrides}
     assert typed_spec == expected_spec
 
-    market = _resolve_market(body["market"])
-    result = price_instrument(deal, market, fixture.metadata.valuation_date, model=body["model"])
-    tolerance = fixture.tolerances["npv"]
-    assert float(result.price) == pytest.approx(fixture.expected["npv"], abs=tolerance.abs, rel=tolerance.rel)
+    market = calibrate(pin["market"]["envelope"]).market
+    result = price_instrument(deal, market, pin["metadata"]["valuation_date"], model=pin["model"])
+    tolerance = pin["tolerances"]["npv"]
+    assert float(result.price) == pytest.approx(
+        pin["expected"]["npv"], abs=tolerance.get("abs"), rel=tolerance.get("rel")
+    )
 
 
 def _diversified_pool() -> AssetPool:

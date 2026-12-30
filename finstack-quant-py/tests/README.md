@@ -12,11 +12,10 @@ pytest is configured from the repository-root `pyproject.toml`:
 
 ```
 tests/
-  conftest.py                 checks golden coverage and marks expensive groups as `slow`
+  conftest.py                 marks expensive modules as `slow`
   tests_typed_helpers.py      shared canonical typed-instrument factories (not collected)
   test_*.py                   runtime/behavioural tests, one module per area
   parity/                     structural + return-shape parity against parity_contract.toml
-  golden/                     external-benchmark pricing comparisons (marked `slow`)
   data/                       JSON result payloads
   fixtures/                   JSON baselines for attribution DataFrame tests
 ```
@@ -28,8 +27,8 @@ instance exactly once, reused by the per-family modules and by
 
 ## Fast vs slow
 
-`conftest.py` applies `pytest.mark.slow` to everything under `golden/` and to
-`models/test_monte_carlo.py`, and `test_stub_doctests.py` carries
+`conftest.py` applies `pytest.mark.slow` to `models/test_monte_carlo.py`,
+`goldens/python/conftest.py` applies it to the pricing goldens, and `test_stub_doctests.py` carries
 `pytest.mark.doctest`. That drives the task variants:
 
 | Task | Runs |
@@ -112,72 +111,12 @@ The build-script tests for `../build/pydoc.rs` run as a standalone Rust harness
 in `mise run python-lint`. They exercise generation, caching and cleanup. The
 runtime documentation tests check what the built extension actually exposes.
 
-## `golden/` — external-benchmark pricing
+## Goldens
 
-Fixture-driven comparisons of Python pricing output against QuantLib,
-Bloomberg, published formulas and textbook values. **The fixtures do not live
-here** — they are shared with the Rust golden runner and live under
-[`../../finstack-quant/valuations/tests/golden/data/`](../../finstack-quant/valuations/tests/golden/data),
-whose [README](../../finstack-quant/valuations/tests/golden/README.md) carries
-the provenance rules. `conftest.py` resolves them through its `DATA_ROOTS` map.
-
-| File | Role |
-|------|------|
-| `schema.py` | dataclasses mirroring the `finstack_quant.golden/1` fixture schema; unknown keys are rejected |
-| `tolerance.py` | the abs/rel comparator, mirroring the Rust one |
-| `conftest.py` | fixture discovery, metadata validation, runner dispatch, comparison reporting |
-| `pricing_validation.py` | validates a fixture's instrument envelope and metric names against the published schema before it is priced |
-| `runners/pricing_common.py` | prices a fixture through `finstack_quant.valuations` and returns the requested metrics |
-| `runners/sabr_smile.py` | the volatility-smile runner |
-| `test_pricing.py` | One case per pricing fixture, with the longer structured-credit timeout and a separate term-loan metrics check |
-| `../models/test_sabr_golden.py` | Fast `market_data/sabr` volatility smile comparisons |
-| `test_walk.py` | Tests that the execution inventory detects missing, duplicate and extra paths across both data trees |
-| `test_conftest.py`, `test_schema.py`, `test_tolerance.py`, `test_pricing_runners.py` | unit tests for the harness itself, including the runner's snapshot/envelope market resolution |
-
-Full collection compares the `golden_path` parameters to an independent disk
-inventory before `-k` or `-m` selection. Reserve that parameter for drivers
-calling `run_golden`. Helper, error and boundary tests do not count as executions.
-To focus on a product, use its fixture path or a substring such as `-k fra`.
-The comparison runner validates each fixture before dispatch, including the following checks.
-
-- `metadata.source` is one of `quantlib`, `bloomberg-api`, `bloomberg-screen`,
-  `intex`, `formula`, `textbook`, and pricing fixtures live in the directory
-  that source implies (`pricing/quantlib/`, `pricing/bloomberg/`, or
-  `pricing/regression_goldens/`).
-- Capture and review provenance (`captured_by`/`captured_on`,
-  `last_reviewed_by`/`last_reviewed_on`) is present and non-empty.
-- Screenshot-sourced fixtures (`bloomberg-screen`, `intex`) carry at least one
-  screenshot, under `screenshots/`, that exists on disk **and is git-tracked**.
-- `expected` and `tolerances` have identical key sets, and every tolerance
-  specifies `abs` or `rel`.
-- A risk metric asserted as zero must explain itself via
-  `tolerances[metric].tolerance_reason`.
-- Rates and fixed-income fixtures must assert `dv01`; credit fixtures must
-  assert both `dv01` and `cs01`.
-- The instrument and market payloads must validate — `MarketContext.from_json`
-  for snapshots, `validate_calibration` for envelopes.
-
-The [shared benchmark list](../../finstack-quant/valuations/tests/golden/known_benchmark_discrepancies.json)
-records the maximum known absolute difference for each unresolved comparison.
-Only finite mismatches within that bound warn. A larger gap fails, and a
-listed metric that starts passing fails the test as a stale entry. Set
-`GOLDEN_IGNORE_NON_EXECUTABLE=1` to ignore the allowlist and surface every
-failure.
-
-Each run writes `target/golden-reports/golden-comparisons.csv` (actual,
-expected, abs/rel diff, tolerance, pass flag) for analyst review.
-
-Run the Python golden layer after building the extension, and the Rust layer
-with nextest:
-
-```bash
-mise run python-build && uv run --no-sync pytest finstack-quant-py/tests/golden finstack-quant-py/tests/models/test_sabr_golden.py
-cargo nextest run -p finstack-quant-valuations --test valuations golden --run-ignored all
-```
-
-Regenerate the QuantLib-sourced fixtures with
-`uv run python -m goldens.generators.quantlib.generate --family pricing --product all` (`--check` verifies the
-committed files against the generator).
+Comparisons with QuantLib, Bloomberg and published values are in
+[`goldens/python/`](../../goldens/python/), and their fixtures are in
+[`goldens/data/`](../../goldens/data/). `mise run python-test` runs them with this
+suite. See the [goldens README](../../goldens/README.md).
 
 ## `data/` and `fixtures/`
 

@@ -30,10 +30,7 @@ import numpy as np
 import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = (
-    ROOT
-    / "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cms_option/usd_10y_cms_floorlet_atm_hagan_ref.json"
-)
+FIXTURE = ROOT / "goldens/data/pricing/published/cms_option/usd_10y_cms_floorlet_atm_hagan_ref.json"
 RATE = 0.04
 VOLATILITY = 0.20
 TENOR_YEARS = 10

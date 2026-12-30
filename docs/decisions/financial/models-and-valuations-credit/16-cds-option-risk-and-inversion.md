@@ -299,7 +299,7 @@ Daily theta refits the distribution after shortening the diffusion clock.
 The reported volatility sensitivity is in currency per model volatility
 point. The full lifecycle and reporting requirements remain separate.
 
-The [CDX comparison](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+The [CDX comparison](../../../../goldens/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
 records the instrument results and the outstanding Bloomberg inputs.
 
 ## Observed behavior
@@ -350,7 +350,7 @@ locate the pricing and replay entry points.
 ### Independent review evidence
 
 The November examples below use the former continuous-premium
-approximation. The [CDX comparison](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
+approximation. The [CDX comparison](../../../../goldens/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
 uses the dated model.
 
 - Refit and integrate the November unit model independently using split

@@ -23,11 +23,8 @@ This is a dev-only supporting crate, not one of the 14 domain crates:
 - add it as a **`[dev-dependencies]`** entry only; today
   `finstack-quant-core` is the only crate that does
 
-It is not the only golden harness in the workspace. `finstack-quant-valuations`
-has its own pricing/attribution golden runner under
-[`valuations/tests/golden/`](../valuations/tests/golden/README.md) (run with
-`cargo nextest run -p finstack-quant-valuations --test valuations golden --run-ignored all`),
-which does not use this crate.
+Pricing comparisons with external sources use the separate
+[goldens harness](../../goldens/README.md), which does not depend on this crate.
 
 ## Dependency
 

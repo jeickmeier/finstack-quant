@@ -1,6 +1,6 @@
 # Vendor reconciliation on December 20, 2026
 
-**One comparison closed. Four Bloomberg comparisons remain open.** The user approved the V1 reference correction and retirement after strict verification. No other input, reference, numerical allowance or warning ceiling changed. The [warning ledger](../../finstack-quant/valuations/tests/golden/known_benchmark_discrepancies.json) still fails on a missing metric, stale entry, nonfinite result or larger mismatch.
+**One comparison closed. Four Bloomberg comparisons remain open.** The user approved the V1 reference correction and retirement after strict verification. No other input, reference, numerical allowance or warning ceiling changed. The [warning ledger](../../goldens/known_discrepancies.json) still fails on a missing metric, stale entry, nonfinite result or larger mismatch.
 
 The [comparison record](comparisons.csv) contains before and after fixture hashes, dated models, original and current targets, unrounded host observations, allowances, warning ceilings and strict verdicts. The pricing outputs below are from the Rust engine through the installed Python extension. The native CSV rounds actuals to 12 decimal places for display. Both runners test the original floating-point values. All amounts are USD unless stated otherwise.
 
@@ -23,14 +23,14 @@ The [comparison record](comparisons.csv) contains before and after fixture hashe
 
 The starting checkout was Finstack Quant 0.11.0 at `7d7c640a6f69e963651156e4022c9be5b3225c97` with prior uncommitted work. Local evidence under `target/vendor-reconciliation/` includes the original diff and file hashes, source screenshots and companion file hashes in `fixtures.sha`, package hashes, normal and strict logs and archived CSVs. These local build artifacts are outside version control. The [isolated bond candidate](bond-candidate.patch) and its [before and after file hashes](bond-sources.json) are archived separately.
 
-[Python](../../finstack-quant-py/tests/test_vendor_reconciliation.py) and [WASM](../../finstack-quant-wasm/tests/facade/vendor_reconciliation.test.mjs) exercise the public pricing entry points against independent controls. Each host also ran 35 requests covering original and reversed bundles, omitted metrics and individual metrics. Native and Python have strict golden runners. WASM uses the public facade and shares the independent controls. Small floating-point differences between host captures are visible in the CSV. Host agreement alone cannot establish a vendor target.
+[Python](../../goldens/python/test_vendor_reconciliation.py) and [WASM](../../goldens/wasm/vendor_reconciliation.test.mjs) exercise the public pricing entry points against independent controls. Each host also ran 35 requests covering original and reversed bundles, omitted metrics and individual metrics. Native and Python have strict golden runners. WASM uses the public facade and shares the independent controls. Small floating-point differences between host captures are visible in the CSV. Host agreement alone cannot establish a vendor target.
 
 Run the [independent SPX generator](variance.md), [swaption generator](swaption.md), and the following checks from the repository root. The first command runs the normal gate, including the slow suites. The last two commands deliberately expose the unresolved differences. Archive `target/golden-reports/golden-comparisons.csv` after each run because a later run replaces rows.
 
 ```sh
 mise run all --full
-GOLDEN_IGNORE_NON_EXECUTABLE=1 mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_ --integration valuations --slow
-GOLDEN_IGNORE_NON_EXECUTABLE=1 uv run --no-sync pytest -q finstack-quant-py/tests/golden/test_pricing.py scripts/tests/test_bloomberg_rates_fixtures.py scripts/tests/test_bloomberg_swaption.py
+GOLDEN_IGNORE_NON_EXECUTABLE=1 mise run rust-test-filter -- finstack-quant-goldens golden_pricing_fixtures_ --integration pricing --slow
+GOLDEN_IGNORE_NON_EXECUTABLE=1 uv run --no-sync pytest -q goldens/python/test_pricing.py goldens/python/test_bloomberg_rates.py goldens/python/test_bloomberg_swaption.py
 ```
 
 ## Qualification results

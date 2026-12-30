@@ -38,7 +38,7 @@ def test_every_stage_task_exists() -> None:
         # A JSON fixture under tests/ can be a generated artifact other hosts read.
         ("finstack-quant/valuations/tests/instruments/json_examples/bond.json", RUST_LIBRARY),
         # Pure Rust tests/benches run lint (including schema-residue) + rust-test only.
-        ("finstack-quant/valuations/tests/golden/theta.rs", ["lint", "rust-test"]),
+        ("finstack-quant/valuations/tests/metrics/theta_horizons.rs", ["lint", "rust-test"]),
         ("finstack-quant/calibration/benches/calibration.rs", ["lint", "rust-test"]),
         ("finstack-quant-py/src/bindings/core/types.rs", PYTHON),
         ("finstack-quant-py/finstack_quant/core/__init__.pyi", PYTHON),

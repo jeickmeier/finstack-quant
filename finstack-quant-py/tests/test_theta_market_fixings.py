@@ -1,6 +1,6 @@
 """Theta holds market-held fixings at their as-of projections.
 
-The Bloomberg SWPM SOFR OIS golden is valued on its effective date, so a
+The SOFR swap in ``sofr_swap_inputs.json`` is valued on its effective date, so a
 one-day theta crosses the SOFR fixing dated the valuation date. Rust owns the
 convention; the same case runs in
 ``finstack-quant-wasm/tests/facade/theta_market_fixings.test.mjs``.
@@ -8,29 +8,29 @@ convention; the same case runs in
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
+from finstack_quant.calibration import calibrate
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario
 from finstack_quant.valuations.instruments import price_instrument
-from tests.golden.conftest import fixture_path
-from tests.golden.runners.pricing_common import _resolve_market
-from tests.golden.schema import GoldenFixture
 
+INPUTS = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/sofr_swap_inputs.json"
 AS_OF = "2026-05-04"
 ROLLED = "2026-05-05"
 
 
-def _golden() -> tuple[dict, MarketContext]:
-    fixture = GoldenFixture.from_path(fixture_path("pricing/bloomberg/irs/usd_sofr_5y_receive_fixed_swpm.json"))
-    return fixture.body["instrument"], _resolve_market(fixture.body["market"]).with_published_fixings(
-        AS_OF, ["USD-SOFR"]
-    )
+def _inputs() -> tuple[dict, MarketContext]:
+    inputs = json.loads(INPUTS.read_text())
+    return inputs["instrument"], calibrate(inputs["envelope"]).market.with_published_fixings(AS_OF, ["USD-SOFR"])
 
 
 def test_ois_theta_observes_the_same_day_sofr_fixing_at_the_as_of_forward() -> None:
     """Verify USD carry, both marks and the May 4 overnight projection independently."""
-    instrument, market = _golden()
+    instrument, market = _inputs()
     opening = price_instrument(instrument, market, AS_OF, metrics=["theta"])
     scenario = ScenarioSpec("theta", [OperationSpec.time_roll_forward("1D", False, "calendar_days")])
     rolled = apply_scenario(scenario, market, AS_OF, instruments=[instrument])
@@ -48,6 +48,6 @@ def test_ois_theta_observes_the_same_day_sofr_fixing_at_the_as_of_forward() -> N
 
 def test_rolled_pricing_still_requires_the_fixing() -> None:
     """Only theta observes the crossed fixing; ordinary pricing still raises ValueError."""
-    instrument, market = _golden()
+    instrument, market = _inputs()
     with pytest.raises(ValueError, match="FIXING:USD-SOFR"):
         price_instrument(instrument, market.condition(ROLLED).with_published_fixings(ROLLED, ["USD-SOFR"]), ROLLED)

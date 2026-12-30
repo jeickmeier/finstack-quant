@@ -65,9 +65,7 @@ fn cdx_ig_46_linked_spot_cds_reconciliation() {
 
 #[test]
 fn cdx_ig_47_linked_spot_cds_reconciliation() {
-    let fixture = serde_json::from_str(include_str!(
-        "../../golden/data/pricing/bloomberg/cds_option/cdx_ig_47_17_payer_atm_mar27.json"
-    ))
-    .expect("IG 47 CDSO");
+    let fixture = serde_json::from_str(include_str!("../../fixtures/cdx_ig_47_inputs.json"))
+        .expect("IG 47 CDX option inputs");
     check_linked_cds(&fixture, date!(2026 - 12 - 16));
 }

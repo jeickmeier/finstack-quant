@@ -20,9 +20,7 @@ from pathlib import Path
 from typing import Any
 
 FIXTURE = (
-    Path(__file__).resolve().parents[3]
-    / "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond"
-    / "ibm_eur_2034_callable_bloomberg.json"
+    Path(__file__).resolve().parents[3] / "goldens/data/pricing/bloomberg/bond" / "ibm_eur_2034_callable_bloomberg.json"
 )
 
 

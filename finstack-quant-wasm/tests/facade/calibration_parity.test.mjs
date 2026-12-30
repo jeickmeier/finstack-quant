@@ -475,20 +475,18 @@ test('discount curve restoration preserves executed quote bindings and fit polic
 
 test('CDS DV01 rejects a restored discount curve that fails its unshocked replay', () => {
   const fixture = new URL(
-    '../../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/cds/cds_quantlib_flat_hazard_decomposition.json',
+    '../../../finstack-quant/valuations/tests/fixtures/cds_inputs.json',
     import.meta.url
   );
   const deal = JSON.parse(readFileSync(fixture, 'utf8'));
   const envelope = structuredClone(GOLDEN.envelope);
-  const asOf = deal.metadata.valuation_date;
+  const asOf = deal.valuation_date;
   Object.assign(envelope.plan.steps[0], {
     base_date: asOf,
     curve_id: 'USD-FLAT-2PCT',
     extrapolation: 'extend',
   });
-  envelope.prior_market = deal.market.envelope.prior_market.filter(
-    (item) => item.kind === 'hazard_curve'
-  );
+  envelope.prior_market = [deal.hazard_curve];
   const state = calibration.calibrate(envelope).result.final_market;
   const dv01 = () => {
     const restored = core.MarketContext.fromJson(JSON.stringify(state));

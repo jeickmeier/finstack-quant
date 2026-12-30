@@ -461,7 +461,7 @@ Full surface: `finstack_quant/**/*.pyi`.
 | `parity_contract.toml` | Authoritative Rust↔Python↔WASM API map |
 | `tests/` | Runtime and behavioral tests |
 | `tests/parity/` | Contract topology, return shapes, covenant bindings |
-| `tests/golden/` | Per-instrument pricing goldens; fixtures are the Rust crate's own JSON under `finstack-quant/valuations/tests/golden/data/pricing/{regression_goldens,quantlib,bloomberg}` |
+| [`../goldens/python/`](../goldens/README.md) | Comparisons with QuantLib, Bloomberg and published values |
 | `benchmarks/` | `pytest-benchmark` suites (marked `perf`) |
 | `examples/notebooks/` | Example notebooks, in reading order ([index](examples/notebooks/README.md)) |
 | `DOCS_STYLE.md` | Docstring/stub requirements for contributors |

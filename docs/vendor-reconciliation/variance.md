@@ -1,12 +1,12 @@
 # SPX variance reconciliation
 
-The original benchmark compared two distinct quantities. On December 20, 2026 the user approved changing only the scheduled expectation to 0.05091971890924 and retiring V1 after strict comparisons passed. The [continuous control](../../finstack-quant/valuations/tests/golden/variance_strip.rs) retains 0.050716547628677736. Both have the original absolute tolerance 0.000023149141326173073. The contract, surface and discount factors are unchanged.
+The original benchmark compared two distinct quantities. On December 20, 2026 the user approved changing only the scheduled expectation to 0.05091971890924 and retiring V1 after strict comparisons passed. The [continuous control](../../goldens/rust/tests/pricing/variance_strip.rs) retains 0.050716547628677736. Both have the original absolute tolerance 0.000023149141326173073. The contract, surface and discount factors are unchanged.
 
 ## Independent calculation
 
-The [generator](../../goldens/generators/quantlib/variance.py) uses QuantLib 1.44.1 Black premiums and Federal Reserve business dates with NumPy 2.5.5 Gauss–Legendre quadrature. Neither the generator nor its input preparation imports the Rust engine. The valuation date is April 30, 2026 before close. The [contract](../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/variance_swap/spx_variance_swap_1y_skew_quantlib.json) has zero dividends, spot 100, a continuous 4% ACT/365F curve and one year to maturity. The skew uses the same one-year forward anchor at all expiries. For each endpoint, split the integration at that date's forward, using puts below and calls above. For log strike relative to forward, the integrand for cumulative variation is twice the undiscounted option premium divided by strike. Integrate over strikes 10 to 600.
+The [generator](../../goldens/generators/quantlib/variance.py) uses QuantLib 1.44.1 Black premiums and Federal Reserve business dates with NumPy 2.5.5 Gauss–Legendre quadrature. Neither the generator nor its input preparation imports the Rust engine. The valuation date is April 30, 2026 before close. The [contract](../../goldens/data/pricing/quantlib/variance_swap/spx_variance_swap_1y_skew_quantlib.json) has zero dividends, spot 100, a continuous 4% ACT/365F curve and one year to maturity. The skew uses the same one-year forward anchor at all expiries. For each endpoint, split the integration at that date's forward, using puts below and calls above. For log strike relative to forward, the integrand for cumulative variation is twice the undiscounted option premium divided by strike. Integrate over strikes 10 to 600.
 
-The [interval record](../../finstack-quant/valuations/tests/fixtures/spx_variance_intervals.csv) contains 252 distinct closes, 251 returns and no past fixings. For each interval use the increase in cumulative variation Q and the dated log carry c. Sum Q + (c − Q/2)² and multiply by 252/251 once, following [Equity 15](../decisions/financial/valuations-equity-and-composition/15-variance-swap.md#L51). This is the specified discrete approximation for a smile. It makes no assertion about jump risk or an exact stochastic-volatility law.
+The [interval record](../../goldens/data/valuations/spx_variance_intervals.csv) contains 252 distinct closes, 251 returns and no past fixings. For each interval use the increase in cumulative variation Q and the dated log carry c. Sum Q + (c − Q/2)² and multiply by 252/251 once, following [Equity 15](../decisions/financial/valuations-equity-and-composition/15-variance-swap.md#L51). This is the specified discrete approximation for a smile. It makes no assertion about jump risk or an exact stochastic-volatility law.
 
 | Nodes per side | One-year cumulative variation | Scheduled expectation |
 | ---: | ---: | ---: |
@@ -36,6 +36,6 @@ Use the repository QuantLib generator environment with QuantLib C++ 1.44 install
 ```sh
 uv run --no-sync python -m goldens.generators.quantlib.generate --product variance_swap --check
 uv run --no-sync python -m goldens.generators.quantlib.variance > target/spx-intervals.csv
-cmp target/spx-intervals.csv finstack-quant/valuations/tests/fixtures/spx_variance_intervals.csv
-mise run rust-test-filter -- finstack-quant-valuations variance_strip --integration valuations
+cmp target/spx-intervals.csv goldens/data/valuations/spx_variance_intervals.csv
+mise run rust-test-filter -- finstack-quant-goldens variance_strip --integration pricing
 ```

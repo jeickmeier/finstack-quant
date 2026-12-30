@@ -148,7 +148,7 @@ use upward shifts. The market-specific shock basis distinguishes the two
 directions. `gamma` uses the DV01 driver in currency per bp squared.
 `forward_pv01` and `bucketed_dv01` always use direct curve shifts.
 
-The [SWPM reconciliation](../../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/fra/RECONCILIATION.md)
+The [SWPM reconciliation](../../../../goldens/data/pricing/bloomberg/fra/RECONCILIATION.md)
 records the quote inputs, shock sizes, precision limits and the capture
 that lacks a contemporaneous strip.
 
@@ -206,7 +206,7 @@ Fixed rate and observed rates are decimal; reset lag is business days; quote-ris
 These independently calculated cases cover selected dates, formula,
 cash cuts and direct risk. Existing FRA pricing and risk tests,
 the [QuantLib fixture generator](../../../../goldens/generators/quantlib/rates.py)
-and [Python golden route](../../../../finstack-quant-py/tests/golden/test_pricing.py)
+and [Python golden route](../../../../goldens/python/test_pricing.py)
 provide implementation qualification entry points.
 
 ## Follow-up tracking

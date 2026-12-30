@@ -8,8 +8,6 @@ mod cashflows;
 mod core_framework;
 mod default_attribute_consistency;
 mod field_units;
-#[path = "../golden/mod.rs"]
-mod golden;
 #[path = "../instruments/mod.rs"]
 mod instruments;
 #[path = "../integration/mod.rs"]

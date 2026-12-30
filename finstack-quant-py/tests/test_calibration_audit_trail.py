@@ -129,18 +129,13 @@ def test_calibrated_discount_curve_exposes_its_rate_calibration_recipe() -> None
 
 
 def test_cds_dv01_replays_the_restored_discount_curve() -> None:
-    fixture = (
-        Path(__file__).resolve().parents[2]
-        / "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cds/cds_quantlib_flat_hazard_decomposition.json"
-    )
+    fixture = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/cds_inputs.json"
     case = json.loads(fixture.read_text())
     envelope = copy.deepcopy(GOLDEN["envelope"])
-    as_of = case["metadata"]["valuation_date"]
+    as_of = case["valuation_date"]
     step = envelope["plan"]["steps"][0]
     step.update(base_date=as_of, curve_id="USD-FLAT-2PCT", extrapolation="extend")
-    envelope["prior_market"] = [
-        item for item in case["market"]["envelope"]["prior_market"] if item["kind"] == "hazard_curve"
-    ]
+    envelope["prior_market"] = [case["hazard_curve"]]
     state = json.loads(calibrate(envelope).market.to_json())
 
     def dv01() -> float:
