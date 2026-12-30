@@ -132,7 +132,8 @@ Settled on 2026-12-30, after slice 2:
    of 1e-8, not the exact nearest matrix.
 4. The pivoted factor product stays at a 1e-13 bound, without an exact pin.
 5. A query bench runs on several curve sizes, like any other bench, and its
-   queries cover the whole curve.
+   queries cover the whole curve. Sizes stay realistic: a rate, credit or price
+   curve has 10, 25 or 50 knots.
 
 ## Audit of checked controls
 

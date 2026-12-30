@@ -1,7 +1,7 @@
 //! 30-year curve inputs and query times shared by the batch-query benches.
 
-/// Knot counts of the batch-query cases: a quoted curve, a dense one and a stress case.
-pub(crate) const KNOT_COUNTS: [usize; 3] = [10, 50, 250];
+/// Knot counts of real curves, from a few quotes to a full strip.
+pub(crate) const KNOT_COUNTS: [usize; 3] = [10, 25, 50];
 
 /// Length in years of the curves that batches query.
 pub(crate) const HORIZON: f64 = 30.0;

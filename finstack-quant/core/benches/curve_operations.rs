@@ -1,9 +1,9 @@
 //! Benchmarks for term-structure queries and construction.
 //!
 //! Each selected case builds its curve before timing. A batch collects and drops
-//! 100 results, spread over 30-year curves of 10, 50 and 250 knots; scalar series
+//! 100 results, spread over 30-year curves of 10, 25 and 50 knots; scalar series
 //! hold 52, 260 and 1,040 weekly observations. Construction includes the supplied knot-vector
-//! clone, validation, interpolation setup and curve drop, at 10, 50 and 250 knots.
+//! clone, validation, interpolation setup and curve drop, at 10, 25 and 50 knots.
 
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main};

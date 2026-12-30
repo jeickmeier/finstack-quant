@@ -1,7 +1,7 @@
 //! Benchmarks for interpolation queries; construction is excluded from timing.
 //!
 //! Batches collect and drop a fresh vector of 100 results, spread over 30-year
-//! curves of 10, 50 and 250 knots with rising rates. The other cases use
+//! curves of 10, 25 and 50 knots with rising rates. The other cases use
 //! half-yearly discount factors at a flat 4%.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
