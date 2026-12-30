@@ -26,6 +26,12 @@ const GOLDEN = JSON.parse(
     'utf8'
   )
 );
+const REPLAY_PIN = JSON.parse(
+  readFileSync(
+    new URL('../../../finstack-quant-py/tests/data/cds_quote_replay_pin.json', import.meta.url),
+    'utf8'
+  )
+);
 const HW = GOLDEN.hull_white;
 // Independent flat 3% worksheet. Discount semiannual caplets after the first
 // reset, then bisect HW sigma at kappa 0.03 against Bachelier premiums per
@@ -493,7 +499,7 @@ test('CDS DV01 rejects a restored discount curve that fails its unshocked replay
       restored.free();
     }
   };
-  assert.ok(Number.isFinite(dv01()));
+  assert.ok(Math.abs(dv01() - REPLAY_PIN.dv01) < 1e-6);
   state.curves.find((curve) => curve.id === 'USD-FLAT-2PCT').knot_points.at(-1)[1] = 0.8;
   assert.throws(dv01, /source factor/);
 });

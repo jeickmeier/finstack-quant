@@ -104,6 +104,11 @@ streams. `models_pins.json` holds the sections of the two models files that do
 the same (`monte_carlo.*`, `merton.simulate_paths`, `lgd.beta_recovery_samples`,
 `migration.simulate` and `correlation.simulate_portfolio_loss`), and their values
 that restate a registry or a named preset of this repository.
+`cds_quote_replay_pin.json` holds the CDS DV01 of
+`calibration_risk_references.json`. It reproduces only on the pricer's own
+integration mesh, which
+[the CDS leg decision](../financial/models-and-valuations-credit/12-cds-legs.md)
+retires.
 
 ## Verification
 

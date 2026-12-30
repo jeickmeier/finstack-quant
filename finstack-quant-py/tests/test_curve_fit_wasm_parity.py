@@ -62,6 +62,15 @@ def published(golden: dict[str, Any], model: FittedModel) -> PublishedCurve:
     return model.publish(golden["as_of"])
 
 
+@pytest.mark.parametrize("spec", ["spec", "support_spec", "joint_spec", "constrained_spec"])
+def test_cohort_weights(golden: dict[str, Any], spec: str) -> None:
+    cohorts = fit(ModelSpec(golden[spec]), frame(golden["data"])).get_diagnostics().cohorts
+    assert [c["weight_sum"] for c in cohorts] == [78.0, 54.0, 3.0, 0.0]
+    assert [c["effective_sample_size"] for c in cohorts] == pytest.approx(
+        [37.90654205607476, 33.51724137931034, 3.0, 0.0], abs=1e-12, rel=0
+    )
+
+
 def test_all_cohort_outcomes(model: FittedModel, published: PublishedCurve) -> None:
     outcomes = [cohort["outcome"] for cohort in model.get_diagnostics().cohorts]
     assert outcomes == [

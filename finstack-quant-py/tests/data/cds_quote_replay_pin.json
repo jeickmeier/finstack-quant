@@ -1,0 +1,4 @@
+{
+  "description": "DV01 in USD per bp of the CDS in cds_inputs.json, on a discount curve calibrated to the deposit and swap of calibration_wasm_parity.json with both quotes shifted by plus and minus 1 bp. Absolute 1e-6 for bootstrap and differencing error. The value includes the pricer's integration mesh of 25 steps a year with whole-day discounting, so it records engine behavior. On the same solved curve, exact integration gives 46.40223 and QuantLib 1.44.1 IsdaCdsEngine gives 46.40224.",
+  "dv01": 46.40213769313414
+}

@@ -144,10 +144,6 @@ def test_huber_fits_match_the_direct_minimization(style: str) -> None:
     model = fit(ModelSpec(inputs["specs"][style]), table(inputs["data"]))
     diagnostics = model.get_diagnostics()
     cohorts = diagnostics.cohorts
-    assert [c["weight_sum"] for c in cohorts] == [78.0, 54.0, 3.0, 0.0]
-    assert [c["effective_sample_size"] for c in cohorts] == pytest.approx(
-        [37.90654205607476, 33.51724137931034, 3.0, 0.0], abs=1e-12, rel=0
-    )
     assert [c["scale"] for c in cohorts[:2]] == pytest.approx(expected["scales"], abs=1e-10, rel=0)
     assert [c["threshold"] for c in cohorts[:2]] == pytest.approx(expected["thresholds"], abs=1e-10, rel=0)
     assert [c["degrees_of_freedom"] for c in cohorts[:2]] == pytest.approx(expected["df"], rel=0, abs=1e-7)

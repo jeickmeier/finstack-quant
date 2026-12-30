@@ -15,8 +15,8 @@ from .fixtures import load
 
 def test_a_tranche_on_the_student_t_fit_is_worth_its_discounted_cash_upfront() -> None:
     """The running-only trade is worth the quoted cash discounted from its settlement date."""
-    reference = load("calibration/quote_replay.json")
-    inputs, expected = reference["inputs"]["student_t"], reference["expected"]["student_t"]
+    reference = load("calibration/student_t_upfront.json")
+    inputs, expected = reference["inputs"], reference["expected"]
     market = MarketContext.from_json(calibrate(inputs["envelope"]).market.to_json())
     instrument = inputs["instrument"]
     instrument["instrument"]["spec"]["upfront"] = None
