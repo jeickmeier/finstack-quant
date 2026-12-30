@@ -175,12 +175,19 @@ plt.show()
 
 For linear, logistic, Huber and quantile regressions, `fit.to_pandas()`
 gives a labelled coefficient table. Use a DataFrame to keep the case names
-when predicting. For example, with the fitted regression above,
+when predicting. For example:
 
 ```python
 import pandas as pd
+
+from finstack_quant import econ
 from finstack_quant.reporting import tables
 
+fit = econ.linear(
+    [[-2], [-1], [0], [1], [2]],
+    [0, 0, 2, 3, 5],
+    {"names": ["market"], "intercept": True, "covariance": "hc1", "level": 0.95},
+)
 cases = pd.DataFrame({"market": [-1.5, 0.5]}, index=["Stress", "Base"])
 tables.show(tables.predictions(fit, cases))
 ```
