@@ -1,0 +1,177 @@
+{
+  "$defs": {
+    "ParticleStage": {
+      "additionalProperties": false,
+      "description": "Summary at a date or likelihood power, before outer resampling and mutation.",
+      "properties": {
+        "accepted": {
+          "description": "Proposals accepted after the full likelihood correction.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "filtered": {
+          "description": "Mean of the latest conditional level estimates under the updated outer weights.",
+          "format": "double",
+          "type": "number"
+        },
+        "log_increment": {
+          "description": "Contribution to the log marginal likelihood, including any particle exchange.",
+          "format": "double",
+          "type": "number"
+        },
+        "parameter_ess": {
+          "description": "Effective parameter sample size, one for the ordinary filter.",
+          "format": "double",
+          "type": "number"
+        },
+        "particles": {
+          "description": "State particles per parameter after any adaptive exchange.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "periods": {
+          "description": "Number of processed dates including missing observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predicted": {
+          "description": "Mean observable before the latest observation under the preceding parameter weights.\nAt a tempering step this uses the preceding power's weights.",
+          "format": "double",
+          "type": "number"
+        },
+        "resampled": {
+          "description": "Whether systematic outer resampling and one Metropolis sweep took place.",
+          "type": "boolean"
+        },
+        "screened": {
+          "description": "Proposals rejected by the delayed-acceptance screen.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state_ess": {
+          "description": "Smallest effective state sample size across the current parameter population.",
+          "format": "double",
+          "type": "number"
+        },
+        "temperature": {
+          "description": "Current likelihood power, always one for chronological filtering.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "periods",
+        "temperature",
+        "log_increment",
+        "predicted",
+        "filtered",
+        "state_ess",
+        "parameter_ess",
+        "particles",
+        "resampled",
+        "screened",
+        "accepted"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/particle_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Sequential likelihood, effective sample sizes and calibration weights.",
+  "examples": [
+    {
+      "log_evidence": -0.51504221418,
+      "posterior": [
+        1.0
+      ],
+      "prior_overlap": 1.0,
+      "stages": [
+        {
+          "accepted": 0,
+          "filtered": 0.0971523077398,
+          "log_increment": -0.249876156266,
+          "parameter_ess": 1.0,
+          "particles": 64,
+          "periods": 1,
+          "predicted": 0.0374148137466,
+          "resampled": false,
+          "screened": 0,
+          "state_ess": 59.1994425615,
+          "temperature": 1.0
+        },
+        {
+          "accepted": 0,
+          "filtered": 0.00667560535516,
+          "log_increment": 0.0,
+          "parameter_ess": 1.0,
+          "particles": 64,
+          "periods": 2,
+          "predicted": 0.00667560535516,
+          "resampled": false,
+          "screened": 0,
+          "state_ess": 59.1994425615,
+          "temperature": 1.0
+        },
+        {
+          "accepted": 0,
+          "filtered": -0.0940843576562,
+          "log_increment": -0.265166057914,
+          "parameter_ess": 1.0,
+          "particles": 64,
+          "periods": 3,
+          "predicted": -0.0688176906673,
+          "resampled": false,
+          "screened": 0,
+          "state_ess": 53.9669804794,
+          "temperature": 1.0
+        }
+      ],
+      "unreliable": false
+    }
+  ],
+  "properties": {
+    "log_evidence": {
+      "description": "Log of the estimated marginal density of the observed data in level units.",
+      "format": "double",
+      "type": "number"
+    },
+    "posterior": {
+      "description": "Final weighted calibration probabilities in input order before the last mutation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "prior_overlap": {
+      "description": "Sum of pointwise minima of prior and posterior probabilities.",
+      "format": "double",
+      "type": "number"
+    },
+    "stages": {
+      "description": "One summary per date for the filter and SMC², or per power for tempered SMC.",
+      "items": {
+        "$ref": "#/$defs/ParticleStage"
+      },
+      "type": "array"
+    },
+    "unreliable": {
+      "description": "True if a stage has fewer than two effective state or nontrivial outer draws.\nA false flag does not establish Monte Carlo accuracy.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "log_evidence",
+    "posterior",
+    "prior_overlap",
+    "unreliable",
+    "stages"
+  ],
+  "title": "ParticleFit",
+  "type": "object"
+}

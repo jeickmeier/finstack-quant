@@ -1,0 +1,10 @@
+//! Shared byte adapters for regional input-output data.
+mod archive;
+mod reader;
+mod workbook;
+
+pub(super) use reader::Delimited;
+pub(super) use reader::digest;
+pub use reader::{
+    IoFormat, IoInspection, IoReadFit, IoReadSpec, IoReplacement, IoSheet, inspect_io, read_io,
+};

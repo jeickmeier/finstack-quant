@@ -158,13 +158,17 @@ def without_rust_examples(value):
 # --------------------------------------------------------------------------- bundling
 
 
-def assertions(value):
+def assertions(value, *, fields: bool = False):
     """Return the constraining keywords of a schema, for comparing two definitions of one name."""
     if isinstance(value, list):
         return [assertions(child) for child in value]
     if not isinstance(value, dict):
         return value
-    return {key: assertions(child) for key, child in value.items() if key not in ANNOTATIONS}
+    return {
+        key: assertions(child, fields=not fields and key == "properties")
+        for key, child in value.items()
+        if fields or key not in ANNOTATIONS
+    }
 
 
 def load_crates() -> list[dict]:
@@ -279,6 +283,10 @@ def bundle(crate: dict, owners: dict[str, dict]) -> dict:
             return value
         result: dict = {}
         for key, child in value.items():
+            # Property names such as HankShock.default are data, not schema annotations.
+            if key == "properties":
+                result[key] = {name: rewrite(node, root_name) for name, node in child.items()}
+                continue
             if key in ("title", "examples", "default"):
                 continue
             if key != "$ref":

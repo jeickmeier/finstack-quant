@@ -126,6 +126,7 @@ mod signals;
 mod smooth;
 mod stability;
 mod static_panel;
+pub mod structural;
 mod structural_change;
 mod survival;
 mod svarma;
@@ -444,16 +445,38 @@ pub use joint::{
     Alternative, JointMetric, JointMetricSpec, JointMetricTest, MetricValues, PValueAdjustment,
     adjust_p_values, joint_metric_test,
 };
+pub use macro_econ::accounts::{FinalUse, IoSector, RegionalTable};
 pub use macro_econ::balance::{
     BalanceAccounts, BalanceFit, BalanceMethod, BalanceSpec, DecompositionFit, DecompositionSpec,
     DemandBreakdown, OutputDecomposition, OutputFactor, balance, decompose,
 };
 pub use macro_econ::bellman::{BellmanFit, BellmanMethod, BellmanSpec, bellman};
+pub use macro_econ::equilibrium::{
+    NetworkAdjustment, NetworkFactors, NetworkFit, NetworkIteration, NetworkSolver, NetworkSpec,
+    network_equilibrium,
+};
+pub use macro_econ::footprint::{
+    FootprintChange, FootprintFactor, FootprintFit, FootprintPeriod, FootprintSpec, Satellite,
+    SatelliteFit, footprint,
+};
+pub use macro_econ::incidence::{IncidenceCurve, IncidenceFit, IncidenceSpec, incidence};
 pub use macro_econ::input_output::{
     Extraction, ExtractionLoss, ExtractionMode, IoFit, IoMetadata, IoMultipliers, IoNetwork,
     IoSpec, Linkage, leontief,
 };
+pub use macro_econ::io_reader::{
+    IoFormat, IoInspection, IoReadFit, IoReadSpec, IoReplacement, IoSheet, inspect_io, read_io,
+};
+pub use macro_econ::providers::{
+    IoCatalogueFit, IoCatalogueSpec, IoFile, IoLayout, IoManifest, IoProvider, IoRelease,
+    io_catalogue,
+};
+pub use macro_econ::regional::{
+    RegionExtraction, RegionalBlock, RegionalFit, RegionalSpec, regional,
+};
+pub use macro_econ::sparse_io::{SparseIoEdge, SparseIoFit, SparseIoSpec, sparse_io};
 pub use macro_econ::structural::{EconomySpec, EquilibriumFit, equilibrium};
+pub use macro_econ::value_chain::{ValueChainFit, ValueChainSector, ValueChainSpec, value_chain};
 pub use migration::{
     EvaluateMigrationFit, EvaluateMigrationSpec, MigrationFit, MigrationOutcome, MigrationRow,
     MigrationSpec, PredictMigrationFit, PredictMigrationSpec, evaluate_migration, migration,
@@ -520,6 +543,7 @@ pub use signals::{
     ForwardRow, ForwardSpec, ReturnRelease, SignalDate, SignalDelay, SignalExclusion,
     SignalRelease, SignalSpec, SignalStudy, fama_macbeth, forward_returns, signal_study,
 };
+pub use structural::*;
 pub use structural_change::{
     BreakAlarm, BreaksFit, BreaksSpec, NardlFit, NardlResponse, NardlSpec, breaks, nardl,
 };

@@ -325,6 +325,81 @@ Several options change the information used in a fit or forecast.
   common-level Johansen estimates and `block_lags` for singular block
   dynamics. Shock ordering follows the panel columns.
 
+#### Regional accounts and production networks
+
+The [production studies](../finstack-quant/econ/tests/golden/2026-12-29-production.md)
+link fixed inputs to the [versioned contracts](../finstack-quant/econ/schemas/econ/1/).
+Each call takes one specification. The schema names omit `.schema.json`.
+
+| Rust and Python | WebAssembly | Input | Result |
+| --- | --- | --- | --- |
+| `leontief` | `leontief` | `io_spec` | `io_fit` |
+| `balance` | `balance` | `balance_spec` | `balance_fit` |
+| `decompose` | `decompose` | `decomposition_spec` | `decomposition_fit` |
+| `regional` | `regional` | `regional_spec` | `regional_fit` |
+| `footprint` | `footprint` | `footprint_spec` | `footprint_fit` |
+| `sparse_io` | `sparseIo` | `sparse_io_spec` | `sparse_io_fit` |
+| `value_chain` | `valueChain` | `value_chain_spec` | `value_chain_fit` |
+| `io_catalogue` | `ioCatalogue` | `io_catalogue_spec` | `io_catalogue_fit` |
+| `read_io` | `readIo` | `io_read_spec` | `io_read_fit` |
+| `inspect_io` | `inspectIo` | `io_read_spec` | `io_inspection` |
+| `network_equilibrium` | `networkEquilibrium` | `network_spec` | `network_fit` |
+| `incidence` | `incidence` | `incidence_spec` | `incidence_fit` |
+
+Intermediate rows identify suppliers and columns identify buyers. Each
+final-use column has a destination and a category. The regional identifier
+is a pair. Its national label escapes `~` as `~0` and `/` as `~1` in each
+component before joining with `/`. Demand shocks use the table's currency
+units. Productivity, factor supply and markup shocks are log changes.
+The caller supplies original bytes and retains the file and manifest.
+Inspection preserves negative entries, separate reported output margins and
+unreconciled discrepancies before any grouping. The strict reader requires
+nonnegative balanced accounts. With fixed account margins, `balance` returns
+the adjusted transactions in `table` for validation by the national solver.
+
+#### Structural models
+
+The [monetary study](../finstack-quant/econ/tests/golden/2026-12-30-structural.md)
+traces one specification through equilibrium, estimation and policy analysis.
+All hosts use the same declared equation and shock order. Component names
+below omit `.schema.json`. A specification can be saved as data. Compile
+and validate it again on load. A fitted policy carries its solution status,
+so inspect existence and uniqueness before interpreting responses.
+
+| Rust and Python | WebAssembly | Input | Result |
+| --- | --- | --- | --- |
+| `steady_state` | `steadyState` | `model_spec` | `steady_state_fit` |
+| `solve_policy` | `solvePolicy` | `policy_spec` | `policy_fit` |
+| `dynamics` | `dynamics` | `dynamics_spec` | `dynamics_fit` |
+| `recoverability` | `recoverability` | `recovery_spec` | `recovery_fit` |
+| `perturbation` | `perturbation` | `perturbation_spec` | `perturbation_fit` |
+| `recursive_utility` | `recursiveUtility` | `utility_spec` | `utility_fit` |
+| `transition_path` | `transitionPath` | `transition_spec` | `transition_fit` |
+| `constrained_minimum` | `constrainedMinimum` | `minimum_spec` | `minimum_fit` |
+| `sovereign_default` | `sovereignDefault` | `default_spec` | `default_fit` |
+| `collocation` | `collocation` | `collocation_spec` | `collocation_fit` |
+| `estimate_model` | `estimateModel` | `estimation_spec` | `estimation_fit` |
+| `match_model` | `matchModel` | `match_spec` | `match_fit` |
+| `dsge_var` | `dsgeVar` | `dsge_var_spec` | `dsge_var_fit` |
+| `particle_filter` | `particleFilter` | `particle_spec` | `particle_fit` |
+| `household` | `household` | `household_spec` | `household_fit` |
+| `cohorts` | `cohorts` | `cohort_spec` | `cohort_fit` |
+| `continuous_economy` | `continuousEconomy` | `continuous_spec` | `continuous_fit` |
+| `information` | `information` | `information_spec` | `information_fit` |
+| `counterfactual` | `counterfactual` | `counterfactual_spec` | `counterfactual_fit` |
+| `smc_squared` | `smcSquared` | `particle_spec` | `particle_fit` |
+| `tempered_smc` | `temperedSmc` | `particle_spec` | `particle_fit` |
+| `aggregate_law` | `aggregateLaw` | `aggregate_law_spec` | `aggregate_law_fit` |
+| `realize` | `realize` | `realization_spec` | `realization_fit` |
+| `household_choices` | `householdChoices` | `household_choice_spec` | `household_choice_fit` |
+| `hank` | `hank` | `hank_spec` | `hank_fit` |
+
+A shock is measured in the units of its equation loading. The impact date
+comes first. State and control deviations, model levels and observed values
+have distinct axes. For counterfactuals supply the information vintage and
+instrument units explicitly. A policy innovation leaves the rule fixed.
+Changing its coefficients requires a new solution.
+
 #### Dated forecasts
 
 The [Econ registry](../finstack-quant/econ/src/schema/registry.rs) exposes

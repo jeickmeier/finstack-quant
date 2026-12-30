@@ -1,0 +1,321 @@
+{
+  "$defs": {
+    "RecoverySubset": {
+      "additionalProperties": false,
+      "description": "Subset quality at the requested information horizon.",
+      "properties": {
+        "explained": {
+          "description": "Share of each innovation explained by the history through the last requested lead.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "impact_rank": {
+          "description": "Rank of contemporaneous structural impact.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "observables": {
+          "description": "Measurement labels retained in input order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "score": {
+          "description": "Mean of the shock shares, descending in the ranking.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "observables",
+        "impact_rank",
+        "explained",
+        "score"
+      ],
+      "type": "object"
+    },
+    "ResponseProjection": {
+      "additionalProperties": false,
+      "description": "Finite-order projection of stationary observables.",
+      "properties": {
+        "coefficients": {
+          "description": "Lag-by-input rows and outcome columns, flat row-major.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Row-major residual covariance in measurement units squared.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "recursive": {
+          "description": "Recursive Cholesky responses in horizon, observable, observable innovation order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "responses": {
+          "description": "Finite-lag responses with true contemporaneous structural impacts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "truncation": {
+          "description": "Responses minus the exact responses in horizon, observable, shock order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "coefficients",
+        "covariance",
+        "responses",
+        "truncation",
+        "recursive"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/recovery_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Minimal state system, transmission zeros, innovations, recoverability by lead and projected responses.",
+  "examples": [
+    {
+      "a": [
+        0.8
+      ],
+      "b": [
+        0.3
+      ],
+      "c": [
+        0.8
+      ],
+      "d": [
+        0.3
+      ],
+      "explained": [
+        [
+          1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          1.0
+        ]
+      ],
+      "gain": [
+        1.0
+      ],
+      "impact_rank": 1,
+      "innovations": [
+        0.09
+      ],
+      "observables": [
+        "x"
+      ],
+      "order": 1,
+      "projection": {
+        "coefficients": [
+          0.8
+        ],
+        "covariance": [
+          0.09
+        ],
+        "recursive": [
+          0.3,
+          0.24,
+          0.192
+        ],
+        "responses": [
+          0.3,
+          0.24,
+          0.192
+        ],
+        "truncation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "ranking": [],
+      "recoverable": true,
+      "responses": [
+        0.3,
+        0.24,
+        0.192
+      ],
+      "shocks": [
+        "e"
+      ],
+      "zero_moduli": [
+        0.0
+      ]
+    }
+  ],
+  "properties": {
+    "a": {
+      "description": "State transition in reduced coordinates, flat row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "b": {
+      "description": "State loading by structural shock, flat row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "c": {
+      "description": "Measurement loading on the previous state, flat row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "d": {
+      "description": "Impact by structural shock, flat row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "explained": {
+      "description": "Fractions of shock variance explained by the information set through each lead.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "gain": {
+      "description": "Prediction gain from current observation innovations to next state, flat row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "impact_rank": {
+      "description": "Numerical rank of D.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "innovations": {
+      "description": "Steady one-step prediction error covariance of measurements, flat row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "observables": {
+      "description": "Measurement order in C and D.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "order": {
+      "description": "Dimension after controllability and observability reduction.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "projection": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResponseProjection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Finite-lag comparison. Absent if measurements or joint lag moments lack rank."
+    },
+    "ranking": {
+      "description": "Requested subsets sorted by final mean information share, then by labels.",
+      "items": {
+        "$ref": "#/$defs/RecoverySubset"
+      },
+      "type": "array"
+    },
+    "recoverable": {
+      "description": "True if the noiseless measurements alone admit a strictly stable causal left inverse.",
+      "type": "boolean"
+    },
+    "responses": {
+      "description": "Exact measurement responses in horizon, observable, shock order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Structural shock order in B and D.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "zero_moduli": {
+      "description": "Finite transmission-zero moduli for full-column-rank D. Absent otherwise.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "observables",
+    "shocks",
+    "order",
+    "a",
+    "b",
+    "c",
+    "d",
+    "impact_rank",
+    "recoverable",
+    "innovations",
+    "gain",
+    "explained",
+    "responses",
+    "ranking"
+  ],
+  "title": "RecoveryFit",
+  "type": "object"
+}

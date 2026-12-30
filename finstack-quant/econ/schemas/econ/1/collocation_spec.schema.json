@@ -1,0 +1,314 @@
+{
+  "$defs": {
+    "CollocationImpulse": {
+      "additionalProperties": false,
+      "description": "Paired generalized impulses using identical future standard normal innovations.",
+      "properties": {
+        "initial": {
+          "description": "Initial state within the approximation domain.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "paths": {
+          "description": "Common innovations by path, transition date and shock, with equal horizons.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "shock": {
+          "description": "Additive shock increment at the first transition, one entry per innovation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "initial",
+        "shock",
+        "paths"
+      ],
+      "type": "object"
+    },
+    "ProjectionGrid": {
+      "description": "Polynomial approximation space on a rectangular state domain.",
+      "oneOf": [
+        {
+          "const": "tensor",
+          "description": "Full tensor product of Chebyshev extrema and polynomial degrees.",
+          "type": "string"
+        },
+        {
+          "const": "smolyak",
+          "description": "Anisotropic nested Smolyak grid, optionally refined by residuals.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProjectionTerm": {
+      "additionalProperties": false,
+      "description": "One term of a polynomial reward or transition law in physical coordinates.",
+      "properties": {
+        "coefficient": {
+          "description": "Finite multiplier of the monomial.",
+          "format": "double",
+          "type": "number"
+        },
+        "powers": {
+          "description": "Integer powers in state, scalar control, then standard normal shock order.\nEach entry is between zero and twelve inclusive.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "coefficient",
+        "powers"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/collocation_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Controlled state law, bounded control, approximation grid and quadrature settings.",
+  "examples": [
+    {
+      "adaptive_refinements": 0,
+      "bounds": [
+        [
+          -2.0,
+          2.0
+        ]
+      ],
+      "control": "saving",
+      "control_bounds": [
+        -2.0,
+        2.0
+      ],
+      "discount": 0.5,
+      "grid": "tensor",
+      "impulse": null,
+      "max_iterations": 20,
+      "orders": [
+        2
+      ],
+      "probes": [
+        [
+          0.5
+        ]
+      ],
+      "quadrature": 5,
+      "reward": [
+        {
+          "coefficient": 0.75,
+          "powers": [
+            2,
+            0,
+            0
+          ]
+        },
+        {
+          "coefficient": 1.0,
+          "powers": [
+            1,
+            1,
+            0
+          ]
+        },
+        {
+          "coefficient": -1.0,
+          "powers": [
+            0,
+            2,
+            0
+          ]
+        }
+      ],
+      "shocks": [
+        "innovation"
+      ],
+      "states": [
+        "capital"
+      ],
+      "tolerance": 1e-9,
+      "transition": [
+        [
+          {
+            "coefficient": 0.5,
+            "powers": [
+              1,
+              0,
+              0
+            ]
+          },
+          {
+            "coefficient": 0.25,
+            "powers": [
+              0,
+              0,
+              1
+            ]
+          }
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "adaptive_refinements": {
+      "default": 0,
+      "description": "Maximum extra Smolyak index blocks, zero by default. At most sixteen.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "bounds": {
+      "description": "Finite increasing lower and upper state levels, one pair per state.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "control": {
+      "description": "Bounded scalar control chosen before the new innovations arrive.",
+      "type": "string"
+    },
+    "control_bounds": {
+      "description": "Finite increasing lower and upper control levels.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "discount": {
+      "description": "Discount factor in [0,1).",
+      "format": "double",
+      "type": "number"
+    },
+    "grid": {
+      "$ref": "#/$defs/ProjectionGrid",
+      "description": "Chebyshev extrema or a downward-closed anisotropic Smolyak grid."
+    },
+    "impulse": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CollocationImpulse"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional common-path responses to a specified innovation."
+    },
+    "max_iterations": {
+      "description": "Positive maximum number of damped Newton steps per grid.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "orders": {
+      "description": "Tensor degrees (1–12) or Smolyak directional levels (1–5).",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "probes": {
+      "description": "Nonempty validation sample in physical state order, one point per row.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "quadrature": {
+      "description": "Normal quadrature order per shock, one of 5, 7, 10, 15 or 20.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "reward": {
+      "description": "Terms summed into the one-period reward before taking expectations.",
+      "items": {
+        "$ref": "#/$defs/ProjectionTerm"
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Independent standard normal innovation labels, empty for deterministic laws.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "states": {
+      "description": "Unique state labels shared by bounds, transition laws and query points.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "Positive absolute nodal Bellman tolerance and off-grid refinement target.",
+      "format": "double",
+      "type": "number"
+    },
+    "transition": {
+      "description": "One list of polynomial terms for each next state, in label order.",
+      "items": {
+        "items": {
+          "$ref": "#/$defs/ProjectionTerm"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "states",
+    "control",
+    "shocks",
+    "bounds",
+    "control_bounds",
+    "reward",
+    "transition",
+    "discount",
+    "grid",
+    "orders",
+    "quadrature",
+    "tolerance",
+    "max_iterations",
+    "probes"
+  ],
+  "title": "CollocationSpec",
+  "type": "object"
+}

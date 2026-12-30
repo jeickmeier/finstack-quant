@@ -1,0 +1,383 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/perturbation_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Symmetric policy terms, risk corrections, pruned path components and paired responses.",
+  "examples": [
+    {
+      "covariance": [
+        [
+          0.25
+        ]
+      ],
+      "cubic": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "cubic_terms": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1
+        ]
+      ],
+      "first": [
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "impact": [
+        0.3
+      ],
+      "levels": [
+        0.0
+      ],
+      "mean": [
+        0.0
+      ],
+      "order": 3,
+      "paths": 1,
+      "quadratic": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "quadratic_terms": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "residual": 0.0,
+      "response": [
+        [
+          0.3
+        ],
+        [
+          0.24
+        ],
+        [
+          0.192
+        ]
+      ],
+      "risk": [
+        0.0
+      ],
+      "risk_slope": [
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "scale": 1.0,
+      "second": [
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "shocks": [
+        "e"
+      ],
+      "simulation": [
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "third": [
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "transition": [
+        0.8
+      ],
+      "variables": [
+        "x"
+      ]
+    }
+  ],
+  "properties": {
+    "covariance": {
+      "description": "Stationary covariance by variable through the requested order. Gaussian odd\nmoments vanish, so higher corrections first enter at degree four.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "cubic": {
+      "description": "Cubic polynomial multipliers by variable, with zero columns at order two.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "cubic_terms": {
+      "description": "Nondecreasing zero-based triples indexing cubic columns. Empty at order two.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "first": {
+      "description": "First-order deviations on the first baseline path, date by variable.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "impact": {
+      "description": "Linear effect per unit scaled innovation, row-major variable by shock.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "levels": {
+      "description": "Deterministic steady state levels.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "mean": {
+      "description": "Stationary mean levels through the requested order. Absent for a nonstationary law.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "order": {
+      "description": "Highest retained total degree.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "paths": {
+      "description": "Number of paired paths averaged.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "quadratic": {
+      "description": "Quadratic polynomial multipliers, variable by term.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "quadratic_terms": {
+      "description": "Nondecreasing zero-based pairs indexing quadratic columns.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "residual": {
+      "description": "Maximum normalized residual across higher-order coefficient recursions.",
+      "format": "double",
+      "type": "number"
+    },
+    "response": {
+      "description": "Average paired response in model units, date by variable starting on impact.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "risk": {
+      "description": "Second-order constant correction by variable, including scale squared.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "risk_slope": {
+      "description": "Third-order slope corrections including scale squared, by variable and axis.\nZero at order two.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "scale": {
+      "description": "Common innovation standard deviation.",
+      "format": "double",
+      "type": "number"
+    },
+    "second": {
+      "description": "Second-order deviations including the risk constant on the same path.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Names of innovations following the lag axes.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "simulation": {
+      "description": "Simulated levels on the first baseline path, date by variable.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "third": {
+      "description": "Third-order deviations on the same path, zero at order two.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "transition": {
+      "description": "Linear lag effect, row-major variable by variable.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "variables": {
+      "description": "Variable names in output order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "variables",
+    "shocks",
+    "levels",
+    "order",
+    "scale",
+    "transition",
+    "impact",
+    "quadratic_terms",
+    "quadratic",
+    "cubic_terms",
+    "cubic",
+    "risk",
+    "risk_slope",
+    "first",
+    "second",
+    "third",
+    "simulation",
+    "response",
+    "paths",
+    "residual"
+  ],
+  "title": "PerturbationFit",
+  "type": "object"
+}

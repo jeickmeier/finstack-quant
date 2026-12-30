@@ -5,7 +5,7 @@
       "description": "Fixed margins of a square industry table in a common monetary unit.",
       "properties": {
         "final_demand": {
-          "description": "Final uses, subtracted from gross output to set intermediate sales.",
+          "description": "Final uses, subtracted from gross output to set intermediate sales.\nNegative entries require GRAS.",
           "items": {
             "format": "double",
             "type": "number"
@@ -21,7 +21,7 @@
           "type": "array"
         },
         "value_added": {
-          "description": "Primary inputs, subtracted from gross output to set intermediate purchases.",
+          "description": "Primary inputs, subtracted from gross output to set intermediate purchases.\nNegative entries require GRAS.",
           "items": {
             "format": "double",
             "type": "number"
@@ -119,7 +119,7 @@
       ]
     },
     "max_iterations": {
-      "description": "Positive limit on complete row and column sweeps, default 1,000.",
+      "description": "Positive limit on complete row and column sweeps, default 1,000.\nCumulative work cannot exceed one billion matrix cells across sweeps.",
       "format": "uint",
       "minimum": 0,
       "type": [

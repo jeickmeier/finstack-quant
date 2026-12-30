@@ -34,6 +34,264 @@ export type AdoptionMethod = "group_time" | "sun_abraham" | "dynamic_twfe" | "im
  */
 export type ExposureRule = "absorbing" | "reversible" | "one_off";
 /**
+ * Density, linearized distribution dynamics and forecast errors.
+ */
+export type AggregateLawFit =
+  | {
+      /**
+       * Multipliers of centered standardized powers in increasing order.
+       */
+      coefficients: number[];
+      /**
+       * Accepted Newton steps.
+       */
+      iterations: number;
+      /**
+       * Log integral of the unnormalized centered exponential in level units.
+       */
+      log_normalizer: number;
+      method: "density";
+      /**
+       * Ordered asset quadrature nodes.
+       */
+      nodes: number[];
+      /**
+       * Probability mass per node, including the quadrature weight.
+       */
+      probabilities: number[];
+      /**
+       * Recovered mean and centered moments in original asset units.
+       */
+      recovered: number[];
+      /**
+       * Largest absolute standardized moment error.
+       */
+      residual: number;
+    }
+  | {
+      /**
+       * Changes in end-of-period aggregate assets in goods.
+       */
+      assets: number[];
+      /**
+       * Orthonormal basis by flattened cell then retained coordinate.
+       */
+      basis: number[][];
+      /**
+       * Conditional smooth stationary wealth densities by income, when requested.
+       */
+      densities: WealthDensity[];
+      /**
+       * First-order changes in density multipliers using the stationary standardized
+       * basis. Rows are dates, columns are income then moment, absent without densities.
+       */
+      density_changes?: number[][] | null;
+      /**
+       * End-of-date mass deviations by date and flattened cell.
+       */
+      distribution: number[][];
+      /**
+       * First-order changes in the wealth Gini, absent at nonpositive stationary mean.
+       */
+      gini?: number[] | null;
+      /**
+       * Maximum absolute deviation in total mass across dates.
+       */
+      mass_error: number;
+      method: "reiter";
+      /**
+       * Singular values retained from the mass-preserving histogram operator.
+       */
+      singular_values: number[];
+      /**
+       * Stationary probability by income then asset, flattened.
+       */
+      stationary: number[];
+    }
+  | {
+      /**
+       * Held-out capital comparisons, initialized at steady state only once.
+       */
+      audit: ForecastAudit;
+      /**
+       * Intercept, log capital and log productivity coefficients used in household expectations.
+       *
+       * @minItems 3
+       * @maxItems 3
+       */
+      coefficients: [number, number, number];
+      /**
+       * Number of outer iterations, including the convergence check.
+       */
+      iterations: number;
+      method: "krusell_smith";
+      /**
+       * Post-burn-in coefficient of determination of the unrestricted regression.
+       */
+      r_squared: number;
+      /**
+       * Maximum absolute difference between perceived and refitted coefficients.
+       */
+      residual: number;
+    }
+  | {
+      /**
+       * Absolute log error times 100, by date.
+       */
+      errors: number[];
+      /**
+       * Capital predicted from the previous forecast at each step.
+       */
+      forecast: number[];
+      /**
+       * Largest absolute log error times 100.
+       */
+      maximum: number;
+      /**
+       * Average absolute log error times 100.
+       */
+      mean: number;
+      method: "den_haan";
+      /**
+       * Reference capital path after the starting date.
+       */
+      reference: number[];
+    };
+/**
+ * Stationary household policies, distribution compression and aggregate forecast controls.
+ */
+export type AggregateLawSpec =
+  | {
+      /**
+       * Finite lower and upper asset limits.
+       *
+       * @minItems 2
+       * @maxItems 2
+       */
+      bounds: [number, number];
+      method: "density";
+      /**
+       * Mean followed by centered moments of orders two through six at most.
+       */
+      moments: number[];
+      /**
+       * Positive count of equal panels, each integrated with eight Legendre nodes.
+       */
+      segments: number;
+    }
+  | {
+      /**
+       * Number of response dates including the surprise date.
+       */
+      horizon: number;
+      /**
+       * Fixed-grid stationary endowment or production economy, without matching.
+       */
+      household: HouseholdSpec;
+      method: "reiter";
+      /**
+       * Optional number of stationary conditional moments to fit per income, two through six.
+       */
+      moments?: number | null;
+      /**
+       * Positive number of independent distribution modes to keep.
+       */
+      rank: number;
+      /**
+       * One-date common transfer in goods per household.
+       */
+      transfer: number;
+    }
+  | {
+      /**
+       * Separate zero-based regime path for the unanchored forecast test.
+       */
+      audit: number[];
+      /**
+       * Number of initial training dates excluded from regression.
+       */
+      burn_in: number;
+      /**
+       * Increasing positive aggregate capital nodes bracketing the stationary and simulated economies.
+       */
+      capital_grid: number[];
+      /**
+       * Fixed-grid production household with firm and constant bond supply.
+       */
+      household: HouseholdSpec;
+      /**
+       * Positive limit for outer policy and forecast iterations.
+       */
+      max_iterations: number;
+      method: "krusell_smith";
+      /**
+       * Distinct log productivity deviations from the stationary firm's productivity.
+       */
+      productivity: number[];
+      /**
+       * Maximum absolute coefficient fixed-point residual, in (0, 0.001].
+       */
+      tolerance: number;
+      /**
+       * Consecutive zero-based aggregate regimes for policy fitting.
+       */
+      training: number[];
+      /**
+       * Current-by-next aggregate regime probabilities, independent of household income transitions.
+       */
+      transition: number[][];
+    }
+  | {
+      /**
+       * Intercept, log capital slope and log productivity slope.
+       *
+       * @minItems 3
+       * @maxItems 3
+       */
+      coefficients: [number, number, number];
+      /**
+       * Starting aggregate capital, strictly positive.
+       */
+      initial: number;
+      method: "den_haan";
+      /**
+       * Consecutive log productivity deviations, starting with the initial date.
+       */
+      productivity: number[];
+      /**
+       * Positive realized levels following each productivity observation.
+       */
+      reference: number[];
+    };
+/**
+ * An input column family for partial sequence-space derivatives.
+ */
+export type HouseholdInput = "rate" | "transfer" | "wage" | "finding" | "separation" | "productivity";
+/**
+ * Constant returns matching technologies.
+ */
+export type HouseholdMatching =
+  | {
+      cobb_douglas: {
+        /**
+         * Matching efficiency, strictly positive.
+         */
+        efficiency: number;
+        /**
+         * Elasticity with respect to unemployed workers, in (0,1).
+         */
+        elasticity: number;
+      };
+    }
+  | {
+      drw: {
+        /**
+         * Positive shape exponent.
+         */
+        curvature: number;
+      };
+    };
+/**
  * Conversion of monthly levels into the bridge predictor.
  */
 export type Aggregation = "sum" | "last" | "average";
@@ -138,6 +396,10 @@ export type ArfimaMethod = "conditional" | "durbin_levinson";
  * Biproportional scaling rule.
  */
 export type BalanceMethod = "ras" | "gras";
+/**
+ * Which links to attenuate when measuring hypothetical extraction losses.
+ */
+export type ExtractionMode = "complete" | "backward" | "forward" | "partial";
 /**
  * Empirical calibration for a conjugate Minnesota prior.
  */
@@ -450,7 +712,7 @@ export type BekkModel = "scalar" | "diagonal";
 /**
  * Iteration used to maximize expected discounted rewards.
  */
-export type BellmanMethod = "value_iteration" | "policy_iteration";
+export type BellmanMethod = "value_iteration" | "policy_iteration" | "anderson";
 /**
  * Treatment of initial innovations and likelihood.
  */
@@ -546,6 +808,85 @@ export type ChoiceEffects =
  */
 export type ChoiceModel = "binary_logit" | "binary_probit" | "ordered_logit" | "ordered_probit" | "multinomial_logit";
 /**
+ * Savings, consumption, cohort weights and equilibrium paths.
+ */
+export type CohortFit =
+  | {
+      /**
+       * Steady state before the first reform announcement.
+       */
+      initial: CohortDate;
+      /**
+       * Number of full backward/forward path sweeps.
+       */
+      iterations: number;
+      kind: "life_cycle";
+      /**
+       * Announced reform path, starting with predetermined assets.
+       */
+      path: CohortDate[];
+      /**
+       * Cross-sectional age probabilities for a constant birth flow.
+       */
+      population: number[];
+      /**
+       * Steady state at the permanent payroll tax.
+       */
+      terminal: CohortDate;
+      /**
+       * Largest final age-asset discrepancy relative to one plus the terminal level.
+       */
+      terminal_error: number;
+    }
+  | {
+      /**
+       * Continuous-time eigenvalues in stable then unstable order.
+       *
+       * @minItems 2
+       * @maxItems 2
+       */
+      eigenvalues: [number, number];
+      kind: "youth";
+      /**
+       * Linearized stable path at the requested observation dates.
+       */
+      path: YouthDate[];
+      /**
+       * Stationary capital levels in declared bracket order.
+       */
+      roots: number[];
+      /**
+       * Zero-based chosen root.
+       */
+      selected: number;
+      /**
+       * Consumption loading on a unit initial capital deviation.
+       */
+      slope: number;
+      /**
+       * Stationary allocation and policy rates.
+       */
+      steady: YouthDate;
+    };
+/**
+ * Cohort or perpetual youth preferences, survival, retirement and policy settings.
+ */
+export type CohortSpec =
+  | {
+      /**
+       * Preferences, survival and policy path in one-period units.
+       */
+      economy: LifeCycleSpec;
+      kind: "life_cycle";
+    }
+  | {
+      /**
+       * Continuous-time endowments, debt and nominal policy.
+       */
+      economy: YouthSpec;
+      kind: "youth";
+    };
+/**
  * Null and test design for the residual relationship.
  */
 export type CointDiagnostic =
@@ -580,6 +921,10 @@ export type CointShift = "level" | "level_trend" | "regime" | "regime_trend";
  * Long-run slope estimator for integrated regressors.
  */
 export type CointEstimator = "fmols" | "ccr" | "dols";
+/**
+ * Polynomial approximation space on a rectangular state domain.
+ */
+export type ProjectionGrid = "tensor" | "smolyak";
 /**
  * Rule frozen before the decision being forecast.
  */
@@ -896,9 +1241,106 @@ export type DiagnosticTest =
  */
 export type DistanceMetric = "euclidean" | "haversine";
 /**
+ * Asset price closure in continuous time.
+ */
+export type ContinuousMarket =
+  | {
+      kind: "fixed";
+      /**
+       * Net real asset return per time unit.
+       */
+      rate: number;
+      /**
+       * Positive wage per efficiency unit.
+       */
+      wage: number;
+    }
+  | {
+      /**
+       * Positive bracket for stationary per-capita capital demand.
+       *
+       * @minItems 2
+       * @maxItems 2
+       */
+      capital_bounds: [number, number];
+      /**
+       * Capital exponent in (0, 1).
+       */
+      capital_share: number;
+      /**
+       * Nonnegative capital depreciation intensity.
+       */
+      depreciation: number;
+      kind: "production";
+      /**
+       * Positive flow productivity.
+       */
+      productivity: number;
+    };
+/**
  * Count likelihood with a log link.
  */
 export type CountModel = "poisson" | "nb2";
+/**
+ * Sources of signed unit responses. All fits must be available at the stated vintage.
+ */
+export type PolicySource =
+  | {
+      policy: {
+        /**
+         * Solved graph in deviation units.
+         */
+        fit: PolicyFit;
+        /**
+         * Named innovation for each column, repeated for different news tenors.
+         */
+        shocks: string[];
+      };
+    }
+  | {
+      household: {
+        /**
+         * Solved household model with a Jacobian for each requested input.
+         */
+        fit: HouseholdFit;
+        /**
+         * Household inputs in instrument order.
+         */
+        inputs: HouseholdInput[];
+      };
+    }
+  | {
+      identified: {
+        /**
+         * Zero-based structural shock column for each direction.
+         */
+        columns: number[];
+        /**
+         * Structural impulse responses with impact at horizon zero.
+         */
+        fit: ShockFit;
+      };
+    }
+  | {
+      local: {
+        /**
+         * Effects indexed by horizon and state, including horizon zero.
+         */
+        fits: ProjectionFit[];
+        /**
+         * Requested LP state, absent for pooled estimates.
+         */
+        state?: boolean | null;
+      };
+    };
+/**
+ * Solution method for the first-order rational expectations system.
+ */
+export type PolicyMethod = "klein" | "sims" | "blanchard_kahn";
+/**
+ * Classification of the bounded equilibrium conditional on arbitrary lagged states.
+ */
+export type PolicyStatus = "unique" | "marginal" | "indeterminate" | "no_solution" | "singular_pencil";
 /**
  * Compact kernels for local cutoff regressions.
  */
@@ -924,9 +1366,31 @@ export type OutputFactor = "technology" | "final_demand" | "level" | "mix" | "de
  */
 export type OutputDecomposition = "additive" | "multiplicative";
 /**
- * Which links to attenuate when measuring hypothetical extraction losses.
+ * Method for integrating the borrower's conditional choice.
  */
-export type ExtractionMode = "complete" | "backward" | "forward" | "partial";
+export type DefaultMethod =
+  | "discrete"
+  | "interpolated"
+  | {
+      chatterjee_eyigungor: {
+        /**
+         * Positive half-width of the additive shock, below the lowest income.
+         */
+        width: number;
+      };
+    }
+  | {
+      taste_shocks: {
+        /**
+         * Positive utility scale for conditional borrowing choices.
+         */
+        debt_scale: number;
+        /**
+         * Positive utility scale for the default versus repayment decision.
+         */
+        default_scale: number;
+      };
+    };
 /**
  * Bandwidth rule for kernel densities.
  */
@@ -945,9 +1409,101 @@ export type DensityKernel = "gaussian" | "epanechnikov" | "triangular" | "unifor
  */
 export type DistributionFamily = "normal" | "student_t";
 /**
+ * Postfix scalar operations. Binary operators consume the left operand
+ * followed by the right. A complete formula leaves exactly one value.
+ */
+export type ModelOp =
+  | {
+      constant: number;
+    }
+  | {
+      parameter: string;
+    }
+  | {
+      lag: string;
+    }
+  | {
+      current: string;
+    }
+  | {
+      lead: string;
+    }
+  | {
+      shock: string;
+    }
+  | {
+      point: string;
+    }
+  | "add"
+  | "sub"
+  | "mul"
+  | "div"
+  | "neg"
+  | "log"
+  | "exp"
+  | {
+      pow: number;
+    }
+  | {
+      integrate: string;
+    }
+  | {
+      expect: string;
+    };
+/**
+ * Economic role of a residual, retained in the compiled equation metadata.
+ */
+export type ModelRole = "identity" | "process" | "market_clearing" | "calibration" | "agent_law" | "optimality";
+/**
+ * Nonlinear root strategy.
+ */
+export type SteadySolver = "analytic" | "newton" | "trust_region";
+/**
  * How a series measures the monthly common factors, newest month first.
  */
 export type FactorAggregation = "monthly" | "stock" | "sum" | "average" | "growth";
+/**
+ * Proper prior in natural parameter units conditional on the model bounds.
+ */
+export type StructuralPrior =
+  | "uniform"
+  | {
+      normal: {
+        /**
+         * Untruncated location.
+         */
+        mean: number;
+        /**
+         * Positive untruncated standard deviation.
+         */
+        sd: number;
+      };
+    };
+/**
+ * Point at which to report likelihood, identification and smoothing.
+ */
+export type EstimationMethod = "evaluate" | "maximum_likelihood" | "posterior_mode";
+/**
+ * Transition kernel on unconstrained coordinates with identity mass matrix.
+ */
+export type ModelKernel =
+  | "random_walk"
+  | {
+      hmc: {
+        /**
+         * Positive leapfrog step count per transition, at most 1024.
+         */
+        steps: number;
+      };
+    }
+  | {
+      nuts: {
+        /**
+         * Positive cap on binary tree depth, at most 10.
+         */
+        max_depth: number;
+      };
+    };
 /**
  * Terminal event for a traded security. The issuer may continue to trade other instruments.
  */
@@ -1097,6 +1653,10 @@ export type ResponseFilter =
       };
     };
 /**
+ * Switchable determinants of embodied production flows.
+ */
+export type FootprintFactor = "intensity" | "technology" | "final_demand" | "level" | "mix" | "destination";
+/**
  * Source of the lagged variance driver. All releases must precede the target date.
  */
 export type VarianceDriver =
@@ -1152,9 +1712,475 @@ export type GoodnessTest = "anderson_darling" | "kolmogorov_smirnov" | "lilliefo
  */
 export type HeckmanMethod = "two_step" | "joint";
 /**
+ * How to split benchmark primary costs after removing profits.
+ */
+export type NetworkFactors =
+  | {
+      categories: {
+        /**
+         * Unique labels for the primary factors.
+         */
+        names: string[];
+        /**
+         * Nonnegative fractions in factor order summing to one.
+         */
+        shares: number[];
+      };
+    }
+  | {
+      payments: {
+        /**
+         * Unique labels in column order.
+         */
+        names: string[];
+        /**
+         * One row per industry, one payment per factor, excluding profits.
+         */
+        values: number[][];
+      };
+    };
+/**
+ * Method for solving the inner system of log unit costs.
+ */
+export type NetworkSolver = "newton" | "fixed_point";
+/**
+ * Information constraint on one Gaussian signal experiment.
+ */
+export type InformationBudget =
+  | {
+      bits: number;
+    }
+  | {
+      price: number;
+    }
+  | "full";
+/**
+ * Posterior risk, optimal attention and method-specific forecast diagnostics.
+ */
+export type InformationFit =
+  | {
+      /**
+       * Realized information in bits. Absent for exact revelation of a random state.
+       */
+      bits?: number | null;
+      /**
+       * Consensus response to the true state innovation in original coordinates.
+       */
+      gain: number[][];
+      /**
+       * Covariance of individual forecast revisions, equal to prior minus posterior.
+       */
+      innovation: number[][];
+      /**
+       * Number of fixed point sweeps.
+       */
+      iterations: number;
+      method: "gaussian";
+      /**
+       * Individual posterior error covariance.
+       */
+      posterior: number[][];
+      /**
+       * Marginal loss saved per nat. At zero capacity this is the entry threshold.
+       */
+      price: number;
+      /**
+       * Pre-signal error covariance.
+       */
+      prior: number[][];
+      /**
+       * Covariance in a revision due to private noise alone.
+       */
+      private_noise: number[][];
+      /**
+       * Number of informative signal directions.
+       */
+      rank: number;
+      /**
+       * Maximum scaled covariance or marginal value discrepancy.
+       */
+      residual: number;
+      /**
+       * Marginal continuation loss per unit of prior uncertainty.
+       */
+      shadow: number[][];
+      /**
+       * Population error-on-revision slope for the requested stationary target.
+       * Absent on transition paths or when consensus revisions have zero variance.
+       */
+      slope?: number | null;
+      /**
+       * State and individual conditional mean stacked in that order, measuring the mean.
+       * Supplied for steady-state allocations only.
+       */
+      system?: KalmanSpec | null;
+    }
+  | {
+      method: "dynamic";
+      /**
+       * Allocations in chronological order.
+       */
+      path: InformationAllocation[];
+      /**
+       * Stationary allocation under the last regime.
+       */
+      terminal: InformationAllocation;
+    }
+  | {
+      /**
+       * Bits per block. Absent for unbounded revelation.
+       */
+      bits: (number | null)[];
+      /**
+       * Best-response sweeps.
+       */
+      iterations: number;
+      method: "strategic";
+      /**
+       * Common price per nat.
+       */
+      price: number;
+      /**
+       * Maximum scaled exposure residual.
+       */
+      residual: number;
+      /**
+       * Consensus exposure to fundamentals by block.
+       */
+      responses: number[][];
+    }
+  | {
+      /**
+       * Log likelihood of every system, in request order.
+       */
+      log_likelihoods: number[];
+      method: "estimate";
+      /**
+       * Zero-based index of the first maximal likelihood.
+       */
+      selected: number;
+    }
+  | {
+      /**
+       * Regression diagnostics and coefficients in intercept, revision order.
+       */
+      fit: LinearFit;
+      method: "revisions";
+    }
+  | {
+      /**
+       * Solved discrete menus when supplied, in household order.
+       */
+      choices: (AttentionFit | null)[];
+      /**
+       * Endogenous updating gains in household order.
+       */
+      gains: number[];
+      /**
+       * Population-weighted news-adjusted sequence Jacobian.
+       */
+      jacobian: number[][];
+      method: "household";
+    }
+  | {
+      /**
+       * E[y(t) y(t-k)'] of the reported finite filter starting at lag zero.
+       */
+      autocovariance: number[][][];
+      /**
+       * Impact through the last requested lag. Response rows, innovation columns.
+       * Dispersed systems place common signal errors after fundamental shocks.
+       */
+      coefficients: number[][][];
+      /**
+       * Iterations in the tail or consensus fixed point.
+       */
+      iterations: number;
+      method: "sticky";
+      /**
+       * Largest scaled equilibrium discrepancy.
+       */
+      residual: number;
+      /**
+       * Mean-zero shift-register representation of the reported finite filter.
+       */
+      system: KalmanSpec;
+      /**
+       * True if the boundary diagnostic exceeds 1e-8.
+       */
+      truncated: boolean;
+      /**
+       * Largest remaining cohort mass or boundary response relative to path scale.
+       */
+      truncation: number;
+      /**
+       * Cumulative information weights by cohort and lag for sticky systems.
+       */
+      weights: number[][];
+      /**
+       * Gaussian frequency-domain log likelihood, excluding the estimated mean.
+       */
+      whittle?: number | null;
+    }
+  | {
+      /**
+       * E[y(t) y(t-k)'] of the reported finite filter starting at lag zero.
+       */
+      autocovariance: number[][][];
+      /**
+       * Impact through the last requested lag. Response rows, innovation columns.
+       * Dispersed systems place common signal errors after fundamental shocks.
+       */
+      coefficients: number[][][];
+      /**
+       * Iterations in the tail or consensus fixed point.
+       */
+      iterations: number;
+      method: "dispersed";
+      /**
+       * Largest scaled equilibrium discrepancy.
+       */
+      residual: number;
+      /**
+       * Mean-zero shift-register representation of the reported finite filter.
+       */
+      system: KalmanSpec;
+      /**
+       * True if the boundary diagnostic exceeds 1e-8.
+       */
+      truncated: boolean;
+      /**
+       * Largest remaining cohort mass or boundary response relative to path scale.
+       */
+      truncation: number;
+      /**
+       * Cumulative information weights by cohort and lag for sticky systems.
+       */
+      weights: number[][];
+      /**
+       * Gaussian frequency-domain log likelihood, excluding the estimated mean.
+       */
+      whittle?: number | null;
+    };
+/**
+ * Information costs or capacity, signals, loss function and updating convention.
+ */
+export type InformationSpec =
+  | {
+      /**
+       * Capacity, information price or exact information.
+       */
+      budget: InformationBudget;
+      /**
+       * Discount on future error costs in [0,1), default zero.
+       */
+      discount?: number | null;
+      /**
+       * Positive semidefinite quadratic loss on tracking errors.
+       */
+      loss: number[][];
+      method: "gaussian";
+      /**
+       * Prior covariance for one decision, or innovation covariance under a transition.
+       */
+      prior: number[][];
+      /**
+       * Loadings of a target forecast on the current state, default first coordinate.
+       */
+      target?: number[] | null;
+      /**
+       * Stable state transition. Omit for a single independent decision.
+       */
+      transition?: number[][] | null;
+    }
+  | {
+      /**
+       * Intertemporal discount in [0,1).
+       */
+      discount: number;
+      /**
+       * Positive semidefinite covariance immediately before the first update.
+       */
+      initial: number[][];
+      /**
+       * Current quadratic tracking loss.
+       */
+      loss: number[][];
+      method: "dynamic";
+      /**
+       * Chronological regimes. The last one persists beyond the path.
+       */
+      regimes: InformationRegime[];
+      /**
+       * Stable physical transition in state order.
+       */
+      transition: number[][];
+    }
+  | {
+      /**
+       * Shared bits or common price across the independent signal experiments.
+       */
+      budget: InformationBudget;
+      /**
+       * Square strategic coefficients, responding block by source block.
+       */
+      coupling: number[][];
+      /**
+       * Direct target exposures, one row per decision block, columns in state order.
+       */
+      exposures: number[][];
+      method: "strategic";
+      /**
+       * Common prior state covariance.
+       */
+      prior: number[][];
+      /**
+       * Positive quadratic loss weight for each block.
+       */
+      weights: number[];
+    }
+  | {
+      method: "estimate";
+      /**
+       * Chronological observation rows, with missing cells represented by null.
+       */
+      observations: (number | null)[][];
+      /**
+       * Candidate systems returned by Gaussian, sticky or dispersed solutions.
+       * Each must measure the same ordered variables in identical units.
+       */
+      systems: KalmanSpec[];
+    }
+  | {
+      /**
+       * Nonnegative Bartlett HAC truncation lag in target periods.
+       */
+      bandwidth: number;
+      /**
+       * Consensus forecasts made at the later origin.
+       */
+      current: number[];
+      method: "revisions";
+      /**
+       * Previous consensus forecasts for the same targets.
+       */
+      previous: number[];
+      /**
+       * Realized outcomes in consecutive target-date order.
+       */
+      realized: number[];
+    }
+  | {
+      /**
+       * One or more household types sharing a common date grid.
+       */
+      households: InformationHousehold[];
+      method: "household";
+      /**
+       * Predictability of news one period ahead, in `[0, 1]`.
+       */
+      persistence: number;
+    }
+  | {
+      /**
+       * Cohort-specific refresh probabilities and equilibrium coefficients.
+       */
+      cohorts: InformationCohort[];
+      /**
+       * Same-date structural innovation covariance.
+       */
+      covariance: number[][];
+      /**
+       * Number of moving-average coefficients including impact.
+       */
+      horizon: number;
+      /**
+       * Square coefficient on the last realization.
+       */
+      lag: number[][];
+      /**
+       * Square coefficient on the full-information one-period-ahead expectation.
+       */
+      lead: number[][];
+      method: "sticky";
+      /**
+       * Optional complete chronological observations by variable for Whittle inference.
+       */
+      observations?: number[][] | null;
+    }
+  | {
+      /**
+       * Covariance of white signal noise shared across observers.
+       */
+      common: number[][];
+      /**
+       * Covariance of the fundamental innovations.
+       */
+      covariance: number[][];
+      /**
+       * Square loading on consensus, with identity less this loading on fundamentals.
+       */
+      feedback: number[][];
+      /**
+       * Number of signal dates retained including today and number of response lags.
+       */
+      horizon: number;
+      method: "dispersed";
+      /**
+       * Optional complete chronological consensus observations for Whittle inference.
+       */
+      observations?: number[][] | null;
+      /**
+       * Covariance of independent white signal noise averaged out of consensus.
+       */
+      private: number[][];
+      /**
+       * Stable state transition.
+       */
+      transition: number[][];
+    };
+/**
+ * Publisher and product system for input-output acquisition.
+ */
+export type IoProvider = "oecd_icio" | "wiod" | "exiobase_pxp" | "exiobase_ixi" | "gloria";
+/**
  * Position relative to the mean backward and forward linkage among active sectors.
  */
 export type Linkage = "key" | "backward" | "forward" | "independent" | "inactive";
+/**
+ * The selected document format after optional archive extraction.
+ */
+export type IoFormat = "csv" | "tsv" | "text" | "xlsx" | "xls";
+/**
+ * Interpretation of decoded workbook or delimited rows.
+ */
+export type IoLayout =
+  | "generic"
+  | {
+      oecd_icio: {
+        /**
+         * Combine Chinese and Mexican subdivisions across all three axes.
+         */
+        merge_subdivisions: boolean;
+        /**
+         * Release year 2016, 2018, 2021 or 2023.
+         */
+        release: number;
+      };
+    }
+  | "wiod2013";
+/**
+ * Explicit worksheet choice within a workbook.
+ */
+export type IoSheet =
+  | {
+      kind: "name";
+      value: string;
+    }
+  | {
+      kind: "index";
+      value: number;
+    };
 /**
  * Position of deterministic terms in a Gaussian error-correction system.
  */
@@ -1221,6 +2247,86 @@ export type LocalMethod =
  * Divisor applied to the complete weighted sum of lag products.
  */
 export type LongRunDivisor = "rows" | "rows_minus_one" | "sum";
+/**
+ * One coefficient to match in the original units of the target series.
+ */
+export type MatchTarget =
+  | {
+      /**
+       * Periods since impact, starting at zero.
+       */
+      horizon: number;
+      kind: "impulse";
+      /**
+       * Positive size of the empirical impulse in model innovation standard deviations.
+       */
+      scale: number;
+      /**
+       * Model innovation corresponding to the identified shock.
+       */
+      shock: string;
+      /**
+       * Observed response in level deviations for this shock size.
+       */
+      value: number;
+      /**
+       * Responding endogenous variable.
+       */
+      variable: string;
+    }
+  | {
+      kind: "autocovariance";
+      /**
+       * Nonnegative number of periods separating the two observations.
+       */
+      lag: number;
+      /**
+       * Label of the lagged series.
+       */
+      other: string;
+      /**
+       * Empirical covariance in product units.
+       */
+      value: number;
+      /**
+       * Current series label.
+       */
+      variable: string;
+    }
+  | {
+      kind: "simulated_moment";
+      /**
+       * Integer exponent from one through four.
+       */
+      power: number;
+      /**
+       * Empirical mean of the specified power.
+       */
+      value: number;
+      /**
+       * Model series label.
+       */
+      variable: string;
+    }
+  | {
+      kind: "simulated_covariance";
+      /**
+       * Lag in periods leaving at least two overlapping observations.
+       */
+      lag: number;
+      /**
+       * Lagged model series.
+       */
+      other: string;
+      /**
+       * Empirical covariance in product units.
+       */
+      value: number;
+      /**
+       * Current model series.
+       */
+      variable: string;
+    };
 /**
  * Low-frequency estimate of the fractional order.
  */
@@ -1512,6 +2618,35 @@ export type QuantileSolver =
        * Positive relative update and objective tolerance below one.
        */
       tolerance: number;
+    };
+/**
+ * Causal responses to a single innovation at date zero.
+ */
+export type RealizationSource =
+  | {
+      responses: {
+        /**
+         * Nonempty unique shock names in column order.
+         */
+        inputs: string[];
+        /**
+         * Nonempty unique measured quantities in row order.
+         */
+        outputs: string[];
+        /**
+         * Each date from impact has one flat row-major outputs-by-inputs matrix.
+         */
+        responses: number[][];
+      };
+    }
+  | {
+      household: {
+        /**
+         * One square pair of date-by-news Jacobians per input, with a common horizon.
+         * Only column zero is causal for an unanticipated innovation at date zero.
+         */
+        jacobians: HouseholdJacobian[];
+      };
     };
 /**
  * Resistant regression criterion and initialization.
@@ -1836,6 +2971,10 @@ export type VecmRank =
  * Estimation procedure for an aligned equation system.
  */
 export type SystemMethod = "sur" | "iterated_sur" | "three_stage";
+/**
+ * Dated path equations and treatment of bounds.
+ */
+export type TransitionMethod = "perfect_foresight" | "occ_bin" | "complementarity";
 /**
  * Screen complete post-training parameter paths using frozen-date companion roots.
  */
@@ -3128,6 +4267,218 @@ export interface TrendBounds {
    * Maximum absolute change in trend per period, in outcome units.
    */
   smoothness: number;
+}
+/**
+ * Smooth density in standardized asset powers on the declared support.
+ */
+export interface WealthDensity {
+  /**
+   * Multipliers of centered standardized powers in increasing order.
+   */
+  coefficients: number[];
+  /**
+   * Accepted Newton steps.
+   */
+  iterations: number;
+  /**
+   * Log integral of the unnormalized centered exponential in level units.
+   */
+  log_normalizer: number;
+  /**
+   * Ordered asset quadrature nodes.
+   */
+  nodes: number[];
+  /**
+   * Probability mass per node, including the quadrature weight.
+   */
+  probabilities: number[];
+  /**
+   * Recovered mean and centered moments in original asset units.
+   */
+  recovered: number[];
+  /**
+   * Largest absolute standardized moment error.
+   */
+  residual: number;
+}
+/**
+ * Out-of-sample recursive log-capital forecast errors.
+ */
+export interface ForecastAudit {
+  /**
+   * Absolute log error times 100, by date.
+   */
+  errors: number[];
+  /**
+   * Capital predicted from the previous forecast at each step.
+   */
+  forecast: number[];
+  /**
+   * Largest absolute log error times 100.
+   */
+  maximum: number;
+  /**
+   * Average absolute log error times 100.
+   */
+  mean: number;
+  /**
+   * Reference capital path after the starting date.
+   */
+  reference: number[];
+}
+/**
+ * One liquid asset and a finite Markov income process. Quantities are real levels per person.
+ */
+export interface HouseholdSpec {
+  /**
+   * Discount factor in (0,1).
+   */
+  beta: number;
+  /**
+   * If present, use this positive amplitude for a second-order expansion along the shock path.
+   */
+  curvature_step?: number | null;
+  /**
+   * Strictly increasing asset nodes. The endpoints are hard borrowing and saving limits.
+   */
+  grid: number[];
+  /**
+   * Number of dates for the square sequence Jacobians, zero disables them.
+   */
+  horizon?: number;
+  /**
+   * Positive endowments by state, or efficiency units with a firm.
+   * With matching, supply unemployment income and baseline match productivity in that order.
+   */
+  income: number[];
+  /**
+   * Unit mass by state and grid point, selecting an invariant mixture if needed.
+   */
+  initial?: number[][] | null;
+  /**
+   * Unique requested partial-equilibrium inputs, in return order.
+   */
+  inputs?: HouseholdInput[];
+  /**
+   * Endogenous returns clearing saving against bonds and optionally productive capital.
+   */
+  market?: HouseholdMarket | null;
+  /**
+   * Net real return on inherited assets as a decimal, or initial trial within the market bracket.
+   */
+  rate: number;
+  /**
+   * Number of adaptive midpoint insertion passes, default zero.
+   */
+  refinements?: number;
+  /**
+   * Positive relative risk aversion. One gives log utility.
+   */
+  risk_aversion: number;
+  /**
+   * Endogenous job transitions and wages for a two-state process.
+   */
+  search?: HouseholdSearch | null;
+  /**
+   * Additive deterministic news, revealed together before date zero. Omit for no path.
+   */
+  shocks?: HouseholdShock[];
+  /**
+   * Central difference step for derivatives in level units, default 0.00001.
+   */
+  step?: number | null;
+  /**
+   * Current-by-next state probabilities. Search uses unemployed then employed.
+   */
+  transition: number[][];
+}
+/**
+ * Bracket for a stationary asset market, with a fixed per-capita stock of public bonds.
+ */
+export interface HouseholdMarket {
+  /**
+   * Fixed bond supply in goods, positive for net assets.
+   */
+  bonds: number;
+  /**
+   * Cobb–Douglas production with one unit of inelastic effective labour.
+   */
+  firm?: HouseholdFirm | null;
+  /**
+   * Lower bound on the net real return, strictly above -1.
+   */
+  lower_rate: number;
+  /**
+   * Upper bound on the net real return.
+   */
+  upper_rate: number;
+}
+/**
+ * Competitive constant returns technology with unit aggregate labour.
+ */
+export interface HouseholdFirm {
+  /**
+   * Per-period capital depreciation fraction in `[0, 1]`.
+   */
+  depreciation: number;
+  /**
+   * Positive total factor productivity.
+   */
+  productivity: number;
+  /**
+   * Capital exponent in (0,1).
+   */
+  share: number;
+}
+/**
+ * Search market calibrated to the supplied baseline transition probabilities.
+ */
+export interface HouseholdSearch {
+  /**
+   * Worker's Nash surplus share in (0,1).
+   */
+  bargaining: number;
+  /**
+   * Matching technology for one unemployed worker and a variable number of vacancies.
+   */
+  matching: HouseholdMatching;
+  /**
+   * Fraction of the wage fixed at the stationary Nash norm. Zero is Nash, one is rigid.
+   */
+  rigidity: number;
+  /**
+   * Nonnegative semi-elasticity of separation to a decline in productivity.
+   */
+  separation_elasticity?: number;
+}
+/**
+ * Date-specific shifts relative to the stationary inputs. All fields default to zero.
+ */
+export interface HouseholdShock {
+  /**
+   * Increment to unemployed-to-employed transition probability.
+   */
+  finding?: number;
+  /**
+   * Match productivity increment, passed through wages and hiring.
+   */
+  productivity?: number;
+  /**
+   * Additive decimal return on current assets. Unavailable with endogenous rates.
+   */
+  rate?: number;
+  /**
+   * Increment to employed-to-unemployed transition probability.
+   */
+  separation?: number;
+  /**
+   * Common nonasset transfer in goods.
+   */
+  transfer?: number;
+  /**
+   * Pay increment per efficiency unit, or increment to employed earnings in search.
+   */
+  wage?: number;
 }
 /**
  * Closed interval for classical inversion or a consecutive run on a supplied grid.
@@ -4775,6 +6126,7 @@ export interface BaconSpec {
 export interface BalanceAccounts {
   /**
    * Final uses, subtracted from gross output to set intermediate sales.
+   * Negative entries require GRAS.
    */
   final_demand: number[];
   /**
@@ -4783,6 +6135,7 @@ export interface BalanceAccounts {
   output: number[];
   /**
    * Primary inputs, subtracted from gross output to set intermediate purchases.
+   * Negative entries require GRAS.
    */
   value_added: number[];
 }
@@ -4839,9 +6192,143 @@ export interface BalanceFit {
    */
   sectors: string[];
   /**
+   * Repaired national table when fixed accounts were supplied. Uses the
+   * original margins and no scenario or provenance fields. Signed GRAS
+   * tables are available for audit. Leontief requires nonnegative flows
+   * and independently checks account and solved-output precision.
+   */
+  table?: IoSpec | null;
+  /**
    * Balanced matrix with unchanged structural zeros.
    */
   transactions: number[][];
+}
+/**
+ * National table, exogenous changes and optional household and extraction scenarios.
+ */
+export interface IoSpec {
+  /**
+   * Change in primary cost per unit output, in decimals relative to unit prices.
+   * Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
+   * unit prices (net subsidy exceeding 100%).
+   */
+  cost_shock?: number[] | null;
+  /**
+   * Final sale changes in table units. Omit for zero or when using named changes.
+   */
+  demand_shock?: number[] | null;
+  /**
+   * Job counts by sector. Required for jobs per unit of final demand.
+   */
+  employment?: number[] | null;
+  /**
+   * Optional experiment on baseline industry connections.
+   */
+  extraction?: Extraction | null;
+  /**
+   * Nonnegative final sales by supplier in the same units as intermediate flows.
+   */
+  final_demand: number[];
+  /**
+   * Fixed gross output changes by sector in table units. These replace the
+   * corresponding demand equations. Supply no demand shock for fixed sectors.
+   * Must be at least `-output[i]` (fractional change `< -1.0` is rejected).
+   */
+  fixed_output_change?: {
+    [k: string]: number;
+  } | null;
+  /**
+   * Household purchases out of labor income by supplier, included in final demand.
+   * Supply together with income to request household-closed multipliers.
+   */
+  household_consumption?: number[] | null;
+  /**
+   * Labor payments by sector in table units. Required for income multipliers.
+   */
+  income?: number[] | null;
+  /**
+   * Provenance and units when available. All text fields must contain
+   * a non-whitespace character when metadata is supplied.
+   */
+  metadata?: IoMetadata | null;
+  /**
+   * Final sale changes keyed by sector, with omitted sectors unchanged.
+   */
+  named_demand_shock?: {
+    [k: string]: number;
+  } | null;
+  /**
+   * Reported gross output by sector. Defaults to intermediate plus final sales.
+   */
+  output?: number[] | null;
+  /**
+   * Unique, nonempty labels in the order of every sector vector and both matrix axes.
+   */
+  sectors: string[];
+  /**
+   * Additive tax wedge per unit output, in decimals. Omission means zero.
+   * Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
+   * unit prices (net subsidy exceeding 100%).
+   */
+  tax_shock?: number[] | null;
+  /**
+   * Square nonnegative intermediate flows. Row i supplies column j, in table units.
+   */
+  transactions: number[][];
+  /**
+   * Reported primary inputs. Defaults to output less intermediate purchases.
+   */
+  value_added?: number[] | null;
+}
+/**
+ * Counterfactual applied to the baseline, independently of demand and price shocks.
+ */
+export interface Extraction {
+  /**
+   * Directed links and final sales affected.
+   */
+  mode: ExtractionMode;
+  /**
+   * Unique labels of one or more sectors in the table.
+   */
+  sectors: string[];
+  /**
+   * Fraction removed in (0, 1]. Complete extraction requires one.
+   */
+  share: number;
+}
+/**
+ * Descriptive information about one national table.
+ */
+export interface IoMetadata {
+  /**
+   * Name of the final-use aggregate.
+   */
+  final_demand_label: string;
+  /**
+   * Name of the value-added aggregate.
+   */
+  primary_input_label: string;
+  /**
+   * Economy or geographical area covered.
+   */
+  region: string;
+  /**
+   * Provider and vintage identifier.
+   */
+  source: string;
+  /**
+   * Unit of all monetary flows, for example "million CAD".
+   */
+  unit: string;
+  /**
+   * Valuation convention, for example "basic prices".
+   */
+  valuation: string;
+  /**
+   * Reference calendar year.
+   */
+  year: number;
 }
 /**
  * Labelled transaction table, target margins and balancing method.
@@ -4861,6 +6348,7 @@ export interface BalanceSpec {
   columns?: string[] | null;
   /**
    * Positive limit on complete row and column sweeps, default 1,000.
+   * Cumulative work cannot exceed one billion matrix cells across sweeps.
    */
   max_iterations?: number | null;
   /**
@@ -4883,6 +6371,106 @@ export interface BalanceSpec {
    * Prior flows with supplier rows and purchaser columns. All zeros are structural.
    */
   transactions: number[][];
+}
+/**
+ * Quasi-posterior integration and replay diagnostics.
+ */
+export interface BankFit {
+  /**
+   * Tapered and regularized target covariance.
+   */
+  covariance: number[][];
+  /**
+   * Model probabilities, loadings and evidence.
+   */
+  models: BankWeight[];
+  /**
+   * Applied diagonal regularization.
+   */
+  ridge: number;
+  /**
+   * Sampled zero-based (model,parameter) pairs.
+   */
+  samples: [number, number][];
+}
+/**
+ * Marginal and conditional probabilities of one model.
+ */
+export interface BankWeight {
+  /**
+   * Restricted GLS shock loadings per support point, in loading-column order.
+   */
+  loadings: number[][];
+  /**
+   * Integrated log likelihood including optional independent evidence.
+   */
+  log_evidence: number;
+  /**
+   * Name of the candidate economy.
+   */
+  name: string;
+  /**
+   * Conditional posterior probabilities of the supplied parameter points.
+   */
+  probabilities: number[];
+  /**
+   * Posterior probability across economies.
+   */
+  probability: number;
+}
+/**
+ * Finite parameter support for one labelled economy.
+ */
+export interface BankModel {
+  /**
+   * Dated row blocks, identical to the reference decision.
+   */
+  dates: number[];
+  /**
+   * Weighted conditional response support for this economy.
+   */
+  draws: PolicyDraw[];
+  /**
+   * Policy column labels shared with other models.
+   */
+  instruments: string[];
+  /**
+   * Log marginal likelihood from an independent estimation sample, e.g. bridge evidence.
+   */
+  log_evidence?: number | null;
+  /**
+   * Unique model identifier.
+   */
+  name: string;
+  /**
+   * Outcome order shared with other models.
+   */
+  outcomes: string[];
+  /**
+   * Strictly positive prior mass.
+   */
+  prior: number;
+  /**
+   * Unit per policy column.
+   */
+  units: string[];
+}
+/**
+ * One joint response and forecast observation, with positive probability mass.
+ */
+export interface PolicyDraw {
+  /**
+   * Paired baseline in the original outcome units or the common fixed baseline.
+   */
+  baseline?: number[] | null;
+  /**
+   * Response matrix with the common dated outcome and instrument axes.
+   */
+  responses: number[][];
+  /**
+   * Probability before normalization within a model.
+   */
+  weight: number;
 }
 /**
  * Inclusive linear exposure limits on the signed, unit-gross weights.
@@ -5793,7 +7381,7 @@ export interface BellmanSpec {
    */
   max_iterations: number;
   /**
-   * Choose simultaneous value updates or Howard policy iteration.
+   * Choose simultaneous value updates, Howard policy iteration or safeguarded Anderson mixing.
    */
   method: BellmanMethod;
   /**
@@ -7778,6 +9366,243 @@ export interface ClusterFit {
   labels: number[];
 }
 /**
+ * Per-capita accounts and age-specific household policies for one date.
+ */
+export interface CohortDate {
+  /**
+   * Asset holdings entering the date after annuity credits.
+   */
+  assets: number[];
+  /**
+   * Total pension disbursements per capita.
+   */
+  benefits: number;
+  /**
+   * Per-capita capital used to set prices.
+   */
+  capital: number;
+  /**
+   * Capital supplied at the start of the date minus production demand.
+   */
+  clearing_error: number;
+  /**
+   * Consumption at each age.
+   */
+  consumption: number[];
+  /**
+   * Total payroll contributions per capita.
+   */
+  contributions: number;
+  /**
+   * Gross one-period capital return before annuity credits.
+   */
+  gross_return: number;
+  /**
+   * Disposable labor income or pension at each age.
+   */
+  income: number[];
+  /**
+   * Pension per retiree.
+   */
+  pension: number;
+  /**
+   * Undepreciated capital plus output minus consumption and saving.
+   */
+  resource_error: number;
+  /**
+   * Gross wealth plus disposable income at each age.
+   */
+  resources: number[];
+  /**
+   * End-of-period assets before mortality redistribution.
+   */
+  saving: number[];
+  /**
+   * Payroll tax fraction.
+   */
+  tax: number;
+  /**
+   * Wage per efficiency unit.
+   */
+  wage: number;
+}
+/**
+ * A perpetual-youth observation in levels or instantaneous rates.
+ */
+export interface YouthDate {
+  /**
+   * Return to surviving households inclusive of the mortality credit.
+   */
+  annuity_rate: number;
+  /**
+   * Physical capital per capita.
+   */
+  capital: number;
+  /**
+   * Exact nonlinear capital drift evaluated at the reported allocation.
+   */
+  capital_drift: number;
+  /**
+   * Consumption rate per capita.
+   */
+  consumption: number;
+  /**
+   * Exact nonlinear consumption drift evaluated at the reported allocation.
+   */
+  consumption_drift: number;
+  /**
+   * Inflation consistent with the nominal rule and Fisher relation.
+   */
+  inflation: number;
+  /**
+   * Nominal interest rate in continuous time.
+   */
+  nominal_rate: number;
+  /**
+   * Real net interest rate before annuitization.
+   */
+  rate: number;
+  /**
+   * Taxes covering government absorption and real debt interest.
+   */
+  taxes: number;
+  /**
+   * Elapsed time in the units of the death hazard.
+   */
+  time: number;
+}
+/**
+ * Deterministic finite-age CRRA economy with no borrowing or bequests.
+ */
+export interface LifeCycleSpec {
+  /**
+   * Positive lower and upper per-capita capital bracket for both steady states.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  capital_bounds: [number, number];
+  /**
+   * Cobb-Douglas capital exponent in (0, 1).
+   */
+  capital_share: number;
+  /**
+   * Per-period physical depreciation fraction in [0, 1].
+   */
+  depreciation: number;
+  /**
+   * One-period subjective discount factor in (0, 1].
+   */
+  discount: number;
+  /**
+   * Positive labor efficiencies before retirement. Length is the first retired age index.
+   */
+  efficiency: number[];
+  /**
+   * Payroll tax before reform in [0, 1).
+   */
+  initial_tax: number;
+  /**
+   * Evaluation limit per stationary root and per reform path.
+   */
+  max_iterations: number;
+  /**
+   * Positive output productivity in units of the consumption good.
+   */
+  productivity: number;
+  /**
+   * Positive coefficient of relative risk aversion.
+   */
+  risk_aversion: number;
+  /**
+   * Conditional survival to next age, positive through the penultimate age and zero at death.
+   */
+  survival: number[];
+  /**
+   * Announced tax fractions in [0, 1), starting now. The last persists permanently.
+   */
+  taxes: number[];
+  /**
+   * Positive upper bound on relative final cohort asset errors, at most 0.1.
+   */
+  terminal_tolerance: number;
+  /**
+   * Bound on absolute and relative capital gaps and relative aggregate
+   * resource errors, in [1e-14, 1e-4].
+   */
+  tolerance: number;
+}
+/**
+ * Log-utility perpetual youth, unit aggregate labor and Cobb-Douglas output.
+ */
+export interface YouthSpec {
+  /**
+   * Ordered disjoint positive capital brackets with positive available
+   * consumption, one sign change or exact endpoint per candidate.
+   */
+  brackets: [number, number][];
+  /**
+   * Capital income fraction strictly between zero and one.
+   */
+  capital_share: number;
+  /**
+   * Nonnegative real public debt per capita, rolled at the riskless rate.
+   */
+  debt: number;
+  /**
+   * Nonnegative instantaneous physical depreciation rate.
+   */
+  depreciation: number;
+  /**
+   * Positive instantaneous subjective discount rate.
+   */
+  discount: number;
+  /**
+   * Active Taylor response to inflation deviations, strictly above one.
+   */
+  feedback: number;
+  /**
+   * Target instantaneous log inflation rate.
+   */
+  inflation_target: number;
+  /**
+   * Positive predetermined capital at time zero.
+   */
+  initial_capital: number;
+  /**
+   * Positive evaluation limit for each bracket.
+   */
+  max_iterations: number;
+  /**
+   * Nonnegative constant death hazard paid to survivors as an annuity premium.
+   */
+  mortality: number;
+  /**
+   * Additive nominal policy shifts at observation times, in rate units.
+   */
+  policy: number[];
+  /**
+   * Positive total factor productivity.
+   */
+  productivity: number;
+  /**
+   * Zero-based bracket to use. Required when more than one is provided.
+   */
+  root?: number | null;
+  /**
+   * Nonnegative government consumption per unit time, financed by lump-sum taxes.
+   */
+  spending: number;
+  /**
+   * Strictly increasing nonnegative times to sample the stable mode.
+   */
+  times: number[];
+  /**
+   * Absolute stationary Euler residual bound per unit of consumption in [1e-14, 1e-4].
+   */
+  tolerance: number;
+}
+/**
  * Circular moving-block bootstrap of innovations under the null.
  */
 export interface CointBootstrap {
@@ -7905,6 +9730,237 @@ export interface CointegratingSpec {
    * None, a constant, or a constant and one-based linear time.
    */
   regression: AdfRegression;
+}
+/**
+ * Approximating policy, values, domain checks and solution residuals.
+ */
+export interface CollocationFit {
+  /**
+   * Whether both validation residuals satisfy the requested tolerance.
+   */
+  accurate: boolean;
+  /**
+   * Maximum absolute Bellman residual on the validation sample.
+   */
+  bellman_error: number;
+  /**
+   * Physical support used to map each state to the unit Chebyshev interval.
+   */
+  bounds: [number, number][];
+  /**
+   * Policy variable name.
+   */
+  control: string;
+  /**
+   * Final-grid and probe quadrature transitions outside the approximation domain.
+   * The next-state value polynomial was extrapolated at these points.
+   */
+  domain_escapes: number;
+  /**
+   * Maximum projected first-order residual on the validation sample.
+   */
+  euler_error: number;
+  /**
+   * Per-grid refinement and convergence history.
+   */
+  history: Refinement[];
+  /**
+   * Common-path impulse averages if requested.
+   */
+  impulse?: CollocationResponse | null;
+  /**
+   * Physical collocation nodes in evaluation order.
+   */
+  nodes: number[][];
+  /**
+   * Control interpolant coefficients in the same order.
+   */
+  policy_coefficients: number[];
+  /**
+   * Chebyshev multi-indices in coefficient order.
+   */
+  powers: number[][];
+  /**
+   * Raw interpolated controls at the probes, before any clipping.
+   */
+  probe_policy: number[];
+  /**
+   * Interpolated values at caller-supplied probes.
+   */
+  probe_values: number[];
+  /**
+   * Number of joint normal nodes per state.
+   */
+  quadrature_nodes: number;
+  /**
+   * Variance of a one-dimensional standard normal under the selected rule.
+   */
+  quadrature_variance: number;
+  /**
+   * Maximum absolute Bellman residual on the final grid.
+   */
+  residual: number;
+  /**
+   * Independent innovation labels.
+   */
+  shocks: string[];
+  /**
+   * State labels shared by nodes and polynomial powers.
+   */
+  states: string[];
+  /**
+   * Value function coefficients on the tensor-product Chebyshev basis.
+   */
+  value_coefficients: number[];
+}
+/**
+ * Residuals and cost of one solved grid, including the initial grid.
+ */
+export interface Refinement {
+  /**
+   * Smolyak index admitted this round. Absent on the initial grid.
+   */
+  added?: number[] | null;
+  /**
+   * Largest absolute off-grid Bellman residual across the probes.
+   */
+  bellman_error: number;
+  /**
+   * Largest projected control first-order residual on the probes.
+   */
+  euler_error: number;
+  /**
+   * Accepted damped Newton steps.
+   */
+  iterations: number;
+  /**
+   * Total number of basis functions.
+   */
+  nodes: number;
+  /**
+   * Maximum nodal Bellman equation error.
+   */
+  residual: number;
+}
+/**
+ * Mean paired response at each date immediately after the transition.
+ */
+export interface CollocationResponse {
+  /**
+   * Shocked minus baseline control means in action units.
+   */
+  control: number[];
+  /**
+   * Number of simulated states outside bounds, counting both branches.
+   */
+  escapes: number;
+  /**
+   * Shocked minus baseline state means, by transition date then state.
+   */
+  states: number[][];
+}
+/**
+ * Paired generalized impulses using identical future standard normal innovations.
+ */
+export interface CollocationImpulse {
+  /**
+   * Initial state within the approximation domain.
+   */
+  initial: number[];
+  /**
+   * Common innovations by path, transition date and shock, with equal horizons.
+   */
+  paths: number[][][];
+  /**
+   * Additive shock increment at the first transition, one entry per innovation.
+   */
+  shock: number[];
+}
+/**
+ * Controlled state law, bounded control, approximation grid and quadrature settings.
+ */
+export interface CollocationSpec {
+  /**
+   * Maximum extra Smolyak index blocks, zero by default. At most sixteen.
+   */
+  adaptive_refinements?: number;
+  /**
+   * Finite increasing lower and upper state levels, one pair per state.
+   */
+  bounds: [number, number][];
+  /**
+   * Bounded scalar control chosen before the new innovations arrive.
+   */
+  control: string;
+  /**
+   * Finite increasing lower and upper control levels.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  control_bounds: [number, number];
+  /**
+   * Discount factor in [0,1).
+   */
+  discount: number;
+  /**
+   * Chebyshev extrema or a downward-closed anisotropic Smolyak grid.
+   */
+  grid: ProjectionGrid;
+  /**
+   * Optional common-path responses to a specified innovation.
+   */
+  impulse?: CollocationImpulse | null;
+  /**
+   * Positive maximum number of damped Newton steps per grid.
+   */
+  max_iterations: number;
+  /**
+   * Tensor degrees (1–12) or Smolyak directional levels (1–5).
+   */
+  orders: number[];
+  /**
+   * Nonempty validation sample in physical state order, one point per row.
+   */
+  probes: number[][];
+  /**
+   * Normal quadrature order per shock, one of 5, 7, 10, 15 or 20.
+   */
+  quadrature: number;
+  /**
+   * Terms summed into the one-period reward before taking expectations.
+   */
+  reward: ProjectionTerm[];
+  /**
+   * Independent standard normal innovation labels, empty for deterministic laws.
+   */
+  shocks: string[];
+  /**
+   * Unique state labels shared by bounds, transition laws and query points.
+   */
+  states: string[];
+  /**
+   * Positive absolute nodal Bellman tolerance and off-grid refinement target.
+   */
+  tolerance: number;
+  /**
+   * One list of polynomial terms for each next state, in label order.
+   */
+  transition: ProjectionTerm[][];
+}
+/**
+ * One term of a polynomial reward or transition law in physical coordinates.
+ */
+export interface ProjectionTerm {
+  /**
+   * Finite multiplier of the monomial.
+   */
+  coefficient: number;
+  /**
+   * Integer powers in state, scalar control, then standard normal shock order.
+   * Each entry is between zero and twelve inclusive.
+   */
+  powers: number[];
 }
 /**
  * Models combined on the same target, horizon, update slot and outcome convention.
@@ -8993,6 +11049,196 @@ export interface Conley {
   periods?: number[] | null;
 }
 /**
+ * Policy at the beginning of an interval and population entering that interval.
+ */
+export interface ContinuousDate {
+  /**
+   * Outward probability flow per unit time across all asset boundaries.
+   */
+  boundary_flux: number;
+  /**
+   * Aggregate net liquid plus illiquid wealth.
+   */
+  capital: number;
+  /**
+   * Probability on either upper truncation boundary.
+   */
+  ceiling_mass: number;
+  /**
+   * Wealth supplied less producer capital demand, absent at fixed prices.
+   */
+  clearing_error?: number | null;
+  /**
+   * Consumption flow by node.
+   */
+  consumption: number[];
+  /**
+   * Mean consumption flow.
+   */
+  consumption_mean: number;
+  /**
+   * Probability density with respect to the reported grid weights.
+   */
+  density: number[];
+  /**
+   * Liquid saving rates net of transfers and costs.
+   */
+  drift: number[];
+  /**
+   * Fraction at the liquid borrowing constraint.
+   */
+  hand_to_mouth: number;
+  /**
+   * Maximum absolute discrete Hamilton-Jacobi-Bellman residual.
+   */
+  hjb_error: number;
+  /**
+   * Marginal probabilities by income state.
+   */
+  income_mass: number[];
+  /**
+   * Number of policy evaluations.
+   */
+  iterations: number;
+  /**
+   * Maximum absolute forward equation residual on cell probabilities.
+   */
+  kfe_error: number;
+  /**
+   * Probability per node, distinct from density on irregular grids.
+   */
+  mass: number[];
+  /**
+   * Net real return before liquid holding costs.
+   */
+  rate: number;
+  /**
+   * Signed illiquid deposits by node, zero without a second asset.
+   */
+  transfers: number[];
+  /**
+   * Expected discounted lifetime utility by node.
+   */
+  value: number[];
+  /**
+   * Wage per labor efficiency unit.
+   */
+  wage: number;
+}
+/**
+ * Upwind policies, invariant masses and flow diagnostics.
+ */
+export interface ContinuousFit {
+  /**
+   * Liquid holdings in ascending order.
+   */
+  assets: number[];
+  /**
+   * Illiquid holdings, a single zero for a one-asset problem.
+   */
+  illiquid_assets: number[];
+  /**
+   * Labor efficiencies in generator order.
+   */
+  income: number[];
+  /**
+   * Number of complete transition sweeps, zero for a stationary request.
+   */
+  iterations: number;
+  /**
+   * Response in chronological order, one record per requested interval.
+   */
+  path: ContinuousDate[];
+  /**
+   * Invariant allocation at baseline productivity.
+   */
+  stationary: ContinuousDate;
+  /**
+   * L1 distance of terminal mass from the baseline invariant law.
+   */
+  terminal_error: number;
+  /**
+   * Population immediately after the last interval.
+   */
+  terminal_mass: number[];
+  /**
+   * Product of finite-volume cell widths at each state.
+   */
+  weights: number[];
+}
+/**
+ * Continuous-time preferences, asset grids, transition intensities and prices.
+ */
+export interface ContinuousSpec {
+  /**
+   * Increasing liquid grid in consumption units, first node is the borrowing limit.
+   */
+  assets: number[];
+  /**
+   * Maximum ceiling probability and terminal L1 mass discrepancy in (0, 0.1].
+   */
+  boundary_tolerance: number;
+  /**
+   * Positive instantaneous subjective discount rate.
+   */
+  discount: number;
+  /**
+   * Row generator with nonnegative off-diagonal intensities and zero row sums.
+   */
+  generator: number[][];
+  /**
+   * Optional second asset and costly transfer menu.
+   */
+  illiquid?: IlliquidGrid | null;
+  /**
+   * Positive labor efficiencies in generator order.
+   */
+  income: number[];
+  /**
+   * Fixed prices or endogenous wage and return.
+   */
+  market: ContinuousMarket;
+  /**
+   * Positive limit per policy iteration, root and transition solve.
+   */
+  max_iterations: number;
+  /**
+   * Temporary positive productivity multipliers by interval under production.
+   * Beyond the last interval productivity returns to its stationary level.
+   */
+  shocks?: number[];
+  /**
+   * Positive interval length in time units.
+   */
+  step: number;
+  /**
+   * Absolute equation and market tolerance in [1e-14, 1e-4].
+   */
+  tolerance: number;
+}
+/**
+ * Illiquid holdings pay their return as liquid dividends.
+ */
+export interface IlliquidGrid {
+  /**
+   * Increasing holdings starting at zero with at least two nodes.
+   */
+  assets: number[];
+  /**
+   * Nonnegative coefficient on half the squared transfer rate in liquid costs.
+   */
+  cost: number;
+  /**
+   * Nonnegative liquid holding cost per unit of positive assets per time unit.
+   */
+  liquidity_fee: number;
+  /**
+   * Increasing menu of transfer rates from liquid to illiquid wealth,
+   * including withdrawal, inaction and deposit.
+   */
+  transfers: number[];
+}
+/**
  * Filtered and full-sample smoothed trend and cycle in level units for every period, with Gaussian log likelihood conditional on the supplied prior and parameters. Observations are the exact sum of the two states.
  */
 export interface CorrelatedComponentsFit {
@@ -9264,6 +11510,945 @@ export interface CountSpec {
    * Nonnegative integral event counts with at least one positive value.
    */
   y: number[];
+}
+/**
+ * Policy shifts, paths, implementation errors and optional risk and model-bank results.
+ */
+export interface CounterfactualFit {
+  /**
+   * Zero-based binding floor indices.
+   */
+  active_lower: number[];
+  /**
+   * Zero-based binding cap indices.
+   */
+  active_upper: number[];
+  /**
+   * Model-selection diagnostics.
+   */
+  bank?: BankFit | null;
+  /**
+   * Expected loss without the intervention.
+   */
+  baseline_loss: number;
+  /**
+   * Row block dates in caller order.
+   */
+  dates: number[];
+  /**
+   * As-of decision date.
+   */
+  decision: number;
+  /**
+   * Signed equation discrepancies, stacked by posterior support point.
+   */
+  errors: number[];
+  /**
+   * Whether all requested target equations are attained to numerical tolerance.
+   */
+  exact: boolean;
+  /**
+   * Column order.
+   */
+  instruments: string[];
+  /**
+   * Expected quadratic loss under the chosen intervention.
+   */
+  loss: number;
+  /**
+   * Lower endpoint of the conditional path for the signed response box.
+   */
+  lower?: number[] | null;
+  /**
+   * Wold second moments and forecast information diagnostics.
+   */
+  moments?: PolicyMoments | null;
+  /**
+   * Outcome order per date.
+   */
+  outcomes: string[];
+  /**
+   * Probability-weighted counterfactual path.
+   */
+  path: number[];
+  /**
+   * Subsequent policy decisions.
+   */
+  plans: PolicyPlan[];
+  /**
+   * Numerical rank of the weighted implementation matrix.
+   */
+  rank: number;
+  /**
+   * Reference unit responses after any anticipation transformation.
+   */
+  responses: number[][];
+  /**
+   * Optimal, rule-implied or conditionally fixed instrument shifts.
+   */
+  shifts: number[];
+  /**
+   * Maximum residual of the supplied direction menu against the reference span.
+   */
+  spanning_error?: number | null;
+  /**
+   * Parameter and model uncertainty, if evaluated.
+   */
+  uncertainty?: ProjectionRisk | null;
+  /**
+   * Shift units per column.
+   */
+  units: string[];
+  /**
+   * Corresponding upper endpoint.
+   */
+  upper?: number[] | null;
+  /**
+   * Latest input vintage.
+   */
+  vintage: number;
+}
+/**
+ * Finite-horizon Wold second moments integrated over paired posterior draws.
+ */
+export interface PolicyMoments {
+  /**
+   * Unconditional baseline covariance truncated at the last horizon.
+   */
+  baseline: number[][];
+  /**
+   * Counterfactual covariance at the same truncation.
+   */
+  covariance: number[][];
+  /**
+   * Posterior-mean historical and conditional deviations, if supplied.
+   */
+  history?: PolicyHistory | null;
+  /**
+   * Maximum residual when projecting required shifts on available forecast signals.
+   */
+  sufficiency_error?: number | null;
+}
+/**
+ * Conditional convolution of recorded innovations with the fitted Wold responses.
+ */
+export interface PolicyHistory {
+  /**
+   * Baseline deviations by date then outcome.
+   */
+  baseline: number[][];
+  /**
+   * Alternative deviations by date then outcome.
+   */
+  path: number[][];
+}
+/**
+ * Dated plan update, relative to the previous announced shifts.
+ */
+export interface PolicyPlan {
+  /**
+   * Whether no announced choice changed at numerical precision.
+   */
+  consistent: boolean;
+  /**
+   * Reoptimization period.
+   */
+  decision: number;
+  /**
+   * Updated path including realized outcomes.
+   */
+  path: number[];
+  /**
+   * Changes since the last decision, by policy direction.
+   */
+  revision: number[];
+  /**
+   * New policy vector, retaining already implemented shifts.
+   */
+  shifts: number[];
+  /**
+   * Information vintage at this decision.
+   */
+  vintage: number;
+}
+/**
+ * Weighted posterior dispersion at the common policy choice.
+ */
+export interface ProjectionRisk {
+  /**
+   * Optimal shifts if each posterior support point were known.
+   */
+  conditional_shifts: number[][];
+  /**
+   * Between-economy variance of the conditional mean outcome path.
+   */
+  model_variance: number[];
+  /**
+   * Expected within-economy variance of outcomes.
+   */
+  parameter_variance: number[];
+  /**
+   * Expected squared loss at the common choice minus expected conditional minimum loss.
+   */
+  regret: number;
+}
+/**
+ * Decision date, information vintage, dated response matrices, constraints and rule losses.
+ */
+export interface CounterfactualSpec {
+  /**
+   * Finite-support alternatives in place of ordinary posterior draws.
+   */
+  bank?: ModelBank | null;
+  /**
+   * Forecast under the old rule, date by outcome, in levels or deviations.
+   */
+  baseline: number[];
+  /**
+   * Comparison policy directions to test against the response span, in path rows.
+   */
+  comparison?: number[][] | null;
+  /**
+   * Permutation of the consecutive forecast periods beginning at decision + 1.
+   */
+  dates: number[];
+  /**
+   * Last observed period, on an integer grid.
+   */
+  decision: number;
+  /**
+   * Optional posterior response draws, paired with forecasts or using the fixed baseline.
+   */
+  draws?: PolicyDraw[];
+  /**
+   * Implementation periods in instrument order, default the first forecast date.
+   */
+  implementation?: number[] | null;
+  /**
+   * Anticipation operators for a full date-by-date news menu.
+   */
+  information?: PolicyInformation | null;
+  /**
+   * Unique labels for the policy directions (including news tenor if applicable).
+   */
+  instruments: string[];
+  /**
+   * Response confidence endpoints for sign-aware propagation of the chosen shifts.
+   */
+  interval?: ShockInterval | null;
+  /**
+   * Discounted quadratic objective. Default sum of squared outcome levels.
+   */
+  loss?: PolicyLoss | null;
+  /**
+   * Instrument floors in the stated units. Omit for no lower bounds.
+   */
+  lower?: number[] | null;
+  /**
+   * Outcome labels, in the same order at every date.
+   */
+  outcomes: string[];
+  /**
+   * Unit responses, one column per instrument. Omit when supplying a fitted source.
+   */
+  responses?: number[][];
+  /**
+   * Later decisions on the original dated menu, in chronological order.
+   */
+  revisions?: PolicyRevision[];
+  /**
+   * Alternative rule. Omit to minimize expected loss.
+   */
+  rule?: PolicyRule | null;
+  /**
+   * Model or empirical adapter in place of explicit responses.
+   */
+  source?: PolicySource | null;
+  /**
+   * Physical unit of a unit shift in each instrument.
+   */
+  units: string[];
+  /**
+   * Instrument caps. Identical floors and caps impose fixed choices.
+   */
+  upper?: number[] | null;
+  /**
+   * Latest information period, at most the decision date.
+   */
+  vintage: number;
+  /**
+   * Innovation histories, second moments and observable forecast information.
+   */
+  wold?: WoldSpec | null;
+}
+/**
+ * Restricted minimum-distance estimation against stacked empirical responses.
+ */
+export interface ModelBank {
+  /**
+   * Positive horizon distance at which triangular tapering reaches zero.
+   */
+  bandwidth: number;
+  /**
+   * Empirical covariance of the stacked estimates, before taper and ridge.
+   */
+  covariance?: number[][];
+  /**
+   * Permitted instrument columns of the shock loading. Excluded entries are fixed at zero.
+   */
+  loading_columns: number[];
+  /**
+   * Candidate economies in reporting order.
+   */
+  models: BankModel[];
+  /**
+   * Nonnegative diagonal covariance addition in squared response units.
+   */
+  ridge: number;
+  /**
+   * Unique zero-based outcome-path rows in the empirical target.
+   */
+  rows: number[];
+  /**
+   * Number of reproducible posterior support samples to return.
+   */
+  samples: number;
+  /**
+   * PCG seed. Exact integration of posterior moments is independent of this seed.
+   */
+  seed: number;
+  /**
+   * Stacked estimated responses to one identified unit shock.
+   */
+  target: number[];
+  /**
+   * Optional paired empirical target draws in place of a supplied covariance.
+   */
+  target_draws?: number[][] | null;
+}
+/**
+ * Transform anticipation by discounting fake news then delaying information updates.
+ */
+export interface PolicyInformation {
+  /**
+   * Weight on an additional period of anticipation in `[0, 1]`.
+   */
+  cognition: number;
+  /**
+   * Probability of retaining old expectations in `[0, 1]`.
+   */
+  sticky: number;
+}
+/**
+ * Rectangular uncertainty set for the unit responses.
+ */
+export interface ShockInterval {
+  /**
+   * Lower response endpoints, dated outcome by instrument.
+   */
+  lower: number[][];
+  /**
+   * Upper response endpoints in the same units and order.
+   */
+  upper: number[][];
+}
+/**
+ * Quadratic loss applied to dated deviations from a fixed target.
+ */
+export interface PolicyLoss {
+  /**
+   * Per-period discount in (0,1], applied from the first date.
+   */
+  discount: number;
+  /**
+   * Date-by-outcome target path. Defaults to zero.
+   */
+  target?: number[] | null;
+  /**
+   * Symmetric positive semidefinite weight matrix on dated outcomes. Default identity.
+   */
+  weights?: number[][] | null;
+}
+/**
+ * Reoptimization on the original calendar, holding implemented choices fixed.
+ */
+export interface PolicyRevision {
+  /**
+   * Updated forecast net of these interventions. Elapsed observations are fixed.
+   */
+  baseline: number[];
+  /**
+   * Original forecast dates in original order, including elapsed dates.
+   */
+  dates: number[];
+  /**
+   * Next decision date before the final forecast.
+   */
+  decision: number;
+  /**
+   * Updated causal responses. Elapsed rows are held fixed by the kernel.
+   */
+  responses: number[][];
+  /**
+   * Latest admissible input vintage for this revision.
+   */
+  vintage: number;
+}
+/**
+ * Policy equations A y + D u = b, with optional exact enforcement.
+ */
+export interface PolicyRule {
+  /**
+   * Direct effects of choices on equations. Defaults to zero.
+   */
+  direct?: number[][] | null;
+  /**
+   * Reject a nonzero residual instead of reporting the nearest attainable path.
+   */
+  exact: boolean;
+  /**
+   * Equation rows by dated outcome columns.
+   */
+  outcomes: number[][];
+  /**
+   * Equation right-hand sides.
+   */
+  rhs: number[];
+}
+/**
+ * Policy of all variables in deviations from the reported steady state.
+ * The transition multiplies the previous deviation and impact multiplies
+ * the current innovation. Neither matrix is emitted for a nonunique graph.
+ */
+export interface PolicyFit {
+  /**
+   * n by n propagation of anticipated future deviations, row-major.
+   */
+  anticipation?: number[] | null;
+  /**
+   * Numerical normal-rank deficit for a singular pencil, indicating coincident zeros.
+   */
+  coincident_zero: number;
+  /**
+   * Whether all lagged states and innovation directions are admissible.
+   */
+  exists: boolean;
+  /**
+   * Rank of the forecast-error coefficients in the explosive restrictions.
+   */
+  expectational_rank: number;
+  /**
+   * Unique n by k impact on the declared innovations, row-major.
+   */
+  impact?: number[] | null;
+  /**
+   * Number of roots at infinity, distinct from zero-over-zero pairs.
+   */
+  infinite: number;
+  /**
+   * Steady-state levels in model units.
+   */
+  levels: number[];
+  /**
+   * Chosen graph construction.
+   */
+  method: PolicyMethod;
+  /**
+   * Number of roots within the requested sensitivity band.
+   */
+  near_boundary: number;
+  /**
+   * Numerical rank of the admissible subspace projected onto lagged states.
+   */
+  rank: number;
+  /**
+   * Dimension of the solved companion pencil, including lifted lags.
+   */
+  reduced_order: number;
+  /**
+   * Maximum normalized transition and innovation equation discrepancy.
+   */
+  residual?: number | null;
+  /**
+   * Ordered generalized roots, empty for a singular pencil.
+   */
+  roots: PolicyRoot[];
+  /**
+   * Maximum normalized backward error of the generalized Schur pair.
+   */
+  schur_residual?: number | null;
+  /**
+   * Innovation axis for impact columns, in declaration order.
+   */
+  shocks: string[];
+  /**
+   * Number of finite roots strictly inside the unit disk.
+   */
+  stable: number;
+  /**
+   * Real orthogonal projector onto admissible right coordinates, row-major.
+   * Axes are the lifted lags followed by current variables. Unreduced
+   * systems append unused lags after the requested states.
+   */
+  stable_projector?: number[] | null;
+  /**
+   * Zero-based model indices of lagged variables in the requested order.
+   */
+  states: number[];
+  /**
+   * Whether a unique policy has all its roots strictly inside the unit disk.
+   */
+  stationary: boolean;
+  /**
+   * Classification of the generalized eigenvalue and rank conditions.
+   */
+  status: PolicyStatus;
+  /**
+   * Unique n by n transition on deviations, row-major, including zero lag columns.
+   */
+  transition?: number[] | null;
+  /**
+   * Whether the equilibrium graph is uniquely pinned down.
+   */
+  unique: boolean;
+  /**
+   * Numerically unit-modulus roots retained for marginal solutions.
+   */
+  unit: number;
+  /**
+   * Number of finite roots strictly outside the unit disk.
+   */
+  unstable: number;
+  /**
+   * Variable axis for levels, transition rows and columns, and impact rows.
+   */
+  variables: string[];
+}
+/**
+ * Generalized root of the transition pencil, listed in stable-first order.
+ */
+export interface PolicyRoot {
+  /**
+   * Signed imaginary part, absent at infinity.
+   */
+  imaginary?: number | null;
+  /**
+   * Absolute value per model period, absent at infinity.
+   */
+  modulus?: number | null;
+  /**
+   * Real part, absent at infinity.
+   */
+  real?: number | null;
+}
+/**
+ * Household policies are indexed first by income and then by increasing assets.
+ */
+export interface HouseholdFit {
+  /**
+   * Aggregate end-of-period assets.
+   */
+  assets: number;
+  /**
+   * Capital in a production economy, otherwise zero.
+   */
+  capital: number;
+  /**
+   * Signed stationary asset-market residual if clearing was requested.
+   */
+  clearing_error?: number | null;
+  /**
+   * Aggregate consumption.
+   */
+  consumption: number;
+  /**
+   * Stationary consumption policy.
+   */
+  consumption_policy: number[][];
+  /**
+   * Invariant probability mass by income and asset node.
+   */
+  distribution: number[][];
+  /**
+   * L1 distance from one undamped histogram step.
+   */
+  distribution_error: number;
+  /**
+   * Histogram iterations on the final grid at the reported rate.
+   */
+  distribution_iterations: number;
+  /**
+   * Optional second-order directional expansion.
+   */
+  expansion?: HouseholdExpansion | null;
+  /**
+   * Final asset grid.
+   */
+  grid: number[];
+  /**
+   * Partial household derivatives in requested order.
+   */
+  jacobians: HouseholdJacobian[];
+  /**
+   * Labour market outcomes if search was requested.
+   */
+  jobs?: HouseholdJobs | null;
+  /**
+   * Absolute deviation of total probability from one.
+   */
+  mass_error: number;
+  /**
+   * Perfect-foresight transition from the stationary distribution.
+   */
+  path: HouseholdPeriod[];
+  /**
+   * Supremum consumption-policy update at convergence.
+   */
+  policy_error: number;
+  /**
+   * Number of endogenous-grid iterations on the final grid at the reported rate.
+   */
+  policy_iterations: number;
+  /**
+   * Net decimal real return.
+   */
+  rate: number;
+  /**
+   * Ordered refinement history including the initial grid.
+   */
+  refinement: HouseholdGrid[];
+  /**
+   * Stationary asset choices.
+   */
+  savings: number[][];
+  /**
+   * Invariant probability mass by income state.
+   */
+  state_mass: number[];
+  /**
+   * Current-to-next income probabilities at stationarity.
+   */
+  transition: number[][];
+  /**
+   * Real wage or income multiplier.
+   */
+  wage: number;
+}
+/**
+ * Local directional expansion in multiples of the supplied sequence of news.
+ */
+export interface HouseholdExpansion {
+  /**
+   * First derivative of end-of-period assets.
+   */
+  assets_linear: number[];
+  /**
+   * Half the second derivative of end-of-period assets.
+   */
+  assets_quadratic: number[];
+  /**
+   * First derivative of consumption with respect to path scale.
+   */
+  consumption_linear: number[];
+  /**
+   * Half the second derivative of consumption.
+   */
+  consumption_quadratic: number[];
+}
+/**
+ * Fake-news response matrices in levels, each row an outcome date, each column an input date.
+ */
+export interface HouseholdJacobian {
+  /**
+   * Aggregate end-of-period saving derivatives.
+   */
+  assets: number[][];
+  /**
+   * Aggregate consumption derivatives.
+   */
+  consumption: number[][];
+  /**
+   * Additive perturbation differentiated around the stationary path.
+   */
+  input: HouseholdInput;
+}
+/**
+ * Job-market quantities. Separations and matches affect next period's employment.
+ */
+export interface HouseholdJobs {
+  /**
+   * Real cost per vacancy implied by baseline free entry.
+   */
+  cost: number;
+  /**
+   * Absolute free-entry error for active vacancies, or positive profit at a corner.
+   */
+  entry_error: number;
+  /**
+   * Probability of filling a vacancy.
+   */
+  filling: number;
+  /**
+   * Probability of finding employment.
+   */
+  finding: number;
+  /**
+   * Hires per person.
+   */
+  hires: number;
+  /**
+   * Separations per person.
+   */
+  separations: number;
+  /**
+   * Unemployed population fraction before hiring.
+   */
+  unemployment: number;
+  /**
+   * Posted vacancies per person.
+   */
+  vacancies: number;
+  /**
+   * Value of a filled job.
+   */
+  value: number;
+  /**
+   * Wage at the current match productivity.
+   */
+  wage: number;
+}
+/**
+ * Aggregate quantities at one date.
+ */
+export interface HouseholdPeriod {
+  /**
+   * End-of-period assets.
+   */
+  assets: number;
+  /**
+   * Newly installed capital. Zero in an endowment economy.
+   */
+  capital: number;
+  /**
+   * End-of-period asset excess, present only in equilibrium mode.
+   */
+  clearing_error?: number | null;
+  /**
+   * Current consumption.
+   */
+  consumption: number;
+  /**
+   * Search outcomes when enabled.
+   */
+  jobs?: HouseholdJobs | null;
+  /**
+   * Net return on newly chosen assets, payable one period later even on the last path date.
+   */
+  next_rate: number;
+  /**
+   * Net decimal rate paid on inherited assets.
+   */
+  rate: number;
+  /**
+   * Absolute error in the aggregate household budget.
+   */
+  resource_error: number;
+  /**
+   * Current mass by employment or income state.
+   */
+  state_mass: number[];
+  /**
+   * Current wage or endowment multiplier.
+   */
+  wage: number;
+}
+/**
+ * One stationary solution before or after midpoint refinement.
+ */
+export interface HouseholdGrid {
+  /**
+   * Aggregate asset holdings.
+   */
+  assets: number;
+  /**
+   * Aggregate consumption.
+   */
+  consumption: number;
+  /**
+   * Maximum relative Euler inequality violation at nodes.
+   */
+  euler_error: number;
+  /**
+   * Population at the borrowing constraint.
+   */
+  lower_mass: number;
+  /**
+   * Maximum relative Euler inequality violation at interval midpoints.
+   */
+  midpoint_error: number;
+  /**
+   * Asset nodes per income state.
+   */
+  nodes: number;
+  /**
+   * Absolute error in stationary aggregate resources.
+   */
+  resource_error: number;
+  /**
+   * Population at the upper asset bound.
+   */
+  upper_mass: number;
+}
+/**
+ * Local or issuer fixed-effects responses in requested horizon order, false state before true.
+ */
+export interface ProjectionFit {
+  /**
+   * Reason requested simultaneous bands could not be estimated on common origins.
+   */
+  band_unavailable?: string | null;
+  /**
+   * Common maximum-statistic critical value, absent without supported joint inference.
+   */
+  critical_value?: number | null;
+  /**
+   * True when estimating one endogenous shock with one excluded instrument.
+   */
+  instrumented: boolean;
+  /**
+   * Responses with their own dated estimation samples.
+   */
+  responses: ProjectionResponse[];
+  /**
+   * Analysis settings, including any external identification assumption.
+   */
+  spec: ProjectionSpec;
+}
+/**
+ * One response conditional on a horizon and optional pre-shock state.
+ */
+export interface ProjectionResponse {
+  /**
+   * Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.
+   */
+  ar_p_value?: number | null;
+  /**
+   * Effective Bartlett lag in periods.
+   */
+  bandwidth: number;
+  /**
+   * Distinct retained shock dates.
+   */
+  dates: number;
+  /**
+   * Slope in outcome units per shock unit, if the design supports it.
+   */
+  effect?: number | null;
+  /**
+   * HAC Wald statistic for a zero first-stage instrument slope in the IV design.
+   */
+  first_stage_wald?: number | null;
+  /**
+   * Periods from shock date to end of the response.
+   */
+  horizon: number;
+  /**
+   * Asymptotic normal interval for this response.
+   */
+  pointwise?: ProjectionBand | null;
+  /**
+   * Zero-based shock-row indices retained after lag, lead and fixed-effect exclusions.
+   */
+  rows: number[];
+  /**
+   * Joint band over all requested states and horizons if all are supported.
+   */
+  simultaneous?: ProjectionBand | null;
+  /**
+   * State at the previous period, or absent if the model is pooled across states.
+   */
+  state?: boolean | null;
+  /**
+   * Date-summed HAC standard error, absent when deleting a date loses identification,
+   * influence is unresolved or the first stage is weak.
+   */
+  std_error?: number | null;
+  /**
+   * Reason for a missing estimate or suppressed uncertainty.
+   */
+  unavailable?: string | null;
+}
+/**
+ * Horizon grid, conditioning and uncertainty for a local projection.
+ */
+export interface ProjectionSpec {
+  /**
+   * Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
+   */
+  bandwidth: number;
+  /**
+   * Circular blocks of calendar dates for simultaneous bands. Use more than the largest
+   * horizon and at most half the date range as the block length.
+   */
+  bootstrap?: ForecastBootstrap | null;
+  /**
+   * Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.
+   */
+  cumulative: boolean;
+  /**
+   * Unique nonnegative horizons in calendar periods. Zero includes impact.
+   */
+  horizons: number[];
+  /**
+   * Caller-supplied justification for external identification. Omit for associations.
+   */
+  identification?: string | null;
+  /**
+   * Number of consecutive past periods of the outcome and shock to control for.
+   */
+  lags: number;
+  /**
+   * Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
+   */
+  level: number;
+}
+/**
+ * Linear Wold analysis of deviations, before and after reoptimizing each innovation.
+ */
+export interface WoldSpec {
+  /**
+   * Positive-mass draws of impulses, innovation covariances and policy responses.
+   */
+  draws: WoldDraw[];
+  /**
+   * Chronological realized innovations, optionally including future conditional shocks.
+   */
+  history?: number[][] | null;
+  /**
+   * Shock combinations visible in the forecast, one row per signal.
+   */
+  signals?: number[][] | null;
+}
+/**
+ * Innovation responses and contemporaneous covariance under one posterior draw.
+ */
+export interface WoldDraw {
+  /**
+   * Positive semidefinite innovation covariance in the same shock order.
+   */
+  covariance: number[][];
+  /**
+   * Baseline response path per innovation, starting at impact.
+   */
+  impulses: number[][];
+  /**
+   * Matched unit policy responses. Omit for the reference matrix.
+   */
+  responses?: number[][] | null;
+  /**
+   * Unnormalized positive probability mass.
+   */
+  weight: number;
 }
 /**
  * Information passed by reference to a fit-local covariance estimator.
@@ -9803,132 +12988,6 @@ export interface DecompositionSpec {
   method?: OutputDecomposition;
 }
 /**
- * National table, exogenous changes and optional household and extraction scenarios.
- */
-export interface IoSpec {
-  /**
-   * Change in primary cost per unit output, in decimals relative to unit prices.
-   * Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
-   * unit prices (net subsidy exceeding 100%).
-   */
-  cost_shock?: number[] | null;
-  /**
-   * Final sale changes in table units. Omit for zero or when using named changes.
-   */
-  demand_shock?: number[] | null;
-  /**
-   * Job counts by sector. Required for jobs per unit of final demand.
-   */
-  employment?: number[] | null;
-  /**
-   * Optional experiment on baseline industry connections.
-   */
-  extraction?: Extraction | null;
-  /**
-   * Nonnegative final sales by supplier in the same units as intermediate flows.
-   */
-  final_demand: number[];
-  /**
-   * Fixed gross output changes by sector in table units. These replace the
-   * corresponding demand equations. Supply no demand shock for fixed sectors.
-   * Must be at least `-output[i]` (fractional change `< -1.0` is rejected).
-   */
-  fixed_output_change?: {
-    [k: string]: number;
-  } | null;
-  /**
-   * Household purchases out of labor income by supplier, included in final demand.
-   * Supply together with income to request household-closed multipliers.
-   */
-  household_consumption?: number[] | null;
-  /**
-   * Labor payments by sector in table units. Required for income multipliers.
-   */
-  income?: number[] | null;
-  /**
-   * Provenance and units when available.
-   */
-  metadata?: IoMetadata | null;
-  /**
-   * Final sale changes keyed by sector, with omitted sectors unchanged.
-   */
-  named_demand_shock?: {
-    [k: string]: number;
-  } | null;
-  /**
-   * Reported gross output by sector. Defaults to intermediate plus final sales.
-   */
-  output?: number[] | null;
-  /**
-   * Unique, nonempty labels in the order of every sector vector and both matrix axes.
-   */
-  sectors: string[];
-  /**
-   * Additive tax wedge per unit output, in decimals. Omission means zero.
-   * Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
-   * unit prices (net subsidy exceeding 100%).
-   */
-  tax_shock?: number[] | null;
-  /**
-   * Square nonnegative intermediate flows. Row i supplies column j, in table units.
-   */
-  transactions: number[][];
-  /**
-   * Reported primary inputs. Defaults to output less intermediate purchases.
-   */
-  value_added?: number[] | null;
-}
-/**
- * Counterfactual applied to the baseline, independently of demand and price shocks.
- */
-export interface Extraction {
-  /**
-   * Directed links and final sales affected.
-   */
-  mode: ExtractionMode;
-  /**
-   * Unique labels of one or more sectors in the table.
-   */
-  sectors: string[];
-  /**
-   * Fraction removed in (0, 1]. Complete extraction requires one.
-   */
-  share: number;
-}
-/**
- * Descriptive information about one national table.
- */
-export interface IoMetadata {
-  /**
-   * Name of the final-use aggregate.
-   */
-  final_demand_label: string;
-  /**
-   * Name of the value-added aggregate.
-   */
-  primary_input_label: string;
-  /**
-   * Economy or geographical area covered.
-   */
-  region: string;
-  /**
-   * Provider and vintage identifier.
-   */
-  source: string;
-  /**
-   * Unit of all monetary flows, for example "million CAD".
-   */
-  unit: string;
-  /**
-   * Valuation convention, for example "basic prices".
-   */
-  valuation: string;
-  /**
-   * Reference calendar year.
-   */
-  year: number;
-}
-/**
  * Final demand by use category for splitting destination and product effects.
  */
 export interface DemandBreakdown {
@@ -9944,6 +13003,249 @@ export interface DemandBreakdown {
    * Common ordered list of distinct final-use categories.
    */
   destinations: string[];
+}
+/**
+ * Averages across complete default windows at one relative date.
+ */
+export interface DefaultEvent {
+  /**
+   * Consumption including any repayment-endowment shock.
+   */
+  consumption: number;
+  /**
+   * Inherited debt divided by contemporaneous output.
+   */
+  debt_to_output: number;
+  /**
+   * Periods from default, with zero denoting a new default.
+   */
+  horizon: number;
+  /**
+   * Realized output after default losses.
+   */
+  output: number;
+  /**
+   * Mean decimal spread on chosen issues with positive prices, absent without quotes.
+   */
+  spread?: number | null;
+  /**
+   * Output less consumption divided by output.
+   */
+  trade_balance_share: number;
+}
+/**
+ * Equilibrium pricing, revenue, spreads, default and issuance policies and event diagnostics.
+ */
+export interface DefaultFit {
+  /**
+   * Maximum absolute access and exclusion equation residual.
+   */
+  bellman_residual: number;
+  /**
+   * Debt levels labelling columns, inherited for decisions and issued for prices.
+   */
+  debt: number[];
+  /**
+   * Current default probability at inherited debt, before transitory shocks.
+   */
+  default_probability: number[][];
+  /**
+   * Values under current default or continued exclusion at each income.
+   */
+  excluded: number[];
+  /**
+   * Income levels labelling rows.
+   */
+  income: number[];
+  /**
+   * Joint iterations including the final equation check.
+   */
+  iterations: number;
+  /**
+   * Lowest debt maximizing gross revenue at each income on the issue grid.
+   */
+  peak_debt: number[];
+  /**
+   * Conditional mean next debt given repayment. Absent where repayment has no mass.
+   */
+  policy: (number | null)[][];
+  /**
+   * Largest change in default probability or repayment policy since the prior update.
+   */
+  policy_residual: number;
+  /**
+   * Issue price per unit face for each promised next debt.
+   */
+  prices: number[][];
+  /**
+   * Maximum absolute lender zero-profit error in price units.
+   */
+  pricing_residual: number;
+  /**
+   * Per-iteration maximum of the undamped pricing and Bellman residuals.
+   */
+  residual_history: number[];
+  /**
+   * Gross issuance revenue equal to face times price.
+   */
+  revenue: number[][];
+  /**
+   * Per-period decimal yield less the safe rate. Absent for zero prices.
+   */
+  spread: (number | null)[][];
+  /**
+   * Optional simulated moments and complete-window event profiles.
+   */
+  study?: DefaultStudy | null;
+  /**
+   * Market access values before contemporaneous choices or shocks.
+   */
+  values: number[][];
+}
+/**
+ * Simulated sovereign moments and averages around new default episodes.
+ */
+export interface DefaultStudy {
+  /**
+   * Unconditional new defaults per retained period.
+   */
+  default_rate: number;
+  /**
+   * Count of new defaults, excluding periods already in autarky.
+   */
+  defaults: number;
+  /**
+   * Number of default dates with complete windows.
+   */
+  events: number;
+  /**
+   * Fraction without access, including the date of default.
+   */
+  exclusion_share: number;
+  /**
+   * Average inherited debt as a fraction of realized output.
+   */
+  mean_debt_to_output: number;
+  /**
+   * Mean decimal issue spread, absent if no positive price was observed during repayment.
+   */
+  mean_spread?: number | null;
+  /**
+   * Retained dates after burn-in.
+   */
+  periods: number;
+  /**
+   * Relative-date means in ascending order. Empty without complete events.
+   */
+  profile: DefaultEvent[];
+}
+/**
+ * Reproducible path and symmetric or asymmetric event windows in model periods.
+ */
+export interface DefaultSimulation {
+  /**
+   * Number of complete post-default periods required per event.
+   */
+  after: number;
+  /**
+   * Number of complete pre-default periods required per event.
+   */
+  before: number;
+  /**
+   * Number of initial periods discarded.
+   */
+  burn_in: number;
+  /**
+   * Zero-based initial inherited debt node. The borrower starts with access.
+   */
+  initial_debt: number;
+  /**
+   * Zero-based starting income state.
+   */
+  initial_income: number;
+  /**
+   * Positive retained length after initialization.
+   */
+  periods: number;
+  /**
+   * PCG seed, zero through 2^53 minus one.
+   */
+  seed: number;
+}
+/**
+ * Income states, debt grid, reentry and lender pricing, preferences and default decisions.
+ */
+export interface DefaultSpec {
+  /**
+   * Nonnegative per-period coupon per unit of unmatured face.
+   */
+  coupon: number;
+  /**
+   * Price update weight in (0,1]. Residuals use the undamped price equation.
+   */
+  damping: number;
+  /**
+   * Increasing debt nodes starting at zero, including at least one positive issue.
+   */
+  debt: number[];
+  /**
+   * Positive output in default and exclusion, at most each income level.
+   * Supply the loss schedule directly to express caps or nonlinear penalties.
+   */
+  default_output: number[];
+  /**
+   * Borrower discount factor strictly between zero and one.
+   */
+  discount: number;
+  /**
+   * Strictly increasing positive real income levels.
+   */
+  income: number[];
+  /**
+   * Nonnegative exponent on inverse next-income in the normalized lender kernel.
+   * Zero prices risk neutrally.
+   */
+  lender_risk: number;
+  /**
+   * Fraction of face maturing each period, in (0,1]. One gives short debt.
+   */
+  maturity: number;
+  /**
+   * Positive joint fixed-point iteration limit.
+   */
+  max_iterations: number;
+  /**
+   * Repayment choice and transitory shock model.
+   */
+  method: DefaultMethod;
+  /**
+   * Nonnegative decimal risk-free return per period.
+   */
+  rate: number;
+  /**
+   * Fraction of scheduled debt service recovered by lenders upon default, in `[0, 1]`.
+   */
+  recovery: number;
+  /**
+   * Probability of re-entry next period at zero debt, in (0,1].
+   */
+  reentry: number;
+  /**
+   * Positive CRRA coefficient. One gives log utility.
+   */
+  risk_aversion: number;
+  /**
+   * Optional reproducible simulation and default event study.
+   */
+  simulation?: DefaultSimulation | null;
+  /**
+   * Positive absolute tolerance for price, value and policy changes.
+   */
+  tolerance: number;
+  /**
+   * Income probabilities by current row and next column, each row summing to one.
+   */
+  transition: number[][];
 }
 /**
  * Selection-adjusted evidence for a strategy’s Sharpe ratio.
@@ -10540,6 +13842,359 @@ export interface DriverSpliceSpec {
   path: MacroPath;
 }
 /**
+ * Population projection, data evidence, structural rotations and model weights.
+ */
+export interface DsgeVarFit {
+  /**
+   * Posterior mean coefficients in equation-major order.
+   */
+  coefficients: number[];
+  /**
+   * Marginal log density integrated over both VAR parameters and the joint prior.
+   */
+  log_evidence: number;
+  /**
+   * Index of the highest posterior mass, first in a tie.
+   */
+  map_index: number;
+  /**
+   * Number of usable observations after conditioning on initial lags.
+   */
+  n_obs: number;
+  /**
+   * Conditional results in prior order.
+   */
+  points: DsgeVarPosterior[];
+  /**
+   * Posterior mass average of conditional plug-in responses in horizon, variable and shock order.
+   */
+  responses: number[];
+  /**
+   * Shock labels in equation declaration order.
+   */
+  shocks: string[];
+  /**
+   * Ordered series labels.
+   */
+  variables: string[];
+}
+/**
+ * Conditional posterior at one joint calibration and strength.
+ */
+export interface DsgeVarPosterior {
+  /**
+   * Stationary covariance blocks E[y(t)y(t−h)ᵀ] from zero through lag order, row-major within lag.
+   */
+  autocovariances: number[][];
+  /**
+   * Conditional mean coefficients in population coefficient order.
+   */
+  coefficients: number[];
+  /**
+   * Conditional mean innovation covariance in row-major order.
+   */
+  covariance: number[];
+  /**
+   * Posterior inverse-Wishart degrees of freedom, absent under exact restrictions.
+   */
+  df?: number | null;
+  /**
+   * Log marginal likelihood conditional on the point and presample lags.
+   */
+  log_evidence: number;
+  /**
+   * Input support point, including its unnormalized mass.
+   */
+  point: DsgeVarPoint;
+  /**
+   * Population coefficients by equation, optional constant then lag-major slopes.
+   */
+  population_coefficients: number[];
+  /**
+   * Population prediction-error covariance in row-major order.
+   */
+  population_covariance: number[];
+  /**
+   * Normalized posterior mass.
+   */
+  probability: number;
+  /**
+   * Responses at conditional mean parameters, flattened by horizon, variable and shock.
+   */
+  responses: number[];
+  /**
+   * Orthogonal impact rotation in observed variable by structural shock order, row-major.
+   */
+  rotation: number[];
+  /**
+   * Maximum absolute companion root of the conditional mean coefficients.
+   */
+  spectral_radius: number;
+}
+/**
+ * One point of a discrete joint prior on structural parameters and VAR shrinkage.
+ */
+export interface DsgeVarPoint {
+  /**
+   * Positive prior mass, normalized across all points.
+   */
+  mass: number;
+  /**
+   * Named changes to declared model coefficients. Omitted parameters keep their values.
+   */
+  parameters?: {
+    [k: string]: number;
+  };
+  /**
+   * Positive weight λ per usable date. Omit for exact DSGE population VAR restrictions.
+   */
+  strength?: number | null;
+}
+/**
+ * Structural model, observed data, lag order and prior strength grid.
+ */
+export interface DsgeVarSpec {
+  /**
+   * Complete equally spaced observations in steady-state deviations by date then variable.
+   */
+  data: number[][];
+  /**
+   * Last response horizon, including impact at zero.
+   */
+  horizons: number;
+  /**
+   * Include a constant before the lag terms, with prior mean zero.
+   */
+  intercept?: boolean;
+  /**
+   * Positive lag order. Initial lag observations condition the likelihood.
+   */
+  lags: number;
+  /**
+   * Structural equations with independent unit-variance innovations.
+   */
+  model: StructuralModelSpec;
+  /**
+   * Nonempty joint prior over calibrations and shrinkage strengths.
+   */
+  prior: DsgeVarPoint[];
+  /**
+   * Observed endogenous variables in VAR order, one per structural shock.
+   */
+  variables: string[];
+}
+/**
+ * A closed system of structural equations. Variable and shock order
+ * fixes every derivative column. Observations and priors are separate.
+ */
+export interface StructuralModelSpec {
+  /**
+   * Optimizing agents in declaration order, default empty.
+   */
+  agents?: ModelAgent[];
+  /**
+   * Additional equations in stable dependency order, default empty.
+   */
+  blocks?: ModelBlock[];
+  /**
+   * Top-level restrictions in residual row order, default empty.
+   */
+  equations?: ModelEquation[];
+  /**
+   * Custom quadrature declarations, default empty.
+   */
+  grids?: ModelGrid[];
+  /**
+   * Conditional information sets beyond public, default empty.
+   */
+  information?: ModelInformation[];
+  /**
+   * Positive maximum numerical iterations, default 100.
+   */
+  max_iterations?: number;
+  /**
+   * Fixed coefficients, default empty.
+   */
+  parameters?: ModelParameter[];
+  /**
+   * Contemporaneous innovations in model units, default empty.
+   */
+  shocks?: string[];
+  /**
+   * Solution method, default scaled Newton.
+   */
+  solver?: SteadySolver;
+  /**
+   * Positive maximum absolute scaled residual, default 1e−10.
+   */
+  tolerance?: number;
+  /**
+   * Endogenous axis, including calibrated unknowns.
+   */
+  variables: ModelVariable[];
+}
+/**
+ * Discounted flow objective or Lagrangian. Include multipliers in the
+ * objective explicitly when constraints affect marginal incentives.
+ */
+export interface ModelAgent {
+  /**
+   * Endogenous symbols optimized by this agent.
+   */
+  controls: string[];
+  /**
+   * Discount factor in (0, 1], default one.
+   */
+  discount?: number;
+  /**
+   * Information set for conditional marginal payoffs. Defaults to public.
+   */
+  information?: string | null;
+  /**
+   * Optional flow information cost subtracted before differentiation.
+   */
+  information_cost?: ModelOp[];
+  /**
+   * Additional constraints or laws of motion, default empty.
+   */
+  laws?: ModelEquation[];
+  /**
+   * Agent label used as a prefix on generated optimality conditions.
+   */
+  name: string;
+  /**
+   * Flow payoff in postfix order.
+   */
+  objective: ModelOp[];
+}
+/**
+ * A labelled restriction with the convention residual equals zero.
+ */
+export interface ModelEquation {
+  /**
+   * Unique diagnostic identifier across the model.
+   */
+  label: string;
+  /**
+   * Scalar postfix expression.
+   */
+  residual: ModelOp[];
+  /**
+   * Interpretation of the equality, default identity.
+   */
+  role?: ModelRole;
+  /**
+   * Positive residual divisor for convergence checks, default one.
+   */
+  scale?: number;
+  /**
+   * Optional source reference such as a file and line or paper equation.
+   */
+  source?: string | null;
+}
+/**
+ * A reusable collection of equations with explicit assembly dependencies.
+ */
+export interface ModelBlock {
+  /**
+   * Residuals in declaration order within the block.
+   */
+  equations: ModelEquation[];
+  /**
+   * Unique block name.
+   */
+  name: string;
+  /**
+   * Other blocks that must precede this one. Defaults to none.
+   */
+  requires?: string[];
+}
+/**
+ * A custom quadrature grid for laws, objectives and information costs.
+ */
+export interface ModelGrid {
+  /**
+   * Unique grid symbol.
+   */
+  name: string;
+  /**
+   * Finite, strictly increasing support.
+   */
+  points: number[];
+  /**
+   * Positive probabilities summing to one, in point order.
+   */
+  weights: number[];
+}
+/**
+ * Conditional distribution of hidden innovations at a given information set.
+ * Other innovations and all dated levels are conditioned on as supplied.
+ */
+export interface ModelInformation {
+  /**
+   * Innovation symbols integrated out in each conditional expectation.
+   */
+  hidden: string[];
+  /**
+   * Unique information set, distinct from the built-in "public".
+   */
+  name: string;
+  /**
+   * Joint shock realizations, one row per outcome in hidden symbol order.
+   */
+  outcomes: number[][];
+  /**
+   * Positive conditional probabilities summing to one.
+   */
+  weights: number[];
+}
+/**
+ * A fixed real parameter with optional open interval restrictions.
+ */
+export interface ModelParameter {
+  /**
+   * Strict lower bound, absent if unrestricted below.
+   */
+  lower?: number | null;
+  /**
+   * Unique parameter symbol.
+   */
+  name: string;
+  /**
+   * Strict upper bound, absent if unrestricted above.
+   */
+  upper?: number | null;
+  /**
+   * Finite value in the units used by the equations.
+   */
+  value: number;
+}
+/**
+ * Endogenous variable, including an unknown calibrated against a target.
+ */
+export interface ModelVariable {
+  /**
+   * Starting level or supplied analytic steady state.
+   */
+  initial: number;
+  /**
+   * Strict lower bound in levels, omitted for an unbounded domain.
+   */
+  lower?: number | null;
+  /**
+   * Unique symbol, shared across all dated references.
+   */
+  name: string;
+  /**
+   * Positive size of one normalized Newton step, default one.
+   */
+  scale?: number;
+  /**
+   * Strict upper bound in levels, omitted for an unbounded domain.
+   */
+  upper?: number | null;
+}
+/**
  * Fitted loadings, factor dynamics and states using the selected vintage.
  */
 export interface DynamicFactorFit {
@@ -10931,6 +14586,118 @@ export interface DynamicRegressionSpec {
   y: (number | null)[];
 }
 /**
+ * Level simulations, additive history, forecasts, impulse responses, forecast shares and stationary second moments.
+ */
+export interface DynamicsFit {
+  /**
+   * Unconditional row-major covariance for stationary solutions only, unit shock covariance.
+   */
+  covariance?: number[] | null;
+  /**
+   * Chronological observation labels.
+   */
+  dates: number[];
+  /**
+   * Expected future levels at leads one through horizon, conditional on the final observation.
+   */
+  forecast: number[][];
+  /**
+   * Contributions of realized innovations, flat date by variable by shock.
+   */
+  history: number[];
+  /**
+   * Initial condition contribution in deviations, one row per observation.
+   */
+  initial_effect: number[][];
+  /**
+   * Fixed point about which responses and contributions are measured.
+   */
+  levels: number[];
+  /**
+   * Largest absolute discrepancy when reconstructing the simulated deviations.
+   */
+  reconstruction_error: number;
+  /**
+   * Impulse deviations in flat horizon by variable by shock order, starting at zero.
+   */
+  responses: number[];
+  /**
+   * Cumulative variance shares with the same layout as responses, null at zero variance.
+   */
+  shares: (number | null)[];
+  /**
+   * Innovation order in impulses and contributions.
+   */
+  shocks: string[];
+  /**
+   * Levels after each observed innovation in date by variable rows.
+   */
+  simulation: number[][];
+  /**
+   * Row ordering for all variable vectors.
+   */
+  variables: string[];
+  /**
+   * Cumulative forecast variance by horizon and variable, starting with one step.
+   */
+  variance: number[];
+}
+/**
+ * Declared policy, observation dates, initial levels, innovation rows and horizon including impact.
+ */
+export interface DynamicsSpec {
+  /**
+   * Strictly increasing integer period labels. Omit for zero-based indices.
+   */
+  dates?: number[] | null;
+  /**
+   * Number of impulse periods counting impact and future conditional means.
+   */
+  horizon: number;
+  /**
+   * Levels just before the first realization. Omit for the model steady state.
+   */
+  initial?: number[] | null;
+  /**
+   * Unit innovations in declaration order, one row per date. Empty for no history.
+   */
+  innovations?: number[][];
+  /**
+   * Declared equilibrium and solution method. The policy must be unique.
+   */
+  policy: PolicySpec;
+}
+/**
+ * Linearization, timing and numerical controls for a policy solve.
+ */
+export interface PolicySpec {
+  /**
+   * Positive half-width below one for flagging near-unit roots. Default 1e-8.
+   * The flag does not move the stability cutoff.
+   */
+  boundary?: number;
+  /**
+   * Graph construction method. Defaults to Klein.
+   */
+  method?: PolicyMethod;
+  /**
+   * Validated model declarations and equilibrium controls.
+   */
+  model: StructuralModelSpec;
+  /**
+   * Drop unused lag coordinates before solving. Defaults to true.
+   */
+  reduce?: boolean;
+  /**
+   * Permutation of the variables with nonzero lag columns. Defaults to model order.
+   */
+  state_order?: string[] | null;
+  /**
+   * Maximum normalized equation and Schur residual in (0,1e-4]. Default 1e-9.
+   */
+  tolerance?: number;
+}
+/**
  * Equilibrium residuals, adjustment speed and short-run responses with forecast evidence.
  */
 export interface EcmFit {
@@ -11221,6 +14988,404 @@ export interface EquilibriumFit {
    * Variable labels in level, transition, impact and path order.
    */
   variables: string[];
+}
+/**
+ * Structural coefficient selected for inference.
+ */
+export interface EstimatedParameter {
+  /**
+   * Exact model parameter name. The supplied value initializes estimation.
+   */
+  name: string;
+  /**
+   * Independent density. Mandatory for posterior estimation and sampling.
+   */
+  prior?: StructuralPrior | null;
+}
+/**
+ * Estimates, likelihood, identification and state or posterior diagnostics.
+ */
+export interface EstimationFit {
+  /**
+   * Demeaning constants in observation order, zero where disabled.
+   */
+  centers: number[];
+  /**
+   * Date × variable × shock contributions in level units, excluding initial effects.
+   */
+  contributions: number[];
+  /**
+   * Negative Hessian of the selected objective in natural units, row-major.
+   */
+  curvature: number[];
+  /**
+   * Gaussian paths on lagged policy inputs before the oldest measurement
+   * lag, in variable order, then standardized shocks from oldest to current.
+   * Data exclude known trends.
+   */
+  filter: LinearStateFit;
+  /**
+   * Numerical rank of the stationary measurement moment Jacobian.
+   */
+  identification_rank: number;
+  /**
+   * Date-major deviations attributable to conditions preceding date zero.
+   */
+  initial_effect: number[];
+  /**
+   * Sum of squared jointly whitened prediction errors.
+   */
+  innovation_ss: number;
+  /**
+   * Date-major standardized marginal prediction errors, missing for masked cells.
+   */
+  innovations: (number | null)[];
+  /**
+   * Accepted quasi-Newton updates.
+   */
+  iterations: number;
+  /**
+   * Log marginal density by Laplace approximation at an interior posterior mode.
+   */
+  laplace?: number | null;
+  /**
+   * Log absolute Jacobian from unconstrained to natural coordinates.
+   */
+  log_jacobian: number;
+  /**
+   * Log density of observed, prefiltered cells only.
+   */
+  log_likelihood: number;
+  /**
+   * Sum of supplied independent log priors at the estimate.
+   */
+  log_prior: number;
+  /**
+   * Measurement axis.
+   */
+  observables: string[];
+  /**
+   * Free coefficient axis.
+   */
+  parameters: string[];
+  /**
+   * Optional simulation report.
+   */
+  posterior?: ModelPosterior | null;
+  /**
+   * Likelihood derivative in natural coordinates.
+   */
+  score: number[];
+  /**
+   * Structural policy derivatives in parameter order.
+   */
+  sensitivity: PolicySensitivity[];
+  /**
+   * Standardized shock axis.
+   */
+  shocks: string[];
+  /**
+   * Singular values of the column-normalized moment Jacobian.
+   */
+  singular_values: number[];
+  /**
+   * Date-major conditional means of structural levels.
+   */
+  smoothed_levels: number[];
+  /**
+   * Date-major conditional means of standardized innovations.
+   */
+  smoothed_shocks: number[];
+  /**
+   * Optional tempered posterior population and log marginal density.
+   */
+  tempered?: TemperedEstimate | null;
+  /**
+   * Selected natural parameter values.
+   */
+  values: number[];
+  /**
+   * Structural variable axis.
+   */
+  variables: string[];
+}
+/**
+ * Monte Carlo diagnostics at retained parameter values.
+ */
+export interface ModelPosterior {
+  /**
+   * Bridge log marginal density with the normalized prior as reference.
+   */
+  bridge?: number | null;
+  /**
+   * Trajectories with invalid dynamics or energy loss above 1000 by chain.
+   */
+  divergences: number[];
+  /**
+   * Retained natural values in chain-major order if requested.
+   */
+  draws?: number[][] | null;
+  /**
+   * Geweke log marginal density with a truncated Gaussian reference in
+   * unconstrained coordinates. Absent if the reference is unresolved.
+   */
+  geweke?: number | null;
+  /**
+   * Fraction of transitions changing state in each chain, including warm-up.
+   */
+  move_rate: number[];
+  /**
+   * Same discrepancy probability averaged over posterior draws.
+   */
+  posterior_predictive: number;
+  /**
+   * Fraction of prior proposals yielding usable stationary likelihoods.
+   */
+  prior_feasible: number;
+  /**
+   * Prior importance effective sample size divided by draw count.
+   */
+  prior_overlap: number;
+  /**
+   * Conditional predictive probability that the replicated whitened innovation sum of
+   * squares exceeds the observed one, conditional on feasible prior draws.
+   */
+  prior_predictive?: number | null;
+  /**
+   * Means, variances, R-hat, batch ESS and standard errors in natural units.
+   */
+  summary: DrawSummary;
+  /**
+   * Flags low overlap, chain failures and untrustworthy evidence.
+   */
+  warnings: string[];
+}
+/**
+ * Local derivatives per natural unit of a free parameter.
+ */
+export interface PolicySensitivity {
+  /**
+   * Row-major derivative of the impact of standardized shocks.
+   */
+  impact: number[];
+  /**
+   * Derivative of the equilibrium level vector.
+   */
+  levels: number[];
+  /**
+   * Row-major derivative of the transition on deviations.
+   */
+  transition: number[];
+}
+/**
+ * Structural posterior population at unit likelihood power.
+ */
+export interface TemperedEstimate {
+  /**
+   * Final natural parameter vectors in particle order if requested.
+   */
+  draws?: number[][] | null;
+  /**
+   * Effective particle counts before each resampling.
+   */
+  ess: number[];
+  /**
+   * Accumulated log marginal density, including infeasible prior mass.
+   */
+  log_evidence: number;
+  /**
+   * Natural posterior means in parameter order.
+   */
+  mean: number[];
+  /**
+   * Fraction of accepted random-walk moves following each resampling.
+   */
+  move_rate: number[];
+  /**
+   * Fraction of prior proposals with a usable stationary likelihood.
+   */
+  prior_feasible: number;
+  /**
+   * Positive likelihood powers ending at one.
+   */
+  temperatures: number[];
+  /**
+   * Low overlap, poor mixing or disagreements with other evidence measures.
+   */
+  warnings: string[];
+}
+/**
+ * Structural parameters, dated measurement definitions, observations, priors and estimation settings.
+ */
+export interface EstimationSpec {
+  /**
+   * Consecutive dates × observables in measurement units. Null marks a missing cell.
+   */
+  data: (number | null)[][];
+  /**
+   * Point estimator. Default evaluates the supplied calibration.
+   */
+  method?: EstimationMethod;
+  /**
+   * Fixed and initial parameters with strict optional bounds. The bijection
+   * is identity, log distance to one bound, or logit between two bounds.
+   */
+  model: StructuralModelSpec;
+  /**
+   * Unique labels in data-column order.
+   */
+  observables: ModelObservation[];
+  /**
+   * Free parameters in output order. May be empty for a fixed evaluation.
+   */
+  parameters?: EstimatedParameter[];
+  /**
+   * Optional MCMC and predictive diagnostics at the selected starting point.
+   */
+  sampler?: ModelSampler | null;
+  /**
+   * Supply one positive scale per shock, or omit all for unit innovations.
+   */
+  shock_scales?: InnovationScale[];
+  /**
+   * Optional adaptive tempered SMC with a continuous parameter prior.
+   */
+  tempering?: ModelTempering | null;
+}
+/**
+ * Affine measurement with independent white Gaussian error.
+ */
+export interface ModelObservation {
+  /**
+   * Remove observed sample mean after offsets and trends and use model deviations.
+   * Likelihood then refers to the prefiltered series. Defaults to false.
+   */
+  demean?: boolean;
+  /**
+   * Standard deviation of independent measurement noise. Zero means exact.
+   */
+  error_sd?: number;
+  /**
+   * Unique label matching this data column.
+   */
+  name: string;
+  /**
+   * Known constant in measurement units. Defaults to zero.
+   */
+  offset?: number;
+  /**
+   * Weighted sum of dated levels, or deviations if demeaned.
+   */
+  terms: ObservationTerm[];
+  /**
+   * Known linear increment per model period from date zero. Defaults to zero.
+   */
+  trend?: number;
+}
+/**
+ * Dated loading in one measurement equation.
+ */
+export interface ObservationTerm {
+  /**
+   * Lag if negative, current at zero, conditional forecast horizon if positive.
+   */
+  shift: number;
+  /**
+   * Exact endogenous variable label.
+   */
+  variable: string;
+  /**
+   * Multiplier converting levels to measurement units.
+   */
+  weight: number;
+}
+/**
+ * Posterior simulation and evidence controls.
+ */
+export interface ModelSampler {
+  /**
+   * Proposal family.
+   */
+  kernel: ModelKernel;
+  /**
+   * Equal length chains with independent PCG64 stream selectors.
+   */
+  sampling: SamplingSpec;
+  /**
+   * Positive proposal standard deviation or leapfrog step size.
+   */
+  step_size: number;
+}
+/**
+ * Independent chains with a common retention schedule.
+ */
+export interface SamplingSpec {
+  /**
+   * Initial transitions discarded per chain.
+   */
+  burn_in: number;
+  /**
+   * Positive number of independent chains.
+   */
+  chains: number;
+  /**
+   * Positive retained count per chain.
+   */
+  draws: number;
+  /**
+   * Also return individual draws in chain-major order.
+   */
+  retain: boolean;
+  /**
+   * PCG64 seed used with distinct stream selectors.
+   */
+  seed: number;
+  /**
+   * Positive transitions between retained iterations, including after burn-in.
+   */
+  thin: number;
+}
+/**
+ * Scale of a declared white innovation before application of the policy impact.
+ */
+export interface InnovationScale {
+  /**
+   * Positive standard deviation in the innovation's equation units.
+   */
+  sd: number;
+  /**
+   * Exact model shock label.
+   */
+  shock: string;
+}
+/**
+ * Adaptive likelihood tempering from the continuous structural prior.
+ */
+export interface ModelTempering {
+  /**
+   * Target effective fraction in (0,1) before systematic resampling.
+   */
+  ess_fraction: number;
+  /**
+   * Stop with an error if this many positive-temperature stages cannot reach one.
+   */
+  max_stages: number;
+  /**
+   * Number of independent prior proposals, at least two.
+   */
+  particles: number;
+  /**
+   * Include every equally weighted natural parameter draw at the endpoint.
+   */
+  retain: boolean;
+  /**
+   * Reproducible PCG64 stream seed.
+   */
+  seed: number;
+  /**
+   * Positive isotropic proposal standard deviation in unconstrained units.
+   */
+  step_size: number;
 }
 /**
  * Transition counts, probabilistic scores and calibration diagnostics.
@@ -13210,6 +17375,19 @@ export interface FilterResponseSpec {
   frequency: number[];
 }
 /**
+ * A final-use column, distinct from intermediate purchases.
+ */
+export interface FinalUse {
+  /**
+   * Use within that destination, such as household consumption.
+   */
+  category: string;
+  /**
+   * Receiving region, also represented on the production axis.
+   */
+  region: string;
+}
+/**
  * Fiscal period with an explicit closing day. Consecutive quarters differ by one.
  */
 export interface FiscalPeriod {
@@ -13317,6 +17495,268 @@ export interface FoldsSpec {
    * Number of calendar periods ending at each training cutoff. Omit to expand.
    */
   window?: number | null;
+}
+/**
+ * Additive attribution by base-period final use in the indicator's physical unit.
+ */
+export interface FootprintChange {
+  /**
+   * Later consumption less baseline consumption, including direct use.
+   */
+  change: number[];
+  /**
+   * Additive direct final-use changes, outside the production chain.
+   */
+  direct: number[];
+  /**
+   * Polar-average embodied contributions by factor row and final-use column.
+   */
+  effects: number[][];
+  /**
+   * Order of the forward path. The second path reverses it.
+   */
+  factors: FootprintFactor[];
+  /**
+   * Change less embodied factor contributions and direct changes by use.
+   */
+  residual: number[];
+  /**
+   * Global embodied contribution of each factor.
+   */
+  totals: number[];
+  /**
+   * Year of the comparison account.
+   */
+  year: number;
+}
+/**
+ * Sector and regional footprints, shock responses and change attribution.
+ */
+export interface FootprintFit {
+  /**
+   * Independent accounts in caller-supplied indicator order.
+   */
+  accounts: SatelliteFit[];
+  /**
+   * Distinct industries in first production appearance order.
+   */
+  industries: string[];
+  /**
+   * Region order of regional totals.
+   */
+  regions: string[];
+  /**
+   * Aggregated table, including units and the sector and final-use axes.
+   */
+  table: RegionalTable;
+}
+/**
+ * Production, consumption and scenario results for one physical indicator.
+ */
+export interface SatelliteFit {
+  /**
+   * Purchased product sector by final use, including upstream requirements.
+   */
+  by_product: number[][];
+  /**
+   * Matched two-period decomposition when requested.
+   */
+  change?: FootprintChange | null;
+  /**
+   * Embodied purchases plus direct use by consuming region.
+   */
+  consumption: number[];
+  /**
+   * Embodied consumption by final product industry, excluding direct use.
+   */
+  consumption_by_industry: number[];
+  /**
+   * Direct plus embodied consumption for each use column.
+   */
+  consumption_by_use: number[];
+  /**
+   * Worldwide consumption including direct final use.
+   */
+  consumption_total: number;
+  /**
+   * Direct physical flows by final use.
+   */
+  direct: number[];
+  /**
+   * Direct use per monetary unit of each use column, absent for zero expenditure.
+   */
+  direct_intensities: (number | null)[];
+  /**
+   * Worldwide direct final-use flows.
+   */
+  direct_total: number;
+  /**
+   * Producing sector by final use, excluding direct final consumption.
+   */
+  embodied: number[][];
+  /**
+   * Net indicator response to the demand experiment at fixed direct flows.
+   */
+  impact?: number | null;
+  /**
+   * Demand experiment contributions by producing sector.
+   */
+  impact_by_sector?: number[] | null;
+  /**
+   * Demand experiment contributions by final use.
+   */
+  impact_by_use?: number[] | null;
+  /**
+   * Production flows per monetary unit of gross output. Zero for inactive sectors.
+   */
+  intensities: number[];
+  /**
+   * Production flows along the full supply chain per monetary unit of final product.
+   */
+  multipliers: number[];
+  /**
+   * Matched indicator name.
+   */
+  name: string;
+  /**
+   * Territorial production flows in sector order.
+   */
+  production: number[];
+  /**
+   * Production by industry, excluding direct final use.
+   */
+  production_by_industry: number[];
+  /**
+   * Worldwide indicator flows from production only.
+   */
+  production_total: number;
+  /**
+   * Production plus local direct use by region.
+   */
+  territorial: number[];
+  /**
+   * Physical unit for all flows, effects and totals.
+   */
+  unit: string;
+}
+/**
+ * Multi-region transactions and final uses in a single monetary unit and valuation basis.
+ */
+export interface RegionalTable {
+  /**
+   * Final sales by supplier row and final-use column.
+   */
+  demand: number[][];
+  /**
+   * Geographic coverage, vintage, monetary unit, price basis and source.
+   */
+  metadata: IoMetadata;
+  /**
+   * Reported sector outputs, or omit to derive from total sales.
+   */
+  output?: number[] | null;
+  /**
+   * Unique producer keys shared by both intermediate axes, in source order.
+   */
+  sectors: IoSector[];
+  /**
+   * Intermediate flows by supplier row and purchasing industry column.
+   */
+  transactions: number[][];
+  /**
+   * Unique destination and use keys in final-demand column order.
+   */
+  uses: FinalUse[];
+  /**
+   * Reported sector primary inputs, or omit to derive from output less purchases.
+   */
+  value_added?: number[] | null;
+}
+/**
+ * A producer on both the supplying and purchasing axes.
+ */
+export interface IoSector {
+  /**
+   * Industry code within the producing region.
+   */
+  industry: string;
+  /**
+   * Producing economy or subnational area.
+   */
+  region: string;
+}
+/**
+ * Additional observation for structural decomposition.
+ */
+export interface FootprintPeriod {
+  /**
+   * Same named indicators in matching physical units. Order may differ.
+   */
+  satellites: Satellite[];
+  /**
+   * Later balanced table with comparable units, valuation and labels.
+   */
+  table: RegionalTable;
+}
+/**
+ * Signed physical flows for one indicator, such as emissions net of removals.
+ */
+export interface Satellite {
+  /**
+   * Direct final-use flows in use-column order, excluded from production.
+   */
+  direct: number[];
+  /**
+   * Unique indicator label, also used for matching years.
+   */
+  name: string;
+  /**
+   * Production flows in sector order. Inactive sectors require zero flows.
+   */
+  production: number[];
+  /**
+   * Physical unit shared by production and direct final uses of this indicator.
+   */
+  unit: string;
+}
+/**
+ * Regional production and direct final-use extensions in account-specific units.
+ */
+export interface FootprintSpec {
+  /**
+   * Optional later year for additive polar decomposition.
+   */
+  current?: FootprintPeriod | null;
+  /**
+   * Optional additive monetary changes by supplier and final use in original order.
+   * Final demand must remain nonnegative. Direct physical use stays fixed.
+   */
+  demand_shock?: number[][] | null;
+  /**
+   * Ordered polar switches. Default intensity, technology, final demand.
+   * Replace final demand with level, mix and destination for positive use totals.
+   */
+  factors?: FootprintFactor[] | null;
+  /**
+   * Original industry to combined industry on both production axes.
+   */
+  industry_map?: {
+    [k: string]: string;
+  } | null;
+  /**
+   * Original region to combined region on both axes. Unlisted labels stay unchanged.
+   */
+  region_map?: {
+    [k: string]: string;
+  } | null;
+  /**
+   * One or more signed indicators, each measured in its own physical unit.
+   */
+  satellites: Satellite[];
+  /**
+   * Balanced regional accounts, with suppliers in rows and destinations in columns.
+   */
+  table: RegionalTable;
 }
 /**
  * Weighted contributions in target units. A component absent from a calculation
@@ -14549,6 +18989,296 @@ export interface HamiltonSpec {
   y: number[];
 }
 /**
+ * Bank balance sheet, loan pricing and investment demand.
+ */
+export interface HankBank {
+  /**
+   * Positive semi-elasticity of desired financed capital to its net loan rate.
+   */
+  duration: number;
+  /**
+   * Steady loans divided by net worth, strictly above one.
+   */
+  leverage: number;
+  /**
+   * Fraction of lagged excess net worth paid out each date, in `[0, 1]`.
+   */
+  payout: number;
+  /**
+   * Nonnegative elasticity of the loan spread to end-of-date leverage.
+   */
+  sensitivity: number;
+  /**
+   * Positive steady loan spread over the deposit rate in decimal units.
+   */
+  spread: number;
+}
+/**
+ * Market-clearing prices, employment, consumption and rate paths.
+ */
+export interface HankFit {
+  /**
+   * Baseline equilibrium with the supplied news.
+   */
+  baseline: HankPath;
+  /**
+   * Independent solution with the same news under the requested alternative rule.
+   */
+  counterfactual?: HankPath | null;
+  /**
+   * Initial household mass by income and asset node.
+   */
+  distribution: number[][];
+  /**
+   * Real asset grid used for each rule.
+   */
+  grid: number[];
+  /**
+   * Stationary household savings.
+   */
+  steady_deposits: number;
+  /**
+   * Stationary loans and corresponding productive capital.
+   */
+  steady_loans: number;
+  /**
+   * Stationary bank equity.
+   */
+  steady_net_worth: number;
+  /**
+   * Real output and consumption in the stationary economy.
+   */
+  steady_output: number;
+}
+/**
+ * Equilibrium path under one monetary rule.
+ */
+export interface HankPath {
+  /**
+   * Dates on which the nominal floor limits the policy rate.
+   */
+  active_dates: number[];
+  /**
+   * Newton updates accepted for this path.
+   */
+  iterations: number;
+  /**
+   * Largest absolute market, budget, loan-demand or mass discrepancy.
+   */
+  max_error: number;
+  /**
+   * Dated endogenous variables and clearing residuals.
+   */
+  periods: HankPeriod[];
+  /**
+   * Rule applied to current inflation and log output deviations.
+   */
+  rule: HankRule;
+  /**
+   * Mass after the last transition, by income then asset node.
+   */
+  terminal_distribution: number[][];
+}
+/**
+ * Equilibrium levels and flows at one date. All rates are net decimal rates.
+ */
+export interface HankPeriod {
+  /**
+   * Absolute discrepancy in the aggregate household budget.
+   */
+  budget_error: number;
+  /**
+   * Aggregate real household consumption.
+   */
+  consumption: number;
+  /**
+   * Contributions to consumption by income state, in goods per total population.
+   */
+  consumption_by_state: number[];
+  /**
+   * Deposits plus net worth less loans.
+   */
+  credit_error: number;
+  /**
+   * Date index starting at zero.
+   */
+  date: number;
+  /**
+   * Household savings supplied to the bank at the end of the date.
+   */
+  deposits: number;
+  /**
+   * Bank distribution to household owners, negative for a capital call.
+   */
+  dividends: number;
+  /**
+   * Log deviation of output from steady production.
+   */
+  gap: number;
+  /**
+   * Output less consumption, public purchases and investment.
+   */
+  goods_error: number;
+  /**
+   * Current inflation, with zero inflation immediately after the horizon.
+   */
+  inflation: number;
+  /**
+   * Current capital formation, equal to the change in the stock of financed capital.
+   */
+  investment: number;
+  /**
+   * End-of-period loans divided by bank equity.
+   */
+  leverage: number;
+  /**
+   * Absolute discrepancy in loan demand in real goods.
+   */
+  loan_error: number;
+  /**
+   * Loan rate quoted today, before any next-date write-down.
+   */
+  loan_rate: number;
+  /**
+   * End-of-period loans funding productive capital.
+   */
+  loans: number;
+  /**
+   * Beginning-of-date fraction of households at the lowest asset node.
+   */
+  lower_mass: number;
+  /**
+   * End-of-period bank equity after coupon income, defaults and distributions.
+   */
+  net_worth: number;
+  /**
+   * Nominal policy rate between this date and the next.
+   */
+  nominal_rate: number;
+  /**
+   * Current real output per person.
+   */
+  output: number;
+  /**
+   * Corporate net distribution to household owners, negative for a capital call.
+   */
+  profits: number;
+  /**
+   * Real deposit return from this date to the next, via the gross Fisher equation.
+   */
+  real_rate: number;
+  /**
+   * Unconstrained policy rate before applying the floor.
+   */
+  shadow_rate: number;
+  /**
+   * New loan rate less new real deposit rate.
+   */
+  spread: number;
+  /**
+   * Beginning-of-date population probabilities in income order.
+   */
+  state_mass: number[];
+  /**
+   * Per-person net distribution after government purchases.
+   */
+  transfer: number;
+  /**
+   * Real pay per unit of idiosyncratic household efficiency.
+   */
+  wage: number;
+}
+/**
+ * One-period nominal policy rate rule, in deviations from the steady real rate.
+ */
+export interface HankRule {
+  /**
+   * Optional lower limit on the net nominal rate, above −1 and at most the steady rate.
+   */
+  floor?: number | null;
+  /**
+   * Nonnegative response to current decimal inflation before smoothing.
+   */
+  inflation: number;
+  /**
+   * Nonnegative response to the log output gap before smoothing.
+   */
+  output: number;
+  /**
+   * Weight on the last nominal rate in [0,1).
+   */
+  smoothing: number;
+}
+/**
+ * Deterministic news known at date zero. Omitted amounts are zero.
+ */
+export interface HankShock {
+  /**
+   * Additive Phillips curve cost shock in decimal inflation.
+   */
+  cost?: number;
+  /**
+   * Fraction of inherited loan principal written off and credited to the firm, in `[0, 1]`.
+   */
+  default?: number;
+  /**
+   * Addition to the probability of moving from state zero to one, for two states only.
+   */
+  finding?: number;
+  /**
+   * Additive net nominal interest rate shock after smoothing, before the floor.
+   */
+  monetary?: number;
+  /**
+   * Nonnegative goods purchases financed by a uniform household tax.
+   */
+  purchases?: number;
+  /**
+   * Addition to the probability of moving from state one to zero, for two states only.
+   */
+  separation?: number;
+}
+/**
+ * Household behavior, intermediary conditions, sticky prices and monetary rule.
+ */
+export interface HankSpec {
+  /**
+   * Intermediation and loan demand parameters.
+   */
+  bank: HankBank;
+  /**
+   * Optional alternative rule, solved again with the identical stationary economy and news.
+   */
+  counterfactual?: HankRule | null;
+  /**
+   * Stationary income process and household preferences. Supply a fixed real
+   * rate yielding positive aggregate savings. Omit household market, search,
+   * sequence inputs and shocks. The household step controls the central
+   * log-output differences used here, default 1e-5.
+   */
+  household: HouseholdSpec;
+  /**
+   * Maximum Newton updates for each rule, default 40.
+   */
+  max_iterations?: number;
+  /**
+   * Baseline policy rule.
+   */
+  rule: HankRule;
+  /**
+   * One or more consecutive dates, including any desired recovery periods.
+   */
+  shocks: HankShock[];
+  /**
+   * Positive coefficient on the log output gap in the forward Phillips curve.
+   */
+  slope: number;
+  /**
+   * Maximum absolute equilibrium residual, default 1e-9.
+   */
+  tolerance?: number;
+}
+/**
  * Outcome and probit coefficients with covariance matrices, outcome error scale, error correlation and number of observed outcomes. Two-step outcome covariance includes first-stage uncertainty.
  */
 export interface HeckmanFit {
@@ -14629,6 +19359,161 @@ export interface HeckmanSpec {
    * Observed outcomes in input units, with None for each unselected row.
    */
   y: (number | null)[];
+}
+/**
+ * Choice policies, stationary masses and aggregates by population.
+ */
+export interface HouseholdChoiceFit {
+  /**
+   * Fraction changing the illiquid position.
+   */
+  adjustment: number;
+  /**
+   * Average end-of-period liquid assets.
+   */
+  assets: number;
+  /**
+   * Supremum one-step Bellman error at returned values.
+   */
+  bellman_error: number;
+  /**
+   * Feasible alternatives in increasing stock order, working before nonworking.
+   */
+  choices: HouseholdOption[][];
+  /**
+   * Average consumption.
+   */
+  consumption: number;
+  /**
+   * Stationary probability by joint state.
+   */
+  distribution: number[];
+  /**
+   * L1 stationarity error.
+   */
+  distribution_error: number;
+  /**
+   * Histogram iterations.
+   */
+  distribution_iterations: number;
+  /**
+   * Share working.
+   */
+  employment: number;
+  /**
+   * Average end-of-period illiquid assets.
+   */
+  illiquid_assets: number;
+  /**
+   * Bellman evaluations.
+   */
+  iterations: number;
+  /**
+   * Absolute aggregate budget error including fixed costs.
+   */
+  resource_error: number;
+  /**
+   * Income, illiquid and liquid axis lengths.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  shape: [number, number, number];
+  /**
+   * Expected value before observing current tastes.
+   */
+  value: number[];
+}
+/**
+ * Conditional policy for one feasible discrete action.
+ */
+export interface HouseholdOption {
+  /**
+   * Current spending in goods.
+   */
+  consumption: number;
+  /**
+   * Choice probability, conditional on the current state.
+   */
+  probability: number;
+  /**
+   * Next-period liquid assets in goods.
+   */
+  saving: number;
+  /**
+   * Next-period index on the illiquid stock grid.
+   */
+  stock: number;
+  /**
+   * Whether this action earns work income.
+   */
+  works: boolean;
+}
+/**
+ * Household populations, feasible discrete choices and asset positions.
+ */
+export interface HouseholdChoiceSpec {
+  /**
+   * Nonnegative goods paid whenever the stock position changes.
+   */
+  adjustment_cost: number;
+  /**
+   * Discount factor in (0,1).
+   */
+  beta: number;
+  /**
+   * At least two finite increasing liquid nodes, whose endpoints constrain saving.
+   */
+  grid: number[];
+  /**
+   * Nonempty increasing nonnegative stock positions. One node fixes the stock.
+   */
+  illiquid: number[];
+  /**
+   * Net illiquid return above -1, in decimal units.
+   */
+  illiquid_rate: number;
+  /**
+   * Positive work income per productivity state in goods.
+   */
+  income: number[];
+  /**
+   * Optional unit mass in state, illiquid, liquid order for multiple recurrent classes.
+   */
+  initial?: number[] | null;
+  /**
+   * Optional work decision. Absent means everyone works.
+   */
+  participation?: Participation | null;
+  /**
+   * Net liquid return above -1, in decimal units.
+   */
+  rate: number;
+  /**
+   * Positive curvature of CRRA felicity, normalized to zero at unit consumption.
+   */
+  risk_aversion: number;
+  /**
+   * Scale of mean-zero independent type-I extreme-value tastes. Zero selects the first maximizer.
+   */
+  taste_scale?: number;
+  /**
+   * Row-stochastic current-to-next productivity law.
+   */
+  transition: number[][];
+}
+/**
+ * Per-period extensive-margin employment decision.
+ */
+export interface Participation {
+  /**
+   * Positive nonmarket income in goods for a nonworker.
+   */
+  outside_income: number;
+  /**
+   * Nonnegative utility cost of working.
+   */
+  work_cost: number;
 }
 /**
  * Historical levels, consecutive periods, HP penalty and smoothing pass count.
@@ -14773,6 +19658,513 @@ export interface IdentificationSpec {
   spec: VarSpec;
 }
 /**
+ * One point on a proportional shock path, relative to the unshocked benchmark.
+ */
+export interface IncidenceCurve {
+  /**
+   * Solved log real GDP change.
+   */
+  exact: number;
+  /**
+   * First-order log real GDP change.
+   */
+  linear: number;
+  /**
+   * Second-order log real GDP change including the linear term.
+   */
+  quadratic: number;
+  /**
+   * Multiplier applied to every supplied log shock.
+   */
+  scale: number;
+}
+/**
+ * Domar weights, local responses, exact shock paths and welfare gaps.
+ */
+export interface IncidenceFit {
+  /**
+   * Negative flows removed once from the shared benchmark before calibration.
+   */
+  adjustments: NetworkAdjustment[];
+  /**
+   * Sum of markup and factor-payment contributions.
+   */
+  allocative: number;
+  /**
+   * Centered second difference from independent equilibrium solutions.
+   */
+  central_curvature: number;
+  /**
+   * Centered equilibrium second differences in the same order as the analytical Hessian.
+   */
+  central_hessian?: number[][] | null;
+  /**
+   * Centered first difference from independent equilibrium solutions.
+   */
+  central_linear: number;
+  /**
+   * Final expenditure shares propagated through cost shares.
+   */
+  cost_domar: number[];
+  /**
+   * Implicit second derivative along that direction.
+   */
+  curvature: number;
+  /**
+   * Shock comparisons in supplied scale order.
+   */
+  curves: IncidenceCurve[];
+  /**
+   * Real GDP after removing all benchmark markups at fixed resources.
+   */
+  efficient_output: number;
+  /**
+   * Solved log real GDP change at unit shock scale.
+   */
+  exact: number;
+  /**
+   * Negative log factor payment changes weighted by cost exposure.
+   */
+  factor_effects: number[];
+  /**
+   * Directional log wage responses.
+   */
+  factor_incidence: number[];
+  /**
+   * Cost-weighted primary input exposure by factor.
+   */
+  factor_weights: number[];
+  /**
+   * Factor labels in payment order.
+   */
+  factors: string[];
+  /**
+   * Symmetric log real GDP Hessian in primitive order.
+   */
+  full_hessian?: number[][] | null;
+  /**
+   * Directional log sector price responses.
+   */
+  goods_incidence: number[];
+  /**
+   * Log real GDP gradient in primitive order when full is requested.
+   */
+  gradient?: number[] | null;
+  /**
+   * Negative half of the efficient-point curvature along benchmark log wedges.
+   */
+  harberger: number;
+  /**
+   * Direct technology and factor supply terms at benchmark cost weights.
+   */
+  hulten: number;
+  /**
+   * Implicit first derivative of log real GDP along the requested direction.
+   */
+  linear: number;
+  /**
+   * Negative log markup contributions weighted by cost exposure.
+   */
+  markup_effects: number[];
+  /**
+   * Observed benchmark real GDP in table units.
+   */
+  observed_output: number;
+  /**
+   * Log output curvature at observed markups in the benchmark log wedge direction.
+   */
+  observed_wedge_curvature: number;
+  /**
+   * Log efficient minus log observed output.
+   */
+  output_gap: number;
+  /**
+   * Log price Jacobian, sectors by primitives, when full is requested.
+   */
+  price_jacobian?: number[][] | null;
+  /**
+   * Second-order log real GDP response at unit shock scale.
+   */
+  quadratic: number;
+  /**
+   * Log output derivative at observed markups toward unit markups.
+   */
+  removal_linear: number;
+  /**
+   * Gross sector sales divided by nominal GDP.
+   */
+  revenue_domar: number[];
+  /**
+   * Directional changes in sales as fractions of GDP.
+   */
+  sales_incidence: number[];
+  /**
+   * Producing sector labels in table order.
+   */
+  sectors: string[];
+  /**
+   * Cost-weighted endowment contributions by factor.
+   */
+  supply: number[];
+  /**
+   * Cost-weighted technology contributions by sector.
+   */
+  technology: number[];
+  /**
+   * Log wage Jacobian, factors by primitives, when full is requested.
+   */
+  wage_jacobian?: number[][] | null;
+}
+/**
+ * Negative input flow removed by explicit request.
+ */
+export interface NetworkAdjustment {
+  /**
+   * Signed original flow in benchmark monetary units, replaced by zero.
+   */
+  original: number;
+  /**
+   * Intermediate user, absent for a final sale.
+   */
+  purchaser?: string | null;
+  /**
+   * Sector selling the input.
+   */
+  supplier: string;
+}
+/**
+ * Calibrated network, log shock direction, scales and derivative options.
+ */
+export interface IncidenceSpec {
+  /**
+   * Include derivatives for each primitive and the full log-output Hessian.
+   */
+  full: boolean;
+  /**
+   * Network calibration and log changes in productivity, endowments and markups.
+   */
+  network: NetworkSpec;
+  /**
+   * Finite scalar multiples of the shock vector, in requested order.
+   */
+  scales: number[];
+  /**
+   * Positive scalar displacement for the central equilibrium check.
+   */
+  step: number;
+}
+/**
+ * CES calibration and simultaneous technology, supply and wedge shocks.
+ */
+export interface NetworkSpec {
+  /**
+   * Set negative transactions and final sales to zero before calibration.
+   * Report every change. Reported totals must still balance. Default false.
+   */
+  adjust_negative?: boolean;
+  /**
+   * Nonnegative substitution elasticities in sector order. Defaults to one.
+   */
+  elasticity?: number[] | null;
+  /**
+   * Log changes to primary supplies in factor order. Omission means zero.
+   */
+  endowments?: number[] | null;
+  /**
+   * Primary cost allocation. Omit for one economy-wide factor.
+   */
+  factors?: NetworkFactors | null;
+  /**
+   * Consumer substitution elasticity among final goods. Default one.
+   */
+  household_elasticity?: number;
+  /**
+   * Optional nonnegative elasticities within each industry's intermediate
+   * bundle. If omitted, intermediates and factors enter one common CES.
+   */
+  intermediate_elasticity?: number[] | null;
+  /**
+   * Log changes to gross markups. Counterfactual subsidies are permitted.
+   */
+  markup_shocks?: number[] | null;
+  /**
+   * Benchmark gross price over cost by sector, at least one. Default one.
+   */
+  markups?: number[] | null;
+  /**
+   * Separate positive iteration limit for each loop. Default 200.
+   */
+  max_iterations?: number;
+  /**
+   * Log productivity changes in sector order. Omission means zero.
+   */
+  productivity?: number[] | null;
+  /**
+   * Inner price method. Defaults to sparse Newton.
+   */
+  solver?: NetworkSolver;
+  /**
+   * Balanced benchmark accounts in common monetary units, with no linear scenarios.
+   */
+  table: IoSpec;
+  /**
+   * Maximum log market error, positive and at most 1e-4. Default 1e-10.
+   */
+  tolerance?: number;
+}
+/**
+ * One certified allocation of Gaussian attention.
+ */
+export interface InformationAllocation {
+  /**
+   * Realized information in bits. Absent for exact revelation of a random state.
+   */
+  bits?: number | null;
+  /**
+   * Consensus response to the true state innovation in original coordinates.
+   */
+  gain: number[][];
+  /**
+   * Covariance of individual forecast revisions, equal to prior minus posterior.
+   */
+  innovation: number[][];
+  /**
+   * Number of fixed point sweeps.
+   */
+  iterations: number;
+  /**
+   * Individual posterior error covariance.
+   */
+  posterior: number[][];
+  /**
+   * Marginal loss saved per nat. At zero capacity this is the entry threshold.
+   */
+  price: number;
+  /**
+   * Pre-signal error covariance.
+   */
+  prior: number[][];
+  /**
+   * Covariance in a revision due to private noise alone.
+   */
+  private_noise: number[][];
+  /**
+   * Number of informative signal directions.
+   */
+  rank: number;
+  /**
+   * Maximum scaled covariance or marginal value discrepancy.
+   */
+  residual: number;
+  /**
+   * Marginal continuation loss per unit of prior uncertainty.
+   */
+  shadow: number[][];
+  /**
+   * Population error-on-revision slope for the requested stationary target.
+   * Absent on transition paths or when consensus revisions have zero variance.
+   */
+  slope?: number | null;
+  /**
+   * State and individual conditional mean stacked in that order, measuring the mean.
+   * Supplied for steady-state allocations only.
+   */
+  system?: KalmanSpec | null;
+}
+/**
+ * A cohort observing all structural shocks at random update dates.
+ */
+export interface InformationCohort {
+  /**
+   * Square loading of the cohort's average nowcast in the current equation.
+   */
+  loading: number[][];
+  /**
+   * Independent probability of refreshing information this period in `[0, 1]`.
+   */
+  probability: number;
+}
+/**
+ * Local tracking problem for a household type.
+ */
+export interface InformationHousehold {
+  /**
+   * Signal constraint specific to this household.
+   */
+  budget: InformationBudget;
+  /**
+   * Optional finite-action environment with its own Shannon constraint in nats.
+   */
+  choices?: AttentionSpec | null;
+  /**
+   * Positive utility loss per squared deviation from this optimum.
+   */
+  curvature: number;
+  /**
+   * Marginal optimum response to a unit of news.
+   */
+  exposure: number;
+  /**
+   * Full-information sequence Jacobian by response date then announcement target date.
+   */
+  jacobian: number[][];
+  /**
+   * Population fraction. Across households the fractions sum to one.
+   */
+  mass: number;
+  /**
+   * Prior variance of the scalar news, in squared input units.
+   */
+  variance: number;
+}
+/**
+ * One regime of a deterministic sequence of attention opportunities.
+ */
+export interface InformationRegime {
+  /**
+   * Information constraint for the current date.
+   */
+  budget: InformationBudget;
+  /**
+   * Innovation covariance entering this date's prior, except at the initial date.
+   * The last covariance also determines the stationary terminal regime.
+   */
+  covariance: number[][];
+}
+/**
+ * Matching input-output releases, verified file identities and cache reuse.
+ */
+export interface IoCatalogueFit {
+  /**
+   * Complete index, including unchanged files from other releases.
+   */
+  manifest: IoManifest[];
+  /**
+   * Vintages matching all supplied filters, in source and release order.
+   */
+  releases: IoRelease[];
+  /**
+   * Names in this request that matched existing entries exactly.
+   */
+  reused: string[];
+}
+/**
+ * Verified identity and provenance of one acquired file.
+ */
+export interface IoManifest {
+  /**
+   * Recorded provider licence or terms.
+   */
+  licence: string;
+  /**
+   * Safe filename within that vintage and year.
+   */
+  name: string;
+  /**
+   * Database and table system.
+   */
+  provider: IoProvider;
+  /**
+   * Edition identifier.
+   */
+  release: string;
+  /**
+   * Verified SHA-256 digest of the original file.
+   */
+  sha256: string;
+  /**
+   * File size in bytes.
+   */
+  size: number;
+  /**
+   * Source URL or local provenance label.
+   */
+  source: string;
+  /**
+   * Selected reference year.
+   */
+  year: number;
+}
+/**
+ * A catalogue vintage and its available annual coverage.
+ */
+export interface IoRelease {
+  /**
+   * Earliest covered year, inclusive.
+   */
+  first_year: number;
+  /**
+   * Latest covered year, including nowcasts where distributed.
+   */
+  last_year: number;
+  /**
+   * Source database and table system.
+   */
+  provider: IoProvider;
+  /**
+   * Exact edition identifier.
+   */
+  release: string;
+  /**
+   * Provider page for retrieval, access conditions and source terms.
+   */
+  url: string;
+}
+/**
+ * Database filters, incoming files, digest pins and prior cache entries.
+ */
+export interface IoCatalogueSpec {
+  /**
+   * Existing entries keyed by provider, release, year and name.
+   */
+  cache: IoManifest[];
+  /**
+   * New files to verify. Supply all three filters when nonempty.
+   */
+  files: IoFile[];
+  /**
+   * Optional provider or product system.
+   */
+  provider?: IoProvider | null;
+  /**
+   * Optional exact release identifier.
+   */
+  release?: string | null;
+  /**
+   * Allow overwriting changed content or provenance in a cache slot.
+   */
+  replace: boolean;
+  /**
+   * Optional reference year within a release.
+   */
+  year?: number | null;
+}
+/**
+ * An externally acquired, unmodified file with independent digest pin.
+ */
+export interface IoFile {
+  /**
+   * Original nonempty file bytes, compressed if acquired as an archive.
+   */
+  bytes: number[];
+  /**
+   * Applicable licence or provider terms identifier.
+   */
+  licence: string;
+  /**
+   * Single filename without directory components.
+   */
+  name: string;
+  /**
+   * Expected 64-character lowercase hexadecimal SHA-256.
+   */
+  sha256: string;
+  /**
+   * Original download URL or offline source identifier.
+   */
+  source: string;
+}
+/**
  * Input-output quantities, prices and balance diagnostics.
  */
 export interface IoFit {
@@ -14796,6 +20188,11 @@ export interface IoFit {
    * Supply allocation inverse, related by output scaling on the active sectors.
    */
   ghosh_inverse: number[][];
+  /**
+   * Descriptive allocation-based price response `G c` in decimal units,
+   * where `c` combines cost and tax wedges per unit of sector output.
+   */
+  ghosh_price_change: number[];
   /**
    * Ghosh value-added cost pass-through in output-value units `G^T (x ⊙ c)`,
    * equal by Dietzenbacher duality to `x ⊙ (L^T c)`.
@@ -14880,6 +20277,20 @@ export interface IoNetwork {
    */
   concentration: number;
   /**
+   * Sum of squared Domar weights. Can exceed one because gross output
+   * includes intermediate sales while the denominator excludes them.
+   */
+  domar_concentration: number;
+  /**
+   * Gross output divided by economy-wide value added, in sector order.
+   */
+  domar_weights: number[];
+  /**
+   * Leontief column sums measuring distance from primary inputs.
+   * Equal to open output multipliers, with zero for inactive sectors.
+   */
+  downstreamness: number[];
+  /**
    * Mean-normalized row sums of the Ghosh inverse.
    */
   forward: number[];
@@ -14912,6 +20323,150 @@ export interface IoNetwork {
    * Ghosh row sums measuring distance from final demand.
    */
   upstreamness: number[];
+}
+/**
+ * Raw signed accounts with source identity, reported purchaser totals and margin discrepancies before repair.
+ */
+export interface IoInspection {
+  /**
+   * Applied provider transformation and subdivision settings.
+   */
+  layout: IoLayout;
+  /**
+   * Selected outer ZIP member, if any.
+   */
+  member?: string | null;
+  /**
+   * Gross outputs in purchaser order when the source reports a bottom row.
+   */
+  purchase_output?: number[] | null;
+  /**
+   * Output less intermediate purchases and primary inputs by sector in table units.
+   */
+  purchase_rounding: number[];
+  /**
+   * Substitutions in row-major order.
+   */
+  replacements: IoReplacement[];
+  /**
+   * Output less intermediate and final sales by sector in table units.
+   */
+  sales_rounding: number[];
+  /**
+   * SHA-256 of the complete original bytes, in lowercase hexadecimal.
+   */
+  sha256: string;
+  /**
+   * Selected worksheet name, if any.
+   */
+  sheet?: string | null;
+  /**
+   * Regional production and destination uses with complete accounts.
+   */
+  table: RegionalTable;
+}
+/**
+ * A nonnumeric worksheet observation deliberately set to zero.
+ */
+export interface IoReplacement {
+  /**
+   * One-based column from the left edge of the sheet.
+   */
+  column: number;
+  /**
+   * Decoded value before the substitution. Empty for a missing cell.
+   */
+  original: string;
+  /**
+   * One-based row from the top of the sheet.
+   */
+  row: number;
+}
+/**
+ * Decoded table, sector model, source fingerprint and cell adjustments.
+ */
+export interface IoReadFit {
+  /**
+   * Applied provider transformation and subdivision settings.
+   */
+  layout: IoLayout;
+  /**
+   * Selected outer ZIP member, if any.
+   */
+  member?: string | null;
+  /**
+   * Final uses summed over destinations with all producers retained.
+   */
+  national: IoSpec;
+  /**
+   * Output less intermediate purchases and primary inputs by sector in table units.
+   */
+  purchase_rounding: number[];
+  /**
+   * Substitutions in row-major order.
+   */
+  replacements: IoReplacement[];
+  /**
+   * Output less intermediate and final sales by sector in table units.
+   */
+  sales_rounding: number[];
+  /**
+   * SHA-256 of the complete original bytes, in lowercase hexadecimal.
+   */
+  sha256: string;
+  /**
+   * Selected worksheet name, if any.
+   */
+  sheet?: string | null;
+  /**
+   * Regional production and destination uses with complete accounts.
+   */
+  table: RegionalTable;
+}
+/**
+ * Table bytes, optional digest, format, member, sheet, layout and units.
+ */
+export interface IoReadSpec {
+  /**
+   * Raw bytes of the entire file or outer ZIP, up to 128 MiB.
+   */
+  bytes: number[];
+  /**
+   * Selected file format, including inside a ZIP.
+   */
+  format: IoFormat;
+  /**
+   * Generic numeric rectangle or provider-specific labelled layout.
+   */
+  layout: IoLayout;
+  /**
+   * Exact safe ZIP path. Omit for a unique text member or unique matching year.
+   */
+  member?: string | null;
+  /**
+   * Source, year, units, valuation and aggregate labels.
+   */
+  metadata: IoMetadata;
+  /**
+   * Generic row keys in the same order as the first n columns. Omit for providers.
+   */
+  sectors?: IoSector[];
+  /**
+   * Optional expected SHA-256 of those bytes, 64 hexadecimal digits.
+   */
+  sha256?: string | null;
+  /**
+   * Required for multiple worksheets and invalid for text.
+   */
+  sheet?: IoSheet | null;
+  /**
+   * Generic final-use keys in the remaining column order. Omit for providers.
+   */
+  uses?: FinalUse[];
+  /**
+   * Replace nonnumeric generic worksheet cells with zero and report them. Default false.
+   */
+  zero_non_numeric?: boolean;
 }
 /**
  * Partial pooling of one issuer's deviation from the fitted population.
@@ -15364,40 +20919,6 @@ export interface ProjectionRow {
   state?: boolean | null;
 }
 /**
- * Horizon grid, conditioning and uncertainty for a local projection.
- */
-export interface ProjectionSpec {
-  /**
-   * Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
-   */
-  bandwidth: number;
-  /**
-   * Circular blocks of calendar dates for simultaneous bands. Use more than the largest
-   * horizon and at most half the date range as the block length.
-   */
-  bootstrap?: ForecastBootstrap | null;
-  /**
-   * Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.
-   */
-  cumulative: boolean;
-  /**
-   * Unique nonnegative horizons in calendar periods. Zero includes impact.
-   */
-  horizons: number[];
-  /**
-   * Caller-supplied justification for external identification. Omit for associations.
-   */
-  identification?: string | null;
-  /**
-   * Number of consecutive past periods of the outcome and shock to control for.
-   */
-  lags: number;
-  /**
-   * Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
-   */
-  level: number;
-}
-/**
  * Estimated y values and effective positive-weight counts in grid order, with polynomial bandwidth and optional cross-validation scores.
  */
 export interface LocalSmoothFit {
@@ -15587,6 +21108,77 @@ export interface LongRunSpec {
    * Finite row-major observations, one column per name, oldest row first.
    */
   scores: number[];
+}
+/**
+ * Fitted calibration, matched targets and objective diagnostics.
+ */
+export interface MatchFit {
+  /**
+   * Estimated parameter values in declaration units.
+   */
+  estimates: number[];
+  /**
+   * Fitted targets in request order.
+   */
+  fitted: number[];
+  /**
+   * Completed quasi-Newton steps.
+   */
+  iterations: number;
+  /**
+   * Weighted residual sum of squares.
+   */
+  loss: number;
+  /**
+   * Parameter names in requested order.
+   */
+  parameters: string[];
+  /**
+   * Numerical column rank of the weighted sensitivity.
+   */
+  rank: number;
+  /**
+   * Fitted minus empirical moments.
+   */
+  residuals: number[];
+  /**
+   * Raw target derivatives, one row per target and column per varied parameter.
+   */
+  sensitivity: number[][];
+  /**
+   * Singular values of the weighted sensitivity, largest first.
+   */
+  singular_values: number[];
+}
+/**
+ * Equations, structural targets, weighting and shared innovation draws.
+ */
+export interface MatchSpec {
+  /**
+   * Number of simulated observations discarded at the start. Defaults to zero.
+   */
+  burn?: number;
+  /**
+   * Required only for simulated targets. Common innovations in unit standard
+   * deviations by date and declared shock. Initial deviations are zero.
+   */
+  draws?: number[][] | null;
+  /**
+   * Declared model. Starting parameter values and strict bounds come from the declarations.
+   */
+  model: StructuralModelSpec;
+  /**
+   * Unique names to vary in estimation order, at most 32.
+   */
+  parameters: string[];
+  /**
+   * Ordered response, autocovariance or simulation targets.
+   */
+  targets: MatchTarget[];
+  /**
+   * Symmetric positive definite loss weights, square in target order.
+   */
+  weight: number[][];
 }
 /**
  * AR(1) parameters with equilibrium and shock half-life for stable fits.
@@ -16065,6 +21657,142 @@ export interface MigrationSpec {
   rows: MigrationRow[];
 }
 /**
+ * A closed interval on a single decision variable.
+ */
+export interface MinimumBound {
+  /**
+   * Inclusive lower limit in variable units. Omit for no floor.
+   */
+  lower?: number | null;
+  /**
+   * Inclusive upper limit in variable units. Omit for no ceiling.
+   */
+  upper?: number | null;
+  /**
+   * Exact decision variable name, at most once per problem.
+   */
+  variable: string;
+}
+/**
+ * A closed interval or equality on a scalar nonlinear function.
+ */
+export interface MinimumConstraint {
+  /**
+   * Scalar postfix expression in the optimization variables.
+   */
+  formula: ModelOp[];
+  /**
+   * Unique constraint identifier.
+   */
+  label: string;
+  /**
+   * Inclusive lower limit in expression units. Omit for no floor.
+   */
+  lower?: number | null;
+  /**
+   * Inclusive upper limit in expression units. Equal limits give an equality.
+   */
+  upper?: number | null;
+}
+/**
+ * Optimizing levels, objective, multipliers and first-order residuals.
+ */
+export interface MinimumFit {
+  /**
+   * Maximum multiplier-times-gap error.
+   */
+  complementarity: number;
+  /**
+   * Multipliers on lower nonlinear limits, in constraint order.
+   */
+  constraint_lower: number[];
+  /**
+   * Multipliers on upper nonlinear limits, in constraint order.
+   */
+  constraint_upper: number[];
+  /**
+   * Nonlinear constraint labels in declaration order.
+   */
+  constraints: string[];
+  /**
+   * Maximum violation of original bounds or constraints.
+   */
+  feasibility: number;
+  /**
+   * Total interior-point iterations of the quadratic subproblems.
+   */
+  interior_iterations: number;
+  /**
+   * Number of quadratic subproblems solved.
+   */
+  iterations: number;
+  /**
+   * Candidate optimum in variable units.
+   */
+  levels: number[];
+  /**
+   * Lower-bound multipliers in variable order, zero for unbounded variables.
+   */
+  lower_multipliers: number[];
+  /**
+   * Maximum first-order error in the supplied units.
+   */
+  max_error: number;
+  /**
+   * Objective evaluated at returned levels.
+   */
+  objective: number;
+  /**
+   * Gradient of the Lagrangian in variable order.
+   */
+  stationarity: number[];
+  /**
+   * Upper-bound multipliers in variable order.
+   */
+  upper_multipliers: number[];
+  /**
+   * Original nonlinear expressions at the solution.
+   */
+  values: number[];
+  /**
+   * Decision names in input order.
+   */
+  variables: string[];
+}
+/**
+ * Typed objective and constraint expressions with initial levels and bounds.
+ */
+export interface MinimumSpec {
+  /**
+   * Optional variable intervals, default none.
+   */
+  bounds?: MinimumBound[];
+  /**
+   * Optional nonlinear constraints, default none.
+   */
+  constraints?: MinimumConstraint[];
+  /**
+   * Finite initial levels in variable order, inside the domain of all expressions.
+   */
+  initial: number[];
+  /**
+   * Maximum sequential quadratic subproblems, default 100.
+   */
+  max_iterations?: number;
+  /**
+   * Scalar objective in postfix order.
+   */
+  objective: ModelOp[];
+  /**
+   * Absolute first-order and complementary slackness tolerance, default 1e-8.
+   */
+  tolerance?: number;
+  /**
+   * Nonempty distinct names fixing variable order.
+   */
+  variables: string[];
+}
+/**
  * Another nearby REML minimum with a material impact on an issuer forecast.
  */
 export interface MixedAlternative {
@@ -16444,6 +22172,27 @@ export interface ModelConfidenceSetSpec {
    * Desired coverage as a fraction strictly between zero and one.
    */
   level: number;
+}
+/**
+ * A compiled equation's provenance and structural derivative pattern.
+ */
+export interface ModelRow {
+  /**
+   * Sorted zero-based columns in lag, current, lead, innovation order.
+   */
+  inputs: number[];
+  /**
+   * Number of scalar instructions after lowering.
+   */
+  operations: number;
+  /**
+   * Economic purpose of the equation.
+   */
+  role: ModelRole;
+  /**
+   * Original source reference or deterministic declaration path.
+   */
+  source: string;
 }
 /**
  * Selected linear fit, evaluated terms and acceptance history, retained forced terms, omitted aliases, slope VIFs, deleted residuals in outcome units and studentized influence measures. Undefined deletion quantities are null. Intervals after selection are unadjusted for search.
@@ -16828,6 +22577,108 @@ export interface NardlSpec {
    * Released outcomes in one unit per quarter. A missing value excludes affected lags.
    */
   y: (number | null)[];
+}
+/**
+ * Equilibrium prices, factor payments, quantities, expenditure shares and clearing history.
+ */
+export interface NetworkFit {
+  /**
+   * All requested replacements of negative flows.
+   */
+  adjustments: NetworkAdjustment[];
+  /**
+   * Each industry's unit-cost shares, suppliers first and then factors.
+   */
+  cost_shares: number[][];
+  /**
+   * Counterfactual supplies measured at benchmark wages.
+   */
+  endowments: number[];
+  /**
+   * Total factor payments across industries in table units.
+   */
+  factor_payments: number[];
+  /**
+   * Factor order for supplies, wages and aggregate payments.
+   */
+  factors: string[];
+  /**
+   * Accepted wage steps with market errors.
+   */
+  history: NetworkIteration[];
+  /**
+   * Shares of final household expenditure.
+   */
+  household_shares: number[];
+  /**
+   * Gross markup ratios after shocks.
+   */
+  markups: number[];
+  /**
+   * Nominal GDP in table units.
+   */
+  nominal_gdp: number;
+  /**
+   * Final demand deflator relative to the benchmark.
+   */
+  price_index: number;
+  /**
+   * Gross output prices relative to unit benchmark prices.
+   */
+  prices: number[];
+  /**
+   * Sales less total costs by industry, rebated to the household.
+   */
+  profits: number[];
+  /**
+   * Gross production at benchmark prices.
+   */
+  quantities: number[];
+  /**
+   * Real GDP in benchmark monetary units.
+   */
+  real_gdp: number;
+  /**
+   * Final log supply over demand by factor.
+   */
+  residuals: number[];
+  /**
+   * Gross sales in table units.
+   */
+  sales: number[];
+  /**
+   * Industry order for all sector vectors.
+   */
+  sectors: string[];
+  /**
+   * Factor prices relative to unit benchmark wages.
+   */
+  wages: number[];
+}
+/**
+ * Diagnostics for each accepted outer iterate including the initial wages.
+ */
+export interface NetworkIteration {
+  /**
+   * Maximum absolute log supply relative to factor demand.
+   */
+  factor_error: number;
+  /**
+   * Maximum goods-market discrepancy relative to sector sales.
+   */
+  goods_error: number;
+  /**
+   * Maximum absolute log price equation discrepancy.
+   */
+  price_error: number;
+  /**
+   * Price updates used at these wages.
+   */
+  price_iterations: number;
+  /**
+   * Fraction of the proposed log wage update, zero at initialization.
+   */
+  step: number;
 }
 /**
  * Sample size, marginal Jarque-Bera tests in column order and joint Jarque-Bera, Doornik-Hansen, Mardia skewness and kurtosis and Henze-Zirkler tests. Statistics and asymptotic p-values use population divisors and symmetric whitening for joint moment tests.
@@ -18405,6 +24256,157 @@ export interface PartialFit {
   transient_std: number;
 }
 /**
+ * Sequential likelihood, effective sample sizes and calibration weights.
+ */
+export interface ParticleFit {
+  /**
+   * Log of the estimated marginal density of the observed data in level units.
+   */
+  log_evidence: number;
+  /**
+   * Final weighted calibration probabilities in input order before the last mutation.
+   */
+  posterior: number[];
+  /**
+   * Sum of pointwise minima of prior and posterior probabilities.
+   */
+  prior_overlap: number;
+  /**
+   * One summary per date for the filter and SMC², or per power for tempered SMC.
+   */
+  stages: ParticleStage[];
+  /**
+   * True if a stage has fewer than two effective state or nontrivial outer draws.
+   * A false flag does not establish Monte Carlo accuracy.
+   */
+  unreliable: boolean;
+}
+/**
+ * Summary at a date or likelihood power, before outer resampling and mutation.
+ */
+export interface ParticleStage {
+  /**
+   * Proposals accepted after the full likelihood correction.
+   */
+  accepted: number;
+  /**
+   * Mean of the latest conditional level estimates under the updated outer weights.
+   */
+  filtered: number;
+  /**
+   * Contribution to the log marginal likelihood, including any particle exchange.
+   */
+  log_increment: number;
+  /**
+   * Effective parameter sample size, one for the ordinary filter.
+   */
+  parameter_ess: number;
+  /**
+   * State particles per parameter after any adaptive exchange.
+   */
+  particles: number;
+  /**
+   * Number of processed dates including missing observations.
+   */
+  periods: number;
+  /**
+   * Mean observable before the latest observation under the preceding parameter weights.
+   * At a tempering step this uses the preceding power's weights.
+   */
+  predicted: number;
+  /**
+   * Whether systematic outer resampling and one Metropolis sweep took place.
+   */
+  resampled: boolean;
+  /**
+   * Proposals rejected by the delayed-acceptance screen.
+   */
+  screened: number;
+  /**
+   * Smallest effective state sample size across the current parameter population.
+   */
+  state_ess: number;
+  /**
+   * Current likelihood power, always one for chronological filtering.
+   */
+  temperature: number;
+}
+/**
+ * A point of the discrete structural parameter prior.
+ */
+export interface ParticleModel {
+  /**
+   * Calibrated structural equations, with the same variable and shock order at every point.
+   */
+  policy: PolicySpec;
+  /**
+   * Strictly positive prior probability. The supplied masses must sum to one.
+   */
+  prior: number;
+}
+/**
+ * Particle model, calibration probabilities, observations, sampling schedule and seed.
+ */
+export interface ParticleSpec {
+  /**
+   * Screen outer proposals with the zero-innovation path before likelihood correction.
+   * The ordinary filter has no proposals and requires false.
+   */
+  delayed_acceptance: boolean;
+  /**
+   * Pre-sample deviations from each model's deterministic steady state in variable order.
+   */
+  initial: number[];
+  /**
+   * Upper bound for SMC² count doubling. Equal to particles for fixed-count methods.
+   */
+  max_particles: number;
+  /**
+   * Positive standard deviation of independent Gaussian measurement noise in level units.
+   */
+  measurement_std: number;
+  /**
+   * Nonempty finite prior support. The ordinary filter requires one calibration.
+   */
+  models: ParticleModel[];
+  /**
+   * Name of the variable observed in levels after each transition.
+   */
+  observable: string;
+  /**
+   * Consecutive scalar levels. Missing dates propagate without a measurement update.
+   */
+  observations: (number | null)[];
+  /**
+   * Pruned transition order, one through three.
+   */
+  order: number;
+  /**
+   * Initial number of state particles per calibration draw, at least two.
+   */
+  particles: number;
+  /**
+   * Independent outer replicas per prior point. Use one for the ordinary filter.
+   */
+  replicates: number;
+  /**
+   * Resample when relative effective sample size falls below this fraction in (0,1].
+   */
+  resample_fraction: number;
+  /**
+   * Common positive scale multiplying independent standard normal structural shocks.
+   */
+  scale: number;
+  /**
+   * Seed for the reproducible PCG64 draw sequence.
+   */
+  seed: number;
+  /**
+   * Increasing positive likelihood powers ending at one. Use `[1]` for date sequencing.
+   */
+  temperatures: number[];
+}
+/**
  * Training means and scales, loadings, scores, residuals and retained variance.
  */
 export interface PcaFit {
@@ -18714,6 +24716,142 @@ export interface PeriodogramTestSpec {
    * Five or more finite measurements from oldest to newest.
    */
   y: number[];
+}
+/**
+ * Symmetric policy terms, risk corrections, pruned path components and paired responses.
+ */
+export interface PerturbationFit {
+  /**
+   * Stationary covariance by variable through the requested order. Gaussian odd
+   * moments vanish, so higher corrections first enter at degree four.
+   */
+  covariance?: number[][] | null;
+  /**
+   * Cubic polynomial multipliers by variable, with zero columns at order two.
+   */
+  cubic: number[][];
+  /**
+   * Nondecreasing zero-based triples indexing cubic columns. Empty at order two.
+   */
+  cubic_terms: number[][];
+  /**
+   * First-order deviations on the first baseline path, date by variable.
+   */
+  first: number[][];
+  /**
+   * Linear effect per unit scaled innovation, row-major variable by shock.
+   */
+  impact: number[];
+  /**
+   * Deterministic steady state levels.
+   */
+  levels: number[];
+  /**
+   * Stationary mean levels through the requested order. Absent for a nonstationary law.
+   */
+  mean?: number[] | null;
+  /**
+   * Highest retained total degree.
+   */
+  order: number;
+  /**
+   * Number of paired paths averaged.
+   */
+  paths: number;
+  /**
+   * Quadratic polynomial multipliers, variable by term.
+   */
+  quadratic: number[][];
+  /**
+   * Nondecreasing zero-based pairs indexing quadratic columns.
+   */
+  quadratic_terms: number[][];
+  /**
+   * Maximum normalized residual across higher-order coefficient recursions.
+   */
+  residual: number;
+  /**
+   * Average paired response in model units, date by variable starting on impact.
+   */
+  response: number[][];
+  /**
+   * Second-order constant correction by variable, including scale squared.
+   */
+  risk: number[];
+  /**
+   * Third-order slope corrections including scale squared, by variable and axis.
+   * Zero at order two.
+   */
+  risk_slope: number[][];
+  /**
+   * Common innovation standard deviation.
+   */
+  scale: number;
+  /**
+   * Second-order deviations including the risk constant on the same path.
+   */
+  second: number[][];
+  /**
+   * Names of innovations following the lag axes.
+   */
+  shocks: string[];
+  /**
+   * Simulated levels on the first baseline path, date by variable.
+   */
+  simulation: number[][];
+  /**
+   * Third-order deviations on the same path, zero at order two.
+   */
+  third: number[][];
+  /**
+   * Linear lag effect, row-major variable by variable.
+   */
+  transition: number[];
+  /**
+   * Variable names in output order.
+   */
+  variables: string[];
+}
+/**
+ * Perturbation order, policy, innovation scale, common path draws and response horizon.
+ */
+export interface PerturbationSpec {
+  /**
+   * Positive count of simulated dates including the impulse date.
+   */
+  horizon: number;
+  /**
+   * Additional impact innovation in standard deviations in declared shock order.
+   */
+  impulse: number[];
+  /**
+   * Initial first-order deviations in variable order. Omit for the steady state.
+   */
+  initial?: number[] | null;
+  /**
+   * Optional standard draws in flat path, date, shock order replacing generated draws.
+   */
+  innovations?: number[] | null;
+  /**
+   * Highest total Taylor degree, either two or three.
+   */
+  order: number;
+  /**
+   * Positive number of paired paths with common innovations.
+   */
+  paths: number;
+  /**
+   * Dated equations and first-order solution settings. At least one shock is required.
+   */
+  policy: PolicySpec;
+  /**
+   * Common nonnegative innovation standard deviation, default one.
+   */
+  scale?: number;
+  /**
+   * Reproducible seed for the independent PCG stream of each path.
+   */
+  seed: number;
 }
 /**
  * Transition probabilities by horizon including default.
@@ -19067,85 +25205,6 @@ export interface ProjectionEstimate {
    * True for an unresolved or weak IV first stage under the Wald threshold of ten.
    */
   weak_instrument: boolean;
-}
-/**
- * Responses in outcome units per shock unit and dependence-aware inference by horizon.
- */
-export interface ProjectionFit {
-  /**
-   * Reason requested simultaneous bands could not be estimated on common origins.
-   */
-  band_unavailable?: string | null;
-  /**
-   * Common maximum-statistic critical value, absent without supported joint inference.
-   */
-  critical_value?: number | null;
-  /**
-   * True when estimating one endogenous shock with one excluded instrument.
-   */
-  instrumented: boolean;
-  /**
-   * Responses with their own dated estimation samples.
-   */
-  responses: ProjectionResponse[];
-  /**
-   * Analysis settings, including any external identification assumption.
-   */
-  spec: ProjectionSpec;
-}
-/**
- * One response conditional on a horizon and optional pre-shock state.
- */
-export interface ProjectionResponse {
-  /**
-   * Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.
-   */
-  ar_p_value?: number | null;
-  /**
-   * Effective Bartlett lag in periods.
-   */
-  bandwidth: number;
-  /**
-   * Distinct retained shock dates.
-   */
-  dates: number;
-  /**
-   * Slope in outcome units per shock unit, if the design supports it.
-   */
-  effect?: number | null;
-  /**
-   * HAC Wald statistic for a zero first-stage instrument slope in the IV design.
-   */
-  first_stage_wald?: number | null;
-  /**
-   * Periods from shock date to end of the response.
-   */
-  horizon: number;
-  /**
-   * Asymptotic normal interval for this response.
-   */
-  pointwise?: ProjectionBand | null;
-  /**
-   * Zero-based shock-row indices retained after lag, lead and fixed-effect exclusions.
-   */
-  rows: number[];
-  /**
-   * Joint band over all requested states and horizons if all are supported.
-   */
-  simultaneous?: ProjectionBand | null;
-  /**
-   * State at the previous period, or absent if the model is pooled across states.
-   */
-  state?: boolean | null;
-  /**
-   * Date-summed HAC standard error, absent when deleting a date loses identification,
-   * influence is unresolved or the first stage is weak.
-   */
-  std_error?: number | null;
-  /**
-   * Reason for a missing estimate or suppressed uncertainty.
-   */
-  unavailable?: string | null;
 }
 /**
  * A single horizon in a multi-shock projection.
@@ -19688,6 +25747,122 @@ export interface RdSpec {
   level: number;
 }
 /**
+ * Measurements on the realization, in deviations from steady state.
+ */
+export interface RealizationData {
+  /**
+   * Number of future dates for observation forecasts, zero for in-sample analysis.
+   */
+  horizon: number;
+  /**
+   * Nonnegative independent measurement variances in squared output units, one per output.
+   */
+  measurement_variances: number[];
+  /**
+   * Availability flags in measurement order, true for observed cells.
+   */
+  observed: boolean[];
+  /**
+   * Nonnegative independent innovation variances in squared input units, one per input.
+   */
+  shock_variances: number[];
+  /**
+   * Use stationary moments if true, a known zero initial state otherwise.
+   */
+  stationary: boolean;
+  /**
+   * Flat finite measurements in date-major blocks, including placeholders for missing cells.
+   */
+  y: number[];
+}
+/**
+ * Reduced state realization with impulse reconstruction and optional filtered estimates.
+ */
+export interface RealizationFit {
+  /**
+   * Absolute rank threshold after enforcing the dimension-scaled roundoff floor.
+   */
+  cutoff: number;
+  /**
+   * Row-major outputs-by-inputs D acting on the current shock.
+   */
+  direct: number[];
+  /**
+   * Row-major order-by-inputs B.
+   */
+  impact: number[];
+  /**
+   * Optional likelihood and conditional inference from the shared linear-state engine.
+   */
+  inference?: LinearStateFit | null;
+  /**
+   * Shock labels in B and D column order.
+   */
+  inputs: string[];
+  /**
+   * Largest absolute response discrepancy over all dates, including any held-out tail.
+   */
+  max_error: number;
+  /**
+   * Row-major outputs-by-order C.
+   */
+  observation: number[];
+  /**
+   * Number of retained state coordinates.
+   */
+  order: number;
+  /**
+   * Observable labels in C and D row order.
+   */
+  outputs: string[];
+  /**
+   * Number of singular values above the effective threshold.
+   */
+  rank: number;
+  /**
+   * Reconstructed impact-first response matrices in the same layout as the input.
+   */
+  reconstructed: number[][];
+  /**
+   * Singular values of the unshifted block Hankel matrix in descending order.
+   */
+  singular_values: number[];
+  /**
+   * Row-major order-by-order A.
+   */
+  transition: number[];
+}
+/**
+ * Block response matrices or household sensitivities, rank convention and optional observations.
+ */
+export interface RealizationSpec {
+  /**
+   * Positive number of lag blocks stacked horizontally. At least rows + columns + 1 dates required.
+   */
+  block_columns: number;
+  /**
+   * Positive number of lag blocks stacked vertically in both Hankel matrices.
+   */
+  block_rows: number;
+  /**
+   * Optional data, noise variances, initial law and forecast horizon for Gaussian inference.
+   */
+  inference?: RealizationData | null;
+  /**
+   * Optional positive target order no larger than the numerical rank.
+   * Truncation must separate distinct singular values. Omit to keep the full rank.
+   */
+  order?: number | null;
+  /**
+   * Impact-first responses or full household sequence derivatives.
+   */
+  source: RealizationSource;
+  /**
+   * Relative singular-value threshold in (0,1), subject to a roundoff floor.
+   */
+  tolerance: number;
+}
+/**
  * Original and calibrated intervals in outcome units with support counts and missing-result reasons.
  */
 export interface RecalibrateFit {
@@ -19738,6 +25913,121 @@ export interface RecalibrateSpec {
    * Maximum number of most recent comparable, matured observations.
    */
   window: number;
+}
+/**
+ * Minimal state system, transmission zeros, innovations, recoverability by lead and projected responses.
+ */
+export interface RecoveryFit {
+  /**
+   * State transition in reduced coordinates, flat row-major.
+   */
+  a: number[];
+  /**
+   * State loading by structural shock, flat row-major.
+   */
+  b: number[];
+  /**
+   * Measurement loading on the previous state, flat row-major.
+   */
+  c: number[];
+  /**
+   * Impact by structural shock, flat row-major.
+   */
+  d: number[];
+  /**
+   * Fractions of shock variance explained by the information set through each lead.
+   */
+  explained: number[][];
+  /**
+   * Prediction gain from current observation innovations to next state, flat row-major.
+   */
+  gain: number[];
+  /**
+   * Numerical rank of D.
+   */
+  impact_rank: number;
+  /**
+   * Steady one-step prediction error covariance of measurements, flat row-major.
+   */
+  innovations: number[];
+  /**
+   * Measurement order in C and D.
+   */
+  observables: string[];
+  /**
+   * Dimension after controllability and observability reduction.
+   */
+  order: number;
+  /**
+   * Finite-lag comparison. Absent if measurements or joint lag moments lack rank.
+   */
+  projection?: ResponseProjection | null;
+  /**
+   * Requested subsets sorted by final mean information share, then by labels.
+   */
+  ranking: RecoverySubset[];
+  /**
+   * True if the noiseless measurements alone admit a strictly stable causal left inverse.
+   */
+  recoverable: boolean;
+  /**
+   * Exact measurement responses in horizon, observable, shock order.
+   */
+  responses: number[];
+  /**
+   * Structural shock order in B and D.
+   */
+  shocks: string[];
+  /**
+   * Finite transmission-zero moduli for full-column-rank D. Absent otherwise.
+   */
+  zero_moduli?: number[] | null;
+}
+/**
+ * Finite-order projection of stationary observables.
+ */
+export interface ResponseProjection {
+  /**
+   * Lag-by-input rows and outcome columns, flat row-major.
+   */
+  coefficients: number[];
+  /**
+   * Row-major residual covariance in measurement units squared.
+   */
+  covariance: number[];
+  /**
+   * Recursive Cholesky responses in horizon, observable, observable innovation order.
+   */
+  recursive: number[];
+  /**
+   * Finite-lag responses with true contemporaneous structural impacts.
+   */
+  responses: number[];
+  /**
+   * Responses minus the exact responses in horizon, observable, shock order.
+   */
+  truncation: number[];
+}
+/**
+ * Subset quality at the requested information horizon.
+ */
+export interface RecoverySubset {
+  /**
+   * Share of each innovation explained by the history through the last requested lead.
+   */
+  explained: number[];
+  /**
+   * Rank of contemporaneous structural impact.
+   */
+  impact_rank: number;
+  /**
+   * Measurement labels retained in input order.
+   */
+  observables: string[];
+  /**
+   * Mean of the shock shares, descending in the ranking.
+   */
+  score: number;
 }
 /**
  * State estimates, transition probabilities and separate filtered and retrospective probabilities.
@@ -19892,6 +26182,140 @@ export interface RegimeSpec {
    * Finite consecutive outcomes, oldest first, in one consistent unit.
    */
   y: number[];
+}
+/**
+ * Extraction of productive sectors in one or more regions.
+ */
+export interface RegionExtraction {
+  /**
+   * Direction of intermediate links affected and treatment of final sales.
+   */
+  mode: ExtractionMode;
+  /**
+   * Distinct region labels after aggregation. Each must have positive output.
+   */
+  regions: string[];
+  /**
+   * Fraction removed in (0, 1]. Complete removal requires one.
+   */
+  share: number;
+}
+/**
+ * Submatrices for one ordered region pair, including domestic transactions.
+ */
+export interface RegionalBlock {
+  /**
+   * Intermediate sales per unit of each supplying industry's gross output.
+   */
+  allocation: number[][];
+  /**
+   * Final sales by supplier and destination category, in table units.
+   */
+  demand: number[][];
+  /**
+   * Purchasing region for industry inputs and final consumption.
+   */
+  destination: string;
+  /**
+   * Allocation block of the global Ghosh inverse in the same axis order.
+   */
+  ghosh_inverse: number[][];
+  /**
+   * Requirements block of the global Leontief inverse, including indirect paths via other regions.
+   */
+  leontief_inverse: number[][];
+  /**
+   * Purchaser column indexes into the returned table's sectors.
+   */
+  purchaser_indices: number[];
+  /**
+   * Origin of production and supplying industries.
+   */
+  source: string;
+  /**
+   * Supplier row indexes into the returned table's sectors.
+   */
+  supplier_indices: number[];
+  /**
+   * Intermediate inputs per unit of each purchasing industry's gross output.
+   */
+  technical: number[][];
+  /**
+   * Intermediate sales by supplier and purchaser, in table units.
+   */
+  transactions: number[][];
+  /**
+   * Final-use column indexes into the returned table's uses.
+   */
+  use_indices: number[];
+}
+/**
+ * Bilateral intermediate and final trade, regional blocks and sector accounts.
+ */
+export interface RegionalFit {
+  /**
+   * Global system in returned sector order, including any extraction losses.
+   */
+  accounts: IoFit;
+  /**
+   * All ordered region pairs in source-major order, with domestic blocks included.
+   */
+  blocks: RegionalBlock[];
+  /**
+   * Foreign sales of each producing region, in table monetary units.
+   */
+  exports: number[];
+  /**
+   * Final exports from each row region to each column region, zero diagonal.
+   */
+  final_trade: number[][];
+  /**
+   * Foreign purchases of each using region, in table monetary units.
+   */
+  imports: number[];
+  /**
+   * Intermediate exports from each row region to each column region, zero diagonal.
+   */
+  intermediate_trade: number[][];
+  /**
+   * Order of the trade axes and totals, from first occurrence among producers.
+   */
+  regions: string[];
+  /**
+   * Flow table after both mappings, preserving first occurrence of each distinct label pair.
+   */
+  table: RegionalTable;
+  /**
+   * Combined bilateral exports, excluding domestic sales.
+   */
+  trade: number[][];
+}
+/**
+ * Regional flow axes, optional aggregation maps and hypothetical extraction.
+ */
+export interface RegionalSpec {
+  /**
+   * Optional extraction experiment on the resulting production regions.
+   */
+  extraction?: RegionExtraction | null;
+  /**
+   * Optional original industry to group label, applied once across all regions.
+   * Unmapped labels remain unchanged. Unknown sources and blank targets fail.
+   */
+  industry_map?: {
+    [k: string]: string;
+  } | null;
+  /**
+   * Optional original region to group label, applied once to both producers and users.
+   * Unmapped labels remain unchanged. Unknown sources and blank targets fail.
+   */
+  region_map?: {
+    [k: string]: string;
+  } | null;
+  /**
+   * Supplier rows, intermediate purchasers and destination-by-category final demand.
+   */
+  table: RegionalTable;
 }
 /**
  * Latest visible value, source ID and publication day of each requested series in one quarter.
@@ -20756,35 +27180,6 @@ export interface SamplingChain {
   stream: number;
 }
 /**
- * Independent chains with a common retention schedule.
- */
-export interface SamplingSpec {
-  /**
-   * Initial transitions discarded per chain.
-   */
-  burn_in: number;
-  /**
-   * Positive number of independent chains.
-   */
-  chains: number;
-  /**
-   * Positive retained count per chain.
-   */
-  draws: number;
-  /**
-   * Also return individual draws in chain-major order.
-   */
-  retain: boolean;
-  /**
-   * PCG64 seed used with distinct stream selectors.
-   */
-  seed: number;
-  /**
-   * Positive transitions between retained iterations, including after burn-in.
-   */
-  thin: number;
-}
-/**
  * Coefficient labels, estimates, covariance and standard errors in original units, counts by increasing cluster intersection mask and number of clipped eigenvalues.
  */
 export interface SandwichFit {
@@ -21597,6 +27992,39 @@ export interface ShockPair {
   second: number;
 }
 /**
+ * Named measurements of policy variables, noise variances, difference convention, subset size and VAR order.
+ */
+export interface ShockRecoverySpec {
+  /**
+   * Measure first differences of levels, with measurement noise added after differencing.
+   */
+  differences?: boolean;
+  /**
+   * Number of leads, including contemporaneous observations at lead zero.
+   */
+  horizon: number;
+  /**
+   * Positive finite population VAR lag count.
+   */
+  lags: number;
+  /**
+   * Independent observation noise variances in squared measurement units. Default zero.
+   */
+  measurement_variance?: number[] | null;
+  /**
+   * Distinct policy variable names in measurement order. Empty requests a loss diagnostic.
+   */
+  observables: string[];
+  /**
+   * Structural policy. Stationarity is required for innovations and population projections.
+   */
+  policy: PolicySpec;
+  /**
+   * Optionally rank all subsets of this cardinality. Excessive searches are rejected.
+   */
+  subset_size?: number | null;
+}
+/**
  * Impact normalization applied to an entire structural impulse path.
  */
 export interface ShockScale {
@@ -22072,6 +28500,114 @@ export interface SparseFit {
    * Full column-order weights, zero outside the subset, largest magnitude normalized to +1.
    */
   weights: number[];
+}
+/**
+ * One nonzero technical coefficient in supplier-by-purchaser orientation.
+ */
+export interface SparseIoEdge {
+  /**
+   * Zero-based column in the sector order.
+   */
+  purchaser: number;
+  /**
+   * Zero-based row in the sector order.
+   */
+  supplier: number;
+  /**
+   * Positive intermediate input per unit of purchaser output, in common table units.
+   */
+  value: number;
+}
+/**
+ * Selected production requirements, residuals and workspace diagnostics.
+ */
+export interface SparseIoFit {
+  /**
+   * Maximum number of right-hand sides solved together.
+   */
+  block_size: number;
+  /**
+   * Shock indices in request order.
+   */
+  columns: number[];
+  /**
+   * True when grouped responses were computed using adjoint indicator solves.
+   */
+  dual_aggregation: boolean;
+  /**
+   * Conservative storage charge for LU rows and entries, in bytes.
+   */
+  factor_bytes: number;
+  /**
+   * Stored combined LU entries including the diagonal.
+   */
+  factor_nonzeros: number;
+  /**
+   * Entries created during elimination beyond the pattern of I−A.
+   */
+  fill_nonzeros: number;
+  /**
+   * Group axis in first appearance order.
+   */
+  groups: string[];
+  /**
+   * Maximum absolute equation error per solved right-hand side, by group
+   * for adjoint aggregation and by requested column otherwise.
+   */
+  residuals: number[];
+  /**
+   * Sector axis in input order.
+   */
+  sectors: string[];
+  /**
+   * Sums of sector responses by requested column then group.
+   */
+  totals: number[][];
+  /**
+   * Whether the requested inverse is the price dual.
+   */
+  transpose: boolean;
+  /**
+   * Unit response by requested column then affected sector. Empty for aggregate-only requests.
+   */
+  values: number[][];
+  /**
+   * Conservative live workspace charge including host copies, in bytes.
+   */
+  workspace_bytes: number;
+}
+/**
+ * Sparse technical coefficients, requested inverse columns and optional aggregation groups.
+ */
+export interface SparseIoSpec {
+  /**
+   * Omit individual sector values, retaining sums by group.
+   */
+  aggregate_only: boolean;
+  /**
+   * Positive upper bound on simultaneously solved right-hand sides.
+   */
+  block_size: number;
+  /**
+   * Distinct nonzero entries of the nonnegative technical matrix A.
+   */
+  coefficients: SparseIoEdge[];
+  /**
+   * Distinct zero-based columns to return in request order. Omit for all columns.
+   */
+  columns?: number[] | null;
+  /**
+   * Nonblank group label per output sector. Omit for the single group "total".
+   */
+  groups?: string[] | null;
+  /**
+   * Unique nonblank sector labels in coefficient and solution order.
+   */
+  sectors: string[];
+  /**
+   * Solve the price dual (I−A)ᵀ instead of the demand system I−A.
+   */
+  transpose: boolean;
 }
 /**
  * Column labels, subset size and exhaustive or forward continuous search.
@@ -22677,6 +29213,71 @@ export interface StaticPanelSpec {
    * Regression transformation, including its intercept convention.
    */
   method: StaticPanelMethod;
+}
+/**
+ * Checked steady levels, equation diagnostics and dated residual derivatives.
+ */
+export interface SteadyStateFit {
+  /**
+   * Derivatives with respect to current levels, row-major.
+   */
+  current: number[];
+  /**
+   * Equation labels in execution order.
+   */
+  equations: string[];
+  /**
+   * Derivatives with respect to contemporaneous innovations, row-major.
+   */
+  innovation: number[];
+  /**
+   * Number of accepted Newton or attempted dogleg steps.
+   */
+  iterations: number;
+  /**
+   * Derivative of the static system with all dates at the same level.
+   */
+  jacobian: number[];
+  /**
+   * Derivatives with respect to lagged levels, row-major.
+   */
+  lag: number[];
+  /**
+   * Derivatives with respect to next-period levels, row-major.
+   */
+  lead: number[];
+  /**
+   * Solved levels in variable order.
+   */
+  levels: number[];
+  /**
+   * Largest absolute residual divided by its equation scale.
+   */
+  max_residual: number;
+  /**
+   * Raw equation residuals.
+   */
+  residuals: number[];
+  /**
+   * Provenance and sparsity in equation order.
+   */
+  rows: ModelRow[];
+  /**
+   * Shock axis in declaration order.
+   */
+  shocks: string[];
+  /**
+   * Method used to verify this solution.
+   */
+  solver: SteadySolver;
+  /**
+   * Variable axis in declaration order.
+   */
+  variables: string[];
+  /**
+   * Conservative reserved bytes for compilation, derivatives and host copies.
+   */
+  workspace_bytes: number;
 }
 /**
  * Parameter, latent log variance, conditional variance and predictive moments, standardized residuals and lag-one diagnostics. Retained rows run by chain then draw with parameters in prior order, log variance by date and future returns by horizon. Chain summaries give proposal failures. Batch-mean Monte Carlo errors, effective sample sizes and classical between-chain diagnostics are null when unavailable.
@@ -23944,6 +30545,192 @@ export interface TransferSpec {
   variance: number;
 }
 /**
+ * Pair an equation with a scalar variable for complementarity.
+ *
+ * With the variable at its lower bound, the equation residual must be
+ * nonnegative. At the upper bound it must be nonpositive. Interior values
+ * require a zero residual. Distinct bounds use distinct equations and variables.
+ */
+export interface TransitionBound {
+  /**
+   * Residual label, for example an interest-rate rule in actual-minus-shadow units.
+   */
+  equation: string;
+  /**
+   * Inclusive floor in levels. Omit for no floor.
+   */
+  lower?: number | null;
+  /**
+   * Inclusive ceiling in levels. Omit for no ceiling.
+   */
+  upper?: number | null;
+  /**
+   * Variable name on the model axis.
+   */
+  variable: string;
+}
+/**
+ * Transition path, binding dates, equation errors and constraint multipliers.
+ */
+export interface TransitionFit {
+  /**
+   * Binding dates including weak equalities, one list per bound.
+   */
+  active_dates: number[][];
+  /**
+   * Raw residuals less lower multipliers plus upper multipliers in equation order.
+   */
+  adjusted_residuals: number[][];
+  /**
+   * Pair labels for the multiplier and binding-date axes.
+   */
+  bounds: TransitionBound[];
+  /**
+   * Largest absolute bound violation or complementary slackness product.
+   */
+  complementarity_error: number;
+  /**
+   * Dates numbered from zero.
+   */
+  dates: number[];
+  /**
+   * Equation columns in residual order.
+   */
+  equations: string[];
+  /**
+   * Realized innovation values by date and shock.
+   */
+  innovations: number[][];
+  /**
+   * Total regime solves or Newton updates across all information sets.
+   */
+  iterations: number;
+  /**
+   * Next-period levels anticipated at each decision, before subsequent surprises.
+   */
+  leads: number[][];
+  /**
+   * Nonnegative multipliers in residual units, date by bound.
+   */
+  lower_multipliers: number[][];
+  /**
+   * Maximum of adjusted, projected, complementarity and boundary errors.
+   */
+  max_error: number;
+  /**
+   * Solver and interpretation of residuals.
+   */
+  method: TransitionMethod;
+  /**
+   * Realized levels by date and variable.
+   */
+  path: number[][];
+  /**
+   * Raw equation values at decision-time leads. OccBin uses linearized equations.
+   */
+  residuals: number[][];
+  /**
+   * Innovation columns in declaration order.
+   */
+  shocks: string[];
+  /**
+   * Last anticipated lead, at the first date outside the reported path.
+   */
+  terminal: number[];
+  /**
+   * Largest terminal departure from the reference steady state, in levels.
+   */
+  terminal_distance: number;
+  /**
+   * Largest absolute departure of a terminal lead from its boundary equation.
+   */
+  terminal_error: number;
+  /**
+   * Nonnegative multipliers in residual units, date by bound.
+   */
+  upper_multipliers: number[][];
+  /**
+   * Level columns in the model's solution order.
+   */
+  variables: string[];
+  /**
+   * Forecast origin used for each realized date.
+   */
+  vintages: number[];
+}
+/**
+ * One addition to a dated innovation, in the model's declared shock units.
+ */
+export interface TransitionShock {
+  /**
+   * First date on which this addition is known, no later than impact.
+   */
+  announced: number;
+  /**
+   * Zero-based impact date strictly inside the path horizon.
+   */
+  date: number;
+  /**
+   * Label on the model's innovation axis.
+   */
+  shock: string;
+  /**
+   * Signed increment. Additions on the same date accumulate.
+   */
+  value: number;
+}
+/**
+ * Dated shocks and information, terminal conditions and occasionally binding constraints.
+ */
+export interface TransitionSpec {
+  /**
+   * Equation-variable pairs, empty for unconstrained perfect foresight.
+   */
+  bounds?: TransitionBound[];
+  /**
+   * Optional nonlinear starting levels, by date then variable. Defaults to steady state.
+   */
+  guess?: number[][] | null;
+  /**
+   * Positive number of solved dates. Excludes the two boundary dates.
+   */
+  horizon: number;
+  /**
+   * Lag immediately before date zero, in model levels. Defaults to steady state.
+   */
+  initial?: number[] | null;
+  /**
+   * Maximum Newton updates or regime solves per information vintage, default 100.
+   */
+  max_iterations?: number;
+  /**
+   * Choice of first-order regime switching or nonlinear transition.
+   */
+  method: TransitionMethod;
+  /**
+   * Checked model supplying the reference steady state and local derivatives.
+   */
+  model: StructuralModelSpec;
+  /**
+   * Required consecutive slack periods ending at the last date, default one
+   * under OccBin and zero otherwise. OccBin requires at least one.
+   */
+  return_to_slack?: number | null;
+  /**
+   * Innovations with explicit information dates. Omission means no shocks.
+   */
+  shocks?: TransitionShock[];
+  /**
+   * Fixed lead after the last date. Omission uses the stable slack policy
+   * under OccBin and the steady state under nonlinear methods.
+   */
+  terminal?: number[] | null;
+  /**
+   * Absolute tolerance on equation, feasibility and complementarity errors.
+   */
+  tolerance?: number;
+}
+/**
  * Gaussian random walks centered initially on the training fit.
  */
 export interface TvpDrift {
@@ -24229,6 +31016,406 @@ export interface TvpVolatility {
    * log variance innovation variance, with prior mean sigma². Null fixes sigma.
    */
   sigma_df?: number | null;
+}
+/**
+ * Unit zero-coupon claims at x = h = 0 with future shocks still priced.
+ */
+export interface UtilityCurve {
+  /**
+   * Annualized physical expected average of the future one-period log rates.
+   */
+  expected_rates: number[];
+  /**
+   * Prices today in units of the payoff currency for maturities 1 through periods.
+   */
+  prices: number[];
+  /**
+   * Yield less expected average short rate, in annual decimal units.
+   */
+  term_premia: number[];
+  /**
+   * Continuously compounded annual decimal yields in increasing maturity order.
+   */
+  yields: number[];
+}
+/**
+ * Continuation values, stochastic discount factors, real and nominal prices and premia.
+ */
+export interface UtilityFit {
+  /**
+   * Certainty equivalents of next V divided by current C, in the same state order.
+   */
+  certainty_equivalents: number[];
+  /**
+   * Steady-state V/C when all future shocks are disabled.
+   */
+  deterministic_value: number;
+  /**
+   * Increasing grid of expected growth deviations x.
+   */
+  growth_grid: number[];
+  /**
+   * Number of simultaneous log value updates completed.
+   */
+  iterations: number;
+  /**
+   * Joint quadrature outcomes at x = h = 0, inflation varying fastest.
+   */
+  kernel: UtilityKernel[];
+  /**
+   * One-period conditional asset moments at the risky steady state.
+   */
+  moments: UtilityMoments;
+  /**
+   * Claims paying one unit of currency at maturity.
+   */
+  nominal: UtilityCurve;
+  /**
+   * Maximum absolute relative bond recursion error over both grids and all maturities.
+   */
+  pricing_residual: number;
+  /**
+   * Claims paying one unit of consumption at maturity.
+   */
+  real: UtilityCurve;
+  /**
+   * Maximum absolute log utility fixed-point discrepancy on the grid.
+   */
+  residual: number;
+  /**
+   * V/C at x = h = 0 when agents price future uncertainty.
+   */
+  risky_value: number;
+  /**
+   * Normalized continuation values V/C, flattened with x varying fastest.
+   */
+  values: number[];
+  /**
+   * Increasing grid of volatility indices h.
+   */
+  volatility_grid: number[];
+}
+/**
+ * A Gaussian quadrature outcome at the risky steady state, before weighting.
+ */
+export interface UtilityKernel {
+  /**
+   * Standard-normal innovation to realized consumption growth.
+   */
+  growth: number;
+  /**
+   * Independent standard-normal inflation innovation.
+   */
+  inflation: number;
+  /**
+   * Standard-normal innovation to expected growth.
+   */
+  news: number;
+  /**
+   * Real discount factor divided by gross inflation.
+   */
+  nominal: number;
+  /**
+   * Real one-period stochastic discount factor.
+   */
+  real: number;
+  /**
+   * Standard-normal log volatility innovation, zero for constant volatility.
+   */
+  volatility: number;
+  /**
+   * Joint physical probability of the four nodes.
+   */
+  weight: number;
+}
+/**
+ * Conditional one-period moments at the risky steady state, without annualization.
+ */
+export interface UtilityMoments {
+  /**
+   * Expected simple return less the real risk-free rate.
+   */
+  equity_premium: number;
+  /**
+   * Price of gross consumption growth raised to leverage.
+   */
+  equity_price: number;
+  /**
+   * Expected simple real return on that one-period claim.
+   */
+  equity_return: number;
+  /**
+   * Population standard deviation of the simple equity return.
+   */
+  equity_std: number;
+  /**
+   * Standard deviation of the real discount factor divided by its mean.
+   */
+  hansen_jagannathan_bound: number;
+  /**
+   * Simple real risk-free rate in decimal units.
+   */
+  risk_free: number;
+  /**
+   * Expected real stochastic discount factor.
+   */
+  sdf_mean: number;
+  /**
+   * Population standard deviation of the real stochastic discount factor.
+   */
+  sdf_std: number;
+  /**
+   * One-period equity premium divided by its standard deviation, absent at zero risk.
+   */
+  sharpe_ratio?: number | null;
+}
+/**
+ * Growth, inflation and risk preferences with quadrature nodes and maturity horizon.
+ */
+export interface UtilitySpec {
+  /**
+   * Positive number of periods per year for continuously compounded yield quotes.
+   */
+  annualization: number;
+  /**
+   * Subjective discount factor per period, strictly between zero and one.
+   */
+  discount: number;
+  /**
+   * Positive elasticity of intertemporal substitution. One gives a log time aggregator.
+   */
+  elasticity: number;
+  /**
+   * Odd number of x nodes, at least three with news and exactly one without.
+   */
+  growth_points: number;
+  /**
+   * Nonnegative baseline standard deviation of transitory log consumption growth.
+   */
+  growth_volatility: number;
+  /**
+   * Mean log price growth per period at x = 0.
+   */
+  inflation: number;
+  /**
+   * Signed log inflation response to a unit transitory growth shock z.
+   */
+  inflation_growth: number;
+  /**
+   * Signed loading on the expected growth deviation x.
+   */
+  inflation_loading: number;
+  /**
+   * Signed log inflation response to a unit growth news shock e.
+   */
+  inflation_news: number;
+  /**
+   * Nonnegative standard deviation of independent log inflation shocks.
+   */
+  inflation_volatility: number;
+  /**
+   * Exponent on gross consumption growth in the one-period real equity payoff.
+   */
+  leverage: number;
+  /**
+   * Positive maximum number of value updates before reporting nonconvergence.
+   */
+  max_iterations: number;
+  /**
+   * Mean log consumption growth per period when x is zero.
+   */
+  mean_growth: number;
+  /**
+   * Nonnegative baseline innovation standard deviation of x.
+   */
+  news_volatility: number;
+  /**
+   * Positive maximum maturity in model periods, including all shorter maturities.
+   */
+  periods: number;
+  /**
+   * Persistence of expected growth deviation x, strictly between −1 and 1.
+   */
+  persistence: number;
+  /**
+   * Standard-normal Gauss–Hermite order per shock, one of 5, 7, 10, 15, 20.
+   */
+  quadrature: number;
+  /**
+   * Positive relative risk aversion. One gives geometric certainty equivalents.
+   */
+  risk_aversion: number;
+  /**
+   * Positive absolute tolerance on the maximum log utility recursion residual.
+   */
+  tolerance: number;
+  /**
+   * Optional persistent volatility process. Omit for constant standard deviations.
+   */
+  volatility?: UtilityVolatility | null;
+}
+/**
+ * AR(1) volatility index h. The standard deviations of both growth shocks
+ * are multiplied by exp(tanh(h)), retaining finite Gaussian growth moments.
+ */
+export interface UtilityVolatility {
+  /**
+   * Positive per-period standard deviation of the independent index innovation.
+   */
+  innovation: number;
+  /**
+   * One-period autoregressive coefficient of h, strictly between −1 and 1.
+   */
+  persistence: number;
+  /**
+   * Odd number of evenly spaced volatility nodes, at least three.
+   */
+  points: number;
+}
+/**
+ * Nine value-chain components, sector contributions and participation shares.
+ */
+export interface ValueChainFit {
+  /**
+   * Export industries in input order. Each row reconciles to sector exports.
+   */
+  by_sector: ValueChainSector[];
+  /**
+   * Domestic content divided by gross exports.
+   */
+  dc_share?: number | null;
+  /**
+   * Domestic content of exports, including returned value and term six.
+   */
+  domestic_content: number;
+  /**
+   * Domestic value absorbed abroad, terms one through three.
+   */
+  dva: number;
+  /**
+   * Exporting region selected by the caller.
+   */
+  exporter: string;
+  /**
+   * Foreign value added, terms seven and eight.
+   */
+  fva: number;
+  /**
+   * Intermediate and final exports of this region.
+   */
+  gross_exports: number;
+  /**
+   * Table units, valuation basis, source and reporting year.
+   */
+  metadata: IoMetadata;
+  /**
+   * Sum of forward and backward participation shares. Can exceed one.
+   */
+  participation?: number | null;
+  /**
+   * Pure double counting, terms six and nine.
+   */
+  pdc: number;
+  /**
+   * Domestic value returning for local absorption, terms four and five.
+   */
+  rdv: number;
+  /**
+   * KWW terms in equation (36) order. Domestic exports of finals, inputs
+   * absorbed by the importer and inputs absorbed by third regions, then
+   * domestic content returning via final and intermediate imports, domestic
+   * double counting, foreign value in final and intermediate exports, and
+   * foreign double counting.
+   *
+   * @minItems 9
+   * @maxItems 9
+   */
+  terms: [number, number, number, number, number, number, number, number, number];
+  /**
+   * Domestic value absorbed abroad divided by gross exports.
+   */
+  vax_ratio?: number | null;
+  /**
+   * Backward vertical specialization, foreign content including term nine.
+   */
+  vs: number;
+  /**
+   * Forward specialization, domestic content embodied in other regions' exports.
+   */
+  vs1: number;
+  /**
+   * Forward specialization divided by gross exports.
+   */
+  vs1_share?: number | null;
+  /**
+   * Backward specialization divided by gross exports.
+   */
+  vs_share?: number | null;
+  /**
+   * Cross-border sales summed over all regions.
+   */
+  world_exports: number;
+}
+/**
+ * Contributions in table units for a single exporting industry.
+ */
+export interface ValueChainSector {
+  /**
+   * Domestic content including returned and repeated domestic value.
+   */
+  domestic_content: number;
+  /**
+   * Domestic value added absorbed abroad.
+   */
+  dva: number;
+  /**
+   * Foreign value added excluding foreign double counting.
+   */
+  fva: number;
+  /**
+   * Cross-border intermediate and final sales.
+   */
+  gross_exports: number;
+  /**
+   * Industry label within the selected exporting region.
+   */
+  industry: string;
+  /**
+   * Domestic and foreign pure double counting.
+   */
+  pdc: number;
+  /**
+   * Domestic value added returned for home absorption.
+   */
+  rdv: number;
+  /**
+   * Contributions to the nine terms in the order of [`ValueChainFit::terms`].
+   *
+   * @minItems 9
+   * @maxItems 9
+   */
+  terms: [number, number, number, number, number, number, number, number, number];
+  /**
+   * Foreign content of these exports, including foreign double counting.
+   */
+  vs: number;
+  /**
+   * Home value first crossing the border here and embodied in foreign exports.
+   */
+  vs1: number;
+}
+/**
+ * Multi-region supply and use flows and the exporter to decompose.
+ */
+export interface ValueChainSpec {
+  /**
+   * Exact production region label. A region with zero exports is allowed.
+   */
+  exporter: string;
+  /**
+   * Supplier rows, purchaser columns and final sales by destination and use.
+   */
+  table: RegionalTable;
 }
 /**
  * OLS fit and common-window lag scores, Gaussian likelihood, corrected innovation covariance, companion roots, residual diagnostics and requested paths. Bootstrap uses centered joint innovations and bias-corrected refits. Conditions use fixed fitted coefficients and Gaussian shocks. Paths follow step then series order and report accepted simulations. Infeasible targets and exhausted simulation budgets raise errors.

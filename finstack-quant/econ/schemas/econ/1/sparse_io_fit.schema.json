@@ -1,0 +1,151 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_io_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Selected production requirements, residuals and workspace diagnostics.",
+  "examples": [
+    {
+      "block_size": 1,
+      "columns": [
+        0
+      ],
+      "dual_aggregation": false,
+      "factor_bytes": 1664,
+      "factor_nonzeros": 4,
+      "fill_nonzeros": 0,
+      "groups": [
+        "total"
+      ],
+      "residuals": [
+        9.71445146547e-17
+      ],
+      "sectors": [
+        "A",
+        "B"
+      ],
+      "totals": [
+        [
+          1.53846153846
+        ]
+      ],
+      "transpose": false,
+      "values": [
+        [
+          1.28205128205,
+          0.25641025641
+        ]
+      ],
+      "workspace_bytes": 10432
+    }
+  ],
+  "properties": {
+    "block_size": {
+      "description": "Maximum number of right-hand sides solved together.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "columns": {
+      "description": "Shock indices in request order.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "dual_aggregation": {
+      "description": "True when grouped responses were computed using adjoint indicator solves.",
+      "type": "boolean"
+    },
+    "factor_bytes": {
+      "description": "Conservative storage charge for LU rows and entries, in bytes.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "factor_nonzeros": {
+      "description": "Stored combined LU entries including the diagonal.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fill_nonzeros": {
+      "description": "Entries created during elimination beyond the pattern of I−A.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "groups": {
+      "description": "Group axis in first appearance order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Maximum absolute equation error per solved right-hand side, by group\nfor adjoint aggregation and by requested column otherwise.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sectors": {
+      "description": "Sector axis in input order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "totals": {
+      "description": "Sums of sector responses by requested column then group.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "transpose": {
+      "description": "Whether the requested inverse is the price dual.",
+      "type": "boolean"
+    },
+    "values": {
+      "description": "Unit response by requested column then affected sector. Empty for aggregate-only requests.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "workspace_bytes": {
+      "description": "Conservative live workspace charge including host copies, in bytes.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "sectors",
+    "columns",
+    "transpose",
+    "values",
+    "groups",
+    "totals",
+    "dual_aggregation",
+    "residuals",
+    "block_size",
+    "factor_nonzeros",
+    "fill_nonzeros",
+    "factor_bytes",
+    "workspace_bytes"
+  ],
+  "title": "SparseIoFit",
+  "type": "object"
+}

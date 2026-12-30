@@ -1,0 +1,345 @@
+{
+  "$defs": {
+    "PolicyMethod": {
+      "description": "Solution method for the first-order rational expectations system.",
+      "oneOf": [
+        {
+          "const": "klein",
+          "description": "Infer the policy from the stable right deflating subspace.",
+          "type": "string"
+        },
+        {
+          "const": "sims",
+          "description": "Impose the unstable left-coordinate restrictions on forecast errors.",
+          "type": "string"
+        },
+        {
+          "const": "blanchard_kahn",
+          "description": "Suppress unstable coordinates by solving for the jump variables.",
+          "type": "string"
+        }
+      ]
+    },
+    "PolicyRoot": {
+      "additionalProperties": false,
+      "description": "Generalized root of the transition pencil, listed in stable-first order.",
+      "properties": {
+        "imaginary": {
+          "description": "Signed imaginary part, absent at infinity.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "modulus": {
+          "description": "Absolute value per model period, absent at infinity.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "real": {
+          "description": "Real part, absent at infinity.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PolicyStatus": {
+      "description": "Classification of the bounded equilibrium conditional on arbitrary lagged states.",
+      "oneOf": [
+        {
+          "const": "unique",
+          "description": "Unique stationary policy.",
+          "type": "string"
+        },
+        {
+          "const": "marginal",
+          "description": "A unique graph exists but contains a unit root.",
+          "type": "string"
+        },
+        {
+          "const": "indeterminate",
+          "description": "Stable degrees of freedom remain after fixing the lagged states.",
+          "type": "string"
+        },
+        {
+          "const": "no_solution",
+          "description": "The admissible subspace fails to span all initial states or innovations.",
+          "type": "string"
+        },
+        {
+          "const": "singular_pencil",
+          "description": "No regular pencil could be identified at numerical precision.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/policy_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Determinacy and conditioning diagnostics with transition and impact on a unique solution.",
+  "examples": [
+    {
+      "anticipation": [
+        0.0
+      ],
+      "coincident_zero": 0,
+      "exists": true,
+      "expectational_rank": 1,
+      "impact": [
+        0.3
+      ],
+      "infinite": 1,
+      "levels": [
+        0.0
+      ],
+      "method": "klein",
+      "near_boundary": 0,
+      "rank": 1,
+      "reduced_order": 2,
+      "residual": 1.28102656688e-16,
+      "roots": [
+        {
+          "imaginary": 0.0,
+          "modulus": 0.8,
+          "real": 0.8
+        },
+        {
+          "imaginary": null,
+          "modulus": null,
+          "real": null
+        }
+      ],
+      "schur_residual": 4.83934996913e-16,
+      "shocks": [
+        "e"
+      ],
+      "stable": 1,
+      "stable_projector": [
+        0.609756097561,
+        0.487804878049,
+        0.487804878049,
+        0.390243902439
+      ],
+      "states": [
+        0
+      ],
+      "stationary": true,
+      "status": "unique",
+      "transition": [
+        0.8
+      ],
+      "unique": true,
+      "unit": 0,
+      "unstable": 0,
+      "variables": [
+        "x"
+      ]
+    }
+  ],
+  "properties": {
+    "anticipation": {
+      "description": "n by n propagation of anticipated future deviations, row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "coincident_zero": {
+      "description": "Numerical normal-rank deficit for a singular pencil, indicating coincident zeros.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "exists": {
+      "description": "Whether all lagged states and innovation directions are admissible.",
+      "type": "boolean"
+    },
+    "expectational_rank": {
+      "description": "Rank of the forecast-error coefficients in the explosive restrictions.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "impact": {
+      "description": "Unique n by k impact on the declared innovations, row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "infinite": {
+      "description": "Number of roots at infinity, distinct from zero-over-zero pairs.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "levels": {
+      "description": "Steady-state levels in model units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/PolicyMethod",
+      "description": "Chosen graph construction."
+    },
+    "near_boundary": {
+      "description": "Number of roots within the requested sensitivity band.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "rank": {
+      "description": "Numerical rank of the admissible subspace projected onto lagged states.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "reduced_order": {
+      "description": "Dimension of the solved companion pencil, including lifted lags.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residual": {
+      "description": "Maximum normalized transition and innovation equation discrepancy.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "roots": {
+      "description": "Ordered generalized roots, empty for a singular pencil.",
+      "items": {
+        "$ref": "#/$defs/PolicyRoot"
+      },
+      "type": "array"
+    },
+    "schur_residual": {
+      "description": "Maximum normalized backward error of the generalized Schur pair.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "shocks": {
+      "description": "Innovation axis for impact columns, in declaration order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "stable": {
+      "description": "Number of finite roots strictly inside the unit disk.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "stable_projector": {
+      "description": "Real orthogonal projector onto admissible right coordinates, row-major.\nAxes are the lifted lags followed by current variables. Unreduced\nsystems append unused lags after the requested states.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "states": {
+      "description": "Zero-based model indices of lagged variables in the requested order.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "stationary": {
+      "description": "Whether a unique policy has all its roots strictly inside the unit disk.",
+      "type": "boolean"
+    },
+    "status": {
+      "$ref": "#/$defs/PolicyStatus",
+      "description": "Classification of the generalized eigenvalue and rank conditions."
+    },
+    "transition": {
+      "description": "Unique n by n transition on deviations, row-major, including zero lag columns.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "unique": {
+      "description": "Whether the equilibrium graph is uniquely pinned down.",
+      "type": "boolean"
+    },
+    "unit": {
+      "description": "Numerically unit-modulus roots retained for marginal solutions.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "unstable": {
+      "description": "Number of finite roots strictly outside the unit disk.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "variables": {
+      "description": "Variable axis for levels, transition rows and columns, and impact rows.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "variables",
+    "shocks",
+    "levels",
+    "method",
+    "states",
+    "status",
+    "exists",
+    "unique",
+    "stationary",
+    "reduced_order",
+    "roots",
+    "stable",
+    "unstable",
+    "infinite",
+    "coincident_zero",
+    "unit",
+    "near_boundary",
+    "rank",
+    "expectational_rank"
+  ],
+  "title": "PolicyFit",
+  "type": "object"
+}

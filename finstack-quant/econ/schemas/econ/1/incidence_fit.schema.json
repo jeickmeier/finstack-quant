@@ -1,0 +1,427 @@
+{
+  "$defs": {
+    "IncidenceCurve": {
+      "additionalProperties": false,
+      "description": "One point on a proportional shock path, relative to the unshocked benchmark.",
+      "properties": {
+        "exact": {
+          "description": "Solved log real GDP change.",
+          "format": "double",
+          "type": "number"
+        },
+        "linear": {
+          "description": "First-order log real GDP change.",
+          "format": "double",
+          "type": "number"
+        },
+        "quadratic": {
+          "description": "Second-order log real GDP change including the linear term.",
+          "format": "double",
+          "type": "number"
+        },
+        "scale": {
+          "description": "Multiplier applied to every supplied log shock.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "scale",
+        "linear",
+        "quadratic",
+        "exact"
+      ],
+      "type": "object"
+    },
+    "NetworkAdjustment": {
+      "additionalProperties": false,
+      "description": "Negative input flow removed by explicit request.",
+      "properties": {
+        "original": {
+          "description": "Signed original flow in benchmark monetary units, replaced by zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "purchaser": {
+          "description": "Intermediate user, absent for a final sale.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "supplier": {
+          "description": "Sector selling the input.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "supplier",
+        "original"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/incidence_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Domar weights, local responses, exact shock paths and welfare gaps.",
+  "examples": [
+    {
+      "adjustments": [],
+      "allocative": 0.0,
+      "central_curvature": 3.55753837847e-11,
+      "central_hessian": null,
+      "central_linear": 0.0953101798043,
+      "cost_domar": [
+        1.0
+      ],
+      "curvature": 0.0,
+      "curves": [
+        {
+          "exact": 0.0,
+          "linear": 0.0,
+          "quadratic": 0.0,
+          "scale": 0.0
+        },
+        {
+          "exact": 0.0476550899022,
+          "linear": 0.0476550899022,
+          "quadratic": 0.0476550899022,
+          "scale": 0.5
+        },
+        {
+          "exact": 0.0953101798043,
+          "linear": 0.0953101798043,
+          "quadratic": 0.0953101798043,
+          "scale": 1.0
+        }
+      ],
+      "efficient_output": 100.0,
+      "exact": 0.0953101798043,
+      "factor_effects": [
+        0.0
+      ],
+      "factor_incidence": [
+        0.0
+      ],
+      "factor_weights": [
+        1.0
+      ],
+      "factors": [
+        "primary"
+      ],
+      "full_hessian": null,
+      "goods_incidence": [
+        -0.0953101798043
+      ],
+      "gradient": null,
+      "harberger": 0.0,
+      "hulten": 0.0953101798043,
+      "linear": 0.0953101798043,
+      "markup_effects": [
+        0.0
+      ],
+      "observed_output": 100.0,
+      "observed_wedge_curvature": 0.0,
+      "output_gap": 0.0,
+      "price_jacobian": null,
+      "quadratic": 0.0953101798043,
+      "removal_linear": 0.0,
+      "revenue_domar": [
+        1.0
+      ],
+      "sales_incidence": [
+        0.0
+      ],
+      "sectors": [
+        "A"
+      ],
+      "supply": [
+        0.0
+      ],
+      "technology": [
+        0.0953101798043
+      ],
+      "wage_jacobian": null
+    }
+  ],
+  "properties": {
+    "adjustments": {
+      "description": "Negative flows removed once from the shared benchmark before calibration.",
+      "items": {
+        "$ref": "#/$defs/NetworkAdjustment"
+      },
+      "type": "array"
+    },
+    "allocative": {
+      "description": "Sum of markup and factor-payment contributions.",
+      "format": "double",
+      "type": "number"
+    },
+    "central_curvature": {
+      "description": "Centered second difference from independent equilibrium solutions.",
+      "format": "double",
+      "type": "number"
+    },
+    "central_hessian": {
+      "description": "Centered equilibrium second differences in the same order as the analytical Hessian.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "central_linear": {
+      "description": "Centered first difference from independent equilibrium solutions.",
+      "format": "double",
+      "type": "number"
+    },
+    "cost_domar": {
+      "description": "Final expenditure shares propagated through cost shares.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "curvature": {
+      "description": "Implicit second derivative along that direction.",
+      "format": "double",
+      "type": "number"
+    },
+    "curves": {
+      "description": "Shock comparisons in supplied scale order.",
+      "items": {
+        "$ref": "#/$defs/IncidenceCurve"
+      },
+      "type": "array"
+    },
+    "efficient_output": {
+      "description": "Real GDP after removing all benchmark markups at fixed resources.",
+      "format": "double",
+      "type": "number"
+    },
+    "exact": {
+      "description": "Solved log real GDP change at unit shock scale.",
+      "format": "double",
+      "type": "number"
+    },
+    "factor_effects": {
+      "description": "Negative log factor payment changes weighted by cost exposure.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "factor_incidence": {
+      "description": "Directional log wage responses.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "factor_weights": {
+      "description": "Cost-weighted primary input exposure by factor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "factors": {
+      "description": "Factor labels in payment order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "full_hessian": {
+      "description": "Symmetric log real GDP Hessian in primitive order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "goods_incidence": {
+      "description": "Directional log sector price responses.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "gradient": {
+      "description": "Log real GDP gradient in primitive order when full is requested.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "harberger": {
+      "description": "Negative half of the efficient-point curvature along benchmark log wedges.",
+      "format": "double",
+      "type": "number"
+    },
+    "hulten": {
+      "description": "Direct technology and factor supply terms at benchmark cost weights.",
+      "format": "double",
+      "type": "number"
+    },
+    "linear": {
+      "description": "Implicit first derivative of log real GDP along the requested direction.",
+      "format": "double",
+      "type": "number"
+    },
+    "markup_effects": {
+      "description": "Negative log markup contributions weighted by cost exposure.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "observed_output": {
+      "description": "Observed benchmark real GDP in table units.",
+      "format": "double",
+      "type": "number"
+    },
+    "observed_wedge_curvature": {
+      "description": "Log output curvature at observed markups in the benchmark log wedge direction.",
+      "format": "double",
+      "type": "number"
+    },
+    "output_gap": {
+      "description": "Log efficient minus log observed output.",
+      "format": "double",
+      "type": "number"
+    },
+    "price_jacobian": {
+      "description": "Log price Jacobian, sectors by primitives, when full is requested.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "quadratic": {
+      "description": "Second-order log real GDP response at unit shock scale.",
+      "format": "double",
+      "type": "number"
+    },
+    "removal_linear": {
+      "description": "Log output derivative at observed markups toward unit markups.",
+      "format": "double",
+      "type": "number"
+    },
+    "revenue_domar": {
+      "description": "Gross sector sales divided by nominal GDP.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sales_incidence": {
+      "description": "Directional changes in sales as fractions of GDP.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sectors": {
+      "description": "Producing sector labels in table order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "supply": {
+      "description": "Cost-weighted endowment contributions by factor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "technology": {
+      "description": "Cost-weighted technology contributions by sector.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "wage_jacobian": {
+      "description": "Log wage Jacobian, factors by primitives, when full is requested.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "sectors",
+    "factors",
+    "adjustments",
+    "revenue_domar",
+    "cost_domar",
+    "factor_weights",
+    "goods_incidence",
+    "factor_incidence",
+    "sales_incidence",
+    "technology",
+    "supply",
+    "markup_effects",
+    "factor_effects",
+    "hulten",
+    "allocative",
+    "linear",
+    "curvature",
+    "quadratic",
+    "exact",
+    "central_linear",
+    "central_curvature",
+    "observed_output",
+    "efficient_output",
+    "output_gap",
+    "harberger",
+    "observed_wedge_curvature",
+    "removal_linear",
+    "curves"
+  ],
+  "title": "IncidenceFit",
+  "type": "object"
+}

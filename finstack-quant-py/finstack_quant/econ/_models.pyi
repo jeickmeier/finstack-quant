@@ -414,16 +414,24 @@ def leontief(
     ----------
     spec : IoSpec
         Supply unique sector labels, nonnegative transactions in supplier rows and purchaser
-        columns, and final demand in matching units. Optional shocks use sector order or
-        labels. Cost and tax changes are decimal wedges per output unit. Omitted shocks are
-        zero.
+        columns, and nonnegative final demand in matching monetary units. Omit output and
+        value_added to derive both from these flows. Supply demand changes in table units
+        by sector order or label. A fixed output change replaces that sector's demand
+        equation. Cost and tax changes are additive decimal wedges per output unit, so
+        0.01 adds one percentage point. Omitted shocks are zero. Inactive sectors require
+        zero flows and shocks.
 
     Returns
     -------
     IoFit
-        Dictionary with baseline output in sector order, quantity and price changes, inverses
-        and network measures. Household, income, employment and extraction results depend on
-        the supplied scenarios and data.
+        Baseline accounts, quantity responses and inverses in sector order.
+        leontief_price_change and ghosh_price_change report decimal changes from unit
+        prices under the cost and allocation models respectively. ghosh_value_change
+        reports cost pass-through in table units. In the network dictionary, domar_weights
+        divide each sector's sales by aggregate value added. Their sum of squares,
+        domar_concentration, can exceed one. downstreamness gives the open output
+        multipliers, zero for inactive sectors. Household, income, employment and extraction
+        results depend on the supplied scenarios and data.
 
     Raises
     ------
@@ -447,9 +455,12 @@ def leontief(
     ...     "transactions": [[20, 5], [20, 0]],
     ...     "final_demand": [75, 30],
     ...     "demand_shock": [7.8, 0],
+    ...     "cost_shock": [0.078, 0],
     ... }
     >>> import numpy as np
-    >>> np.testing.assert_allclose(econ.leontief(spec)["output_change"], [10.0, 2.0], atol=1e-10, rtol=0)
+    >>> fit = econ.leontief(spec)
+    >>> np.testing.assert_allclose(fit["output_change"], [10.0, 2.0], atol=1e-10, rtol=0)
+    >>> np.testing.assert_allclose(fit["ghosh_price_change"], [0.10, 0.04], atol=1e-10, rtol=0)
     """
     ...
 
@@ -461,23 +472,29 @@ def balance(
     Parameters
     ----------
     spec : BalanceSpec
-        Supply sector labels, a transaction matrix and target row and column totals or
-        account data. Use ras for nonnegative transactions and gras for signed entries.
-        An optional tolerance and iteration limit control convergence.
+        Supply supplier labels, a transaction matrix and either row and column totals
+        or fixed output, final sales and primary inputs in common monetary units.
+        Purchaser labels default to the supplier order. Use ras (default) for
+        nonnegative transactions or gras for signed entries. Both preserve structural
+        zeros. Relative tolerance must lie in (0, 1) and defaults to 1e-10.
+        The positive iteration limit defaults to 1,000 row and column sweeps.
 
     Returns
     -------
     BalanceFit
-        Dictionary with adjusted transactions in input order, row and column factors,
-        remaining margin differences and the number of iterations.
+        Adjusted transactions and cell changes in input order and table units,
+        row and column factors, remaining margin differences and iteration count.
+        With fixed accounts, table contains an IoSpec with the balanced transactions
+        and supplied margins. With direct row and column targets, table is None.
+        Signed flows remain subject to the validation rules of the next analysis.
 
     Raises
     ------
     TypeError
         An argument has an incompatible container or element type.
     ValueError
-        Margins are incompatible, dimensions disagree, support is insufficient or the
-        method does not allow the supplied signs.
+        Margins are incompatible within a connected block of nonzero flows,
+        dimensions disagree, support is insufficient or the method rejects the signs.
     RuntimeError
         The numerical procedure fails or a result cannot be represented.
 
@@ -605,13 +622,15 @@ def bellman(
         State and action labels, rewards and feasibility in state then action order,
         transition probabilities in state, action, next-state order, discount in [0, 1),
         method, positive tolerance and iteration limit. Flatten arrays by row and set
-        infeasible probability rows to zero. Choose value_iteration or policy_iteration.
+        infeasible probability rows to zero. Choose value_iteration, policy_iteration
+        or anderson. The last accelerates value iteration using up to five recent
+        update differences and accepts extrapolation only if the residual improves.
 
     Returns
     -------
     BellmanFit
         Dictionary of values and zero-based optimal action indices by state, the policy
-        transition matrix, iteration count and Bellman residual.
+        transition matrix, selected method, iteration count and Bellman residual.
 
     Raises
     ------

@@ -1,0 +1,344 @@
+{
+  "$defs": {
+    "MinimumBound": {
+      "additionalProperties": false,
+      "description": "A closed interval on a single decision variable.",
+      "properties": {
+        "lower": {
+          "description": "Inclusive lower limit in variable units. Omit for no floor.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Inclusive upper limit in variable units. Omit for no ceiling.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "variable": {
+          "description": "Exact decision variable name, at most once per problem.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable"
+      ],
+      "type": "object"
+    },
+    "MinimumConstraint": {
+      "additionalProperties": false,
+      "description": "A closed interval or equality on a scalar nonlinear function.",
+      "properties": {
+        "formula": {
+          "description": "Scalar postfix expression in the optimization variables.",
+          "items": {
+            "$ref": "#/$defs/ModelOp"
+          },
+          "type": "array"
+        },
+        "label": {
+          "description": "Unique constraint identifier.",
+          "type": "string"
+        },
+        "lower": {
+          "description": "Inclusive lower limit in expression units. Omit for no floor.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Inclusive upper limit in expression units. Equal limits give an equality.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "formula"
+      ],
+      "type": "object"
+    },
+    "ModelOp": {
+      "description": "Postfix scalar operations. Binary operators consume the left operand\nfollowed by the right. A complete formula leaves exactly one value.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Finite real constant.",
+          "properties": {
+            "constant": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "constant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Value of a declared parameter.",
+          "properties": {
+            "parameter": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "parameter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous variable at t−1.",
+          "properties": {
+            "lag": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lag"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous variable at t.",
+          "properties": {
+            "current": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "current"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous variable at t+1, evaluated at the supplied continuation.",
+          "properties": {
+            "lead": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lead"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Innovation at t.",
+          "properties": {
+            "shock": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "shock"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Point on a named quadrature grid, scoped by Integrate.",
+          "properties": {
+            "point": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "add",
+          "description": "Sum.",
+          "type": "string"
+        },
+        {
+          "const": "sub",
+          "description": "Left minus right.",
+          "type": "string"
+        },
+        {
+          "const": "mul",
+          "description": "Product.",
+          "type": "string"
+        },
+        {
+          "const": "div",
+          "description": "Left divided by nonzero right.",
+          "type": "string"
+        },
+        {
+          "const": "neg",
+          "description": "Change sign.",
+          "type": "string"
+        },
+        {
+          "const": "log",
+          "description": "Natural logarithm of a positive argument.",
+          "type": "string"
+        },
+        {
+          "const": "exp",
+          "description": "Natural exponential.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Raise the argument to a finite constant power.",
+          "properties": {
+            "pow": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "pow"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrate the preceding expression on a declared probability grid.",
+          "properties": {
+            "integrate": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "integrate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional expectation under a declared information set. The\nbuilt-in \"public\" conditions on all supplied shocks and continuations.",
+          "properties": {
+            "expect": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "expect"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/minimum_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Typed objective and constraint expressions with initial levels and bounds.",
+  "examples": [
+    {
+      "bounds": [
+        {
+          "lower": 0.0,
+          "upper": null,
+          "variable": "x"
+        }
+      ],
+      "constraints": [],
+      "initial": [
+        1.0
+      ],
+      "max_iterations": 100,
+      "objective": [
+        {
+          "current": "x"
+        },
+        {
+          "constant": 2.0
+        },
+        "add",
+        {
+          "pow": 2.0
+        },
+        {
+          "constant": 0.5
+        },
+        "mul"
+      ],
+      "tolerance": 1e-8,
+      "variables": [
+        "x"
+      ]
+    }
+  ],
+  "properties": {
+    "bounds": {
+      "default": [],
+      "description": "Optional variable intervals, default none.",
+      "items": {
+        "$ref": "#/$defs/MinimumBound"
+      },
+      "type": "array"
+    },
+    "constraints": {
+      "default": [],
+      "description": "Optional nonlinear constraints, default none.",
+      "items": {
+        "$ref": "#/$defs/MinimumConstraint"
+      },
+      "type": "array"
+    },
+    "initial": {
+      "description": "Finite initial levels in variable order, inside the domain of all expressions.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "max_iterations": {
+      "default": 100,
+      "description": "Maximum sequential quadratic subproblems, default 100.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "objective": {
+      "description": "Scalar objective in postfix order.",
+      "items": {
+        "$ref": "#/$defs/ModelOp"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "default": 1e-8,
+      "description": "Absolute first-order and complementary slackness tolerance, default 1e-8.",
+      "format": "double",
+      "type": "number"
+    },
+    "variables": {
+      "description": "Nonempty distinct names fixing variable order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "variables",
+    "initial",
+    "objective"
+  ],
+  "title": "MinimumSpec",
+  "type": "object"
+}

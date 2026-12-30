@@ -3313,6 +3313,16 @@ describe the sample, null and reporting convention for each calculation.
 - Miller, R. E. and P. D. Blair (2022). [*Input–Output Analysis:
   Foundations and Extensions*, 3rd ed.](https://doi.org/10.1017/9781108676212)
   covers requirements, multipliers, price models and sector linkages.
+- [pymrio account equations](https://pymrio.readthedocs.io/en/latest/math.html)
+  distinguish embodied production flows from direct final use. See the
+  [independent physical controls](../finstack-quant/econ/tests/golden/footprint.md).
+- Koopman, Wang and Wei, [Tracing Value-Added and Double Counting in
+  Gross Exports](https://www.nber.org/papers/w18579). The [nine terms](../finstack-quant/econ/tests/golden/value_chain.md)
+  follow the working paper's equation 36.
+- Baqaee and Farhi on [nonlinear aggregation](https://www.nber.org/papers/w23145)
+  and [distorted economies](https://www.nber.org/papers/w24007). The
+  [production studies](../finstack-quant/econ/tests/golden/2026-12-29-production.md)
+  document normalization, incidence and the efficient benchmark.
 
 <a id="econ-balance"></a>
 
@@ -3371,6 +3381,41 @@ describe the sample, null and reporting convention for each calculation.
   Internal Rating Systems](https://www.bis.org/publications/studies-validation-internal-rating-systems-revised).
   Compare the ranking and calibration of predicted default probabilities
   separately. The review-capacity rule and tie order are Quant conventions.
+
+### Structural macroeconomics and policy
+
+The [method and calibration ledger](../finstack-quant/econ/tests/golden/2026-12-30-structural.md)
+links the numerical controls and implementation limits to these methods.
+
+- [Sims](https://collaborate.princeton.edu/en/publications/solving-linear-rational-expectations-models/)
+  gives existence and uniqueness conditions for linear expectations models.
+  [Fernández-Villaverde et al.](https://www.nber.org/papers/w12349)
+  relate state-space representations to shock recovery from observables.
+- [Schmitt-Grohé and Uribe](https://faculty.wcas.northwestern.edu/lchrist/papers/perturbation.pdf)
+  derive perturbations around a deterministic steady state.
+  [Recursive preferences](https://pages.stern.nyu.edu/~dbackus/GE_asset_pricing/Zin_lausanne/BRZ_returns_latest.pdf)
+  distinguish risk aversion from intertemporal substitution.
+- [Guerrieri and Iacoviello](https://www.federalreserve.gov/econres/feds/occbin-a-toolkit-for-solving-dynamic-models-with-occasionally-binding-constraints-easily.htm)
+  describe occasionally binding constraints. [Smolyak approximation](https://www.nber.org/papers/w19326)
+  reduces the number of collocation nodes. [Arellano](https://doi.org/10.1257/aer.98.3.690)
+  connects sovereign repayment decisions and equilibrium bond prices.
+- [Sequential Monte Carlo](https://www.federalreserve.gov/econres/feds/sequential-monte-carlo-sampling-for-dsge-models.htm)
+  builds a sequence of tempered posteriors. [Del Negro and Schorfheide](https://doi.org/10.1111/j.1468-2354.2004.00139.x)
+  use structural population moments to inform a vector autoregression.
+- [Carroll](https://www.nber.org/papers/t0309) inverts the Euler equation
+  to construct an endogenous savings grid. [Sequence-space Jacobians](https://www.nber.org/papers/w26123)
+  track dated aggregate responses. [Ho and Kalman](https://doi.org/10.1524/auto.1966.14.112.545)
+  recover a state representation from impulse responses.
+  [Krusell and Smith](https://doi.org/10.1086/250034) approximate aggregate forecasts.
+- [Blanchard](https://www.nber.org/papers/w1389) studies mortality and public debt.
+  [Continuous-time heterogeneous agents](https://www.nber.org/papers/w23732)
+  couple individual optimality and distribution dynamics.
+- [Rational inattention](https://doi.org/10.1257/jel.20211524) models
+  the choice of how much information to acquire under resource constraints.
+- [McKay and Wolf](https://www.nber.org/papers/w30358) study rule changes.
+  [Optimal policy perturbations](https://doi.org/10.1257/aer.20220581)
+  evaluate marginal interventions. [Caravello, McKay and Wolf](https://www.nber.org/papers/w32988)
+  study what policy experiments can identify across models.
 
 ## Performance Analytics, Portfolio Construction, And Risk Reporting
 

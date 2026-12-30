@@ -24,7 +24,9 @@ pub(super) fn smooth_transition() -> crate::SmoothTransitionSpec {
         lags: 1,
         delay: None,
         family: crate::TransitionFamily::Lstr1,
-        grid: 7,
+        // This grid keeps the example's fitted residuals away from
+        // twelve-digit rounding midpoints on native and WASM targets.
+        grid: 9,
         forecast: None,
     }
 }

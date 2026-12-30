@@ -1,0 +1,130 @@
+{
+  "$defs": {
+    "SparseIoEdge": {
+      "additionalProperties": false,
+      "description": "One nonzero technical coefficient in supplier-by-purchaser orientation.",
+      "properties": {
+        "purchaser": {
+          "description": "Zero-based column in the sector order.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "supplier": {
+          "description": "Zero-based row in the sector order.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value": {
+          "description": "Positive intermediate input per unit of purchaser output, in common table units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "supplier",
+        "purchaser",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_io_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Sparse technical coefficients, requested inverse columns and optional aggregation groups.",
+  "examples": [
+    {
+      "aggregate_only": false,
+      "block_size": 1,
+      "coefficients": [
+        {
+          "purchaser": 0,
+          "supplier": 0,
+          "value": 0.2
+        },
+        {
+          "purchaser": 1,
+          "supplier": 0,
+          "value": 0.1
+        },
+        {
+          "purchaser": 0,
+          "supplier": 1,
+          "value": 0.2
+        }
+      ],
+      "columns": [
+        0
+      ],
+      "groups": null,
+      "sectors": [
+        "A",
+        "B"
+      ],
+      "transpose": false
+    }
+  ],
+  "properties": {
+    "aggregate_only": {
+      "description": "Omit individual sector values, retaining sums by group.",
+      "type": "boolean"
+    },
+    "block_size": {
+      "description": "Positive upper bound on simultaneously solved right-hand sides.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "coefficients": {
+      "description": "Distinct nonzero entries of the nonnegative technical matrix A.",
+      "items": {
+        "$ref": "#/$defs/SparseIoEdge"
+      },
+      "type": "array"
+    },
+    "columns": {
+      "description": "Distinct zero-based columns to return in request order. Omit for all columns.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "groups": {
+      "description": "Nonblank group label per output sector. Omit for the single group \"total\".",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "sectors": {
+      "description": "Unique nonblank sector labels in coefficient and solution order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "transpose": {
+      "description": "Solve the price dual (I−A)ᵀ instead of the demand system I−A.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "sectors",
+    "coefficients",
+    "transpose",
+    "aggregate_only",
+    "block_size"
+  ],
+  "title": "SparseIoSpec",
+  "type": "object"
+}

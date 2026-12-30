@@ -18,9 +18,27 @@ const forecastMaps = {
   ],
 };
 
+// Both national table constructors leave scenario shocks unset. Neither
+// accepts map keys from the source. econ_io.mjs checks both fields are null.
+const baselineMaps = {
+  pointers: [
+    '#/$defs/IoSpec/properties/fixed_output_change',
+    '#/$defs/IoSpec/properties/named_demand_shock',
+  ],
+};
+
 // Output schemas whose open-map fields have been audited for `__proto__` safety.
 // Keys are exact schema filenames; values list every permitted open-map JSON Pointer.
 const OPEN_MAP_ALLOWLIST = new Map([
+  [
+    'dsge_var_fit.schema.json',
+    {
+      // dsge_var uses keyed_result for arbitrary calibration labels on each prior point.
+      pointers: ['#/$defs/DsgeVarPoint/properties/parameters'],
+    },
+  ],
+  ['io_read_fit.schema.json', baselineMaps],
+  ['balance_fit.schema.json', baselineMaps],
   [
     'event_evaluation.schema.json',
     {
@@ -126,6 +144,60 @@ test('Econ output schemas contain only closed records except the audited map fie
     [...OPEN_MAP_ALLOWLIST.keys()].sort(),
     'allowlist must match the live open-map output schemas exactly'
   );
+});
+
+const structuralSchemas = {
+  steadyState: ['model_spec', 'steady_state_fit'],
+  solvePolicy: ['policy_spec', 'policy_fit'],
+  dynamics: ['dynamics_spec', 'dynamics_fit'],
+  recoverability: ['recovery_spec', 'recovery_fit'],
+  perturbation: ['perturbation_spec', 'perturbation_fit'],
+  recursiveUtility: ['utility_spec', 'utility_fit'],
+  transitionPath: ['transition_spec', 'transition_fit'],
+  constrainedMinimum: ['minimum_spec', 'minimum_fit'],
+  sovereignDefault: ['default_spec', 'default_fit'],
+  collocation: ['collocation_spec', 'collocation_fit'],
+  estimateModel: ['estimation_spec', 'estimation_fit'],
+  matchModel: ['match_spec', 'match_fit'],
+  dsgeVar: ['dsge_var_spec', 'dsge_var_fit'],
+  particleFilter: ['particle_spec', 'particle_fit'],
+  household: ['household_spec', 'household_fit'],
+  cohorts: ['cohort_spec', 'cohort_fit'],
+  continuousEconomy: ['continuous_spec', 'continuous_fit'],
+  information: ['information_spec', 'information_fit'],
+  counterfactual: ['counterfactual_spec', 'counterfactual_fit'],
+  smcSquared: ['particle_spec', 'particle_fit'],
+  temperedSmc: ['particle_spec', 'particle_fit'],
+  aggregateLaw: ['aggregate_law_spec', 'aggregate_law_fit'],
+  realize: ['realization_spec', 'realization_fit'],
+  hank: ['hank_spec', 'hank_fit'],
+  householdChoices: ['household_choice_spec', 'household_choice_fit'],
+};
+
+for (const [name, [input, output]] of Object.entries(structuralSchemas)) {
+  test(`Econ ${name} consumes a closed specification and produces a serializable fit`, () => {
+    const spec = econ.schema.get(`${input}.schema.json`).examples[0];
+    const fit = econ[name](spec);
+    const schema = `${output}.schema.json`;
+    assert.deepEqual(econ.schema.validate(schema, fit), []);
+    assert.deepEqual(econ.schema.validate(schema, JSON.stringify(fit)), []);
+    assert.throws(() => econ[name]({ ...spec, ['__proto__']: 1 }), { kind: 'validation' });
+    assert.throws(() => econ[name](JSON.stringify(spec)), { kind: 'invalid_type' });
+  });
+}
+
+test('Econ DSGE-VAR retains inherited property names in nested calibration maps', () => {
+  const spec = econ.schema.get('dsge_var_spec.schema.json').examples[0];
+  for (const name of ['__proto__', 'constructor', 'toString']) {
+    spec.model.parameters[0].name = name;
+    spec.model.equations[0].residual[2] = { parameter: name };
+    spec.prior[0].parameters = { [name]: 0.8 };
+    const { parameters } = econ.dsgeVar(spec).points[0].point;
+    assert.equal(Object.getPrototypeOf(parameters), Object.prototype);
+    assert.equal(Object.hasOwn(parameters, name), true);
+    assert.equal(parameters[name], 0.8);
+    assert.deepEqual(JSON.parse(JSON.stringify(parameters)), { [name]: 0.8 });
+  }
 });
 
 test('Econ keeps numeric and inherited labels on ordinary event group objects', () => {

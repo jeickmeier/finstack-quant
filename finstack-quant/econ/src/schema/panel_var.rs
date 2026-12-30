@@ -110,7 +110,9 @@ pub(super) fn panel_var() -> PanelVarSpec {
         models: vec![PanelVarModel {
             lags: 1,
             min_lag: 2,
-            max_lag: 3,
+            // A single instrument lag keeps the small example's residuals
+            // clear of rounding midpoints at the schema's twelve digits.
+            max_lag: 2,
         }],
         selection: PanelVarCriterion::Bic,
         horizon: 3,

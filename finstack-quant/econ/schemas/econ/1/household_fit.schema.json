@@ -1,0 +1,613 @@
+{
+  "$defs": {
+    "HouseholdExpansion": {
+      "additionalProperties": false,
+      "description": "Local directional expansion in multiples of the supplied sequence of news.",
+      "properties": {
+        "assets_linear": {
+          "description": "First derivative of end-of-period assets.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "assets_quadratic": {
+          "description": "Half the second derivative of end-of-period assets.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "consumption_linear": {
+          "description": "First derivative of consumption with respect to path scale.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "consumption_quadratic": {
+          "description": "Half the second derivative of consumption.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "consumption_linear",
+        "consumption_quadratic",
+        "assets_linear",
+        "assets_quadratic"
+      ],
+      "type": "object"
+    },
+    "HouseholdGrid": {
+      "additionalProperties": false,
+      "description": "One stationary solution before or after midpoint refinement.",
+      "properties": {
+        "assets": {
+          "description": "Aggregate asset holdings.",
+          "format": "double",
+          "type": "number"
+        },
+        "consumption": {
+          "description": "Aggregate consumption.",
+          "format": "double",
+          "type": "number"
+        },
+        "euler_error": {
+          "description": "Maximum relative Euler inequality violation at nodes.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower_mass": {
+          "description": "Population at the borrowing constraint.",
+          "format": "double",
+          "type": "number"
+        },
+        "midpoint_error": {
+          "description": "Maximum relative Euler inequality violation at interval midpoints.",
+          "format": "double",
+          "type": "number"
+        },
+        "nodes": {
+          "description": "Asset nodes per income state.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resource_error": {
+          "description": "Absolute error in stationary aggregate resources.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper_mass": {
+          "description": "Population at the upper asset bound.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "nodes",
+        "assets",
+        "consumption",
+        "euler_error",
+        "midpoint_error",
+        "upper_mass",
+        "lower_mass",
+        "resource_error"
+      ],
+      "type": "object"
+    },
+    "HouseholdInput": {
+      "description": "An input column family for partial sequence-space derivatives.",
+      "oneOf": [
+        {
+          "const": "rate",
+          "description": "Current asset return.",
+          "type": "string"
+        },
+        {
+          "const": "transfer",
+          "description": "Uniform income transfer.",
+          "type": "string"
+        },
+        {
+          "const": "wage",
+          "description": "Wage per efficiency unit or employed pay.",
+          "type": "string"
+        },
+        {
+          "const": "finding",
+          "description": "Job finding probability.",
+          "type": "string"
+        },
+        {
+          "const": "separation",
+          "description": "Separation probability.",
+          "type": "string"
+        },
+        {
+          "const": "productivity",
+          "description": "Match productivity, including all hiring and wage feedback.",
+          "type": "string"
+        }
+      ]
+    },
+    "HouseholdJacobian": {
+      "additionalProperties": false,
+      "description": "Fake-news response matrices in levels, each row an outcome date, each column an input date.",
+      "properties": {
+        "assets": {
+          "description": "Aggregate end-of-period saving derivatives.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "consumption": {
+          "description": "Aggregate consumption derivatives.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "input": {
+          "$ref": "#/$defs/HouseholdInput",
+          "description": "Additive perturbation differentiated around the stationary path."
+        }
+      },
+      "required": [
+        "input",
+        "consumption",
+        "assets"
+      ],
+      "type": "object"
+    },
+    "HouseholdJobs": {
+      "additionalProperties": false,
+      "description": "Job-market quantities. Separations and matches affect next period's employment.",
+      "properties": {
+        "cost": {
+          "description": "Real cost per vacancy implied by baseline free entry.",
+          "format": "double",
+          "type": "number"
+        },
+        "entry_error": {
+          "description": "Absolute free-entry error for active vacancies, or positive profit at a corner.",
+          "format": "double",
+          "type": "number"
+        },
+        "filling": {
+          "description": "Probability of filling a vacancy.",
+          "format": "double",
+          "type": "number"
+        },
+        "finding": {
+          "description": "Probability of finding employment.",
+          "format": "double",
+          "type": "number"
+        },
+        "hires": {
+          "description": "Hires per person.",
+          "format": "double",
+          "type": "number"
+        },
+        "separations": {
+          "description": "Separations per person.",
+          "format": "double",
+          "type": "number"
+        },
+        "unemployment": {
+          "description": "Unemployed population fraction before hiring.",
+          "format": "double",
+          "type": "number"
+        },
+        "vacancies": {
+          "description": "Posted vacancies per person.",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "Value of a filled job.",
+          "format": "double",
+          "type": "number"
+        },
+        "wage": {
+          "description": "Wage at the current match productivity.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "wage",
+        "value",
+        "cost",
+        "vacancies",
+        "unemployment",
+        "hires",
+        "separations",
+        "finding",
+        "filling",
+        "entry_error"
+      ],
+      "type": "object"
+    },
+    "HouseholdPeriod": {
+      "additionalProperties": false,
+      "description": "Aggregate quantities at one date.",
+      "properties": {
+        "assets": {
+          "description": "End-of-period assets.",
+          "format": "double",
+          "type": "number"
+        },
+        "capital": {
+          "description": "Newly installed capital. Zero in an endowment economy.",
+          "format": "double",
+          "type": "number"
+        },
+        "clearing_error": {
+          "description": "End-of-period asset excess, present only in equilibrium mode.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "consumption": {
+          "description": "Current consumption.",
+          "format": "double",
+          "type": "number"
+        },
+        "jobs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseholdJobs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Search outcomes when enabled."
+        },
+        "next_rate": {
+          "description": "Net return on newly chosen assets, payable one period later even on the last path date.",
+          "format": "double",
+          "type": "number"
+        },
+        "rate": {
+          "description": "Net decimal rate paid on inherited assets.",
+          "format": "double",
+          "type": "number"
+        },
+        "resource_error": {
+          "description": "Absolute error in the aggregate household budget.",
+          "format": "double",
+          "type": "number"
+        },
+        "state_mass": {
+          "description": "Current mass by employment or income state.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "wage": {
+          "description": "Current wage or endowment multiplier.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rate",
+        "next_rate",
+        "assets",
+        "consumption",
+        "wage",
+        "capital",
+        "state_mass",
+        "resource_error"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/household_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Optimal policies, stationary distributions, market aggregates and dated sensitivities.",
+  "examples": [
+    {
+      "assets": 0.0,
+      "capital": 0.0,
+      "clearing_error": null,
+      "consumption": 1.0,
+      "consumption_policy": [
+        [
+          1.0,
+          1.33333333333,
+          1.58610191307,
+          1.95512795728
+        ],
+        [
+          1.0,
+          1.33333333333,
+          1.58610191307,
+          1.95512795728
+        ]
+      ],
+      "distribution": [
+        [
+          0.1,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.9,
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "distribution_error": 9.39526234589e-14,
+      "distribution_iterations": 276,
+      "expansion": null,
+      "grid": [
+        0.0,
+        1.0,
+        2.0,
+        4.0
+      ],
+      "jacobians": [],
+      "jobs": null,
+      "mass_error": 7.77156117238e-16,
+      "path": [],
+      "policy_error": 7.7005068988e-13,
+      "policy_iterations": 38,
+      "rate": 0.0,
+      "refinement": [
+        {
+          "assets": 0.0,
+          "consumption": 1.0,
+          "euler_error": 2.03836947321e-13,
+          "lower_mass": 1.0,
+          "midpoint_error": 0.0375,
+          "nodes": 4,
+          "resource_error": 0.0,
+          "upper_mass": 0.0
+        }
+      ],
+      "savings": [
+        [
+          0.0,
+          0.666666666667,
+          1.41389808693,
+          3.04487204272
+        ],
+        [
+          0.0,
+          0.666666666667,
+          1.41389808693,
+          3.04487204272
+        ]
+      ],
+      "state_mass": [
+        0.1,
+        0.9
+      ],
+      "transition": [
+        [
+          0.82,
+          0.18
+        ],
+        [
+          0.02,
+          0.98
+        ]
+      ],
+      "wage": 1.0
+    }
+  ],
+  "properties": {
+    "assets": {
+      "description": "Aggregate end-of-period assets.",
+      "format": "double",
+      "type": "number"
+    },
+    "capital": {
+      "description": "Capital in a production economy, otherwise zero.",
+      "format": "double",
+      "type": "number"
+    },
+    "clearing_error": {
+      "description": "Signed stationary asset-market residual if clearing was requested.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "consumption": {
+      "description": "Aggregate consumption.",
+      "format": "double",
+      "type": "number"
+    },
+    "consumption_policy": {
+      "description": "Stationary consumption policy.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "distribution": {
+      "description": "Invariant probability mass by income and asset node.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "distribution_error": {
+      "description": "L1 distance from one undamped histogram step.",
+      "format": "double",
+      "type": "number"
+    },
+    "distribution_iterations": {
+      "description": "Histogram iterations on the final grid at the reported rate.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "expansion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HouseholdExpansion"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional second-order directional expansion."
+    },
+    "grid": {
+      "description": "Final asset grid.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "jacobians": {
+      "description": "Partial household derivatives in requested order.",
+      "items": {
+        "$ref": "#/$defs/HouseholdJacobian"
+      },
+      "type": "array"
+    },
+    "jobs": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HouseholdJobs"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Labour market outcomes if search was requested."
+    },
+    "mass_error": {
+      "description": "Absolute deviation of total probability from one.",
+      "format": "double",
+      "type": "number"
+    },
+    "path": {
+      "description": "Perfect-foresight transition from the stationary distribution.",
+      "items": {
+        "$ref": "#/$defs/HouseholdPeriod"
+      },
+      "type": "array"
+    },
+    "policy_error": {
+      "description": "Supremum consumption-policy update at convergence.",
+      "format": "double",
+      "type": "number"
+    },
+    "policy_iterations": {
+      "description": "Number of endogenous-grid iterations on the final grid at the reported rate.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "rate": {
+      "description": "Net decimal real return.",
+      "format": "double",
+      "type": "number"
+    },
+    "refinement": {
+      "description": "Ordered refinement history including the initial grid.",
+      "items": {
+        "$ref": "#/$defs/HouseholdGrid"
+      },
+      "type": "array"
+    },
+    "savings": {
+      "description": "Stationary asset choices.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "state_mass": {
+      "description": "Invariant probability mass by income state.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "transition": {
+      "description": "Current-to-next income probabilities at stationarity.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "wage": {
+      "description": "Real wage or income multiplier.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "grid",
+    "transition",
+    "savings",
+    "consumption_policy",
+    "distribution",
+    "state_mass",
+    "rate",
+    "assets",
+    "consumption",
+    "wage",
+    "capital",
+    "policy_error",
+    "distribution_error",
+    "mass_error",
+    "policy_iterations",
+    "distribution_iterations",
+    "refinement",
+    "jacobians",
+    "path"
+  ],
+  "title": "HouseholdFit",
+  "type": "object"
+}

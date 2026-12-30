@@ -5626,15 +5626,27 @@ export interface EconNamespace {
   readonly kalman: typeof wasm.kalman;
   /**
    * Solve a sector input-output system and trace demand and cost shocks.
-   * @param spec - Ordered sector labels, square intersectoral transactions, final demand, demand shocks in output units and cost shocks in price units.
-   * @returns Sector outputs, quantity changes and price responses in the declared sector order.
-   * @throws Error - Throws for incompatible sectors or dimensions, nonfinite values, invalid accounts or an unsolvable system.
+   * @param spec - Supply unique sectors, nonnegative transactions with suppliers in rows and purchasers in columns, and final_demand by supplier in the same monetary unit. Omitted output and value_added are derived from the margins. Use demand_shock or named_demand_shock for changes in table units. Fixed output changes replace the corresponding demand equations. Omitted shocks are zero. Supply cost_shock and tax_shock as additive decimal changes per unit of output. Optional household_consumption requires income and requests closed multipliers.
+   * @returns Sector accounts, multipliers and quantity changes in sector order. leontief_price_change applies the transposed Leontief inverse to the combined cost and tax shock. ghosh_price_change applies the Ghosh inverse to that same vector. Both are changes from unit prices. ghosh_value_change is in monetary units. network.domar_weights divide sector sales by total value added. network.domar_concentration sums their squares and can exceed one. network.downstreamness gives the open output multiplier, zero for inactive sectors.
+   * @throws Error - Throws for invalid labels, shapes, flows or shocks, inconsistent margins, activity in a zero-output sector, nonpositive aggregate value added, an unproductive system, excessive workspace or numerical failure.
+   * @example
+   * ```ts
+   * const prices = econ.leontief({
+   *   sectors: ["Energy", "Industry"],
+   *   transactions: [[0, 4], [0, 0]],
+   *   final_demand: [28, 16],
+   *   demand_shock: [0, 4],
+   *   cost_shock: [0.125, 0]
+   * });
+   * console.log(prices.leontief_price_change, prices.ghosh_price_change);
+   * console.log(prices.network.domar_weights);
+   * ```
    */
   readonly leontief: typeof wasm.leontief;
   /**
    * Balance a transaction table by nonnegative RAS or sign-preserving GRAS.
    * @param spec - Supplier and purchaser labels, transaction rows, direct margins or fixed accounts in a common unit, scaling rule, tolerance and iteration limit.
-   * @returns Balanced transaction rows and convergence diagnostics in sector order.
+   * @returns Balanced transactions and convergence diagnostics in sector order. With fixed accounts, table contains an IoSpec with the adjusted transactions and supplied margins. Direct row and column targets leave table null. Subsequent analyses apply their own sign restrictions.
    * @throws Error - Throws for invalid dimensions, inconsistent totals, infeasible margins or an unsuccessful iteration.
    */
   readonly balance: typeof wasm.balance;
@@ -5646,6 +5658,152 @@ export interface EconNamespace {
    */
   readonly decompose: typeof wasm.decompose;
   /**
+   * Aggregate regional accounts and split intermediate and final trade by origin and destination.
+   * @param spec - Supply table with supplier rows, purchaser columns and final-use columns by destination and category in one monetary unit. Optional region_map and industry_map apply once before coefficients are computed. Unmapped labels stay unchanged. Optional extraction names post-aggregation regions, mode complete, backward, forward or partial and removal share in (0, 1]. Complete extraction requires one.
+   * @returns Aggregated table, global accounts including requested extraction losses, and source-major blocks with zero-based sector and use indices. Trade matrices have source rows, destination columns and zero domestic trade. Domestic sales remain in the diagonal blocks. Regions follow first producer appearance.
+   * @throws Error - Throws for inconsistent margins, unknown labels, inactive extraction regions, invalid shares, an unproductive system, excessive workspace or numerical failure.
+   * @example
+   * ```ts
+   * const table = {
+   *   sectors: [{region: "A", industry: "goods"}, {region: "B", industry: "services"}],
+   *   uses: [{region: "A", category: "households"}, {region: "B", category: "households"}],
+   *   transactions: [[20, 5], [20, 0]], demand: [[70, 5], [10, 20]],
+   *   output: [100, 50], value_added: [60, 45],
+   *   metadata: {
+   *     region: "A and B", year: 2020, unit: "million CAD", valuation: "basic prices",
+   *     source: "Two-region synthetic example", final_demand_label: "Final sales",
+   *     primary_input_label: "Value added"
+   *   }
+   * };
+   * const flows = econ.regional({ table });
+   * const emissions = econ.footprint({
+   *   table,
+   *   satellites: [{ name: "emissions", unit: "t CO2", production: [10, 10], direct: [1, 1] }],
+   *   demand_shock: [[7.8, 0], [0, 0]]
+   * });
+   * const exportsB = econ.valueChain({ table, exporter: "B" });
+   * console.log(flows.trade, emissions.accounts[0].impact, exportsB.vs_share);
+   * ```
+   */
+  readonly regional: typeof wasm.regional;
+  /**
+   * Trace physical flows through production and final consumption across regions.
+   * @param spec - Supply a balanced regional table and one or more named satellites. Each satellite has its own physical unit, signed production flows by sector and direct flows by final use. Optional region_map and industry_map aggregate flows before computing intensities. Optional demand_shock adds monetary changes by supplier row and final-use column with direct flows fixed. For a later period supply current with matching labels and units. The default polar decomposition switches intensity, technology and final_demand. To split final demand, replace it with level, mix and destination in the requested factors order.
+   * @returns Aggregated table, region and industry labels and accounts in satellite order. Each account gives physical intensities and multipliers per monetary unit, embodied flows, territorial and consumption totals including direct use, and any demand impact and two-period contributions.
+   * @throws Error - Throws for incompatible dimensions, labels or units, invalid aggregation, production flows at inactive sectors, negative shocked demand, unsupported factor orders, excessive workspace or failed reconciliation.
+   */
+  readonly footprint: typeof wasm.footprint;
+  /**
+   * Trace domestic and foreign content in one region's gross exports.
+   * @param spec - Supply a balanced regional table with nonnegative supplier-by-purchaser transactions and destination-labelled final sales in one monetary unit. Set exporter to an exact production region label, including for a region without exports.
+   * @returns Gross exports, domestic and foreign content, returning value, pure double counting and the nine Koopman–Wang–Wei terms in equation (36) order, with industry contributions in input order. Amounts use table units. Shares are decimals, absent for zero exports. Combined forward and backward participation can exceed one.
+   * @throws Error - Throws for an unknown exporter, invalid accounts, an unproductive system, excessive workspace or failed export reconciliation.
+   */
+  readonly valueChain: typeof wasm.valueChain;
+  /**
+   * Solve selected unit demand or unit cost responses from sparse technical coefficients.
+   * @param spec - Supply distinct sectors and positive coefficients per unit of purchaser output, each with zero-based supplier and purchaser indices. Omit zero entries. Select distinct zero-based columns or omit for all. Set transpose for the price dual and aggregate_only to omit sector values. Supply a positive block_size for simultaneous solves. Optional groups label sectors for summation and default to one total.
+   * @returns Responses in requested column order, each with group totals in first-appearance order. Sector values follow the input order and are omitted for aggregate_only. Residuals are per group for dual aggregation and per column otherwise. Diagnostics include factor entries, fill and estimated workspace bytes.
+   * @throws Error - Throws for invalid labels, duplicate coordinates, invalid indices, nonpositive entries, an unproductive system, excessive work or storage, or failed residual checks.
+   * @example
+   * ```ts
+   * const requirements = econ.sparseIo({
+   *   sectors: ["A", "B"],
+   *   coefficients: [
+   *     { supplier: 0, purchaser: 0, value: 0.2 },
+   *     { supplier: 0, purchaser: 1, value: 0.1 },
+   *     { supplier: 1, purchaser: 0, value: 0.2 }
+   *   ],
+   *   columns: [0], transpose: false, aggregate_only: false, block_size: 1
+   * });
+   * console.log(requirements.values[0], requirements.residuals);
+   * ```
+   */
+  readonly sparseIo: typeof wasm.sparseIo;
+  /**
+   * List official input-output releases or verify supplied files against pinned digests.
+   * @param spec - Filter by provider (oecd_icio, wiod, exiobase_pxp, exiobase_ixi or gloria), release string and calendar year. Supply all three for file verification. Each file needs a safe name, bytes as integers from 0 to 255, a lowercase SHA-256 digest in sha256, source and licence. Pass existing manifests as cache. Set replace to true to allow changed content or provenance for the same provider, release, year and name. Use empty files and cache arrays for a catalogue query.
+   * @returns Matching releases with year ranges and URLs, the complete updated manifest and names reused without changes. This call performs no network requests or filesystem writes.
+   * @throws Error - Throws for unavailable releases or years, unsafe names, invalid metadata, digest mismatches or conflicting cache entries.
+   * @example
+   * ```ts
+   * const catalogue = econ.ioCatalogue({
+   *   provider: "oecd_icio", release: "2023", year: 2020,
+   *   files: [], cache: [], replace: false
+   * });
+   * console.log(catalogue.releases);
+   * ```
+   */
+  readonly ioCatalogue: typeof wasm.ioCatalogue;
+  /**
+   * Read an input-output table from supplied file bytes and derive balanced sector accounts.
+   * @param spec - Supply the entire file in bytes as an array of integers from 0 to 255, optional hexadecimal sha256, metadata with year, source, unit and valuation, and format csv, tsv, text, xlsx or xls. Select an outer ZIP member by safe path. A workbook with multiple sheets requires a sheet selector with kind "name" or "index" and the exact name or zero-based position in value. Layout generic expects a headerless rectangle with sectors labelling supplier rows and purchaser columns and uses labelling the final columns. Set zero_non_numeric only for a generic workbook to replace nonnumeric cells. Layout wiod2013 or an oecd_icio object with release and merge_subdivisions reads labels from the file.
+   * @returns Regional table, national accounts with final uses combined, digest of the original bytes, selected member and sheet, applied layout, substitutions with one-based cell addresses and sector residuals in table units. sales_rounding subtracts intermediate and final sales from output. purchase_rounding subtracts purchases and primary inputs from output.
+   * @throws Error - Throws for empty or excessive inputs, unsafe or ambiguous selections, digest mismatch, malformed files, unsupported layouts or inconsistent labels, dimensions or margins.
+   * @example
+   * ```ts
+   * const file = econ.readIo({
+   *   bytes: Array.from(new TextEncoder().encode("0,100")),
+   *   format: "csv", layout: "generic",
+   *   sectors: [{ region: "A", industry: "goods" }],
+   *   uses: [{ region: "A", category: "households" }],
+   *   metadata: {
+   *     region: "A", year: 2020, unit: "million CAD", valuation: "basic prices",
+   *     source: "Synthetic CSV", final_demand_label: "Final sales",
+   *     primary_input_label: "Value added"
+   *   }
+   * });
+   * console.log(file.sha256, econ.leontief(file.national).output);
+   * ```
+   */
+  readonly readIo: typeof wasm.readIo;
+  /**
+   * Inspect signed flows and inconsistent margins before repairing an input-output table.
+   * @param spec - Supply the original bytes as integers from 0 to 255, optional hexadecimal sha256, metadata including year and monetary units and format csv, tsv, text, xls or xlsx. Select a ZIP member by exact path and a worksheet by name or zero-based index. Layout generic needs sectors in supplier and purchaser order and uses for the final columns. Only a generic workbook permits zero_non_numeric substitution. Layouts wiod2013 and oecd_icio infer labels. Set merge_subdivisions to false to retain the original OECD axes.
+   * @returns Regional table in source units, digest, selections, applied layout and substitutions. The output vector uses the reported sales column, then the bottom output row, then total sales. Value added is reported or derived without clipping. sales_rounding subtracts sales from output. purchase_rounding subtracts purchases and primary inputs from the separate purchase_output row when present, otherwise from output. Missing purchase_output is null. Use readIo for validated accounts.
+   * @throws Error - Throws for malformed or excessive inputs, digest mismatch, ambiguous selection, invalid years, labels, dimensions or numeric fields, subdivision merging or numerical overflow.
+   * @example
+   * ```ts
+   * const inspection = econ.inspectIo({
+   *   bytes: Array.from(new TextEncoder().encode("-2,12")),
+   *   format: "csv", layout: "generic",
+   *   sectors: [{ region: "A", industry: "goods" }],
+   *   uses: [{ region: "A", category: "households" }],
+   *   metadata: {
+   *     region: "A", year: 2020, unit: "million CAD", valuation: "basic prices",
+   *     source: "Synthetic CSV", final_demand_label: "Final sales",
+   *     primary_input_label: "Value added"
+   *   }
+   * });
+   * console.log(inspection.table.transactions, inspection.purchase_rounding);
+   * ```
+   */
+  readonly inspectIo: typeof wasm.inspectIo;
+  /**
+   * Clear product and factor markets in a CES production network at fixed nominal GDP.
+   * @param spec - Supply balanced table accounts without linear scenarios. Sector and household elasticities are nonnegative and default to one. Optional intermediate_elasticity adds an inner CES nest by sector. Benchmark markups are price over cost ratios of at least one, default one. Factors default to a single input. Use categories for common factor shares summing to one or payments for sector-by-factor amounts excluding profits. Supply natural log changes in productivity and markup_shocks by sector and endowments by factor, default zero. Set adjust_negative to true to replace negative flows with zero before validation. Choose newton (default) or fixed_point for prices. Log tolerance must be positive and at most 1e-4 (default 1e-10). Each loop defaults to 200 iterations.
+   * @returns Relative prices and wages, sales, quantities at benchmark prices, profits, cost and spending shares, nominal and real GDP in table units, the price index, factor residuals, accepted iterations and any flow adjustments.
+   * @throws Error - Throws for incompatible accounts, invalid elasticities or factor payments, an unproductive network, excessive work, singular systems or failed market clearing.
+   * @example
+   * ```ts
+   * const network = {
+   *   table: { sectors: ["A"], transactions: [[0]], final_demand: [100] },
+   *   productivity: [0.09531017980432493]
+   * };
+   * const economy = econ.networkEquilibrium(network);
+   * const effects = econ.incidence({ network, scales: [0, 0.5, 1], full: false, step: 0.001 });
+   * console.log(economy.real_gdp, effects.curves);
+   * ```
+   */
+  readonly networkEquilibrium: typeof wasm.networkEquilibrium;
+  /**
+   * Measure price incidence, aggregate output responses and the cost of benchmark markups.
+   * @param spec - Supply a CES network with natural log shocks and one or more finite scales multiplying all shocks together. For the central difference check supply a positive step whose square is at least Number.EPSILON. Central checks clear markets to at most 1e-13 and small steps amplify roundoff in curvature. Set full to true to include derivatives by primitive, ordered by sector productivity, factor endowment and sector markup.
+   * @returns Revenue and cost Domar weights, price and wage responses, technology, supply and allocation effects, directional derivatives and solved log real GDP changes in scale order. The adjustments list records replacements of negative benchmark flows at calibration. The output gap compares efficient and observed log real GDP. The Harberger approximation uses efficient-point curvature. Full results add the gradient, analytical and central difference Hessians and price and wage Jacobians.
+   * @throws Error - Throws for invalid accounts or shock settings, excessive work or storage, singular derivatives or failed equilibrium solves.
+   */
+  readonly incidence: typeof wasm.incidence;
+  /**
    * Solve a linear backward-looking equilibrium and simulate its shock paths.
    * @param spec - Variable and shock names, row-major system matrices, constant, optional initial conditions, date-major innovations and horizon including impact.
    * @returns Steady state, transition and impact matrices, impulse responses, simulated levels and solution diagnostics.
@@ -5653,12 +5811,591 @@ export interface EconNamespace {
    */
   readonly equilibrium: typeof wasm.equilibrium;
   /**
-   * Solve a finite discounted Markov decision problem by policy or value iteration.
-   * @param spec - State and action labels, state-major rewards and feasibility, transitions ordered by state, action and next state, discount in [0,1), method, tolerance and iteration limit.
+   * Solve a finite discounted Markov decision problem by policy, value or Anderson-accelerated value iteration.
+   * @param spec - State and action labels, state-major rewards and feasibility, transitions ordered by state, action and next state, discount in [0,1), positive tolerance and iteration limit. Use policy_iteration, value_iteration or anderson. Anderson accepts an extrapolation only when it improves the Bellman residual.
    * @returns State values, zero-based optimal action indices, induced transition matrix and convergence diagnostics.
    * @throws Error - Throws for invalid dimensions, infeasible states, invalid transition probabilities or convergence failure.
+   * @example
+   * ```ts
+   * const fit = econ.bellman({
+   *   states: ["empty", "stocked"], actions: ["hold", "sell"],
+   *   rewards: [0, 0, 0, 2], feasible: [true, false, true, true],
+   *   transitions: [0, 1, 0, 0, 0, 1, 1, 0],
+   *   discount: 0.5, method: "anderson", tolerance: 1e-10, max_iterations: 100
+   * });
+   * console.log(fit.values, fit.policy);
+   * ```
    */
   readonly bellman: typeof wasm.bellman;
+  /**
+   * Verify or solve a dated structural model and differentiate each residual at equilibrium.
+   * @param spec - Declare variables with unique names, finite initial levels, optional strict lower and upper bounds and positive scale (default one). Optional shocks name innovations and parameters give fixed values with the same bound convention. Supply one scalar residual per unknown across equations, dependency-ordered blocks and agents. Each residual is postfix, with operands constant, parameter, lag, current, lead or shock followed by add, sub, mul, div, neg, log, exp or a constant pow. Optional grids supply point and integrate. The expect operator conditions on public continuations or a named distribution of hidden shocks. Agent objectives net of information costs generate discounted conditions and may include additional laws. Solver defaults to newton, with analytic verification and trust_region also available. Positive tolerance and max_iterations default to 1e-10 and 100. Missing data are rejected.
+   * @returns Equilibrium levels, labelled residuals, source references, sparsity, iteration and storage diagnostics. Raw lag, current, lead and static Jacobians are flat row-major square matrices. Innovation derivatives have one column per shock.
+   * @throws Error - Throws for undeclared symbols, invalid expressions or bounds, an inconsistent system or failure to find an equilibrium.
+   * @example
+   * ```ts
+   * const fit = econ.steadyState({
+   *   variables: [{ name: "x", initial: 0 }],
+   *   shocks: ["e"],
+   *   parameters: [{ name: "rho", value: 0.8 }, { name: "sigma", value: 0.3 }],
+   *   equations: [
+   *     {
+   *       label: "law",
+   *       residual: [
+   *         { current: "x" }, { lag: "x" }, { parameter: "rho" }, "mul", "sub", { shock: "e" },
+   *         { parameter: "sigma" }, "mul", "sub"
+   *       ]
+   *     }
+   *   ]
+   * });
+   * console.log(fit.levels);
+   * ```
+   */
+  readonly steadyState: typeof wasm.steadyState;
+  /**
+   * Solve the linear rational expectations system at a checked equilibrium.
+   * @param spec - Supply a dated model with white innovations. Choose klein (default), sims or blanchard_kahn as method and optionally permute lagged names in state_order. The reduce flag omits inactive lag columns by default. The boundary option sets a sensitivity band around unit modulus (default 1e-8 in (0,1)) and tolerance bounds normalized residuals (default 1e-9 in (0,1e-4]).
+   * @returns Levels in declaration order, root and rank diagnostics and equilibrium status. Unique graphs include row-major transition on deviations, impact per unit innovation and propagation of anticipated future deviations. Marginal policies do not have stationary moments.
+   * @throws Error - Throws for invalid state ordering or solver controls, a failed equilibrium solve or a numerical factorization failure.
+   * @example
+   * ```ts
+   * const fit = econ.solvePolicy({
+   *   model: {
+   *     variables: [{ name: "x", initial: 0 }],
+   *     shocks: ["e"],
+   *     parameters: [{ name: "rho", value: 0.8 }, { name: "sigma", value: 0.3 }],
+   *     equations: [
+   *       {
+   *         label: "law",
+   *         residual: [
+   *           { current: "x" }, { lag: "x" }, { parameter: "rho" }, "mul", "sub",
+   *           { shock: "e" }, { parameter: "sigma" }, "mul", "sub"
+   *         ]
+   *       }
+   *     ]
+   *   }
+   * });
+   * console.log(fit.transition);
+   * ```
+   */
+  readonly solvePolicy: typeof wasm.solvePolicy;
+  /**
+   * Simulate a solved structural model and attribute its history and forecast uncertainty to named shocks.
+   * @param spec - Supply policy containing a checked model, a positive horizon including impact and optional innovations (date by shock in unit innovation scales), initial levels in declaration order and equally long ordered integer dates. Omit initial to start at equilibrium and dates for zero-based time.
+   * @returns Variable and shock labels, levels by date, flat row-major impulse responses and cumulative variance shares by horizon, variable and shock, initial deviations and per-shock history by date, conditional forecast levels and stationary covariance when defined.
+   * @throws Error - Throws for misaligned dates or shock paths, an invalid horizon, an unresolved policy or numerical overflow.
+   * @example
+   * ```ts
+   * const fit = econ.dynamics({
+   *   policy: {
+   *     model: {
+   *       variables: [{ name: "x", initial: 0 }],
+   *       shocks: ["e"],
+   *       parameters: [{ name: "rho", value: 0.8 }, { name: "sigma", value: 0.3 }],
+   *       equations: [
+   *         {
+   *           label: "law",
+   *           residual: [
+   *             { current: "x" }, { lag: "x" }, { parameter: "rho" }, "mul", "sub",
+   *             { shock: "e" }, { parameter: "sigma" }, "mul", "sub"
+   *           ]
+   *         }
+   *       ]
+   *     }
+   *   },
+   *   horizon: 3,
+   *   innovations: [[1], [0], [0]]
+   * });
+   * console.log(fit.responses);
+   * ```
+   */
+  readonly dynamics: typeof wasm.dynamics;
+  /**
+   * Test whether observations identify unit structural shocks and measure finite-lag VAR response distortion.
+   * @param spec - Supply a stationary policy, unique observable names drawn from its variables, positive horizon starting on impact and positive lags for the population VAR. Set differences for first differences, subset_size for exhaustive rankings of a fixed size, and optional nonnegative measurement_variance by observable. An empty observation set diagnoses complete loss.
+   * @returns Reduced ABCD representation, transmission-zero moduli where identified, innovation covariance, shock information shares by lead and ranked subsets. Includes VAR and recursive responses for full-rank projections and flags unresolved or lost recovery.
+   * @throws Error - Throws for unknown or duplicated observations, invalid variances or lag orders, nonstationarity or numerical failure.
+   * @example
+   * ```ts
+   * const fit = econ.recoverability({
+   *   policy: {
+   *     model: {
+   *       variables: [{ name: "x", initial: 0 }],
+   *       shocks: ["e"],
+   *       parameters: [{ name: "rho", value: 0.8 }, { name: "sigma", value: 0.3 }],
+   *       equations: [
+   *         {
+   *           label: "law",
+   *           residual: [
+   *             { current: "x" }, { lag: "x" }, { parameter: "rho" }, "mul", "sub",
+   *             { shock: "e" }, { parameter: "sigma" }, "mul", "sub"
+   *           ]
+   *         }
+   *       ]
+   *     }
+   *   },
+   *   observables: ["x"], horizon: 3, lags: 1
+   * });
+   * console.log(fit.recoverable);
+   * ```
+   */
+  readonly recoverability: typeof wasm.recoverability;
+  /**
+   * Solve second or third order stochastic policies and simulate pruned responses with common shocks.
+   * @param spec - Supply a policy with a checked model, order 2 or 3, nonnegative innovation standard deviation scale (default one), optional initial lag deviations (default zero), impulse in standard deviations by shock, positive horizon including impact, positive paths and unsigned 32-bit seed. Optional standard innovations in flat path, date, shock order replace the random draws.
+   * @returns Ordinary monomial coefficients on lag deviations and scaled shocks, variance corrections, stationary mean levels and covariance through the requested order when defined, first baseline path by order, simulated levels and average paired response in date by variable order.
+   * @throws Error - Throws for invalid order, inconsistent innovation dimensions, an unresolved policy or a singular higher-order system.
+   * @example
+   * ```ts
+   * const fit = econ.perturbation({
+   *   policy: {
+   *     model: {
+   *       variables: [{ name: "x", initial: 0 }],
+   *       shocks: ["e"],
+   *       parameters: [{ name: "rho", value: 0.8 }, { name: "sigma", value: 0.3 }],
+   *       equations: [
+   *         {
+   *           label: "law",
+   *           residual: [
+   *             { current: "x" }, { lag: "x" }, { parameter: "rho" }, "mul", "sub",
+   *             { shock: "e" }, { parameter: "sigma" }, "mul", "sub"
+   *           ]
+   *         }
+   *       ]
+   *     }
+   *   },
+   *   order: 3, scale: 1,
+   *   impulse: [1], horizon: 3, paths: 1, seed: 42,
+   *   innovations: [0, 0, 0]
+   * });
+   * console.log(fit.mean);
+   * ```
+   */
+  readonly perturbation: typeof wasm.perturbation;
+  /**
+   * Solve an Epstein–Zin endowment economy with long-run growth news and price real and nominal bonds by Gaussian quadrature.
+   * @param spec - Set discount in (0,1), positive risk_aversion and elasticity, per-period decimal mean_growth and inflation, nonnegative growth_volatility, news_volatility and inflation_volatility, and growth persistence strictly between -1 and 1. Choose odd growth_points of at least three or exactly one without news. Optional volatility specifies log-scale persistence, positive innovation and odd points of at least three. Inflation loads on predictable growth via inflation_loading and on growth and news shocks via inflation_growth and inflation_news. Supply finite equity leverage, positive periods and annualization, quadrature order 5, 7, 10, 15 or 20, positive tolerance and max_iterations.
+   * @returns Deterministic and risky utility per unit consumption, continuation values and certainty equivalents in growth-fastest order, quadrature kernels, conditional one-period moments, real and nominal prices, annual continuous decimal yields and term premia for maturities one to periods, and recursion diagnostics. Sharpe ratio is null for constant equity returns.
+   * @throws Error - Throws for invalid preferences, incompatible grids, nonpositive consumption or failure of the value recursion.
+   * @example
+   * ```ts
+   * const fit = econ.recursiveUtility({
+   *   discount: 0.98, risk_aversion: 2, elasticity: 1.5, mean_growth: 0, growth_volatility: 0,
+   *   persistence: 0, news_volatility: 0, growth_points: 1,
+   *   volatility: null, inflation: 0, inflation_loading: 0, inflation_growth: 0,
+   *   inflation_news: 0, inflation_volatility: 0, quadrature: 5, periods: 2, annualization: 1,
+   *   leverage: 1, tolerance: 1e-12, max_iterations: 2000
+   * });
+   * console.log(fit.deterministic_value);
+   * ```
+   */
+  readonly recursiveUtility: typeof wasm.recursiveUtility;
+  /**
+   * Solve dated structural transitions with anticipated innovations, surprises and optional complementarity bounds.
+   * @param spec - Supply a checked model, positive horizon and method perfect_foresight, occ_bin or complementarity. Each optional shock names a shock, a signed innovation value, a zero-based impact date inside the path and an announced date no later than impact. Each bound pairs one variable with an equation and a lower or upper level. Residuals must be nonnegative at floors and nonpositive at ceilings. Use complementarity for nonlinear bounds. Initial lag and fixed terminal lead use variable order and default to steady state, except that OccBin defaults to a stable slack policy at the terminal lead. OccBin requires return_to_slack of at least one final period, default one. Optional guess gives nonlinear starting levels by date. Tolerance defaults to 1e-8 and max_iterations to 100 per announcement.
+   * @returns Levels, expected leads and raw and multiplier-adjusted residuals by date, active dates by bound, lower and upper multipliers by date and bound, iteration counts, complementarity and terminal errors.
+   * @throws Error - Throws for invalid dates or bounds, inconsistent equations, cycling regimes or failure to converge within the horizon.
+   * @example
+   * ```ts
+   * const fit = econ.transitionPath({
+   *   model: {
+   *     variables: [{ name: "x", initial: 0 }],
+   *     shocks: ["e"],
+   *     equations: [
+   *       {
+   *         label: "law",
+   *         residual: [
+   *           { current: "x" }, { lag: "x" }, { constant: 0.5 }, "mul", "sub", { shock: "e" },
+   *           "sub"
+   *         ]
+   *       }
+   *     ]
+   *   },
+   *   method: "occ_bin", horizon: 3,
+   *   shocks: [{ shock: "e", date: 0, announced: 0, value: -2 }],
+   *   bounds: [{ variable: "x", equation: "law", lower: -1 }]
+   * });
+   * console.log(fit.path);
+   * ```
+   */
+  readonly transitionPath: typeof wasm.transitionPath;
+  /**
+   * Find a local constrained optimum using sparse interior-point quadratic subproblems.
+   * @param spec - Supply unique variable names, matching finite initial levels and a scalar postfix objective using current variables, constants and model arithmetic. Optional bounds specify a variable and a lower or upper level. Optional constraints specify a label, postfix formula and a lower or upper level. Equal bounds impose equality. The absolute tolerance defaults to 1e-8 and max_iterations to 100.
+   * @returns Candidate levels in variable order, objective, constraint values, bound and constraint multipliers, feasibility, stationarity and complementarity diagnostics. A local solution does not certify global optimality.
+   * @throws Error - Throws for malformed expressions, inconsistent bounds, an infeasible subproblem or failed convergence.
+   * @example
+   * ```ts
+   * const fit = econ.constrainedMinimum({
+   *   variables: ["x"],
+   *   initial: [1],
+   *   objective: [{ current: "x" }, { constant: 2 }, "add", { pow: 2 }, { constant: 0.5 }, "mul"],
+   *   bounds: [{ variable: "x", lower: 0 }]
+   * });
+   * console.log(fit.levels);
+   * ```
+   */
+  readonly constrainedMinimum: typeof wasm.constrainedMinimum;
+  /**
+   * Solve joint sovereign borrowing, default and lender pricing with exclusion and stochastic re-entry.
+   * @param spec - Supply strictly increasing positive income levels, a square row-stochastic transition matrix, positive default_output no greater than income and a strictly increasing nonnegative face-value debt grid starting at zero. Set discount and reentry in (0,1) and (0,1] respectively, positive CRRA risk_aversion, nonnegative per-period decimal rate, maturity in (0,1], nonnegative coupon on unmatured claims, recovery in [0,1] on scheduled service and nonnegative lender_risk on log income. Choose method discrete, interpolated, chatterjee_eyigungor with positive width for the half-range of the uniform repayment shock, or taste_shocks with positive debt_scale and default_scale. Set price damping in (0,1], positive absolute tolerance and max_iterations. Optional simulation supplies periods, burn_in, before, after, seed (0 to 2^53-1), and initial_income and initial_debt as zero-based indices.
+   * @returns Income by debt tables of values, prices, policies, default probabilities, issuance revenue, decimal per-period yield spreads, convergence diagnostics and optional simulated default event averages. Undefined conditional choices and yields are null.
+   * @throws Error - Throws for invalid probabilities, debt grids or preferences, oversized simulations or failure of the price or policy iteration.
+   * @example
+   * ```ts
+   * const fit = econ.sovereignDefault({
+   *   income: [1],
+   *   transition: [[1]],
+   *   default_output: [0.5],
+   *   debt: [0, 0.1], discount: 0.8, risk_aversion: 1, rate: 0.04, maturity: 1, coupon: 0,
+   *   recovery: 0, reentry: 0.25, lender_risk: 0, method: "discrete", damping: 1,
+   *   tolerance: 1e-10, max_iterations: 300
+   * });
+   * console.log(fit.prices);
+   * ```
+   */
+  readonly sovereignDefault: typeof wasm.sovereignDefault;
+  /**
+   * Solve a discounted continuous decision problem by Chebyshev collocation and damped Newton updates.
+   * @param spec - Supply unique state and shock names, one control name, one finite increasing pair of bounds per state and a finite increasing control_bounds pair. Each term of reward or a transition row has a finite coefficient and nonnegative integer powers in states, control, then independent standard normal shocks order. Use one transition row per state. Provide discount in [0,1), grid tensor with degrees or smolyak with anisotropic budgets in orders (one positive integer per state), quadrature order 5, 7, 10, 15 or 20 per shock, positive tolerance and max_iterations, interior probe rows and optional adaptive_refinements (Smolyak only). Optional impulse supplies initial levels, shock increments and common paths in draw, time, shock order.
+   * @returns Physical nodes, polynomial indices, policy and value coefficients, standard normal rule, probe estimates, off-grid Euler and Bellman diagnostics, domain escapes, refinements and optional common-path impulse responses.
+   * @throws Error - Throws for inconsistent polynomial dimensions, unsupported quadrature, oversized grids, a singular basis or failed convergence.
+   * @example
+   * ```ts
+   * const fit = econ.collocation({
+   *   states: ["capital"],
+   *   shocks: ["innovation"], control: "saving",
+   *   bounds: [[-2, 2]],
+   *   control_bounds: [-2, 2],
+   *   reward: [
+   *     { coefficient: 0.75, powers: [2, 0, 0] }, { coefficient: 1, powers: [1, 1, 0] },
+   *     { coefficient: -1, powers: [0, 2, 0] }
+   *   ],
+   *   transition: [[{ coefficient: 0.5, powers: [1, 0, 0] }, { coefficient: 0.25, powers: [0, 0, 1] }]],
+   *   discount: 0.5, grid: "tensor",
+   *   orders: [2], quadrature: 5, tolerance: 1e-9, max_iterations: 20,
+   *   probes: [[0.5]]
+   * });
+   * console.log(fit.quadrature_variance);
+   * ```
+   */
+  readonly collocation: typeof wasm.collocation;
+  /**
+   * Estimate a stationary structural model with missing Gaussian measurements and test local identification.
+   * @param spec - Supply model declarations, observables with weighted variable terms (negative shift for lags, positive for conditional expectations), and date-by-observable data with null for missing cells. Offsets, trends, independent error standard deviations and demeaning default to zero or off. Optional shock_scales must cover all innovations, otherwise use unit shocks. Free parameters use declared bounds. Default evaluate uses supplied values. maximum_likelihood and posterior_mode optimize natural densities. Posterior modes and optional random_walk, hmc or nuts sampling require proper labelled priors.
+   * @returns Natural parameter values, likelihood, score, curvature, rank and policy derivatives, innovation diagnostics, smoothed levels and standardized shocks, initial and shock contributions, plus requested posterior, evidence and predictive diagnostics.
+   * @throws Error - Throws for invalid measurements, innovation scales or priors, a failed policy solve or an unresolved estimation problem.
+   * @example
+   * ```ts
+   * const fit = econ.estimateModel({
+   *   model: {
+   *     variables: [{ name: "x", initial: 0 }],
+   *     shocks: ["e"],
+   *     parameters: [{ name: "rho", value: 0.5, lower: -1, upper: 1 }],
+   *     equations: [
+   *       {
+   *         label: "law",
+   *         residual: [
+   *           { current: "x" }, { lag: "x" }, { parameter: "rho" }, "mul", "sub",
+   *           { shock: "e" }, "sub"
+   *         ]
+   *       }
+   *     ]
+   *   },
+   *   observables: [{ name: "reading", terms: [{ variable: "x", shift: 0, weight: 1 }], error_sd: 0.1 }],
+   *   data: [[0.2], [null], [-0.1], [0.4]],
+   *   parameters: [{ name: "rho", prior: "uniform" }],
+   *   shock_scales: [{ shock: "e", sd: 0.3 }]
+   * });
+   * console.log(fit.log_likelihood);
+   * ```
+   */
+  readonly estimateModel: typeof wasm.estimateModel;
+  /**
+   * Estimate structural parameters by weighted impulse, autocovariance and simulated moment matching.
+   * @param spec - Supply a stationary model, one to 32 unique parameter labels with initial values and optional open bounds in the model, ordered targets and a symmetric positive definite weight matrix in target order. Each target has a kind, variable and empirical value. Use impulse with a shock label, horizon starting at zero and strictly positive scale in innovation standard deviations. Use autocovariance or simulated_covariance with other and nonnegative lag. Use simulated_moment with integer power one to four. Simulated targets require common draws in date by shock order and optional burn (default zero). Missing observations and rank deficiency fail.
+   * @returns Parameter estimates, fitted moments, fitted minus empirical residuals, weighted loss, target sensitivities, weighted singular values, numerical rank and iteration count.
+   * @throws Error - Throws for missing or incompatible targets, invalid weights, rank deficiency or optimization failure.
+   * @example
+   * ```ts
+   * const fit = econ.matchModel({
+   *   model: {
+   *     variables: [{ name: "x", initial: 0 }],
+   *     shocks: ["e"],
+   *     parameters: [{ name: "rho", value: 0.5 }, { name: "sigma", value: 0.3 }],
+   *     equations: [
+   *       {
+   *         label: "law",
+   *         residual: [
+   *           { current: "x" }, { lag: "x" }, { parameter: "rho" }, "mul", "sub",
+   *           { shock: "e" }, { parameter: "sigma" }, "mul", "sub"
+   *         ]
+   *       }
+   *     ]
+   *   },
+   *   parameters: ["rho"],
+   *   targets: [{ kind: "impulse", variable: "x", shock: "e", horizon: 1, scale: 1, value: 0.24 }],
+   *   weight: [[1]]
+   * });
+   * console.log(fit.rank);
+   * ```
+   */
+  readonly matchModel: typeof wasm.matchModel;
+  /**
+   * Estimate a hierarchical DSGE-VAR and identify shocks by the structural impact rotation.
+   * @param spec - Supply a stationary model, ordered variables with one series per independent unit shock, complete date by series data in steady-state deviations, positive lags, optional intercept (default false) and horizons for the last response date, counting from zero. Each prior point supplies positive mass and optional parameters by label. A positive strength times the usable date count gives the prior sample size. Subtract the regressor count to obtain prior degrees of freedom, which must exceed the series count minus one. Posterior degrees must exceed the series count plus one. Omit strength for exact population restrictions.
+   * @returns Integrated log evidence, highest-mass zero-based index, conditional population moments, orthogonal rotations, posterior probabilities, coefficient and covariance means, root diagnostics and responses at conditional means. Averaged responses are flat by horizon, variable and shock.
+   * @throws Error - Throws for misaligned data, inadmissible prior strength or masses, nonstationarity or a singular posterior system.
+   * @example
+   * ```ts
+   * const fit = econ.dsgeVar({
+   *   model: {
+   *     variables: [{ name: "x", initial: 0 }],
+   *     shocks: ["e"],
+   *     parameters: [{ name: "rho", value: 0.8 }, { name: "sigma", value: 0.3 }],
+   *     equations: [
+   *       {
+   *         label: "law",
+   *         residual: [
+   *           { current: "x" }, { lag: "x" }, { parameter: "rho" }, "mul", "sub",
+   *           { shock: "e" }, { parameter: "sigma" }, "mul", "sub"
+   *         ]
+   *       }
+   *     ]
+   *   },
+   *   variables: ["x"],
+   *   data: [[0], [0.3], [0.24], [0.192], [0.1536]], lags: 1, horizons: 2,
+   *   prior: [{ strength: 1, parameters: { rho: 0.8 }, mass: 1 }, { mass: 1 }]
+   * });
+   * console.log(fit.log_evidence);
+   * ```
+   */
+  readonly dsgeVar: typeof wasm.dsgeVar;
+  /**
+   * Estimate a structural policy's bootstrap log likelihood and filter its observed level.
+   * @param spec - Provide calibrated policies with positive prior masses summing to one and matching variable and shock axes. Choose order 1, 2 or 3, a positive shock scale, initial deviations in variable order, a named observable, consecutive levels with missing dates allowed and a positive Gaussian measurement standard deviation in level units. Supply at least two particles, a resampling fraction in (0,1] and a nonnegative 32-bit seed. Use one model and replica, equal initial and maximum counts, no screening and temperatures [1].
+   * @returns Log evidence, posterior probabilities in model order, prior overlap, an effective sample size warning and per-stage predicted and filtered levels, state and parameter effective sample sizes, counts and acceptance diagnostics.
+   * @throws Error - Throws for incompatible particle counts, invalid observation scales, a failed policy solve or degenerate weights.
+   * @example
+   * ```ts
+   * const spec: Parameters<typeof econ.particleFilter>[0] = {
+   *   models: [
+   *     {
+   *       policy: {
+   *         model: {
+   *           variables: [{ name: "x", initial: 0 }],
+   *           shocks: ["e"],
+   *           parameters: [{ name: "rho", value: 0.8 }, { name: "sigma", value: 0.3 }],
+   *           equations: [
+   *             {
+   *               label: "law",
+   *               residual: [
+   *                 { current: "x" }, { lag: "x" }, { parameter: "rho" }, "mul", "sub",
+   *                 { shock: "e" }, { parameter: "sigma" }, "mul", "sub"
+   *               ]
+   *             }
+   *           ]
+   *         }
+   *       },
+   *       prior: 1
+   *     }
+   *   ],
+   *   order: 2, scale: 1,
+   *   initial: [0], observable: "x",
+   *   observations: [0.2, null, -0.1], measurement_std: 0.4, particles: 64, max_particles: 64,
+   *   replicates: 1, resample_fraction: 0.5, delayed_acceptance: false,
+   *   temperatures: [1], seed: 1729
+   * };
+   * console.log(econ.particleFilter(spec).posterior);
+   * console.log(econ.smcSquared(spec).posterior);
+   * console.log(econ.temperedSmc(spec).posterior);
+   * ```
+   */
+  readonly particleFilter: typeof wasm.particleFilter;
+  /**
+   * Solve saving on an asset grid and propagate household income risk and employment across dates.
+   * @param spec - Supply increasing grid endpoints as hard asset bounds, positive income by state, a current-by-next transition matrix, discount factor beta, positive risk_aversion and a decimal net rate. Optional initial mass selects an invariant mixture. Supply market for bond or capital clearing, search for two-state matching, refinements for adaptive grids, inputs with horizon for sequence derivatives and shocks in levels for a transition path.
+   * @returns Stationary policies and probability mass by income and asset, aggregate assets and consumption, equilibrium and numerical diagnostics, optional employment outcomes, Jacobians by output and input dates, and dated aggregates.
+   * @throws Error - Throws for invalid grids, infeasible consumption, malformed income transitions or failure of the policy or market solver.
+   * @example
+   * ```ts
+   * const fit = econ.household({
+   *   grid: [0, 1, 2, 4],
+   *   income: [1, 1],
+   *   transition: [[0.82, 0.18], [0.02, 0.98]], beta: 0.9, risk_aversion: 1, rate: 0
+   * });
+   * console.log(fit.assets);
+   * ```
+   */
+  readonly household: typeof wasm.household;
+  /**
+   * Solve annuitized finite-age pension reform or a perpetual-youth saddle path with public debt.
+   * @param spec - Supply kind life_cycle with economy containing age survival probabilities ending at zero, worker efficiencies through retirement, payroll tax fractions by date, positive capital bounds and CRRA preferences and production inputs. For kind youth, supply instantaneous mortality, public debt, ordered stationary brackets, an explicit root index for multiple candidates, times and nominal policy shifts.
+   * @returns For life_cycle, age masses, initial and terminal steady states and reform accounts in date order. For youth, stationary capital roots, saddle eigenvalues and the stable consumption and capital path with real, nominal and annuity rates.
+   * @throws Error - Throws for invalid demographics or policy paths, ambiguous steady states, invalid brackets or failed convergence.
+   * @example
+   * ```ts
+   * const fit = econ.cohorts({
+   *   kind: "life_cycle",
+   *   economy: {
+   *     discount: 1, risk_aversion: 1,
+   *     survival: [0.5, 0],
+   *     efficiency: [1], productivity: 6, capital_share: 0.5, depreciation: 1, initial_tax: 0,
+   *     taxes: [0],
+   *     capital_bounds: [0.3333333333333333, 1], tolerance: 1e-11, terminal_tolerance: 1e-7,
+   *     max_iterations: 100
+   *   }
+   * });
+   * console.log(fit);
+   * ```
+   */
+  readonly cohorts: typeof wasm.cohorts;
+  /**
+   * Solve continuous-time log-utility saving with Poisson income, sparse upwind policies and forward probability flows.
+   * @param spec - Supply increasing liquid assets, positive income efficiencies and a row generator in inverse time units. Choose a fixed-price or Cobb-Douglas market. An optional illiquid grid adds costly transfers. Productivity multipliers by date specify a temporary production shock, with equal positive time steps and a return to baseline.
+   * @returns Grid weights, stationary household values, consumption, asset drifts, probability mass, income margins, clearing and boundary diagnostics and optional transition results. State order runs from income to illiquid to liquid, with liquid fastest.
+   * @throws Error - Throws for invalid asset grids or generators, inconsistent markets, excessive boundary errors or failed convergence.
+   * @example
+   * ```ts
+   * const fit = econ.continuousEconomy({
+   *   assets: [1, 2, 3],
+   *   income: [1, 1],
+   *   generator: [[-2, 2], [1, -1]], discount: 2,
+   *   market: {
+   *     kind: "production", productivity: 1, capital_share: 0.5, depreciation: 0,
+   *     capital_bounds: [0.5, 1.5]
+   *   },
+   *   step: 1, tolerance: 1e-10, boundary_tolerance: 0.000001, max_iterations: 100
+   * });
+   * console.log(fit.stationary);
+   * ```
+   */
+  readonly continuousEconomy: typeof wasm.continuousEconomy;
+  /**
+   * Solve Gaussian attention, dispersed and sticky expectations, or forecast-revision regressions.
+   * @param spec - Choose method gaussian, dynamic, strategic, household, sticky, dispersed, estimate or revisions. Supply square nested covariance and loss matrices in state order. Gaussian budgets accept nonnegative bits per period, a price per nat or full revelation. Omit transition for one decision. For estimate, supply solved systems with the same observables. Use chronological measurements and matched outturns for forecast revisions.
+   * @returns The selected method and its solution. Gaussian results include posterior covariance, consensus gain, marginal price and individual state system. Exact revelation has no finite bit count. Moving-average results report equilibrium residuals and a separate truncation flag. Estimation returns log likelihoods and the zero-based index of the first maximizing system.
+   * @throws Error - Throws for incompatible covariance matrices, invalid information budgets, misaligned measurements or an unresolved solution.
+   * @example
+   * ```ts
+   * const fit = econ.information({
+   *   method: "gaussian",
+   *   prior: [[4]],
+   *   loss: [[1]],
+   *   budget: { bits: 1 }
+   * });
+   * console.log(fit);
+   * ```
+   */
+  readonly information: typeof wasm.information;
+  /**
+   * Project dated policy shifts onto causal responses or enforce a linear policy rule.
+   * @param spec - Supply integer decision and vintage (no later than decision), consecutive forecast dates starting one period later, outcome and instrument labels, one physical unit per instrument, a date-major baseline and unit response rows or a fitted source. Optional lower and upper bounds use instrument units. The default objective minimizes squared deviations from zero.
+   * @returns Optimal shifts, projected path, loss, rank, signed implementation errors, active bounds and optional posterior, model-bank, Wold and revision diagnostics in the input order.
+   * @throws Error - Throws for future vintages, mismatched dates or units, infeasible restrictions or numerical failure.
+   * @example
+   * ```ts
+   * const fit = econ.counterfactual({
+   *   decision: 0, vintage: 0,
+   *   dates: [1, 2],
+   *   outcomes: ["gap"],
+   *   instruments: ["rate"],
+   *   units: ["pp"],
+   *   baseline: [1, 2],
+   *   responses: [[1], [1]]
+   * });
+   * console.log(fit.rank);
+   * ```
+   */
+  readonly counterfactual: typeof wasm.counterfactual;
+  /**
+   * Update a finite prior over structural policies by nested sequential Monte Carlo.
+   * @param spec - Provide calibrated policies with positive prior masses summing to one and matching variable and shock axes. Choose order 1, 2 or 3, a positive shock scale, initial deviations in variable order, a named observable, consecutive levels with missing dates allowed and a positive Gaussian measurement standard deviation in level units. Supply at least two particles, a resampling fraction in (0,1] and a nonnegative 32-bit seed. Supply positive replicas per model and temperatures [1]. A higher maximum count enables adaptive state particle doubling and likelihood-ratio exchange. Delayed acceptance screens proposals by the zero-shock path. See particleFilter for a shared example.
+   * @returns Log evidence, posterior probabilities in model order, prior overlap, an effective sample size warning and per-stage predicted and filtered levels, state and parameter effective sample sizes, counts and acceptance diagnostics.
+   * @throws Error - Throws for invalid prior masses, counts or replica settings, incompatible model axes or degenerate state or parameter weights.
+   */
+  readonly smcSquared: typeof wasm.smcSquared;
+  /**
+   * Temper structural bootstrap likelihood estimates on the space of model calibrations and filter draws.
+   * @param spec - Provide calibrated policies with positive prior masses summing to one and matching variable and shock axes. Choose order 1, 2 or 3, a positive shock scale, initial deviations in variable order, a named observable, consecutive levels with missing dates allowed and a positive Gaussian measurement standard deviation in level units. Supply at least two particles, a resampling fraction in (0,1] and a nonnegative 32-bit seed. Supply positive replicas per model, equal initial and maximum counts and strictly increasing temperatures ending at one. Optional delayed acceptance screens proposals by the zero-shock path. See particleFilter for a shared example.
+   * @returns Log evidence, posterior probabilities in model order, prior overlap, an effective sample size warning and per-stage predicted and filtered levels, state and parameter effective sample sizes, counts and acceptance diagnostics.
+   * @throws Error - Throws for invalid temperatures, incompatible particle counts or model axes, a failed policy solve or degenerate weights.
+   */
+  readonly temperedSmc: typeof wasm.temperedSmc;
+  /**
+   * Fit a wealth density, project household dynamics, estimate a capital law or audit recursive forecasts.
+   * @param spec - Choose a method. For density, supply increasing asset bounds, a mean followed by centered moments and positive quadrature segments. For reiter, supply a fixed-grid household, positive rank and horizon and a transfer impulse. For krusell_smith, supply a production household, aggregate capital grid, log productivity states and Markov transition, zero-based training and audit paths, burn_in, tolerance and max_iterations. For den_haan, supply positive initial capital, a log productivity path, positive subsequent reference levels and coefficients in intercept, log capital and productivity order.
+   * @returns Density coefficients and moments, distribution and wealth responses, estimated capital law and diagnostics or recursive capital forecasts and absolute log errors in percent, according to the method.
+   * @throws Error - Throws for incompatible moments, invalid paths, nonpositive capital, a singular projection or convergence failure.
+   * @example
+   * ```ts
+   * const fit = econ.aggregateLaw({
+   *   method: "den_haan", initial: 2, reference: [4, 2],
+   *   productivity: [0, 0], coefficients: [0, 1, 1]
+   * });
+   * if (fit.method === "den_haan") console.log(fit.forecast, fit.maximum);
+   * ```
+   */
+  readonly aggregateLaw: typeof wasm.aggregateLaw;
+  /**
+   * Recover a balanced Ho–Kalman state-space system from impulse responses or household Jacobians.
+   * @param spec - Set source.responses to unique input and output labels and one finite row-major output-by-input block per date, starting at impact. Alternatively use source.household.jacobians for date-zero consumption and asset news. Supply positive block_rows and block_columns with at least their sum plus one response dates, a relative singular-value tolerance in (0,1) and an optional positive order up to numerical rank. Optional inference supplies date-major y, aligned observed flags, nonnegative shock_variances and measurement_variances in squared units by label, stationary true for a stable prior or false for a known zero initial state and a nonnegative forecast horizon.
+   * @returns Labels, retained order, rank, singular values, row-major transition, impact, observation and direct matrices, reconstructed responses, maximum absolute error and optional Gaussian likelihood, filtered states and forecasts.
+   * @throws Error - Throws for inconsistent labels or dimensions, invalid block counts or order, an unresolved factorization or invalid filtering inputs.
+   * @example
+   * ```ts
+   * const fit = econ.realize({
+   *   source: { responses: {
+   *     inputs: ["shock"], outputs: ["output"],
+   *     responses: [[1], [1], [0.5], [0.25], [0.125]]
+   *   } },
+   *   block_rows: 2, block_columns: 2, tolerance: 1e-10, order: null, inference: null
+   * });
+   * console.log(fit.order, fit.transition);
+   * ```
+   */
+  readonly realize: typeof wasm.realize;
+  /**
+   * Clear a heterogeneous household economy with sticky prices, a monetary rule and a leveraged intermediary.
+   * @param spec - Supply household with a stationary income process, a fixed grid and a decimal rate with positive aggregate saving. Omit its search, market and path options. Set slope to a positive Phillips curve coefficient. The bank has leverage above one, a positive decimal spread, nonnegative spread sensitivity to leverage, positive loan duration and payout in [0,1]. Each rule sets nonnegative inflation and output responses, smoothing in [0,1) and an optional nominal rate floor. Supply a nonempty dated shocks array with optional monetary, cost, purchases, default, finding and separation increments. Rates are decimals and purchases use goods levels. Omit counterfactual for a single rule. Tolerance defaults to 1e-9 and max_iterations to 40.
+   * @returns Stationary output, deposits, loans and bank equity, the equilibrium baseline and optional counterfactual paths of prices, spending, credit, net worth, household outcomes and market-clearing diagnostics.
+   * @throws Error - Throws for incompatible household settings, invalid price slopes or leverage, malformed shocks or failed market clearing.
+   * @example
+   * ```ts
+   * const fit = econ.hank({
+   *   household: {
+   *     grid: [0, 0.25, 0.5, 1, 2, 4, 8],
+   *     income: [0.4, 1.4],
+   *     transition: [[0.82, 0.18], [0.02, 0.98]], beta: 0.9, risk_aversion: 2, rate: 0.02
+   *   },
+   *   slope: 0.1,
+   *   bank: { leverage: 5, spread: 0.01, sensitivity: 2, duration: 2, payout: 0.25 },
+   *   rule: { inflation: 1.5, output: 0.25, smoothing: 0.2 },
+   *   counterfactual: { inflation: 2, output: 0.25, smoothing: 0.2 },
+   *   shocks: [{ monetary: 0.005 }, { default: 0.001 }, {}]
+   * });
+   * console.log(fit.steady_deposits);
+   * ```
+   */
+  readonly hank: typeof wasm.hank;
+  /**
+   * Solve continuous liquid saving, lumpy portfolio changes and optional participation under Markov income risk.
+   * @param spec - Supply increasing grid and illiquid nodes, positive state income, a row-stochastic transition matrix, discount beta, positive risk_aversion, decimal rate and illiquid_rate, and a nonnegative adjustment_cost in goods. Optional participation adds a nonworking alternative. Positive taste_scale smooths discrete choice. Supply initial mass for nonunique stationary laws.
+   * @returns Value, conditional portfolio policies, choice probabilities and stationary mass in state, illiquid, liquid order, aggregate liquid assets, illiquid_assets, consumption, employment and numerical diagnostics.
+   * @throws Error - Throws for invalid asset grids, income transitions or adjustment costs, ambiguous stationary distributions or failed convergence.
+   * @example
+   * ```ts
+   * const fit = econ.householdChoices({
+   *   grid: [0, 1, 2],
+   *   illiquid: [0, 1],
+   *   income: [1],
+   *   transition: [[1]], beta: 0.5, risk_aversion: 1, rate: 0, illiquid_rate: 0,
+   *   adjustment_cost: 0
+   * });
+   * console.log(fit.consumption);
+   * ```
+   */
+  readonly householdChoices: typeof wasm.householdChoices;
   /**
    * Transform a chronological series using one of the seven stationarity codes.
    * @param values - Finite original levels in date order. Codes 4 through 7 require strictly positive values.

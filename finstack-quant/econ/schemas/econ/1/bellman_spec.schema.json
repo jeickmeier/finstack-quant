@@ -12,6 +12,11 @@
           "const": "policy_iteration",
           "description": "Evaluate a fixed policy by linear solve and improve it, starting with immediate rewards.",
           "type": "string"
+        },
+        {
+          "const": "anderson",
+          "description": "Type-II Anderson mixing of the five most recent update differences,\naccepting an extrapolation only when its Bellman residual improves.",
+          "type": "string"
         }
       ]
     }
@@ -86,7 +91,7 @@
     },
     "method": {
       "$ref": "#/$defs/BellmanMethod",
-      "description": "Choose simultaneous value updates or Howard policy iteration."
+      "description": "Choose simultaneous value updates, Howard policy iteration or safeguarded Anderson mixing."
     },
     "rewards": {
       "description": "Finite n × k one-period rewards in common units. Infeasible entries are ignored.",

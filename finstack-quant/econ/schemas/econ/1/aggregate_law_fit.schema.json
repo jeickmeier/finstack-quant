@@ -1,0 +1,416 @@
+{
+  "$defs": {
+    "ForecastAudit": {
+      "additionalProperties": false,
+      "description": "Out-of-sample recursive log-capital forecast errors.",
+      "properties": {
+        "errors": {
+          "description": "Absolute log error times 100, by date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast": {
+          "description": "Capital predicted from the previous forecast at each step.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "maximum": {
+          "description": "Largest absolute log error times 100.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "Average absolute log error times 100.",
+          "format": "double",
+          "type": "number"
+        },
+        "reference": {
+          "description": "Reference capital path after the starting date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reference",
+        "forecast",
+        "errors",
+        "maximum",
+        "mean"
+      ],
+      "type": "object"
+    },
+    "WealthDensity": {
+      "additionalProperties": false,
+      "description": "Smooth density in standardized asset powers on the declared support.",
+      "properties": {
+        "coefficients": {
+          "description": "Multipliers of centered standardized powers in increasing order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Accepted Newton steps.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_normalizer": {
+          "description": "Log integral of the unnormalized centered exponential in level units.",
+          "format": "double",
+          "type": "number"
+        },
+        "nodes": {
+          "description": "Ordered asset quadrature nodes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "probabilities": {
+          "description": "Probability mass per node, including the quadrature weight.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "recovered": {
+          "description": "Recovered mean and centered moments in original asset units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residual": {
+          "description": "Largest absolute standardized moment error.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "coefficients",
+        "log_normalizer",
+        "recovered",
+        "residual",
+        "iterations",
+        "nodes",
+        "probabilities"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/aggregate_law_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Density, linearized distribution dynamics and forecast errors.",
+  "examples": [
+    {
+      "errors": [
+        69.314718056,
+        0.0
+      ],
+      "forecast": [
+        2.0,
+        2.0
+      ],
+      "maximum": 69.314718056,
+      "mean": 34.657359028,
+      "method": "den_haan",
+      "reference": [
+        4.0,
+        2.0
+      ]
+    }
+  ],
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "Continuous maximum entropy density and convergence diagnostics.",
+      "properties": {
+        "coefficients": {
+          "description": "Multipliers of centered standardized powers in increasing order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Accepted Newton steps.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_normalizer": {
+          "description": "Log integral of the unnormalized centered exponential in level units.",
+          "format": "double",
+          "type": "number"
+        },
+        "method": {
+          "const": "density",
+          "type": "string"
+        },
+        "nodes": {
+          "description": "Ordered asset quadrature nodes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "probabilities": {
+          "description": "Probability mass per node, including the quadrature weight.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "recovered": {
+          "description": "Recovered mean and centered moments in original asset units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residual": {
+          "description": "Largest absolute standardized moment error.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "method",
+        "coefficients",
+        "log_normalizer",
+        "recovered",
+        "residual",
+        "iterations",
+        "nodes",
+        "probabilities"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "First-order responses around the deterministic aggregate steady state.",
+      "properties": {
+        "assets": {
+          "description": "Changes in end-of-period aggregate assets in goods.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "basis": {
+          "description": "Orthonormal basis by flattened cell then retained coordinate.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "densities": {
+          "description": "Conditional smooth stationary wealth densities by income, when requested.",
+          "items": {
+            "$ref": "#/$defs/WealthDensity"
+          },
+          "type": "array"
+        },
+        "density_changes": {
+          "description": "First-order changes in density multipliers using the stationary standardized\nbasis. Rows are dates, columns are income then moment, absent without densities.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "distribution": {
+          "description": "End-of-date mass deviations by date and flattened cell.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "gini": {
+          "description": "First-order changes in the wealth Gini, absent at nonpositive stationary mean.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "mass_error": {
+          "description": "Maximum absolute deviation in total mass across dates.",
+          "format": "double",
+          "type": "number"
+        },
+        "method": {
+          "const": "reiter",
+          "type": "string"
+        },
+        "singular_values": {
+          "description": "Singular values retained from the mass-preserving histogram operator.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "stationary": {
+          "description": "Stationary probability by income then asset, flattened.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "method",
+        "stationary",
+        "basis",
+        "singular_values",
+        "distribution",
+        "assets",
+        "mass_error",
+        "densities"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Fixed point of household decisions and the forecast regression.",
+      "properties": {
+        "audit": {
+          "$ref": "#/$defs/ForecastAudit",
+          "description": "Held-out capital comparisons, initialized at steady state only once."
+        },
+        "coefficients": {
+          "description": "Intercept, log capital and log productivity coefficients used in household expectations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Number of outer iterations, including the convergence check.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "const": "krusell_smith",
+          "type": "string"
+        },
+        "r_squared": {
+          "description": "Post-burn-in coefficient of determination of the unrestricted regression.",
+          "format": "double",
+          "type": "number"
+        },
+        "residual": {
+          "description": "Maximum absolute difference between perceived and refitted coefficients.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "method",
+        "coefficients",
+        "r_squared",
+        "residual",
+        "iterations",
+        "audit"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Standalone recursive forecast audit.",
+      "properties": {
+        "errors": {
+          "description": "Absolute log error times 100, by date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast": {
+          "description": "Capital predicted from the previous forecast at each step.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "maximum": {
+          "description": "Largest absolute log error times 100.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "Average absolute log error times 100.",
+          "format": "double",
+          "type": "number"
+        },
+        "method": {
+          "const": "den_haan",
+          "type": "string"
+        },
+        "reference": {
+          "description": "Reference capital path after the starting date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "method",
+        "reference",
+        "forecast",
+        "errors",
+        "maximum",
+        "mean"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "AggregateLawFit"
+}

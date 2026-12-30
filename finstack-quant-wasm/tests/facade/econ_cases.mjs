@@ -1,5 +1,7 @@
+import { ioCases } from './econ_io.mjs';
+import { checkMonetary } from './econ_monetary.mjs';
 import { checkVintages } from './econ_vintages.mjs';
-import { empiricalCases } from './econ_empirical.mjs';
+import { empiricalCases, rejects } from './econ_empirical.mjs';
 import { datedSystems } from './econ_dated.mjs';
 import { core } from '../../index.js';
 // The same public facade checks run in Node and the browser, with no host shims.
@@ -27,17 +29,6 @@ function reference(actual, expected) {
 function vector(actual, expected) {
   equal(actual.length, expected.length);
   expected.forEach((value, i) => close(actual[i], value));
-}
-
-function rejects(kind, call, pattern) {
-  try {
-    call();
-  } catch (error) {
-    if (error.kind !== kind) throw error;
-    if (pattern && !pattern.test(error.message)) throw error;
-    return;
-  }
-  throw new Error(`Expected a ${kind} error`);
 }
 
 const linearSpec = { names: ['x'], intercept: true, covariance: 'hc0', level: 0.95 };
@@ -83,6 +74,8 @@ function cashRelease(slot, value, delay = 0) {
 
 export const econCases = {
   ...empiricalCases,
+  ...ioCases,
+  'New Keynesian policy rules, rate floor, estimation and intervention': checkMonetary,
   'growth release vintages and posterior retention': checkVintages,
   'dated system forecasts and historical reconstruction'(econ) {
     datedSystems(econ, equal, close, vector);
@@ -1633,10 +1626,13 @@ export const econCases = {
       tolerance: 1e-10,
       max_iterations: 100,
     };
-    const fit = econ.bellman(spec);
-    vector(fit.values, [1.3333333333333333, 2.6666666666666665]);
-    vector(fit.policy, [0, 1]);
-    vector(fit.transition, [0, 1, 1, 0]);
+    for (const method of ['policy_iteration', 'anderson']) {
+      const fit = econ.bellman({ ...spec, method });
+      equal(fit.method, method);
+      vector(fit.values, [1.3333333333333333, 2.6666666666666665]);
+      vector(fit.policy, [0, 1]);
+      vector(fit.transition, [0, 1, 1, 0]);
+    }
     rejects('validation', () => econ.bellman({ ...spec, discount: 1 }));
   },
 

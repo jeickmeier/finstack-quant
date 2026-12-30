@@ -1605,7 +1605,7 @@ def test_output_decomposition_with_fixed_technology() -> None:
     _check_wire("decomposition_fit", fit)
 
 
-@pytest.mark.parametrize("method", ["policy_iteration", "value_iteration"])
+@pytest.mark.parametrize("method", ["policy_iteration", "value_iteration", "anderson"])
 def test_bellman_uses_feasible_actions_and_zero_based_policy(method: wire.BellmanMethod) -> None:
     spec: wire.BellmanSpec = {
         "states": ["empty", "stocked"],
@@ -1619,6 +1619,7 @@ def test_bellman_uses_feasible_actions_and_zero_based_policy(method: wire.Bellma
         "max_iterations": 100,
     }
     fit = econ.bellman(spec)
+    assert fit["method"] == method
     assert fit["policy"] == [0, 1]
     assert fit["values"] == pytest.approx([1.3333333333333333, 2.6666666666666665])
     assert fit["residual"] <= spec["tolerance"]

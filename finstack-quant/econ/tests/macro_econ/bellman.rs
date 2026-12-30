@@ -1,7 +1,7 @@
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     BellmanFit, BellmanMethod,
-    BellmanMethod::{PolicyIteration, ValueIteration},
+    BellmanMethod::{Anderson, PolicyIteration, ValueIteration},
     BellmanSpec, bellman,
 };
 
@@ -43,7 +43,7 @@ fn close(actual: f64, expected: f64) {
 
 #[test]
 fn inventory_policy_matches_geometric_sales_stream() {
-    for method in [ValueIteration, PolicyIteration] {
+    for method in [ValueIteration, PolicyIteration, Anderson] {
         let spec = inventory(method);
         let fit = bellman(&spec).unwrap();
         assert_eq!(fit.states, spec.states);
@@ -63,7 +63,7 @@ fn inventory_policy_matches_geometric_sales_stream() {
 fn delayed_investment_matches_all_four_stationary_policies() {
     // R 4.6.1 solve(diag(2) - .9 * P, r) over the four feasible policies.
     let best = [7.066246056782342, 8.6435331230284];
-    for method in [ValueIteration, PolicyIteration] {
+    for method in [ValueIteration, PolicyIteration, Anderson] {
         let spec = crop(method);
         let fit = bellman(&spec).unwrap();
         assert_eq!(fit.policy, [1, 2]);
@@ -74,11 +74,11 @@ fn delayed_investment_matches_all_four_stationary_policies() {
         }
         // Maximum update after iterating the same four reward alternatives
         // from zero offline to 1e-12. Allow five units of 1e-15 for rounding.
-        let target = match method {
-            ValueIteration => 9.64561763794336e-13,
-            PolicyIteration => 0.,
-        };
-        assert!((fit.residual - target).abs() < 5e-15);
+        match method {
+            ValueIteration => assert!((fit.residual - 9.64561763794336e-13).abs() < 5e-15),
+            PolicyIteration => assert!(fit.residual.abs() < 5e-15),
+            Anderson => assert!(fit.residual <= 1e-12),
+        }
         assert!(fit.residual <= spec.tolerance);
         assert!(fit.iterations > 1);
     }

@@ -1,0 +1,282 @@
+{
+  "$defs": {
+    "HouseholdOption": {
+      "additionalProperties": false,
+      "description": "Conditional policy for one feasible discrete action.",
+      "properties": {
+        "consumption": {
+          "description": "Current spending in goods.",
+          "format": "double",
+          "type": "number"
+        },
+        "probability": {
+          "description": "Choice probability, conditional on the current state.",
+          "format": "double",
+          "type": "number"
+        },
+        "saving": {
+          "description": "Next-period liquid assets in goods.",
+          "format": "double",
+          "type": "number"
+        },
+        "stock": {
+          "description": "Next-period index on the illiquid stock grid.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "works": {
+          "description": "Whether this action earns work income.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stock",
+        "works",
+        "probability",
+        "saving",
+        "consumption"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/household_choice_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Choice policies, stationary masses and aggregates by population.",
+  "examples": [
+    {
+      "adjustment": 0.0,
+      "assets": 0.0,
+      "bellman_error": 0.0,
+      "choices": [
+        [
+          {
+            "consumption": 1.0,
+            "probability": 1.0,
+            "saving": 0.0,
+            "stock": 0,
+            "works": true
+          }
+        ],
+        [
+          {
+            "consumption": 2.0,
+            "probability": 1.0,
+            "saving": 0.0,
+            "stock": 0,
+            "works": true
+          },
+          {
+            "consumption": 1.0,
+            "probability": 0.0,
+            "saving": 0.0,
+            "stock": 1,
+            "works": true
+          }
+        ],
+        [
+          {
+            "consumption": 2.88539008178,
+            "probability": 1.0,
+            "saving": 0.114609918222,
+            "stock": 0,
+            "works": true
+          },
+          {
+            "consumption": 2.0,
+            "probability": 0.0,
+            "saving": 0.0,
+            "stock": 1,
+            "works": true
+          }
+        ],
+        [
+          {
+            "consumption": 2.0,
+            "probability": 1.0,
+            "saving": 0.0,
+            "stock": 0,
+            "works": true
+          },
+          {
+            "consumption": 1.0,
+            "probability": 0.0,
+            "saving": 0.0,
+            "stock": 1,
+            "works": true
+          }
+        ],
+        [
+          {
+            "consumption": 2.88539008178,
+            "probability": 1.0,
+            "saving": 0.114609918222,
+            "stock": 0,
+            "works": true
+          },
+          {
+            "consumption": 2.0,
+            "probability": 0.0,
+            "saving": 0.0,
+            "stock": 1,
+            "works": true
+          }
+        ],
+        [
+          {
+            "consumption": 3.0,
+            "probability": 1.0,
+            "saving": 1.0,
+            "stock": 0,
+            "works": true
+          },
+          {
+            "consumption": 3.0,
+            "probability": 0.0,
+            "saving": 0.0,
+            "stock": 1,
+            "works": true
+          }
+        ]
+      ],
+      "consumption": 1.0,
+      "distribution": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "distribution_error": 0.0,
+      "distribution_iterations": 1,
+      "employment": 1.0,
+      "illiquid_assets": 0.0,
+      "iterations": 3,
+      "resource_error": 0.0,
+      "shape": [
+        1,
+        2,
+        3
+      ],
+      "value": [
+        0.0,
+        0.69314718056,
+        1.09938087198,
+        0.69314718056,
+        1.09938087198,
+        1.44518587895
+      ]
+    }
+  ],
+  "properties": {
+    "adjustment": {
+      "description": "Fraction changing the illiquid position.",
+      "format": "double",
+      "type": "number"
+    },
+    "assets": {
+      "description": "Average end-of-period liquid assets.",
+      "format": "double",
+      "type": "number"
+    },
+    "bellman_error": {
+      "description": "Supremum one-step Bellman error at returned values.",
+      "format": "double",
+      "type": "number"
+    },
+    "choices": {
+      "description": "Feasible alternatives in increasing stock order, working before nonworking.",
+      "items": {
+        "items": {
+          "$ref": "#/$defs/HouseholdOption"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "consumption": {
+      "description": "Average consumption.",
+      "format": "double",
+      "type": "number"
+    },
+    "distribution": {
+      "description": "Stationary probability by joint state.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "distribution_error": {
+      "description": "L1 stationarity error.",
+      "format": "double",
+      "type": "number"
+    },
+    "distribution_iterations": {
+      "description": "Histogram iterations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "employment": {
+      "description": "Share working.",
+      "format": "double",
+      "type": "number"
+    },
+    "illiquid_assets": {
+      "description": "Average end-of-period illiquid assets.",
+      "format": "double",
+      "type": "number"
+    },
+    "iterations": {
+      "description": "Bellman evaluations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "resource_error": {
+      "description": "Absolute aggregate budget error including fixed costs.",
+      "format": "double",
+      "type": "number"
+    },
+    "shape": {
+      "description": "Income, illiquid and liquid axis lengths.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "value": {
+      "description": "Expected value before observing current tastes.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "shape",
+    "value",
+    "choices",
+    "distribution",
+    "assets",
+    "illiquid_assets",
+    "consumption",
+    "employment",
+    "adjustment",
+    "resource_error",
+    "bellman_error",
+    "distribution_error",
+    "iterations",
+    "distribution_iterations"
+  ],
+  "title": "HouseholdChoiceFit",
+  "type": "object"
+}

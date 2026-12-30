@@ -768,6 +768,43 @@ and results in the required host, explained exclusions, no look-ahead and
 no unplanned spreadsheet corrections. Report time saved, availability,
 prediction errors and downside calibration separately.
 
+## Trace a production shock
+
+The [production networks notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/production_networks.ipynb)
+starts with a two-region CSV. Use `read_io` to validate labels and recover
+the accounts. Pass `table` to `regional`, `value_chain` or `footprint` for
+trade and physical flows. Pass `national` to `leontief` for a fixed-coefficient
+demand experiment or to `network_equilibrium` and `incidence` to study
+productivity, substitution and markups.
+
+In this example an extra 7.8 million of final demand increases production
+by 10 million and 2 million in the two sectors. Direct household emissions
+stay fixed. The [independent calculations](tests/golden/2026-12-29-production.md)
+explain the 1.4-unit emissions increase and a separate productivity shock.
+For selected requirements on large sparse systems use `sparse_io`.
+When a file includes inventory drawdowns or rounding differences, start with
+`inspect_io`. Compare `sales_rounding` and `purchase_rounding` before deciding
+what to repair. With fixed margins, `balance` returns the adjusted table in
+addition to the iteration diagnostics. Signed repairs still need review
+before a nonnegative demand model can use them.
+The [import guide](tests/golden/providers.md) lists supported layouts and
+size limits for caller-supplied files.
+
+## Estimate a monetary policy rule
+
+The [monetary policy notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/monetary_policy.ipynb)
+starts with four dated equations. Use `steady_state` to check the equilibrium,
+`solve_policy` to diagnose determinacy and `dynamics` to trace a demand shock.
+Compare measurements with `recoverability` before estimating the inflation
+coefficient with `estimate_model`. To study a new rule, change the coefficient
+and solve again. To constrain the interest rate on individual dates,
+use `transition_path` and inspect the binding dates.
+
+The [structural methods notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/structural_methods.ipynb)
+covers additional solvers from perturbation and sovereign borrowing through
+generations and information choice. The [evidence ledger](tests/golden/2026-12-30-structural.md)
+records the independent controls and model restrictions for each method.
+
 ## Implemented scope
 
 The [external comparisons](tests/golden/julia/README.md) show where results
@@ -796,7 +833,8 @@ method to independent controls, applicable options and known limitations.
 | Series | `correlogram`, VAR order selection, forecasts, recursive shocks, variance shares and Granger tests; Kalman filtering and smoothing with missing measurements, nonseasonal ARIMA by conditional sums of squares, static PCA and seven series transformations | VAR identification is recursive; Kalman takes a specified system, not an estimated one |
 | Borrower forecasting | `nowcast`, `conditional_var`, `ardl`, `predict_ardl`, `simulate_ardl`, `combine_forecasts` and `explain_forecast` | Compose over dated releases, fiscal calendars and scheduled decisions |
 | Evaluation | `evaluate_forecasts` on common dated support and `evaluate_events` for binary probabilities and review capacity | Forecast comparison requires at least two named models; event scoring requires known outcomes |
-| Economic systems | `leontief` sector accounts and shocks, `balance` by RAS or GRAS, `decompose` across two periods, `equilibrium` and `bellman` | Stable backward-looking linear systems and finite discounted decisions; no forward-looking equilibrium solve |
+| Economic systems | `leontief` sector accounts and shocks, `balance` by RAS or GRAS, `decompose` across two periods, `equilibrium` and `bellman` | Supplied backward-looking systems and finite discounted decisions |
+| [Structural models](#estimate-a-monetary-policy-rule) | Declared forward-looking equations, estimation, household distributions, information and policy analysis | [Method-specific assumptions and limits](tests/golden/2026-12-30-structural.md) |
 
 ### Source map
 
@@ -814,7 +852,8 @@ publishes the request and result schemas.
 | Forecasting and nowcasting | [`forecast/`](src/forecast/) (incl. [`nowcast/tests.rs`](src/forecast/nowcast/tests.rs)), [`factors/`](src/factors/), [`projection.rs`](src/projection.rs), [`bayesian.rs`](src/bayesian.rs) | [Forecast tests](tests/forecast/), inline unit tests | ARDL, scenarios, simulation, attribution, combination, bridge/factor nowcasts, DFM EM/news, local projections, and BVAR |
 | Evaluation and calibration | [`evaluation/`](src/evaluation/) (incl. [`types.rs`](src/evaluation/types.rs), [`tests.rs`](src/evaluation/tests.rs)), [`calibration/`](src/calibration/), [`regularization.rs`](src/regularization.rs), [`selection.rs`](src/selection.rs), [`joint.rs`](src/joint.rs), [`signal_evaluation.rs`](src/signal_evaluation.rs) | [Forecast scoring](tests/forecast/forecast_inference.rs), [event scoring](tests/regression/logit.rs), [selection](tests/selection.rs), [joint](tests/joint.rs), [applied coverage](tests/applied_coverage.rs) | Forecast alignment/scoring/cohorts/events, recalibration, MCS, encompassing, elastic net, RC/SPA/DSR, joint bootstrap, and signal evaluation |
 | Finance, volatility and credit | [`signals/`](src/signals/), [`returns/`](src/returns/), [`risk/`](src/risk/), [`fit/`](src/fit/), [`volatility.rs`](src/volatility.rs), [`correlation.rs`](src/correlation.rs), [`switching/`](src/switching/), [`migration/`](src/migration/), [`survival/`](src/survival/) | [Signals](tests/signals.rs), [risk](tests/risk.rs), [fit](tests/fit.rs), [volatility](tests/volatility.rs), [qualification](tests/qualification.rs) | Forward returns, signal/event studies, predictive regression, VaR backtest/replay, ARCH/distribution/regime fits, GARCH/EGARCH/GJR, DCC, switching/TAR, rating migration, and competing-risks survival |
-| Economic systems | [`macro_econ/`](src/macro_econ/) | [Economic systems tests](tests/macro_econ/) | Input-output accounts, RAS/GRAS balancing, structural decomposition, linear equilibrium, and Bellman DP |
+| Economic systems | [`macro_econ/`](src/macro_econ/) | [Economic systems tests](tests/macro_econ/) | National and regional accounts, balancing, decomposition, value chains, emissions, CES networks, incidence, linear equilibrium and Bellman DP |
+| Structural models | [`structural/`](src/structural/) | [Equation, solver and policy tests](tests/structural/) | [Model register](tests/golden/structural_presets.md) and [numerical controls](tests/golden/2026-12-30-structural.md) |
 | Schemas and wire examples | [`schema/`](src/schema/) and [registry](src/schema/registry.rs) | [Schema registry tests](src/schema/finance.rs) | Published JSON schemas and canonical wire examples |
 
 The [method decisions](../../docs/decisions/financial/econ/README.md) explain

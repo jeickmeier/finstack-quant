@@ -1,0 +1,328 @@
+{
+  "$defs": {
+    "ExtractionMode": {
+      "description": "Which links to attenuate when measuring hypothetical extraction losses.",
+      "oneOf": [
+        {
+          "const": "complete",
+          "description": "Remove both sales and purchases and all selected final demand.",
+          "type": "string"
+        },
+        {
+          "const": "backward",
+          "description": "Reduce selected sectors' intermediate purchases only.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Reduce selected sectors' sales to both industries and final users.",
+          "type": "string"
+        },
+        {
+          "const": "partial",
+          "description": "Reduce both sales and purchases, including selected final demand.",
+          "type": "string"
+        }
+      ]
+    },
+    "FinalUse": {
+      "additionalProperties": false,
+      "description": "A final-use column, distinct from intermediate purchases.",
+      "properties": {
+        "category": {
+          "description": "Use within that destination, such as household consumption.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Receiving region, also represented on the production axis.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "category"
+      ],
+      "type": "object"
+    },
+    "IoMetadata": {
+      "additionalProperties": false,
+      "description": "Descriptive information about one national table.",
+      "properties": {
+        "final_demand_label": {
+          "description": "Name of the final-use aggregate.",
+          "type": "string"
+        },
+        "primary_input_label": {
+          "description": "Name of the value-added aggregate.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Economy or geographical area covered.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Provider and vintage identifier.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of all monetary flows, for example \"million CAD\".",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Valuation convention, for example \"basic prices\".",
+          "type": "string"
+        },
+        "year": {
+          "description": "Reference calendar year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "region",
+        "year",
+        "unit",
+        "valuation",
+        "source",
+        "final_demand_label",
+        "primary_input_label"
+      ],
+      "type": "object"
+    },
+    "IoSector": {
+      "additionalProperties": false,
+      "description": "A producer on both the supplying and purchasing axes.",
+      "properties": {
+        "industry": {
+          "description": "Industry code within the producing region.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Producing economy or subnational area.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "industry"
+      ],
+      "type": "object"
+    },
+    "RegionExtraction": {
+      "additionalProperties": false,
+      "description": "Extraction of productive sectors in one or more regions.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ExtractionMode",
+          "description": "Direction of intermediate links affected and treatment of final sales."
+        },
+        "regions": {
+          "description": "Distinct region labels after aggregation. Each must have positive output.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "share": {
+          "description": "Fraction removed in (0, 1]. Complete removal requires one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "regions",
+        "mode",
+        "share"
+      ],
+      "type": "object"
+    },
+    "RegionalTable": {
+      "additionalProperties": false,
+      "description": "Multi-region transactions and final uses in a single monetary unit and valuation basis.",
+      "properties": {
+        "demand": {
+          "description": "Final sales by supplier row and final-use column.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/IoMetadata",
+          "description": "Geographic coverage, vintage, monetary unit, price basis and source."
+        },
+        "output": {
+          "description": "Reported sector outputs, or omit to derive from total sales.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sectors": {
+          "description": "Unique producer keys shared by both intermediate axes, in source order.",
+          "items": {
+            "$ref": "#/$defs/IoSector"
+          },
+          "type": "array"
+        },
+        "transactions": {
+          "description": "Intermediate flows by supplier row and purchasing industry column.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "uses": {
+          "description": "Unique destination and use keys in final-demand column order.",
+          "items": {
+            "$ref": "#/$defs/FinalUse"
+          },
+          "type": "array"
+        },
+        "value_added": {
+          "description": "Reported sector primary inputs, or omit to derive from output less purchases.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sectors",
+        "uses",
+        "transactions",
+        "demand",
+        "metadata"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/regional_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Regional flow axes, optional aggregation maps and hypothetical extraction.",
+  "examples": [
+    {
+      "extraction": null,
+      "industry_map": null,
+      "region_map": null,
+      "table": {
+        "demand": [
+          [
+            70.0,
+            5.0
+          ],
+          [
+            10.0,
+            20.0
+          ]
+        ],
+        "metadata": {
+          "final_demand_label": "Final sales",
+          "primary_input_label": "Value added",
+          "region": "A and B",
+          "source": "Two-region synthetic example",
+          "unit": "million CAD",
+          "valuation": "basic prices",
+          "year": 2020
+        },
+        "output": [
+          100.0,
+          50.0
+        ],
+        "sectors": [
+          {
+            "industry": "goods",
+            "region": "A"
+          },
+          {
+            "industry": "services",
+            "region": "B"
+          }
+        ],
+        "transactions": [
+          [
+            20.0,
+            5.0
+          ],
+          [
+            20.0,
+            0.0
+          ]
+        ],
+        "uses": [
+          {
+            "category": "households",
+            "region": "A"
+          },
+          {
+            "category": "households",
+            "region": "B"
+          }
+        ],
+        "value_added": [
+          60.0,
+          45.0
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "extraction": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RegionExtraction"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional extraction experiment on the resulting production regions."
+    },
+    "industry_map": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Optional original industry to group label, applied once across all regions.\nUnmapped labels remain unchanged. Unknown sources and blank targets fail.",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "region_map": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Optional original region to group label, applied once to both producers and users.\nUnmapped labels remain unchanged. Unknown sources and blank targets fail.",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "table": {
+      "$ref": "#/$defs/RegionalTable",
+      "description": "Supplier rows, intermediate purchasers and destination-by-category final demand."
+    }
+  },
+  "required": [
+    "table"
+  ],
+  "title": "RegionalSpec",
+  "type": "object"
+}

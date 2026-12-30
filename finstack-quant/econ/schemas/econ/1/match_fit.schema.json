@@ -1,0 +1,115 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/match_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fitted calibration, matched targets and objective diagnostics.",
+  "examples": [
+    {
+      "estimates": [
+        0.8
+      ],
+      "fitted": [
+        0.24
+      ],
+      "iterations": 2,
+      "loss": 3.12167744673e-27,
+      "parameters": [
+        "rho"
+      ],
+      "rank": 1,
+      "residuals": [
+        -5.58719737143e-14
+      ],
+      "sensitivity": [
+        [
+          0.299999999994
+        ]
+      ],
+      "singular_values": [
+        0.299999999994
+      ]
+    }
+  ],
+  "properties": {
+    "estimates": {
+      "description": "Estimated parameter values in declaration units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Fitted targets in request order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Completed quasi-Newton steps.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "loss": {
+      "description": "Weighted residual sum of squares.",
+      "format": "double",
+      "type": "number"
+    },
+    "parameters": {
+      "description": "Parameter names in requested order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rank": {
+      "description": "Numerical column rank of the weighted sensitivity.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residuals": {
+      "description": "Fitted minus empirical moments.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sensitivity": {
+      "description": "Raw target derivatives, one row per target and column per varied parameter.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "singular_values": {
+      "description": "Singular values of the weighted sensitivity, largest first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "parameters",
+    "estimates",
+    "fitted",
+    "residuals",
+    "loss",
+    "sensitivity",
+    "singular_values",
+    "rank",
+    "iterations"
+  ],
+  "title": "MatchFit",
+  "type": "object"
+}

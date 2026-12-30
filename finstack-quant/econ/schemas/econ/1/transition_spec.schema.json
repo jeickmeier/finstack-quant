@@ -1,0 +1,869 @@
+{
+  "$defs": {
+    "ModelAgent": {
+      "additionalProperties": false,
+      "description": "Discounted flow objective or Lagrangian. Include multipliers in the\nobjective explicitly when constraints affect marginal incentives.",
+      "properties": {
+        "controls": {
+          "description": "Endogenous symbols optimized by this agent.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "discount": {
+          "default": 1.0,
+          "description": "Discount factor in (0, 1], default one.",
+          "format": "double",
+          "type": "number"
+        },
+        "information": {
+          "description": "Information set for conditional marginal payoffs. Defaults to public.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "information_cost": {
+          "default": [],
+          "description": "Optional flow information cost subtracted before differentiation.",
+          "items": {
+            "$ref": "#/$defs/ModelOp"
+          },
+          "type": "array"
+        },
+        "laws": {
+          "default": [],
+          "description": "Additional constraints or laws of motion, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelEquation"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Agent label used as a prefix on generated optimality conditions.",
+          "type": "string"
+        },
+        "objective": {
+          "description": "Flow payoff in postfix order.",
+          "items": {
+            "$ref": "#/$defs/ModelOp"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "controls",
+        "objective"
+      ],
+      "type": "object"
+    },
+    "ModelBlock": {
+      "additionalProperties": false,
+      "description": "A reusable collection of equations with explicit assembly dependencies.",
+      "properties": {
+        "equations": {
+          "description": "Residuals in declaration order within the block.",
+          "items": {
+            "$ref": "#/$defs/ModelEquation"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Unique block name.",
+          "type": "string"
+        },
+        "requires": {
+          "default": [],
+          "description": "Other blocks that must precede this one. Defaults to none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "equations"
+      ],
+      "type": "object"
+    },
+    "ModelEquation": {
+      "additionalProperties": false,
+      "description": "A labelled restriction with the convention residual equals zero.",
+      "properties": {
+        "label": {
+          "description": "Unique diagnostic identifier across the model.",
+          "type": "string"
+        },
+        "residual": {
+          "description": "Scalar postfix expression.",
+          "items": {
+            "$ref": "#/$defs/ModelOp"
+          },
+          "type": "array"
+        },
+        "role": {
+          "$ref": "#/$defs/ModelRole",
+          "default": "identity",
+          "description": "Interpretation of the equality, default identity."
+        },
+        "scale": {
+          "default": 1.0,
+          "description": "Positive residual divisor for convergence checks, default one.",
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "description": "Optional source reference such as a file and line or paper equation.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "residual"
+      ],
+      "type": "object"
+    },
+    "ModelGrid": {
+      "additionalProperties": false,
+      "description": "A custom quadrature grid for laws, objectives and information costs.",
+      "properties": {
+        "name": {
+          "description": "Unique grid symbol.",
+          "type": "string"
+        },
+        "points": {
+          "description": "Finite, strictly increasing support.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "weights": {
+          "description": "Positive probabilities summing to one, in point order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "points",
+        "weights"
+      ],
+      "type": "object"
+    },
+    "ModelInformation": {
+      "additionalProperties": false,
+      "description": "Conditional distribution of hidden innovations at a given information set.\nOther innovations and all dated levels are conditioned on as supplied.",
+      "properties": {
+        "hidden": {
+          "description": "Innovation symbols integrated out in each conditional expectation.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Unique information set, distinct from the built-in \"public\".",
+          "type": "string"
+        },
+        "outcomes": {
+          "description": "Joint shock realizations, one row per outcome in hidden symbol order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "weights": {
+          "description": "Positive conditional probabilities summing to one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "hidden",
+        "outcomes",
+        "weights"
+      ],
+      "type": "object"
+    },
+    "ModelOp": {
+      "description": "Postfix scalar operations. Binary operators consume the left operand\nfollowed by the right. A complete formula leaves exactly one value.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Finite real constant.",
+          "properties": {
+            "constant": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "constant"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Value of a declared parameter.",
+          "properties": {
+            "parameter": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "parameter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous variable at t−1.",
+          "properties": {
+            "lag": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lag"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous variable at t.",
+          "properties": {
+            "current": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "current"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Endogenous variable at t+1, evaluated at the supplied continuation.",
+          "properties": {
+            "lead": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lead"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Innovation at t.",
+          "properties": {
+            "shock": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "shock"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Point on a named quadrature grid, scoped by Integrate.",
+          "properties": {
+            "point": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "add",
+          "description": "Sum.",
+          "type": "string"
+        },
+        {
+          "const": "sub",
+          "description": "Left minus right.",
+          "type": "string"
+        },
+        {
+          "const": "mul",
+          "description": "Product.",
+          "type": "string"
+        },
+        {
+          "const": "div",
+          "description": "Left divided by nonzero right.",
+          "type": "string"
+        },
+        {
+          "const": "neg",
+          "description": "Change sign.",
+          "type": "string"
+        },
+        {
+          "const": "log",
+          "description": "Natural logarithm of a positive argument.",
+          "type": "string"
+        },
+        {
+          "const": "exp",
+          "description": "Natural exponential.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Raise the argument to a finite constant power.",
+          "properties": {
+            "pow": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "pow"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrate the preceding expression on a declared probability grid.",
+          "properties": {
+            "integrate": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "integrate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Conditional expectation under a declared information set. The\nbuilt-in \"public\" conditions on all supplied shocks and continuations.",
+          "properties": {
+            "expect": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "expect"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ModelParameter": {
+      "additionalProperties": false,
+      "description": "A fixed real parameter with optional open interval restrictions.",
+      "properties": {
+        "lower": {
+          "description": "Strict lower bound, absent if unrestricted below.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Unique parameter symbol.",
+          "type": "string"
+        },
+        "upper": {
+          "description": "Strict upper bound, absent if unrestricted above.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "Finite value in the units used by the equations.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ModelRole": {
+      "description": "Economic role of a residual, retained in the compiled equation metadata.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Generic equilibrium restriction.",
+          "type": "string"
+        },
+        {
+          "const": "process",
+          "description": "Shock or state transition.",
+          "type": "string"
+        },
+        {
+          "const": "market_clearing",
+          "description": "Aggregate net supply minus demand.",
+          "type": "string"
+        },
+        {
+          "const": "calibration",
+          "description": "Moment or target deviation identifying a calibrated unknown.",
+          "type": "string"
+        },
+        {
+          "const": "agent_law",
+          "description": "Private state transition or budget constraint.",
+          "type": "string"
+        },
+        {
+          "const": "optimality",
+          "description": "Marginal objective condition.",
+          "type": "string"
+        }
+      ]
+    },
+    "ModelVariable": {
+      "additionalProperties": false,
+      "description": "Endogenous variable, including an unknown calibrated against a target.",
+      "properties": {
+        "initial": {
+          "description": "Starting level or supplied analytic steady state.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Strict lower bound in levels, omitted for an unbounded domain.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Unique symbol, shared across all dated references.",
+          "type": "string"
+        },
+        "scale": {
+          "default": 1.0,
+          "description": "Positive size of one normalized Newton step, default one.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Strict upper bound in levels, omitted for an unbounded domain.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "initial"
+      ],
+      "type": "object"
+    },
+    "SteadySolver": {
+      "description": "Nonlinear root strategy.",
+      "oneOf": [
+        {
+          "const": "analytic",
+          "description": "Verify supplied levels without taking a numerical step.",
+          "type": "string"
+        },
+        {
+          "const": "newton",
+          "description": "Scaled Newton iteration with feasibility and descent backtracking.",
+          "type": "string"
+        },
+        {
+          "const": "trust_region",
+          "description": "Scaled Powell dogleg with actual versus predicted reduction.",
+          "type": "string"
+        }
+      ]
+    },
+    "StructuralModelSpec": {
+      "additionalProperties": false,
+      "description": "A closed system of structural equations. Variable and shock order\nfixes every derivative column. Observations and priors are separate.",
+      "properties": {
+        "agents": {
+          "default": [],
+          "description": "Optimizing agents in declaration order, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelAgent"
+          },
+          "type": "array"
+        },
+        "blocks": {
+          "default": [],
+          "description": "Additional equations in stable dependency order, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelBlock"
+          },
+          "type": "array"
+        },
+        "equations": {
+          "default": [],
+          "description": "Top-level restrictions in residual row order, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelEquation"
+          },
+          "type": "array"
+        },
+        "grids": {
+          "default": [],
+          "description": "Custom quadrature declarations, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelGrid"
+          },
+          "type": "array"
+        },
+        "information": {
+          "default": [],
+          "description": "Conditional information sets beyond public, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelInformation"
+          },
+          "type": "array"
+        },
+        "max_iterations": {
+          "default": 100,
+          "description": "Positive maximum numerical iterations, default 100.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parameters": {
+          "default": [],
+          "description": "Fixed coefficients, default empty.",
+          "items": {
+            "$ref": "#/$defs/ModelParameter"
+          },
+          "type": "array"
+        },
+        "shocks": {
+          "default": [],
+          "description": "Contemporaneous innovations in model units, default empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "solver": {
+          "$ref": "#/$defs/SteadySolver",
+          "default": "newton",
+          "description": "Solution method, default scaled Newton."
+        },
+        "tolerance": {
+          "default": 1e-10,
+          "description": "Positive maximum absolute scaled residual, default 1e−10.",
+          "format": "double",
+          "type": "number"
+        },
+        "variables": {
+          "description": "Endogenous axis, including calibrated unknowns.",
+          "items": {
+            "$ref": "#/$defs/ModelVariable"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "variables"
+      ],
+      "type": "object"
+    },
+    "TransitionBound": {
+      "additionalProperties": false,
+      "description": "Pair an equation with a scalar variable for complementarity.\n\nWith the variable at its lower bound, the equation residual must be\nnonnegative. At the upper bound it must be nonpositive. Interior values\nrequire a zero residual. Distinct bounds use distinct equations and variables.",
+      "properties": {
+        "equation": {
+          "description": "Residual label, for example an interest-rate rule in actual-minus-shadow units.",
+          "type": "string"
+        },
+        "lower": {
+          "description": "Inclusive floor in levels. Omit for no floor.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Inclusive ceiling in levels. Omit for no ceiling.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "variable": {
+          "description": "Variable name on the model axis.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable",
+        "equation"
+      ],
+      "type": "object"
+    },
+    "TransitionMethod": {
+      "description": "Dated path equations and treatment of bounds.",
+      "oneOf": [
+        {
+          "const": "perfect_foresight",
+          "description": "Solve the original equations with all announced innovations known.",
+          "type": "string"
+        },
+        {
+          "const": "occ_bin",
+          "description": "Iterate slack and binding equations in a first-order expansion at the steady state.",
+          "type": "string"
+        },
+        {
+          "const": "complementarity",
+          "description": "Solve the nonlinear projected mixed complementarity equations.",
+          "type": "string"
+        }
+      ]
+    },
+    "TransitionShock": {
+      "additionalProperties": false,
+      "description": "One addition to a dated innovation, in the model's declared shock units.",
+      "properties": {
+        "announced": {
+          "description": "First date on which this addition is known, no later than impact.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "date": {
+          "description": "Zero-based impact date strictly inside the path horizon.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shock": {
+          "description": "Label on the model's innovation axis.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Signed increment. Additions on the same date accumulate.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "shock",
+        "date",
+        "announced",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/transition_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated shocks and information, terminal conditions and occasionally binding constraints.",
+  "examples": [
+    {
+      "bounds": [
+        {
+          "equation": "law",
+          "lower": -1.0,
+          "upper": null,
+          "variable": "x"
+        }
+      ],
+      "guess": null,
+      "horizon": 3,
+      "initial": null,
+      "max_iterations": 100,
+      "method": "occ_bin",
+      "model": {
+        "agents": [],
+        "blocks": [],
+        "equations": [
+          {
+            "label": "law",
+            "residual": [
+              {
+                "current": "x"
+              },
+              {
+                "lag": "x"
+              },
+              {
+                "constant": 0.5
+              },
+              "mul",
+              "sub",
+              {
+                "shock": "e"
+              },
+              "sub"
+            ],
+            "role": "identity",
+            "scale": 1.0,
+            "source": null
+          }
+        ],
+        "grids": [],
+        "information": [],
+        "max_iterations": 100,
+        "parameters": [],
+        "shocks": [
+          "e"
+        ],
+        "solver": "newton",
+        "tolerance": 1e-10,
+        "variables": [
+          {
+            "initial": 0.0,
+            "lower": null,
+            "name": "x",
+            "scale": 1.0,
+            "upper": null
+          }
+        ]
+      },
+      "return_to_slack": null,
+      "shocks": [
+        {
+          "announced": 0,
+          "date": 0,
+          "shock": "e",
+          "value": -2.0
+        }
+      ],
+      "terminal": null,
+      "tolerance": 1e-8
+    }
+  ],
+  "properties": {
+    "bounds": {
+      "default": [],
+      "description": "Equation-variable pairs, empty for unconstrained perfect foresight.",
+      "items": {
+        "$ref": "#/$defs/TransitionBound"
+      },
+      "type": "array"
+    },
+    "guess": {
+      "description": "Optional nonlinear starting levels, by date then variable. Defaults to steady state.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "horizon": {
+      "description": "Positive number of solved dates. Excludes the two boundary dates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "initial": {
+      "description": "Lag immediately before date zero, in model levels. Defaults to steady state.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "max_iterations": {
+      "default": 100,
+      "description": "Maximum Newton updates or regime solves per information vintage, default 100.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/TransitionMethod",
+      "description": "Choice of first-order regime switching or nonlinear transition."
+    },
+    "model": {
+      "$ref": "#/$defs/StructuralModelSpec",
+      "description": "Checked model supplying the reference steady state and local derivatives."
+    },
+    "return_to_slack": {
+      "description": "Required consecutive slack periods ending at the last date, default one\nunder OccBin and zero otherwise. OccBin requires at least one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "shocks": {
+      "default": [],
+      "description": "Innovations with explicit information dates. Omission means no shocks.",
+      "items": {
+        "$ref": "#/$defs/TransitionShock"
+      },
+      "type": "array"
+    },
+    "terminal": {
+      "description": "Fixed lead after the last date. Omission uses the stable slack policy\nunder OccBin and the steady state under nonlinear methods.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tolerance": {
+      "default": 1e-8,
+      "description": "Absolute tolerance on equation, feasibility and complementarity errors.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "model",
+    "method",
+    "horizon"
+  ],
+  "title": "TransitionSpec",
+  "type": "object"
+}

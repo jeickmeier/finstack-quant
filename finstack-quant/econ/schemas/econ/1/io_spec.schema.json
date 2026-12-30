@@ -238,7 +238,7 @@
           "type": "null"
         }
       ],
-      "description": "Provenance and units when available."
+      "description": "Provenance and units when available. All text fields must contain\na non-whitespace character when metadata is supplied."
     },
     "named_demand_shock": {
       "additionalProperties": {

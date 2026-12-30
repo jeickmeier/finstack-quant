@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import init, { econ } from '../../index.js';
 import { empiricalCases } from './econ_empirical.mjs';
+import { checkStructuralWorker } from './econ_monetary.mjs';
 import { checkVintages } from './econ_vintages.mjs';
 
 async function replay() {
@@ -19,7 +20,7 @@ async function replay() {
 }
 
 if (isMainThread) {
-  test('econ: worker scheduling preserves posterior summaries and vintage attribution', async () => {
+  test('econ: worker scheduling preserves monetary paths, particle fits and vintages', async () => {
     const serial = await replay();
     const parallel = await Promise.all([replay(), replay()]);
     for (const actual of parallel) assert.deepEqual(actual, serial);
@@ -28,7 +29,10 @@ if (isMainThread) {
   const { memory } = await init({
     module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
   });
-  const result = checkVintages(econ);
+  const result = {
+    vintages: checkVintages(econ),
+    structural: checkStructuralWorker(econ, memory),
+  };
   empiricalCases.extendedModels(econ);
   empiricalCases.structuralFactors(econ);
   const spec = econ.schema.get('simulation_smoother_spec.schema.json').examples[0];

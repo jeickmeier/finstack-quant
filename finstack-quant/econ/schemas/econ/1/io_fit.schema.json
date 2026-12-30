@@ -145,6 +145,27 @@
           "format": "double",
           "type": "number"
         },
+        "domar_concentration": {
+          "description": "Sum of squared Domar weights. Can exceed one because gross output\nincludes intermediate sales while the denominator excludes them.",
+          "format": "double",
+          "type": "number"
+        },
+        "domar_weights": {
+          "description": "Gross output divided by economy-wide value added, in sector order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "downstreamness": {
+          "description": "Leontief column sums measuring distance from primary inputs.\nEqual to open output multipliers, with zero for inactive sectors.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
         "forward": {
           "description": "Mean-normalized row sums of the Ghosh inverse.",
           "items": {
@@ -221,10 +242,13 @@
         "classification",
         "leontief_classification",
         "concentration",
+        "domar_weights",
+        "domar_concentration",
         "multiplier_dispersion",
         "in_degree",
         "out_degree",
         "upstreamness",
+        "downstreamness",
         "propagation_lengths"
       ],
       "type": "object"
@@ -292,6 +316,10 @@
           1.0
         ]
       ],
+      "ghosh_price_change": [
+        0.125,
+        0.0
+      ],
       "ghosh_value_change": [
         4.0,
         0.5
@@ -321,6 +349,15 @@
           "backward"
         ],
         "concentration": 0.555555555556,
+        "domar_concentration": 0.661157024793,
+        "domar_weights": [
+          0.727272727273,
+          0.363636363636
+        ],
+        "downstreamness": [
+          1.0,
+          1.25
+        ],
         "forward": [
           1.05882352941,
           0.941176470588
@@ -450,6 +487,14 @@
       },
       "type": "array"
     },
+    "ghosh_price_change": {
+      "description": "Descriptive allocation-based price response `G c` in decimal units,\nwhere `c` combines cost and tax wedges per unit of sector output.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
     "ghosh_value_change": {
       "description": "Ghosh value-added cost pass-through in output-value units `G^T (x ⊙ c)`,\nequal by Dietzenbacher duality to `x ⊙ (L^T c)`.",
       "items": {
@@ -560,6 +605,7 @@
     "demand_change",
     "value_added_change",
     "leontief_price_change",
+    "ghosh_price_change",
     "ghosh_value_change",
     "network"
   ],

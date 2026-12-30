@@ -1,4 +1,5 @@
 import { latentCases } from './econ_latent.mjs';
+import { structuralCases } from './econ_structural.mjs';
 // Independent numerical controls and input data are documented by family in
 // finstack-quant/econ/tests/golden. The same calls run in Node and the browser.
 export const empiricalCallbacks = {
@@ -7,40 +8,46 @@ export const empiricalCallbacks = {
   customCovariance: (context) => ({ names: context.names, matrix: [[0.5]] }),
 };
 
-function verify(actual, expected, path) {
+export function verify(actual, expected, path, absoluteTolerance) {
   if (Array.isArray(expected)) {
     if (!Array.isArray(actual) || actual.length !== expected.length)
       throw new Error(`${path} shape mismatch`);
-    expected.forEach((value, i) => verify(actual[i], value, `${path}[${i}]`));
+    expected.forEach((value, i) => verify(actual[i], value, `${path}[${i}]`, absoluteTolerance));
   } else if (expected !== null && typeof expected === 'object') {
     for (const [key, value] of Object.entries(expected))
-      verify(actual[key], value, `${path}.${key}`);
+      verify(actual[key], value, `${path}.${key}`, absoluteTolerance);
   } else if (typeof expected === 'number') {
     if (
       !Number.isFinite(actual) ||
-      Math.abs(actual - expected) > 1e-8 + 1e-8 * Math.abs(expected)
+      Math.abs(actual - expected) > (absoluteTolerance ?? 1e-8 + 1e-8 * Math.abs(expected))
     ) {
       throw new Error(`${path} expected ${expected}, got ${actual}`);
     }
   } else if (actual !== expected) throw new Error(`${path} expected ${expected}, got ${actual}`);
 }
 
-function check(name, spec, expected, invalid) {
+export function rejects(kind, call, pattern) {
+  try {
+    call();
+  } catch (error) {
+    if (error.kind !== kind) throw error;
+    if (pattern && !pattern.test(error.message)) throw error;
+    return;
+  }
+  throw new Error(`Expected a ${kind} error`);
+}
+
+function check(name, spec, expected, invalid, absoluteTolerance) {
   return (econ) => {
     const args = Object.hasOwn(empiricalCallbacks, name) ? [empiricalCallbacks[name]] : [];
-    verify(econ[name](spec, ...args), expected, name);
-    try {
-      econ[name]({ ...spec, ...invalid }, ...args);
-    } catch (error) {
-      if (error.kind !== 'validation') throw error;
-      return;
-    }
-    throw new Error(`${name} accepted invalid input`);
+    verify(econ[name](spec, ...args), expected, name, absoluteTolerance);
+    rejects('validation', () => econ[name]({ ...spec, ...invalid }, ...args));
   };
 }
 
 export const empiricalCases = {
   ...latentCases(check),
+  ...structuralCases(check),
   arSpectrum: check(
     'arSpectrum',
     {

@@ -3,7 +3,7 @@
 These studies use the public API of
 [MacroEconometricModels.jl 2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9)
 as an external reference. The Rust crate, wheel and WASM package have no
-Julia dependency. All inputs come from Quant's own synthetic studies.
+Julia dependency. Inputs use original synthetic studies and documented public presets.
 The comparisons use [common targets](../EVIDENCE.md) such as the R and
 Python fixtures and hand calculations tested in Rust. Passing a study
 includes reproducing documented differences.
@@ -22,6 +22,8 @@ the assertions.
 | 8 | [Regression, IV, systems, panels, count models, selection and cutoff designs](empirical_check.jl) | [137 checks](empirical.md) |
 | 9 | [Filters, roots, cointegration, VAR, VECM, shocks and accuracy](series_check.jl) | [100 checks](series.md) |
 | 10 | [Filtering, memory, X-11, thresholds, volatility, Bayesian VAR, factors and bridge vintages](latent_extended_check.jl) | [123 checks](latent_extended.md) |
+| 11 | [Input-output accounts, trade and production networks](io_check.jl) | [180 checks in the separate Stage 11 run](io.md) |
+| 12 | [Structural models and policy](structural_check.jl), [grid decisions](bellman_check.jl) and [preset controls](structural_presets_check.jl) | [68 numerical checks and four Bellman runs](structural.md), [67 checks across 40 presets](../structural_presets.md) |
 
 ## Results for policy studies
 
@@ -106,15 +108,16 @@ endpoints in the example above. Quant counts positive kernel support.
   conditions on the first observation, initializes presample innovations
   at zero and returned 31 innovations and a first forecast of 0.58975.
   These fits are not interchangeable.
-- [Sector accounts](io_check.jl) passed 23 aligned checks including
-  demand and price shocks, RAS, GRAS and polar decomposition. The
-  largest absolute difference was below 1.25e−14. On the hand table,
+- [Sector accounts](io_check.jl) cover demand and price shocks, RAS,
+  GRAS, polar decomposition, regional emissions, value chains, ICIO
+  parsing, equilibrium, incidence and welfare. The [study notes](io.md)
+  give independent reference values and conventions. On the hand table,
   Julia concentration matched squared Domar weights summed to 1.13379,
   while Quant uses gross-output shares and gives 0.55556. In the
   three-sector example compare total value added in Julia with labor
   payments in Quant. The Julia closure matched normalized final demand.
   Quant uses explicit household purchases relative to labor income.
-- [Linear equilibrium](structural_check.jl) reproduced 18 hand targets
+- [Linear equilibrium](structural_check.jl) reproduced 15 hand targets
   across the demand, spending and supply-chain studies. The largest
   absolute difference was below 1.8e−15. An extra initial preference
   shock in the spending model moved the Julia steady state (6, 4) to
@@ -140,7 +143,7 @@ require separate comparisons.
 ## Reproduction
 
 From the workspace root, list studies or run a single stage with the
-[runner](run.sh). Omitting the stage runs all 16 studies, including the
+[runner](run.sh). Omitting the stage runs all 17 studies, including the
 economic accounts and structural examples. Every run checks the API
 inventory first. A failed assertion or missing prerequisite stops the run.
 
@@ -149,6 +152,8 @@ mise run econ-julia-test --list
 mise run econ-julia-test --stage 8
 mise run econ-julia-test --stage 9
 mise run econ-julia-test --stage 10
+mise run econ-julia-test --stage 11
+mise run econ-julia-test --stage 12
 mise run econ-julia-test
 ```
 

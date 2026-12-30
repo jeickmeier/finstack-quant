@@ -1,0 +1,317 @@
+{
+  "$defs": {
+    "DsgeVarPoint": {
+      "additionalProperties": false,
+      "description": "One point of a discrete joint prior on structural parameters and VAR shrinkage.",
+      "properties": {
+        "mass": {
+          "description": "Positive prior mass, normalized across all points.",
+          "format": "double",
+          "type": "number"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "default": {},
+          "description": "Named changes to declared model coefficients. Omitted parameters keep their values.",
+          "type": "object"
+        },
+        "strength": {
+          "description": "Positive weight λ per usable date. Omit for exact DSGE population VAR restrictions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mass"
+      ],
+      "type": "object"
+    },
+    "DsgeVarPosterior": {
+      "additionalProperties": false,
+      "description": "Conditional posterior at one joint calibration and strength.",
+      "properties": {
+        "autocovariances": {
+          "description": "Stationary covariance blocks E[y(t)y(t−h)ᵀ] from zero through lag order, row-major within lag.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Conditional mean coefficients in population coefficient order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Conditional mean innovation covariance in row-major order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "df": {
+          "description": "Posterior inverse-Wishart degrees of freedom, absent under exact restrictions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "log_evidence": {
+          "description": "Log marginal likelihood conditional on the point and presample lags.",
+          "format": "double",
+          "type": "number"
+        },
+        "point": {
+          "$ref": "#/$defs/DsgeVarPoint",
+          "description": "Input support point, including its unnormalized mass."
+        },
+        "population_coefficients": {
+          "description": "Population coefficients by equation, optional constant then lag-major slopes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "population_covariance": {
+          "description": "Population prediction-error covariance in row-major order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "probability": {
+          "description": "Normalized posterior mass.",
+          "format": "double",
+          "type": "number"
+        },
+        "responses": {
+          "description": "Responses at conditional mean parameters, flattened by horizon, variable and shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "rotation": {
+          "description": "Orthogonal impact rotation in observed variable by structural shock order, row-major.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spectral_radius": {
+          "description": "Maximum absolute companion root of the conditional mean coefficients.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "point",
+        "log_evidence",
+        "probability",
+        "autocovariances",
+        "population_coefficients",
+        "population_covariance",
+        "coefficients",
+        "covariance",
+        "spectral_radius",
+        "rotation",
+        "responses"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/dsge_var_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Population projection, data evidence, structural rotations and model weights.",
+  "examples": [
+    {
+      "coefficients": [
+        0.8
+      ],
+      "log_evidence": 0.448000333275,
+      "map_index": 1,
+      "n_obs": 4,
+      "points": [
+        {
+          "autocovariances": [
+            [
+              0.25
+            ],
+            [
+              0.2
+            ]
+          ],
+          "coefficients": [
+            0.8
+          ],
+          "covariance": [
+            0.09
+          ],
+          "df": 7.0,
+          "log_evidence": 0.209950957956,
+          "point": {
+            "mass": 1.0,
+            "parameters": {
+              "rho": 0.8
+            },
+            "strength": 1.0
+          },
+          "population_coefficients": [
+            0.8
+          ],
+          "population_covariance": [
+            0.09
+          ],
+          "probability": 0.394081887148,
+          "responses": [
+            0.3,
+            0.24,
+            0.192
+          ],
+          "rotation": [
+            1.0
+          ],
+          "spectral_radius": 0.8
+        },
+        {
+          "autocovariances": [
+            [
+              0.25
+            ],
+            [
+              0.2
+            ]
+          ],
+          "coefficients": [
+            0.8
+          ],
+          "covariance": [
+            0.09
+          ],
+          "df": null,
+          "log_evidence": 0.640137084485,
+          "point": {
+            "mass": 1.0,
+            "parameters": {},
+            "strength": null
+          },
+          "population_coefficients": [
+            0.8
+          ],
+          "population_covariance": [
+            0.09
+          ],
+          "probability": 0.605918112852,
+          "responses": [
+            0.3,
+            0.24,
+            0.192
+          ],
+          "rotation": [
+            1.0
+          ],
+          "spectral_radius": 0.8
+        }
+      ],
+      "responses": [
+        0.3,
+        0.24,
+        0.192
+      ],
+      "shocks": [
+        "e"
+      ],
+      "variables": [
+        "x"
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Posterior mean coefficients in equation-major order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "log_evidence": {
+      "description": "Marginal log density integrated over both VAR parameters and the joint prior.",
+      "format": "double",
+      "type": "number"
+    },
+    "map_index": {
+      "description": "Index of the highest posterior mass, first in a tie.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Number of usable observations after conditioning on initial lags.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "points": {
+      "description": "Conditional results in prior order.",
+      "items": {
+        "$ref": "#/$defs/DsgeVarPosterior"
+      },
+      "type": "array"
+    },
+    "responses": {
+      "description": "Posterior mass average of conditional plug-in responses in horizon, variable and shock order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Shock labels in equation declaration order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "variables": {
+      "description": "Ordered series labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "variables",
+    "shocks",
+    "n_obs",
+    "log_evidence",
+    "map_index",
+    "points",
+    "coefficients",
+    "responses"
+  ],
+  "title": "DsgeVarFit",
+  "type": "object"
+}

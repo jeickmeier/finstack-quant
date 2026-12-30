@@ -70,7 +70,7 @@ pub(super) fn invalid(msg: &str) -> Error {
 }
 
 impl SamplingSpec {
-    pub(super) fn prepare(&self, width: usize, scratch: usize, work: usize) -> Result<()> {
+    pub(crate) fn prepare(&self, width: usize, scratch: usize, work: usize) -> Result<()> {
         if self.chains == 0 || self.thin == 0 || self.draws == 0 || width == 0 {
             return Err(invalid(
                 "positive chains, thinning, retained draws and dimension required",
@@ -111,7 +111,7 @@ impl SamplingSpec {
             scale_rejections: 0,
         }
     }
-    pub(super) fn keep(&self, step: usize) -> bool {
+    pub(crate) fn keep(&self, step: usize) -> bool {
         step > self.burn_in && (step - self.burn_in).is_multiple_of(self.thin)
     }
 }

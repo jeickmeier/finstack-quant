@@ -8,13 +8,16 @@ list=${2:-false}
 empirical=(linear_transform gmm panel wild rd did empirical)
 series=(correlogram var series)
 latent=(latent latent_extended)
+structural=(structural bellman structural_presets)
 studies=(inventory)
 case "$stage" in
   8) studies+=("${empirical[@]}") ;;
   9) studies+=("${series[@]}") ;;
   10) studies+=("${latent[@]}") ;;
-  all) studies+=("${empirical[@]}" "${series[@]}" "${latent[@]}" io structural bellman) ;;
-  *) echo "Unknown Econ stage '$stage'. Choose 8, 9 or 10, or omit --stage." >&2; exit 2 ;;
+  11) studies+=(io) ;;
+  12) studies+=("${structural[@]}") ;;
+  all) studies+=("${empirical[@]}" "${series[@]}" "${latent[@]}" io "${structural[@]}") ;;
+  *) echo "Unknown Econ stage '$stage'. Choose a stage from 8 through 12, or omit --stage." >&2; exit 2 ;;
 esac
 
 for name in "${studies[@]}"; do

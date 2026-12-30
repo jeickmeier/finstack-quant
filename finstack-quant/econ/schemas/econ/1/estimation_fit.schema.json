@@ -1,0 +1,1054 @@
+{
+  "$defs": {
+    "DrawSummary": {
+      "additionalProperties": false,
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "properties": {
+        "batch_size": {
+          "description": "Full batch length, floor square root of retained draws per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ess": {
+          "description": "Effective sample sizes from nonoverlapping batch means, capped at the sample count.\nAbsent for constant coordinates or fewer than two full batches per chain.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mcse": {
+          "description": "Monte Carlo errors of means using the positive batch variance with an iid variance floor.\nUnavailable when effective sample sizes cannot be estimated.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Arithmetic means over retained draws.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "r_hat": {
+          "description": "Classical unsplit Gelman–Rubin scale reduction, absent for one chain,\none draw per chain, or zero within-chain variation.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Sample variances with divisor N − 1, absent with one draw.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mean",
+        "ess",
+        "mcse",
+        "r_hat",
+        "batch_size"
+      ],
+      "type": "object"
+    },
+    "KalmanFit": {
+      "additionalProperties": false,
+      "description": "Conditional moments in chronological order. Means use the original units\nand covariance entries the product of their coordinates' units. Every\ncovariance block is row-major and describes a single date.",
+      "properties": {
+        "filtered_covariance": {
+          "description": "k × k state covariance per date after the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "filtered_mean": {
+          "description": "k state means per date including measurements at that date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_covariance": {
+          "description": "m × m observation covariance per horizon, including measurement noise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_mean": {
+          "description": "m observation means per horizon, starting one period past the sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of the observed cells, including normalizing constants.",
+          "format": "double",
+          "type": "number"
+        },
+        "observed": {
+          "description": "Total number of observed scalar measurements in the likelihood.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "periods": {
+          "description": "In-sample period count, including completely missing dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predicted_covariance": {
+          "description": "k × k state covariance per date before the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "predicted_mean": {
+          "description": "k state means per date given all strictly earlier observations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "series": {
+          "description": "Number m of series per date.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "smoothed_covariance": {
+          "description": "k × k state covariance per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "smoothed_mean": {
+          "description": "k state means per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "states": {
+          "description": "State dimension k.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "periods",
+        "states",
+        "series",
+        "observed",
+        "log_likelihood",
+        "predicted_mean",
+        "predicted_covariance",
+        "filtered_mean",
+        "filtered_covariance",
+        "smoothed_mean",
+        "smoothed_covariance",
+        "forecast_mean",
+        "forecast_covariance"
+      ],
+      "type": "object"
+    },
+    "LinearStateFit": {
+      "additionalProperties": false,
+      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.",
+      "properties": {
+        "diffuse_rank": {
+          "description": "Rank of the remaining unidentified initial effects after each update.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "filtered_diffuse": {
+          "description": "Date-major k × k coefficients of infinite variance after each observation.\nEmpty when initialized with a proper distribution.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "gain": {
+          "description": "State update gain per date, row-major k × observed count in input order.\nEmpty on fully absent dates or when the prior still has diffuse directions.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "initial_covariance": {
+          "description": "Row-major finite part of the initial covariance, in state product units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initial_mean": {
+          "description": "First-date predicted mean before seeing the data, in state units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initialization": {
+          "$ref": "#/$defs/StateInitialization",
+          "description": "Initialization policy used for the first predicted state."
+        },
+        "innovation_condition": {
+          "description": "Spectral condition number of the observed innovation correlation at each\nproper update. Absent on unobserved dates or under a diffuse prior.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "likelihood_terms": {
+          "description": "Count of observed scalar cells less the number of integrated initial effects.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood_by_date": {
+          "description": "Increment to the likelihood by date. Flat-prior integration includes the\ndeterminant term as each new initial direction becomes identified.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observed_per_date": {
+          "description": "Number of observed measurement coordinates on each in-sample date.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "predicted_diffuse": {
+          "description": "Date-major k × k coefficients of infinite variance before each observation.\nEmpty when initialized with a proper distribution.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "regularization": {
+          "description": "Added variance on each measurement diagonal. Zero means no regularization.",
+          "format": "double",
+          "type": "number"
+        },
+        "smoothed_signal": {
+          "description": "Date-major full-history means of the observation offset plus state signal\non all in-sample dates, including unobserved cells. Excludes measurement shocks.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "states": {
+          "$ref": "#/$defs/KalmanFit",
+          "description": "Predicted, filtered and full-sample state paths and observation forecasts.\nDuring diffuse initialization covariance fields give only the finite part."
+        }
+      },
+      "required": [
+        "states",
+        "smoothed_signal",
+        "initialization",
+        "initial_mean",
+        "initial_covariance",
+        "likelihood_terms",
+        "observed_per_date",
+        "log_likelihood_by_date",
+        "gain",
+        "innovation_condition",
+        "diffuse_rank",
+        "predicted_diffuse",
+        "filtered_diffuse",
+        "regularization"
+      ],
+      "type": "object"
+    },
+    "ModelPosterior": {
+      "additionalProperties": false,
+      "description": "Monte Carlo diagnostics at retained parameter values.",
+      "properties": {
+        "bridge": {
+          "description": "Bridge log marginal density with the normalized prior as reference.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "divergences": {
+          "description": "Trajectories with invalid dynamics or energy loss above 1000 by chain.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "draws": {
+          "description": "Retained natural values in chain-major order if requested.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "geweke": {
+          "description": "Geweke log marginal density with a truncated Gaussian reference in\nunconstrained coordinates. Absent if the reference is unresolved.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "move_rate": {
+          "description": "Fraction of transitions changing state in each chain, including warm-up.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "posterior_predictive": {
+          "description": "Same discrepancy probability averaged over posterior draws.",
+          "format": "double",
+          "type": "number"
+        },
+        "prior_feasible": {
+          "description": "Fraction of prior proposals yielding usable stationary likelihoods.",
+          "format": "double",
+          "type": "number"
+        },
+        "prior_overlap": {
+          "description": "Prior importance effective sample size divided by draw count.",
+          "format": "double",
+          "type": "number"
+        },
+        "prior_predictive": {
+          "description": "Conditional predictive probability that the replicated whitened innovation sum of\nsquares exceeds the observed one, conditional on feasible prior draws.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "summary": {
+          "$ref": "#/$defs/DrawSummary",
+          "description": "Means, variances, R-hat, batch ESS and standard errors in natural units."
+        },
+        "warnings": {
+          "description": "Flags low overlap, chain failures and untrustworthy evidence.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "summary",
+        "move_rate",
+        "divergences",
+        "prior_feasible",
+        "prior_overlap",
+        "posterior_predictive",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "PolicySensitivity": {
+      "additionalProperties": false,
+      "description": "Local derivatives per natural unit of a free parameter.",
+      "properties": {
+        "impact": {
+          "description": "Row-major derivative of the impact of standardized shocks.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "levels": {
+          "description": "Derivative of the equilibrium level vector.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "transition": {
+          "description": "Row-major derivative of the transition on deviations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "levels",
+        "transition",
+        "impact"
+      ],
+      "type": "object"
+    },
+    "StateInitialization": {
+      "description": "Prior at the first date, before conditioning on any measurements.",
+      "oneOf": [
+        {
+          "const": "explicit",
+          "description": "Use the supplied finite initial mean and covariance.",
+          "type": "string"
+        },
+        {
+          "const": "stationary",
+          "description": "Solve for the unconditional mean and covariance under stable dynamics.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Retain the supplied mean and replace initial covariance by a scaled identity.",
+          "properties": {
+            "large_variance": {
+              "additionalProperties": false,
+              "properties": {
+                "variance": {
+                  "description": "Positive finite variance in squared state units on every coordinate.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "variance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "large_variance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrate unknown initial coordinates with respect to flat Lebesgue measure.",
+          "properties": {
+            "diffuse": {
+              "additionalProperties": false,
+              "properties": {
+                "states": {
+                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "states"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "diffuse"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TemperedEstimate": {
+      "additionalProperties": false,
+      "description": "Structural posterior population at unit likelihood power.",
+      "properties": {
+        "draws": {
+          "description": "Final natural parameter vectors in particle order if requested.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "ess": {
+          "description": "Effective particle counts before each resampling.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_evidence": {
+          "description": "Accumulated log marginal density, including infeasible prior mass.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "Natural posterior means in parameter order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "move_rate": {
+          "description": "Fraction of accepted random-walk moves following each resampling.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "prior_feasible": {
+          "description": "Fraction of prior proposals with a usable stationary likelihood.",
+          "format": "double",
+          "type": "number"
+        },
+        "temperatures": {
+          "description": "Positive likelihood powers ending at one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "description": "Low overlap, poor mixing or disagreements with other evidence measures.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "prior_feasible",
+        "temperatures",
+        "ess",
+        "move_rate",
+        "log_evidence",
+        "mean",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/estimation_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimates, likelihood, identification and state or posterior diagnostics.",
+  "examples": [
+    {
+      "centers": [
+        0.0
+      ],
+      "contributions": [
+        0.136711470903,
+        0.0228539789216,
+        -0.0795765235986,
+        0.350894493661
+      ],
+      "curvature": [
+        2.50820899605
+      ],
+      "filter": {
+        "diffuse_rank": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "filtered_diffuse": [],
+        "gain": [
+          [
+            0.461538461538,
+            2.30769230769
+          ],
+          [],
+          [
+            0.375,
+            2.4375
+          ],
+          [
+            0.044906063846,
+            2.93264090423
+          ]
+        ],
+        "initial_covariance": [
+          0.12,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "initial_mean": [
+          0.0,
+          0.0
+        ],
+        "initialization": "stationary",
+        "innovation_condition": [
+          1.0,
+          null,
+          1.0,
+          1.0
+        ],
+        "likelihood_terms": 3,
+        "log_likelihood_by_date": [
+          -0.0526742727875,
+          0.0,
+          0.0417554847494,
+          -0.742820240125
+        ],
+        "observed_per_date": [
+          1,
+          0,
+          1,
+          1
+        ],
+        "predicted_diffuse": [],
+        "regularization": 0.0,
+        "smoothed_signal": [
+          0.182281961204,
+          0.0456392240721,
+          -0.0681839010234,
+          0.356590804949
+        ],
+        "states": {
+          "filtered_covariance": [
+            0.0923076923077,
+            -0.138461538462,
+            -0.138461538462,
+            0.307692307692,
+            0.00923076923077,
+            0.0,
+            0.0,
+            1.0,
+            0.075,
+            -0.1125,
+            -0.1125,
+            0.26875,
+            0.00898121276921,
+            -0.0134718191538,
+            -0.0134718191538,
+            0.120207728731
+          ],
+          "filtered_mean": [
+            0.0923076923077,
+            0.461538461538,
+            0.184615384615,
+            0.0,
+            0.0375,
+            -0.35625,
+            -0.0681839010234,
+            1.30227585154
+          ],
+          "forecast_covariance": [],
+          "forecast_mean": [],
+          "log_likelihood": -0.753739028163,
+          "observed": 3,
+          "periods": 4,
+          "predicted_covariance": [
+            0.12,
+            0.0,
+            0.0,
+            1.0,
+            0.00923076923077,
+            0.0,
+            0.0,
+            1.0,
+            0.0923076923077,
+            0.0,
+            0.0,
+            1.0,
+            0.0091875,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "predicted_mean": [
+            0.0,
+            0.0,
+            0.184615384615,
+            0.0,
+            0.0923076923077,
+            0.0,
+            -0.088125,
+            0.0
+          ],
+          "series": 1,
+          "smoothed_covariance": [
+            0.0922968535207,
+            -0.138515732397,
+            -0.138515732397,
+            0.307421338017,
+            0.00918741408279,
+            -0.00281808461891,
+            -0.00281808461891,
+            0.816824499771,
+            0.0749656331144,
+            -0.112723384756,
+            -0.112723384756,
+            0.267297999084,
+            0.00898121276921,
+            -0.0134718191538,
+            -0.0134718191538,
+            0.120207728731
+          ],
+          "smoothed_mean": [
+            0.0911409806018,
+            0.455704903009,
+            0.182281961204,
+            -0.151672521766,
+            0.0456392240721,
+            -0.303345043531,
+            -0.0681839010234,
+            1.30227585154
+          ],
+          "states": 2
+        }
+      },
+      "identification_rank": 1,
+      "initial_effect": [
+        0.0455704903009,
+        0.0227852451505,
+        0.0113926225752,
+        0.00569631128761
+      ],
+      "innovation_ss": 2.40888956774,
+      "innovations": [
+        0.554700196225,
+        null,
+        -0.416602559171,
+        1.38839460088
+      ],
+      "iterations": 0,
+      "laplace": null,
+      "log_jacobian": -0.980829253012,
+      "log_likelihood": -0.753739028163,
+      "log_prior": -0.69314718056,
+      "observables": [
+        "reading"
+      ],
+      "parameters": [
+        "rho"
+      ],
+      "posterior": null,
+      "score": [
+        -1.29536306999
+      ],
+      "sensitivity": [
+        {
+          "impact": [
+            0.0
+          ],
+          "levels": [
+            0.0
+          ],
+          "transition": [
+            0.999999999998
+          ]
+        }
+      ],
+      "shocks": [
+        "e"
+      ],
+      "singular_values": [
+        1.0
+      ],
+      "smoothed_levels": [
+        0.182281961204,
+        0.0456392240721,
+        -0.0681839010234,
+        0.356590804949
+      ],
+      "smoothed_shocks": [
+        0.455704903009,
+        -0.151672521766,
+        -0.303345043531,
+        1.30227585154
+      ],
+      "tempered": null,
+      "values": [
+        0.5
+      ],
+      "variables": [
+        "x"
+      ]
+    }
+  ],
+  "properties": {
+    "centers": {
+      "description": "Demeaning constants in observation order, zero where disabled.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "contributions": {
+      "description": "Date × variable × shock contributions in level units, excluding initial effects.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "curvature": {
+      "description": "Negative Hessian of the selected objective in natural units, row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "filter": {
+      "$ref": "#/$defs/LinearStateFit",
+      "description": "Gaussian paths on lagged policy inputs before the oldest measurement\nlag, in variable order, then standardized shocks from oldest to current.\nData exclude known trends."
+    },
+    "identification_rank": {
+      "description": "Numerical rank of the stationary measurement moment Jacobian.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "initial_effect": {
+      "description": "Date-major deviations attributable to conditions preceding date zero.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "innovation_ss": {
+      "description": "Sum of squared jointly whitened prediction errors.",
+      "format": "double",
+      "type": "number"
+    },
+    "innovations": {
+      "description": "Date-major standardized marginal prediction errors, missing for masked cells.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Accepted quasi-Newton updates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "laplace": {
+      "description": "Log marginal density by Laplace approximation at an interior posterior mode.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "log_jacobian": {
+      "description": "Log absolute Jacobian from unconstrained to natural coordinates.",
+      "format": "double",
+      "type": "number"
+    },
+    "log_likelihood": {
+      "description": "Log density of observed, prefiltered cells only.",
+      "format": "double",
+      "type": "number"
+    },
+    "log_prior": {
+      "description": "Sum of supplied independent log priors at the estimate.",
+      "format": "double",
+      "type": "number"
+    },
+    "observables": {
+      "description": "Measurement axis.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "parameters": {
+      "description": "Free coefficient axis.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "posterior": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelPosterior"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional simulation report."
+    },
+    "score": {
+      "description": "Likelihood derivative in natural coordinates.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sensitivity": {
+      "description": "Structural policy derivatives in parameter order.",
+      "items": {
+        "$ref": "#/$defs/PolicySensitivity"
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Standardized shock axis.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "singular_values": {
+      "description": "Singular values of the column-normalized moment Jacobian.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "smoothed_levels": {
+      "description": "Date-major conditional means of structural levels.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "smoothed_shocks": {
+      "description": "Date-major conditional means of standardized innovations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "tempered": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TemperedEstimate"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional tempered posterior population and log marginal density."
+    },
+    "values": {
+      "description": "Selected natural parameter values.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "variables": {
+      "description": "Structural variable axis.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "variables",
+    "shocks",
+    "observables",
+    "parameters",
+    "values",
+    "iterations",
+    "log_likelihood",
+    "log_prior",
+    "log_jacobian",
+    "score",
+    "curvature",
+    "identification_rank",
+    "singular_values",
+    "sensitivity",
+    "innovations",
+    "innovation_ss",
+    "centers",
+    "filter",
+    "smoothed_levels",
+    "smoothed_shocks",
+    "initial_effect",
+    "contributions"
+  ],
+  "title": "EstimationFit",
+  "type": "object"
+}

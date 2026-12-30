@@ -25,7 +25,7 @@ ss = M.steady_state(stock_model; initial_guess=[0.7, 0.3], tol=TOL)
 @assert ss.converged
 const GRID = [0.0, 0.5, 1.0]
 
-function compare(name, benefit, penalty, target, choices, howard)
+function compare(name, benefit, penalty, target, choices, stocks, howard)
     # Incoming inventory is lagged stock. Current stock is already 1−sale.
     reward(y, lag, shock, params) = benefit * lag[1] - penalty * abs(lag[1] - y[2])
     solution = M.vfi_solver(stock_model; ss=ss, utility=reward, beta=0.5,
@@ -38,7 +38,7 @@ function compare(name, benefit, penalty, target, choices, howard)
     v = [M.evaluate_value(solution, [s]) for s in GRID]
     levels = [M.evaluate_policy(solution, [s]) for s in GRID]
     a = last.(levels)
-    @assert maximum(abs.(first.(levels) .- (1 .- choices))) <= TOL
+    @assert maximum(abs.(first.(levels) .- stocks)) <= TOL
     @assert maximum(abs.(a .- choices)) <= TOL
     @assert maximum(abs.(v .- target)) <= 2*TOL
     # Machine-readable lines also allow a direct comparison with the web facade.
@@ -48,8 +48,9 @@ end
 for howard in (0, 5)
     # Stock-matching reward reproduces the two-state inventory optimum
     # at x=0 and x=1. The new half-stock state optimally sells half.
-    compare("inventory", 2.0, 2.0, [4/3, 2.0, 8/3], GRID, howard)
+    compare("inventory", 2.0, 2.0, [1.3333333333333333, 2.0, 2.6666666666666665],
+            GRID, [1.0, 0.5, 0.0], howard)
     # With a high stock benefit the future loss from selling dominates the
     # immediate incentive to sell x. The optimal action is zero everywhere.
-    compare("reserve", 4.0, 1.0, [3.0, 4.5, 6.0], zeros(3), howard)
+    compare("reserve", 4.0, 1.0, [3.0, 4.5, 6.0], zeros(3), ones(3), howard)
 end

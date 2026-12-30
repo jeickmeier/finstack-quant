@@ -1,3 +1,4 @@
+import { checkIoFiles } from './econ_io.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -10,6 +11,8 @@ import { financeCases } from './econ_finance.mjs';
 const { memory } = await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
+
+test('econ: ZIP and workbook input-output studies', () => checkIoFiles(econ, readFileSync));
 
 test('econ: draw batches respect web memory limits', () => boundedDraws(econ, memory));
 

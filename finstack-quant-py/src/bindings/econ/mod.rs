@@ -1,5 +1,6 @@
 //! Host conversions and registration for the econometric estimators.
 
+mod accounts;
 mod credit;
 mod custom;
 mod diagnostics;
@@ -23,6 +24,7 @@ mod risk;
 mod schema;
 mod series;
 mod spreads;
+mod structural;
 mod validation;
 
 use pyo3::prelude::*;
@@ -92,9 +94,43 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(research::joint_metric_test, &m)?)?;
     m.add_function(wrap_pyfunction!(models::kalman, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::kpss, &m)?)?;
+    m.add_function(wrap_pyfunction!(accounts::footprint, &m)?)?;
+    m.add_function(wrap_pyfunction!(accounts::incidence, &m)?)?;
+    m.add_function(wrap_pyfunction!(accounts::inspect_io, &m)?)?;
+    m.add_function(wrap_pyfunction!(accounts::io_catalogue, &m)?)?;
+    m.add_function(wrap_pyfunction!(accounts::network_equilibrium, &m)?)?;
+    m.add_function(wrap_pyfunction!(accounts::read_io, &m)?)?;
+    m.add_function(wrap_pyfunction!(accounts::regional, &m)?)?;
+    m.add_function(wrap_pyfunction!(accounts::sparse_io, &m)?)?;
+    m.add_function(wrap_pyfunction!(accounts::value_chain, &m)?)?;
     m.add_function(wrap_pyfunction!(models::leontief, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::linear, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::wild_cluster, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::aggregate_law, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::cohorts, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::collocation, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::constrained_minimum, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::continuous_economy, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::counterfactual, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::dsge_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::dynamics, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::estimate_model, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::hank, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::household, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::household_choices, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::information, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::match_model, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::particle_filter, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::perturbation, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::realize, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::recoverability, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::recursive_utility, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::smc_squared, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::solve_policy, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::sovereign_default, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::steady_state, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::tempered_smc, &m)?)?;
+    m.add_function(wrap_pyfunction!(structural::transition_path, &m)?)?;
     m.add_function(wrap_pyfunction!(latent::arfima, &m)?)?;
     m.add_function(wrap_pyfunction!(latent::bayesian_var, &m)?)?;
     m.add_function(wrap_pyfunction!(latent::bekk, &m)?)?;
@@ -376,6 +412,15 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "joint_metric_test",
             "kalman",
             "kpss",
+            "footprint",
+            "incidence",
+            "inspect_io",
+            "io_catalogue",
+            "network_equilibrium",
+            "read_io",
+            "regional",
+            "sparse_io",
+            "value_chain",
             "leontief",
             "linear",
             "local_projection",
@@ -479,6 +524,31 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "volatility_forecast",
             "wald_test",
             "wild_cluster",
+            "aggregate_law",
+            "cohorts",
+            "collocation",
+            "constrained_minimum",
+            "continuous_economy",
+            "counterfactual",
+            "dsge_var",
+            "dynamics",
+            "estimate_model",
+            "hank",
+            "household",
+            "household_choices",
+            "information",
+            "match_model",
+            "particle_filter",
+            "perturbation",
+            "realize",
+            "recoverability",
+            "recursive_utility",
+            "smc_squared",
+            "solve_policy",
+            "sovereign_default",
+            "steady_state",
+            "tempered_smc",
+            "transition_path",
             "arfima",
             "bayesian_var",
             "bekk",

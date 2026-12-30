@@ -1,0 +1,318 @@
+{
+  "$defs": {
+    "IoMetadata": {
+      "additionalProperties": false,
+      "description": "Descriptive information about one national table.",
+      "properties": {
+        "final_demand_label": {
+          "description": "Name of the final-use aggregate.",
+          "type": "string"
+        },
+        "primary_input_label": {
+          "description": "Name of the value-added aggregate.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Economy or geographical area covered.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Provider and vintage identifier.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of all monetary flows, for example \"million CAD\".",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Valuation convention, for example \"basic prices\".",
+          "type": "string"
+        },
+        "year": {
+          "description": "Reference calendar year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "region",
+        "year",
+        "unit",
+        "valuation",
+        "source",
+        "final_demand_label",
+        "primary_input_label"
+      ],
+      "type": "object"
+    },
+    "ValueChainSector": {
+      "additionalProperties": false,
+      "description": "Contributions in table units for a single exporting industry.",
+      "properties": {
+        "domestic_content": {
+          "description": "Domestic content including returned and repeated domestic value.",
+          "format": "double",
+          "type": "number"
+        },
+        "dva": {
+          "description": "Domestic value added absorbed abroad.",
+          "format": "double",
+          "type": "number"
+        },
+        "fva": {
+          "description": "Foreign value added excluding foreign double counting.",
+          "format": "double",
+          "type": "number"
+        },
+        "gross_exports": {
+          "description": "Cross-border intermediate and final sales.",
+          "format": "double",
+          "type": "number"
+        },
+        "industry": {
+          "description": "Industry label within the selected exporting region.",
+          "type": "string"
+        },
+        "pdc": {
+          "description": "Domestic and foreign pure double counting.",
+          "format": "double",
+          "type": "number"
+        },
+        "rdv": {
+          "description": "Domestic value added returned for home absorption.",
+          "format": "double",
+          "type": "number"
+        },
+        "terms": {
+          "description": "Contributions to the nine terms in the order of [`ValueChainFit::terms`].",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 9,
+          "minItems": 9,
+          "type": "array"
+        },
+        "vs": {
+          "description": "Foreign content of these exports, including foreign double counting.",
+          "format": "double",
+          "type": "number"
+        },
+        "vs1": {
+          "description": "Home value first crossing the border here and embodied in foreign exports.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "industry",
+        "gross_exports",
+        "vs",
+        "vs1",
+        "domestic_content",
+        "dva",
+        "rdv",
+        "fva",
+        "pdc",
+        "terms"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/value_chain_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Nine value-chain components, sector contributions and participation shares.",
+  "examples": [
+    {
+      "by_sector": [
+        {
+          "domestic_content": 6.0,
+          "dva": 6.0,
+          "fva": 4.0,
+          "gross_exports": 10.0,
+          "industry": "Assembly",
+          "pdc": 0.0,
+          "rdv": 0.0,
+          "terms": [
+            6.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            4.0,
+            0.0,
+            0.0
+          ],
+          "vs": 4.0,
+          "vs1": 0.0
+        }
+      ],
+      "dc_share": 0.6,
+      "domestic_content": 6.0,
+      "dva": 6.0,
+      "exporter": "B",
+      "fva": 4.0,
+      "gross_exports": 10.0,
+      "metadata": {
+        "final_demand_label": "Consumption",
+        "primary_input_label": "Value added",
+        "region": "World",
+        "source": "Three-region illustration",
+        "unit": "million USD",
+        "valuation": "basic prices",
+        "year": 2025
+      },
+      "participation": 0.4,
+      "pdc": 0.0,
+      "rdv": 0.0,
+      "terms": [
+        6.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        4.0,
+        0.0,
+        0.0
+      ],
+      "vax_ratio": 0.6,
+      "vs": 4.0,
+      "vs1": 0.0,
+      "vs1_share": 0.0,
+      "vs_share": 0.4,
+      "world_exports": 14.0
+    }
+  ],
+  "properties": {
+    "by_sector": {
+      "description": "Export industries in input order. Each row reconciles to sector exports.",
+      "items": {
+        "$ref": "#/$defs/ValueChainSector"
+      },
+      "type": "array"
+    },
+    "dc_share": {
+      "description": "Domestic content divided by gross exports.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "domestic_content": {
+      "description": "Domestic content of exports, including returned value and term six.",
+      "format": "double",
+      "type": "number"
+    },
+    "dva": {
+      "description": "Domestic value absorbed abroad, terms one through three.",
+      "format": "double",
+      "type": "number"
+    },
+    "exporter": {
+      "description": "Exporting region selected by the caller.",
+      "type": "string"
+    },
+    "fva": {
+      "description": "Foreign value added, terms seven and eight.",
+      "format": "double",
+      "type": "number"
+    },
+    "gross_exports": {
+      "description": "Intermediate and final exports of this region.",
+      "format": "double",
+      "type": "number"
+    },
+    "metadata": {
+      "$ref": "#/$defs/IoMetadata",
+      "description": "Table units, valuation basis, source and reporting year."
+    },
+    "participation": {
+      "description": "Sum of forward and backward participation shares. Can exceed one.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pdc": {
+      "description": "Pure double counting, terms six and nine.",
+      "format": "double",
+      "type": "number"
+    },
+    "rdv": {
+      "description": "Domestic value returning for local absorption, terms four and five.",
+      "format": "double",
+      "type": "number"
+    },
+    "terms": {
+      "description": "KWW terms in equation (36) order. Domestic exports of finals, inputs\nabsorbed by the importer and inputs absorbed by third regions, then\ndomestic content returning via final and intermediate imports, domestic\ndouble counting, foreign value in final and intermediate exports, and\nforeign double counting.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 9,
+      "minItems": 9,
+      "type": "array"
+    },
+    "vax_ratio": {
+      "description": "Domestic value absorbed abroad divided by gross exports.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "vs": {
+      "description": "Backward vertical specialization, foreign content including term nine.",
+      "format": "double",
+      "type": "number"
+    },
+    "vs1": {
+      "description": "Forward specialization, domestic content embodied in other regions' exports.",
+      "format": "double",
+      "type": "number"
+    },
+    "vs1_share": {
+      "description": "Forward specialization divided by gross exports.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "vs_share": {
+      "description": "Backward specialization divided by gross exports.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "world_exports": {
+      "description": "Cross-border sales summed over all regions.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "exporter",
+    "metadata",
+    "gross_exports",
+    "world_exports",
+    "vs",
+    "vs1",
+    "domestic_content",
+    "dva",
+    "rdv",
+    "fva",
+    "pdc",
+    "terms",
+    "by_sector"
+  ],
+  "title": "ValueChainFit",
+  "type": "object"
+}

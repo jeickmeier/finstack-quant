@@ -1,0 +1,301 @@
+{
+  "$defs": {
+    "HouseholdInput": {
+      "description": "An input column family for partial sequence-space derivatives.",
+      "oneOf": [
+        {
+          "const": "rate",
+          "description": "Current asset return.",
+          "type": "string"
+        },
+        {
+          "const": "transfer",
+          "description": "Uniform income transfer.",
+          "type": "string"
+        },
+        {
+          "const": "wage",
+          "description": "Wage per efficiency unit or employed pay.",
+          "type": "string"
+        },
+        {
+          "const": "finding",
+          "description": "Job finding probability.",
+          "type": "string"
+        },
+        {
+          "const": "separation",
+          "description": "Separation probability.",
+          "type": "string"
+        },
+        {
+          "const": "productivity",
+          "description": "Match productivity, including all hiring and wage feedback.",
+          "type": "string"
+        }
+      ]
+    },
+    "HouseholdJacobian": {
+      "additionalProperties": false,
+      "description": "Fake-news response matrices in levels, each row an outcome date, each column an input date.",
+      "properties": {
+        "assets": {
+          "description": "Aggregate end-of-period saving derivatives.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "consumption": {
+          "description": "Aggregate consumption derivatives.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "input": {
+          "$ref": "#/$defs/HouseholdInput",
+          "description": "Additive perturbation differentiated around the stationary path."
+        }
+      },
+      "required": [
+        "input",
+        "consumption",
+        "assets"
+      ],
+      "type": "object"
+    },
+    "RealizationData": {
+      "additionalProperties": false,
+      "description": "Measurements on the realization, in deviations from steady state.",
+      "properties": {
+        "horizon": {
+          "description": "Number of future dates for observation forecasts, zero for in-sample analysis.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "measurement_variances": {
+          "description": "Nonnegative independent measurement variances in squared output units, one per output.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observed": {
+          "description": "Availability flags in measurement order, true for observed cells.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "shock_variances": {
+          "description": "Nonnegative independent innovation variances in squared input units, one per input.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "stationary": {
+          "description": "Use stationary moments if true, a known zero initial state otherwise.",
+          "type": "boolean"
+        },
+        "y": {
+          "description": "Flat finite measurements in date-major blocks, including placeholders for missing cells.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "y",
+        "observed",
+        "shock_variances",
+        "measurement_variances",
+        "stationary",
+        "horizon"
+      ],
+      "type": "object"
+    },
+    "RealizationSource": {
+      "description": "Causal responses to a single innovation at date zero.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "General multiple-input multiple-output impulse sequence in levels.",
+          "properties": {
+            "responses": {
+              "additionalProperties": false,
+              "properties": {
+                "inputs": {
+                  "description": "Nonempty unique shock names in column order.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "outputs": {
+                  "description": "Nonempty unique measured quantities in row order.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "responses": {
+                  "description": "Each date from impact has one flat row-major outputs-by-inputs matrix.",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "inputs",
+                "outputs",
+                "responses"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "responses"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Partial-equilibrium consumption and end-of-period assets from a household solution.",
+          "properties": {
+            "household": {
+              "additionalProperties": false,
+              "properties": {
+                "jacobians": {
+                  "description": "One square pair of date-by-news Jacobians per input, with a common horizon.\nOnly column zero is causal for an unanticipated innovation at date zero.",
+                  "items": {
+                    "$ref": "#/$defs/HouseholdJacobian"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "jacobians"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "household"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/realization_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Block response matrices or household sensitivities, rank convention and optional observations.",
+  "examples": [
+    {
+      "block_columns": 2,
+      "block_rows": 2,
+      "inference": null,
+      "order": null,
+      "source": {
+        "responses": {
+          "inputs": [
+            "shock"
+          ],
+          "outputs": [
+            "output"
+          ],
+          "responses": [
+            [
+              1.0
+            ],
+            [
+              1.0
+            ],
+            [
+              0.5
+            ],
+            [
+              0.25
+            ],
+            [
+              0.125
+            ]
+          ]
+        }
+      },
+      "tolerance": 1e-10
+    }
+  ],
+  "properties": {
+    "block_columns": {
+      "description": "Positive number of lag blocks stacked horizontally. At least rows + columns + 1 dates required.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "block_rows": {
+      "description": "Positive number of lag blocks stacked vertically in both Hankel matrices.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "inference": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RealizationData"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional data, noise variances, initial law and forecast horizon for Gaussian inference."
+    },
+    "order": {
+      "description": "Optional positive target order no larger than the numerical rank.\nTruncation must separate distinct singular values. Omit to keep the full rank.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "source": {
+      "$ref": "#/$defs/RealizationSource",
+      "description": "Impact-first responses or full household sequence derivatives."
+    },
+    "tolerance": {
+      "description": "Relative singular-value threshold in (0,1), subject to a roundoff floor.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "source",
+    "block_rows",
+    "block_columns",
+    "tolerance"
+  ],
+  "title": "RealizationSpec",
+  "type": "object"
+}

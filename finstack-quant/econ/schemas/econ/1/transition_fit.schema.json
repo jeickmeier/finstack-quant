@@ -1,0 +1,385 @@
+{
+  "$defs": {
+    "TransitionBound": {
+      "additionalProperties": false,
+      "description": "Pair an equation with a scalar variable for complementarity.\n\nWith the variable at its lower bound, the equation residual must be\nnonnegative. At the upper bound it must be nonpositive. Interior values\nrequire a zero residual. Distinct bounds use distinct equations and variables.",
+      "properties": {
+        "equation": {
+          "description": "Residual label, for example an interest-rate rule in actual-minus-shadow units.",
+          "type": "string"
+        },
+        "lower": {
+          "description": "Inclusive floor in levels. Omit for no floor.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Inclusive ceiling in levels. Omit for no ceiling.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "variable": {
+          "description": "Variable name on the model axis.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable",
+        "equation"
+      ],
+      "type": "object"
+    },
+    "TransitionMethod": {
+      "description": "Dated path equations and treatment of bounds.",
+      "oneOf": [
+        {
+          "const": "perfect_foresight",
+          "description": "Solve the original equations with all announced innovations known.",
+          "type": "string"
+        },
+        {
+          "const": "occ_bin",
+          "description": "Iterate slack and binding equations in a first-order expansion at the steady state.",
+          "type": "string"
+        },
+        {
+          "const": "complementarity",
+          "description": "Solve the nonlinear projected mixed complementarity equations.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/transition_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Transition path, binding dates, equation errors and constraint multipliers.",
+  "examples": [
+    {
+      "active_dates": [
+        [
+          0
+        ]
+      ],
+      "adjusted_residuals": [
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "bounds": [
+        {
+          "equation": "law",
+          "lower": -1.0,
+          "upper": null,
+          "variable": "x"
+        }
+      ],
+      "complementarity_error": 0.0,
+      "dates": [
+        0,
+        1,
+        2
+      ],
+      "equations": [
+        "law"
+      ],
+      "innovations": [
+        [
+          -2.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "iterations": 3,
+      "leads": [
+        [
+          -0.5
+        ],
+        [
+          -0.25
+        ],
+        [
+          -0.125
+        ]
+      ],
+      "lower_multipliers": [
+        [
+          1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "max_error": 0.0,
+      "method": "occ_bin",
+      "path": [
+        [
+          -1.0
+        ],
+        [
+          -0.5
+        ],
+        [
+          -0.25
+        ]
+      ],
+      "residuals": [
+        [
+          1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "shocks": [
+        "e"
+      ],
+      "terminal": [
+        -0.125
+      ],
+      "terminal_distance": 0.125,
+      "terminal_error": 0.0,
+      "upper_multipliers": [
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "variables": [
+        "x"
+      ],
+      "vintages": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "properties": {
+    "active_dates": {
+      "description": "Binding dates including weak equalities, one list per bound.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "adjusted_residuals": {
+      "description": "Raw residuals less lower multipliers plus upper multipliers in equation order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "bounds": {
+      "description": "Pair labels for the multiplier and binding-date axes.",
+      "items": {
+        "$ref": "#/$defs/TransitionBound"
+      },
+      "type": "array"
+    },
+    "complementarity_error": {
+      "description": "Largest absolute bound violation or complementary slackness product.",
+      "format": "double",
+      "type": "number"
+    },
+    "dates": {
+      "description": "Dates numbered from zero.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "equations": {
+      "description": "Equation columns in residual order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "innovations": {
+      "description": "Realized innovation values by date and shock.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Total regime solves or Newton updates across all information sets.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "leads": {
+      "description": "Next-period levels anticipated at each decision, before subsequent surprises.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "lower_multipliers": {
+      "description": "Nonnegative multipliers in residual units, date by bound.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "max_error": {
+      "description": "Maximum of adjusted, projected, complementarity and boundary errors.",
+      "format": "double",
+      "type": "number"
+    },
+    "method": {
+      "$ref": "#/$defs/TransitionMethod",
+      "description": "Solver and interpretation of residuals."
+    },
+    "path": {
+      "description": "Realized levels by date and variable.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Raw equation values at decision-time leads. OccBin uses linearized equations.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Innovation columns in declaration order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "terminal": {
+      "description": "Last anticipated lead, at the first date outside the reported path.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "terminal_distance": {
+      "description": "Largest terminal departure from the reference steady state, in levels.",
+      "format": "double",
+      "type": "number"
+    },
+    "terminal_error": {
+      "description": "Largest absolute departure of a terminal lead from its boundary equation.",
+      "format": "double",
+      "type": "number"
+    },
+    "upper_multipliers": {
+      "description": "Nonnegative multipliers in residual units, date by bound.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "variables": {
+      "description": "Level columns in the model's solution order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "vintages": {
+      "description": "Forecast origin used for each realized date.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "method",
+    "variables",
+    "equations",
+    "shocks",
+    "dates",
+    "vintages",
+    "innovations",
+    "path",
+    "leads",
+    "residuals",
+    "adjusted_residuals",
+    "bounds",
+    "lower_multipliers",
+    "upper_multipliers",
+    "active_dates",
+    "terminal",
+    "terminal_error",
+    "terminal_distance",
+    "complementarity_error",
+    "max_error",
+    "iterations"
+  ],
+  "title": "TransitionFit",
+  "type": "object"
+}

@@ -31,8 +31,10 @@ pub struct BalanceAccounts {
     /// Nonnegative gross output per sector.
     pub output: Vec<f64>,
     /// Final uses, subtracted from gross output to set intermediate sales.
+    /// Negative entries require GRAS.
     pub final_demand: Vec<f64>,
     /// Primary inputs, subtracted from gross output to set intermediate purchases.
+    /// Negative entries require GRAS.
     pub value_added: Vec<f64>,
 }
 
@@ -60,6 +62,7 @@ pub struct BalanceSpec {
     /// Relative margin tolerance in (0, 1), default 1e-10.
     pub tolerance: Option<f64>,
     /// Positive limit on complete row and column sweeps, default 1,000.
+    /// Cumulative work cannot exceed one billion matrix cells across sweeps.
     pub max_iterations: Option<usize>,
 }
 
@@ -75,6 +78,11 @@ pub struct BalanceFit {
     pub method: BalanceMethod,
     /// Balanced matrix with unchanged structural zeros.
     pub transactions: Vec<Vec<f64>>,
+    /// Repaired national table when fixed accounts were supplied. Uses the
+    /// original margins and no scenario or provenance fields. Signed GRAS
+    /// tables are available for audit. Leontief requires nonnegative flows
+    /// and independently checks account and solved-output precision.
+    pub table: Option<IoSpec>,
     /// Difference between balanced and prior flow in each cell.
     pub adjustments: Vec<Vec<f64>>,
     /// Required sales totals, including those derived from accounts.
@@ -187,6 +195,9 @@ pub struct DecompositionFit {
 /// Structural zeros remain zero. RAS can eliminate positive cells on zero
 /// margins. GRAS scales positive flows directly and negative flows inversely,
 /// preserving strict signs even when a mixed margin has a zero target.
+/// Disconnected blocks must balance separately. For nonnegative flows
+/// each margin must fit within its neighbours' combined targets. More
+/// complex support constraints can still prevent convergence.
 ///
 /// # Arguments
 ///
@@ -197,9 +208,10 @@ pub struct DecompositionFit {
 ///
 /// # Errors
 ///
-/// Returns a validation error for invalid shapes, signs, totals or unsupported
-/// margins. Nonrepresentable updates and failure to converge within the
-/// supplied budget produce a computation error without returning a partial fit.
+/// Returns a validation error for invalid shapes, signs, totals, unsupported
+/// margins or excessive cumulative work. Nonrepresentable updates and failure
+/// to converge within the supplied budget produce a computation error without
+/// returning a partial fit.
 pub fn balance(spec: &BalanceSpec) -> Result<BalanceFit> {
     let columns = spec.columns.as_ref().unwrap_or(&spec.sectors);
     let m = spec.sectors.len();
@@ -216,7 +228,7 @@ pub fn balance(spec: &BalanceSpec) -> Result<BalanceFit> {
     }
     crate::check_workspace(
         m.saturating_mul(n)
-            .saturating_mul(3)
+            .saturating_mul(if spec.accounts.is_some() { 4 } else { 3 })
             .saturating_add(m.saturating_add(n).saturating_mul(24)),
     )?;
     crate::check_names(&spec.sectors, false)?;
@@ -238,11 +250,13 @@ pub fn balance(spec: &BalanceSpec) -> Result<BalanceFit> {
         )));
     }
 
+    check_support(&spec.transactions, &row_targets, &column_targets, signed)?;
     let mut fit = BalanceFit {
         sectors: spec.sectors.clone(),
         columns: columns.clone(),
         method: spec.method,
         transactions: spec.transactions.clone(),
+        table: None,
         adjustments: Vec::new(),
         row_targets,
         column_targets,
@@ -262,6 +276,14 @@ pub fn balance(spec: &BalanceSpec) -> Result<BalanceFit> {
                 .zip(&spec.transactions)
                 .map(|(row, prior)| row.iter().zip(prior).map(|(x, y)| x - y).collect())
                 .collect();
+            fit.table = spec.accounts.as_ref().map(|accounts| IoSpec {
+                sectors: fit.sectors.clone(),
+                transactions: fit.transactions.clone(),
+                final_demand: accounts.final_demand.clone(),
+                output: Some(accounts.output.clone()),
+                value_added: Some(accounts.value_added.clone()),
+                ..IoSpec::default()
+            });
             return Ok(fit);
         }
         if fit.iterations == limit {
@@ -270,6 +292,10 @@ pub fn balance(spec: &BalanceSpec) -> Result<BalanceFit> {
                 fit.max_error
             )));
         }
+        crate::check_work(
+            m.saturating_mul(n).saturating_mul(fit.iterations + 1),
+            "Input-output balancing",
+        )?;
         for (i, row) in fit.transactions.iter_mut().enumerate() {
             let factor = multiplier(
                 row.iter().copied(),
@@ -298,6 +324,73 @@ pub fn balance(spec: &BalanceSpec) -> Result<BalanceFit> {
     }
 }
 
+// Structural zeros partition a table into independent margin systems.
+// Check their totals at accounting precision even if the caller allows
+// a much larger iterative residual. For nonnegative flows a margin also
+// cannot exceed the entire capacity of its neighbours.
+fn check_support(matrix: &[Vec<f64>], rows: &[f64], columns: &[f64], signed: bool) -> Result<()> {
+    let m = rows.len();
+    let n = columns.len();
+    if !signed && matrix.iter().flatten().all(|&v| v > 0.0) {
+        return Ok(());
+    }
+    let nonnegative = !signed || matrix.iter().flatten().all(|&v| v >= 0.0);
+    let mut seen = vec![false; m + n];
+    let mut pending = Vec::new();
+    for start in 0..m + n {
+        if seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        pending.push(start);
+        let mut sales = NeumaierAccumulator::new();
+        let mut purchases = NeumaierAccumulator::new();
+        let mut gross_sales = NeumaierAccumulator::new();
+        let mut gross_purchases = NeumaierAccumulator::new();
+        while let Some(node) = pending.pop() {
+            let (target, neighbours) = if node < m {
+                sales.add(rows[node])?;
+                gross_sales.add(rows[node].abs())?;
+                (rows[node], columns)
+            } else {
+                purchases.add(columns[node - m])?;
+                gross_purchases.add(columns[node - m].abs())?;
+                (columns[node - m], rows)
+            };
+            let mut capacity = NeumaierAccumulator::new();
+            for (index, &limit) in neighbours.iter().enumerate() {
+                let (flow, other) = if node < m {
+                    (matrix[node][index], m + index)
+                } else {
+                    (matrix[index][node - m], index)
+                };
+                if flow == 0.0 || (!signed && (target == 0.0 || limit == 0.0)) {
+                    continue;
+                }
+                if nonnegative {
+                    capacity.add(limit)?;
+                }
+                if !seen[other] {
+                    seen[other] = true;
+                    pending.push(other);
+                }
+            }
+            if nonnegative && target - capacity.get_total()? > 64.0 * f64::EPSILON * target {
+                return Err(Error::Validation(
+                    "Balancing margin exceeds the capacity of its nonzero support".into(),
+                ));
+            }
+        }
+        let scale = gross_sales.get_total()?.max(gross_purchases.get_total()?);
+        if (sales.get_total()? - purchases.get_total()?).abs() > 64.0 * f64::EPSILON * scale {
+            return Err(Error::Validation(
+                "Inconsistent margin totals within a disconnected support block".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn targets(spec: &BalanceSpec, columns: &[String]) -> Result<(Vec<f64>, Vec<f64>)> {
     let Some(accounts) = &spec.accounts else {
         if spec.row_targets.len() != spec.sectors.len()
@@ -316,8 +409,9 @@ fn targets(spec: &BalanceSpec, columns: &[String]) -> Result<(Vec<f64>, Vec<f64>
     }
     let n = columns.len();
     crate::macro_econ::input_output::check_row(&accounts.output, n, "Gross output", false)?;
-    crate::macro_econ::input_output::check_row(&accounts.final_demand, n, "Final sales", true)?;
-    crate::macro_econ::input_output::check_row(&accounts.value_added, n, "Primary inputs", true)?;
+    let signed = spec.method == BalanceMethod::Gras;
+    crate::macro_econ::input_output::check_row(&accounts.final_demand, n, "Final sales", signed)?;
+    crate::macro_econ::input_output::check_row(&accounts.value_added, n, "Primary inputs", signed)?;
     let intermediate = |v: &[f64]| accounts.output.iter().zip(v).map(|(x, y)| x - y).collect();
     Ok((
         intermediate(&accounts.final_demand),
@@ -433,7 +527,8 @@ impl BalanceFit {
 /// ratios. With more than two determinants this average can depend on order.
 /// Both periods must pass the sector-level baseline output check. Small
 /// discrepancies from reported output enter the reconciliation residual.
-/// An empty destination contributes zero product shares.
+/// A destination present in only one period retains its observed product
+/// shares in both paths. Its entry or exit changes destination shares alone.
 ///
 /// # Arguments
 ///
@@ -491,20 +586,33 @@ pub fn decompose(spec: &DecompositionSpec) -> Result<DecompositionFit> {
         crate::check_names(&split.destinations, false)?;
     }
     let split = factors.contains(&OutputFactor::Level);
-    let base = Period::new(
+    let mut base = Period::new(
         &spec.base,
         labels,
         split,
         destinations,
         spec.breakdown.as_ref().map(|b| b.base.as_slice()),
     )?;
-    let current = Period::new(
+    let mut current = Period::new(
         &spec.current,
         labels,
         split,
         destinations,
         spec.breakdown.as_ref().map(|b| b.current.as_slice()),
     )?;
+    // With no sales a conditional product mix is unobserved. Hold it
+    // constant so counterfactual shares still sum to one after a switch.
+    for (j, (&before, &after)) in base.shares.iter().zip(&current.shares).enumerate() {
+        if (before == 0.0) != (after == 0.0) {
+            for (a, b) in base.mix.iter_mut().zip(&mut current.mix) {
+                if before == 0.0 {
+                    a[j] = b[j];
+                } else {
+                    b[j] = a[j];
+                }
+            }
+        }
+    }
     let ratios = spec.method == OutputDecomposition::Multiplicative;
     let mut effects = vec![vec![0.0; n]; factors.len()];
     // Use the same L f computation at the endpoints and each intermediate

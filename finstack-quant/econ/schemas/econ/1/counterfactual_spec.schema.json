@@ -1,0 +1,2457 @@
+{
+  "$defs": {
+    "AndersonRubinComponent": {
+      "additionalProperties": false,
+      "description": "Closed interval for classical inversion or a consecutive run on a supplied grid.",
+      "properties": {
+        "lower": {
+          "description": "First accepted value, absent for a proven negative infinite tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower_truncated": {
+          "description": "Lower value equals the first candidate on a finite grid.",
+          "type": "boolean"
+        },
+        "upper": {
+          "description": "Last accepted value, absent for a proven positive infinite tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper_truncated": {
+          "description": "Upper value equals the final candidate on a finite grid.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lower_truncated",
+        "upper_truncated"
+      ],
+      "type": "object"
+    },
+    "BankModel": {
+      "additionalProperties": false,
+      "description": "Finite parameter support for one labelled economy.",
+      "properties": {
+        "dates": {
+          "description": "Dated row blocks, identical to the reference decision.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "draws": {
+          "description": "Weighted conditional response support for this economy.",
+          "items": {
+            "$ref": "#/$defs/PolicyDraw"
+          },
+          "type": "array"
+        },
+        "instruments": {
+          "description": "Policy column labels shared with other models.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "log_evidence": {
+          "description": "Log marginal likelihood from an independent estimation sample, e.g. bridge evidence.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Unique model identifier.",
+          "type": "string"
+        },
+        "outcomes": {
+          "description": "Outcome order shared with other models.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "prior": {
+          "description": "Strictly positive prior mass.",
+          "format": "double",
+          "type": "number"
+        },
+        "units": {
+          "description": "Unit per policy column.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "prior",
+        "dates",
+        "outcomes",
+        "instruments",
+        "units",
+        "draws"
+      ],
+      "type": "object"
+    },
+    "ForecastBootstrap": {
+      "additionalProperties": false,
+      "description": "Moving-block uncertainty for common-date cohort loss differences.",
+      "properties": {
+        "block_length": {
+          "description": "Positive number of consecutive fiscal periods in one block.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replications": {
+          "description": "Number of replication draws, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Seed for deterministic resampling of aligned issuer panels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "block_length"
+      ],
+      "type": "object"
+    },
+    "HouseholdExpansion": {
+      "additionalProperties": false,
+      "description": "Local directional expansion in multiples of the supplied sequence of news.",
+      "properties": {
+        "assets_linear": {
+          "description": "First derivative of end-of-period assets.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "assets_quadratic": {
+          "description": "Half the second derivative of end-of-period assets.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "consumption_linear": {
+          "description": "First derivative of consumption with respect to path scale.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "consumption_quadratic": {
+          "description": "Half the second derivative of consumption.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "consumption_linear",
+        "consumption_quadratic",
+        "assets_linear",
+        "assets_quadratic"
+      ],
+      "type": "object"
+    },
+    "HouseholdFit": {
+      "additionalProperties": false,
+      "description": "Household policies are indexed first by income and then by increasing assets.",
+      "properties": {
+        "assets": {
+          "description": "Aggregate end-of-period assets.",
+          "format": "double",
+          "type": "number"
+        },
+        "capital": {
+          "description": "Capital in a production economy, otherwise zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "clearing_error": {
+          "description": "Signed stationary asset-market residual if clearing was requested.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "consumption": {
+          "description": "Aggregate consumption.",
+          "format": "double",
+          "type": "number"
+        },
+        "consumption_policy": {
+          "description": "Stationary consumption policy.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "distribution": {
+          "description": "Invariant probability mass by income and asset node.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "distribution_error": {
+          "description": "L1 distance from one undamped histogram step.",
+          "format": "double",
+          "type": "number"
+        },
+        "distribution_iterations": {
+          "description": "Histogram iterations on the final grid at the reported rate.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expansion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseholdExpansion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional second-order directional expansion."
+        },
+        "grid": {
+          "description": "Final asset grid.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "jacobians": {
+          "description": "Partial household derivatives in requested order.",
+          "items": {
+            "$ref": "#/$defs/HouseholdJacobian"
+          },
+          "type": "array"
+        },
+        "jobs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseholdJobs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Labour market outcomes if search was requested."
+        },
+        "mass_error": {
+          "description": "Absolute deviation of total probability from one.",
+          "format": "double",
+          "type": "number"
+        },
+        "path": {
+          "description": "Perfect-foresight transition from the stationary distribution.",
+          "items": {
+            "$ref": "#/$defs/HouseholdPeriod"
+          },
+          "type": "array"
+        },
+        "policy_error": {
+          "description": "Supremum consumption-policy update at convergence.",
+          "format": "double",
+          "type": "number"
+        },
+        "policy_iterations": {
+          "description": "Number of endogenous-grid iterations on the final grid at the reported rate.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rate": {
+          "description": "Net decimal real return.",
+          "format": "double",
+          "type": "number"
+        },
+        "refinement": {
+          "description": "Ordered refinement history including the initial grid.",
+          "items": {
+            "$ref": "#/$defs/HouseholdGrid"
+          },
+          "type": "array"
+        },
+        "savings": {
+          "description": "Stationary asset choices.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "state_mass": {
+          "description": "Invariant probability mass by income state.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "transition": {
+          "description": "Current-to-next income probabilities at stationarity.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "wage": {
+          "description": "Real wage or income multiplier.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "grid",
+        "transition",
+        "savings",
+        "consumption_policy",
+        "distribution",
+        "state_mass",
+        "rate",
+        "assets",
+        "consumption",
+        "wage",
+        "capital",
+        "policy_error",
+        "distribution_error",
+        "mass_error",
+        "policy_iterations",
+        "distribution_iterations",
+        "refinement",
+        "jacobians",
+        "path"
+      ],
+      "type": "object"
+    },
+    "HouseholdGrid": {
+      "additionalProperties": false,
+      "description": "One stationary solution before or after midpoint refinement.",
+      "properties": {
+        "assets": {
+          "description": "Aggregate asset holdings.",
+          "format": "double",
+          "type": "number"
+        },
+        "consumption": {
+          "description": "Aggregate consumption.",
+          "format": "double",
+          "type": "number"
+        },
+        "euler_error": {
+          "description": "Maximum relative Euler inequality violation at nodes.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower_mass": {
+          "description": "Population at the borrowing constraint.",
+          "format": "double",
+          "type": "number"
+        },
+        "midpoint_error": {
+          "description": "Maximum relative Euler inequality violation at interval midpoints.",
+          "format": "double",
+          "type": "number"
+        },
+        "nodes": {
+          "description": "Asset nodes per income state.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resource_error": {
+          "description": "Absolute error in stationary aggregate resources.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper_mass": {
+          "description": "Population at the upper asset bound.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "nodes",
+        "assets",
+        "consumption",
+        "euler_error",
+        "midpoint_error",
+        "upper_mass",
+        "lower_mass",
+        "resource_error"
+      ],
+      "type": "object"
+    },
+    "HouseholdInput": {
+      "description": "An input column family for partial sequence-space derivatives.",
+      "oneOf": [
+        {
+          "const": "rate",
+          "description": "Current asset return.",
+          "type": "string"
+        },
+        {
+          "const": "transfer",
+          "description": "Uniform income transfer.",
+          "type": "string"
+        },
+        {
+          "const": "wage",
+          "description": "Wage per efficiency unit or employed pay.",
+          "type": "string"
+        },
+        {
+          "const": "finding",
+          "description": "Job finding probability.",
+          "type": "string"
+        },
+        {
+          "const": "separation",
+          "description": "Separation probability.",
+          "type": "string"
+        },
+        {
+          "const": "productivity",
+          "description": "Match productivity, including all hiring and wage feedback.",
+          "type": "string"
+        }
+      ]
+    },
+    "HouseholdJacobian": {
+      "additionalProperties": false,
+      "description": "Fake-news response matrices in levels, each row an outcome date, each column an input date.",
+      "properties": {
+        "assets": {
+          "description": "Aggregate end-of-period saving derivatives.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "consumption": {
+          "description": "Aggregate consumption derivatives.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "input": {
+          "$ref": "#/$defs/HouseholdInput",
+          "description": "Additive perturbation differentiated around the stationary path."
+        }
+      },
+      "required": [
+        "input",
+        "consumption",
+        "assets"
+      ],
+      "type": "object"
+    },
+    "HouseholdJobs": {
+      "additionalProperties": false,
+      "description": "Job-market quantities. Separations and matches affect next period's employment.",
+      "properties": {
+        "cost": {
+          "description": "Real cost per vacancy implied by baseline free entry.",
+          "format": "double",
+          "type": "number"
+        },
+        "entry_error": {
+          "description": "Absolute free-entry error for active vacancies, or positive profit at a corner.",
+          "format": "double",
+          "type": "number"
+        },
+        "filling": {
+          "description": "Probability of filling a vacancy.",
+          "format": "double",
+          "type": "number"
+        },
+        "finding": {
+          "description": "Probability of finding employment.",
+          "format": "double",
+          "type": "number"
+        },
+        "hires": {
+          "description": "Hires per person.",
+          "format": "double",
+          "type": "number"
+        },
+        "separations": {
+          "description": "Separations per person.",
+          "format": "double",
+          "type": "number"
+        },
+        "unemployment": {
+          "description": "Unemployed population fraction before hiring.",
+          "format": "double",
+          "type": "number"
+        },
+        "vacancies": {
+          "description": "Posted vacancies per person.",
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "description": "Value of a filled job.",
+          "format": "double",
+          "type": "number"
+        },
+        "wage": {
+          "description": "Wage at the current match productivity.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "wage",
+        "value",
+        "cost",
+        "vacancies",
+        "unemployment",
+        "hires",
+        "separations",
+        "finding",
+        "filling",
+        "entry_error"
+      ],
+      "type": "object"
+    },
+    "HouseholdPeriod": {
+      "additionalProperties": false,
+      "description": "Aggregate quantities at one date.",
+      "properties": {
+        "assets": {
+          "description": "End-of-period assets.",
+          "format": "double",
+          "type": "number"
+        },
+        "capital": {
+          "description": "Newly installed capital. Zero in an endowment economy.",
+          "format": "double",
+          "type": "number"
+        },
+        "clearing_error": {
+          "description": "End-of-period asset excess, present only in equilibrium mode.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "consumption": {
+          "description": "Current consumption.",
+          "format": "double",
+          "type": "number"
+        },
+        "jobs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseholdJobs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Search outcomes when enabled."
+        },
+        "next_rate": {
+          "description": "Net return on newly chosen assets, payable one period later even on the last path date.",
+          "format": "double",
+          "type": "number"
+        },
+        "rate": {
+          "description": "Net decimal rate paid on inherited assets.",
+          "format": "double",
+          "type": "number"
+        },
+        "resource_error": {
+          "description": "Absolute error in the aggregate household budget.",
+          "format": "double",
+          "type": "number"
+        },
+        "state_mass": {
+          "description": "Current mass by employment or income state.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "wage": {
+          "description": "Current wage or endowment multiplier.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rate",
+        "next_rate",
+        "assets",
+        "consumption",
+        "wage",
+        "capital",
+        "state_mass",
+        "resource_error"
+      ],
+      "type": "object"
+    },
+    "ModelBank": {
+      "additionalProperties": false,
+      "description": "Restricted minimum-distance estimation against stacked empirical responses.",
+      "properties": {
+        "bandwidth": {
+          "description": "Positive horizon distance at which triangular tapering reaches zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "covariance": {
+          "default": [],
+          "description": "Empirical covariance of the stacked estimates, before taper and ridge.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "loading_columns": {
+          "description": "Permitted instrument columns of the shock loading. Excluded entries are fixed at zero.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "models": {
+          "description": "Candidate economies in reporting order.",
+          "items": {
+            "$ref": "#/$defs/BankModel"
+          },
+          "type": "array"
+        },
+        "ridge": {
+          "description": "Nonnegative diagonal covariance addition in squared response units.",
+          "format": "double",
+          "type": "number"
+        },
+        "rows": {
+          "description": "Unique zero-based outcome-path rows in the empirical target.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "samples": {
+          "description": "Number of reproducible posterior support samples to return.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG seed. Exact integration of posterior moments is independent of this seed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "target": {
+          "description": "Stacked estimated responses to one identified unit shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "target_draws": {
+          "description": "Optional paired empirical target draws in place of a supplied covariance.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "models",
+        "rows",
+        "target",
+        "loading_columns",
+        "bandwidth",
+        "ridge",
+        "samples",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "PolicyDraw": {
+      "additionalProperties": false,
+      "description": "One joint response and forecast observation, with positive probability mass.",
+      "properties": {
+        "baseline": {
+          "description": "Paired baseline in the original outcome units or the common fixed baseline.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "responses": {
+          "description": "Response matrix with the common dated outcome and instrument axes.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "weight": {
+          "description": "Probability before normalization within a model.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "weight",
+        "responses"
+      ],
+      "type": "object"
+    },
+    "PolicyFit": {
+      "additionalProperties": false,
+      "description": "Policy of all variables in deviations from the reported steady state.\nThe transition multiplies the previous deviation and impact multiplies\nthe current innovation. Neither matrix is emitted for a nonunique graph.",
+      "properties": {
+        "anticipation": {
+          "description": "n by n propagation of anticipated future deviations, row-major.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "coincident_zero": {
+          "description": "Numerical normal-rank deficit for a singular pencil, indicating coincident zeros.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exists": {
+          "description": "Whether all lagged states and innovation directions are admissible.",
+          "type": "boolean"
+        },
+        "expectational_rank": {
+          "description": "Rank of the forecast-error coefficients in the explosive restrictions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "impact": {
+          "description": "Unique n by k impact on the declared innovations, row-major.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "infinite": {
+          "description": "Number of roots at infinity, distinct from zero-over-zero pairs.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "levels": {
+          "description": "Steady-state levels in model units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "method": {
+          "$ref": "#/$defs/PolicyMethod",
+          "description": "Chosen graph construction."
+        },
+        "near_boundary": {
+          "description": "Number of roots within the requested sensitivity band.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rank": {
+          "description": "Numerical rank of the admissible subspace projected onto lagged states.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reduced_order": {
+          "description": "Dimension of the solved companion pencil, including lifted lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residual": {
+          "description": "Maximum normalized transition and innovation equation discrepancy.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "roots": {
+          "description": "Ordered generalized roots, empty for a singular pencil.",
+          "items": {
+            "$ref": "#/$defs/PolicyRoot"
+          },
+          "type": "array"
+        },
+        "schur_residual": {
+          "description": "Maximum normalized backward error of the generalized Schur pair.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shocks": {
+          "description": "Innovation axis for impact columns, in declaration order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stable": {
+          "description": "Number of finite roots strictly inside the unit disk.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stable_projector": {
+          "description": "Real orthogonal projector onto admissible right coordinates, row-major.\nAxes are the lifted lags followed by current variables. Unreduced\nsystems append unused lags after the requested states.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "states": {
+          "description": "Zero-based model indices of lagged variables in the requested order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "stationary": {
+          "description": "Whether a unique policy has all its roots strictly inside the unit disk.",
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/$defs/PolicyStatus",
+          "description": "Classification of the generalized eigenvalue and rank conditions."
+        },
+        "transition": {
+          "description": "Unique n by n transition on deviations, row-major, including zero lag columns.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "unique": {
+          "description": "Whether the equilibrium graph is uniquely pinned down.",
+          "type": "boolean"
+        },
+        "unit": {
+          "description": "Numerically unit-modulus roots retained for marginal solutions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unstable": {
+          "description": "Number of finite roots strictly outside the unit disk.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "variables": {
+          "description": "Variable axis for levels, transition rows and columns, and impact rows.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "variables",
+        "shocks",
+        "levels",
+        "method",
+        "states",
+        "status",
+        "exists",
+        "unique",
+        "stationary",
+        "reduced_order",
+        "roots",
+        "stable",
+        "unstable",
+        "infinite",
+        "coincident_zero",
+        "unit",
+        "near_boundary",
+        "rank",
+        "expectational_rank"
+      ],
+      "type": "object"
+    },
+    "PolicyInformation": {
+      "additionalProperties": false,
+      "description": "Transform anticipation by discounting fake news then delaying information updates.",
+      "properties": {
+        "cognition": {
+          "description": "Weight on an additional period of anticipation in `[0, 1]`.",
+          "format": "double",
+          "type": "number"
+        },
+        "sticky": {
+          "description": "Probability of retaining old expectations in `[0, 1]`.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cognition",
+        "sticky"
+      ],
+      "type": "object"
+    },
+    "PolicyLoss": {
+      "additionalProperties": false,
+      "description": "Quadratic loss applied to dated deviations from a fixed target.",
+      "properties": {
+        "discount": {
+          "description": "Per-period discount in (0,1], applied from the first date.",
+          "format": "double",
+          "type": "number"
+        },
+        "target": {
+          "description": "Date-by-outcome target path. Defaults to zero.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "weights": {
+          "description": "Symmetric positive semidefinite weight matrix on dated outcomes. Default identity.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "discount"
+      ],
+      "type": "object"
+    },
+    "PolicyMethod": {
+      "description": "Solution method for the first-order rational expectations system.",
+      "oneOf": [
+        {
+          "const": "klein",
+          "description": "Infer the policy from the stable right deflating subspace.",
+          "type": "string"
+        },
+        {
+          "const": "sims",
+          "description": "Impose the unstable left-coordinate restrictions on forecast errors.",
+          "type": "string"
+        },
+        {
+          "const": "blanchard_kahn",
+          "description": "Suppress unstable coordinates by solving for the jump variables.",
+          "type": "string"
+        }
+      ]
+    },
+    "PolicyRevision": {
+      "additionalProperties": false,
+      "description": "Reoptimization on the original calendar, holding implemented choices fixed.",
+      "properties": {
+        "baseline": {
+          "description": "Updated forecast net of these interventions. Elapsed observations are fixed.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "dates": {
+          "description": "Original forecast dates in original order, including elapsed dates.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "decision": {
+          "description": "Next decision date before the final forecast.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "responses": {
+          "description": "Updated causal responses. Elapsed rows are held fixed by the kernel.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "vintage": {
+          "description": "Latest admissible input vintage for this revision.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "decision",
+        "vintage",
+        "dates",
+        "baseline",
+        "responses"
+      ],
+      "type": "object"
+    },
+    "PolicyRoot": {
+      "additionalProperties": false,
+      "description": "Generalized root of the transition pencil, listed in stable-first order.",
+      "properties": {
+        "imaginary": {
+          "description": "Signed imaginary part, absent at infinity.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "modulus": {
+          "description": "Absolute value per model period, absent at infinity.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "real": {
+          "description": "Real part, absent at infinity.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PolicyRule": {
+      "additionalProperties": false,
+      "description": "Policy equations A y + D u = b, with optional exact enforcement.",
+      "properties": {
+        "direct": {
+          "description": "Direct effects of choices on equations. Defaults to zero.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "exact": {
+          "description": "Reject a nonzero residual instead of reporting the nearest attainable path.",
+          "type": "boolean"
+        },
+        "outcomes": {
+          "description": "Equation rows by dated outcome columns.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "rhs": {
+          "description": "Equation right-hand sides.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "outcomes",
+        "rhs",
+        "exact"
+      ],
+      "type": "object"
+    },
+    "PolicySource": {
+      "description": "Sources of signed unit responses. All fits must be available at the stated vintage.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Unique linear policy graph with one named innovation per policy direction.",
+          "properties": {
+            "policy": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/PolicyFit",
+                  "description": "Solved graph in deviation units."
+                },
+                "shocks": {
+                  "description": "Named innovation for each column, repeated for different news tenors.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "fit",
+                "shocks"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sequence-space consumption or asset responses from a household solution.",
+          "properties": {
+            "household": {
+              "additionalProperties": false,
+              "properties": {
+                "fit": {
+                  "$ref": "#/$defs/HouseholdFit",
+                  "description": "Solved household model with a Jacobian for each requested input."
+                },
+                "inputs": {
+                  "description": "Household inputs in instrument order.",
+                  "items": {
+                    "$ref": "#/$defs/HouseholdInput"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "fit",
+                "inputs"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "household"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Structural VAR responses, using the scale and cumulative convention of the fit.",
+          "properties": {
+            "identified": {
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "description": "Zero-based structural shock column for each direction.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "fit": {
+                  "$ref": "#/$defs/ShockFit",
+                  "description": "Structural impulse responses with impact at horizon zero."
+                }
+              },
+              "required": [
+                "fit",
+                "columns"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "identified"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Local projections, one fit for each outcome/instrument pair in row-major order.",
+          "properties": {
+            "local": {
+              "additionalProperties": false,
+              "properties": {
+                "fits": {
+                  "description": "Effects indexed by horizon and state, including horizon zero.",
+                  "items": {
+                    "$ref": "#/$defs/ProjectionFit"
+                  },
+                  "type": "array"
+                },
+                "state": {
+                  "description": "Requested LP state, absent for pooled estimates.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "fits"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "local"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PolicyStatus": {
+      "description": "Classification of the bounded equilibrium conditional on arbitrary lagged states.",
+      "oneOf": [
+        {
+          "const": "unique",
+          "description": "Unique stationary policy.",
+          "type": "string"
+        },
+        {
+          "const": "marginal",
+          "description": "A unique graph exists but contains a unit root.",
+          "type": "string"
+        },
+        {
+          "const": "indeterminate",
+          "description": "Stable degrees of freedom remain after fixing the lagged states.",
+          "type": "string"
+        },
+        {
+          "const": "no_solution",
+          "description": "The admissible subspace fails to span all initial states or innovations.",
+          "type": "string"
+        },
+        {
+          "const": "singular_pencil",
+          "description": "No regular pencil could be identified at numerical precision.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProjectionBand": {
+      "additionalProperties": false,
+      "description": "Two-sided interval in outcome units per unit of shock.",
+      "properties": {
+        "lower": {
+          "description": "Lower bound.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Upper bound.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "ProjectionFit": {
+      "additionalProperties": false,
+      "description": "Local or issuer fixed-effects responses in requested horizon order, false state before true.",
+      "properties": {
+        "band_unavailable": {
+          "description": "Reason requested simultaneous bands could not be estimated on common origins.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "critical_value": {
+          "description": "Common maximum-statistic critical value, absent without supported joint inference.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "instrumented": {
+          "description": "True when estimating one endogenous shock with one excluded instrument.",
+          "type": "boolean"
+        },
+        "responses": {
+          "description": "Responses with their own dated estimation samples.",
+          "items": {
+            "$ref": "#/$defs/ProjectionResponse"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "$ref": "#/$defs/ProjectionSpec",
+          "description": "Analysis settings, including any external identification assumption."
+        }
+      },
+      "required": [
+        "spec",
+        "instrumented",
+        "responses"
+      ],
+      "type": "object"
+    },
+    "ProjectionResponse": {
+      "additionalProperties": false,
+      "description": "One response conditional on a horizon and optional pre-shock state.",
+      "properties": {
+        "ar_p_value": {
+          "description": "Two-sided HAC Anderson–Rubin p-value for a zero response in the IV design.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bandwidth": {
+          "description": "Effective Bartlett lag in periods.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dates": {
+          "description": "Distinct retained shock dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "effect": {
+          "description": "Slope in outcome units per shock unit, if the design supports it.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "first_stage_wald": {
+          "description": "HAC Wald statistic for a zero first-stage instrument slope in the IV design.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "horizon": {
+          "description": "Periods from shock date to end of the response.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pointwise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectionBand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Asymptotic normal interval for this response."
+        },
+        "rows": {
+          "description": "Zero-based shock-row indices retained after lag, lead and fixed-effect exclusions.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "simultaneous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectionBand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Joint band over all requested states and horizons if all are supported."
+        },
+        "state": {
+          "description": "State at the previous period, or absent if the model is pooled across states.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "std_error": {
+          "description": "Date-summed HAC standard error, absent when deleting a date loses identification,\ninfluence is unresolved or the first stage is weak.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Reason for a missing estimate or suppressed uncertainty.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "horizon",
+        "rows",
+        "dates",
+        "bandwidth"
+      ],
+      "type": "object"
+    },
+    "ProjectionSpec": {
+      "additionalProperties": false,
+      "description": "Horizon grid, conditioning and uncertainty for a local projection.",
+      "properties": {
+        "bandwidth": {
+          "description": "Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bootstrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForecastBootstrap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Circular blocks of calendar dates for simultaneous bands. Use more than the largest\nhorizon and at most half the date range as the block length."
+        },
+        "cumulative": {
+          "description": "Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.",
+          "type": "boolean"
+        },
+        "horizons": {
+          "description": "Unique nonnegative horizons in calendar periods. Zero includes impact.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "identification": {
+          "description": "Caller-supplied justification for external identification. Omit for associations.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lags": {
+          "description": "Number of consecutive past periods of the outcome and shock to control for.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "horizons",
+        "lags",
+        "cumulative",
+        "level",
+        "bandwidth"
+      ],
+      "type": "object"
+    },
+    "ProxyDiagnostics": {
+      "additionalProperties": false,
+      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.",
+      "properties": {
+        "level": {
+          "description": "Pointwise coverage used for inversion.",
+          "format": "double",
+          "type": "number"
+        },
+        "p_value": {
+          "description": "Upper chi-square probability with one degree of freedom. Absent for zero sampling variance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "relevance": {
+          "description": "Squared heteroskedasticity-robust t statistic of the target proxy covariance. Absent for zero sampling variance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sets": {
+          "description": "Fieller sets per unit target impact, horizon then response, in ascending interval order.\nMissing endpoints denote infinite tails. Other structural columns remain unidentified.",
+          "items": {
+            "items": {
+              "$ref": "#/$defs/AndersonRubinComponent"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "target": {
+          "description": "Identified impact column and normalizing response row.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weak": {
+          "description": "True if zero relevance cannot be rejected at the supplied confidence level.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "target",
+        "weak",
+        "level",
+        "sets"
+      ],
+      "type": "object"
+    },
+    "ShockAccounting": {
+      "additionalProperties": false,
+      "description": "Historical paths after conditioning on the initial lag window.",
+      "properties": {
+        "contributions": {
+          "description": "Contributions of all past and current shocks, date by response by shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "deterministic": {
+          "description": "Contribution of the constant and deterministic increments, date by response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "events": {
+          "description": "Requested dated contributions in request order.",
+          "items": {
+            "$ref": "#/$defs/ShockEvent"
+          },
+          "type": "array"
+        },
+        "initial": {
+          "description": "Propagation of the initial lag window alone, date by response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observations": {
+          "description": "Observed or implied date-by-series levels in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Response dates in chronological order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "reconstructed": {
+          "description": "Sum of the initial, deterministic and shock paths, date by response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "shocks": {
+          "description": "Recovered date-by-shock innovations in standard deviation units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "periods",
+        "observations",
+        "shocks",
+        "initial",
+        "deterministic",
+        "contributions",
+        "reconstructed",
+        "events"
+      ],
+      "type": "object"
+    },
+    "ShockEvent": {
+      "additionalProperties": false,
+      "description": "Contributions at all response dates from one date's structural innovations.",
+      "properties": {
+        "contributions": {
+          "description": "Date by response by shock, zero before the event.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "period": {
+          "description": "Integer ordinal of the innovation, in the historical period convention.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "contributions"
+      ],
+      "type": "object"
+    },
+    "ShockFit": {
+      "additionalProperties": false,
+      "description": "Structural impulse paths, generalized shares, frequency and historical decompositions.",
+      "properties": {
+        "cumulative": {
+          "description": "Whether reported impulse responses are running sums.",
+          "type": "boolean"
+        },
+        "fevd": {
+          "description": "Structural variance shares for horizons 1 through H by response by shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "frequency": {
+          "description": "Exact H-step finite-spectrum shares, in requested band order.",
+          "items": {
+            "$ref": "#/$defs/ShockFrequency"
+          },
+          "type": "array"
+        },
+        "generalized": {
+          "description": "Raw generalized FEVD for horizons 1 through H by response by innovation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "generalized_responses": {
+          "description": "Generalized one-standard-deviation responses, horizon 0 through H by response by innovation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "history": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShockAccounting"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Historical accounting in original units for the selected identification."
+        },
+        "impact": {
+          "description": "Standard-deviation impact matrix, response by shock before normalization.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "intervals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShockIntervals"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional structural confidence bands."
+        },
+        "multipliers": {
+          "description": "Applied structural shock sizes in standard-deviation units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "normalized": {
+          "description": "Generalized FEVD rescaled to unit row sums for each horizon and response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "proxy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProxyDiagnostics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Proxy relevance and conditional response-ratio sets, when an instrument identifies a column."
+        },
+        "responses": {
+          "description": "Structural responses, horizon 0 through H by response by shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "$ref": "#/$defs/VarSpec",
+          "description": "Series order, lag count, constant flag and horizon."
+        }
+      },
+      "required": [
+        "spec",
+        "impact",
+        "multipliers",
+        "cumulative",
+        "responses",
+        "fevd",
+        "generalized_responses",
+        "generalized",
+        "normalized",
+        "frequency"
+      ],
+      "type": "object"
+    },
+    "ShockFrequency": {
+      "additionalProperties": false,
+      "description": "Structural and generalized finite-horizon variance shares for one frequency range.",
+      "properties": {
+        "band": {
+          "description": "Lower and upper angular frequencies in radians per period.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "generalized": {
+          "description": "Generalized contributions relative to full H-step variance, without normalization.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "normalized": {
+          "description": "Band contributions divided by each response's full-spectrum generalized sum.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "structural": {
+          "description": "Band contributions divided by full-spectrum H-step variance, response by shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "within": {
+          "description": "Structural shares renormalized within each response and band.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "within_generalized": {
+          "description": "Generalized shares renormalized within this band.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "band",
+        "structural",
+        "within",
+        "generalized",
+        "normalized",
+        "within_generalized"
+      ],
+      "type": "object"
+    },
+    "ShockInterval": {
+      "additionalProperties": false,
+      "description": "Rectangular uncertainty set for the unit responses.",
+      "properties": {
+        "lower": {
+          "description": "Lower response endpoints, dated outcome by instrument.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper response endpoints in the same units and order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "ShockIntervals": {
+      "additionalProperties": false,
+      "description": "Pointwise structural IRF and variance share confidence bounds.",
+      "properties": {
+        "attempts": {
+          "description": "Number of synthetic samples attempted, including rejected fits.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fevd_lower": {
+          "description": "Lower FEVD bounds. Gaussian bands are not clipped to the unit interval.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fevd_upper": {
+          "description": "Upper FEVD bounds in horizon by response by shock order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "level": {
+          "description": "Central coverage requested, not simultaneous across horizons.",
+          "format": "double",
+          "type": "number"
+        },
+        "paths": {
+          "description": "Number of identified paths entering the empirical quantiles.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "refits": {
+          "description": "Number of identified bootstrap refits, zero for theoretical bounds.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rejected_fits": {
+          "description": "Number of rank-deficient or singular bootstrap refits.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rejected_identifications": {
+          "description": "Number of refits rejected by identification restrictions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "response_lower": {
+          "description": "Lower structural bounds in the reported response order and units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "response_upper": {
+          "description": "Upper structural bounds in the reported response order and units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "level",
+        "attempts",
+        "rejected_fits",
+        "rejected_identifications",
+        "refits",
+        "paths",
+        "response_lower",
+        "response_upper",
+        "fevd_lower",
+        "fevd_upper"
+      ],
+      "type": "object"
+    },
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    },
+    "WoldDraw": {
+      "additionalProperties": false,
+      "description": "Innovation responses and contemporaneous covariance under one posterior draw.",
+      "properties": {
+        "covariance": {
+          "description": "Positive semidefinite innovation covariance in the same shock order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "impulses": {
+          "description": "Baseline response path per innovation, starting at impact.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "responses": {
+          "description": "Matched unit policy responses. Omit for the reference matrix.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "weight": {
+          "description": "Unnormalized positive probability mass.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "weight",
+        "impulses",
+        "covariance"
+      ],
+      "type": "object"
+    },
+    "WoldSpec": {
+      "additionalProperties": false,
+      "description": "Linear Wold analysis of deviations, before and after reoptimizing each innovation.",
+      "properties": {
+        "draws": {
+          "description": "Positive-mass draws of impulses, innovation covariances and policy responses.",
+          "items": {
+            "$ref": "#/$defs/WoldDraw"
+          },
+          "type": "array"
+        },
+        "history": {
+          "description": "Chronological realized innovations, optionally including future conditional shocks.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "signals": {
+          "description": "Shock combinations visible in the forecast, one row per signal.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "draws"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/counterfactual_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Decision date, information vintage, dated response matrices, constraints and rule losses.",
+  "examples": [
+    {
+      "bank": null,
+      "baseline": [
+        1.0,
+        2.0
+      ],
+      "comparison": null,
+      "dates": [
+        1,
+        2
+      ],
+      "decision": 0,
+      "draws": [],
+      "implementation": null,
+      "information": null,
+      "instruments": [
+        "rate"
+      ],
+      "interval": null,
+      "loss": null,
+      "lower": null,
+      "outcomes": [
+        "gap"
+      ],
+      "responses": [
+        [
+          1.0
+        ],
+        [
+          1.0
+        ]
+      ],
+      "revisions": [],
+      "rule": null,
+      "source": null,
+      "units": [
+        "pp"
+      ],
+      "upper": null,
+      "vintage": 0,
+      "wold": null
+    }
+  ],
+  "properties": {
+    "bank": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelBank"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Finite-support alternatives in place of ordinary posterior draws."
+    },
+    "baseline": {
+      "description": "Forecast under the old rule, date by outcome, in levels or deviations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "comparison": {
+      "description": "Comparison policy directions to test against the response span, in path rows.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "dates": {
+      "description": "Permutation of the consecutive forecast periods beginning at decision + 1.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "decision": {
+      "description": "Last observed period, on an integer grid.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "draws": {
+      "default": [],
+      "description": "Optional posterior response draws, paired with forecasts or using the fixed baseline.",
+      "items": {
+        "$ref": "#/$defs/PolicyDraw"
+      },
+      "type": "array"
+    },
+    "implementation": {
+      "description": "Implementation periods in instrument order, default the first forecast date.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "information": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PolicyInformation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Anticipation operators for a full date-by-date news menu."
+    },
+    "instruments": {
+      "description": "Unique labels for the policy directions (including news tenor if applicable).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "interval": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShockInterval"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Response confidence endpoints for sign-aware propagation of the chosen shifts."
+    },
+    "loss": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PolicyLoss"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Discounted quadratic objective. Default sum of squared outcome levels."
+    },
+    "lower": {
+      "description": "Instrument floors in the stated units. Omit for no lower bounds.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "outcomes": {
+      "description": "Outcome labels, in the same order at every date.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "responses": {
+      "default": [],
+      "description": "Unit responses, one column per instrument. Omit when supplying a fitted source.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "revisions": {
+      "default": [],
+      "description": "Later decisions on the original dated menu, in chronological order.",
+      "items": {
+        "$ref": "#/$defs/PolicyRevision"
+      },
+      "type": "array"
+    },
+    "rule": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PolicyRule"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Alternative rule. Omit to minimize expected loss."
+    },
+    "source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PolicySource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Model or empirical adapter in place of explicit responses."
+    },
+    "units": {
+      "description": "Physical unit of a unit shift in each instrument.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "upper": {
+      "description": "Instrument caps. Identical floors and caps impose fixed choices.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "vintage": {
+      "description": "Latest information period, at most the decision date.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "wold": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WoldSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Innovation histories, second moments and observable forecast information."
+    }
+  },
+  "required": [
+    "decision",
+    "vintage",
+    "dates",
+    "outcomes",
+    "instruments",
+    "units",
+    "baseline"
+  ],
+  "title": "CounterfactualSpec",
+  "type": "object"
+}

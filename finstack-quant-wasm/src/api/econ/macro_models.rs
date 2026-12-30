@@ -247,7 +247,7 @@ pub fn mean_reversion(
 
 /// Balance a transaction table by nonnegative RAS or sign-preserving GRAS.
 /// @param spec - Supplier and purchaser labels, transaction rows, direct margins or fixed accounts in a common unit, scaling rule, tolerance and iteration limit.
-/// @returns Balanced transaction rows and convergence diagnostics in sector order.
+/// @returns Balanced transactions and convergence diagnostics in sector order. With fixed accounts, table contains an IoSpec with the adjusted transactions and supplied margins. Direct row and column targets leave table null. Subsequent analyses apply their own sign restrictions.
 /// @throws Error - Throws for invalid dimensions, inconsistent totals, infeasible margins or an unsuccessful iteration.
 #[wasm_bindgen(js_name = balance, unchecked_return_type = "generated.econ.BalanceFit")]
 pub fn balance(
@@ -267,10 +267,20 @@ pub fn decompose(
     to_js_value(&econ::decompose(&specification(&spec)?).map_err(to_js_err)?)
 }
 
-/// Solve a finite discounted Markov decision problem by policy or value iteration.
-/// @param spec - State and action labels, state-major rewards and feasibility, transitions ordered by state, action and next state, discount in [0,1), method, tolerance and iteration limit.
+/// Solve a finite discounted Markov decision problem by policy, value or Anderson-accelerated value iteration.
+/// @param spec - State and action labels, state-major rewards and feasibility, transitions ordered by state, action and next state, discount in [0,1), positive tolerance and iteration limit. Use policy_iteration, value_iteration or anderson. Anderson accepts an extrapolation only when it improves the Bellman residual.
 /// @returns State values, zero-based optimal action indices, induced transition matrix and convergence diagnostics.
 /// @throws Error - Throws for invalid dimensions, infeasible states, invalid transition probabilities or convergence failure.
+/// @example
+/// ```ts
+/// const fit = econ.bellman({
+///   states: ["empty", "stocked"], actions: ["hold", "sell"],
+///   rewards: [0, 0, 0, 2], feasible: [true, false, true, true],
+///   transitions: [0, 1, 0, 0, 0, 1, 1, 0],
+///   discount: 0.5, method: "anderson", tolerance: 1e-10, max_iterations: 100
+/// });
+/// console.log(fit.values, fit.policy);
+/// ```
 #[wasm_bindgen(js_name = bellman, unchecked_return_type = "generated.econ.BellmanFit")]
 pub fn bellman(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.BellmanSpec")] spec: JsValue,
@@ -293,14 +303,208 @@ pub fn kalman(
 }
 
 /// Solve a sector input-output system and trace demand and cost shocks.
-/// @param spec - Ordered sector labels, square intersectoral transactions, final demand, demand shocks in output units and cost shocks in price units.
-/// @returns Sector outputs, quantity changes and price responses in the declared sector order.
-/// @throws Error - Throws for incompatible sectors or dimensions, nonfinite values, invalid accounts or an unsolvable system.
+/// @param spec - Supply unique sectors, nonnegative transactions with suppliers in rows and purchasers in columns, and final_demand by supplier in the same monetary unit. Omitted output and value_added are derived from the margins. Use demand_shock or named_demand_shock for changes in table units. Fixed output changes replace the corresponding demand equations. Omitted shocks are zero. Supply cost_shock and tax_shock as additive decimal changes per unit of output. Optional household_consumption requires income and requests closed multipliers.
+/// @returns Sector accounts, multipliers and quantity changes in sector order. leontief_price_change applies the transposed Leontief inverse to the combined cost and tax shock. ghosh_price_change applies the Ghosh inverse to that same vector. Both are changes from unit prices. ghosh_value_change is in monetary units. network.domar_weights divide sector sales by total value added. network.domar_concentration sums their squares and can exceed one. network.downstreamness gives the open output multiplier, zero for inactive sectors.
+/// @throws Error - Throws for invalid labels, shapes, flows or shocks, inconsistent margins, activity in a zero-output sector, nonpositive aggregate value added, an unproductive system, excessive workspace or numerical failure.
+/// @example
+/// ```ts
+/// const prices = econ.leontief({
+///   sectors: ["Energy", "Industry"],
+///   transactions: [[0, 4], [0, 0]],
+///   final_demand: [28, 16],
+///   demand_shock: [0, 4],
+///   cost_shock: [0.125, 0]
+/// });
+/// console.log(prices.leontief_price_change, prices.ghosh_price_change);
+/// console.log(prices.network.domar_weights);
+/// ```
 #[wasm_bindgen(js_name = leontief, unchecked_return_type = "generated.econ.IoFit")]
 pub fn leontief(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.IoSpec")] spec: JsValue,
 ) -> Result<JsValue, JsValue> {
     to_js_value(&econ::leontief(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Aggregate regional accounts and split intermediate and final trade by origin and destination.
+/// @param spec - Supply table with supplier rows, purchaser columns and final-use columns by destination and category in one monetary unit. Optional region_map and industry_map apply once before coefficients are computed. Unmapped labels stay unchanged. Optional extraction names post-aggregation regions, mode complete, backward, forward or partial and removal share in (0, 1]. Complete extraction requires one.
+/// @returns Aggregated table, global accounts including requested extraction losses, and source-major blocks with zero-based sector and use indices. Trade matrices have source rows, destination columns and zero domestic trade. Domestic sales remain in the diagonal blocks. Regions follow first producer appearance.
+/// @throws Error - Throws for inconsistent margins, unknown labels, inactive extraction regions, invalid shares, an unproductive system, excessive workspace or numerical failure.
+/// @example
+/// ```ts
+/// const table = {
+///   sectors: [{region: "A", industry: "goods"}, {region: "B", industry: "services"}],
+///   uses: [{region: "A", category: "households"}, {region: "B", category: "households"}],
+///   transactions: [[20, 5], [20, 0]], demand: [[70, 5], [10, 20]],
+///   output: [100, 50], value_added: [60, 45],
+///   metadata: {
+///     region: "A and B", year: 2020, unit: "million CAD", valuation: "basic prices",
+///     source: "Two-region synthetic example", final_demand_label: "Final sales",
+///     primary_input_label: "Value added"
+///   }
+/// };
+/// const flows = econ.regional({ table });
+/// const emissions = econ.footprint({
+///   table,
+///   satellites: [{ name: "emissions", unit: "t CO2", production: [10, 10], direct: [1, 1] }],
+///   demand_shock: [[7.8, 0], [0, 0]]
+/// });
+/// const exportsB = econ.valueChain({ table, exporter: "B" });
+/// console.log(flows.trade, emissions.accounts[0].impact, exportsB.vs_share);
+/// ```
+#[wasm_bindgen(js_name = regional, unchecked_return_type = "generated.econ.RegionalFit")]
+pub fn regional(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.RegionalSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::regional(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Trace physical flows through production and final consumption across regions.
+/// @param spec - Supply a balanced regional table and one or more named satellites. Each satellite has its own physical unit, signed production flows by sector and direct flows by final use. Optional region_map and industry_map aggregate flows before computing intensities. Optional demand_shock adds monetary changes by supplier row and final-use column with direct flows fixed. For a later period supply current with matching labels and units. The default polar decomposition switches intensity, technology and final_demand. To split final demand, replace it with level, mix and destination in the requested factors order.
+/// @returns Aggregated table, region and industry labels and accounts in satellite order. Each account gives physical intensities and multipliers per monetary unit, embodied flows, territorial and consumption totals including direct use, and any demand impact and two-period contributions.
+/// @throws Error - Throws for incompatible dimensions, labels or units, invalid aggregation, production flows at inactive sectors, negative shocked demand, unsupported factor orders, excessive workspace or failed reconciliation.
+#[wasm_bindgen(js_name = footprint, unchecked_return_type = "generated.econ.FootprintFit")]
+pub fn footprint(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.FootprintSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::footprint(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Trace domestic and foreign content in one region's gross exports.
+/// @param spec - Supply a balanced regional table with nonnegative supplier-by-purchaser transactions and destination-labelled final sales in one monetary unit. Set exporter to an exact production region label, including for a region without exports.
+/// @returns Gross exports, domestic and foreign content, returning value, pure double counting and the nine Koopman–Wang–Wei terms in equation (36) order, with industry contributions in input order. Amounts use table units. Shares are decimals, absent for zero exports. Combined forward and backward participation can exceed one.
+/// @throws Error - Throws for an unknown exporter, invalid accounts, an unproductive system, excessive workspace or failed export reconciliation.
+#[wasm_bindgen(js_name = valueChain, unchecked_return_type = "generated.econ.ValueChainFit")]
+pub fn value_chain(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.ValueChainSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::value_chain(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Solve selected unit demand or unit cost responses from sparse technical coefficients.
+/// @param spec - Supply distinct sectors and positive coefficients per unit of purchaser output, each with zero-based supplier and purchaser indices. Omit zero entries. Select distinct zero-based columns or omit for all. Set transpose for the price dual and aggregate_only to omit sector values. Supply a positive block_size for simultaneous solves. Optional groups label sectors for summation and default to one total.
+/// @returns Responses in requested column order, each with group totals in first-appearance order. Sector values follow the input order and are omitted for aggregate_only. Residuals are per group for dual aggregation and per column otherwise. Diagnostics include factor entries, fill and estimated workspace bytes.
+/// @throws Error - Throws for invalid labels, duplicate coordinates, invalid indices, nonpositive entries, an unproductive system, excessive work or storage, or failed residual checks.
+/// @example
+/// ```ts
+/// const requirements = econ.sparseIo({
+///   sectors: ["A", "B"],
+///   coefficients: [
+///     { supplier: 0, purchaser: 0, value: 0.2 },
+///     { supplier: 0, purchaser: 1, value: 0.1 },
+///     { supplier: 1, purchaser: 0, value: 0.2 }
+///   ],
+///   columns: [0], transpose: false, aggregate_only: false, block_size: 1
+/// });
+/// console.log(requirements.values[0], requirements.residuals);
+/// ```
+#[wasm_bindgen(js_name = sparseIo, unchecked_return_type = "generated.econ.SparseIoFit")]
+pub fn sparse_io(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.SparseIoSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::sparse_io(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// List official input-output releases or verify supplied files against pinned digests.
+/// @param spec - Filter by provider (oecd_icio, wiod, exiobase_pxp, exiobase_ixi or gloria), release string and calendar year. Supply all three for file verification. Each file needs a safe name, bytes as integers from 0 to 255, a lowercase SHA-256 digest in sha256, source and licence. Pass existing manifests as cache. Set replace to true to allow changed content or provenance for the same provider, release, year and name. Use empty files and cache arrays for a catalogue query.
+/// @returns Matching releases with year ranges and URLs, the complete updated manifest and names reused without changes. This call performs no network requests or filesystem writes.
+/// @throws Error - Throws for unavailable releases or years, unsafe names, invalid metadata, digest mismatches or conflicting cache entries.
+/// @example
+/// ```ts
+/// const catalogue = econ.ioCatalogue({
+///   provider: "oecd_icio", release: "2023", year: 2020,
+///   files: [], cache: [], replace: false
+/// });
+/// console.log(catalogue.releases);
+/// ```
+#[wasm_bindgen(js_name = ioCatalogue, unchecked_return_type = "generated.econ.IoCatalogueFit")]
+pub fn io_catalogue(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.IoCatalogueSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::io_catalogue(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Inspect signed flows and inconsistent margins before repairing an input-output table.
+/// @param spec - Supply the original bytes as integers from 0 to 255, optional hexadecimal sha256, metadata including year and monetary units and format csv, tsv, text, xls or xlsx. Select a ZIP member by exact path and a worksheet by name or zero-based index. Layout generic needs sectors in supplier and purchaser order and uses for the final columns. Only a generic workbook permits zero_non_numeric substitution. Layouts wiod2013 and oecd_icio infer labels. Set merge_subdivisions to false to retain the original OECD axes.
+/// @returns Regional table in source units, digest, selections, applied layout and substitutions. The output vector uses the reported sales column, then the bottom output row, then total sales. Value added is reported or derived without clipping. sales_rounding subtracts sales from output. purchase_rounding subtracts purchases and primary inputs from the separate purchase_output row when present, otherwise from output. Missing purchase_output is null. Use readIo for validated accounts.
+/// @throws Error - Throws for malformed or excessive inputs, digest mismatch, ambiguous selection, invalid years, labels, dimensions or numeric fields, subdivision merging or numerical overflow.
+/// @example
+/// ```ts
+/// const inspection = econ.inspectIo({
+///   bytes: Array.from(new TextEncoder().encode("-2,12")),
+///   format: "csv", layout: "generic",
+///   sectors: [{ region: "A", industry: "goods" }],
+///   uses: [{ region: "A", category: "households" }],
+///   metadata: {
+///     region: "A", year: 2020, unit: "million CAD", valuation: "basic prices",
+///     source: "Synthetic CSV", final_demand_label: "Final sales",
+///     primary_input_label: "Value added"
+///   }
+/// });
+/// console.log(inspection.table.transactions, inspection.purchase_rounding);
+/// ```
+#[wasm_bindgen(js_name = inspectIo, unchecked_return_type = "generated.econ.IoInspection")]
+pub fn inspect_io(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.IoReadSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::inspect_io(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Read an input-output table from supplied file bytes and derive balanced sector accounts.
+/// @param spec - Supply the entire file in bytes as an array of integers from 0 to 255, optional hexadecimal sha256, metadata with year, source, unit and valuation, and format csv, tsv, text, xlsx or xls. Select an outer ZIP member by safe path. A workbook with multiple sheets requires a sheet selector with kind "name" or "index" and the exact name or zero-based position in value. Layout generic expects a headerless rectangle with sectors labelling supplier rows and purchaser columns and uses labelling the final columns. Set zero_non_numeric only for a generic workbook to replace nonnumeric cells. Layout wiod2013 or an oecd_icio object with release and merge_subdivisions reads labels from the file.
+/// @returns Regional table, national accounts with final uses combined, digest of the original bytes, selected member and sheet, applied layout, substitutions with one-based cell addresses and sector residuals in table units. sales_rounding subtracts intermediate and final sales from output. purchase_rounding subtracts purchases and primary inputs from output.
+/// @throws Error - Throws for empty or excessive inputs, unsafe or ambiguous selections, digest mismatch, malformed files, unsupported layouts or inconsistent labels, dimensions or margins.
+/// @example
+/// ```ts
+/// const file = econ.readIo({
+///   bytes: Array.from(new TextEncoder().encode("0,100")),
+///   format: "csv", layout: "generic",
+///   sectors: [{ region: "A", industry: "goods" }],
+///   uses: [{ region: "A", category: "households" }],
+///   metadata: {
+///     region: "A", year: 2020, unit: "million CAD", valuation: "basic prices",
+///     source: "Synthetic CSV", final_demand_label: "Final sales",
+///     primary_input_label: "Value added"
+///   }
+/// });
+/// console.log(file.sha256, econ.leontief(file.national).output);
+/// ```
+#[wasm_bindgen(js_name = readIo, unchecked_return_type = "generated.econ.IoReadFit")]
+pub fn read_io(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.IoReadSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::read_io(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Clear product and factor markets in a CES production network at fixed nominal GDP.
+/// @param spec - Supply balanced table accounts without linear scenarios. Sector and household elasticities are nonnegative and default to one. Optional intermediate_elasticity adds an inner CES nest by sector. Benchmark markups are price over cost ratios of at least one, default one. Factors default to a single input. Use categories for common factor shares summing to one or payments for sector-by-factor amounts excluding profits. Supply natural log changes in productivity and markup_shocks by sector and endowments by factor, default zero. Set adjust_negative to true to replace negative flows with zero before validation. Choose newton (default) or fixed_point for prices. Log tolerance must be positive and at most 1e-4 (default 1e-10). Each loop defaults to 200 iterations.
+/// @returns Relative prices and wages, sales, quantities at benchmark prices, profits, cost and spending shares, nominal and real GDP in table units, the price index, factor residuals, accepted iterations and any flow adjustments.
+/// @throws Error - Throws for incompatible accounts, invalid elasticities or factor payments, an unproductive network, excessive work, singular systems or failed market clearing.
+/// @example
+/// ```ts
+/// const network = {
+///   table: { sectors: ["A"], transactions: [[0]], final_demand: [100] },
+///   productivity: [0.09531017980432493]
+/// };
+/// const economy = econ.networkEquilibrium(network);
+/// const effects = econ.incidence({ network, scales: [0, 0.5, 1], full: false, step: 0.001 });
+/// console.log(economy.real_gdp, effects.curves);
+/// ```
+#[wasm_bindgen(js_name = networkEquilibrium, unchecked_return_type = "generated.econ.NetworkFit")]
+pub fn network_equilibrium(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.NetworkSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::network_equilibrium(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Measure price incidence, aggregate output responses and the cost of benchmark markups.
+/// @param spec - Supply a CES network with natural log shocks and one or more finite scales multiplying all shocks together. For the central difference check supply a positive step whose square is at least Number.EPSILON. Central checks clear markets to at most 1e-13 and small steps amplify roundoff in curvature. Set full to true to include derivatives by primitive, ordered by sector productivity, factor endowment and sector markup.
+/// @returns Revenue and cost Domar weights, price and wage responses, technology, supply and allocation effects, directional derivatives and solved log real GDP changes in scale order. The adjustments list records replacements of negative benchmark flows at calibration. The output gap compares efficient and observed log real GDP. The Harberger approximation uses efficient-point curvature. Full results add the gradient, analytical and central difference Hessians and price and wage Jacobians.
+/// @throws Error - Throws for invalid accounts or shock settings, excessive work or storage, singular derivatives or failed equilibrium solves.
+#[wasm_bindgen(js_name = incidence, unchecked_return_type = "generated.econ.IncidenceFit")]
+pub fn incidence(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.IncidenceSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::incidence(&specification(&spec)?).map_err(to_js_err)?)
 }
 
 /// Solve a linear backward-looking equilibrium and simulate its shock paths.

@@ -1,0 +1,646 @@
+{
+  "$defs": {
+    "HankPath": {
+      "additionalProperties": false,
+      "description": "Equilibrium path under one monetary rule.",
+      "properties": {
+        "active_dates": {
+          "description": "Dates on which the nominal floor limits the policy rate.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Newton updates accepted for this path.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_error": {
+          "description": "Largest absolute market, budget, loan-demand or mass discrepancy.",
+          "format": "double",
+          "type": "number"
+        },
+        "periods": {
+          "description": "Dated endogenous variables and clearing residuals.",
+          "items": {
+            "$ref": "#/$defs/HankPeriod"
+          },
+          "type": "array"
+        },
+        "rule": {
+          "$ref": "#/$defs/HankRule",
+          "description": "Rule applied to current inflation and log output deviations."
+        },
+        "terminal_distribution": {
+          "description": "Mass after the last transition, by income then asset node.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "rule",
+        "periods",
+        "active_dates",
+        "terminal_distribution",
+        "max_error",
+        "iterations"
+      ],
+      "type": "object"
+    },
+    "HankPeriod": {
+      "additionalProperties": false,
+      "description": "Equilibrium levels and flows at one date. All rates are net decimal rates.",
+      "properties": {
+        "budget_error": {
+          "description": "Absolute discrepancy in the aggregate household budget.",
+          "format": "double",
+          "type": "number"
+        },
+        "consumption": {
+          "description": "Aggregate real household consumption.",
+          "format": "double",
+          "type": "number"
+        },
+        "consumption_by_state": {
+          "description": "Contributions to consumption by income state, in goods per total population.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "credit_error": {
+          "description": "Deposits plus net worth less loans.",
+          "format": "double",
+          "type": "number"
+        },
+        "date": {
+          "description": "Date index starting at zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deposits": {
+          "description": "Household savings supplied to the bank at the end of the date.",
+          "format": "double",
+          "type": "number"
+        },
+        "dividends": {
+          "description": "Bank distribution to household owners, negative for a capital call.",
+          "format": "double",
+          "type": "number"
+        },
+        "gap": {
+          "description": "Log deviation of output from steady production.",
+          "format": "double",
+          "type": "number"
+        },
+        "goods_error": {
+          "description": "Output less consumption, public purchases and investment.",
+          "format": "double",
+          "type": "number"
+        },
+        "inflation": {
+          "description": "Current inflation, with zero inflation immediately after the horizon.",
+          "format": "double",
+          "type": "number"
+        },
+        "investment": {
+          "description": "Current capital formation, equal to the change in the stock of financed capital.",
+          "format": "double",
+          "type": "number"
+        },
+        "leverage": {
+          "description": "End-of-period loans divided by bank equity.",
+          "format": "double",
+          "type": "number"
+        },
+        "loan_error": {
+          "description": "Absolute discrepancy in loan demand in real goods.",
+          "format": "double",
+          "type": "number"
+        },
+        "loan_rate": {
+          "description": "Loan rate quoted today, before any next-date write-down.",
+          "format": "double",
+          "type": "number"
+        },
+        "loans": {
+          "description": "End-of-period loans funding productive capital.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower_mass": {
+          "description": "Beginning-of-date fraction of households at the lowest asset node.",
+          "format": "double",
+          "type": "number"
+        },
+        "net_worth": {
+          "description": "End-of-period bank equity after coupon income, defaults and distributions.",
+          "format": "double",
+          "type": "number"
+        },
+        "nominal_rate": {
+          "description": "Nominal policy rate between this date and the next.",
+          "format": "double",
+          "type": "number"
+        },
+        "output": {
+          "description": "Current real output per person.",
+          "format": "double",
+          "type": "number"
+        },
+        "profits": {
+          "description": "Corporate net distribution to household owners, negative for a capital call.",
+          "format": "double",
+          "type": "number"
+        },
+        "real_rate": {
+          "description": "Real deposit return from this date to the next, via the gross Fisher equation.",
+          "format": "double",
+          "type": "number"
+        },
+        "shadow_rate": {
+          "description": "Unconstrained policy rate before applying the floor.",
+          "format": "double",
+          "type": "number"
+        },
+        "spread": {
+          "description": "New loan rate less new real deposit rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "state_mass": {
+          "description": "Beginning-of-date population probabilities in income order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "transfer": {
+          "description": "Per-person net distribution after government purchases.",
+          "format": "double",
+          "type": "number"
+        },
+        "wage": {
+          "description": "Real pay per unit of idiosyncratic household efficiency.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
+        "output",
+        "gap",
+        "inflation",
+        "shadow_rate",
+        "nominal_rate",
+        "real_rate",
+        "loan_rate",
+        "spread",
+        "wage",
+        "profits",
+        "dividends",
+        "transfer",
+        "loans",
+        "investment",
+        "net_worth",
+        "leverage",
+        "deposits",
+        "consumption",
+        "state_mass",
+        "consumption_by_state",
+        "lower_mass",
+        "credit_error",
+        "goods_error",
+        "budget_error",
+        "loan_error"
+      ],
+      "type": "object"
+    },
+    "HankRule": {
+      "additionalProperties": false,
+      "description": "One-period nominal policy rate rule, in deviations from the steady real rate.",
+      "properties": {
+        "floor": {
+          "description": "Optional lower limit on the net nominal rate, above −1 and at most the steady rate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "inflation": {
+          "description": "Nonnegative response to current decimal inflation before smoothing.",
+          "format": "double",
+          "type": "number"
+        },
+        "output": {
+          "description": "Nonnegative response to the log output gap before smoothing.",
+          "format": "double",
+          "type": "number"
+        },
+        "smoothing": {
+          "description": "Weight on the last nominal rate in [0,1).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "inflation",
+        "output",
+        "smoothing"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/hank_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Market-clearing prices, employment, consumption and rate paths.",
+  "examples": [
+    {
+      "baseline": {
+        "active_dates": [],
+        "iterations": 3,
+        "max_error": 1.03264619078e-13,
+        "periods": [
+          {
+            "budget_error": 2.77555756156e-16,
+            "consumption": 1.30449464187,
+            "consumption_by_state": [
+              0.0468620752261,
+              1.25763256665
+            ],
+            "credit_error": 1.68198788231e-14,
+            "date": 0,
+            "deposits": 0.430094377866,
+            "dividends": 0.00764628672345,
+            "gap": -0.00850241193188,
+            "goods_error": 3.23074900166e-14,
+            "inflation": -0.000595941631019,
+            "investment": -0.00683629204572,
+            "leverage": 4.93741531537,
+            "loan_error": 0.0,
+            "loan_rate": 0.0320467608701,
+            "loans": 0.539327045344,
+            "lower_mass": 0.0768011633844,
+            "net_worth": 0.109232667478,
+            "nominal_rate": 0.0225843876564,
+            "output": 1.29765834983,
+            "profits": -0.007720271046,
+            "real_rate": 0.0222955328715,
+            "shadow_rate": 0.0225843876564,
+            "spread": 0.00975122799857,
+            "state_mass": [
+              0.1,
+              0.9
+            ],
+            "transfer": -0.0000739843225475,
+            "wage": 0.991533631349
+          },
+          {
+            "budget_error": 2.22044604925e-16,
+            "consumption": 1.30676994824,
+            "consumption_by_state": [
+              0.0470816289106,
+              1.25968831933
+            ],
+            "credit_error": 5.08204589522e-14,
+            "date": 1,
+            "deposits": 0.437503928435,
+            "dividends": 0.00764628672345,
+            "gap": 0.00377496039692,
+            "goods_error": 3.37507799486e-14,
+            "inflation": 0.000282555069077,
+            "investment": 0.0069184383133,
+            "leverage": 5.02333705399,
+            "loan_error": 0.0,
+            "loan_rate": 0.0318122828308,
+            "loans": 0.546245483657,
+            "lower_mass": 0.0777360135565,
+            "net_worth": 0.108741555222,
+            "nominal_rate": 0.0216109356936,
+            "output": 1.31368838655,
+            "profits": -0.00797269414736,
+            "real_rate": 0.0217187167676,
+            "shadow_rate": 0.0216109356936,
+            "spread": 0.0100935660632,
+            "state_mass": [
+              0.1,
+              0.9
+            ],
+            "transfer": -0.000326407423906,
+            "wage": 1.00378209453
+          },
+          {
+            "budget_error": 1.11022302463e-16,
+            "consumption": 1.30800525365,
+            "consumption_by_state": [
+              0.0469982691595,
+              1.26100698449
+            ],
+            "credit_error": 1.03264619078e-13,
+            "date": 2,
+            "deposits": 0.436505644931,
+            "dividends": 0.00752350865959,
+            "gap": -0.0010548996735,
+            "goods_error": 5.17363929475e-14,
+            "inflation": -0.00010548996735,
+            "investment": -0.000646500248251,
+            "leverage": 5.00121264069,
+            "loan_error": 0.0,
+            "loan_rate": 0.0299894703941,
+            "loans": 0.545598983409,
+            "lower_mass": 0.0768548277053,
+            "net_worth": 0.109093338478,
+            "nominal_rate": 0.0199846192432,
+            "output": 1.3073587534,
+            "profits": -0.00864791592284,
+            "real_rate": 0.0199846192432,
+            "shadow_rate": 0.0199846192432,
+            "spread": 0.0100048511509,
+            "state_mass": [
+              0.1,
+              0.9
+            ],
+            "transfer": -0.00112440726326,
+            "wage": 0.998945656538
+          }
+        ],
+        "rule": {
+          "floor": null,
+          "inflation": 1.5,
+          "output": 0.25,
+          "smoothing": 0.2
+        },
+        "terminal_distribution": [
+          [
+            0.0540980622049,
+            0.0260959609333,
+            0.0195830997216,
+            0.000222877140309,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0231169038489,
+            0.0897054770411,
+            0.779273521347,
+            0.00790409776303,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "counterfactual": {
+        "active_dates": [],
+        "iterations": 3,
+        "max_error": 6.44484465795e-14,
+        "periods": [
+          {
+            "budget_error": 0.0,
+            "consumption": 1.30466119733,
+            "consumption_by_state": [
+              0.0468724067797,
+              1.25778879055
+            ],
+            "credit_error": -5.55111512313e-15,
+            "date": 0,
+            "deposits": 0.430399780328,
+            "dividends": 0.00764628672345,
+            "gap": -0.00813877837922,
+            "goods_error": 9.65894031424e-15,
+            "inflation": -0.000570016488342,
+            "investment": -0.00653088958327,
+            "leverage": 4.94021120482,
+            "loan_error": 0.0,
+            "loan_rate": 0.0319455248789,
+            "loans": 0.539632447806,
+            "lower_mass": 0.0768011633844,
+            "net_worth": 0.109232667478,
+            "nominal_rate": 0.0224602179428,
+            "output": 1.29813030775,
+            "profits": -0.00771711972322,
+            "real_rate": 0.0221832501796,
+            "shadow_rate": 0.0224602179428,
+            "spread": 0.00976227469927,
+            "state_mass": [
+              0.1,
+              0.9
+            ],
+            "transfer": -0.0000708329997657,
+            "wage": 0.991894251808
+          },
+          {
+            "budget_error": 1.66533453694e-16,
+            "consumption": 1.30682809341,
+            "consumption_by_state": [
+              0.0470813606731,
+              1.25974673274
+            ],
+            "credit_error": 1.29896093881e-14,
+            "date": 1,
+            "deposits": 0.437361252516,
+            "dividends": 0.00764628672345,
+            "gap": 0.00347532822322,
+            "goods_error": 1.88737914186e-14,
+            "inflation": 0.00027095705509,
+            "investment": 0.00646672879885,
+            "leverage": 5.02215929888,
+            "loan_error": 0.0,
+            "loan_rate": 0.0317964052875,
+            "loans": 0.546099176605,
+            "lower_mass": 0.077692264293,
+            "net_worth": 0.108737924089,
+            "nominal_rate": 0.0216206405213,
+            "output": 1.31329482221,
+            "profits": -0.00793017355777,
+            "real_rate": 0.0217075716782,
+            "shadow_rate": 0.0216206405213,
+            "spread": 0.0100888336093,
+            "state_mass": [
+              0.1,
+              0.9
+            ],
+            "transfer": -0.000283886834316,
+            "wage": 1.00348137418
+          },
+          {
+            "budget_error": 5.55111512313e-17,
+            "consumption": 1.30805509112,
+            "consumption_by_state": [
+              0.0470044368054,
+              1.26105065432
+            ],
+            "credit_error": 6.44484465795e-14,
+            "date": 2,
+            "deposits": 0.436584379649,
+            "dividends": 0.00752260087628,
+            "gap": -0.000850841858137,
+            "goods_error": 5.14033260401e-14,
+            "inflation": -0.0000850841858137,
+            "investment": -0.000429533734929,
+            "leverage": 5.00223061078,
+            "loan_error": 0.0,
+            "loan_rate": 0.0300267494687,
+            "loans": 0.54566964287,
+            "lower_mass": 0.0768647296786,
+            "net_worth": 0.109085263221,
+            "nominal_rate": 0.0200178250353,
+            "output": 1.30762555739,
+            "profits": -0.00863280936418,
+            "real_rate": 0.0200178250353,
+            "shadow_rate": 0.0200178250353,
+            "spread": 0.0100089244334,
+            "state_mass": [
+              0.1,
+              0.9
+            ],
+            "transfer": -0.00111020848791,
+            "wage": 0.999149520005
+          }
+        ],
+        "rule": {
+          "floor": null,
+          "inflation": 2.0,
+          "output": 0.25,
+          "smoothing": 0.2
+        },
+        "terminal_distribution": [
+          [
+            0.0540859258543,
+            0.0260822095782,
+            0.0196237002659,
+            0.000208164301638,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0231011154614,
+            0.088388048915,
+            0.781128070065,
+            0.00738276555836,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "distribution": [
+        [
+          0.0538615635671,
+          0.0260142383672,
+          0.0201241980656,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0229395998172,
+          0.0726607552182,
+          0.804399644964,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "grid": [
+        0.0,
+        0.25,
+        0.5,
+        1.0,
+        2.0,
+        4.0,
+        8.0
+      ],
+      "steady_deposits": 0.436930669911,
+      "steady_loans": 0.546163337389,
+      "steady_net_worth": 0.109232667478,
+      "steady_output": 1.3087386134
+    }
+  ],
+  "properties": {
+    "baseline": {
+      "$ref": "#/$defs/HankPath",
+      "description": "Baseline equilibrium with the supplied news."
+    },
+    "counterfactual": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HankPath"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Independent solution with the same news under the requested alternative rule."
+    },
+    "distribution": {
+      "description": "Initial household mass by income and asset node.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "grid": {
+      "description": "Real asset grid used for each rule.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "steady_deposits": {
+      "description": "Stationary household savings.",
+      "format": "double",
+      "type": "number"
+    },
+    "steady_loans": {
+      "description": "Stationary loans and corresponding productive capital.",
+      "format": "double",
+      "type": "number"
+    },
+    "steady_net_worth": {
+      "description": "Stationary bank equity.",
+      "format": "double",
+      "type": "number"
+    },
+    "steady_output": {
+      "description": "Real output and consumption in the stationary economy.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "grid",
+    "distribution",
+    "steady_output",
+    "steady_deposits",
+    "steady_loans",
+    "steady_net_worth",
+    "baseline"
+  ],
+  "title": "HankFit",
+  "type": "object"
+}

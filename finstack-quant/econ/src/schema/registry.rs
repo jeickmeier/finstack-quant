@@ -1949,13 +1949,25 @@ pub const ARTIFACTS: &[SchemaArtifact] = &{
     const SERIES: &[SchemaArtifact] = super::time_series::ARTIFACTS;
     const LATENT: &[SchemaArtifact] = super::latent::ARTIFACTS;
     const BASKETS: &[SchemaArtifact] = super::baskets::ARTIFACTS;
-    let mut entries = [BASE[0]; BASE.len() + SERIES.len() + LATENT.len() + BASKETS.len()];
+    const STRUCTURAL: &[SchemaArtifact] = super::structural::ARTIFACTS;
+    const ACCOUNTS: &[SchemaArtifact] = super::accounts::ARTIFACTS;
+    let mut entries = [BASE[0];
+        BASE.len()
+            + SERIES.len()
+            + LATENT.len()
+            + BASKETS.len()
+            + ACCOUNTS.len()
+            + STRUCTURAL.len()];
     let (base, rest) = entries.split_at_mut(BASE.len());
     let (series, rest) = rest.split_at_mut(SERIES.len());
-    let (latent, baskets) = rest.split_at_mut(LATENT.len());
+    let (latent, rest) = rest.split_at_mut(LATENT.len());
+    let (baskets, rest) = rest.split_at_mut(BASKETS.len());
+    let (accounts, structural) = rest.split_at_mut(ACCOUNTS.len());
     base.copy_from_slice(BASE);
     series.copy_from_slice(SERIES);
     latent.copy_from_slice(LATENT);
     baskets.copy_from_slice(BASKETS);
+    accounts.copy_from_slice(ACCOUNTS);
+    structural.copy_from_slice(STRUCTURAL);
     entries
 };

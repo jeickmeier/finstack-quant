@@ -1,0 +1,275 @@
+{
+  "$defs": {
+    "ModelRole": {
+      "description": "Economic role of a residual, retained in the compiled equation metadata.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Generic equilibrium restriction.",
+          "type": "string"
+        },
+        {
+          "const": "process",
+          "description": "Shock or state transition.",
+          "type": "string"
+        },
+        {
+          "const": "market_clearing",
+          "description": "Aggregate net supply minus demand.",
+          "type": "string"
+        },
+        {
+          "const": "calibration",
+          "description": "Moment or target deviation identifying a calibrated unknown.",
+          "type": "string"
+        },
+        {
+          "const": "agent_law",
+          "description": "Private state transition or budget constraint.",
+          "type": "string"
+        },
+        {
+          "const": "optimality",
+          "description": "Marginal objective condition.",
+          "type": "string"
+        }
+      ]
+    },
+    "ModelRow": {
+      "additionalProperties": false,
+      "description": "A compiled equation's provenance and structural derivative pattern.",
+      "properties": {
+        "inputs": {
+          "description": "Sorted zero-based columns in lag, current, lead, innovation order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "operations": {
+          "description": "Number of scalar instructions after lowering.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "role": {
+          "$ref": "#/$defs/ModelRole",
+          "description": "Economic purpose of the equation."
+        },
+        "source": {
+          "description": "Original source reference or deterministic declaration path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "role",
+        "inputs",
+        "operations"
+      ],
+      "type": "object"
+    },
+    "SteadySolver": {
+      "description": "Nonlinear root strategy.",
+      "oneOf": [
+        {
+          "const": "analytic",
+          "description": "Verify supplied levels without taking a numerical step.",
+          "type": "string"
+        },
+        {
+          "const": "newton",
+          "description": "Scaled Newton iteration with feasibility and descent backtracking.",
+          "type": "string"
+        },
+        {
+          "const": "trust_region",
+          "description": "Scaled Powell dogleg with actual versus predicted reduction.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/steady_state_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Checked steady levels, equation diagnostics and dated residual derivatives.",
+  "examples": [
+    {
+      "current": [
+        1.0
+      ],
+      "equations": [
+        "law"
+      ],
+      "innovation": [
+        -0.3
+      ],
+      "iterations": 0,
+      "jacobian": [
+        0.2
+      ],
+      "lag": [
+        -0.8
+      ],
+      "lead": [
+        0.0
+      ],
+      "levels": [
+        0.0
+      ],
+      "max_residual": 0.0,
+      "residuals": [
+        0.0
+      ],
+      "rows": [
+        {
+          "inputs": [
+            0,
+            1,
+            3
+          ],
+          "operations": 9,
+          "role": "identity",
+          "source": "equations[0]"
+        }
+      ],
+      "shocks": [
+        "e"
+      ],
+      "solver": "newton",
+      "variables": [
+        "x"
+      ],
+      "workspace_bytes": 12064
+    }
+  ],
+  "properties": {
+    "current": {
+      "description": "Derivatives with respect to current levels, row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "equations": {
+      "description": "Equation labels in execution order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "innovation": {
+      "description": "Derivatives with respect to contemporaneous innovations, row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of accepted Newton or attempted dogleg steps.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "jacobian": {
+      "description": "Derivative of the static system with all dates at the same level.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "lag": {
+      "description": "Derivatives with respect to lagged levels, row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "lead": {
+      "description": "Derivatives with respect to next-period levels, row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "levels": {
+      "description": "Solved levels in variable order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "max_residual": {
+      "description": "Largest absolute residual divided by its equation scale.",
+      "format": "double",
+      "type": "number"
+    },
+    "residuals": {
+      "description": "Raw equation residuals.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Provenance and sparsity in equation order.",
+      "items": {
+        "$ref": "#/$defs/ModelRow"
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Shock axis in declaration order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "solver": {
+      "$ref": "#/$defs/SteadySolver",
+      "description": "Method used to verify this solution."
+    },
+    "variables": {
+      "description": "Variable axis in declaration order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "workspace_bytes": {
+      "description": "Conservative reserved bytes for compilation, derivatives and host copies.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "variables",
+    "shocks",
+    "equations",
+    "rows",
+    "levels",
+    "residuals",
+    "max_residual",
+    "lag",
+    "current",
+    "lead",
+    "innovation",
+    "jacobian",
+    "iterations",
+    "solver",
+    "workspace_bytes"
+  ],
+  "title": "SteadyStateFit",
+  "type": "object"
+}

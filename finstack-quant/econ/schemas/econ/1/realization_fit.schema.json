@@ -1,0 +1,484 @@
+{
+  "$defs": {
+    "KalmanFit": {
+      "additionalProperties": false,
+      "description": "Conditional moments in chronological order. Means use the original units\nand covariance entries the product of their coordinates' units. Every\ncovariance block is row-major and describes a single date.",
+      "properties": {
+        "filtered_covariance": {
+          "description": "k × k state covariance per date after the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "filtered_mean": {
+          "description": "k state means per date including measurements at that date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_covariance": {
+          "description": "m × m observation covariance per horizon, including measurement noise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_mean": {
+          "description": "m observation means per horizon, starting one period past the sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of the observed cells, including normalizing constants.",
+          "format": "double",
+          "type": "number"
+        },
+        "observed": {
+          "description": "Total number of observed scalar measurements in the likelihood.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "periods": {
+          "description": "In-sample period count, including completely missing dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predicted_covariance": {
+          "description": "k × k state covariance per date before the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "predicted_mean": {
+          "description": "k state means per date given all strictly earlier observations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "series": {
+          "description": "Number m of series per date.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "smoothed_covariance": {
+          "description": "k × k state covariance per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "smoothed_mean": {
+          "description": "k state means per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "states": {
+          "description": "State dimension k.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "periods",
+        "states",
+        "series",
+        "observed",
+        "log_likelihood",
+        "predicted_mean",
+        "predicted_covariance",
+        "filtered_mean",
+        "filtered_covariance",
+        "smoothed_mean",
+        "smoothed_covariance",
+        "forecast_mean",
+        "forecast_covariance"
+      ],
+      "type": "object"
+    },
+    "LinearStateFit": {
+      "additionalProperties": false,
+      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.",
+      "properties": {
+        "diffuse_rank": {
+          "description": "Rank of the remaining unidentified initial effects after each update.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "filtered_diffuse": {
+          "description": "Date-major k × k coefficients of infinite variance after each observation.\nEmpty when initialized with a proper distribution.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "gain": {
+          "description": "State update gain per date, row-major k × observed count in input order.\nEmpty on fully absent dates or when the prior still has diffuse directions.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "initial_covariance": {
+          "description": "Row-major finite part of the initial covariance, in state product units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initial_mean": {
+          "description": "First-date predicted mean before seeing the data, in state units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initialization": {
+          "$ref": "#/$defs/StateInitialization",
+          "description": "Initialization policy used for the first predicted state."
+        },
+        "innovation_condition": {
+          "description": "Spectral condition number of the observed innovation correlation at each\nproper update. Absent on unobserved dates or under a diffuse prior.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "likelihood_terms": {
+          "description": "Count of observed scalar cells less the number of integrated initial effects.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood_by_date": {
+          "description": "Increment to the likelihood by date. Flat-prior integration includes the\ndeterminant term as each new initial direction becomes identified.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observed_per_date": {
+          "description": "Number of observed measurement coordinates on each in-sample date.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "predicted_diffuse": {
+          "description": "Date-major k × k coefficients of infinite variance before each observation.\nEmpty when initialized with a proper distribution.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "regularization": {
+          "description": "Added variance on each measurement diagonal. Zero means no regularization.",
+          "format": "double",
+          "type": "number"
+        },
+        "smoothed_signal": {
+          "description": "Date-major full-history means of the observation offset plus state signal\non all in-sample dates, including unobserved cells. Excludes measurement shocks.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "states": {
+          "$ref": "#/$defs/KalmanFit",
+          "description": "Predicted, filtered and full-sample state paths and observation forecasts.\nDuring diffuse initialization covariance fields give only the finite part."
+        }
+      },
+      "required": [
+        "states",
+        "smoothed_signal",
+        "initialization",
+        "initial_mean",
+        "initial_covariance",
+        "likelihood_terms",
+        "observed_per_date",
+        "log_likelihood_by_date",
+        "gain",
+        "innovation_condition",
+        "diffuse_rank",
+        "predicted_diffuse",
+        "filtered_diffuse",
+        "regularization"
+      ],
+      "type": "object"
+    },
+    "StateInitialization": {
+      "description": "Prior at the first date, before conditioning on any measurements.",
+      "oneOf": [
+        {
+          "const": "explicit",
+          "description": "Use the supplied finite initial mean and covariance.",
+          "type": "string"
+        },
+        {
+          "const": "stationary",
+          "description": "Solve for the unconditional mean and covariance under stable dynamics.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Retain the supplied mean and replace initial covariance by a scaled identity.",
+          "properties": {
+            "large_variance": {
+              "additionalProperties": false,
+              "properties": {
+                "variance": {
+                  "description": "Positive finite variance in squared state units on every coordinate.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "variance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "large_variance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrate unknown initial coordinates with respect to flat Lebesgue measure.",
+          "properties": {
+            "diffuse": {
+              "additionalProperties": false,
+              "properties": {
+                "states": {
+                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "states"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "diffuse"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/realization_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reduced state realization with impulse reconstruction and optional filtered estimates.",
+  "examples": [
+    {
+      "cutoff": 1.25e-10,
+      "direct": [
+        1.0
+      ],
+      "impact": [
+        1.0
+      ],
+      "inference": null,
+      "inputs": [
+        "shock"
+      ],
+      "max_error": 4.4408920985e-16,
+      "observation": [
+        1.0
+      ],
+      "order": 1,
+      "outputs": [
+        "output"
+      ],
+      "rank": 1,
+      "reconstructed": [
+        [
+          1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          0.5
+        ],
+        [
+          0.25
+        ],
+        [
+          0.125
+        ]
+      ],
+      "singular_values": [
+        1.25,
+        0.0
+      ],
+      "transition": [
+        0.5
+      ]
+    }
+  ],
+  "properties": {
+    "cutoff": {
+      "description": "Absolute rank threshold after enforcing the dimension-scaled roundoff floor.",
+      "format": "double",
+      "type": "number"
+    },
+    "direct": {
+      "description": "Row-major outputs-by-inputs D acting on the current shock.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "impact": {
+      "description": "Row-major order-by-inputs B.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "inference": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LinearStateFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional likelihood and conditional inference from the shared linear-state engine."
+    },
+    "inputs": {
+      "description": "Shock labels in B and D column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "max_error": {
+      "description": "Largest absolute response discrepancy over all dates, including any held-out tail.",
+      "format": "double",
+      "type": "number"
+    },
+    "observation": {
+      "description": "Row-major outputs-by-order C.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "order": {
+      "description": "Number of retained state coordinates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "outputs": {
+      "description": "Observable labels in C and D row order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rank": {
+      "description": "Number of singular values above the effective threshold.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "reconstructed": {
+      "description": "Reconstructed impact-first response matrices in the same layout as the input.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "singular_values": {
+      "description": "Singular values of the unshifted block Hankel matrix in descending order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "transition": {
+      "description": "Row-major order-by-order A.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "inputs",
+    "outputs",
+    "rank",
+    "order",
+    "singular_values",
+    "cutoff",
+    "transition",
+    "impact",
+    "observation",
+    "direct",
+    "reconstructed",
+    "max_error"
+  ],
+  "title": "RealizationFit",
+  "type": "object"
+}

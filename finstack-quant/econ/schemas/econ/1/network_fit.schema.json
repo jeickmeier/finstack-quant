@@ -1,0 +1,292 @@
+{
+  "$defs": {
+    "NetworkAdjustment": {
+      "additionalProperties": false,
+      "description": "Negative input flow removed by explicit request.",
+      "properties": {
+        "original": {
+          "description": "Signed original flow in benchmark monetary units, replaced by zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "purchaser": {
+          "description": "Intermediate user, absent for a final sale.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "supplier": {
+          "description": "Sector selling the input.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "supplier",
+        "original"
+      ],
+      "type": "object"
+    },
+    "NetworkIteration": {
+      "additionalProperties": false,
+      "description": "Diagnostics for each accepted outer iterate including the initial wages.",
+      "properties": {
+        "factor_error": {
+          "description": "Maximum absolute log supply relative to factor demand.",
+          "format": "double",
+          "type": "number"
+        },
+        "goods_error": {
+          "description": "Maximum goods-market discrepancy relative to sector sales.",
+          "format": "double",
+          "type": "number"
+        },
+        "price_error": {
+          "description": "Maximum absolute log price equation discrepancy.",
+          "format": "double",
+          "type": "number"
+        },
+        "price_iterations": {
+          "description": "Price updates used at these wages.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "step": {
+          "description": "Fraction of the proposed log wage update, zero at initialization.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "price_iterations",
+        "price_error",
+        "factor_error",
+        "goods_error",
+        "step"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/network_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Equilibrium prices, factor payments, quantities, expenditure shares and clearing history.",
+  "examples": [
+    {
+      "adjustments": [],
+      "cost_shares": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "endowments": [
+        100.0
+      ],
+      "factor_payments": [
+        100.0
+      ],
+      "factors": [
+        "primary"
+      ],
+      "history": [
+        {
+          "factor_error": 0.0,
+          "goods_error": 0.0,
+          "price_error": 0.0,
+          "price_iterations": 1,
+          "step": 0.0
+        }
+      ],
+      "household_shares": [
+        1.0
+      ],
+      "markups": [
+        1.0
+      ],
+      "nominal_gdp": 100.0,
+      "price_index": 0.909090909091,
+      "prices": [
+        0.909090909091
+      ],
+      "profits": [
+        0.0
+      ],
+      "quantities": [
+        110.0
+      ],
+      "real_gdp": 110.0,
+      "residuals": [
+        0.0
+      ],
+      "sales": [
+        100.0
+      ],
+      "sectors": [
+        "A"
+      ],
+      "wages": [
+        1.0
+      ]
+    }
+  ],
+  "properties": {
+    "adjustments": {
+      "description": "All requested replacements of negative flows.",
+      "items": {
+        "$ref": "#/$defs/NetworkAdjustment"
+      },
+      "type": "array"
+    },
+    "cost_shares": {
+      "description": "Each industry's unit-cost shares, suppliers first and then factors.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "endowments": {
+      "description": "Counterfactual supplies measured at benchmark wages.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "factor_payments": {
+      "description": "Total factor payments across industries in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "factors": {
+      "description": "Factor order for supplies, wages and aggregate payments.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "history": {
+      "description": "Accepted wage steps with market errors.",
+      "items": {
+        "$ref": "#/$defs/NetworkIteration"
+      },
+      "type": "array"
+    },
+    "household_shares": {
+      "description": "Shares of final household expenditure.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "markups": {
+      "description": "Gross markup ratios after shocks.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "nominal_gdp": {
+      "description": "Nominal GDP in table units.",
+      "format": "double",
+      "type": "number"
+    },
+    "price_index": {
+      "description": "Final demand deflator relative to the benchmark.",
+      "format": "double",
+      "type": "number"
+    },
+    "prices": {
+      "description": "Gross output prices relative to unit benchmark prices.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "profits": {
+      "description": "Sales less total costs by industry, rebated to the household.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "quantities": {
+      "description": "Gross production at benchmark prices.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "real_gdp": {
+      "description": "Real GDP in benchmark monetary units.",
+      "format": "double",
+      "type": "number"
+    },
+    "residuals": {
+      "description": "Final log supply over demand by factor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sales": {
+      "description": "Gross sales in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sectors": {
+      "description": "Industry order for all sector vectors.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "wages": {
+      "description": "Factor prices relative to unit benchmark wages.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "sectors",
+    "factors",
+    "prices",
+    "wages",
+    "quantities",
+    "sales",
+    "profits",
+    "markups",
+    "cost_shares",
+    "household_shares",
+    "factor_payments",
+    "endowments",
+    "nominal_gdp",
+    "price_index",
+    "real_gdp",
+    "residuals",
+    "history",
+    "adjustments"
+  ],
+  "title": "NetworkFit",
+  "type": "object"
+}

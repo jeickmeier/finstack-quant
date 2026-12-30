@@ -1,0 +1,368 @@
+{
+  "$defs": {
+    "FinalUse": {
+      "additionalProperties": false,
+      "description": "A final-use column, distinct from intermediate purchases.",
+      "properties": {
+        "category": {
+          "description": "Use within that destination, such as household consumption.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Receiving region, also represented on the production axis.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "category"
+      ],
+      "type": "object"
+    },
+    "IoLayout": {
+      "description": "Interpretation of decoded workbook or delimited rows.",
+      "oneOf": [
+        {
+          "const": "generic",
+          "description": "Caller-supplied axes on a numerical rectangular table.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "OECD inter-country input-output table with labelled rows and columns.",
+          "properties": {
+            "oecd_icio": {
+              "additionalProperties": false,
+              "properties": {
+                "merge_subdivisions": {
+                  "description": "Combine Chinese and Mexican subdivisions across all three axes.",
+                  "type": "boolean"
+                },
+                "release": {
+                  "description": "Release year 2016, 2018, 2021 or 2023.",
+                  "format": "uint16",
+                  "maximum": 65535,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "release",
+                "merge_subdivisions"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "oecd_icio"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "wiod2013",
+          "description": "WIOD 2013 world table with region and industry header rows.",
+          "type": "string"
+        }
+      ]
+    },
+    "IoMetadata": {
+      "additionalProperties": false,
+      "description": "Descriptive information about one national table.",
+      "properties": {
+        "final_demand_label": {
+          "description": "Name of the final-use aggregate.",
+          "type": "string"
+        },
+        "primary_input_label": {
+          "description": "Name of the value-added aggregate.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Economy or geographical area covered.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Provider and vintage identifier.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of all monetary flows, for example \"million CAD\".",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Valuation convention, for example \"basic prices\".",
+          "type": "string"
+        },
+        "year": {
+          "description": "Reference calendar year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "region",
+        "year",
+        "unit",
+        "valuation",
+        "source",
+        "final_demand_label",
+        "primary_input_label"
+      ],
+      "type": "object"
+    },
+    "IoReplacement": {
+      "additionalProperties": false,
+      "description": "A nonnumeric worksheet observation deliberately set to zero.",
+      "properties": {
+        "column": {
+          "description": "One-based column from the left edge of the sheet.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "original": {
+          "description": "Decoded value before the substitution. Empty for a missing cell.",
+          "type": "string"
+        },
+        "row": {
+          "description": "One-based row from the top of the sheet.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "row",
+        "column",
+        "original"
+      ],
+      "type": "object"
+    },
+    "IoSector": {
+      "additionalProperties": false,
+      "description": "A producer on both the supplying and purchasing axes.",
+      "properties": {
+        "industry": {
+          "description": "Industry code within the producing region.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Producing economy or subnational area.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "industry"
+      ],
+      "type": "object"
+    },
+    "RegionalTable": {
+      "additionalProperties": false,
+      "description": "Multi-region transactions and final uses in a single monetary unit and valuation basis.",
+      "properties": {
+        "demand": {
+          "description": "Final sales by supplier row and final-use column.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/IoMetadata",
+          "description": "Geographic coverage, vintage, monetary unit, price basis and source."
+        },
+        "output": {
+          "description": "Reported sector outputs, or omit to derive from total sales.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sectors": {
+          "description": "Unique producer keys shared by both intermediate axes, in source order.",
+          "items": {
+            "$ref": "#/$defs/IoSector"
+          },
+          "type": "array"
+        },
+        "transactions": {
+          "description": "Intermediate flows by supplier row and purchasing industry column.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "uses": {
+          "description": "Unique destination and use keys in final-demand column order.",
+          "items": {
+            "$ref": "#/$defs/FinalUse"
+          },
+          "type": "array"
+        },
+        "value_added": {
+          "description": "Reported sector primary inputs, or omit to derive from output less purchases.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sectors",
+        "uses",
+        "transactions",
+        "demand",
+        "metadata"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/io_inspection.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Raw signed accounts with source identity, reported purchaser totals and margin discrepancies before repair.",
+  "examples": [
+    {
+      "layout": "generic",
+      "member": null,
+      "purchase_output": null,
+      "purchase_rounding": [
+        0.0
+      ],
+      "replacements": [],
+      "sales_rounding": [
+        0.0
+      ],
+      "sha256": "52186c933993da4082b3cdc7c40bb4bf735b391ff54a2ef78c037dda6c38a680",
+      "sheet": null,
+      "table": {
+        "demand": [
+          [
+            2.0
+          ]
+        ],
+        "metadata": {
+          "final_demand_label": "f",
+          "primary_input_label": "v",
+          "region": "A",
+          "source": "control",
+          "unit": "USD",
+          "valuation": "basic",
+          "year": 2020
+        },
+        "output": [
+          3.0
+        ],
+        "sectors": [
+          {
+            "industry": "s",
+            "region": "A"
+          }
+        ],
+        "transactions": [
+          [
+            1.0
+          ]
+        ],
+        "uses": [
+          {
+            "category": "f",
+            "region": "A"
+          }
+        ],
+        "value_added": [
+          2.0
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "layout": {
+      "$ref": "#/$defs/IoLayout",
+      "description": "Applied provider transformation and subdivision settings."
+    },
+    "member": {
+      "description": "Selected outer ZIP member, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "purchase_output": {
+      "description": "Gross outputs in purchaser order when the source reports a bottom row.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "purchase_rounding": {
+      "description": "Output less intermediate purchases and primary inputs by sector in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "replacements": {
+      "description": "Substitutions in row-major order.",
+      "items": {
+        "$ref": "#/$defs/IoReplacement"
+      },
+      "type": "array"
+    },
+    "sales_rounding": {
+      "description": "Output less intermediate and final sales by sector in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sha256": {
+      "description": "SHA-256 of the complete original bytes, in lowercase hexadecimal.",
+      "type": "string"
+    },
+    "sheet": {
+      "description": "Selected worksheet name, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "table": {
+      "$ref": "#/$defs/RegionalTable",
+      "description": "Regional production and destination uses with complete accounts."
+    }
+  },
+  "required": [
+    "table",
+    "sha256",
+    "layout",
+    "replacements",
+    "purchase_rounding",
+    "sales_rounding"
+  ],
+  "title": "IoInspection",
+  "type": "object"
+}

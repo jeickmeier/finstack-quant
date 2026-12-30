@@ -20,10 +20,10 @@ neither completeness nor statistical equivalence.
 | 8 · Empirical methods | 57 | 57 | 0 |
 | 9 · Time series and shocks | 83 | 83 | 0 |
 | 10 · Latent states and simulation | 46 | 46 | 0 |
-| 11 · Input–output economics | 23 | 8 | 15 |
-| 12 · Structural macroeconomics | 54 | 4 | 50 |
+| 11 · Input–output economics | 23 | 23 | 0 |
+| 12 · Structural macroeconomics | 54 | 54 | 0 |
 | 13 · Shared capabilities | 75 | 12 | 63 |
-| **Total** | **338** | **210** | **128** |
+| **Total** | **338** | **275** | **63** |
 
 The [22 operations](EVIDENCE.md#case-map) cite 49 distinct IDs. The
 [policy notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
@@ -34,9 +34,12 @@ add E110. The [empirical evidence map](2026-12-29-empirical.md) adds
 25 manual pages and 15 export groups. The [time-series controls](2026-12-29-time-series.md)
 add D036, D038, D039, E098 and E100. The [time-series and structural checks](2026-12-29-stage9.md)
 add 40 manual pages and 26 export groups. The [latent model checks](2026-12-29-stage10.md)
-add 25 manual pages, 15 export groups and one public group. Together these
-reference 125 manual pages, 84 export groups and one public group. Stages
-8 through 10 have a cited case in each row. P001 covers the typed seasonal
+add 25 manual pages, 15 export groups and one public group. The
+[production network studies](2026-12-29-production.md) add seven manual pages,
+six export groups and two file extensions. The [structural studies](2026-12-30-structural.md)
+add 28 manual pages and 22 export groups. Together these reference 160
+manual pages, 112 export groups, one public group and two extensions. Stages
+8 through 12 have a cited case in each row. P001 covers the typed seasonal
 adjustment and serialization examples only.
 The [combined replay](2026-12-29-stage8-10.md) covers the expanded Julia
 studies, R package comparisons and the shared Chrome suite. Differences
@@ -82,21 +85,21 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
 | S10.9 · Nowcasting | 5 | D106–D109, E015 | — |
 | S11.1 · Sector accounts | 5 | D110–D112, E001, E003 | — |
 | S11.2 · Balancing and decomposition | 3 | D113–D114, E002 | — |
-| S11.3 · Multi-region accounts | 4 | — | D115–D116, E004, E006 |
-| S11.4 · Value chains | 2 | — | D117, E005 |
-| S11.5 · Data adapters | 4 | — | D118, E009, X004–X005 |
-| S11.6 · Nonlinear equilibrium | 2 | — | D119, E007 |
-| S11.7 · Network aggregation | 3 | — | D120–D121, E008 |
-| S12.1 · Model specification | 7 | — | D122–D123, E017, E019, E021, E026, E124 |
-| S12.2 · Linear dynamics | 5 | D124, E029, E031 | D125, E032 |
-| S12.3 · Higher orders | 3 | — | D126–D127, E020 |
-| S12.4 · Constrained transitions | 3 | — | D128–D129, E033 |
-| S12.5 · Discrete decisions | 4 | D130 | D131–D132, E025 |
-| S12.6 · Structural estimation | 8 | — | D133–D136, E027, E030, E034, E058 |
-| S12.7 · Heterogeneous agents | 8 | — | D137–D140, E022, E024, E028, E035 |
-| S12.8 · Generations and continuous time | 4 | — | D141–D143, E036 |
-| S12.9 · Information and attention | 8 | — | D144–D148, E018, E023, E038 |
-| S12.10 · Policy rules | 4 | — | D149–D151, E037 |
+| S11.3 · Multi-region accounts | 4 | D115–D116, E004, E006 | — |
+| S11.4 · Value chains | 2 | D117, E005 | — |
+| S11.5 · Data adapters | 4 | D118, E009, X004–X005 | — |
+| S11.6 · Nonlinear equilibrium | 2 | D119, E007 | — |
+| S11.7 · Network aggregation | 3 | D120–D121, E008 | — |
+| S12.1 · Model specification | 7 | D122–D123, E017, E019, E021, E026, E124 | — |
+| S12.2 · Linear dynamics | 5 | D124–D125, E029, E031–E032 | — |
+| S12.3 · Higher orders | 3 | D126–D127, E020 | — |
+| S12.4 · Constrained transitions | 3 | D128–D129, E033 | — |
+| S12.5 · Discrete decisions | 4 | D130–D132, E025 | — |
+| S12.6 · Structural estimation | 8 | D133–D136, E027, E030, E034, E058 | — |
+| S12.7 · Heterogeneous agents | 8 | D137–D140, E022, E024, E028, E035 | — |
+| S12.8 · Generations and continuous time | 4 | D141–D143, E036 | — |
+| S12.9 · Information and attention | 8 | D144–D148, E018, E023, E038 | — |
+| S12.10 · Policy rules | 4 | D149–D151, E037 | — |
 | S13.1 · Samples and transforms | 9 | D156, E102 | D152–D155, D157–D158, E016 |
 | S13.2 · Reporting and prediction | 12 | D160–D161, E063, E101 | D159, D162–D163, E010, E065, E067, E071, E075 |
 | S13.3 · Numerical qualification | 6 | — | D164–D165, E073, X001–X003 |
@@ -108,12 +111,12 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
 
 ## Boundaries of the evidence
 
-- S11.1 and S11.2 have examples for every listed ID. Neither group has
-  complete variant or host comparisons against the pinned package.
-- The [structural tests](../macro_econ/structural.rs) start from supplied linear
-  equations. D124 covers only the resulting dynamics. Deriving a
-  first-order perturbation and testing rational-expectations determinacy
-  remain unverified. The steady-state example names no S12.1-led ID.
+- S11 uses synthetic accounts. The [Julia study](julia/io.md) compares
+  selected conventions. [Provider evidence](providers.md) distinguishes
+  offline layout tests from verified imports of full releases.
+- The [monetary policy study](2026-12-30-structural.md) starts from
+  declared equations. The [preset register](structural_presets.md) records
+  separate Julia checks and limits on full calibration replication.
 - D174 covers a Quant JSON result reload. JLD2 exchange remains open.
   D177 covers static exports in the Python notebook. Interactive rendering
   and publication across hosts remain open.

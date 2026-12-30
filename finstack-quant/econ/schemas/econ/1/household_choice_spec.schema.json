@@ -1,0 +1,161 @@
+{
+  "$defs": {
+    "Participation": {
+      "additionalProperties": false,
+      "description": "Per-period extensive-margin employment decision.",
+      "properties": {
+        "outside_income": {
+          "description": "Positive nonmarket income in goods for a nonworker.",
+          "format": "double",
+          "type": "number"
+        },
+        "work_cost": {
+          "description": "Nonnegative utility cost of working.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "outside_income",
+        "work_cost"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/household_choice_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Household populations, feasible discrete choices and asset positions.",
+  "examples": [
+    {
+      "adjustment_cost": 0.0,
+      "beta": 0.5,
+      "grid": [
+        0.0,
+        1.0,
+        2.0
+      ],
+      "illiquid": [
+        0.0,
+        1.0
+      ],
+      "illiquid_rate": 0.0,
+      "income": [
+        1.0
+      ],
+      "initial": null,
+      "participation": null,
+      "rate": 0.0,
+      "risk_aversion": 1.0,
+      "taste_scale": 0.0,
+      "transition": [
+        [
+          1.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "adjustment_cost": {
+      "description": "Nonnegative goods paid whenever the stock position changes.",
+      "format": "double",
+      "type": "number"
+    },
+    "beta": {
+      "description": "Discount factor in (0,1).",
+      "format": "double",
+      "type": "number"
+    },
+    "grid": {
+      "description": "At least two finite increasing liquid nodes, whose endpoints constrain saving.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "illiquid": {
+      "description": "Nonempty increasing nonnegative stock positions. One node fixes the stock.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "illiquid_rate": {
+      "description": "Net illiquid return above -1, in decimal units.",
+      "format": "double",
+      "type": "number"
+    },
+    "income": {
+      "description": "Positive work income per productivity state in goods.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "initial": {
+      "description": "Optional unit mass in state, illiquid, liquid order for multiple recurrent classes.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "participation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Participation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional work decision. Absent means everyone works."
+    },
+    "rate": {
+      "description": "Net liquid return above -1, in decimal units.",
+      "format": "double",
+      "type": "number"
+    },
+    "risk_aversion": {
+      "description": "Positive curvature of CRRA felicity, normalized to zero at unit consumption.",
+      "format": "double",
+      "type": "number"
+    },
+    "taste_scale": {
+      "default": 0.0,
+      "description": "Scale of mean-zero independent type-I extreme-value tastes. Zero selects the first maximizer.",
+      "format": "double",
+      "type": "number"
+    },
+    "transition": {
+      "description": "Row-stochastic current-to-next productivity law.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "grid",
+    "illiquid",
+    "income",
+    "transition",
+    "beta",
+    "risk_aversion",
+    "rate",
+    "illiquid_rate",
+    "adjustment_cost"
+  ],
+  "title": "HouseholdChoiceSpec",
+  "type": "object"
+}

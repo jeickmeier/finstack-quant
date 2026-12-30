@@ -1,0 +1,1460 @@
+{
+  "$defs": {
+    "UtilityCurve": {
+      "additionalProperties": false,
+      "description": "Unit zero-coupon claims at x = h = 0 with future shocks still priced.",
+      "properties": {
+        "expected_rates": {
+          "description": "Annualized physical expected average of the future one-period log rates.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "prices": {
+          "description": "Prices today in units of the payoff currency for maturities 1 through periods.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "term_premia": {
+          "description": "Yield less expected average short rate, in annual decimal units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "yields": {
+          "description": "Continuously compounded annual decimal yields in increasing maturity order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "prices",
+        "yields",
+        "expected_rates",
+        "term_premia"
+      ],
+      "type": "object"
+    },
+    "UtilityKernel": {
+      "additionalProperties": false,
+      "description": "A Gaussian quadrature outcome at the risky steady state, before weighting.",
+      "properties": {
+        "growth": {
+          "description": "Standard-normal innovation to realized consumption growth.",
+          "format": "double",
+          "type": "number"
+        },
+        "inflation": {
+          "description": "Independent standard-normal inflation innovation.",
+          "format": "double",
+          "type": "number"
+        },
+        "news": {
+          "description": "Standard-normal innovation to expected growth.",
+          "format": "double",
+          "type": "number"
+        },
+        "nominal": {
+          "description": "Real discount factor divided by gross inflation.",
+          "format": "double",
+          "type": "number"
+        },
+        "real": {
+          "description": "Real one-period stochastic discount factor.",
+          "format": "double",
+          "type": "number"
+        },
+        "volatility": {
+          "description": "Standard-normal log volatility innovation, zero for constant volatility.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "description": "Joint physical probability of the four nodes.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "news",
+        "volatility",
+        "growth",
+        "inflation",
+        "weight",
+        "real",
+        "nominal"
+      ],
+      "type": "object"
+    },
+    "UtilityMoments": {
+      "additionalProperties": false,
+      "description": "Conditional one-period moments at the risky steady state, without annualization.",
+      "properties": {
+        "equity_premium": {
+          "description": "Expected simple return less the real risk-free rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "equity_price": {
+          "description": "Price of gross consumption growth raised to leverage.",
+          "format": "double",
+          "type": "number"
+        },
+        "equity_return": {
+          "description": "Expected simple real return on that one-period claim.",
+          "format": "double",
+          "type": "number"
+        },
+        "equity_std": {
+          "description": "Population standard deviation of the simple equity return.",
+          "format": "double",
+          "type": "number"
+        },
+        "hansen_jagannathan_bound": {
+          "description": "Standard deviation of the real discount factor divided by its mean.",
+          "format": "double",
+          "type": "number"
+        },
+        "risk_free": {
+          "description": "Simple real risk-free rate in decimal units.",
+          "format": "double",
+          "type": "number"
+        },
+        "sdf_mean": {
+          "description": "Expected real stochastic discount factor.",
+          "format": "double",
+          "type": "number"
+        },
+        "sdf_std": {
+          "description": "Population standard deviation of the real stochastic discount factor.",
+          "format": "double",
+          "type": "number"
+        },
+        "sharpe_ratio": {
+          "description": "One-period equity premium divided by its standard deviation, absent at zero risk.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sdf_mean",
+        "sdf_std",
+        "hansen_jagannathan_bound",
+        "risk_free",
+        "equity_price",
+        "equity_return",
+        "equity_premium",
+        "equity_std"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/utility_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Continuation values, stochastic discount factors, real and nominal prices and premia.",
+  "examples": [
+    {
+      "certainty_equivalents": [
+        1.0
+      ],
+      "deterministic_value": 1.0,
+      "growth_grid": [
+        0.0
+      ],
+      "iterations": 0,
+      "kernel": [
+        {
+          "growth": -2.85697001387,
+          "inflation": -2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 1.42664396771e-6
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": -1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 0.0,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 1.42664396771e-6
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 0.0,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 0.0,
+          "inflation": -2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": 0.0,
+          "inflation": -1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 0.0,
+          "inflation": 0.0,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.003202108111
+        },
+        {
+          "growth": 0.0,
+          "inflation": 1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 0.0,
+          "inflation": 2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 0.0,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 1.42664396771e-6
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 0.0,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 1.35562617997,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 2.85697001387,
+          "news": -2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 1.42664396771e-6
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": -2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": -1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 0.0,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0109522770597
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 0.0,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0109522770597
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 0.0,
+          "inflation": -2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 0.0,
+          "inflation": -1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": 0.0,
+          "inflation": 0.0,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0631682622594
+        },
+        {
+          "growth": 0.0,
+          "inflation": 1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": 0.0,
+          "inflation": 2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0109522770597
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 0.0,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0109522770597
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 0.0,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 1.35562617997,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 2.85697001387,
+          "news": -1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": -2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": -1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 0.0,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.003202108111
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 0.0,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0631682622594
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 0.0,
+          "inflation": -2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.003202108111
+        },
+        {
+          "growth": 0.0,
+          "inflation": -1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0631682622594
+        },
+        {
+          "growth": 0.0,
+          "inflation": 0.0,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.151703703704
+        },
+        {
+          "growth": 0.0,
+          "inflation": 1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0631682622594
+        },
+        {
+          "growth": 0.0,
+          "inflation": 2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.003202108111
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 0.0,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0631682622594
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 0.0,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.003202108111
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 1.35562617997,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 2.85697001387,
+          "news": 0.0,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": -2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": -1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 0.0,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0109522770597
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 0.0,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0109522770597
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 0.0,
+          "inflation": -2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 0.0,
+          "inflation": -1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": 0.0,
+          "inflation": 0.0,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0631682622594
+        },
+        {
+          "growth": 0.0,
+          "inflation": 1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": 0.0,
+          "inflation": 2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0109522770597
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 0.0,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0263027814051
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0109522770597
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 0.0,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 1.35562617997,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 2.85697001387,
+          "news": 1.35562617997,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": -2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 1.42664396771e-6
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": -1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 0.0,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -2.85697001387,
+          "inflation": 2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 1.42664396771e-6
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": -1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 0.0,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": -1.35562617997,
+          "inflation": 2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 0.0,
+          "inflation": -2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": 0.0,
+          "inflation": -1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 0.0,
+          "inflation": 0.0,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.003202108111
+        },
+        {
+          "growth": 0.0,
+          "inflation": 1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 0.0,
+          "inflation": 2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": -1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 0.0,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.00133333333333
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.000555189805014
+        },
+        {
+          "growth": 1.35562617997,
+          "inflation": 2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 1.42664396771e-6
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": -1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 0.0,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000675889652275
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 1.35562617997,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 0.0000281435283193
+        },
+        {
+          "growth": 2.85697001387,
+          "inflation": 2.85697001387,
+          "news": 2.85697001387,
+          "nominal": 0.98,
+          "real": 0.98,
+          "volatility": 0.0,
+          "weight": 1.42664396771e-6
+        }
+      ],
+      "moments": {
+        "equity_premium": 0.0,
+        "equity_price": 0.98,
+        "equity_return": 0.0204081632653,
+        "equity_std": 0.0,
+        "hansen_jagannathan_bound": 0.0,
+        "risk_free": 0.0204081632653,
+        "sdf_mean": 0.98,
+        "sdf_std": 0.0,
+        "sharpe_ratio": null
+      },
+      "nominal": {
+        "expected_rates": [
+          0.0202027073175,
+          0.0202027073175
+        ],
+        "prices": [
+          0.98,
+          0.9604
+        ],
+        "term_premia": [
+          0.0,
+          -3.46944695195e-18
+        ],
+        "yields": [
+          0.0202027073175,
+          0.0202027073175
+        ]
+      },
+      "pricing_residual": 0.0,
+      "real": {
+        "expected_rates": [
+          0.0202027073175,
+          0.0202027073175
+        ],
+        "prices": [
+          0.98,
+          0.9604
+        ],
+        "term_premia": [
+          0.0,
+          -3.46944695195e-18
+        ],
+        "yields": [
+          0.0202027073175,
+          0.0202027073175
+        ]
+      },
+      "residual": 0.0,
+      "risky_value": 1.0,
+      "values": [
+        1.0
+      ],
+      "volatility_grid": [
+        0.0
+      ]
+    }
+  ],
+  "properties": {
+    "certainty_equivalents": {
+      "description": "Certainty equivalents of next V divided by current C, in the same state order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "deterministic_value": {
+      "description": "Steady-state V/C when all future shocks are disabled.",
+      "format": "double",
+      "type": "number"
+    },
+    "growth_grid": {
+      "description": "Increasing grid of expected growth deviations x.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of simultaneous log value updates completed.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "kernel": {
+      "description": "Joint quadrature outcomes at x = h = 0, inflation varying fastest.",
+      "items": {
+        "$ref": "#/$defs/UtilityKernel"
+      },
+      "type": "array"
+    },
+    "moments": {
+      "$ref": "#/$defs/UtilityMoments",
+      "description": "One-period conditional asset moments at the risky steady state."
+    },
+    "nominal": {
+      "$ref": "#/$defs/UtilityCurve",
+      "description": "Claims paying one unit of currency at maturity."
+    },
+    "pricing_residual": {
+      "description": "Maximum absolute relative bond recursion error over both grids and all maturities.",
+      "format": "double",
+      "type": "number"
+    },
+    "real": {
+      "$ref": "#/$defs/UtilityCurve",
+      "description": "Claims paying one unit of consumption at maturity."
+    },
+    "residual": {
+      "description": "Maximum absolute log utility fixed-point discrepancy on the grid.",
+      "format": "double",
+      "type": "number"
+    },
+    "risky_value": {
+      "description": "V/C at x = h = 0 when agents price future uncertainty.",
+      "format": "double",
+      "type": "number"
+    },
+    "values": {
+      "description": "Normalized continuation values V/C, flattened with x varying fastest.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "volatility_grid": {
+      "description": "Increasing grid of volatility indices h.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "growth_grid",
+    "volatility_grid",
+    "values",
+    "certainty_equivalents",
+    "deterministic_value",
+    "risky_value",
+    "kernel",
+    "moments",
+    "real",
+    "nominal",
+    "iterations",
+    "residual",
+    "pricing_residual"
+  ],
+  "title": "UtilityFit",
+  "type": "object"
+}

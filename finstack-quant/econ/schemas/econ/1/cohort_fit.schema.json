@@ -1,0 +1,407 @@
+{
+  "$defs": {
+    "CohortDate": {
+      "additionalProperties": false,
+      "description": "Per-capita accounts and age-specific household policies for one date.",
+      "properties": {
+        "assets": {
+          "description": "Asset holdings entering the date after annuity credits.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "benefits": {
+          "description": "Total pension disbursements per capita.",
+          "format": "double",
+          "type": "number"
+        },
+        "capital": {
+          "description": "Per-capita capital used to set prices.",
+          "format": "double",
+          "type": "number"
+        },
+        "clearing_error": {
+          "description": "Capital supplied at the start of the date minus production demand.",
+          "format": "double",
+          "type": "number"
+        },
+        "consumption": {
+          "description": "Consumption at each age.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "contributions": {
+          "description": "Total payroll contributions per capita.",
+          "format": "double",
+          "type": "number"
+        },
+        "gross_return": {
+          "description": "Gross one-period capital return before annuity credits.",
+          "format": "double",
+          "type": "number"
+        },
+        "income": {
+          "description": "Disposable labor income or pension at each age.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "pension": {
+          "description": "Pension per retiree.",
+          "format": "double",
+          "type": "number"
+        },
+        "resource_error": {
+          "description": "Undepreciated capital plus output minus consumption and saving.",
+          "format": "double",
+          "type": "number"
+        },
+        "resources": {
+          "description": "Gross wealth plus disposable income at each age.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "saving": {
+          "description": "End-of-period assets before mortality redistribution.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "tax": {
+          "description": "Payroll tax fraction.",
+          "format": "double",
+          "type": "number"
+        },
+        "wage": {
+          "description": "Wage per efficiency unit.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "capital",
+        "gross_return",
+        "wage",
+        "tax",
+        "pension",
+        "contributions",
+        "benefits",
+        "assets",
+        "income",
+        "resources",
+        "consumption",
+        "saving",
+        "clearing_error",
+        "resource_error"
+      ],
+      "type": "object"
+    },
+    "YouthDate": {
+      "additionalProperties": false,
+      "description": "A perpetual-youth observation in levels or instantaneous rates.",
+      "properties": {
+        "annuity_rate": {
+          "description": "Return to surviving households inclusive of the mortality credit.",
+          "format": "double",
+          "type": "number"
+        },
+        "capital": {
+          "description": "Physical capital per capita.",
+          "format": "double",
+          "type": "number"
+        },
+        "capital_drift": {
+          "description": "Exact nonlinear capital drift evaluated at the reported allocation.",
+          "format": "double",
+          "type": "number"
+        },
+        "consumption": {
+          "description": "Consumption rate per capita.",
+          "format": "double",
+          "type": "number"
+        },
+        "consumption_drift": {
+          "description": "Exact nonlinear consumption drift evaluated at the reported allocation.",
+          "format": "double",
+          "type": "number"
+        },
+        "inflation": {
+          "description": "Inflation consistent with the nominal rule and Fisher relation.",
+          "format": "double",
+          "type": "number"
+        },
+        "nominal_rate": {
+          "description": "Nominal interest rate in continuous time.",
+          "format": "double",
+          "type": "number"
+        },
+        "rate": {
+          "description": "Real net interest rate before annuitization.",
+          "format": "double",
+          "type": "number"
+        },
+        "taxes": {
+          "description": "Taxes covering government absorption and real debt interest.",
+          "format": "double",
+          "type": "number"
+        },
+        "time": {
+          "description": "Elapsed time in the units of the death hazard.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time",
+        "capital",
+        "consumption",
+        "rate",
+        "annuity_rate",
+        "taxes",
+        "inflation",
+        "nominal_rate",
+        "capital_drift",
+        "consumption_drift"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/cohort_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Savings, consumption, cohort weights and equilibrium paths.",
+  "examples": [
+    {
+      "initial": {
+        "assets": [
+          0.0,
+          2.0
+        ],
+        "benefits": 0.0,
+        "capital": 0.666666666667,
+        "clearing_error": -1.11022302463e-16,
+        "consumption": [
+          2.0,
+          6.0
+        ],
+        "contributions": 0.0,
+        "gross_return": 3.0,
+        "income": [
+          3.0,
+          0.0
+        ],
+        "pension": 0.0,
+        "resource_error": 0.0,
+        "resources": [
+          3.0,
+          6.0
+        ],
+        "saving": [
+          1.0,
+          0.0
+        ],
+        "tax": 0.0,
+        "wage": 3.0
+      },
+      "iterations": 1,
+      "kind": "life_cycle",
+      "path": [
+        {
+          "assets": [
+            0.0,
+            2.0
+          ],
+          "benefits": 0.0,
+          "capital": 0.666666666667,
+          "clearing_error": -1.11022302463e-16,
+          "consumption": [
+            2.0,
+            6.0
+          ],
+          "contributions": 0.0,
+          "gross_return": 3.0,
+          "income": [
+            3.0,
+            0.0
+          ],
+          "pension": 0.0,
+          "resource_error": 0.0,
+          "resources": [
+            3.0,
+            6.0
+          ],
+          "saving": [
+            1.0,
+            0.0
+          ],
+          "tax": 0.0,
+          "wage": 3.0
+        }
+      ],
+      "population": [
+        0.666666666667,
+        0.333333333333
+      ],
+      "terminal": {
+        "assets": [
+          0.0,
+          2.0
+        ],
+        "benefits": 0.0,
+        "capital": 0.666666666667,
+        "clearing_error": -1.11022302463e-16,
+        "consumption": [
+          2.0,
+          6.0
+        ],
+        "contributions": 0.0,
+        "gross_return": 3.0,
+        "income": [
+          3.0,
+          0.0
+        ],
+        "pension": 0.0,
+        "resource_error": 0.0,
+        "resources": [
+          3.0,
+          6.0
+        ],
+        "saving": [
+          1.0,
+          0.0
+        ],
+        "tax": 0.0,
+        "wage": 3.0
+      },
+      "terminal_error": 0.0
+    }
+  ],
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "Finite-age equilibrium. Vectors run from entry through death.",
+      "properties": {
+        "initial": {
+          "$ref": "#/$defs/CohortDate",
+          "description": "Steady state before the first reform announcement."
+        },
+        "iterations": {
+          "description": "Number of full backward/forward path sweeps.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "const": "life_cycle",
+          "type": "string"
+        },
+        "path": {
+          "description": "Announced reform path, starting with predetermined assets.",
+          "items": {
+            "$ref": "#/$defs/CohortDate"
+          },
+          "type": "array"
+        },
+        "population": {
+          "description": "Cross-sectional age probabilities for a constant birth flow.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "terminal": {
+          "$ref": "#/$defs/CohortDate",
+          "description": "Steady state at the permanent payroll tax."
+        },
+        "terminal_error": {
+          "description": "Largest final age-asset discrepancy relative to one plus the terminal level.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "population",
+        "initial",
+        "terminal",
+        "path",
+        "terminal_error",
+        "iterations"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Continuous-time local saddle solution around the selected steady state.",
+      "properties": {
+        "eigenvalues": {
+          "description": "Continuous-time eigenvalues in stable then unstable order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "kind": {
+          "const": "youth",
+          "type": "string"
+        },
+        "path": {
+          "description": "Linearized stable path at the requested observation dates.",
+          "items": {
+            "$ref": "#/$defs/YouthDate"
+          },
+          "type": "array"
+        },
+        "roots": {
+          "description": "Stationary capital levels in declared bracket order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "selected": {
+          "description": "Zero-based chosen root.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "slope": {
+          "description": "Consumption loading on a unit initial capital deviation.",
+          "format": "double",
+          "type": "number"
+        },
+        "steady": {
+          "$ref": "#/$defs/YouthDate",
+          "description": "Stationary allocation and policy rates."
+        }
+      },
+      "required": [
+        "kind",
+        "roots",
+        "selected",
+        "steady",
+        "eigenvalues",
+        "slope",
+        "path"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "CohortFit"
+}

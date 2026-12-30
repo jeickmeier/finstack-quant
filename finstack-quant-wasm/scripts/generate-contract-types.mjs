@@ -128,13 +128,13 @@ function withoutRustExamples(value) {
   );
 }
 
-function assertions(value) {
-  if (Array.isArray(value)) return value.map(assertions);
+function assertions(value, fields = false) {
+  if (Array.isArray(value)) return value.map((child) => assertions(child));
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key]) => !ANNOTATIONS.has(key))
-      .map(([key, child]) => [key, assertions(child)])
+      .filter(([key]) => fields || !ANNOTATIONS.has(key))
+      .map(([key, child]) => [key, assertions(child, !fields && key === 'properties')])
   );
 }
 
@@ -177,6 +177,13 @@ function bundle(crate, artifacts, owners) {
     if (!value || typeof value !== 'object') return value;
     const result = {};
     for (const [key, child] of Object.entries(value)) {
+      // A property map can itself contain names such as HankShock.default.
+      if (key === 'properties') {
+        result[key] = Object.fromEntries(
+          Object.entries(child).map(([name, node]) => [name, rewrite(node, rootName)])
+        );
+        continue;
+      }
       // TypeScript has no use for these; json-schema-to-typescript would
       // otherwise infer `X & string` from a string `default` beside a `$ref`.
       if (key === 'title' || key === 'examples' || key === 'default') continue;

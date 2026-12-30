@@ -1,0 +1,171 @@
+{
+  "$defs": {
+    "IoManifest": {
+      "additionalProperties": false,
+      "description": "Verified identity and provenance of one acquired file.",
+      "properties": {
+        "licence": {
+          "description": "Recorded provider licence or terms.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Safe filename within that vintage and year.",
+          "type": "string"
+        },
+        "provider": {
+          "$ref": "#/$defs/IoProvider",
+          "description": "Database and table system."
+        },
+        "release": {
+          "description": "Edition identifier.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Verified SHA-256 digest of the original file.",
+          "type": "string"
+        },
+        "size": {
+          "description": "File size in bytes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "Source URL or local provenance label.",
+          "type": "string"
+        },
+        "year": {
+          "description": "Selected reference year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "provider",
+        "release",
+        "year",
+        "name",
+        "sha256",
+        "size",
+        "source",
+        "licence"
+      ],
+      "type": "object"
+    },
+    "IoProvider": {
+      "description": "Publisher and product system for input-output acquisition.",
+      "oneOf": [
+        {
+          "const": "oecd_icio",
+          "description": "OECD inter-country input-output tables.",
+          "type": "string"
+        },
+        {
+          "const": "wiod",
+          "description": "World Input-Output Database.",
+          "type": "string"
+        },
+        {
+          "const": "exiobase_pxp",
+          "description": "EXIOBASE product-by-product files.",
+          "type": "string"
+        },
+        {
+          "const": "exiobase_ixi",
+          "description": "EXIOBASE industry-by-industry files.",
+          "type": "string"
+        },
+        {
+          "const": "gloria",
+          "description": "Global Resource Input Output Assessment.",
+          "type": "string"
+        }
+      ]
+    },
+    "IoRelease": {
+      "additionalProperties": false,
+      "description": "A catalogue vintage and its available annual coverage.",
+      "properties": {
+        "first_year": {
+          "description": "Earliest covered year, inclusive.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "last_year": {
+          "description": "Latest covered year, including nowcasts where distributed.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "provider": {
+          "$ref": "#/$defs/IoProvider",
+          "description": "Source database and table system."
+        },
+        "release": {
+          "description": "Exact edition identifier.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Provider page for retrieval, access conditions and source terms.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "release",
+        "first_year",
+        "last_year",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/io_catalogue_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Matching input-output releases, verified file identities and cache reuse.",
+  "examples": [
+    {
+      "manifest": [],
+      "releases": [
+        {
+          "first_year": 1995,
+          "last_year": 2020,
+          "provider": "oecd_icio",
+          "release": "2023",
+          "url": "https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html"
+        }
+      ],
+      "reused": []
+    }
+  ],
+  "properties": {
+    "manifest": {
+      "description": "Complete index, including unchanged files from other releases.",
+      "items": {
+        "$ref": "#/$defs/IoManifest"
+      },
+      "type": "array"
+    },
+    "releases": {
+      "description": "Vintages matching all supplied filters, in source and release order.",
+      "items": {
+        "$ref": "#/$defs/IoRelease"
+      },
+      "type": "array"
+    },
+    "reused": {
+      "description": "Names in this request that matched existing entries exactly.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "releases",
+    "manifest",
+    "reused"
+  ],
+  "title": "IoCatalogueFit",
+  "type": "object"
+}

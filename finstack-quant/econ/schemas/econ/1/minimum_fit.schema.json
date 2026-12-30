@@ -1,0 +1,158 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/minimum_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Optimizing levels, objective, multipliers and first-order residuals.",
+  "examples": [
+    {
+      "complementarity": 1.50413015376e-12,
+      "constraint_lower": [],
+      "constraint_upper": [],
+      "constraints": [],
+      "feasibility": 0.0,
+      "interior_iterations": 7,
+      "iterations": 1,
+      "levels": [
+        7.52065076881e-13
+      ],
+      "lower_multipliers": [
+        2.0
+      ],
+      "max_error": 1.50413015376e-12,
+      "objective": 2.0,
+      "stationarity": [
+        -1.59872115546e-14
+      ],
+      "upper_multipliers": [
+        0.0
+      ],
+      "values": [],
+      "variables": [
+        "x"
+      ]
+    }
+  ],
+  "properties": {
+    "complementarity": {
+      "description": "Maximum multiplier-times-gap error.",
+      "format": "double",
+      "type": "number"
+    },
+    "constraint_lower": {
+      "description": "Multipliers on lower nonlinear limits, in constraint order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "constraint_upper": {
+      "description": "Multipliers on upper nonlinear limits, in constraint order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "constraints": {
+      "description": "Nonlinear constraint labels in declaration order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "feasibility": {
+      "description": "Maximum violation of original bounds or constraints.",
+      "format": "double",
+      "type": "number"
+    },
+    "interior_iterations": {
+      "description": "Total interior-point iterations of the quadratic subproblems.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "iterations": {
+      "description": "Number of quadratic subproblems solved.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "levels": {
+      "description": "Candidate optimum in variable units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "lower_multipliers": {
+      "description": "Lower-bound multipliers in variable order, zero for unbounded variables.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "max_error": {
+      "description": "Maximum first-order error in the supplied units.",
+      "format": "double",
+      "type": "number"
+    },
+    "objective": {
+      "description": "Objective evaluated at returned levels.",
+      "format": "double",
+      "type": "number"
+    },
+    "stationarity": {
+      "description": "Gradient of the Lagrangian in variable order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "upper_multipliers": {
+      "description": "Upper-bound multipliers in variable order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "values": {
+      "description": "Original nonlinear expressions at the solution.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "variables": {
+      "description": "Decision names in input order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "variables",
+    "levels",
+    "objective",
+    "lower_multipliers",
+    "upper_multipliers",
+    "constraints",
+    "values",
+    "constraint_lower",
+    "constraint_upper",
+    "stationarity",
+    "feasibility",
+    "complementarity",
+    "max_error",
+    "iterations",
+    "interior_iterations"
+  ],
+  "title": "MinimumFit",
+  "type": "object"
+}

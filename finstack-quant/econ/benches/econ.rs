@@ -9,6 +9,10 @@ mod estimation;
 mod quantile_prediction;
 #[path = "econ/research.rs"]
 mod research;
+#[path = "econ/sparse_io.rs"]
+mod sparse_io;
+#[path = "econ/structural.rs"]
+mod structural;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_econ::{
@@ -290,6 +294,8 @@ criterion_group!(
     empirical::studies,
     estimation::checks,
     quantile_prediction::wide,
-    research::stages
+    research::stages,
+    sparse_io::systems,
+    structural::systems
 );
 criterion_main!(benches);

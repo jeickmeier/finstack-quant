@@ -1,0 +1,335 @@
+{
+  "$defs": {
+    "CollocationResponse": {
+      "additionalProperties": false,
+      "description": "Mean paired response at each date immediately after the transition.",
+      "properties": {
+        "control": {
+          "description": "Shocked minus baseline control means in action units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "escapes": {
+          "description": "Number of simulated states outside bounds, counting both branches.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "states": {
+          "description": "Shocked minus baseline state means, by transition date then state.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "states",
+        "control",
+        "escapes"
+      ],
+      "type": "object"
+    },
+    "Refinement": {
+      "additionalProperties": false,
+      "description": "Residuals and cost of one solved grid, including the initial grid.",
+      "properties": {
+        "added": {
+          "description": "Smolyak index admitted this round. Absent on the initial grid.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "bellman_error": {
+          "description": "Largest absolute off-grid Bellman residual across the probes.",
+          "format": "double",
+          "type": "number"
+        },
+        "euler_error": {
+          "description": "Largest projected control first-order residual on the probes.",
+          "format": "double",
+          "type": "number"
+        },
+        "iterations": {
+          "description": "Accepted damped Newton steps.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nodes": {
+          "description": "Total number of basis functions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residual": {
+          "description": "Maximum nodal Bellman equation error.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "nodes",
+        "iterations",
+        "residual",
+        "bellman_error",
+        "euler_error"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/collocation_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Approximating policy, values, domain checks and solution residuals.",
+  "examples": [
+    {
+      "accurate": true,
+      "bellman_error": 6.66133814775e-16,
+      "bounds": [
+        [
+          -2.0,
+          2.0
+        ]
+      ],
+      "control": "saving",
+      "domain_escapes": 0,
+      "euler_error": 0.0,
+      "history": [
+        {
+          "added": null,
+          "bellman_error": 6.66133814775e-16,
+          "euler_error": 0.0,
+          "iterations": 1,
+          "nodes": 3,
+          "residual": 8.881784197e-16
+        }
+      ],
+      "impulse": null,
+      "nodes": [
+        [
+          2.0
+        ],
+        [
+          0.0
+        ],
+        [
+          -2.0
+        ]
+      ],
+      "policy_coefficients": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "powers": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ],
+      "probe_policy": [
+        0.25
+      ],
+      "probe_values": [
+        0.357142857143
+      ],
+      "quadrature_nodes": 5,
+      "quadrature_variance": 1.0,
+      "residual": 8.881784197e-16,
+      "shocks": [
+        "innovation"
+      ],
+      "states": [
+        "capital"
+      ],
+      "value_coefficients": [
+        2.35714285714,
+        0.0,
+        2.28571428571
+      ]
+    }
+  ],
+  "properties": {
+    "accurate": {
+      "description": "Whether both validation residuals satisfy the requested tolerance.",
+      "type": "boolean"
+    },
+    "bellman_error": {
+      "description": "Maximum absolute Bellman residual on the validation sample.",
+      "format": "double",
+      "type": "number"
+    },
+    "bounds": {
+      "description": "Physical support used to map each state to the unit Chebyshev interval.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "control": {
+      "description": "Policy variable name.",
+      "type": "string"
+    },
+    "domain_escapes": {
+      "description": "Final-grid and probe quadrature transitions outside the approximation domain.\nThe next-state value polynomial was extrapolated at these points.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "euler_error": {
+      "description": "Maximum projected first-order residual on the validation sample.",
+      "format": "double",
+      "type": "number"
+    },
+    "history": {
+      "description": "Per-grid refinement and convergence history.",
+      "items": {
+        "$ref": "#/$defs/Refinement"
+      },
+      "type": "array"
+    },
+    "impulse": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CollocationResponse"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Common-path impulse averages if requested."
+    },
+    "nodes": {
+      "description": "Physical collocation nodes in evaluation order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "policy_coefficients": {
+      "description": "Control interpolant coefficients in the same order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "powers": {
+      "description": "Chebyshev multi-indices in coefficient order.",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "probe_policy": {
+      "description": "Raw interpolated controls at the probes, before any clipping.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "probe_values": {
+      "description": "Interpolated values at caller-supplied probes.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "quadrature_nodes": {
+      "description": "Number of joint normal nodes per state.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "quadrature_variance": {
+      "description": "Variance of a one-dimensional standard normal under the selected rule.",
+      "format": "double",
+      "type": "number"
+    },
+    "residual": {
+      "description": "Maximum absolute Bellman residual on the final grid.",
+      "format": "double",
+      "type": "number"
+    },
+    "shocks": {
+      "description": "Independent innovation labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "states": {
+      "description": "State labels shared by nodes and polynomial powers.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "value_coefficients": {
+      "description": "Value function coefficients on the tensor-product Chebyshev basis.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "states",
+    "control",
+    "shocks",
+    "bounds",
+    "nodes",
+    "powers",
+    "value_coefficients",
+    "policy_coefficients",
+    "probe_values",
+    "probe_policy",
+    "quadrature_variance",
+    "quadrature_nodes",
+    "residual",
+    "bellman_error",
+    "euler_error",
+    "accurate",
+    "domain_escapes",
+    "history"
+  ],
+  "title": "CollocationFit",
+  "type": "object"
+}

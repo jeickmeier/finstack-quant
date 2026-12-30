@@ -1,0 +1,544 @@
+{
+  "$defs": {
+    "BankFit": {
+      "additionalProperties": false,
+      "description": "Quasi-posterior integration and replay diagnostics.",
+      "properties": {
+        "covariance": {
+          "description": "Tapered and regularized target covariance.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "models": {
+          "description": "Model probabilities, loadings and evidence.",
+          "items": {
+            "$ref": "#/$defs/BankWeight"
+          },
+          "type": "array"
+        },
+        "ridge": {
+          "description": "Applied diagonal regularization.",
+          "format": "double",
+          "type": "number"
+        },
+        "samples": {
+          "description": "Sampled zero-based (model,parameter) pairs.",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "models",
+        "covariance",
+        "ridge",
+        "samples"
+      ],
+      "type": "object"
+    },
+    "BankWeight": {
+      "additionalProperties": false,
+      "description": "Marginal and conditional probabilities of one model.",
+      "properties": {
+        "loadings": {
+          "description": "Restricted GLS shock loadings per support point, in loading-column order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "log_evidence": {
+          "description": "Integrated log likelihood including optional independent evidence.",
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "description": "Name of the candidate economy.",
+          "type": "string"
+        },
+        "probabilities": {
+          "description": "Conditional posterior probabilities of the supplied parameter points.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "probability": {
+          "description": "Posterior probability across economies.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "log_evidence",
+        "probability",
+        "probabilities",
+        "loadings"
+      ],
+      "type": "object"
+    },
+    "PolicyHistory": {
+      "additionalProperties": false,
+      "description": "Conditional convolution of recorded innovations with the fitted Wold responses.",
+      "properties": {
+        "baseline": {
+          "description": "Baseline deviations by date then outcome.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "path": {
+          "description": "Alternative deviations by date then outcome.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "baseline",
+        "path"
+      ],
+      "type": "object"
+    },
+    "PolicyMoments": {
+      "additionalProperties": false,
+      "description": "Finite-horizon Wold second moments integrated over paired posterior draws.",
+      "properties": {
+        "baseline": {
+          "description": "Unconditional baseline covariance truncated at the last horizon.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Counterfactual covariance at the same truncation.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "history": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PolicyHistory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Posterior-mean historical and conditional deviations, if supplied."
+        },
+        "sufficiency_error": {
+          "description": "Maximum residual when projecting required shifts on available forecast signals.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "baseline",
+        "covariance"
+      ],
+      "type": "object"
+    },
+    "PolicyPlan": {
+      "additionalProperties": false,
+      "description": "Dated plan update, relative to the previous announced shifts.",
+      "properties": {
+        "consistent": {
+          "description": "Whether no announced choice changed at numerical precision.",
+          "type": "boolean"
+        },
+        "decision": {
+          "description": "Reoptimization period.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "path": {
+          "description": "Updated path including realized outcomes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "description": "Changes since the last decision, by policy direction.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "shifts": {
+          "description": "New policy vector, retaining already implemented shifts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "vintage": {
+          "description": "Information vintage at this decision.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "decision",
+        "vintage",
+        "shifts",
+        "revision",
+        "path",
+        "consistent"
+      ],
+      "type": "object"
+    },
+    "ProjectionRisk": {
+      "additionalProperties": false,
+      "description": "Weighted posterior dispersion at the common policy choice.",
+      "properties": {
+        "conditional_shifts": {
+          "description": "Optimal shifts if each posterior support point were known.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "model_variance": {
+          "description": "Between-economy variance of the conditional mean outcome path.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "parameter_variance": {
+          "description": "Expected within-economy variance of outcomes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "regret": {
+          "description": "Expected squared loss at the common choice minus expected conditional minimum loss.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "regret",
+        "model_variance",
+        "parameter_variance",
+        "conditional_shifts"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/counterfactual_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Policy shifts, paths, implementation errors and optional risk and model-bank results.",
+  "examples": [
+    {
+      "active_lower": [],
+      "active_upper": [],
+      "bank": null,
+      "baseline_loss": 5.0,
+      "dates": [
+        1,
+        2
+      ],
+      "decision": 0,
+      "errors": [
+        -0.5,
+        0.5
+      ],
+      "exact": false,
+      "instruments": [
+        "rate"
+      ],
+      "loss": 0.5,
+      "lower": null,
+      "moments": null,
+      "outcomes": [
+        "gap"
+      ],
+      "path": [
+        -0.5,
+        0.5
+      ],
+      "plans": [],
+      "rank": 1,
+      "responses": [
+        [
+          1.0
+        ],
+        [
+          1.0
+        ]
+      ],
+      "shifts": [
+        -1.5
+      ],
+      "spanning_error": null,
+      "uncertainty": null,
+      "units": [
+        "pp"
+      ],
+      "upper": null,
+      "vintage": 0
+    }
+  ],
+  "properties": {
+    "active_lower": {
+      "description": "Zero-based binding floor indices.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "active_upper": {
+      "description": "Zero-based binding cap indices.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "bank": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BankFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Model-selection diagnostics."
+    },
+    "baseline_loss": {
+      "description": "Expected loss without the intervention.",
+      "format": "double",
+      "type": "number"
+    },
+    "dates": {
+      "description": "Row block dates in caller order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "decision": {
+      "description": "As-of decision date.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "errors": {
+      "description": "Signed equation discrepancies, stacked by posterior support point.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "exact": {
+      "description": "Whether all requested target equations are attained to numerical tolerance.",
+      "type": "boolean"
+    },
+    "instruments": {
+      "description": "Column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "loss": {
+      "description": "Expected quadratic loss under the chosen intervention.",
+      "format": "double",
+      "type": "number"
+    },
+    "lower": {
+      "description": "Lower endpoint of the conditional path for the signed response box.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "moments": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PolicyMoments"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Wold second moments and forecast information diagnostics."
+    },
+    "outcomes": {
+      "description": "Outcome order per date.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "path": {
+      "description": "Probability-weighted counterfactual path.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "plans": {
+      "description": "Subsequent policy decisions.",
+      "items": {
+        "$ref": "#/$defs/PolicyPlan"
+      },
+      "type": "array"
+    },
+    "rank": {
+      "description": "Numerical rank of the weighted implementation matrix.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "responses": {
+      "description": "Reference unit responses after any anticipation transformation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "shifts": {
+      "description": "Optimal, rule-implied or conditionally fixed instrument shifts.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "spanning_error": {
+      "description": "Maximum residual of the supplied direction menu against the reference span.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "uncertainty": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProjectionRisk"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Parameter and model uncertainty, if evaluated."
+    },
+    "units": {
+      "description": "Shift units per column.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "upper": {
+      "description": "Corresponding upper endpoint.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "vintage": {
+      "description": "Latest input vintage.",
+      "format": "int32",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "decision",
+    "vintage",
+    "dates",
+    "outcomes",
+    "instruments",
+    "units",
+    "shifts",
+    "path",
+    "responses",
+    "baseline_loss",
+    "loss",
+    "rank",
+    "errors",
+    "exact",
+    "active_lower",
+    "active_upper",
+    "plans"
+  ],
+  "title": "CounterfactualFit",
+  "type": "object"
+}

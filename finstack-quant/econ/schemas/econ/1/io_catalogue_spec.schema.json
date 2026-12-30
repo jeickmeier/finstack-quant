@@ -1,0 +1,193 @@
+{
+  "$defs": {
+    "IoFile": {
+      "additionalProperties": false,
+      "description": "An externally acquired, unmodified file with independent digest pin.",
+      "properties": {
+        "bytes": {
+          "description": "Original nonempty file bytes, compressed if acquired as an archive.",
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "licence": {
+          "description": "Applicable licence or provider terms identifier.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Single filename without directory components.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Expected 64-character lowercase hexadecimal SHA-256.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Original download URL or offline source identifier.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "bytes",
+        "sha256",
+        "source",
+        "licence"
+      ],
+      "type": "object"
+    },
+    "IoManifest": {
+      "additionalProperties": false,
+      "description": "Verified identity and provenance of one acquired file.",
+      "properties": {
+        "licence": {
+          "description": "Recorded provider licence or terms.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Safe filename within that vintage and year.",
+          "type": "string"
+        },
+        "provider": {
+          "$ref": "#/$defs/IoProvider",
+          "description": "Database and table system."
+        },
+        "release": {
+          "description": "Edition identifier.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Verified SHA-256 digest of the original file.",
+          "type": "string"
+        },
+        "size": {
+          "description": "File size in bytes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "Source URL or local provenance label.",
+          "type": "string"
+        },
+        "year": {
+          "description": "Selected reference year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "provider",
+        "release",
+        "year",
+        "name",
+        "sha256",
+        "size",
+        "source",
+        "licence"
+      ],
+      "type": "object"
+    },
+    "IoProvider": {
+      "description": "Publisher and product system for input-output acquisition.",
+      "oneOf": [
+        {
+          "const": "oecd_icio",
+          "description": "OECD inter-country input-output tables.",
+          "type": "string"
+        },
+        {
+          "const": "wiod",
+          "description": "World Input-Output Database.",
+          "type": "string"
+        },
+        {
+          "const": "exiobase_pxp",
+          "description": "EXIOBASE product-by-product files.",
+          "type": "string"
+        },
+        {
+          "const": "exiobase_ixi",
+          "description": "EXIOBASE industry-by-industry files.",
+          "type": "string"
+        },
+        {
+          "const": "gloria",
+          "description": "Global Resource Input Output Assessment.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/io_catalogue_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Database filters, incoming files, digest pins and prior cache entries.",
+  "examples": [
+    {
+      "cache": [],
+      "files": [],
+      "provider": "oecd_icio",
+      "release": "2023",
+      "replace": false,
+      "year": 2020
+    }
+  ],
+  "properties": {
+    "cache": {
+      "description": "Existing entries keyed by provider, release, year and name.",
+      "items": {
+        "$ref": "#/$defs/IoManifest"
+      },
+      "type": "array"
+    },
+    "files": {
+      "description": "New files to verify. Supply all three filters when nonempty.",
+      "items": {
+        "$ref": "#/$defs/IoFile"
+      },
+      "type": "array"
+    },
+    "provider": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IoProvider"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional provider or product system."
+    },
+    "release": {
+      "description": "Optional exact release identifier.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "replace": {
+      "description": "Allow overwriting changed content or provenance in a cache slot.",
+      "type": "boolean"
+    },
+    "year": {
+      "description": "Optional reference year within a release.",
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "files",
+    "cache",
+    "replace"
+  ],
+  "title": "IoCatalogueSpec",
+  "type": "object"
+}

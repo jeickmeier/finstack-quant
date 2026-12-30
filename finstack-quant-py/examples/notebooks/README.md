@@ -448,9 +448,15 @@ operation to the notebook that uses it.
 | [`08_econometrics/selection_and_rotation`](08_econometrics/selection_and_rotation.ipynb) | Test whether a ranking could have been traded |
 | [`08_econometrics/vintage_forecast`](08_econometrics/vintage_forecast.ipynb) | Nowcast a monthly figure as the releases arrive |
 | [`08_econometrics/macro_releases`](08_econometrics/macro_releases.ipynb) | Read the economy from early releases, and its effect on spreads |
+| [`08_econometrics/empirical_methods`](08_econometrics/empirical_methods.ipynb) | Choose an estimator for empirical research |
+| [`08_econometrics/time_series`](08_econometrics/time_series.ipynb) | Compare a direct forecast with a structural system |
+| [`08_econometrics/latent_states`](08_econometrics/latent_states.ipynb) | Explain a change in the quarterly growth nowcast |
 | [`08_econometrics/instrumental_variables`](08_econometrics/instrumental_variables.ipynb) | Separate the effect of credit from the borrower's prospects |
 | [`08_econometrics/policy_effects`](08_econometrics/policy_effects.ipynb) | Measure a policy's effect when it starts at different times or at a cutoff |
 | [`08_econometrics/sector_scenarios`](08_econometrics/sector_scenarios.ipynb) | Trace a demand shock through a supply chain to one borrower's decision |
+| [`08_econometrics/production_networks`](08_econometrics/production_networks.ipynb) | Follow an order across borders and measure the extra emissions |
+| [`08_econometrics/monetary_policy`](08_econometrics/monetary_policy.ipynb) | Estimate a policy rule, impose a rate floor and study household saving |
+| [`08_econometrics/structural_methods`](08_econometrics/structural_methods.ipynb) | Infer persistence from a shock and assess household saving and capital forecasts |
 
 ### Reporting
 

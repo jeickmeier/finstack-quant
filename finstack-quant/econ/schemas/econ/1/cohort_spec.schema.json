@@ -1,0 +1,303 @@
+{
+  "$defs": {
+    "LifeCycleSpec": {
+      "additionalProperties": false,
+      "description": "Deterministic finite-age CRRA economy with no borrowing or bequests.",
+      "properties": {
+        "capital_bounds": {
+          "description": "Positive lower and upper per-capita capital bracket for both steady states.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "capital_share": {
+          "description": "Cobb-Douglas capital exponent in (0, 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "depreciation": {
+          "description": "Per-period physical depreciation fraction in [0, 1].",
+          "format": "double",
+          "type": "number"
+        },
+        "discount": {
+          "description": "One-period subjective discount factor in (0, 1].",
+          "format": "double",
+          "type": "number"
+        },
+        "efficiency": {
+          "description": "Positive labor efficiencies before retirement. Length is the first retired age index.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initial_tax": {
+          "description": "Payroll tax before reform in [0, 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "max_iterations": {
+          "description": "Evaluation limit per stationary root and per reform path.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "productivity": {
+          "description": "Positive output productivity in units of the consumption good.",
+          "format": "double",
+          "type": "number"
+        },
+        "risk_aversion": {
+          "description": "Positive coefficient of relative risk aversion.",
+          "format": "double",
+          "type": "number"
+        },
+        "survival": {
+          "description": "Conditional survival to next age, positive through the penultimate age and zero at death.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "taxes": {
+          "description": "Announced tax fractions in [0, 1), starting now. The last persists permanently.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "terminal_tolerance": {
+          "description": "Positive upper bound on relative final cohort asset errors, at most 0.1.",
+          "format": "double",
+          "type": "number"
+        },
+        "tolerance": {
+          "description": "Bound on absolute and relative capital gaps and relative aggregate\nresource errors, in [1e-14, 1e-4].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "discount",
+        "risk_aversion",
+        "survival",
+        "efficiency",
+        "productivity",
+        "capital_share",
+        "depreciation",
+        "initial_tax",
+        "taxes",
+        "capital_bounds",
+        "tolerance",
+        "terminal_tolerance",
+        "max_iterations"
+      ],
+      "type": "object"
+    },
+    "YouthSpec": {
+      "additionalProperties": false,
+      "description": "Log-utility perpetual youth, unit aggregate labor and Cobb-Douglas output.",
+      "properties": {
+        "brackets": {
+          "description": "Ordered disjoint positive capital brackets with positive available\nconsumption, one sign change or exact endpoint per candidate.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "capital_share": {
+          "description": "Capital income fraction strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "debt": {
+          "description": "Nonnegative real public debt per capita, rolled at the riskless rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "depreciation": {
+          "description": "Nonnegative instantaneous physical depreciation rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "discount": {
+          "description": "Positive instantaneous subjective discount rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "feedback": {
+          "description": "Active Taylor response to inflation deviations, strictly above one.",
+          "format": "double",
+          "type": "number"
+        },
+        "inflation_target": {
+          "description": "Target instantaneous log inflation rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "initial_capital": {
+          "description": "Positive predetermined capital at time zero.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_iterations": {
+          "description": "Positive evaluation limit for each bracket.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mortality": {
+          "description": "Nonnegative constant death hazard paid to survivors as an annuity premium.",
+          "format": "double",
+          "type": "number"
+        },
+        "policy": {
+          "description": "Additive nominal policy shifts at observation times, in rate units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "productivity": {
+          "description": "Positive total factor productivity.",
+          "format": "double",
+          "type": "number"
+        },
+        "root": {
+          "description": "Zero-based bracket to use. Required when more than one is provided.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "spending": {
+          "description": "Nonnegative government consumption per unit time, financed by lump-sum taxes.",
+          "format": "double",
+          "type": "number"
+        },
+        "times": {
+          "description": "Strictly increasing nonnegative times to sample the stable mode.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "tolerance": {
+          "description": "Absolute stationary Euler residual bound per unit of consumption in [1e-14, 1e-4].",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "discount",
+        "mortality",
+        "productivity",
+        "capital_share",
+        "depreciation",
+        "debt",
+        "spending",
+        "brackets",
+        "initial_capital",
+        "times",
+        "inflation_target",
+        "feedback",
+        "policy",
+        "tolerance",
+        "max_iterations"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/cohort_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Cohort or perpetual youth preferences, survival, retirement and policy settings.",
+  "examples": [
+    {
+      "economy": {
+        "capital_bounds": [
+          0.333333333333,
+          1.0
+        ],
+        "capital_share": 0.5,
+        "depreciation": 1.0,
+        "discount": 1.0,
+        "efficiency": [
+          1.0
+        ],
+        "initial_tax": 0.0,
+        "max_iterations": 100,
+        "productivity": 6.0,
+        "risk_aversion": 1.0,
+        "survival": [
+          0.5,
+          0.0
+        ],
+        "taxes": [
+          0.0
+        ],
+        "terminal_tolerance": 1e-7,
+        "tolerance": 1e-11
+      },
+      "kind": "life_cycle"
+    }
+  ],
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "Finite lives, annuitized saving and payroll-financed pensions.",
+      "properties": {
+        "economy": {
+          "$ref": "#/$defs/LifeCycleSpec",
+          "description": "Preferences, survival and policy path in one-period units."
+        },
+        "kind": {
+          "const": "life_cycle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "economy"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Blanchard perpetual youth with a constant death intensity.",
+      "properties": {
+        "economy": {
+          "$ref": "#/$defs/YouthSpec",
+          "description": "Continuous-time endowments, debt and nominal policy."
+        },
+        "kind": {
+          "const": "youth",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "economy"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "CohortSpec"
+}

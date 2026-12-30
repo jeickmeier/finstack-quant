@@ -14,6 +14,10 @@ The [latent model evidence](2026-12-29-stage10.md) covers the state, volatility,
 factor and nowcast controls and records the release-by-release growth comparison.
 The [combined replay](2026-12-29-stage8-10.md) records expanded Julia,
 R, Chrome, Node and Python results with reproduction commands.
+The [production studies](2026-12-29-production.md) cover sector and
+regional accounts, source files, network equilibrium and distortions.
+The [structural studies](2026-12-30-structural.md) cover model declarations,
+policy estimation, households, information and counterfactuals.
 See the [method records](../../../../docs/decisions/financial/econ/README.md)
 and [published references](../../../../docs/REFERENCES.md#econometrics).
 
@@ -368,10 +372,15 @@ first-stage interval containing zero.
 | S9.4/9.6 D054 D059 D060 D061 E053 E055 E061 E062 | [`var`](../series/var.rs) | `var.json` uses QR, ANOVA and companion powers. ML divisor, Cholesky impact at 0, forecasts from 1, shares through h−1, reconstruction and exclusion tests. | Conditional forecasts and other shock orderings |
 | S10.1 D082 E086 | [`kalman`](../series/state_space.rs) | R joint Gaussian conditioning in `kalman.json` checks fixed first-date prior, missing cells, an exact linear combination, likelihood, filtered and smoothed moments and forecasts. | Diffuse initialization |
 | S10.2 D084 E085 | [`arima`](../series/arima.rs) | R CSS in `arima.json` conditions on p rows after differencing, earlier shocks zero. QR checks common-row AR selection. Level forecasts exclude parameter risk. | Exact likelihood |
-| S11.1 D110 D111 D112 E001 E003 | [`leontief`](../macro_econ/input_output.rs) | Hand tables and `io.json` check demand and price systems, extraction and a fourth household account. Unbalanced accounts fail. | Independent sector package |
-| S11.2 D113 E002 | [`balance`](../macro_econ/balance.rs) | Hand margins, structural zeros and the [independent R solver](io.R) in `io.json`. Default RAS, tolerance 1e−10 and 1,000 sweeps. Signed flows require GRAS. | Near-infeasible support |
-| S11.2 D114 E002 | [`decompose`](../macro_econ/balance.rs) | Hand polar paths and [R four-factor identities](io.R) in `io.json` with permuted sectors. Additive by default. Multiplicative paths require positive output and unsplit demand. | Independent destination switches |
-| S12.1/12.2 D124 E029 E031 | [`equilibrium`](../macro_econ/structural.rs) | Hand geometric response and R stacked solves in `structural.json`. Backward linear subset, steady-state start if omitted, unit impact counts in H. Unstable roots fail. | Forward-looking systems |
+| S11.1 D110 D111 D112 E001 E003 | [`leontief`](../macro_econ/input_output.rs) | Hand tables and `io.json` check demand and price systems, extraction and a fourth household account. Unbalanced accounts fail. | [National](national.md) and [Julia](julia/io.md) controls distinguish household and concentration conventions. Other closures remain open. |
+| S11.2 D113 E002 | [`balance`](../macro_econ/balance.rs) | Hand margins, structural zeros and the [independent R solver](io.R) in `io.json`. Default RAS, tolerance 1e−10 and 1,000 sweeps. Signed flows require GRAS. | [Near-infeasible support](national.md) covered for single margins and disconnected blocks. General support feasibility remains iterative. |
+| S11.2 D114 E002 | [`decompose`](../macro_econ/balance.rs) | Hand polar paths and [R four-factor identities](io.R) in `io.json` with permuted sectors. Additive by default. Multiplicative paths require positive output and unsplit demand. | [Isolated destination switch](national.md) checked. Further switching orders remain open. |
+| S11.3 D115 D116 E004 E006 | [regional](regional.md), [footprint](footprint.md), [sparse_io](sparse_io.md) | Bilateral trade, extraction, emissions, physical decomposition and selected demand and price solves. | Large integrated regional datasets |
+| S11.4 D117 E005 | [value_chain](value_chain.md) | Nine terms, returning flows, sector reconciliation and absent ratios at zero exports. | Published trade tables |
+| S11.5 D118 E009 X004 X005 | [read_io and inspect_io](io_reader.md), [io_catalogue](providers.md) | Original text, ZIP and workbook controls, vintage layouts and file integrity. | [Release coverage](official_io.md), [2020 ICIO](oecd_2020.md) and [WIOD](wiod.md) |
+| S11.6 D119 E007 | [network_equilibrium](network_equilibrium.md) | CES price and wage clearing, two price solvers and independent R calculations. | Additional calibrations |
+| S11.7 D120 D121 E008 | [incidence](incidence.md) | Directional and full curvature, distortion and [competitive benchmark](2026-12-29-production.md). | [Julia distortion convention](julia/io.md) |
+| S12.1/12.2 D124 E029 E031 | [`equilibrium`](../macro_econ/structural.rs) | Hand geometric response and R stacked solves in `structural.json`. Backward linear subset, steady-state start if omitted, unit impact counts in H. Unstable roots fail. | [Forward-looking systems](2026-12-30-structural.md) |
 | S12.5 D130 E031 | [`bellman`](../macro_econ/bellman.rs) | Value and policy iteration checked against [R policy enumeration](structural.R) in `structural.json`, including 12 policies with discount 0.995. First feasible maximizer wins ties. | Nearly tied policies |
 | S13.1 D156 E102 | [`transform`](../series/transform.rs) | Hand definitions and R comparisons for codes 1–7 in `series.json`. Code 7 differences decimal growth. Codes 4–7 reject nonpositive levels. | Vintage-specific samples |
 | S13.1 D156 E102 | [`inverse_transform`](../series/transform.rs) | Original-level anchors in chronological order, omitted from output. Counts 0, 1, 2, 0, 1, 2, 2. Wrong counts fail. | Long held-out paths |

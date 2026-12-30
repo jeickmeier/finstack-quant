@@ -1,0 +1,253 @@
+{
+  "$defs": {
+    "ContinuousMarket": {
+      "description": "Asset price closure in continuous time.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Partial equilibrium, with income and interest paid continuously.",
+          "properties": {
+            "kind": {
+              "const": "fixed",
+              "type": "string"
+            },
+            "rate": {
+              "description": "Net real asset return per time unit.",
+              "format": "double",
+              "type": "number"
+            },
+            "wage": {
+              "description": "Positive wage per efficiency unit.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "rate",
+            "wage"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Cobb-Douglas production financed by both types of saving.",
+          "properties": {
+            "capital_bounds": {
+              "description": "Positive bracket for stationary per-capita capital demand.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "capital_share": {
+              "description": "Capital exponent in (0, 1).",
+              "format": "double",
+              "type": "number"
+            },
+            "depreciation": {
+              "description": "Nonnegative capital depreciation intensity.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "production",
+              "type": "string"
+            },
+            "productivity": {
+              "description": "Positive flow productivity.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "productivity",
+            "capital_share",
+            "depreciation",
+            "capital_bounds"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "IlliquidGrid": {
+      "additionalProperties": false,
+      "description": "Illiquid holdings pay their return as liquid dividends.",
+      "properties": {
+        "assets": {
+          "description": "Increasing holdings starting at zero with at least two nodes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cost": {
+          "description": "Nonnegative coefficient on half the squared transfer rate in liquid costs.",
+          "format": "double",
+          "type": "number"
+        },
+        "liquidity_fee": {
+          "description": "Nonnegative liquid holding cost per unit of positive assets per time unit.",
+          "format": "double",
+          "type": "number"
+        },
+        "transfers": {
+          "description": "Increasing menu of transfer rates from liquid to illiquid wealth,\nincluding withdrawal, inaction and deposit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "assets",
+        "transfers",
+        "cost",
+        "liquidity_fee"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/continuous_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Continuous-time preferences, asset grids, transition intensities and prices.",
+  "examples": [
+    {
+      "assets": [
+        1.0,
+        2.0,
+        3.0
+      ],
+      "boundary_tolerance": 1e-6,
+      "discount": 2.0,
+      "generator": [
+        [
+          -2.0,
+          2.0
+        ],
+        [
+          1.0,
+          -1.0
+        ]
+      ],
+      "illiquid": null,
+      "income": [
+        1.0,
+        1.0
+      ],
+      "market": {
+        "capital_bounds": [
+          0.5,
+          1.5
+        ],
+        "capital_share": 0.5,
+        "depreciation": 0.0,
+        "kind": "production",
+        "productivity": 1.0
+      },
+      "max_iterations": 100,
+      "shocks": [],
+      "step": 1.0,
+      "tolerance": 1e-10
+    }
+  ],
+  "properties": {
+    "assets": {
+      "description": "Increasing liquid grid in consumption units, first node is the borrowing limit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "boundary_tolerance": {
+      "description": "Maximum ceiling probability and terminal L1 mass discrepancy in (0, 0.1].",
+      "format": "double",
+      "type": "number"
+    },
+    "discount": {
+      "description": "Positive instantaneous subjective discount rate.",
+      "format": "double",
+      "type": "number"
+    },
+    "generator": {
+      "description": "Row generator with nonnegative off-diagonal intensities and zero row sums.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "illiquid": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IlliquidGrid"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional second asset and costly transfer menu."
+    },
+    "income": {
+      "description": "Positive labor efficiencies in generator order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "market": {
+      "$ref": "#/$defs/ContinuousMarket",
+      "description": "Fixed prices or endogenous wage and return."
+    },
+    "max_iterations": {
+      "description": "Positive limit per policy iteration, root and transition solve.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "shocks": {
+      "default": [],
+      "description": "Temporary positive productivity multipliers by interval under production.\nBeyond the last interval productivity returns to its stationary level.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "step": {
+      "description": "Positive interval length in time units.",
+      "format": "double",
+      "type": "number"
+    },
+    "tolerance": {
+      "description": "Absolute equation and market tolerance in [1e-14, 1e-4].",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "assets",
+    "income",
+    "generator",
+    "discount",
+    "market",
+    "step",
+    "tolerance",
+    "boundary_tolerance",
+    "max_iterations"
+  ],
+  "title": "ContinuousSpec",
+  "type": "object"
+}

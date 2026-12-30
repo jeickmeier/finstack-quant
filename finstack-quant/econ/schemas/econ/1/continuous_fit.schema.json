@@ -1,0 +1,326 @@
+{
+  "$defs": {
+    "ContinuousDate": {
+      "additionalProperties": false,
+      "description": "Policy at the beginning of an interval and population entering that interval.",
+      "properties": {
+        "boundary_flux": {
+          "description": "Outward probability flow per unit time across all asset boundaries.",
+          "format": "double",
+          "type": "number"
+        },
+        "capital": {
+          "description": "Aggregate net liquid plus illiquid wealth.",
+          "format": "double",
+          "type": "number"
+        },
+        "ceiling_mass": {
+          "description": "Probability on either upper truncation boundary.",
+          "format": "double",
+          "type": "number"
+        },
+        "clearing_error": {
+          "description": "Wealth supplied less producer capital demand, absent at fixed prices.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "consumption": {
+          "description": "Consumption flow by node.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "consumption_mean": {
+          "description": "Mean consumption flow.",
+          "format": "double",
+          "type": "number"
+        },
+        "density": {
+          "description": "Probability density with respect to the reported grid weights.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "drift": {
+          "description": "Liquid saving rates net of transfers and costs.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "hand_to_mouth": {
+          "description": "Fraction at the liquid borrowing constraint.",
+          "format": "double",
+          "type": "number"
+        },
+        "hjb_error": {
+          "description": "Maximum absolute discrete Hamilton-Jacobi-Bellman residual.",
+          "format": "double",
+          "type": "number"
+        },
+        "income_mass": {
+          "description": "Marginal probabilities by income state.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Number of policy evaluations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kfe_error": {
+          "description": "Maximum absolute forward equation residual on cell probabilities.",
+          "format": "double",
+          "type": "number"
+        },
+        "mass": {
+          "description": "Probability per node, distinct from density on irregular grids.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "rate": {
+          "description": "Net real return before liquid holding costs.",
+          "format": "double",
+          "type": "number"
+        },
+        "transfers": {
+          "description": "Signed illiquid deposits by node, zero without a second asset.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "value": {
+          "description": "Expected discounted lifetime utility by node.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "wage": {
+          "description": "Wage per labor efficiency unit.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rate",
+        "wage",
+        "value",
+        "consumption",
+        "drift",
+        "transfers",
+        "mass",
+        "density",
+        "income_mass",
+        "capital",
+        "consumption_mean",
+        "hand_to_mouth",
+        "ceiling_mass",
+        "boundary_flux",
+        "hjb_error",
+        "kfe_error",
+        "iterations"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/continuous_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Upwind policies, invariant masses and flow diagnostics.",
+  "examples": [
+    {
+      "assets": [
+        1.0,
+        2.0,
+        3.0
+      ],
+      "illiquid_assets": [
+        0.0
+      ],
+      "income": [
+        1.0,
+        1.0
+      ],
+      "iterations": 0,
+      "path": [],
+      "stationary": {
+        "boundary_flux": 0.0,
+        "capital": 1.0,
+        "ceiling_mass": 0.0,
+        "clearing_error": 0.0,
+        "consumption": [
+          1.0,
+          3.18096608664,
+          5.09744689691,
+          1.0,
+          3.18096608664,
+          5.09744689691
+        ],
+        "consumption_mean": 1.0,
+        "density": [
+          0.666666666667,
+          0.0,
+          0.0,
+          1.33333333333,
+          0.0,
+          0.0
+        ],
+        "drift": [
+          0.0,
+          -1.68096608664,
+          -3.09744689691,
+          0.0,
+          -1.68096608664,
+          -3.09744689691
+        ],
+        "hand_to_mouth": 1.0,
+        "hjb_error": 2.22044604925e-16,
+        "income_mass": [
+          0.333333333333,
+          0.666666666667
+        ],
+        "iterations": 4,
+        "kfe_error": 0.0,
+        "mass": [
+          0.333333333333,
+          0.0,
+          0.0,
+          0.666666666667,
+          0.0,
+          0.0
+        ],
+        "rate": 0.5,
+        "transfers": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "value": [
+          0.0,
+          0.314369902968,
+          0.510546542023,
+          0.0,
+          0.314369902968,
+          0.510546542023
+        ],
+        "wage": 0.5
+      },
+      "terminal_error": 0.0,
+      "terminal_mass": [
+        0.333333333333,
+        0.0,
+        0.0,
+        0.666666666667,
+        0.0,
+        0.0
+      ],
+      "weights": [
+        0.5,
+        1.0,
+        0.5,
+        0.5,
+        1.0,
+        0.5
+      ]
+    }
+  ],
+  "properties": {
+    "assets": {
+      "description": "Liquid holdings in ascending order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "illiquid_assets": {
+      "description": "Illiquid holdings, a single zero for a one-asset problem.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "income": {
+      "description": "Labor efficiencies in generator order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of complete transition sweeps, zero for a stationary request.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "path": {
+      "description": "Response in chronological order, one record per requested interval.",
+      "items": {
+        "$ref": "#/$defs/ContinuousDate"
+      },
+      "type": "array"
+    },
+    "stationary": {
+      "$ref": "#/$defs/ContinuousDate",
+      "description": "Invariant allocation at baseline productivity."
+    },
+    "terminal_error": {
+      "description": "L1 distance of terminal mass from the baseline invariant law.",
+      "format": "double",
+      "type": "number"
+    },
+    "terminal_mass": {
+      "description": "Population immediately after the last interval.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "description": "Product of finite-volume cell widths at each state.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "assets",
+    "illiquid_assets",
+    "income",
+    "weights",
+    "stationary",
+    "path",
+    "terminal_mass",
+    "terminal_error",
+    "iterations"
+  ],
+  "title": "ContinuousFit",
+  "type": "object"
+}

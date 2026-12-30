@@ -42,7 +42,7 @@ pub(crate) fn stationary_covariance(
             if residual.amax() <= 1e-10 * p.amax().max(q.amax())
                 && residual.iter().all(|v| v.is_finite())
             {
-                validate_covariance_matrix(p.as_slice(), k)?;
+                crate::series::state_space::checked_projection(&mut p)?;
                 return Ok(p.as_slice().to_vec());
             }
         }

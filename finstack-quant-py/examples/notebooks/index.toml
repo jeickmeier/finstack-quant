@@ -291,6 +291,9 @@ notebooks = [
   "08_econometrics/instrumental_variables",
   "08_econometrics/policy_effects",
   "08_econometrics/sector_scenarios",
+  "08_econometrics/production_networks",
+  "08_econometrics/monetary_policy",
+  "08_econometrics/structural_methods",
 ]
 
 [[level]]

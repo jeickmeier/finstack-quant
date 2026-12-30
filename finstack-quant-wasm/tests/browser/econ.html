@@ -28,11 +28,14 @@
         const concurrent = await Promise.all([replay(), replay()]);
         for (const { result } of concurrent) {
           if (JSON.stringify(result) !== JSON.stringify(single.result))
-            throw new Error('Worker count changed forecast or posterior summary');
+            throw new Error(
+              'Worker count changed monetary paths, particle fits or vintage results'
+            );
         }
-        results.textContent = `Vintage workers passed in ${single.ms} ms (${single.bytes} WASM bytes)\n`;
+        results.textContent = `Vintage and structural workers passed in ${single.ms} ms (${single.bytes} WASM bytes)\n`;
         const { default: init, econ } = await import('../../index.js');
         const { econCases } = await import('../facade/econ_cases.mjs');
+        const { checkIoFiles } = await import('../facade/econ_io.mjs');
         const { boundedDraws } = await import('../facade/econ_dated.mjs');
         const { financeCases } = await import('../facade/econ_finance.mjs');
         const { memory } = await init();
@@ -40,6 +43,12 @@
         const initial = memory.buffer.byteLength;
         boundedDraws(econ, memory);
         results.textContent += 'Draw batch memory check passed\n';
+        await checkIoFiles(econ, async (url) => {
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`Cannot load ${url} (HTTP ${response.status})`);
+          return new Uint8Array(await response.arrayBuffer());
+        });
+        results.textContent += 'ZIP, XLSX and XLS input-output studies passed\n';
         const cases = [...Object.entries(econCases), ...Object.entries(financeCases)];
         for (const [name, check] of cases) {
           results.textContent += `${name} … `;
@@ -51,7 +60,7 @@
         summary.textContent =
           `${cases.length} facade cases passed in ${elapsed} ms, including draw preflight.\n` +
           `WASM capacity grew from ${initial} to ${memory.buffer.byteLength} bytes.\n` +
-          'One worker and two concurrent workers returned identical results.';
+          'One worker and two concurrent workers returned identical monetary, particle and vintage results.';
         results.dataset.status = 'passed';
       } catch (error) {
         summary.textContent = 'Econ checks failed';

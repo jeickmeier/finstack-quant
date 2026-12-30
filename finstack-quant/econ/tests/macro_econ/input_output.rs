@@ -1,6 +1,6 @@
 //! Analytic checks for demand, cost pass-through and sectoral linkages.
 use finstack_quant_econ::{
-    BalanceMethod, BalanceSpec, DecompositionSpec, Extraction, ExtractionMode, IoFit,
+    BalanceMethod, BalanceSpec, DecompositionSpec, Extraction, ExtractionMode, IoFit, IoMetadata,
     IoMultipliers, IoSpec, Linkage, balance, decompose, leontief,
 };
 use finstack_quant_test_utils::golden::load_suite_from_str;
@@ -106,13 +106,15 @@ fn matches_r_direct_demand_price_and_household_solves() {
     close(&fit.output_change, &expected.output_change);
     close(&fit.leontief_price_change, &expected.leontief_price_change);
     close(&fit.ghosh_value_change, &expected.ghosh_value_change);
-    let dual: Vec<_> = fit
-        .output
-        .iter()
-        .zip(&fit.leontief_price_change)
-        .map(|(x, p)| x * p)
-        .collect();
-    close(&fit.ghosh_value_change, &dual);
+    // Direct R solve of (I - B) dp = cost + tax, documented in national.md.
+    close(
+        &fit.ghosh_price_change,
+        &[
+            0.06280886627906976,
+            0.000_333_696_705_426_355_9,
+            0.03655220445736434,
+        ],
+    );
     for (actual, target) in [
         (fit.open, expected.open),
         (fit.closed.unwrap(), expected.closed),
@@ -162,6 +164,7 @@ fn asymmetric_network_shocks_and_linkages() {
     close(&result.output_change, &[10., 2.]);
     close(&result.value_added_change, &[6., 1.8]);
     close(&result.leontief_price_change, &[0.10, 0.01]);
+    close(&result.ghosh_price_change, &[0.10, 0.04]);
     close(&result.ghosh_value_change, &[10.0, 0.5]);
     close(
         &result.leontief_inverse[1],
@@ -183,6 +186,15 @@ fn asymmetric_network_shocks_and_linkages() {
         &result.network.backward,
         &[1.1428571428571428, 0.8571428571428571],
     );
+    close(
+        &result.network.domar_weights,
+        &[0.9523809523809523, 0.47619047619047616],
+    );
+    close(&[result.network.domar_concentration], &[1.1337868480725624]);
+    close(
+        &result.network.downstreamness,
+        &[1.5384615384615385, 1.153846153846154],
+    );
     close(&[result.network.concentration], &[0.5555555555555556]);
     assert_eq!(
         result.network.classification,
@@ -197,6 +209,66 @@ fn asymmetric_network_shocks_and_linkages() {
         serde_json::from_str::<IoFit>(&serde_json::to_string(&result).unwrap()).unwrap(),
         result
     );
+}
+
+#[test]
+fn cross_block_demand_and_price_run_in_opposite_directions() {
+    // Only the first sector supplies the last. All 33 gross outputs are 100.
+    let mut spec = IoSpec {
+        sectors: (0..33).map(|i| format!("industry_{i}")).collect(),
+        transactions: vec![vec![0.; 33]; 33],
+        final_demand: vec![100.; 33],
+        named_demand_shock: Some(BTreeMap::from([("industry_32".into(), 10.)])),
+        ..IoSpec::default()
+    };
+    spec.transactions[0][32] = 20.;
+    spec.final_demand[0] = 80.;
+    let mut costs = vec![0.; 33];
+    costs[0] = 0.1;
+    spec.cost_shock = Some(costs);
+    let fit = leontief(&spec).unwrap();
+    close(
+        &[fit.leontief_inverse[0][32], fit.leontief_inverse[32][0]],
+        &[0.2, 0.],
+    );
+    close(
+        &[fit.ghosh_inverse[0][32], fit.ghosh_inverse[32][32]],
+        &[0.2, 1.],
+    );
+    close(&[fit.output_change[0], fit.output_change[32]], &[2., 10.]);
+    close(
+        &[fit.leontief_price_change[0], fit.leontief_price_change[32]],
+        &[0.1, 0.02],
+    );
+    close(
+        &[fit.ghosh_price_change[0], fit.ghosh_price_change[32]],
+        &[0.1, 0.],
+    );
+    close(
+        &[fit.ghosh_value_change[0], fit.ghosh_value_change[32]],
+        &[10., 2.],
+    );
+}
+
+#[test]
+fn supplied_metadata_requires_provenance_and_units() {
+    let mut spec = table();
+    spec.metadata = Some(IoMetadata {
+        region: "CA".into(),
+        unit: "million CAD".into(),
+        year: 2020,
+        valuation: "basic".into(),
+        source: "national accounts".into(),
+        final_demand_label: "sales".into(),
+        primary_input_label: "inputs".into(),
+    });
+    let fit = leontief(&spec).unwrap();
+    assert_eq!(fit.metadata.unwrap().source, "national accounts");
+    spec.metadata.as_mut().unwrap().source = "  ".into();
+    assert!(leontief(&spec).is_err());
+    spec.metadata.as_mut().unwrap().source = "national accounts".into();
+    spec.metadata.as_mut().unwrap().unit = String::new();
+    assert!(leontief(&spec).is_err());
 }
 
 #[test]
@@ -215,7 +287,16 @@ fn reordered_labels_and_split_tax_agree() {
     let result = leontief(&spec).unwrap();
     close(&result.output_change, &[2., 10.]);
     close(&result.leontief_price_change, &[0.01, 0.1]);
+    close(&result.ghosh_price_change, &[0.04, 0.10]);
     close(&result.ghosh_value_change, &[0.5, 10.0]);
+    close(
+        &result.network.domar_weights,
+        &[0.47619047619047616, 0.9523809523809523],
+    );
+    close(
+        &result.network.downstreamness,
+        &[1.153846153846154, 1.5384615384615385],
+    );
 }
 
 #[test]
@@ -250,6 +331,20 @@ fn household_closure_and_income_weights() {
     close(&closed.employment.unwrap(), &[0.08333333333333333]);
     spec.income = Some(vec![80.]);
     spec.household_consumption = Some(vec![80.]);
+    assert!(leontief(&spec).is_err());
+}
+
+#[test]
+fn closure_needs_exogenous_leakage() {
+    let mut spec = table();
+    spec.income = Some(vec![60., 45.]);
+    spec.household_consumption = Some(vec![0., 0.]);
+    let fit = leontief(&spec).unwrap();
+    close(
+        &fit.closed.unwrap().output,
+        &[1.5384615384615385, 1.153846153846154],
+    );
+    spec.household_consumption = Some(vec![75., 30.]);
     assert!(leontief(&spec).is_err());
 }
 
@@ -339,6 +434,9 @@ fn inactive_sector_is_excluded_from_averages() {
     let fit = leontief(&spec).unwrap();
     close(&fit.open.output, &[1.25, 0.]);
     close(&fit.network.backward, &[1., 0.]);
+    close(&fit.network.domar_weights, &[1.25, 0.]);
+    close(&fit.network.downstreamness, &[1.25, 0.]);
+    close(&fit.ghosh_price_change, &[0., 0.]);
     assert_eq!(fit.network.classification[1], Linkage::Inactive);
     assert_eq!(fit.network.propagation_lengths[0][1], None);
     spec.demand_shock = Some(vec![0., 1.]);

@@ -6,6 +6,8 @@
 
 This review follows an aligned security panel through hedge formation, out-of-sample diagnostics and target generation in Rust, Python and WASM. It reports statistical capabilities and limits. No historical trading returns were measured.
 
+The [deferred specifications](../../docs/plans/todo/ECON-2026-12-29-PAIRS-AND-BASKETS.md) cover sizing, portfolio risk budgets, stopping policies and copula extensions. Backtesting belongs to a future crate.
+
 **Recommendation.** Use similarity to narrow a universe. Test the proposed economic relationship separately. Start with cointegration rank for integrated levels and minimum predictability for stationary candidate spreads. Freeze weights before testing later observations. A fast-reverting spread can be too small to cover costs.
 
 ## Findings

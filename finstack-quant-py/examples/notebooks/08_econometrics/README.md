@@ -58,6 +58,9 @@ notebook before combining results.
 | [Instrumental variables](instrumental_variables.ipynb) | Compare a biased regression with IV, spot a weak instrument, test extra instruments and check residual dependence across firms. | `fixed_effects`, `iv`, `anderson_rubin`, `gmm`, `panel_dependence` |
 | [Policy effects](policy_effects.ipynb) | Read an event study, see why two-way fixed effects misleads under staggered adoption, and estimate sharp and fuzzy cutoff effects. | `did`, `fixed_effects`, `rd` |
 | [Sector scenarios](sector_scenarios.ipynb) | Balance sector accounts, trace an order loss through the supply chain, project a recovery, choose to run or idle a line, and split a realised change into demand and technology. | `balance`, `balance_table`, `leontief`, `equilibrium`, `equilibrium_table`, `bellman`, `decompose` |
+| [Production networks](production_networks.ipynb) | Read verified CSV bytes, trace trade and emissions across two regions, and compare a productivity gain with its linear approximation. | `io_catalogue`, `inspect_io`, `read_io`, `regional`, `value_chain`, `leontief`, `sparse_io`, `footprint`, `network_equilibrium`, `incidence` |
+| [Monetary policy](monetary_policy.ipynb) | Estimate a rule and compare a demand contraction with and without a rate floor. | `steady_state`, `solve_policy`, `dynamics`, `recoverability`, `estimate_model`, `counterfactual`, `transition_path`, `household`, `schema.get`, `hank` |
+| [Structural methods](structural_methods.ipynb) | Recover persistence from a shock, update beliefs after a missing release, compare saving decisions and audit a capital forecast. | `perturbation`, `realize`, `match_model`, `dsge_var`, `particle_filter`, `smc_squared`, `tempered_smc`, `information`, `constrained_minimum`, `collocation`, `household_choices`, `cohorts`, `continuous_economy`, `recursive_utility`, `sovereign_default`, `aggregate_law` |
 
 ## Run and verify
 

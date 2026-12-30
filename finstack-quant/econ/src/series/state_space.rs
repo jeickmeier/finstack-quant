@@ -327,6 +327,35 @@ pub(crate) fn filter_path(
     })
 }
 
+/// Round only internally projected covariances onto the representable
+/// Cauchy–Schwarz boundary, then require full covariance validation.
+/// Caller-supplied covariances must be validated unchanged.
+pub(crate) fn checked_projection(covariance: &mut DMatrix<f64>) -> Result<()> {
+    if !covariance.is_square() || !covariance.iter().all(|v| v.is_finite()) {
+        return Err(Error::Computation("Invalid covariance projection".into()));
+    }
+    // In a rank-deficient projection, separate dot products can put
+    // |cov(i,j)| a few ulps past the Cauchy bound. Only reconcile
+    // roundoff in computed moments. Input matrices are checked unchanged.
+    let invalid = |error| Error::Computation(format!("Invalid Kalman covariance: {error}"));
+    for i in 0..covariance.nrows() {
+        for j in 0..i {
+            // A product of separately rounded standard deviations can
+            // itself be outside the exact bound. Round the boundary
+            // inward using the same marginals as downstream validation.
+            let limit = covariance_from_correlation(1.0, covariance[(i, i)], covariance[(j, j)])
+                .map_err(invalid)?;
+            let entry = &mut covariance[(i, j)];
+            if limit > 0. && entry.abs() > limit && entry.abs() / limit <= 1. + 8. * f64::EPSILON {
+                *entry = limit.copysign(*entry);
+            }
+        }
+    }
+    covariance.fill_upper_triangle_with_lower_triangle();
+    validate_covariance_matrix(covariance.as_slice(), covariance.nrows()).map_err(invalid)?;
+    Ok(())
+}
+
 struct Moments {
     mean: DVector<f64>,
     covariance: DMatrix<f64>,
@@ -334,32 +363,10 @@ struct Moments {
 
 impl Moments {
     fn checked(mean: DVector<f64>, mut covariance: DMatrix<f64>) -> Result<Self> {
-        if !mean.iter().chain(covariance.iter()).all(|v| v.is_finite()) {
+        if !mean.iter().all(|v| v.is_finite()) {
             return Err(Error::Computation("Kalman moments overflowed".into()));
         }
-        // In a rank-deficient projection, separate dot products can put
-        // |cov(i,j)| a few ulps past the Cauchy bound. Only reconcile
-        // roundoff in computed moments. Input matrices are checked unchanged.
-        let invalid = |error| Error::Computation(format!("Invalid Kalman covariance: {error}"));
-        for i in 0..mean.len() {
-            for j in 0..i {
-                // A product of separately rounded standard deviations can
-                // itself be outside the exact bound. Round the boundary
-                // inward using the same marginals as downstream validation.
-                let limit =
-                    covariance_from_correlation(1.0, covariance[(i, i)], covariance[(j, j)])
-                        .map_err(invalid)?;
-                let entry = &mut covariance[(i, j)];
-                if limit > 0.
-                    && entry.abs() > limit
-                    && entry.abs() / limit <= 1. + 8. * f64::EPSILON
-                {
-                    *entry = limit.copysign(*entry);
-                }
-            }
-        }
-        covariance.fill_upper_triangle_with_lower_triangle();
-        validate_covariance_matrix(covariance.as_slice(), mean.len()).map_err(invalid)?;
+        checked_projection(&mut covariance)?;
         Ok(Self { mean, covariance })
     }
 

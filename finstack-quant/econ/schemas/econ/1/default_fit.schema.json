@@ -1,0 +1,424 @@
+{
+  "$defs": {
+    "DefaultEvent": {
+      "additionalProperties": false,
+      "description": "Averages across complete default windows at one relative date.",
+      "properties": {
+        "consumption": {
+          "description": "Consumption including any repayment-endowment shock.",
+          "format": "double",
+          "type": "number"
+        },
+        "debt_to_output": {
+          "description": "Inherited debt divided by contemporaneous output.",
+          "format": "double",
+          "type": "number"
+        },
+        "horizon": {
+          "description": "Periods from default, with zero denoting a new default.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "output": {
+          "description": "Realized output after default losses.",
+          "format": "double",
+          "type": "number"
+        },
+        "spread": {
+          "description": "Mean decimal spread on chosen issues with positive prices, absent without quotes.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "trade_balance_share": {
+          "description": "Output less consumption divided by output.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "horizon",
+        "output",
+        "consumption",
+        "debt_to_output",
+        "trade_balance_share"
+      ],
+      "type": "object"
+    },
+    "DefaultStudy": {
+      "additionalProperties": false,
+      "description": "Simulated sovereign moments and averages around new default episodes.",
+      "properties": {
+        "default_rate": {
+          "description": "Unconditional new defaults per retained period.",
+          "format": "double",
+          "type": "number"
+        },
+        "defaults": {
+          "description": "Count of new defaults, excluding periods already in autarky.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "events": {
+          "description": "Number of default dates with complete windows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "exclusion_share": {
+          "description": "Fraction without access, including the date of default.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean_debt_to_output": {
+          "description": "Average inherited debt as a fraction of realized output.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean_spread": {
+          "description": "Mean decimal issue spread, absent if no positive price was observed during repayment.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "periods": {
+          "description": "Retained dates after burn-in.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "profile": {
+          "description": "Relative-date means in ascending order. Empty without complete events.",
+          "items": {
+            "$ref": "#/$defs/DefaultEvent"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "periods",
+        "defaults",
+        "default_rate",
+        "exclusion_share",
+        "mean_debt_to_output",
+        "events",
+        "profile"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/default_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Equilibrium pricing, revenue, spreads, default and issuance policies and event diagnostics.",
+  "examples": [
+    {
+      "bellman_residual": 8.51083648001e-11,
+      "debt": [
+        0.0,
+        0.1
+      ],
+      "default_probability": [
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "excluded": [
+        -1.69467131498
+      ],
+      "income": [
+        1.0
+      ],
+      "iterations": 80,
+      "peak_debt": [
+        0.1
+      ],
+      "policy": [
+        [
+          0.1,
+          0.1
+        ]
+      ],
+      "policy_residual": 0.0,
+      "prices": [
+        [
+          0.961538461538,
+          0.961538461538
+        ]
+      ],
+      "pricing_residual": 0.0,
+      "residual_history": [
+        0.69314718056,
+        0.397526798485,
+        0.239132650182,
+        0.143972846982,
+        0.0867783136869,
+        0.0523826726105,
+        0.031682151085,
+        0.0192113286659,
+        0.0116884276115,
+        0.00714236089649,
+        0.00438886000155,
+        0.00271607077185,
+        0.00169584627985,
+        0.0010704708213,
+        0.000684652935496,
+        0.000444688115468,
+        0.000293929952618,
+        0.00019805163824,
+        0.000136185916279,
+        0.0000955954964361,
+        0.0000684644551967,
+        0.0000499643989857,
+        0.0000370872200857,
+        0.0000279391966069,
+        0.0000213130096083,
+        0.0000164273990806,
+        0.0000127681141007,
+        9.99020818204e-6,
+        7.85759668709e-6,
+        6.20533543394e-6,
+        4.91582319784e-6,
+        3.90359146918e-6,
+        3.10543292148e-6,
+        2.47388218488e-6,
+        1.97282725667e-6,
+        1.57449471061e-6,
+        1.25733551126e-6,
+        1.00451225471e-6,
+        8.02796111365e-7,
+        6.41748674202e-7,
+        5.13106009681e-7,
+        4.10309050292e-7,
+        3.28141785744e-7,
+        2.6245015583e-7,
+        2.09922160987e-7,
+        1.67914950389e-7,
+        1.34318293377e-7,
+        1.0744643486e-7,
+        8.59522275576e-8,
+        6.87588301851e-8,
+        5.5005292765e-8,
+        4.4003171773e-8,
+        3.52018996175e-8,
+        2.81611369779e-8,
+        2.25286802547e-8,
+        1.80228063584e-8,
+        1.44181622197e-8,
+        1.15344804819e-8,
+        9.22755472033e-9,
+        7.38202565742e-9,
+        5.90560977898e-9,
+        4.72448125066e-9,
+        3.77958153663e-9,
+        3.02366265359e-9,
+        2.41892905706e-9,
+        1.93514226865e-9,
+        1.54811319319e-9,
+        1.23849019928e-9,
+        9.90792337063e-10,
+        7.92633514379e-10,
+        6.34106989139e-10,
+        5.07285324858e-10,
+        4.05828259886e-10,
+        3.24662574602e-10,
+        2.59730070784e-10,
+        2.07784046913e-10,
+        1.66227240306e-10,
+        1.329820698e-10,
+        1.06385567022e-10,
+        8.51083648001e-11
+      ],
+      "revenue": [
+        [
+          0.0,
+          0.0961538461538
+        ]
+      ],
+      "spread": [
+        [
+          3.46944695195e-17,
+          3.46944695195e-17
+        ]
+      ],
+      "study": null,
+      "values": [
+        [
+          0.0763932724147,
+          -0.0192678461544
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "bellman_residual": {
+      "description": "Maximum absolute access and exclusion equation residual.",
+      "format": "double",
+      "type": "number"
+    },
+    "debt": {
+      "description": "Debt levels labelling columns, inherited for decisions and issued for prices.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "default_probability": {
+      "description": "Current default probability at inherited debt, before transitory shocks.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "excluded": {
+      "description": "Values under current default or continued exclusion at each income.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "income": {
+      "description": "Income levels labelling rows.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Joint iterations including the final equation check.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "peak_debt": {
+      "description": "Lowest debt maximizing gross revenue at each income on the issue grid.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "policy": {
+      "description": "Conditional mean next debt given repayment. Absent where repayment has no mass.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "policy_residual": {
+      "description": "Largest change in default probability or repayment policy since the prior update.",
+      "format": "double",
+      "type": "number"
+    },
+    "prices": {
+      "description": "Issue price per unit face for each promised next debt.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "pricing_residual": {
+      "description": "Maximum absolute lender zero-profit error in price units.",
+      "format": "double",
+      "type": "number"
+    },
+    "residual_history": {
+      "description": "Per-iteration maximum of the undamped pricing and Bellman residuals.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "revenue": {
+      "description": "Gross issuance revenue equal to face times price.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "spread": {
+      "description": "Per-period decimal yield less the safe rate. Absent for zero prices.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "study": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DefaultStudy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional simulated moments and complete-window event profiles."
+    },
+    "values": {
+      "description": "Market access values before contemporaneous choices or shocks.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "income",
+    "debt",
+    "values",
+    "excluded",
+    "policy",
+    "default_probability",
+    "prices",
+    "revenue",
+    "peak_debt",
+    "spread",
+    "iterations",
+    "bellman_residual",
+    "pricing_residual",
+    "policy_residual",
+    "residual_history"
+  ],
+  "title": "DefaultFit",
+  "type": "object"
+}

@@ -178,22 +178,32 @@ the ban, `return_shapes.rs` asserts it, and this file proves it at runtime.
 
 ### Econ browser checks
 
-After `mise run wasm-build`, serve `finstack-quant-wasm/` over local HTTP and
-open `/tests/browser/econ.html`. The page first runs the [vintage study](facade/econ_vintages.mjs)
-in one module worker and then in two concurrent workers. It checks the
-publication history, forecast errors and posterior summaries, and reports
-the first worker's elapsed time and WASM memory capacity. The
-[Node worker test](facade/econ_workers.test.mjs) also checks that rejecting
-an oversized draw request leaves memory capacity unchanged.
+After `mise run wasm-build`, serve the repository root over loopback and
+open `/finstack-quant-wasm/tests/browser/econ.html`. The page runs the [vintage study](facade/econ_vintages.mjs)
+and [New Keynesian policy study](facade/econ_monetary.mjs) in one module
+worker and then in two concurrent workers. Each worker solves both rules,
+checks binding and slack rate floors, estimates the rule from synthetic
+observations and uses the fitted policy graph for a counterfactual. The page
+compares raw policy paths, likelihoods, particle results and vintage summaries.
+It reports the first worker's elapsed time and WASM memory capacity.
+Both this page and the [Node worker test](facade/econ_workers.test.mjs)
+check that an oversized dynamics request leaves memory capacity unchanged.
+Node also checks an oversized draw request.
 
 The page then runs the same numeric and failure
 cases as [the Node suite](facade/econ.test.mjs) through the public JS
-facade. A browser runner can wait for `#results` to change its `data-status`
+facade. The [input-output study](facade/econ_io.mjs) fetches synthetic ZIP,
+XLSX and XLS files from `finstack-quant/econ/tests/golden/`. It checks each
+file's SHA-256 and follows the same table through trade, emissions and
+a productivity shock. The [structural cases](facade/econ_structural.mjs)
+exercise the model solvers with the same fixed controls in Node, the
+browser and the [Python replay export](facade/econ_export.mjs).
+A browser runner can wait for `#results` to change its `data-status`
 from `running` to `passed` or `failed`. The page identifies the failing case
 and prints its stack trace.
 
-Three studies read shared fixtures outside the WASM directory. Serve the
-repository root over loopback. All use the same status convention.
+Three other studies read shared fixtures outside the WASM directory.
+All use the same status convention.
 
 | Path under `/finstack-quant-wasm/tests/browser/`           | Check                                                                          |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |

@@ -29,17 +29,24 @@ def test_econ_julia_suite_covers_each_study_once() -> None:
 def test_econ_julia_stage_selection() -> None:
     """Stage-specific runs share only the pin and API inventory check."""
     seen: set[str] = set()
-    for stage, required in (("8", "empirical"), ("9", "series"), ("10", "latent_extended")):
+    for stage, required in (
+        ("8", "empirical"),
+        ("9", "series"),
+        ("10", "latent_extended"),
+        ("11", "io"),
+        ("12", "structural"),
+    ):
         result = _list(stage)
         assert result.returncode == 0, result.stderr
         first, *studies = result.stdout.splitlines()
         assert first == str(PROJECT / "inventory_check.jl")
         assert str(PROJECT / f"{required}_check.jl") in studies
+        if stage == "12":
+            assert str(PROJECT / "bellman_check.jl") in studies
+            assert str(PROJECT / "structural_presets_check.jl") in studies
         assert not seen.intersection(studies)
         seen.update(studies)
-    assert seen == set(_list("all").stdout.splitlines()) - {
-        str(PROJECT / f"{name}_check.jl") for name in ("inventory", "io", "structural", "bellman")
-    }
+    assert seen == set(_list("all").stdout.splitlines()) - {str(PROJECT / "inventory_check.jl")}
 
 
 def test_econ_julia_rejects_unknown_stage() -> None:

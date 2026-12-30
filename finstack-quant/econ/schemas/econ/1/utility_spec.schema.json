@@ -1,0 +1,196 @@
+{
+  "$defs": {
+    "UtilityVolatility": {
+      "additionalProperties": false,
+      "description": "AR(1) volatility index h. The standard deviations of both growth shocks\nare multiplied by exp(tanh(h)), retaining finite Gaussian growth moments.",
+      "properties": {
+        "innovation": {
+          "description": "Positive per-period standard deviation of the independent index innovation.",
+          "format": "double",
+          "type": "number"
+        },
+        "persistence": {
+          "description": "One-period autoregressive coefficient of h, strictly between −1 and 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "points": {
+          "description": "Odd number of evenly spaced volatility nodes, at least three.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "persistence",
+        "innovation",
+        "points"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/utility_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Growth, inflation and risk preferences with quadrature nodes and maturity horizon.",
+  "examples": [
+    {
+      "annualization": 1,
+      "discount": 0.98,
+      "elasticity": 1.5,
+      "growth_points": 1,
+      "growth_volatility": 0.0,
+      "inflation": 0.0,
+      "inflation_growth": 0.0,
+      "inflation_loading": 0.0,
+      "inflation_news": 0.0,
+      "inflation_volatility": 0.0,
+      "leverage": 1.0,
+      "max_iterations": 2000,
+      "mean_growth": 0.0,
+      "news_volatility": 0.0,
+      "periods": 2,
+      "persistence": 0.0,
+      "quadrature": 5,
+      "risk_aversion": 2.0,
+      "tolerance": 1e-12,
+      "volatility": null
+    }
+  ],
+  "properties": {
+    "annualization": {
+      "description": "Positive number of periods per year for continuously compounded yield quotes.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "discount": {
+      "description": "Subjective discount factor per period, strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "elasticity": {
+      "description": "Positive elasticity of intertemporal substitution. One gives a log time aggregator.",
+      "format": "double",
+      "type": "number"
+    },
+    "growth_points": {
+      "description": "Odd number of x nodes, at least three with news and exactly one without.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "growth_volatility": {
+      "description": "Nonnegative baseline standard deviation of transitory log consumption growth.",
+      "format": "double",
+      "type": "number"
+    },
+    "inflation": {
+      "description": "Mean log price growth per period at x = 0.",
+      "format": "double",
+      "type": "number"
+    },
+    "inflation_growth": {
+      "description": "Signed log inflation response to a unit transitory growth shock z.",
+      "format": "double",
+      "type": "number"
+    },
+    "inflation_loading": {
+      "description": "Signed loading on the expected growth deviation x.",
+      "format": "double",
+      "type": "number"
+    },
+    "inflation_news": {
+      "description": "Signed log inflation response to a unit growth news shock e.",
+      "format": "double",
+      "type": "number"
+    },
+    "inflation_volatility": {
+      "description": "Nonnegative standard deviation of independent log inflation shocks.",
+      "format": "double",
+      "type": "number"
+    },
+    "leverage": {
+      "description": "Exponent on gross consumption growth in the one-period real equity payoff.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_iterations": {
+      "description": "Positive maximum number of value updates before reporting nonconvergence.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mean_growth": {
+      "description": "Mean log consumption growth per period when x is zero.",
+      "format": "double",
+      "type": "number"
+    },
+    "news_volatility": {
+      "description": "Nonnegative baseline innovation standard deviation of x.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Positive maximum maturity in model periods, including all shorter maturities.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "persistence": {
+      "description": "Persistence of expected growth deviation x, strictly between −1 and 1.",
+      "format": "double",
+      "type": "number"
+    },
+    "quadrature": {
+      "description": "Standard-normal Gauss–Hermite order per shock, one of 5, 7, 10, 15, 20.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "risk_aversion": {
+      "description": "Positive relative risk aversion. One gives geometric certainty equivalents.",
+      "format": "double",
+      "type": "number"
+    },
+    "tolerance": {
+      "description": "Positive absolute tolerance on the maximum log utility recursion residual.",
+      "format": "double",
+      "type": "number"
+    },
+    "volatility": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/UtilityVolatility"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional persistent volatility process. Omit for constant standard deviations."
+    }
+  },
+  "required": [
+    "discount",
+    "risk_aversion",
+    "elasticity",
+    "mean_growth",
+    "growth_volatility",
+    "persistence",
+    "news_volatility",
+    "growth_points",
+    "inflation",
+    "inflation_loading",
+    "inflation_growth",
+    "inflation_news",
+    "inflation_volatility",
+    "quadrature",
+    "periods",
+    "annualization",
+    "leverage",
+    "tolerance",
+    "max_iterations"
+  ],
+  "title": "UtilitySpec",
+  "type": "object"
+}

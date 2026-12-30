@@ -36,6 +36,27 @@ pub struct IoMetadata {
     pub primary_input_label: String,
 }
 
+impl IoMetadata {
+    pub(crate) fn validate(&self) -> Result<()> {
+        if [
+            &self.region,
+            &self.unit,
+            &self.valuation,
+            &self.source,
+            &self.final_demand_label,
+            &self.primary_input_label,
+        ]
+        .iter()
+        .any(|v| v.trim().is_empty())
+        {
+            return Err(Error::Validation(
+                "Accounts require nonempty provenance, units and aggregate labels".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Which links to attenuate when measuring hypothetical extraction losses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -72,7 +93,8 @@ pub struct IoSpec {
     pub transactions: Vec<Vec<f64>>,
     /// Nonnegative final sales by supplier in the same units as intermediate flows.
     pub final_demand: Vec<f64>,
-    /// Provenance and units when available.
+    /// Provenance and units when available. All text fields must contain
+    /// a non-whitespace character when metadata is supplied.
     pub metadata: Option<IoMetadata>,
     /// Reported gross output by sector. Defaults to intermediate plus final sales.
     pub output: Option<Vec<f64>>,
@@ -149,6 +171,11 @@ pub struct IoNetwork {
     pub leontief_classification: Vec<Linkage>,
     /// Herfindahl concentration of shares in aggregate gross output.
     pub concentration: f64,
+    /// Gross output divided by economy-wide value added, in sector order.
+    pub domar_weights: Vec<f64>,
+    /// Sum of squared Domar weights. Can exceed one because gross output
+    /// includes intermediate sales while the denominator excludes them.
+    pub domar_concentration: f64,
     /// Population standard deviation of open output multipliers across active sectors.
     pub multiplier_dispersion: f64,
     /// Number of distinct other suppliers to each sector.
@@ -157,6 +184,9 @@ pub struct IoNetwork {
     pub out_degree: Vec<usize>,
     /// Ghosh row sums measuring distance from final demand.
     pub upstreamness: Vec<f64>,
+    /// Leontief column sums measuring distance from primary inputs.
+    /// Equal to open output multipliers, with zero for inactive sectors.
+    pub downstreamness: Vec<f64>,
     /// Average steps along intermediate paths, excluding the zero-step identity.
     /// A missing cell denotes no path from the row to the column.
     pub propagation_lengths: Vec<Vec<Option<f64>>>,
@@ -208,6 +238,9 @@ pub struct IoFit {
     pub value_added_change: Vec<f64>,
     /// Leontief cost pass-through, expressed as changes from unit prices.
     pub leontief_price_change: Vec<f64>,
+    /// Descriptive allocation-based price response `G c` in decimal units,
+    /// where `c` combines cost and tax wedges per unit of sector output.
+    pub ghosh_price_change: Vec<f64>,
     /// Ghosh value-added cost pass-through in output-value units `G^T (x ⊙ c)`,
     /// equal by Dietzenbacher duality to `x ⊙ (L^T c)`.
     pub ghosh_value_change: Vec<f64>,
@@ -237,8 +270,9 @@ pub struct IoFit {
 ///
 /// Returns a validation error for invalid labels, dimensions, nonfinite
 /// data, negative baseline flows, contradictory shocks, unbalanced margins,
-/// an unproductive system or an excessive workspace. Numerical overflow,
-/// inverse residuals exceeding an unscaled absolute tolerance of `1e-9` on
+/// an unproductive system, nonpositive aggregate value added or an excessive
+/// workspace. Numerical overflow, inverse residuals exceeding an unscaled
+/// absolute tolerance of `1e-9` on
 /// `(I - A)L - I` or `(I - B)G - I`, or inaccurate scenario solves (relative
 /// tolerance `1e-10`) return a computation error.
 pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
@@ -272,7 +306,8 @@ pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
             }
         }
     });
-    check_inverse(&(DMatrix::identity(n, n) - &allocation), &ghosh)?;
+    let ghosh_system = DMatrix::identity(n, n) - &allocation;
+    check_inverse(&ghosh_system, &ghosh)?;
     let (output_change, demand_change) = demand_response(&system, &lu, demand, &fixed)?;
     let value_added_change = output_change
         .iter()
@@ -281,15 +316,27 @@ pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
             crate::ensure_finite_computation(dx * rate(value_added[i], output[i]), FINITE_ERROR)
         })
         .collect::<Result<_>>()?;
-    let leontief_price_change = checked_values(inverse.tr_mul(&costs))?;
+    let leontief_price_change = checked_values(solve_transpose(&system, &lu, &costs)?)?;
+    let prices = &ghosh * &costs;
+    check_solution(&ghosh_system, &prices, &costs, false)?;
+    let ghosh_price_change = checked_values(prices)?;
     let value_shock = DVector::from(checked_values(DVector::from_iterator(
         n,
         output.iter().zip(costs.iter()).map(|(&x, &c)| x * c),
     ))?);
-    let ghosh_value_change = checked_values(ghosh.tr_mul(&value_shock))?;
+    let values = ghosh.tr_mul(&value_shock);
+    check_solution(&ghosh_system, &values, &value_shock, true)?;
+    let ghosh_value_change = checked_values(values)?;
     let open = multipliers(spec, &output, &inverse)?;
     let closed = closure(spec, &output, &technical)?;
-    let network = network(&output, &technical, &inverse, &ghosh, &open.output)?;
+    let network = network(
+        &output,
+        &value_added,
+        &technical,
+        &inverse,
+        &ghosh,
+        &open.output,
+    )?;
     let extraction = spec
         .extraction
         .as_ref()
@@ -311,6 +358,7 @@ pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
         demand_change,
         value_added_change,
         leontief_price_change,
+        ghosh_price_change,
         ghosh_value_change,
         network,
         extraction,
@@ -324,8 +372,8 @@ type Factors = nalgebra::linalg::LU<f64, nalgebra::Dyn, nalgebra::Dyn>;
 pub(crate) struct Baseline {
     pub(crate) output: Vec<f64>,
     pub(crate) inverse: DMatrix<f64>,
-    value_added: Vec<f64>,
-    technical: DMatrix<f64>,
+    pub(crate) value_added: Vec<f64>,
+    pub(crate) technical: DMatrix<f64>,
     system: DMatrix<f64>,
     lu: Factors,
 }
@@ -403,7 +451,7 @@ fn margin(observed: f64, expected: f64, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn accounts(spec: &IoSpec) -> Result<(Vec<f64>, Vec<f64>)> {
+pub(crate) fn accounts(spec: &IoSpec) -> Result<(Vec<f64>, Vec<f64>)> {
     let n = spec.sectors.len();
     if n == 0 || spec.transactions.len() != n {
         return Err(Error::Validation(
@@ -411,6 +459,9 @@ fn accounts(spec: &IoSpec) -> Result<(Vec<f64>, Vec<f64>)> {
         ));
     }
     crate::check_names(&spec.sectors, false)?;
+    if let Some(md) = &spec.metadata {
+        md.validate()?;
+    }
     for row in &spec.transactions {
         check_row(row, n, "Transaction row", false)?;
     }
@@ -521,12 +572,19 @@ fn shocks(spec: &IoSpec, output: &[f64]) -> Result<ShockVectors> {
     Ok((demand, fixed, costs))
 }
 
+const RHS_BLOCK: usize = 32;
+
 fn productive_inverse(system: &DMatrix<f64>, lu: &Factors) -> Result<DMatrix<f64>> {
     // For nonnegative technical coefficients, a nonnegative inverse of
     // I - A is equivalent to a spectral radius strictly below one.
-    let inverse = lu
-        .try_inverse()
-        .ok_or_else(|| Error::Validation("Singular input-output system".into()))?;
+    let n = system.nrows();
+    let mut inverse = DMatrix::identity(n, n);
+    for first in (0..n).step_by(RHS_BLOCK) {
+        let width = RHS_BLOCK.min(n - first);
+        if !lu.solve_mut(&mut inverse.columns_mut(first, width)) {
+            return Err(Error::Validation("Singular input-output system".into()));
+        }
+    }
     if inverse.iter().any(|&entry| entry < 0.0) {
         return Err(Error::Validation(
             "Nonproductive input-output system".into(),
@@ -545,13 +603,17 @@ fn productive_inverse(system: &DMatrix<f64>, lu: &Factors) -> Result<DMatrix<f64
 }
 
 fn check_inverse(system: &DMatrix<f64>, inverse: &DMatrix<f64>) -> Result<()> {
-    let identity = system * inverse;
-    for (i, row) in identity.row_iter().enumerate() {
-        for (j, &value) in row.iter().enumerate() {
-            if !value.is_finite() || (value - f64::from(i == j)).abs() > 1e-9 {
-                return Err(Error::Computation(
-                    "Unreliable input-output inverse residual".into(),
-                ));
+    let n = system.nrows();
+    for first in (0..n).step_by(RHS_BLOCK) {
+        let width = RHS_BLOCK.min(n - first);
+        let block = system * inverse.columns(first, width);
+        for (j, column) in block.column_iter().enumerate() {
+            for (i, &value) in column.iter().enumerate() {
+                if !value.is_finite() || (value - f64::from(i == first + j)).abs() > 1e-9 {
+                    return Err(Error::Computation(
+                        "Unreliable input-output inverse residual".into(),
+                    ));
+                }
             }
         }
     }
@@ -562,14 +624,56 @@ fn solve(system: &DMatrix<f64>, lu: &Factors, rhs: &DVector<f64>) -> Result<DVec
     let result = lu
         .solve(rhs)
         .ok_or_else(|| Error::Validation("Singular input-output scenario".into()))?;
-    let residual = system * &result - rhs;
+    check_solution(system, &result, rhs, false)?;
+    Ok(result)
+}
+
+fn solve_transpose(
+    system: &DMatrix<f64>,
+    lu: &Factors,
+    rhs: &DVector<f64>,
+) -> Result<DVector<f64>> {
+    let mut result = rhs.clone();
+    if rhs.iter().all(|&x| x == 0.0) {
+        return Ok(result);
+    }
+    // P S = L U, hence Sᵀ = Uᵀ Lᵀ P for the same pivot sequence.
+    if !lu.u().tr_solve_upper_triangular_mut(&mut result)
+        || !lu.l().tr_solve_lower_triangular_mut(&mut result)
+    {
+        return Err(Error::Validation(
+            "Singular input-output price system".into(),
+        ));
+    }
+    lu.p().inv_permute_rows(&mut result);
+    check_solution(system, &result, rhs, true)?;
+    Ok(result)
+}
+
+fn check_solution(
+    system: &DMatrix<f64>,
+    result: &DVector<f64>,
+    rhs: &DVector<f64>,
+    transpose: bool,
+) -> Result<()> {
+    let residual = if transpose {
+        system.tr_mul(result)
+    } else {
+        system * result
+    } - rhs;
     for (i, &error) in residual.iter().enumerate() {
         let scale = neumaier_sum(
-            system
-                .row(i)
+            result
                 .iter()
-                .zip(result.iter())
-                .map(|(a, x)| (a * x).abs())
+                .enumerate()
+                .map(|(j, x)| {
+                    let a = if transpose {
+                        system[(j, i)]
+                    } else {
+                        system[(i, j)]
+                    };
+                    (a * x).abs()
+                })
                 .chain([rhs[i].abs()]),
         )?;
         if !error.is_finite() || error.abs() > 1e-10 * scale {
@@ -578,7 +682,7 @@ fn solve(system: &DMatrix<f64>, lu: &Factors, rhs: &DVector<f64>) -> Result<DVec
             ));
         }
     }
-    Ok(result)
+    Ok(())
 }
 
 fn demand_response(
@@ -652,6 +756,13 @@ fn closure(
             "Household closure requires positive income covering consumption".into(),
         ));
     }
+    // When households absorb all final sales the closed system maps
+    // baseline gross output to zero, even if rounding masks singularity.
+    if purchases == &spec.final_demand {
+        return Err(Error::Validation(
+            "Household closure leaves no exogenous final demand".into(),
+        ));
+    }
     let n = output.len();
     // Eliminate the household row analytically. Consumption per income unit
     // times wages per output unit adds one rank to intermediate demand.
@@ -691,6 +802,7 @@ fn classify(backward: &[f64], forward: &[f64]) -> Vec<Linkage> {
 
 fn network(
     output: &[f64],
+    value_added: &[f64],
     technical: &DMatrix<f64>,
     inverse: &DMatrix<f64>,
     ghosh: &DMatrix<f64>,
@@ -698,6 +810,16 @@ fn network(
 ) -> Result<IoNetwork> {
     let n = output.len();
     let total = neumaier_sum(output.iter().copied())?;
+    let gdp = neumaier_sum(value_added.iter().copied())?;
+    if gdp <= 0.0 {
+        return Err(Error::Validation(
+            "Domar weights require positive aggregate value added".into(),
+        ));
+    }
+    let domar_weights = output
+        .iter()
+        .map(|x| crate::ensure_finite_computation(x / gdp, FINITE_ERROR))
+        .collect::<Result<Vec<_>>>()?;
     let active: Vec<_> = downstreamness
         .iter()
         .copied()
@@ -742,6 +864,8 @@ fn network(
         forward,
         leontief_forward,
         concentration: neumaier_sum(output.iter().map(|x| elementary::powi(x / total, 2)))?,
+        domar_concentration: neumaier_sum(domar_weights.iter().map(|&x| elementary::powi(x, 2)))?,
+        domar_weights,
         multiplier_dispersion: finstack_quant_core::math::stats::population_std(&active)?
             .unwrap_or_default(),
         in_degree: (0..n)
@@ -759,6 +883,7 @@ fn network(
             })
             .collect(),
         upstreamness,
+        downstreamness: downstreamness.to_vec(),
         propagation_lengths,
     })
 }

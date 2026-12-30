@@ -218,3 +218,42 @@ own error. Keep the specification, source data and build versions with
 the results when you need to refit. These two JSON records support replay
 of this calculation and contain no data provenance or archive integrity
 guarantee.
+
+## Acquire a pinned input-output file
+
+The [native example](io_fetch.rs) accepts one `IoCatalogueSpec` with empty
+file bytes. Choose an edition from `io_catalogue` and supply an independently
+verified digest, terms and direct HTTPS file URL. The example uses curl
+with HTTPS-only redirects. Use a private cache outside the checkout. Never
+include credentials in the URL. Retain the returned `manifest` as `cache`
+in the next request. Rust verifies the original bytes even on reuse and
+requires `replace` for a changed entry. Cached files use the digest as
+their name. A failed digest check leaves the index and original file alone.
+
+Here is an offline run with three synthetic bytes. The optional final
+argument supplies local data on a cache miss. The second run can read
+the verified object even without that argument.
+
+```sh
+work=$(mktemp -d)
+printf abc > "$work/sample"
+cat > "$work/request.json" <<'JSON'
+{
+  "provider": "exiobase_pxp", "release": "3.8.2", "year": 2015,
+  "files": [{
+    "name": "sample", "source": "offline demonstration",
+    "licence": "original synthetic bytes", "bytes": [],
+    "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  }],
+  "cache": [], "replace": false
+}
+JSON
+cargo run -q -p finstack-quant-econ --example io_fetch -- "$work/request.json" "$work/cache" "$work/sample"
+cargo run -q -p finstack-quant-econ --example io_fetch -- "$work/request.json" "$work/cache"
+```
+
+A transfer is limited to 1,000,000,000 bytes and 600 seconds. The
+[provider catalogue](../tests/golden/providers.md) lists acquisition-only
+EXIOBASE and GLORIA editions. For supported table formats, pass the
+verified object and a matching read request to [io_import](io_import.rs).
+The [reader](../tests/golden/io_reader.md) has smaller decoding limits.

@@ -1,0 +1,213 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/dynamics_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Level simulations, additive history, forecasts, impulse responses, forecast shares and stationary second moments.",
+  "examples": [
+    {
+      "covariance": [
+        0.25
+      ],
+      "dates": [
+        0,
+        1,
+        2
+      ],
+      "forecast": [
+        [
+          0.1536
+        ],
+        [
+          0.12288
+        ],
+        [
+          0.098304
+        ]
+      ],
+      "history": [
+        0.3,
+        0.24,
+        0.192
+      ],
+      "initial_effect": [
+        [
+          0.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "levels": [
+        0.0
+      ],
+      "reconstruction_error": 0.0,
+      "responses": [
+        0.3,
+        0.24,
+        0.192
+      ],
+      "shares": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shocks": [
+        "e"
+      ],
+      "simulation": [
+        [
+          0.3
+        ],
+        [
+          0.24
+        ],
+        [
+          0.192
+        ]
+      ],
+      "variables": [
+        "x"
+      ],
+      "variance": [
+        0.09,
+        0.1476,
+        0.184464
+      ]
+    }
+  ],
+  "properties": {
+    "covariance": {
+      "description": "Unconditional row-major covariance for stationary solutions only, unit shock covariance.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "dates": {
+      "description": "Chronological observation labels.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "forecast": {
+      "description": "Expected future levels at leads one through horizon, conditional on the final observation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "history": {
+      "description": "Contributions of realized innovations, flat date by variable by shock.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "initial_effect": {
+      "description": "Initial condition contribution in deviations, one row per observation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "levels": {
+      "description": "Fixed point about which responses and contributions are measured.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "reconstruction_error": {
+      "description": "Largest absolute discrepancy when reconstructing the simulated deviations.",
+      "format": "double",
+      "type": "number"
+    },
+    "responses": {
+      "description": "Impulse deviations in flat horizon by variable by shock order, starting at zero.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "shares": {
+      "description": "Cumulative variance shares with the same layout as responses, null at zero variance.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Innovation order in impulses and contributions.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "simulation": {
+      "description": "Levels after each observed innovation in date by variable rows.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "variables": {
+      "description": "Row ordering for all variable vectors.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "variance": {
+      "description": "Cumulative forecast variance by horizon and variable, starting with one step.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "variables",
+    "shocks",
+    "levels",
+    "dates",
+    "simulation",
+    "forecast",
+    "responses",
+    "variance",
+    "shares",
+    "initial_effect",
+    "history",
+    "reconstruction_error"
+  ],
+  "title": "DynamicsFit",
+  "type": "object"
+}

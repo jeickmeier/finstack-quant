@@ -1,3 +1,4 @@
+import { checkIoFiles } from './econ_io.mjs';
 // Capture the successful public calls for the companion Python comparison.
 // Invalid inputs stay in their host tests since JSON loses NaN and undefined.
 import assert from 'node:assert/strict';
@@ -34,6 +35,7 @@ for (const [name, operation] of Object.entries(econ)) {
     return result;
   };
 }
+await checkIoFiles(recorded, readFileSync);
 for (const check of Object.values(econCases)) check(recorded);
 for (const check of Object.values({ ...financeCases, ...investmentCases })) check(recorded);
 const borrower = new URL(

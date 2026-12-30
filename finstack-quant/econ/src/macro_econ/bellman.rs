@@ -22,6 +22,9 @@ pub enum BellmanMethod {
     ValueIteration,
     /// Evaluate a fixed policy by linear solve and improve it, starting with immediate rewards.
     PolicyIteration,
+    /// Type-II Anderson mixing of the five most recent update differences,
+    /// accepting an extrapolation only when its Bellman residual improves.
+    Anderson,
 }
 
 /// Stationary infinite-horizon decision problem with n states and k actions.
@@ -45,7 +48,7 @@ pub struct BellmanSpec {
     pub transitions: Vec<f64>,
     /// One-period discount factor in [0, 1).
     pub discount: f64,
-    /// Choose simultaneous value updates or Howard policy iteration.
+    /// Choose simultaneous value updates, Howard policy iteration or safeguarded Anderson mixing.
     pub method: BellmanMethod,
     /// Positive finite upper bound on the absolute Bellman residual in reward units.
     pub tolerance: f64,
@@ -292,6 +295,46 @@ impl BellmanSpec {
     }
 }
 
+// Walker and Ni (2011), type-II Anderson. Use SVD for the small
+// least-squares problem because adjacent fixed-point changes can coincide.
+#[derive(Default)]
+struct MixingHistory {
+    updates: std::collections::VecDeque<nalgebra::DVector<f64>>,
+    errors: std::collections::VecDeque<nalgebra::DVector<f64>>,
+}
+
+impl MixingHistory {
+    fn candidate(&mut self, values: &[f64], next: &[f64]) -> Option<Vec<f64>> {
+        let update = nalgebra::DVector::from_column_slice(next);
+        let error = &update - nalgebra::DVectorView::from_slice(values, values.len());
+        if self.updates.len() == 6 {
+            self.updates.pop_front();
+            self.errors.pop_front();
+        }
+        self.updates.push_back(update);
+        self.errors.push_back(error);
+        let m = self.updates.len() - 1;
+        if m == 0 {
+            return None;
+        }
+        let changes = |history: &std::collections::VecDeque<nalgebra::DVector<f64>>| {
+            DMatrix::from_fn(values.len(), m, |i, j| history[j + 1][i] - history[j][i])
+        };
+        let d = changes(&self.errors);
+        let tol = 64. * f64::EPSILON * d.amax();
+        if tol == 0. || !tol.is_finite() {
+            return None;
+        }
+        let svd = nalgebra::linalg::SVD::try_new(d, true, true, f64::EPSILON, 100)?;
+        let gamma = svd.solve(&self.errors[m], tol).ok()?;
+        let candidate = &self.updates[m] - changes(&self.updates) * gamma;
+        candidate
+            .iter()
+            .all(|v| v.is_finite())
+            .then(|| candidate.as_slice().to_vec())
+    }
+}
+
 /// Maximize expected discounted rewards over a finite set of stationary decisions.
 ///
 /// For each state, maximize the sum of current reward and discounted expected
@@ -340,6 +383,19 @@ impl BellmanSpec {
 pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {
     spec.validate()?;
     let n = spec.states.len();
+    let mut mixing = MixingHistory::default();
+    if spec.method == BellmanMethod::Anderson {
+        crate::check_work(
+            spec.max_iterations.saturating_mul(
+                spec.transitions
+                    .len()
+                    .saturating_mul(2)
+                    .saturating_add(n.saturating_mul(25)),
+            ),
+            "Anderson acceleration",
+        )?;
+        check_workspace(n.saturating_mul(n.saturating_add(64)))?;
+    }
     let mut values = vec![0.0; n];
     let mut next = vec![0.0; n];
     let mut policy = vec![0; n];
@@ -347,12 +403,31 @@ pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {
     // greedy policy both follow directly from immediate rewards.
     spec.improve(&values, &mut next, &mut policy)?;
     for iterations in 1..=spec.max_iterations {
+        let trial = if spec.method == BellmanMethod::Anderson {
+            mixing.candidate(&values, &next)
+        } else {
+            None
+        };
         match spec.method {
-            BellmanMethod::ValueIteration => std::mem::swap(&mut values, &mut next),
+            BellmanMethod::ValueIteration | BellmanMethod::Anderson => {
+                std::mem::swap(&mut values, &mut next)
+            }
             BellmanMethod::PolicyIteration => spec.evaluate(&policy, &mut values)?,
         }
-        let (residual, changed) = spec.improve(&values, &mut next, &mut policy)?;
-        let fixed = spec.method == BellmanMethod::ValueIteration || !changed;
+        let (mut residual, changed) = spec.improve(&values, &mut next, &mut policy)?;
+        if let Some(trial) = trial {
+            let mut trial_next = vec![0.; n];
+            let mut trial_policy = vec![0; n];
+            if let Ok((error, _)) = spec.improve(&trial, &mut trial_next, &mut trial_policy)
+                && error < residual
+            {
+                values = trial;
+                next = trial_next;
+                policy = trial_policy;
+                residual = error;
+            }
+        }
+        let fixed = spec.method != BellmanMethod::PolicyIteration || !changed;
         if fixed && residual <= spec.tolerance + spec.resolution(&values, residual) {
             match spec.certify(&values, residual) {
                 Ok(residual) => {
@@ -377,7 +452,7 @@ pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {
             }
         }
         let stalled = match spec.method {
-            BellmanMethod::ValueIteration => values == next,
+            BellmanMethod::ValueIteration | BellmanMethod::Anderson => values == next,
             BellmanMethod::PolicyIteration => !changed,
         };
         if stalled {

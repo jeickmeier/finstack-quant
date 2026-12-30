@@ -1957,6 +1957,7 @@
       "adf",
       "adjustPValues",
       "adoption",
+      "aggregateLaw",
       "andersonRubin",
       "andersonRubinSet",
       "arSpectrum",
@@ -1991,7 +1992,9 @@
       "choice",
       "chowTest",
       "coefficientTable",
+      "cohorts",
       "cointegratingRegression",
+      "collocation",
       "combineForecasts",
       "compareGroups",
       "competingRisks",
@@ -2000,10 +2003,13 @@
       "conditionalVarTable",
       "conditionalVariance",
       "constrainedBasket",
+      "constrainedMinimum",
+      "continuousEconomy",
       "correlatedComponents",
       "correlogram",
       "correlogramTable",
       "countRegression",
+      "counterfactual",
       "customCovariance",
       "cusumTest",
       "dcc",
@@ -2017,16 +2023,19 @@
       "didTable",
       "discontinuity",
       "distributionFit",
+      "dsgeVar",
       "dynamicFactor",
       "dynamicFactorTable",
       "dynamicPanel",
       "dynamicRegression",
+      "dynamics",
       "ecm",
       "encompassing",
       "encompassingTable",
       "engleGranger",
       "equilibrium",
       "equilibriumTable",
+      "estimateModel",
       "evaluateEvents",
       "evaluateForecasts",
       "evaluateMigration",
@@ -2046,6 +2055,7 @@
       "filterResponse",
       "fixedEffects",
       "folds",
+      "footprint",
       "forecastAccuracy",
       "forecastErrorsTable",
       "forecastScoresTable",
@@ -2062,11 +2072,18 @@
       "groupedNews",
       "halfLifeInterval",
       "hamilton",
+      "hank",
       "heckman",
+      "household",
+      "householdChoices",
       "hp",
       "hurst",
       "identify",
+      "incidence",
+      "information",
+      "inspectIo",
       "inverseTransform",
+      "ioCatalogue",
       "iv",
       "johansen",
       "jointMetricTable",
@@ -2085,6 +2102,7 @@
       "logit",
       "longRunCovariance",
       "markovSwitching",
+      "matchModel",
       "meanReversion",
       "memoryTest",
       "metricTest",
@@ -2098,6 +2116,7 @@
       "modelConfidenceSetTable",
       "modelSearch",
       "nardl",
+      "networkEquilibrium",
       "news",
       "newsTable",
       "nonlinearGmm",
@@ -2121,12 +2140,14 @@
       "panelTest",
       "panelVar",
       "partialCointegration",
+      "particleFilter",
       "pca",
       "pcaTable",
       "penalized",
       "penalizedTable",
       "penaltyPath",
       "periodogramTest",
+      "perturbation",
       "predict",
       "predictArdl",
       "predictLogit",
@@ -2146,11 +2167,16 @@
       "quantileTable",
       "quantileVar",
       "rd",
+      "readIo",
       "realityCheck",
+      "realize",
       "recalibrate",
       "reconstructPca",
+      "recoverability",
+      "recursiveUtility",
       "regime",
       "regimeTable",
+      "regional",
       "regressionDiagnostic",
       "releasesAsOf",
       "residualCointegration",
@@ -2181,10 +2207,14 @@
       "signalsTable",
       "simulateArdl",
       "simulationSmoother",
+      "smcSquared",
       "smm",
       "smoothTransition",
+      "solvePolicy",
+      "sovereignDefault",
       "spaTest",
       "sparseBasket",
+      "sparseIo",
       "spectrum",
       "spliceDrivers",
       "spline",
@@ -2194,6 +2224,7 @@
       "stability",
       "staticFactors",
       "staticPanel",
+      "steadyState",
       "stochasticVolatility",
       "structuralProjection",
       "summarizeShocks",
@@ -2202,13 +2233,16 @@
       "svec",
       "systemGmm",
       "systems",
+      "temperedSmc",
       "threshold",
       "thresholdTest",
       "transfer",
       "transform",
+      "transitionPath",
       "trialStdDev",
       "tvpVar",
       "unitRoot",
+      "valueChain",
       "var",
       "varAnalysis",
       "varFevdTable",
@@ -3034,10 +3068,112 @@
   "econ.decompose": {
     "kind": "function"
   },
+  "econ.regional": {
+    "kind": "function"
+  },
+  "econ.footprint": {
+    "kind": "function"
+  },
+  "econ.valueChain": {
+    "kind": "function"
+  },
+  "econ.sparseIo": {
+    "kind": "function"
+  },
+  "econ.ioCatalogue": {
+    "kind": "function"
+  },
+  "econ.readIo": {
+    "kind": "function"
+  },
+  "econ.inspectIo": {
+    "kind": "function"
+  },
+  "econ.networkEquilibrium": {
+    "kind": "function"
+  },
+  "econ.incidence": {
+    "kind": "function"
+  },
   "econ.equilibrium": {
     "kind": "function"
   },
   "econ.bellman": {
+    "kind": "function"
+  },
+  "econ.steadyState": {
+    "kind": "function"
+  },
+  "econ.solvePolicy": {
+    "kind": "function"
+  },
+  "econ.dynamics": {
+    "kind": "function"
+  },
+  "econ.recoverability": {
+    "kind": "function"
+  },
+  "econ.perturbation": {
+    "kind": "function"
+  },
+  "econ.recursiveUtility": {
+    "kind": "function"
+  },
+  "econ.transitionPath": {
+    "kind": "function"
+  },
+  "econ.constrainedMinimum": {
+    "kind": "function"
+  },
+  "econ.sovereignDefault": {
+    "kind": "function"
+  },
+  "econ.collocation": {
+    "kind": "function"
+  },
+  "econ.estimateModel": {
+    "kind": "function"
+  },
+  "econ.matchModel": {
+    "kind": "function"
+  },
+  "econ.dsgeVar": {
+    "kind": "function"
+  },
+  "econ.particleFilter": {
+    "kind": "function"
+  },
+  "econ.household": {
+    "kind": "function"
+  },
+  "econ.cohorts": {
+    "kind": "function"
+  },
+  "econ.continuousEconomy": {
+    "kind": "function"
+  },
+  "econ.information": {
+    "kind": "function"
+  },
+  "econ.counterfactual": {
+    "kind": "function"
+  },
+  "econ.smcSquared": {
+    "kind": "function"
+  },
+  "econ.temperedSmc": {
+    "kind": "function"
+  },
+  "econ.aggregateLaw": {
+    "kind": "function"
+  },
+  "econ.realize": {
+    "kind": "function"
+  },
+  "econ.hank": {
+    "kind": "function"
+  },
+  "econ.householdChoices": {
     "kind": "function"
   },
   "econ.transform": {

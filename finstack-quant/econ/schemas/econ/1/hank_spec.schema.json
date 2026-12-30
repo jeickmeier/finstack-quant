@@ -1,0 +1,646 @@
+{
+  "$defs": {
+    "HankBank": {
+      "additionalProperties": false,
+      "description": "Bank balance sheet, loan pricing and investment demand.",
+      "properties": {
+        "duration": {
+          "description": "Positive semi-elasticity of desired financed capital to its net loan rate.",
+          "format": "double",
+          "type": "number"
+        },
+        "leverage": {
+          "description": "Steady loans divided by net worth, strictly above one.",
+          "format": "double",
+          "type": "number"
+        },
+        "payout": {
+          "description": "Fraction of lagged excess net worth paid out each date, in `[0, 1]`.",
+          "format": "double",
+          "type": "number"
+        },
+        "sensitivity": {
+          "description": "Nonnegative elasticity of the loan spread to end-of-date leverage.",
+          "format": "double",
+          "type": "number"
+        },
+        "spread": {
+          "description": "Positive steady loan spread over the deposit rate in decimal units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "leverage",
+        "spread",
+        "sensitivity",
+        "duration",
+        "payout"
+      ],
+      "type": "object"
+    },
+    "HankRule": {
+      "additionalProperties": false,
+      "description": "One-period nominal policy rate rule, in deviations from the steady real rate.",
+      "properties": {
+        "floor": {
+          "description": "Optional lower limit on the net nominal rate, above −1 and at most the steady rate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "inflation": {
+          "description": "Nonnegative response to current decimal inflation before smoothing.",
+          "format": "double",
+          "type": "number"
+        },
+        "output": {
+          "description": "Nonnegative response to the log output gap before smoothing.",
+          "format": "double",
+          "type": "number"
+        },
+        "smoothing": {
+          "description": "Weight on the last nominal rate in [0,1).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "inflation",
+        "output",
+        "smoothing"
+      ],
+      "type": "object"
+    },
+    "HankShock": {
+      "additionalProperties": false,
+      "description": "Deterministic news known at date zero. Omitted amounts are zero.",
+      "properties": {
+        "cost": {
+          "default": 0.0,
+          "description": "Additive Phillips curve cost shock in decimal inflation.",
+          "format": "double",
+          "type": "number"
+        },
+        "default": {
+          "default": 0.0,
+          "description": "Fraction of inherited loan principal written off and credited to the firm, in `[0, 1]`.",
+          "format": "double",
+          "type": "number"
+        },
+        "finding": {
+          "default": 0.0,
+          "description": "Addition to the probability of moving from state zero to one, for two states only.",
+          "format": "double",
+          "type": "number"
+        },
+        "monetary": {
+          "default": 0.0,
+          "description": "Additive net nominal interest rate shock after smoothing, before the floor.",
+          "format": "double",
+          "type": "number"
+        },
+        "purchases": {
+          "default": 0.0,
+          "description": "Nonnegative goods purchases financed by a uniform household tax.",
+          "format": "double",
+          "type": "number"
+        },
+        "separation": {
+          "default": 0.0,
+          "description": "Addition to the probability of moving from state one to zero, for two states only.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "HouseholdFirm": {
+      "additionalProperties": false,
+      "description": "Competitive constant returns technology with unit aggregate labour.",
+      "properties": {
+        "depreciation": {
+          "description": "Per-period capital depreciation fraction in `[0, 1]`.",
+          "format": "double",
+          "type": "number"
+        },
+        "productivity": {
+          "description": "Positive total factor productivity.",
+          "format": "double",
+          "type": "number"
+        },
+        "share": {
+          "description": "Capital exponent in (0,1).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "productivity",
+        "share",
+        "depreciation"
+      ],
+      "type": "object"
+    },
+    "HouseholdInput": {
+      "description": "An input column family for partial sequence-space derivatives.",
+      "oneOf": [
+        {
+          "const": "rate",
+          "description": "Current asset return.",
+          "type": "string"
+        },
+        {
+          "const": "transfer",
+          "description": "Uniform income transfer.",
+          "type": "string"
+        },
+        {
+          "const": "wage",
+          "description": "Wage per efficiency unit or employed pay.",
+          "type": "string"
+        },
+        {
+          "const": "finding",
+          "description": "Job finding probability.",
+          "type": "string"
+        },
+        {
+          "const": "separation",
+          "description": "Separation probability.",
+          "type": "string"
+        },
+        {
+          "const": "productivity",
+          "description": "Match productivity, including all hiring and wage feedback.",
+          "type": "string"
+        }
+      ]
+    },
+    "HouseholdMarket": {
+      "additionalProperties": false,
+      "description": "Bracket for a stationary asset market, with a fixed per-capita stock of public bonds.",
+      "properties": {
+        "bonds": {
+          "description": "Fixed bond supply in goods, positive for net assets.",
+          "format": "double",
+          "type": "number"
+        },
+        "firm": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseholdFirm"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cobb–Douglas production with one unit of inelastic effective labour."
+        },
+        "lower_rate": {
+          "description": "Lower bound on the net real return, strictly above -1.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper_rate": {
+          "description": "Upper bound on the net real return.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bonds",
+        "lower_rate",
+        "upper_rate"
+      ],
+      "type": "object"
+    },
+    "HouseholdMatching": {
+      "description": "Constant returns matching technologies.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Finding probability equals efficiency times tightness to the power one minus elasticity.",
+          "properties": {
+            "cobb_douglas": {
+              "additionalProperties": false,
+              "properties": {
+                "efficiency": {
+                  "description": "Matching efficiency, strictly positive.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "elasticity": {
+                  "description": "Elasticity with respect to unemployed workers, in (0,1).",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "efficiency",
+                "elasticity"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "cobb_douglas"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Den Haan–Ramey–Watson matching with bounded finding and filling rates.",
+          "properties": {
+            "drw": {
+              "additionalProperties": false,
+              "properties": {
+                "curvature": {
+                  "description": "Positive shape exponent.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "curvature"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "drw"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HouseholdSearch": {
+      "additionalProperties": false,
+      "description": "Search market calibrated to the supplied baseline transition probabilities.",
+      "properties": {
+        "bargaining": {
+          "description": "Worker's Nash surplus share in (0,1).",
+          "format": "double",
+          "type": "number"
+        },
+        "matching": {
+          "$ref": "#/$defs/HouseholdMatching",
+          "description": "Matching technology for one unemployed worker and a variable number of vacancies."
+        },
+        "rigidity": {
+          "description": "Fraction of the wage fixed at the stationary Nash norm. Zero is Nash, one is rigid.",
+          "format": "double",
+          "type": "number"
+        },
+        "separation_elasticity": {
+          "default": 0.0,
+          "description": "Nonnegative semi-elasticity of separation to a decline in productivity.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bargaining",
+        "rigidity",
+        "matching"
+      ],
+      "type": "object"
+    },
+    "HouseholdShock": {
+      "additionalProperties": false,
+      "description": "Date-specific shifts relative to the stationary inputs. All fields default to zero.",
+      "properties": {
+        "finding": {
+          "default": 0.0,
+          "description": "Increment to unemployed-to-employed transition probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "productivity": {
+          "default": 0.0,
+          "description": "Match productivity increment, passed through wages and hiring.",
+          "format": "double",
+          "type": "number"
+        },
+        "rate": {
+          "default": 0.0,
+          "description": "Additive decimal return on current assets. Unavailable with endogenous rates.",
+          "format": "double",
+          "type": "number"
+        },
+        "separation": {
+          "default": 0.0,
+          "description": "Increment to employed-to-unemployed transition probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "transfer": {
+          "default": 0.0,
+          "description": "Common nonasset transfer in goods.",
+          "format": "double",
+          "type": "number"
+        },
+        "wage": {
+          "default": 0.0,
+          "description": "Pay increment per efficiency unit, or increment to employed earnings in search.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "HouseholdSpec": {
+      "additionalProperties": false,
+      "description": "One liquid asset and a finite Markov income process. Quantities are real levels per person.",
+      "properties": {
+        "beta": {
+          "description": "Discount factor in (0,1).",
+          "format": "double",
+          "type": "number"
+        },
+        "curvature_step": {
+          "description": "If present, use this positive amplitude for a second-order expansion along the shock path.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "grid": {
+          "description": "Strictly increasing asset nodes. The endpoints are hard borrowing and saving limits.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "horizon": {
+          "default": 0,
+          "description": "Number of dates for the square sequence Jacobians, zero disables them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "income": {
+          "description": "Positive endowments by state, or efficiency units with a firm.\nWith matching, supply unemployment income and baseline match productivity in that order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initial": {
+          "description": "Unit mass by state and grid point, selecting an invariant mixture if needed.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "inputs": {
+          "default": [],
+          "description": "Unique requested partial-equilibrium inputs, in return order.",
+          "items": {
+            "$ref": "#/$defs/HouseholdInput"
+          },
+          "type": "array"
+        },
+        "market": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseholdMarket"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Endogenous returns clearing saving against bonds and optionally productive capital."
+        },
+        "rate": {
+          "description": "Net real return on inherited assets as a decimal, or initial trial within the market bracket.",
+          "format": "double",
+          "type": "number"
+        },
+        "refinements": {
+          "default": 0,
+          "description": "Number of adaptive midpoint insertion passes, default zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "risk_aversion": {
+          "description": "Positive relative risk aversion. One gives log utility.",
+          "format": "double",
+          "type": "number"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseholdSearch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Endogenous job transitions and wages for a two-state process."
+        },
+        "shocks": {
+          "default": [],
+          "description": "Additive deterministic news, revealed together before date zero. Omit for no path.",
+          "items": {
+            "$ref": "#/$defs/HouseholdShock"
+          },
+          "type": "array"
+        },
+        "step": {
+          "description": "Central difference step for derivatives in level units, default 0.00001.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "transition": {
+          "description": "Current-by-next state probabilities. Search uses unemployed then employed.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "grid",
+        "income",
+        "transition",
+        "beta",
+        "risk_aversion",
+        "rate"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/hank_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Household behavior, intermediary conditions, sticky prices and monetary rule.",
+  "examples": [
+    {
+      "bank": {
+        "duration": 2.0,
+        "leverage": 5.0,
+        "payout": 0.25,
+        "sensitivity": 2.0,
+        "spread": 0.01
+      },
+      "counterfactual": {
+        "floor": null,
+        "inflation": 2.0,
+        "output": 0.25,
+        "smoothing": 0.2
+      },
+      "household": {
+        "beta": 0.9,
+        "curvature_step": null,
+        "grid": [
+          0.0,
+          0.25,
+          0.5,
+          1.0,
+          2.0,
+          4.0,
+          8.0
+        ],
+        "horizon": 0,
+        "income": [
+          0.4,
+          1.4
+        ],
+        "initial": null,
+        "inputs": [],
+        "market": null,
+        "rate": 0.02,
+        "refinements": 0,
+        "risk_aversion": 2.0,
+        "search": null,
+        "shocks": [],
+        "step": null,
+        "transition": [
+          [
+            0.82,
+            0.18
+          ],
+          [
+            0.02,
+            0.98
+          ]
+        ]
+      },
+      "max_iterations": 40,
+      "rule": {
+        "floor": null,
+        "inflation": 1.5,
+        "output": 0.25,
+        "smoothing": 0.2
+      },
+      "shocks": [
+        {
+          "cost": 0.0,
+          "default": 0.0,
+          "finding": 0.0,
+          "monetary": 0.005,
+          "purchases": 0.0,
+          "separation": 0.0
+        },
+        {
+          "cost": 0.0,
+          "default": 0.001,
+          "finding": 0.0,
+          "monetary": 0.0,
+          "purchases": 0.0,
+          "separation": 0.0
+        },
+        {
+          "cost": 0.0,
+          "default": 0.0,
+          "finding": 0.0,
+          "monetary": 0.0,
+          "purchases": 0.0,
+          "separation": 0.0
+        }
+      ],
+      "slope": 0.1,
+      "tolerance": 1e-9
+    }
+  ],
+  "properties": {
+    "bank": {
+      "$ref": "#/$defs/HankBank",
+      "description": "Intermediation and loan demand parameters."
+    },
+    "counterfactual": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HankRule"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional alternative rule, solved again with the identical stationary economy and news."
+    },
+    "household": {
+      "$ref": "#/$defs/HouseholdSpec",
+      "description": "Stationary income process and household preferences. Supply a fixed real\nrate yielding positive aggregate savings. Omit household market, search,\nsequence inputs and shocks. The household step controls the central\nlog-output differences used here, default 1e-5."
+    },
+    "max_iterations": {
+      "default": 40,
+      "description": "Maximum Newton updates for each rule, default 40.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "rule": {
+      "$ref": "#/$defs/HankRule",
+      "description": "Baseline policy rule."
+    },
+    "shocks": {
+      "description": "One or more consecutive dates, including any desired recovery periods.",
+      "items": {
+        "$ref": "#/$defs/HankShock"
+      },
+      "type": "array"
+    },
+    "slope": {
+      "description": "Positive coefficient on the log output gap in the forward Phillips curve.",
+      "format": "double",
+      "type": "number"
+    },
+    "tolerance": {
+      "default": 1e-9,
+      "description": "Maximum absolute equilibrium residual, default 1e-9.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "household",
+    "slope",
+    "bank",
+    "rule",
+    "shocks"
+  ],
+  "title": "HankSpec",
+  "type": "object"
+}

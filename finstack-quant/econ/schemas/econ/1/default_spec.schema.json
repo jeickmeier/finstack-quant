@@ -1,0 +1,295 @@
+{
+  "$defs": {
+    "DefaultMethod": {
+      "description": "Method for integrating the borrower's conditional choice.",
+      "oneOf": [
+        {
+          "const": "discrete",
+          "description": "Exhaustive choice on the supplied grid, breaking repayment ties toward lower debt.",
+          "type": "string"
+        },
+        {
+          "const": "interpolated",
+          "description": "Continuous issuance with piecewise-linear continuation values and prices.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrate the upper envelope of CRRA utilities under a uniform repayment shock.",
+          "properties": {
+            "chatterjee_eyigungor": {
+              "additionalProperties": false,
+              "properties": {
+                "width": {
+                  "description": "Positive half-width of the additive shock, below the lowest income.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "width"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "chatterjee_eyigungor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Independent, mean-centered extreme-value shocks at each choice stage.",
+          "properties": {
+            "taste_shocks": {
+              "additionalProperties": false,
+              "properties": {
+                "debt_scale": {
+                  "description": "Positive utility scale for conditional borrowing choices.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "default_scale": {
+                  "description": "Positive utility scale for the default versus repayment decision.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "debt_scale",
+                "default_scale"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "taste_shocks"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DefaultSimulation": {
+      "additionalProperties": false,
+      "description": "Reproducible path and symmetric or asymmetric event windows in model periods.",
+      "properties": {
+        "after": {
+          "description": "Number of complete post-default periods required per event.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "before": {
+          "description": "Number of complete pre-default periods required per event.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "burn_in": {
+          "description": "Number of initial periods discarded.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "initial_debt": {
+          "description": "Zero-based initial inherited debt node. The borrower starts with access.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "initial_income": {
+          "description": "Zero-based starting income state.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "periods": {
+          "description": "Positive retained length after initialization.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG seed, zero through 2^53 minus one.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "periods",
+        "burn_in",
+        "before",
+        "after",
+        "initial_income",
+        "initial_debt",
+        "seed"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/default_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Income states, debt grid, reentry and lender pricing, preferences and default decisions.",
+  "examples": [
+    {
+      "coupon": 0.0,
+      "damping": 1.0,
+      "debt": [
+        0.0,
+        0.1
+      ],
+      "default_output": [
+        0.5
+      ],
+      "discount": 0.8,
+      "income": [
+        1.0
+      ],
+      "lender_risk": 0.0,
+      "maturity": 1.0,
+      "max_iterations": 300,
+      "method": "discrete",
+      "rate": 0.04,
+      "recovery": 0.0,
+      "reentry": 0.25,
+      "risk_aversion": 1.0,
+      "simulation": null,
+      "tolerance": 1e-10,
+      "transition": [
+        [
+          1.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "coupon": {
+      "description": "Nonnegative per-period coupon per unit of unmatured face.",
+      "format": "double",
+      "type": "number"
+    },
+    "damping": {
+      "description": "Price update weight in (0,1]. Residuals use the undamped price equation.",
+      "format": "double",
+      "type": "number"
+    },
+    "debt": {
+      "description": "Increasing debt nodes starting at zero, including at least one positive issue.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "default_output": {
+      "description": "Positive output in default and exclusion, at most each income level.\nSupply the loss schedule directly to express caps or nonlinear penalties.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "discount": {
+      "description": "Borrower discount factor strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "income": {
+      "description": "Strictly increasing positive real income levels.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "lender_risk": {
+      "description": "Nonnegative exponent on inverse next-income in the normalized lender kernel.\nZero prices risk neutrally.",
+      "format": "double",
+      "type": "number"
+    },
+    "maturity": {
+      "description": "Fraction of face maturing each period, in (0,1]. One gives short debt.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_iterations": {
+      "description": "Positive joint fixed-point iteration limit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/DefaultMethod",
+      "description": "Repayment choice and transitory shock model."
+    },
+    "rate": {
+      "description": "Nonnegative decimal risk-free return per period.",
+      "format": "double",
+      "type": "number"
+    },
+    "recovery": {
+      "description": "Fraction of scheduled debt service recovered by lenders upon default, in `[0, 1]`.",
+      "format": "double",
+      "type": "number"
+    },
+    "reentry": {
+      "description": "Probability of re-entry next period at zero debt, in (0,1].",
+      "format": "double",
+      "type": "number"
+    },
+    "risk_aversion": {
+      "description": "Positive CRRA coefficient. One gives log utility.",
+      "format": "double",
+      "type": "number"
+    },
+    "simulation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DefaultSimulation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional reproducible simulation and default event study."
+    },
+    "tolerance": {
+      "description": "Positive absolute tolerance for price, value and policy changes.",
+      "format": "double",
+      "type": "number"
+    },
+    "transition": {
+      "description": "Income probabilities by current row and next column, each row summing to one.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "income",
+    "transition",
+    "default_output",
+    "debt",
+    "discount",
+    "risk_aversion",
+    "rate",
+    "reentry",
+    "maturity",
+    "coupon",
+    "recovery",
+    "lender_risk",
+    "method",
+    "damping",
+    "tolerance",
+    "max_iterations"
+  ],
+  "title": "DefaultSpec",
+  "type": "object"
+}

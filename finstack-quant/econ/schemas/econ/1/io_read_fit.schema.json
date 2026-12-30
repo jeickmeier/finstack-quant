@@ -1,0 +1,621 @@
+{
+  "$defs": {
+    "Extraction": {
+      "additionalProperties": false,
+      "description": "Counterfactual applied to the baseline, independently of demand and price shocks.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ExtractionMode",
+          "description": "Directed links and final sales affected."
+        },
+        "sectors": {
+          "description": "Unique labels of one or more sectors in the table.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "share": {
+          "description": "Fraction removed in (0, 1]. Complete extraction requires one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sectors",
+        "mode",
+        "share"
+      ],
+      "type": "object"
+    },
+    "ExtractionMode": {
+      "description": "Which links to attenuate when measuring hypothetical extraction losses.",
+      "oneOf": [
+        {
+          "const": "complete",
+          "description": "Remove both sales and purchases and all selected final demand.",
+          "type": "string"
+        },
+        {
+          "const": "backward",
+          "description": "Reduce selected sectors' intermediate purchases only.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Reduce selected sectors' sales to both industries and final users.",
+          "type": "string"
+        },
+        {
+          "const": "partial",
+          "description": "Reduce both sales and purchases, including selected final demand.",
+          "type": "string"
+        }
+      ]
+    },
+    "FinalUse": {
+      "additionalProperties": false,
+      "description": "A final-use column, distinct from intermediate purchases.",
+      "properties": {
+        "category": {
+          "description": "Use within that destination, such as household consumption.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Receiving region, also represented on the production axis.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "category"
+      ],
+      "type": "object"
+    },
+    "IoLayout": {
+      "description": "Interpretation of decoded workbook or delimited rows.",
+      "oneOf": [
+        {
+          "const": "generic",
+          "description": "Caller-supplied axes on a numerical rectangular table.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "OECD inter-country input-output table with labelled rows and columns.",
+          "properties": {
+            "oecd_icio": {
+              "additionalProperties": false,
+              "properties": {
+                "merge_subdivisions": {
+                  "description": "Combine Chinese and Mexican subdivisions across all three axes.",
+                  "type": "boolean"
+                },
+                "release": {
+                  "description": "Release year 2016, 2018, 2021 or 2023.",
+                  "format": "uint16",
+                  "maximum": 65535,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "release",
+                "merge_subdivisions"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "oecd_icio"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "wiod2013",
+          "description": "WIOD 2013 world table with region and industry header rows.",
+          "type": "string"
+        }
+      ]
+    },
+    "IoMetadata": {
+      "additionalProperties": false,
+      "description": "Descriptive information about one national table.",
+      "properties": {
+        "final_demand_label": {
+          "description": "Name of the final-use aggregate.",
+          "type": "string"
+        },
+        "primary_input_label": {
+          "description": "Name of the value-added aggregate.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Economy or geographical area covered.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Provider and vintage identifier.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of all monetary flows, for example \"million CAD\".",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Valuation convention, for example \"basic prices\".",
+          "type": "string"
+        },
+        "year": {
+          "description": "Reference calendar year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "region",
+        "year",
+        "unit",
+        "valuation",
+        "source",
+        "final_demand_label",
+        "primary_input_label"
+      ],
+      "type": "object"
+    },
+    "IoReplacement": {
+      "additionalProperties": false,
+      "description": "A nonnumeric worksheet observation deliberately set to zero.",
+      "properties": {
+        "column": {
+          "description": "One-based column from the left edge of the sheet.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "original": {
+          "description": "Decoded value before the substitution. Empty for a missing cell.",
+          "type": "string"
+        },
+        "row": {
+          "description": "One-based row from the top of the sheet.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "row",
+        "column",
+        "original"
+      ],
+      "type": "object"
+    },
+    "IoSector": {
+      "additionalProperties": false,
+      "description": "A producer on both the supplying and purchasing axes.",
+      "properties": {
+        "industry": {
+          "description": "Industry code within the producing region.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Producing economy or subnational area.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "industry"
+      ],
+      "type": "object"
+    },
+    "IoSpec": {
+      "additionalProperties": false,
+      "description": "National table, exogenous changes and optional household and extraction scenarios.",
+      "properties": {
+        "cost_shock": {
+          "description": "Change in primary cost per unit output, in decimals relative to unit prices.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "demand_shock": {
+          "description": "Final sale changes in table units. Omit for zero or when using named changes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "employment": {
+          "description": "Job counts by sector. Required for jobs per unit of final demand.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "extraction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Extraction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional experiment on baseline industry connections."
+        },
+        "final_demand": {
+          "description": "Nonnegative final sales by supplier in the same units as intermediate flows.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fixed_output_change": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Fixed gross output changes by sector in table units. These replace the\ncorresponding demand equations. Supply no demand shock for fixed sectors.\nMust be at least `-output[i]` (fractional change `< -1.0` is rejected).",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "household_consumption": {
+          "description": "Household purchases out of labor income by supplier, included in final demand.\nSupply together with income to request household-closed multipliers.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "income": {
+          "description": "Labor payments by sector in table units. Required for income multipliers.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IoMetadata"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Provenance and units when available. All text fields must contain\na non-whitespace character when metadata is supplied."
+        },
+        "named_demand_shock": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Final sale changes keyed by sector, with omitted sectors unchanged.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "output": {
+          "description": "Reported gross output by sector. Defaults to intermediate plus final sales.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sectors": {
+          "description": "Unique, nonempty labels in the order of every sector vector and both matrix axes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tax_shock": {
+          "description": "Additive tax wedge per unit output, in decimals. Omission means zero.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "transactions": {
+          "description": "Square nonnegative intermediate flows. Row i supplies column j, in table units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "value_added": {
+          "description": "Reported primary inputs. Defaults to output less intermediate purchases.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sectors",
+        "transactions",
+        "final_demand"
+      ],
+      "type": "object"
+    },
+    "RegionalTable": {
+      "additionalProperties": false,
+      "description": "Multi-region transactions and final uses in a single monetary unit and valuation basis.",
+      "properties": {
+        "demand": {
+          "description": "Final sales by supplier row and final-use column.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/IoMetadata",
+          "description": "Geographic coverage, vintage, monetary unit, price basis and source."
+        },
+        "output": {
+          "description": "Reported sector outputs, or omit to derive from total sales.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sectors": {
+          "description": "Unique producer keys shared by both intermediate axes, in source order.",
+          "items": {
+            "$ref": "#/$defs/IoSector"
+          },
+          "type": "array"
+        },
+        "transactions": {
+          "description": "Intermediate flows by supplier row and purchasing industry column.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "uses": {
+          "description": "Unique destination and use keys in final-demand column order.",
+          "items": {
+            "$ref": "#/$defs/FinalUse"
+          },
+          "type": "array"
+        },
+        "value_added": {
+          "description": "Reported sector primary inputs, or omit to derive from output less purchases.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sectors",
+        "uses",
+        "transactions",
+        "demand",
+        "metadata"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/io_read_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Decoded table, sector model, source fingerprint and cell adjustments.",
+  "examples": [
+    {
+      "layout": "generic",
+      "member": null,
+      "national": {
+        "cost_shock": null,
+        "demand_shock": null,
+        "employment": null,
+        "extraction": null,
+        "final_demand": [
+          2.0
+        ],
+        "fixed_output_change": null,
+        "household_consumption": null,
+        "income": null,
+        "metadata": {
+          "final_demand_label": "f",
+          "primary_input_label": "v",
+          "region": "A",
+          "source": "control",
+          "unit": "USD",
+          "valuation": "basic",
+          "year": 2020
+        },
+        "named_demand_shock": null,
+        "output": [
+          3.0
+        ],
+        "sectors": [
+          "A/s"
+        ],
+        "tax_shock": null,
+        "transactions": [
+          [
+            1.0
+          ]
+        ],
+        "value_added": [
+          2.0
+        ]
+      },
+      "purchase_rounding": [
+        0.0
+      ],
+      "replacements": [],
+      "sales_rounding": [
+        0.0
+      ],
+      "sha256": "52186c933993da4082b3cdc7c40bb4bf735b391ff54a2ef78c037dda6c38a680",
+      "sheet": null,
+      "table": {
+        "demand": [
+          [
+            2.0
+          ]
+        ],
+        "metadata": {
+          "final_demand_label": "f",
+          "primary_input_label": "v",
+          "region": "A",
+          "source": "control",
+          "unit": "USD",
+          "valuation": "basic",
+          "year": 2020
+        },
+        "output": [
+          3.0
+        ],
+        "sectors": [
+          {
+            "industry": "s",
+            "region": "A"
+          }
+        ],
+        "transactions": [
+          [
+            1.0
+          ]
+        ],
+        "uses": [
+          {
+            "category": "f",
+            "region": "A"
+          }
+        ],
+        "value_added": [
+          2.0
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "layout": {
+      "$ref": "#/$defs/IoLayout",
+      "description": "Applied provider transformation and subdivision settings."
+    },
+    "member": {
+      "description": "Selected outer ZIP member, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "national": {
+      "$ref": "#/$defs/IoSpec",
+      "description": "Final uses summed over destinations with all producers retained."
+    },
+    "purchase_rounding": {
+      "description": "Output less intermediate purchases and primary inputs by sector in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "replacements": {
+      "description": "Substitutions in row-major order.",
+      "items": {
+        "$ref": "#/$defs/IoReplacement"
+      },
+      "type": "array"
+    },
+    "sales_rounding": {
+      "description": "Output less intermediate and final sales by sector in table units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sha256": {
+      "description": "SHA-256 of the complete original bytes, in lowercase hexadecimal.",
+      "type": "string"
+    },
+    "sheet": {
+      "description": "Selected worksheet name, if any.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "table": {
+      "$ref": "#/$defs/RegionalTable",
+      "description": "Regional production and destination uses with complete accounts."
+    }
+  },
+  "required": [
+    "table",
+    "national",
+    "sha256",
+    "layout",
+    "replacements",
+    "purchase_rounding",
+    "sales_rounding"
+  ],
+  "title": "IoReadFit",
+  "type": "object"
+}

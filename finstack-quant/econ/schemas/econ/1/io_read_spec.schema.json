@@ -1,0 +1,325 @@
+{
+  "$defs": {
+    "FinalUse": {
+      "additionalProperties": false,
+      "description": "A final-use column, distinct from intermediate purchases.",
+      "properties": {
+        "category": {
+          "description": "Use within that destination, such as household consumption.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Receiving region, also represented on the production axis.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "category"
+      ],
+      "type": "object"
+    },
+    "IoFormat": {
+      "description": "The selected document format after optional archive extraction.",
+      "oneOf": [
+        {
+          "const": "csv",
+          "description": "UTF-8 comma-delimited text, with doubled quotes inside quoted fields.",
+          "type": "string"
+        },
+        {
+          "const": "tsv",
+          "description": "UTF-8 tab-delimited text.",
+          "type": "string"
+        },
+        {
+          "const": "text",
+          "description": "UTF-8 text separated by runs of whitespace.",
+          "type": "string"
+        },
+        {
+          "const": "xlsx",
+          "description": "Office Open XML workbook.",
+          "type": "string"
+        },
+        {
+          "const": "xls",
+          "description": "Legacy Excel compound document, BIFF8.",
+          "type": "string"
+        }
+      ]
+    },
+    "IoLayout": {
+      "description": "Interpretation of decoded workbook or delimited rows.",
+      "oneOf": [
+        {
+          "const": "generic",
+          "description": "Caller-supplied axes on a numerical rectangular table.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "OECD inter-country input-output table with labelled rows and columns.",
+          "properties": {
+            "oecd_icio": {
+              "additionalProperties": false,
+              "properties": {
+                "merge_subdivisions": {
+                  "description": "Combine Chinese and Mexican subdivisions across all three axes.",
+                  "type": "boolean"
+                },
+                "release": {
+                  "description": "Release year 2016, 2018, 2021 or 2023.",
+                  "format": "uint16",
+                  "maximum": 65535,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "release",
+                "merge_subdivisions"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "oecd_icio"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "wiod2013",
+          "description": "WIOD 2013 world table with region and industry header rows.",
+          "type": "string"
+        }
+      ]
+    },
+    "IoMetadata": {
+      "additionalProperties": false,
+      "description": "Descriptive information about one national table.",
+      "properties": {
+        "final_demand_label": {
+          "description": "Name of the final-use aggregate.",
+          "type": "string"
+        },
+        "primary_input_label": {
+          "description": "Name of the value-added aggregate.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Economy or geographical area covered.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Provider and vintage identifier.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of all monetary flows, for example \"million CAD\".",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Valuation convention, for example \"basic prices\".",
+          "type": "string"
+        },
+        "year": {
+          "description": "Reference calendar year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "region",
+        "year",
+        "unit",
+        "valuation",
+        "source",
+        "final_demand_label",
+        "primary_input_label"
+      ],
+      "type": "object"
+    },
+    "IoSector": {
+      "additionalProperties": false,
+      "description": "A producer on both the supplying and purchasing axes.",
+      "properties": {
+        "industry": {
+          "description": "Industry code within the producing region.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Producing economy or subnational area.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "industry"
+      ],
+      "type": "object"
+    },
+    "IoSheet": {
+      "description": "Explicit worksheet choice within a workbook.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Exact case-sensitive sheet name.",
+          "properties": {
+            "kind": {
+              "const": "name",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Zero-based sheet position in workbook order.",
+          "properties": {
+            "kind": {
+              "const": "index",
+              "type": "string"
+            },
+            "value": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/io_read_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Table bytes, optional digest, format, member, sheet, layout and units.",
+  "examples": [
+    {
+      "bytes": [
+        49,
+        44,
+        50,
+        10
+      ],
+      "format": "csv",
+      "layout": "generic",
+      "member": null,
+      "metadata": {
+        "final_demand_label": "f",
+        "primary_input_label": "v",
+        "region": "A",
+        "source": "control",
+        "unit": "USD",
+        "valuation": "basic",
+        "year": 2020
+      },
+      "sectors": [
+        {
+          "industry": "s",
+          "region": "A"
+        }
+      ],
+      "sha256": null,
+      "sheet": null,
+      "uses": [
+        {
+          "category": "f",
+          "region": "A"
+        }
+      ],
+      "zero_non_numeric": false
+    }
+  ],
+  "properties": {
+    "bytes": {
+      "description": "Raw bytes of the entire file or outer ZIP, up to 128 MiB.",
+      "items": {
+        "format": "uint8",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "format": {
+      "$ref": "#/$defs/IoFormat",
+      "description": "Selected file format, including inside a ZIP."
+    },
+    "layout": {
+      "$ref": "#/$defs/IoLayout",
+      "description": "Generic numeric rectangle or provider-specific labelled layout."
+    },
+    "member": {
+      "description": "Exact safe ZIP path. Omit for a unique text member or unique matching year.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "metadata": {
+      "$ref": "#/$defs/IoMetadata",
+      "description": "Source, year, units, valuation and aggregate labels."
+    },
+    "sectors": {
+      "default": [],
+      "description": "Generic row keys in the same order as the first n columns. Omit for providers.",
+      "items": {
+        "$ref": "#/$defs/IoSector"
+      },
+      "type": "array"
+    },
+    "sha256": {
+      "description": "Optional expected SHA-256 of those bytes, 64 hexadecimal digits.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sheet": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IoSheet"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Required for multiple worksheets and invalid for text."
+    },
+    "uses": {
+      "default": [],
+      "description": "Generic final-use keys in the remaining column order. Omit for providers.",
+      "items": {
+        "$ref": "#/$defs/FinalUse"
+      },
+      "type": "array"
+    },
+    "zero_non_numeric": {
+      "default": false,
+      "description": "Replace nonnumeric generic worksheet cells with zero and report them. Default false.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "bytes",
+    "format",
+    "layout",
+    "metadata"
+  ],
+  "title": "IoReadSpec",
+  "type": "object"
+}
