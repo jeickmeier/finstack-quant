@@ -41,3 +41,24 @@ def test_disagreeing_default_field_shapes_conflict() -> None:
     ]
     with pytest.raises(SystemExit, match="differs between one and two"):
         wire["bundle"]({"name": "econ", "artifacts": artifacts}, {})
+
+
+def test_wire_key_shadowing_builtin_keeps_its_public_spelling() -> None:
+    """Qualify only annotation references in the scope that shadows the type."""
+    source = """class Values(TypedDict):
+    float: list[float | None]
+    other: tuple[float, float]
+    label: Literal["float"]
+
+class Weight(TypedDict):
+    amount: float
+"""
+    expected = """class Values(TypedDict):
+    float: list[_builtins.float | None]
+    other: tuple[_builtins.float, _builtins.float]
+    label: Literal["float"]
+
+class Weight(TypedDict):
+    amount: float
+"""
+    assert wire["qualify_builtins"](source) == (expected, True)

@@ -9,6 +9,8 @@ mod estimation;
 mod quantile_prediction;
 #[path = "econ/research.rs"]
 mod research;
+#[path = "econ/shared.rs"]
+mod shared;
 #[path = "econ/sparse_io.rs"]
 mod sparse_io;
 #[path = "econ/structural.rs"]
@@ -295,6 +297,7 @@ criterion_group!(
     estimation::checks,
     quantile_prediction::wide,
     research::stages,
+    shared::studies,
     sparse_io::systems,
     structural::systems
 );

@@ -9,6 +9,7 @@ empirical=(linear_transform gmm panel wild rd did empirical)
 series=(correlogram var series)
 latent=(latent latent_extended)
 structural=(structural bellman structural_presets)
+shared=(coverage shared)
 studies=(inventory)
 case "$stage" in
   8) studies+=("${empirical[@]}") ;;
@@ -16,8 +17,9 @@ case "$stage" in
   10) studies+=("${latent[@]}") ;;
   11) studies+=(io) ;;
   12) studies+=("${structural[@]}") ;;
-  all) studies+=("${empirical[@]}" "${series[@]}" "${latent[@]}" io "${structural[@]}") ;;
-  *) echo "Unknown Econ stage '$stage'. Choose a stage from 8 through 12, or omit --stage." >&2; exit 2 ;;
+  13) studies+=("${shared[@]}") ;;
+  all) studies+=("${empirical[@]}" "${series[@]}" "${latent[@]}" io "${structural[@]}" "${shared[@]}") ;;
+  *) echo "Unknown Econ stage '$stage'. Choose a stage from 8 through 13, or omit --stage." >&2; exit 2 ;;
 esac
 
 for name in "${studies[@]}"; do

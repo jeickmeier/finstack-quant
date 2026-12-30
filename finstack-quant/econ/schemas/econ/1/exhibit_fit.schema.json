@@ -1,0 +1,417 @@
+{
+  "$defs": {
+    "ExhibitAnnotation": {
+      "additionalProperties": false,
+      "description": "Annotation on a horizontal coordinate, rendered by the consuming application.",
+      "properties": {
+        "text": {
+          "description": "Plain Unicode. Escape for each rendering destination.",
+          "type": "string"
+        },
+        "variable": {
+          "description": "Apply only to panels containing this variable. Omit to annotate all panels.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "x": {
+          "description": "Position on the x axis, within the displayed range of each receiving panel.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "text"
+      ],
+      "type": "object"
+    },
+    "ExhibitBand": {
+      "additionalProperties": false,
+      "description": "Full-precision limits, with one pair per coordinate.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ExhibitInterval",
+          "description": "Statistical meaning of these limits."
+        },
+        "level": {
+          "description": "Stored central coverage in (0,1). Absent exactly for sensitivity envelopes.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower": {
+          "description": "Lower limits. Both endpoints are absent when inference is unavailable.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper limits, no smaller than the corresponding lower limits.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "ExhibitInterval": {
+      "description": "Meaning of supplied endpoints, preserved without recomputation.",
+      "oneOf": [
+        {
+          "const": "confidence",
+          "description": "Pointwise frequentist confidence limits.",
+          "type": "string"
+        },
+        {
+          "const": "credible",
+          "description": "Posterior credible interval.",
+          "type": "string"
+        },
+        {
+          "const": "prediction",
+          "description": "Prediction interval for a future observation.",
+          "type": "string"
+        },
+        {
+          "const": "simultaneous",
+          "description": "Joint confidence limits over the original family of estimates.",
+          "type": "string"
+        },
+        {
+          "const": "sensitivity",
+          "description": "Deterministic scenario envelope, without a probability level.",
+          "type": "string"
+        }
+      ]
+    },
+    "ExhibitPanel": {
+      "additionalProperties": false,
+      "description": "A homogeneous vertical scale containing one or more labelled series.",
+      "properties": {
+        "annotations": {
+          "description": "Selected annotation anchors in caller order.",
+          "items": {
+            "$ref": "#/$defs/ExhibitAnnotation"
+          },
+          "type": "array"
+        },
+        "label": {
+          "description": "Panel key in requested display order.",
+          "type": "string"
+        },
+        "series": {
+          "description": "Ordered full-precision paths including their original grouping keys.",
+          "items": {
+            "$ref": "#/$defs/ExhibitSeries"
+          },
+          "type": "array"
+        },
+        "unit": {
+          "description": "Common unit of all ordinates.",
+          "type": "string"
+        },
+        "x_range": {
+          "description": "Actual horizontal extent, equal endpoints for a single coordinate.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "y_range": {
+          "description": "Extent of estimates and limits, equal endpoints for a constant panel.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "unit",
+        "x_range",
+        "y_range",
+        "series",
+        "annotations"
+      ],
+      "type": "object"
+    },
+    "ExhibitSeries": {
+      "additionalProperties": false,
+      "description": "One measured path, uniquely identified by variable, shock and group.\n\nA missing ordinate breaks a line and its interval. Endpoints may be\nunavailable for a reported estimate. Renderers must preserve those gaps.",
+      "properties": {
+        "band": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExhibitBand"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional stored limits. Selection never changes coverage."
+        },
+        "group": {
+          "description": "Optional cohort, regime or scenario.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shock": {
+          "description": "Optional impulse or intervention label.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unit": {
+          "description": "Unit of y and its limits, without implicit conversion.",
+          "type": "string"
+        },
+        "variable": {
+          "description": "Exact outcome or statistic name.",
+          "type": "string"
+        },
+        "x": {
+          "description": "Strictly increasing horizontal coordinates in the exhibit's x unit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "x_labels": {
+          "description": "Optional category names aligned with x, for example industry labels.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "y": {
+          "description": "Original estimates aligned with x, preserving absent points.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "variable",
+        "unit",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered exhibit panels with unmodified model estimates, missing values and bands.",
+  "examples": [
+    {
+      "model": "series",
+      "panels": [
+        {
+          "annotations": [],
+          "label": "Prices",
+          "series": [
+            {
+              "band": {
+                "kind": "confidence",
+                "level": 0.9,
+                "lower": [
+                  0.75,
+                  0.25,
+                  0.0,
+                  0.0
+                ],
+                "upper": [
+                  1.25,
+                  0.75,
+                  0.5,
+                  0.25
+                ]
+              },
+              "group": null,
+              "shock": "Demand",
+              "unit": "percent",
+              "variable": "Prices",
+              "x": [
+                0.0,
+                1.0,
+                2.0,
+                3.0
+              ],
+              "x_labels": null,
+              "y": [
+                1.0,
+                0.5,
+                0.25,
+                0.125
+              ]
+            }
+          ],
+          "unit": "percent",
+          "x_range": [
+            0.0,
+            3.0
+          ],
+          "y_range": [
+            -3.0,
+            1.25
+          ]
+        },
+        {
+          "annotations": [
+            {
+              "text": "Policy <A> & B",
+              "variable": "Output",
+              "x": 1.0
+            }
+          ],
+          "label": "Output",
+          "series": [
+            {
+              "band": {
+                "kind": "confidence",
+                "level": 0.9,
+                "lower": [
+                  -3.0,
+                  -2.0,
+                  null,
+                  -0.25
+                ],
+                "upper": [
+                  -1.0,
+                  0.0,
+                  null,
+                  0.75
+                ]
+              },
+              "group": null,
+              "shock": "Demand",
+              "unit": "percent",
+              "variable": "Output",
+              "x": [
+                0.0,
+                1.0,
+                2.0,
+                3.0
+              ],
+              "x_labels": null,
+              "y": [
+                -2.0,
+                -1.0,
+                null,
+                0.25
+              ]
+            }
+          ],
+          "unit": "percent",
+          "x_range": [
+            0.0,
+            3.0
+          ],
+          "y_range": [
+            -3.0,
+            1.25
+          ]
+        }
+      ],
+      "shared_x": true,
+      "shared_y": true,
+      "source": "Synthetic study, 2026",
+      "title": "Demand <supply> & policy",
+      "view": "series",
+      "x_label": "Horizon",
+      "x_unit": "quarters"
+    }
+  ],
+  "properties": {
+    "model": {
+      "description": "Source model family or series for supplied coordinates.",
+      "type": "string"
+    },
+    "panels": {
+      "description": "Ordered panels. Applications escape all text for the destination format.",
+      "items": {
+        "$ref": "#/$defs/ExhibitPanel"
+      },
+      "type": "array"
+    },
+    "shared_x": {
+      "description": "Whether the horizontal extent was shared.",
+      "type": "boolean"
+    },
+    "shared_y": {
+      "description": "Whether the vertical extent was shared.",
+      "type": "boolean"
+    },
+    "source": {
+      "description": "Origin and provenance copied from the request.",
+      "type": "string"
+    },
+    "title": {
+      "description": "Plain title copied from the request.",
+      "type": "string"
+    },
+    "view": {
+      "description": "Actual selected result block, including any accumulation.",
+      "type": "string"
+    },
+    "x_label": {
+      "description": "Horizontal quantity.",
+      "type": "string"
+    },
+    "x_unit": {
+      "description": "Common horizontal unit.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "source",
+    "model",
+    "view",
+    "x_label",
+    "x_unit",
+    "shared_x",
+    "shared_y",
+    "panels"
+  ],
+  "title": "ExhibitFit",
+  "type": "object"
+}

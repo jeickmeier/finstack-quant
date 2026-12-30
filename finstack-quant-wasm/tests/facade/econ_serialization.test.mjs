@@ -18,8 +18,8 @@ const forecastMaps = {
   ],
 };
 
-// Both national table constructors leave scenario shocks unset. Neither
-// accepts map keys from the source. econ_io.mjs checks both fields are null.
+// The national table constructors and catalogue loader leave scenario shocks unset.
+// The IO and workflow cases check both fields are null.
 const baselineMaps = {
   pointers: [
     '#/$defs/IoSpec/properties/fixed_output_change',
@@ -30,6 +30,18 @@ const baselineMaps = {
 // Output schemas whose open-map fields have been audited for `__proto__` safety.
 // Keys are exact schema filenames; values list every permitted open-map JSON Pointer.
 const OPEN_MAP_ALLOWLIST = new Map([
+  ['dataset_fit.schema.json', baselineMaps],
+  // Both result paths use keyed_result. Archives include the original release columns.
+  ['generator_fit.schema.json', { pointers: ['#/properties/truth'] }],
+  [
+    'study_archive_fit.schema.json',
+    {
+      pointers: [
+        '#/$defs/GeneratorFit/properties/truth',
+        '#/$defs/PreparationSpec/properties/columns',
+      ],
+    },
+  ],
   [
     'dsge_var_fit.schema.json',
     {
@@ -146,7 +158,18 @@ test('Econ output schemas contain only closed records except the audited map fie
   );
 });
 
-const structuralSchemas = {
+const fitSchemas = {
+  studyArchive: ['study_archive_spec', 'study_archive_fit'],
+  boundedRegression: ['bounded_regression_spec', 'bounded_regression_fit'],
+  citations: ['citation_spec', 'citation_fit'],
+  dataset: ['dataset_spec', 'dataset_fit'],
+  exhibit: ['exhibit_spec', 'exhibit_fit'],
+  expectation: ['expectation_spec', 'expectation_fit'],
+  generateSample: ['generator_spec', 'generator_fit'],
+  matrixDiagnostics: ['matrix_diagnostics_spec', 'matrix_diagnostics_fit'],
+  prepareSample: ['preparation_spec', 'preparation_fit'],
+  restoreSample: ['restoration_spec', 'restoration_fit'],
+  report: ['report_spec', 'report_fit'],
   steadyState: ['model_spec', 'steady_state_fit'],
   solvePolicy: ['policy_spec', 'policy_fit'],
   dynamics: ['dynamics_spec', 'dynamics_fit'],
@@ -174,7 +197,7 @@ const structuralSchemas = {
   householdChoices: ['household_choice_spec', 'household_choice_fit'],
 };
 
-for (const [name, [input, output]] of Object.entries(structuralSchemas)) {
+for (const [name, [input, output]] of Object.entries(fitSchemas)) {
   test(`Econ ${name} consumes a closed specification and produces a serializable fit`, () => {
     const spec = econ.schema.get(`${input}.schema.json`).examples[0];
     const fit = econ[name](spec);
@@ -185,6 +208,27 @@ for (const [name, [input, output]] of Object.entries(structuralSchemas)) {
     assert.throws(() => econ[name](JSON.stringify(spec)), { kind: 'invalid_type' });
   });
 }
+
+test('Econ archives keep inherited property names as release labels', () => {
+  const data = {
+    rows: [{ id: 'first', entity: 'a', period: 1, period_end: 1, available: 1 }],
+    columns: { ['__proto__']: { unit: 'USD', values: { float: [2] } } },
+    peers: ['a'],
+    as_of: 1,
+    data_cutoff: 1,
+    origin: 1,
+    frequency: 12,
+  };
+  const { bytes } = econ.studyArchive({
+    pack: { name: 'releases', entries: [{ key: 'quoted', input: { data } }] },
+  });
+  const { records } = econ.studyArchive({ read: { bytes, keys: ['quoted'] } });
+  const { columns } = records[0].entry.input.data;
+  assert.equal(Object.getPrototypeOf(columns), Object.prototype);
+  assert.equal(Object.hasOwn(columns, '__proto__'), true);
+  assert.deepEqual(columns['__proto__'].values, { float: [2] });
+  assert.deepEqual(records[0].result.data.matrix, [[2]]);
+});
 
 test('Econ DSGE-VAR retains inherited property names in nested calibration maps', () => {
   const spec = econ.schema.get('dsge_var_spec.schema.json').examples[0];

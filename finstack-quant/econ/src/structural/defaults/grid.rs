@@ -1,15 +1,9 @@
 //! Downward-closed level sets and matched Clenshaw-Curtis / Chebyshev increments.
 use super::collocation::{CollocationSpec, invalid};
-use finstack_quant_core::{
-    Error, Result,
-    math::{elementary::cos, integration::GaussHermiteQuadrature},
-};
+use finstack_quant_core::{Error, Result, math::elementary::cos};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::BTreeSet,
-    f64::consts::{PI, SQRT_2},
-};
+use std::{collections::BTreeSet, f64::consts::PI};
 
 /// Polynomial approximation space on a rectangular state domain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -181,17 +175,11 @@ pub(super) struct Quadrature {
 
 impl Quadrature {
     pub(super) fn new(spec: &CollocationSpec) -> Result<Self> {
-        let rule = GaussHermiteQuadrature::new(spec.quadrature)?;
+        let one = crate::expectations::normal_nodes(spec.quadrature)?;
         let size = spec.quadrature.saturating_pow(spec.shocks.len() as u32);
         if size > 1024 {
             return Err(invalid("Normal quadrature exceeds 1024 joint nodes"));
         }
-        let one: Vec<_> = rule
-            .get_points()
-            .iter()
-            .zip(rule.get_weights())
-            .map(|(x, w)| (x * SQRT_2, w / PI.sqrt()))
-            .collect();
         let variance = one.iter().map(|(x, w)| w * x * x).sum();
         let mut nodes = Vec::with_capacity(size);
         for q in 0..size {

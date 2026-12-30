@@ -74,7 +74,10 @@ The fixed symmetric X-11 filters use a centered annual average,
 3×3 preliminary and 3×5 final seasonal filters, annual normalization
 and five-term quarterly or thirteen-term monthly Henderson trends.
 Eight years of backcasts and forecasts on each side supply every
-symmetric window. The R check uses separate `stats::filter` calls by
+symmetric window. Beyond the last complete centered annual average at
+either end of the extension, the nearest complete average is retained.
+A partial year there can create a spurious irregular even for exactly
+repeating quarters. The R check uses separate `stats::filter` calls by
 quarter and tabulated five-term Henderson weights. It checks additive
 and log decompositions and repeats estimation after withholding the
 last year. The first and last revised quarters change by −0.14017013
@@ -82,6 +85,40 @@ and 0.14404866. On the direct additive example, trend 20, seasonal 4
 and irregular −1 produce 23 and adjusted 19. The multiplicative
 control with trend 20, seasonal 4, irregular 0.75 and calendar 0.5
 produces 30 and adjusted 15.
+
+### Log-additive trend in levels
+
+The [Census manual, section 7.19](https://www2.census.gov/software/x-13arima-seats/x13as/unix-linux/documentation/docx13ashtml.pdf#page=242)
+describes the back-transformation bias in a trend computed on log data.
+The [Thomson–Ozaki study](https://www.census.gov/library/working-papers/2002/adrm/thomson-01.html)
+explains why separate component transformations can affect interpretation.
+The 2026-12-30 executable replay isolated this effect after matching the
+preliminary and final seasonal spans. Census SAVE table BCF exposes the
+correction independently of the reported trend.
+
+For log seasonal factors S and detrended log series D8, the correction is
+a Henderson average of exp(S) multiplied by exp(mean((D8 − S)²)/2).
+The average has length seven for quarterly data and 23 for monthly data.
+The second moment includes the full extraction span, including any model
+extensions. Multiplying the geometric trend by this factor and dividing
+the preliminary irregular by the same factor preserves the seasonally
+adjusted levels. Trend shifts and irregular interventions return after
+this step. Additive extraction, forecast medians and SEATS retain their
+own definitions.
+
+The historical uncorrected R calculations remain in `seasonal.R`. They
+gave 14.30803601176883 for the first quarterly trend and 0.9915663090490977
+for the twentieth irregular. Those were geometric back-transformations.
+The independent `log_x11` worksheet uses local cubic regressions and
+ridge projections at the extended boundaries. Its corrected results
+are 13.73038213734490 and 1.000415050547324 respectively. The first
+correction factor is 0.9596273119561074. The Census BCF table gives
+0.959627311956067. The last adjusted level remains 24.17729296390681.
+For the separate 48-month control the first and last corrected trends
+are 24.97289275960286 and 30.34886479920839. The filtered-level tolerance
+remains 2e−12.
+
+### Configurable filters
 
 The optional X-11 specification selects a Henderson span from the
 irregular-to-trend movement ratio and a seasonal span from the moving
@@ -137,8 +174,8 @@ factorizations and convergence rules.
 The [additional SEATS controls](seasonal_seats.md) cover AR poles,
 deterministic terms and longer MA factors. Inadmissible decompositions
 retain the fitted regression, predictions and failure diagnostic.
-The Census comparisons in this file cover published calendar values.
-The [external executable comparison](x13.py) is separate from package
-tests. A runnable copy of the
+The [external executable comparison](x13.md) is separate from package
+tests. The
 [pinned Julia workflow](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/timeseries/seasonal_adjustment.md)
-was unavailable for end-to-end comparisons.
+uses distinct extraction conventions, covered in the
+[paired study](julia/latent_extended.md).

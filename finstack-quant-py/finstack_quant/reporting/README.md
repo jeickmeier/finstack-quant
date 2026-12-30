@@ -13,10 +13,15 @@ valuations all have a `plot`.
 **Compare independent results with a function** in
 `finstack_quant.reporting.plots`, such as `plots.cs01(marks)`.
 
-Each chart draws one panel. Pass `ax=` to reuse a subplot, or omit it for a new
+For a single-panel chart, pass `ax=` to reuse a subplot, or omit it for a new
 figure. The return value is the Matplotlib `Axes`. Use it for annotations,
 comparison series and reference lines. The charts preserve existing artists and
 custom titles. You control the layout, display, and export.
+
+An Econ `ExhibitFit` stores a complete panel layout. Its `plot()` returns
+a Matplotlib `Figure` with all selected panels, their shared axes and
+stored uncertainty bands. The [publication example](../../examples/scripts/publication.py)
+shows how to export the figure or offer offline response and shock choices.
 
 ## House theme
 
@@ -306,6 +311,7 @@ Find the class of the object you hold. `obj.plot()` draws the main chart and
 
 | Object | `obj.plot()` | `obj.plot.<name>()` |
 |---|---|---|
+| `ExhibitFit` | [Ordered panels with labelled axes and intervals](../../examples/notebooks/08_econometrics/replication.ipynb) | — |
 | `LinearFit` | [Coefficients with confidence intervals](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | [`residuals`](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb), [`influence`](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) |
 | `RollingFit` | [One coefficient through time with its band](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | — |
 | `CorrelogramFit` | [Autocorrelation by lag](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | — |

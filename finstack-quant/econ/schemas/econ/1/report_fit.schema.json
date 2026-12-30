@@ -1,0 +1,545 @@
+{
+  "$defs": {
+    "ReportBand": {
+      "description": "Statistical interpretation of a bound pair.",
+      "oneOf": [
+        {
+          "const": "confidence",
+          "description": "Sampling uncertainty of a coefficient or fitted conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "credible",
+          "description": "Posterior probability for a coefficient.",
+          "type": "string"
+        },
+        {
+          "const": "prediction",
+          "description": "Future outcomes, incorporating innovation uncertainty.",
+          "type": "string"
+        },
+        {
+          "const": "unavailable",
+          "description": "Point estimates only.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReportedCoefficient": {
+      "additionalProperties": false,
+      "description": "One coefficient in a long-form equation table.",
+      "properties": {
+        "equation": {
+          "description": "Response variable in original model order.",
+          "type": "string"
+        },
+        "estimate": {
+          "description": "Original coefficient in fitted units.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower confidence or credible endpoint in coefficient units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Two-sided marginal probability for the zero null, when defined.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "Signed zero-null t or z statistic, absent for Bayesian inference.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "std_error": {
+          "description": "Sampling standard error or posterior standard deviation when available.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "term": {
+          "description": "Regressor label, including the lag for a dynamic term.",
+          "type": "string"
+        },
+        "upper": {
+          "description": "Upper endpoint, absent with the lower endpoint.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "equation",
+        "term",
+        "estimate"
+      ],
+      "type": "object"
+    },
+    "ReportedPrediction": {
+      "additionalProperties": false,
+      "description": "One out-of-sample conditional mean or forecast.",
+      "properties": {
+        "equation": {
+          "description": "Response equation in original model order.",
+          "type": "string"
+        },
+        "estimate": {
+          "description": "Mean in response units, absent outside the verified predictive mean range.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower": {
+          "description": "Lower endpoint, if supported.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "std_error": {
+          "description": "Sampling error of the fitted mean or innovation forecast error standard deviation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "step": {
+          "description": "One-based predictor row or forecast step.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upper": {
+          "description": "Upper endpoint, if supported.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "equation",
+        "step"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/report_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Named post-estimation diagnostics, coefficient and prediction tables, CSV, text, HTML and LaTeX.",
+  "examples": [
+    {
+      "aic": 12.6187466689,
+      "bic": 11.4470604062,
+      "coefficient_band": "confidence",
+      "coefficients": [
+        {
+          "equation": "output",
+          "estimate": 1.3,
+          "lower": 0.916178039273,
+          "p_value": 0.00411989769853,
+          "statistic": 7.9708114133,
+          "std_error": 0.163095064303,
+          "term": "x",
+          "upper": 1.68382196073
+        },
+        {
+          "equation": "output",
+          "estimate": 2.0,
+          "lower": 1.50635432132,
+          "p_value": 0.00244694203095,
+          "statistic": 9.53462589246,
+          "std_error": 0.209761769634,
+          "term": "intercept",
+          "upper": 2.49364567868
+        }
+      ],
+      "critical": 2.3533634348,
+      "csv": "equation,term,estimate,std_error,statistic,p_value,lower,upper,level,band,simultaneous\noutput,x,1.2999999999999998,0.16309506430300091,7.970811413304554,0.004119897698530869,0.9161780392726653,1.6838219607273344,0.9,confidence,false\noutput,intercept,2,0.20976176963403032,9.534625892455923,0.002446942030947225,1.5063543213239496,2.4936456786760504,0.9,confidence,false\n",
+      "cutoff": 7.02166693715e-15,
+      "design": [
+        -2.0,
+        1.0,
+        -1.0,
+        1.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        2.0,
+        1.0
+      ],
+      "equations": [
+        "output"
+      ],
+      "fitted": [
+        -0.6,
+        0.7,
+        2.0,
+        3.3,
+        4.6
+      ],
+      "horizon": 0,
+      "html": "<p>linear · n = 5 · Pointwise coverage 0.9</p>\n<p>Log likelihood = -3.309</p>\n<p>Null log likelihood = -10.297</p>\n<p>AIC = 12.619</p>\n<p>BIC = 11.447</p>\n<p>R squared = 0.939</p>\n<table><caption>Coefficients</caption>\n<tr><th>equation</th><th>term</th><th>estimate</th><th>std_error</th><th>statistic</th><th>p_value</th><th>lower</th><th>upper</th><th>level</th><th>band</th><th>simultaneous</th></tr>\n<tr><td>output</td><td>x</td><td>1.300</td><td>0.163</td><td>7.971</td><td>0.004</td><td>0.916</td><td>1.684</td><td>0.900</td><td>confidence</td><td>false</td></tr>\n<tr><td>output</td><td>intercept</td><td>2.000</td><td>0.210</td><td>9.535</td><td>0.002</td><td>1.506</td><td>2.494</td><td>0.900</td><td>confidence</td><td>false</td></tr>\n</table>\n<table><caption>Predictions</caption>\n<tr><th>step</th><th>equation</th><th>estimate</th><th>std_error</th><th>lower</th><th>upper</th><th>level</th><th>band</th><th>simultaneous</th></tr>\n<tr><td>1</td><td>output</td><td>5.900</td><td>0.433</td><td>4.881</td><td>6.919</td><td>0.900</td><td>confidence</td><td>false</td></tr>\n</table>\n<p>finstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95</p>\n",
+      "latex": "linear · n = 5 · Pointwise coverage 0.9\\par\nLog likelihood = -3.309\\par\nNull log likelihood = -10.297\\par\nAIC = 12.619\\par\nBIC = 11.447\\par\nR squared = 0.939\\par\n\\paragraph{Coefficients}\n\\begin{tabular}{lllllllllll}\nequation & term & estimate & std\\_error & statistic & p\\_value & lower & upper & level & band & simultaneous \\\\\noutput & x & 1.300 & 0.163 & 7.971 & 0.004 & 0.916 & 1.684 & 0.900 & confidence & false \\\\\noutput & intercept & 2.000 & 0.210 & 9.535 & 0.002 & 1.506 & 2.494 & 0.900 & confidence & false \\\\\n\\end{tabular}\n\\paragraph{Predictions}\n\\begin{tabular}{lllllllll}\nstep & equation & estimate & std\\_error & lower & upper & level & band & simultaneous \\\\\n1 & output & 5.900 & 0.433 & 4.881 & 6.919 & 0.900 & confidence & false \\\\\n\\end{tabular}\nfinstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95\\par\n",
+      "level": 0.9,
+      "log": [
+        "linear used 5 rows and 2 terms at level 0.9"
+      ],
+      "log_likelihood": -3.30937333445,
+      "model": "linear",
+      "n_obs": 5,
+      "null_log_likelihood": -10.2970272797,
+      "prediction_band": "confidence",
+      "prediction_csv": "step,equation,estimate,std_error,lower,upper,level,band,simultaneous\n1,output,5.8999999999999995,0.4328972164382674,4.88123551980669,6.918764480193309,0.9,confidence,false\n",
+      "predictions": [
+        {
+          "equation": "output",
+          "estimate": 5.9,
+          "lower": 4.88123551981,
+          "std_error": 0.432897216438,
+          "step": 1,
+          "upper": 6.91876448019
+        }
+      ],
+      "r_squared": 0.938888888889,
+      "rank": 2,
+      "reference_df": 3,
+      "replication": "finstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95",
+      "residual_df": 3,
+      "residuals": [
+        0.6,
+        -0.7,
+        0.0,
+        -0.3,
+        0.4
+      ],
+      "response": [
+        0.0,
+        0.0,
+        2.0,
+        3.0,
+        5.0
+      ],
+      "rows": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "simultaneous": false,
+      "spectral_radius": null,
+      "terms": [
+        "x",
+        "intercept"
+      ],
+      "text": "linear · n = 5 · Pointwise coverage 0.9\nLog likelihood = -3.309\nNull log likelihood = -10.297\nAIC = 12.619\nBIC = 11.447\nR squared = 0.939\n\nCoefficients\nequation\tterm\testimate\tstd_error\tstatistic\tp_value\tlower\tupper\tlevel\tband\tsimultaneous\noutput\tx\t1.300\t0.163\t7.971\t0.004\t0.916\t1.684\t0.900\tconfidence\tfalse\noutput\tintercept\t2.000\t0.210\t9.535\t0.002\t1.506\t2.494\t0.900\tconfidence\tfalse\n\nPredictions\nstep\tequation\testimate\tstd_error\tlower\tupper\tlevel\tband\tsimultaneous\n1\toutput\t5.900\t0.433\t4.881\t6.919\t0.900\tconfidence\tfalse\nfinstack-quant-econ 0.11.0 · Linear WithIntercept, Hc0 covariance, weighted false, reference df 3, original level 0.95\n",
+      "warnings": [],
+      "weights": null
+    }
+  ],
+  "properties": {
+    "aic": {
+      "description": "Akaike criterion counting all fitted likelihood parameters.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "bic": {
+      "description": "Schwarz criterion counting all fitted likelihood parameters.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "coefficient_band": {
+      "$ref": "#/$defs/ReportBand",
+      "description": "Meaning of supported coefficient intervals."
+    },
+    "coefficients": {
+      "description": "Equation-major coefficient rows in the requested term order.",
+      "items": {
+        "$ref": "#/$defs/ReportedCoefficient"
+      },
+      "type": "array"
+    },
+    "critical": {
+      "description": "Coefficient critical quantile applied to the uncertainty scale.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "csv": {
+      "description": "Full-precision coefficient data with a CSV header. Missing numbers are empty fields.",
+      "type": "string"
+    },
+    "cutoff": {
+      "description": "Numerical design rank cutoff if stored.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "design": {
+      "description": "Flat retained regression design including any constant.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "equations": {
+      "description": "Original equation order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Flat model predictions on the retained data.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "horizon": {
+      "description": "Number of forecast periods, zero for cross-sectional models.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "html": {
+      "description": "Escaped HTML tables.",
+      "type": "string"
+    },
+    "latex": {
+      "description": "Escaped LaTeX tables using standard tabular environments.",
+      "type": "string"
+    },
+    "level": {
+      "description": "Resolved two-sided coverage probability.",
+      "format": "double",
+      "type": "number"
+    },
+    "log": {
+      "description": "Optional call-local diagnostic messages.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "log_likelihood": {
+      "description": "Gaussian or Bernoulli log likelihood, absent when unsupported or degenerate.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "model": {
+      "description": "Fitted estimator family.",
+      "type": "string"
+    },
+    "n_obs": {
+      "description": "Retained observations, after initial lags for VAR.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "null_log_likelihood": {
+      "description": "Same-sample intercept-only likelihood, or zero-mean null without an intercept.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "prediction_band": {
+      "$ref": "#/$defs/ReportBand",
+      "description": "Meaning of supported out-of-sample intervals."
+    },
+    "prediction_csv": {
+      "description": "Full-precision prediction data with a CSV header.",
+      "type": "string"
+    },
+    "predictions": {
+      "description": "Step-major out-of-sample rows, empty when no predictions were requested.",
+      "items": {
+        "$ref": "#/$defs/ReportedPrediction"
+      },
+      "type": "array"
+    },
+    "r_squared": {
+      "description": "Ordinary or analytically weighted coefficient of determination for a linear fit.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "rank": {
+      "description": "Full design rank per equation if identified.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "reference_df": {
+      "description": "Reference t degrees of freedom for coefficient inference, absent for normal reference.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "replication": {
+      "description": "Replication summary if requested.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "residual_df": {
+      "description": "Residual degrees of freedom per equation, where defined.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "residuals": {
+      "description": "Observed minus fitted, in original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "response": {
+      "description": "Flat retained outcomes in original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "rows": {
+      "description": "Original zero-based retained row indices, if supplied by the estimator.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "simultaneous": {
+      "description": "True for Bonferroni simultaneous coverage within each table.",
+      "type": "boolean"
+    },
+    "spectral_radius": {
+      "description": "Largest absolute companion root for VAR models.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "terms": {
+      "description": "Coefficient and design column order after the requested permutation.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "text": {
+      "description": "Rounded plain-text summary.",
+      "type": "string"
+    },
+    "warnings": {
+      "description": "Diagnostics, undefined statistics and model-specific limitations.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "description": "Explicit analytic weights, absent for unweighted fits.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "model",
+    "equations",
+    "terms",
+    "n_obs",
+    "rows",
+    "horizon",
+    "level",
+    "coefficient_band",
+    "prediction_band",
+    "simultaneous",
+    "coefficients",
+    "predictions",
+    "warnings",
+    "log",
+    "csv",
+    "prediction_csv",
+    "text",
+    "html",
+    "latex"
+  ],
+  "title": "ReportFit",
+  "type": "object"
+}

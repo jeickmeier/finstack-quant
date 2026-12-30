@@ -1,0 +1,291 @@
+{
+  "$defs": {
+    "CitationAuthor": {
+      "additionalProperties": false,
+      "description": "Personal name in publication order, preserving initials and spelling.",
+      "properties": {
+        "family": {
+          "description": "Family name used for alphabetization.",
+          "type": "string"
+        },
+        "given": {
+          "description": "Given names or published initials.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "family",
+        "given"
+      ],
+      "type": "object"
+    },
+    "CitationEntry": {
+      "additionalProperties": false,
+      "description": "One publication in canonical, unescaped form.",
+      "properties": {
+        "authors": {
+          "description": "Ordered authors with given and family names.",
+          "items": {
+            "$ref": "#/$defs/CitationAuthor"
+          },
+          "type": "array"
+        },
+        "doi": {
+          "description": "Identifier for the cited edition, absent without a verified DOI.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "Stable bibliography key.",
+          "type": "string"
+        },
+        "number": {
+          "description": "Journal issue or working paper number when applicable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pages": {
+          "description": "Full page range with an ASCII hyphen where available.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "Work title without formatting escapes.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Resolver link or source URL for a publication lacking a verified DOI.",
+          "type": "string"
+        },
+        "venue": {
+          "description": "Journal, book publisher or working paper series.",
+          "type": "string"
+        },
+        "volume": {
+          "description": "Journal volume when applicable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "year": {
+          "description": "Publication or working paper revision year.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "key",
+        "authors",
+        "year",
+        "title",
+        "venue",
+        "url"
+      ],
+      "type": "object"
+    },
+    "CitationFormat": {
+      "description": "Presentation for the resolved records.",
+      "oneOf": [
+        {
+          "const": "aea",
+          "description": "American Economic Association author-year bibliography.",
+          "type": "string"
+        },
+        {
+          "const": "bibtex",
+          "description": "BibTeX database with one entry per publication.",
+          "type": "string"
+        },
+        {
+          "const": "html",
+          "description": "HTML ordered list with escaped content and links.",
+          "type": "string"
+        },
+        {
+          "const": "latex",
+          "description": "LaTeX thebibliography environment, suitable for UTF-8 input.",
+          "type": "string"
+        }
+      ]
+    },
+    "CriticalReference": {
+      "additionalProperties": false,
+      "description": "Applicability of one published or simulated calibration.",
+      "properties": {
+        "accuracy": {
+          "description": "Numerical resolution and limits of statistical accuracy.",
+          "type": "string"
+        },
+        "boundary": {
+          "description": "Endpoint behavior and unavailable ranges.",
+          "type": "string"
+        },
+        "deterministic": {
+          "description": "Applicable deterministic terms.",
+          "type": "string"
+        },
+        "grid": {
+          "description": "Published design or Monte Carlo sample rule.",
+          "type": "string"
+        },
+        "interpolation": {
+          "description": "Evaluation and interpolation rule.",
+          "type": "string"
+        },
+        "tail": {
+          "description": "Rejection direction or statistic-specific directions.",
+          "type": "string"
+        },
+        "variant": {
+          "description": "Test and reference statistic.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variant",
+        "deterministic",
+        "tail",
+        "grid",
+        "interpolation",
+        "boundary",
+        "accuracy"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/citation_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Publication records, unresolved keys, statistical calibration and rendered references.",
+  "examples": [
+    {
+      "choices": [
+        "Kpss"
+      ],
+      "critical": [
+        {
+          "accuracy": "Published to three decimals, no finite-sample correction",
+          "boundary": "Censor beyond endpoints and return p_bound",
+          "deterministic": "constant or linear trend",
+          "grid": "Asymptotic 1, 2.5, 5, 10 percent",
+          "interpolation": "Linear probability between adjacent statistics",
+          "tail": "right",
+          "variant": "KPSS Table 1"
+        }
+      ],
+      "data": [],
+      "entries": [
+        {
+          "authors": [
+            {
+              "family": "Kwiatkowski",
+              "given": "Denis"
+            },
+            {
+              "family": "Phillips",
+              "given": "Peter C. B."
+            },
+            {
+              "family": "Schmidt",
+              "given": "Peter"
+            },
+            {
+              "family": "Shin",
+              "given": "Yongcheol"
+            }
+          ],
+          "doi": "10.1016/0304-4076(92)90104-Y",
+          "key": "kpss1992",
+          "number": "1-3",
+          "pages": "159-178",
+          "title": "Testing the Null Hypothesis of Stationarity against the Alternative of a Unit Root: How Sure Are We That Economic Time Series Have a Unit Root?",
+          "url": "https://doi.org/10.1016/0304-4076(92)90104-Y",
+          "venue": "Journal of Econometrics",
+          "volume": "54",
+          "year": 1992
+        }
+      ],
+      "format": "aea",
+      "keys": [
+        "kpss1992"
+      ],
+      "text": "Kwiatkowski, Denis, Peter C. B. Phillips, Peter Schmidt, and Yongcheol Shin. 1992. “Testing the Null Hypothesis of Stationarity against the Alternative of a Unit Root: How Sure Are We That Economic Time Series Have a Unit Root?” Journal of Econometrics 54 (1–3): 159–178. https://doi.org/10.1016/0304-4076(92)90104-Y",
+      "unknown": [
+        "missing"
+      ]
+    }
+  ],
+  "properties": {
+    "choices": {
+      "description": "Recorded estimator, covariance, identification and numerical choices.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "critical": {
+      "description": "Applicable statistical calibration descriptions.",
+      "items": {
+        "$ref": "#/$defs/CriticalReference"
+      },
+      "type": "array"
+    },
+    "data": {
+      "description": "Distinct data credits in input order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "entries": {
+      "description": "Publications in the same order as keys.",
+      "items": {
+        "$ref": "#/$defs/CitationEntry"
+      },
+      "type": "array"
+    },
+    "format": {
+      "$ref": "#/$defs/CitationFormat",
+      "description": "Selected output format."
+    },
+    "keys": {
+      "description": "Resolved publication keys in first-use order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "text": {
+      "description": "Rendered references and data credits. Inspect unknown before publishing.",
+      "type": "string"
+    },
+    "unknown": {
+      "description": "Unresolved publication keys in first-use order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "keys",
+    "entries",
+    "unknown",
+    "choices",
+    "data",
+    "critical",
+    "format",
+    "text"
+  ],
+  "title": "CitationFit",
+  "type": "object"
+}

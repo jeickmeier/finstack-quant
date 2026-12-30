@@ -1,0 +1,853 @@
+{
+  "$defs": {
+    "DatasetData": {
+      "additionalProperties": false,
+      "description": "Validated data and its file-specific provenance.",
+      "properties": {
+        "accounts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IoSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Checked national accounts for the two-sector example."
+        },
+        "axes": {
+          "description": "One row of ordered axis labels per observation.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "licence": {
+          "description": "Declared file licence.",
+          "type": "string"
+        },
+        "permitted_uses": {
+          "description": "Caller-declared usage rights.",
+          "type": "string"
+        },
+        "reference_match": {
+          "description": "True only for non-synthetic files matching an independent catalogue pin.",
+          "type": "boolean"
+        },
+        "sha256": {
+          "description": "Verified SHA-256 of the exact supplied CSV, including line endings.",
+          "type": "string"
+        },
+        "size": {
+          "description": "Number of bytes covered by the digest.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "Original source declaration supplied by the caller.",
+          "type": "string"
+        },
+        "synthetic": {
+          "description": "Distinguishes synthetic demonstrations from user-supplied observations.",
+          "type": "boolean"
+        },
+        "values": {
+          "description": "Row-major numerical observations. Blank cells remain absent.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "variables": {
+          "description": "Ordered variable definitions, including caller-supplied selections.",
+          "items": {
+            "$ref": "#/$defs/DatasetVariable"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "licence",
+        "permitted_uses",
+        "synthetic",
+        "sha256",
+        "reference_match",
+        "size",
+        "variables",
+        "axes",
+        "values"
+      ],
+      "type": "object"
+    },
+    "DatasetEntry": {
+      "additionalProperties": false,
+      "description": "Source record and normalized extraction contract for one edition.",
+      "properties": {
+        "attribution": {
+          "description": "Independent study citation or attribution.",
+          "type": "string"
+        },
+        "axes": {
+          "description": "Ordered CSV key fields after key and vintage, before measurements.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "bundled": {
+          "description": "Whether this release is included with the software.",
+          "type": "boolean"
+        },
+        "columns": {
+          "description": "Numeric fields per row excluding axes and release identifiers.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entities": {
+          "description": "Number of entity blocks for panels, one for a single series, absent otherwise.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "first_subperiod": {
+          "description": "First calendar month or quarter, one for annual data.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "first_year": {
+          "description": "First calendar year, absent for non-temporal records.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "frequency": {
+          "$ref": "#/$defs/DatasetFrequency",
+          "description": "Time interval or independent observation layout."
+        },
+        "gap": {
+          "description": "Limitations on matching the reference sample.",
+          "type": "string"
+        },
+        "key": {
+          "$ref": "#/$defs/DatasetKey",
+          "description": "Stable dataset name."
+        },
+        "licence": {
+          "description": "Terms or unresolved licence status of the source.",
+          "type": "string"
+        },
+        "permitted_uses": {
+          "description": "Use conditions for the underlying material.",
+          "type": "string"
+        },
+        "provider": {
+          "description": "Original publisher or custodian.",
+          "type": "string"
+        },
+        "retrieval": {
+          "description": "Acquisition and normalization instructions.",
+          "type": "string"
+        },
+        "rows": {
+          "description": "Expected observation count across all entities.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "selection": {
+          "description": "Population and series selection.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "SHA-256 of the independently normalized reference CSV, when available.\nThis does not imply that the observations are distributed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "Provider or codebook page. The loader does not open this URL.",
+          "type": "string"
+        },
+        "variables": {
+          "description": "Fixed column descriptions. For FRED and PWT the source-specific\nselection and codebook must accompany the pinned file.",
+          "items": {
+            "$ref": "#/$defs/DatasetVariable"
+          },
+          "type": "array"
+        },
+        "vintage": {
+          "description": "Release, archive vintage or publication year for a historical extract.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "vintage",
+        "provider",
+        "attribution",
+        "url",
+        "licence",
+        "permitted_uses",
+        "retrieval",
+        "selection",
+        "frequency",
+        "rows",
+        "columns",
+        "axes",
+        "variables",
+        "bundled",
+        "gap"
+      ],
+      "type": "object"
+    },
+    "DatasetFrequency": {
+      "description": "Observation calendar or non-temporal row organization.",
+      "oneOf": [
+        {
+          "const": "monthly",
+          "description": "Calendar periods YYYY-MM.",
+          "type": "string"
+        },
+        {
+          "const": "quarterly",
+          "description": "Calendar periods YYYYQn.",
+          "type": "string"
+        },
+        {
+          "const": "annual",
+          "description": "Calendar years YYYY.",
+          "type": "string"
+        },
+        {
+          "const": "cross_section",
+          "description": "Unique observation identifiers.",
+          "type": "string"
+        },
+        {
+          "const": "input_output",
+          "description": "Suppliers in transactions-column order.",
+          "type": "string"
+        }
+      ]
+    },
+    "DatasetKey": {
+      "description": "Case-sensitive identifier of an economic example.",
+      "oneOf": [
+        {
+          "const": "ddcg",
+          "description": "Democracy and economic growth.",
+          "type": "string"
+        },
+        {
+          "const": "denmark",
+          "description": "Money demand in Denmark.",
+          "type": "string"
+        },
+        {
+          "const": "fred_md",
+          "description": "Monthly US macroeconomic indicators.",
+          "type": "string"
+        },
+        {
+          "const": "fred_qd",
+          "description": "Quarterly US macroeconomic indicators.",
+          "type": "string"
+        },
+        {
+          "const": "gnp_hamilton",
+          "description": "Hamilton's real GNP growth sample.",
+          "type": "string"
+        },
+        {
+          "const": "grunfeld",
+          "description": "US corporate investment, ten firms.",
+          "type": "string"
+        },
+        {
+          "const": "mp_shocks",
+          "description": "Quarterly US policy instruments and external shocks.",
+          "type": "string"
+        },
+        {
+          "const": "mpdta",
+          "description": "County teen employment and minimum wages.",
+          "type": "string"
+        },
+        {
+          "const": "mroz",
+          "description": "Married women's labour market participation.",
+          "type": "string"
+        },
+        {
+          "const": "nile",
+          "description": "Nile flows at Aswan.",
+          "type": "string"
+        },
+        {
+          "const": "pwt",
+          "description": "OECD selection from Penn World Table.",
+          "type": "string"
+        },
+        {
+          "const": "stackloss",
+          "description": "Industrial process measurements.",
+          "type": "string"
+        },
+        {
+          "const": "wiot",
+          "description": "Illustrative two-sector transactions and satellite accounts.",
+          "type": "string"
+        }
+      ]
+    },
+    "DatasetVariable": {
+      "additionalProperties": false,
+      "description": "Description of one numeric column in normalized file order.",
+      "properties": {
+        "agency": {
+          "description": "FRED originating agency identifier. Omit for other sources.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "Exact case-sensitive CSV heading.",
+          "type": "string"
+        },
+        "transformation": {
+          "description": "Representation in the file. For FRED use the single recommended code 1–7.\nCodes are retained for later analysis and never applied on load.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Measurement unit before any optional stationarity transformation.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "unit",
+        "transformation"
+      ],
+      "type": "object"
+    },
+    "Extraction": {
+      "additionalProperties": false,
+      "description": "Counterfactual applied to the baseline, independently of demand and price shocks.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ExtractionMode",
+          "description": "Directed links and final sales affected."
+        },
+        "sectors": {
+          "description": "Unique labels of one or more sectors in the table.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "share": {
+          "description": "Fraction removed in (0, 1]. Complete extraction requires one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sectors",
+        "mode",
+        "share"
+      ],
+      "type": "object"
+    },
+    "ExtractionMode": {
+      "description": "Which links to attenuate when measuring hypothetical extraction losses.",
+      "oneOf": [
+        {
+          "const": "complete",
+          "description": "Remove both sales and purchases and all selected final demand.",
+          "type": "string"
+        },
+        {
+          "const": "backward",
+          "description": "Reduce selected sectors' intermediate purchases only.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Reduce selected sectors' sales to both industries and final users.",
+          "type": "string"
+        },
+        {
+          "const": "partial",
+          "description": "Reduce both sales and purchases, including selected final demand.",
+          "type": "string"
+        }
+      ]
+    },
+    "IoMetadata": {
+      "additionalProperties": false,
+      "description": "Descriptive information about one national table.",
+      "properties": {
+        "final_demand_label": {
+          "description": "Name of the final-use aggregate.",
+          "type": "string"
+        },
+        "primary_input_label": {
+          "description": "Name of the value-added aggregate.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Economy or geographical area covered.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Provider and vintage identifier.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Unit of all monetary flows, for example \"million CAD\".",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Valuation convention, for example \"basic prices\".",
+          "type": "string"
+        },
+        "year": {
+          "description": "Reference calendar year.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "region",
+        "year",
+        "unit",
+        "valuation",
+        "source",
+        "final_demand_label",
+        "primary_input_label"
+      ],
+      "type": "object"
+    },
+    "IoSpec": {
+      "additionalProperties": false,
+      "description": "National table, exogenous changes and optional household and extraction scenarios.",
+      "properties": {
+        "cost_shock": {
+          "description": "Change in primary cost per unit output, in decimals relative to unit prices.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "demand_shock": {
+          "description": "Final sale changes in table units. Omit for zero or when using named changes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "employment": {
+          "description": "Job counts by sector. Required for jobs per unit of final demand.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "extraction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Extraction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional experiment on baseline industry connections."
+        },
+        "final_demand": {
+          "description": "Nonnegative final sales by supplier in the same units as intermediate flows.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fixed_output_change": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Fixed gross output changes by sector in table units. These replace the\ncorresponding demand equations. Supply no demand shock for fixed sectors.\nMust be at least `-output[i]` (fractional change `< -1.0` is rejected).",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "household_consumption": {
+          "description": "Household purchases out of labor income by supplier, included in final demand.\nSupply together with income to request household-closed multipliers.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "income": {
+          "description": "Labor payments by sector in table units. Required for income multipliers.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IoMetadata"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Provenance and units when available. All text fields must contain\na non-whitespace character when metadata is supplied."
+        },
+        "named_demand_shock": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Final sale changes keyed by sector, with omitted sectors unchanged.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "output": {
+          "description": "Reported gross output by sector. Defaults to intermediate plus final sales.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sectors": {
+          "description": "Unique, nonempty labels in the order of every sector vector and both matrix axes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tax_shock": {
+          "description": "Additive tax wedge per unit output, in decimals. Omission means zero.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "transactions": {
+          "description": "Square nonnegative intermediate flows. Row i supplies column j, in table units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "value_added": {
+          "description": "Reported primary inputs. Defaults to output less intermediate purchases.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sectors",
+        "transactions",
+        "final_demand"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/dataset_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Source entries and verified data with ordered axes, measurements and provenance.",
+  "examples": [
+    {
+      "catalogue": [
+        {
+          "attribution": "Input-Output Analysis, second edition (2009), Table 2.3",
+          "axes": [
+            "sector"
+          ],
+          "bundled": false,
+          "columns": 7,
+          "entities": null,
+          "first_subperiod": null,
+          "first_year": null,
+          "frequency": "input_output",
+          "gap": "No bundled extract or verified publisher digest. Supplied bytes establish file identity only.",
+          "key": "wiot",
+          "licence": "Textbook example and separate illustrative satellite data, redistribution unverified",
+          "permitted_uses": "Use only within independently established source permissions. No redistribution permission inferred.",
+          "provider": "Miller and Blair, illustrative national accounts",
+          "retrieval": "Prepare authorized accounts and separate employment and CO2 totals. Use one common monetary unit.",
+          "rows": 2,
+          "selection": "Two industries in supplier rows, transactions, final sales, primary inputs, output and two direct extensions",
+          "sha256": null,
+          "url": "https://doi.org/10.1017/CBO9780511626982",
+          "variables": [
+            {
+              "agency": null,
+              "label": "Agriculture",
+              "transformation": "intermediate purchases",
+              "unit": "monetary units"
+            },
+            {
+              "agency": null,
+              "label": "Manufacturing",
+              "transformation": "intermediate purchases",
+              "unit": "monetary units"
+            },
+            {
+              "agency": null,
+              "label": "final_demand",
+              "transformation": "final sales",
+              "unit": "monetary units"
+            },
+            {
+              "agency": null,
+              "label": "value_added",
+              "transformation": "primary inputs",
+              "unit": "monetary units"
+            },
+            {
+              "agency": null,
+              "label": "output",
+              "transformation": "gross output",
+              "unit": "monetary units"
+            },
+            {
+              "agency": null,
+              "label": "employment",
+              "transformation": "direct count",
+              "unit": "jobs"
+            },
+            {
+              "agency": null,
+              "label": "CO2",
+              "transformation": "direct emissions",
+              "unit": "tonnes"
+            }
+          ],
+          "vintage": "2009"
+        }
+      ],
+      "data": {
+        "accounts": {
+          "cost_shock": null,
+          "demand_shock": null,
+          "employment": [
+            8.0,
+            6.0
+          ],
+          "extraction": null,
+          "final_demand": [
+            6.0,
+            4.0
+          ],
+          "fixed_output_change": null,
+          "household_consumption": null,
+          "income": null,
+          "metadata": null,
+          "named_demand_shock": null,
+          "output": [
+            10.0,
+            10.0
+          ],
+          "sectors": [
+            "Agriculture",
+            "Manufacturing"
+          ],
+          "tax_shock": null,
+          "transactions": [
+            [
+              3.0,
+              1.0
+            ],
+            [
+              2.0,
+              4.0
+            ]
+          ],
+          "value_added": [
+            5.0,
+            5.0
+          ]
+        },
+        "axes": [
+          [
+            "Agriculture"
+          ],
+          [
+            "Manufacturing"
+          ]
+        ],
+        "licence": "Original example",
+        "permitted_uses": "Testing and demonstration",
+        "reference_match": false,
+        "sha256": "23d79994255ef394f39f260cf0e9c5ee2f7e1a3edc91911bb600a721c0305574",
+        "size": 168,
+        "source": "Finstack synthetic two-sector example",
+        "synthetic": true,
+        "values": [
+          [
+            3.0,
+            1.0,
+            6.0,
+            5.0,
+            10.0,
+            8.0,
+            1.0
+          ],
+          [
+            2.0,
+            4.0,
+            4.0,
+            5.0,
+            10.0,
+            6.0,
+            2.0
+          ]
+        ],
+        "variables": [
+          {
+            "agency": null,
+            "label": "Agriculture",
+            "transformation": "intermediate purchases",
+            "unit": "monetary units"
+          },
+          {
+            "agency": null,
+            "label": "Manufacturing",
+            "transformation": "intermediate purchases",
+            "unit": "monetary units"
+          },
+          {
+            "agency": null,
+            "label": "final_demand",
+            "transformation": "final sales",
+            "unit": "monetary units"
+          },
+          {
+            "agency": null,
+            "label": "value_added",
+            "transformation": "primary inputs",
+            "unit": "monetary units"
+          },
+          {
+            "agency": null,
+            "label": "output",
+            "transformation": "gross output",
+            "unit": "monetary units"
+          },
+          {
+            "agency": null,
+            "label": "employment",
+            "transformation": "direct count",
+            "unit": "jobs"
+          },
+          {
+            "agency": null,
+            "label": "CO2",
+            "transformation": "direct emissions",
+            "unit": "tonnes"
+          }
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "catalogue": {
+      "description": "All requested records, or just the loaded release.",
+      "items": {
+        "$ref": "#/$defs/DatasetEntry"
+      },
+      "type": "array"
+    },
+    "data": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DatasetData"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Present only after verifying and decoding a supplied file."
+    }
+  },
+  "required": [
+    "catalogue"
+  ],
+  "title": "DatasetFit",
+  "type": "object"
+}

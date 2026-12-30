@@ -4,7 +4,7 @@ mod reader;
 mod workbook;
 
 pub(super) use reader::Delimited;
-pub(super) use reader::digest;
+pub(crate) use reader::digest;
 pub use reader::{
     IoFormat, IoInspection, IoReadFit, IoReadSpec, IoReplacement, IoSheet, inspect_io, read_io,
 };

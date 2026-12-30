@@ -232,6 +232,7 @@ ExchangeOffer = "finstack_quant.models.credit.liability_management.ExchangeOffer
 ExchangeOfferAnalysis = "finstack_quant.models.credit.liability_management.ExchangeOfferAnalysis"
 ExecutionTrajectory = "finstack_quant.models.liquidity.ExecutionTrajectory"
 ExerciseBoundaryPoint = "finstack_quant.models.monte_carlo.ExerciseBoundaryPoint"
+ExhibitFit = "finstack_quant.econ.ExhibitFit"
 Explanation = "finstack_quant.statements_analytics.Explanation"
 ExplanationStep = "finstack_quant.statements_analytics.ExplanationStep"
 Exposure = "finstack_quant.statements_analytics.Exposure"

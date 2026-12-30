@@ -1983,6 +1983,7 @@
       "beveridgeNelson",
       "binscatter",
       "boostedHp",
+      "boundedRegression",
       "breaks",
       "bubbleScan",
       "burgSpectrum",
@@ -1991,6 +1992,7 @@
       "censored",
       "choice",
       "chowTest",
+      "citations",
       "coefficientTable",
       "cohorts",
       "cointegratingRegression",
@@ -2012,6 +2014,7 @@
       "counterfactual",
       "customCovariance",
       "cusumTest",
+      "dataset",
       "dcc",
       "dccScoresTable",
       "decompose",
@@ -2044,6 +2047,8 @@
       "eventReviewsTable",
       "eventStudy",
       "eventStudyTable",
+      "exhibit",
+      "expectation",
       "explainForecast",
       "explainForecastTable",
       "facilityPath",
@@ -2067,6 +2072,7 @@
       "garchMidas",
       "garchTable",
       "generalizedFactors",
+      "generateSample",
       "gmm",
       "goodnessOfFit",
       "groupedNews",
@@ -2103,6 +2109,7 @@
       "longRunCovariance",
       "markovSwitching",
       "matchModel",
+      "matrixDiagnostics",
       "meanReversion",
       "memoryTest",
       "metricTest",
@@ -2159,6 +2166,8 @@
       "predictSurvival",
       "predictive",
       "predictiveTable",
+      "prepareSample",
+      "preparedTable",
       "projectPca",
       "projections",
       "quantile",
@@ -2179,8 +2188,12 @@
       "regional",
       "regressionDiagnostic",
       "releasesAsOf",
+      "report",
+      "reportPredictionTable",
+      "reportTable",
       "residualCointegration",
       "resistant",
+      "restoreSample",
       "reversionReport",
       "reversionTable",
       "riccati",
@@ -2227,6 +2240,7 @@
       "steadyState",
       "stochasticVolatility",
       "structuralProjection",
+      "studyArchive",
       "summarizeShocks",
       "survival",
       "svarma",
@@ -3180,6 +3194,48 @@
     "kind": "function"
   },
   "econ.inverseTransform": {
+    "kind": "function"
+  },
+  "econ.prepareSample": {
+    "kind": "function"
+  },
+  "econ.restoreSample": {
+    "kind": "function"
+  },
+  "econ.preparedTable": {
+    "kind": "function"
+  },
+  "econ.report": {
+    "kind": "function"
+  },
+  "econ.reportTable": {
+    "kind": "function"
+  },
+  "econ.reportPredictionTable": {
+    "kind": "function"
+  },
+  "econ.matrixDiagnostics": {
+    "kind": "function"
+  },
+  "econ.boundedRegression": {
+    "kind": "function"
+  },
+  "econ.expectation": {
+    "kind": "function"
+  },
+  "econ.generateSample": {
+    "kind": "function"
+  },
+  "econ.dataset": {
+    "kind": "function"
+  },
+  "econ.citations": {
+    "kind": "function"
+  },
+  "econ.studyArchive": {
+    "kind": "function"
+  },
+  "econ.exhibit": {
     "kind": "function"
   },
   "features": {

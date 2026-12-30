@@ -1,0 +1,1214 @@
+{
+  "$defs": {
+    "CalendarFit": {
+      "additionalProperties": false,
+      "description": "Dated sample and counts for lagged, differenced and forward observations.",
+      "properties": {
+        "difference": {
+          "description": "Difference losses by column, with missing current values taking precedence.",
+          "items": {
+            "$ref": "#/$defs/ShiftLoss"
+          },
+          "type": "array"
+        },
+        "frequency": {
+          "description": "Observations per fiscal year.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lag": {
+          "description": "Lag losses by column in source order.",
+          "items": {
+            "$ref": "#/$defs/ShiftLoss"
+          },
+          "type": "array"
+        },
+        "lead": {
+          "description": "Lead losses by column in source order.",
+          "items": {
+            "$ref": "#/$defs/ShiftLoss"
+          },
+          "type": "array"
+        },
+        "origin": {
+          "description": "Last eligible fiscal period.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "sample": {
+          "$ref": "#/$defs/Sample",
+          "description": "Selected vintages with original input positions, present mask and shifted values."
+        }
+      },
+      "required": [
+        "frequency",
+        "origin",
+        "sample",
+        "lag",
+        "lead",
+        "difference"
+      ],
+      "type": "object"
+    },
+    "PreparationGroup": {
+      "additionalProperties": false,
+      "description": "One peer's selected observations and level summaries.",
+      "properties": {
+        "count": {
+          "description": "Number of released rows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Membership key in the supplied cohort.",
+          "type": "string"
+        },
+        "first": {
+          "description": "First observed period in the selected vintage.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gaps": {
+          "description": "Number of absent periods inside this peer's observed range.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last": {
+          "description": "Last observed period in the selected vintage.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "summaries": {
+          "description": "Level summaries after repairs, in output column order.",
+          "items": {
+            "$ref": "#/$defs/PreparationSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entity",
+        "count",
+        "gaps",
+        "summaries"
+      ],
+      "type": "object"
+    },
+    "PreparationMissing": {
+      "description": "Missing cells in the selected vintage. Absent periods never become observed rows.",
+      "oneOf": [
+        {
+          "const": "keep",
+          "description": "Preserve nulls, including internal missing observations.",
+          "type": "string"
+        },
+        {
+          "const": "interpolate",
+          "description": "Interpolate only between observed values within an entity, in period units.",
+          "type": "string"
+        },
+        {
+          "const": "group_mean",
+          "description": "Fill from the same entity's observed series mean, leaving all-null series missing.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Iterative centered principal components within each entity, retaining observed values.",
+          "properties": {
+            "factors": {
+              "additionalProperties": false,
+              "properties": {
+                "rank": {
+                  "description": "Positive number of common factors, below the number of selected variables.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "rank"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "factors"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PreparationRepair": {
+      "additionalProperties": false,
+      "description": "Provenance of a filled cell on the original level scale.",
+      "properties": {
+        "column": {
+          "description": "Zero-based selected column index.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_period": {
+          "description": "Last donor period, even for releases published early.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "method": {
+          "$ref": "#/$defs/PreparationMissing",
+          "description": "Repair rule, including factor rank if used."
+        },
+        "source_row": {
+          "description": "Zero-based index of the original release.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usable": {
+          "description": "First usable day, accounting for the row and all donor releases.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "uses_future": {
+          "description": "Whether the calculation used a later period within the frozen vintage.",
+          "type": "boolean"
+        },
+        "value": {
+          "description": "Replacement in original units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "source_row",
+        "column",
+        "method",
+        "value",
+        "usable",
+        "last_period",
+        "uses_future"
+      ],
+      "type": "object"
+    },
+    "PreparationSummary": {
+      "additionalProperties": false,
+      "description": "Distribution of finite cells in a single variable or group.",
+      "properties": {
+        "count": {
+          "description": "Observed cells.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max": {
+          "description": "Largest observation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean": {
+          "description": "Arithmetic mean or null for no observations.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "median": {
+          "description": "Median of available observations.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Smallest observation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "missing": {
+          "description": "Absent cells, excluding absent calendar periods.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "std_dev": {
+          "description": "Sample standard deviation or null below two observations.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "missing"
+      ],
+      "type": "object"
+    },
+    "PreparedComponents": {
+      "additionalProperties": false,
+      "description": "Dated two-sided level components. Shorter-than-three spells remain null.",
+      "properties": {
+        "cycle": {
+          "description": "Cycle in original level units and selected row order.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "lambda": {
+          "description": "User-selected HP smoothing penalty.",
+          "format": "double",
+          "type": "number"
+        },
+        "trend": {
+          "description": "Trend in original level units and selected row order.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "usable": {
+          "description": "Latest donor release day per component estimate.",
+          "items": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "lambda",
+        "trend",
+        "cycle",
+        "usable"
+      ],
+      "type": "object"
+    },
+    "PreparedVariable": {
+      "additionalProperties": false,
+      "description": "Output metadata and sample losses for one selected column.",
+      "properties": {
+        "code": {
+          "description": "FRED transformation number.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "components": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreparedComponents"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional historical decomposition of levels."
+        },
+        "description": {
+          "description": "Variable definition.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dropped": {
+          "description": "Input positions unavailable after transformation, including anchor rows.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "missing": {
+          "description": "Input positions whose selected levels are missing before repair.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Output name.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Original name.",
+          "type": "string"
+        },
+        "summary": {
+          "$ref": "#/$defs/PreparationSummary",
+          "description": "Distribution of observable transformed entries."
+        },
+        "transformed_unit": {
+          "description": "Unit of transformed entries.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Original level unit.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "name",
+        "unit",
+        "transformed_unit",
+        "code",
+        "missing",
+        "dropped",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "RestorationPath": {
+      "additionalProperties": false,
+      "description": "One consecutive non-null transformed spell with enough context to reconstruct levels.",
+      "properties": {
+        "anchors": {
+          "description": "Original levels immediately before the first transformed period, oldest first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "code": {
+          "description": "Stationarity transformation from 1 through 7.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Entity for this path.",
+          "type": "string"
+        },
+        "first": {
+          "description": "First period represented by values.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Output variable name.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Original level unit.",
+          "type": "string"
+        },
+        "values": {
+          "description": "Transformed observations, optionally extended with consecutive forecasts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "unit",
+        "entity",
+        "code",
+        "anchors",
+        "first",
+        "values"
+      ],
+      "type": "object"
+    },
+    "Sample": {
+      "additionalProperties": false,
+      "description": "Selected vintage, audit trail and exact-period transformations.\nAll matrices are indexed by selected row, then by column.",
+      "properties": {
+        "as_of": {
+          "description": "Inclusive release cutoff, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "data_cutoff": {
+          "description": "Inclusive data cutoff, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "difference_reasons": {
+          "description": "Missing current value takes precedence over the missing lag reason.",
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SampleReason"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "differences": {
+          "description": "Current minus lagged value in the original column units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "exclusions": {
+          "description": "Input releases left out of the sample, in input order, each with its\nsource identifier and reason.",
+          "items": {
+            "$ref": "#/$defs/SampleExclusion"
+          },
+          "type": "array"
+        },
+        "lag": {
+          "description": "Periods back for lags and changes.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lag_reasons": {
+          "description": "Null where the lag is present, otherwise the reason it is unavailable.",
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SampleReason"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "lags": {
+          "description": "Values at the exact period t − lag, within the same entity.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "lead": {
+          "description": "Periods ahead for leads.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lead_reasons": {
+          "description": "Null where the lead is present, otherwise the reason it is unavailable.",
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SampleReason"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "leads": {
+          "description": "Values at the exact period t + lead, within the same entity.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Column labels in the order supplied.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "peers": {
+          "description": "Frozen cohort in caller order, including entities with no eligible row.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "positions": {
+          "description": "Zero-based selected position of each input row, or null for exclusions.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "present": {
+          "description": "True for observed primary cells, including genuine zero values.",
+          "items": {
+            "items": {
+              "type": "boolean"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Latest eligible releases sorted by entity string then numeric period.",
+          "items": {
+            "$ref": "#/$defs/SampleRow"
+          },
+          "type": "array"
+        },
+        "source_rows": {
+          "description": "Zero-based input index of each selected row.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "units": {
+          "description": "Units of the primary cells, lags, leads and differences.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "units",
+        "peers",
+        "data_cutoff",
+        "as_of",
+        "lag",
+        "lead",
+        "rows",
+        "source_rows",
+        "positions",
+        "exclusions",
+        "present",
+        "lags",
+        "leads",
+        "differences",
+        "lag_reasons",
+        "lead_reasons",
+        "difference_reasons"
+      ],
+      "type": "object"
+    },
+    "SampleExclusion": {
+      "additionalProperties": false,
+      "description": "One input release left out of a dated sample.",
+      "properties": {
+        "id": {
+          "description": "Source identifier of the release.",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/SampleReason",
+          "description": "Why the release is not in the sample."
+        },
+        "source_row": {
+          "description": "Zero-based index of the release in the input rows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source_row",
+        "id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "SampleReason": {
+      "description": "Row exclusion or cell-level unavailability in a dated sample.",
+      "oneOf": [
+        {
+          "const": "outside_peers",
+          "description": "The entity is outside the supplied cohort.",
+          "type": "string"
+        },
+        {
+          "const": "after_data_cutoff",
+          "description": "The period ends after the data cutoff.",
+          "type": "string"
+        },
+        {
+          "const": "after_origin",
+          "description": "The selected fiscal period would exceed the forecast origin.",
+          "type": "string"
+        },
+        {
+          "const": "not_released",
+          "description": "The release was unavailable as of the decision day.",
+          "type": "string"
+        },
+        {
+          "const": "superseded",
+          "description": "A later release was eligible for the same entity and period.",
+          "type": "string"
+        },
+        {
+          "const": "missing_period",
+          "description": "No selected row exists at the exact target period within this entity.",
+          "type": "string"
+        },
+        {
+          "const": "missing_value",
+          "description": "The target row exists but this column is explicitly null.",
+          "type": "string"
+        },
+        {
+          "const": "missing_current",
+          "description": "A difference cannot be calculated because the current cell is null.",
+          "type": "string"
+        }
+      ]
+    },
+    "SampleRow": {
+      "additionalProperties": false,
+      "description": "One complete release of all columns for a single entity and period.\nA null in a revision explicitly replaces the previous value.",
+      "properties": {
+        "available": {
+          "description": "First day on which this release is observable, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Entity identifier matched exactly against the frozen peer list.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable source identifier unique across the supplied releases.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Signed period ordinal. Adjacent periods differ by one, including across years.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period_end": {
+          "description": "Last day covered by this period, in whole days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "revision": {
+          "description": "Revision number, strictly increasing by release day for this entity-period.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "values": {
+          "description": "One finite observation or explicit null per named column, in declared units.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "entity",
+        "period",
+        "period_end",
+        "available",
+        "revision",
+        "values"
+      ],
+      "type": "object"
+    },
+    "ShiftLoss": {
+      "additionalProperties": false,
+      "description": "Per-column loss accounting for one shift on the selected calendar.",
+      "properties": {
+        "endpoints": {
+          "description": "Shifts falling outside the observed period range for the entity.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gaps": {
+          "description": "Missing interior calendar rows, even if adjacent stored rows exist.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missing": {
+          "description": "Null source or current cells, counted once for each affected result.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retained": {
+          "description": "Usable observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "endpoints",
+        "gaps",
+        "missing",
+        "retained"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/preparation_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Frozen sample, group and repair diagnostics, transformed cells and dated anchors.",
+  "examples": [
+    {
+      "balanced": true,
+      "calendar": {
+        "difference": [
+          {
+            "endpoints": 1,
+            "gaps": 0,
+            "missing": 0,
+            "retained": 2
+          }
+        ],
+        "frequency": 12,
+        "lag": [
+          {
+            "endpoints": 1,
+            "gaps": 0,
+            "missing": 0,
+            "retained": 2
+          }
+        ],
+        "lead": [
+          {
+            "endpoints": 1,
+            "gaps": 0,
+            "missing": 0,
+            "retained": 2
+          }
+        ],
+        "origin": 3,
+        "sample": {
+          "as_of": 3,
+          "data_cutoff": 3,
+          "difference_reasons": [
+            [
+              "missing_period"
+            ],
+            [
+              null
+            ],
+            [
+              null
+            ]
+          ],
+          "differences": [
+            [
+              null
+            ],
+            [
+              10.0
+            ],
+            [
+              11.0
+            ]
+          ],
+          "exclusions": [],
+          "lag": 1,
+          "lag_reasons": [
+            [
+              "missing_period"
+            ],
+            [
+              null
+            ],
+            [
+              null
+            ]
+          ],
+          "lags": [
+            [
+              null
+            ],
+            [
+              100.0
+            ],
+            [
+              110.0
+            ]
+          ],
+          "lead": 1,
+          "lead_reasons": [
+            [
+              null
+            ],
+            [
+              null
+            ],
+            [
+              "missing_period"
+            ]
+          ],
+          "leads": [
+            [
+              110.0
+            ],
+            [
+              121.0
+            ],
+            [
+              null
+            ]
+          ],
+          "names": [
+            "price"
+          ],
+          "peers": [
+            "a"
+          ],
+          "positions": [
+            2,
+            0,
+            1
+          ],
+          "present": [
+            [
+              true
+            ],
+            [
+              true
+            ],
+            [
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "available": 1,
+              "entity": "a",
+              "id": "x1",
+              "period": 1,
+              "period_end": 1,
+              "revision": 0,
+              "values": [
+                100.0
+              ]
+            },
+            {
+              "available": 2,
+              "entity": "a",
+              "id": "x2",
+              "period": 2,
+              "period_end": 2,
+              "revision": 0,
+              "values": [
+                110.0
+              ]
+            },
+            {
+              "available": 3,
+              "entity": "a",
+              "id": "x3",
+              "period": 3,
+              "period_end": 3,
+              "revision": 0,
+              "values": [
+                121.0
+              ]
+            }
+          ],
+          "source_rows": [
+            1,
+            2,
+            0
+          ],
+          "units": [
+            "USD"
+          ]
+        }
+      },
+      "dense": null,
+      "groups": [
+        {
+          "count": 3,
+          "entity": "a",
+          "first": 1,
+          "gaps": 0,
+          "last": 3,
+          "summaries": [
+            {
+              "count": 3,
+              "max": 121.0,
+              "mean": 110.333333333,
+              "median": 110.0,
+              "min": 100.0,
+              "missing": 0,
+              "std_dev": 10.5039675044
+            }
+          ]
+        }
+      ],
+      "labels": [
+        null,
+        null,
+        null
+      ],
+      "matrix": [
+        [
+          null
+        ],
+        [
+          null
+        ],
+        [
+          0.0
+        ]
+      ],
+      "paths": [
+        {
+          "anchors": [
+            100.0,
+            110.0
+          ],
+          "code": 7,
+          "entity": "a",
+          "first": 3,
+          "name": "price",
+          "unit": "USD",
+          "values": [
+            0.0
+          ]
+        }
+      ],
+      "repairs": [],
+      "retained": [
+        0,
+        1,
+        2
+      ],
+      "usable": [
+        [
+          null
+        ],
+        [
+          null
+        ],
+        [
+          3
+        ]
+      ],
+      "uses_future": false,
+      "variables": [
+        {
+          "code": 7,
+          "components": null,
+          "description": null,
+          "dropped": [
+            1,
+            2
+          ],
+          "missing": [],
+          "name": "price",
+          "source": "price",
+          "summary": {
+            "count": 1,
+            "max": 0.0,
+            "mean": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "missing": 2,
+            "std_dev": null
+          },
+          "transformed_unit": "decimal growth change",
+          "unit": "USD"
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "balanced": {
+      "description": "True when every peer has the same nonempty consecutive period grid.",
+      "type": "boolean"
+    },
+    "calendar": {
+      "$ref": "#/$defs/CalendarFit",
+      "description": "Repaired levels, both row permutations, release audit and exact shifts."
+    },
+    "dense": {
+      "description": "Row-major matrix for finite-data estimators, absent when retained rows have nulls.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "groups": {
+      "description": "Per-peer membership and balance diagnostics in cohort order.",
+      "items": {
+        "$ref": "#/$defs/PreparationGroup"
+      },
+      "type": "array"
+    },
+    "labels": {
+      "description": "Labels aligned with the selected rows.",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "matrix": {
+      "description": "Transformed cells in selected row by variable order, including nulls.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "paths": {
+      "description": "Chronological inversion requests by column, entity and spell.",
+      "items": {
+        "$ref": "#/$defs/RestorationPath"
+      },
+      "type": "array"
+    },
+    "repairs": {
+      "description": "Cell changes in original units.",
+      "items": {
+        "$ref": "#/$defs/PreparationRepair"
+      },
+      "type": "array"
+    },
+    "retained": {
+      "description": "Selected row indices kept in the requested matrix view.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "usable": {
+      "description": "Earliest release day for each transformed cell, null for absent values.",
+      "items": {
+        "items": {
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "uses_future": {
+      "description": "Whether any repair or historical decomposition can require future periods.",
+      "type": "boolean"
+    },
+    "variables": {
+      "description": "Column labels, transformation losses and summary statistics.",
+      "items": {
+        "$ref": "#/$defs/PreparedVariable"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "calendar",
+    "labels",
+    "variables",
+    "groups",
+    "balanced",
+    "repairs",
+    "uses_future",
+    "matrix",
+    "usable",
+    "retained",
+    "paths"
+  ],
+  "title": "PreparationFit",
+  "type": "object"
+}

@@ -197,7 +197,7 @@ impl ParameterBound {
             && self.lower.is_none_or(|v| v.is_finite() && x > v)
             && self.upper.is_none_or(|v| v.is_finite() && x < v)
     }
-    fn encode(self, x: f64) -> Result<f64> {
+    pub(crate) fn encode(self, x: f64) -> Result<f64> {
         if !self.contains(x) {
             return Err(invalid(
                 "initial coefficients must be finite and strictly inside finite bounds",
@@ -211,7 +211,7 @@ impl ParameterBound {
         };
         ensure_finite_computation(z, "parameter transform overflow")
     }
-    fn decode(self, z: f64) -> Result<(f64, f64)> {
+    pub(crate) fn decode(self, z: f64) -> Result<(f64, f64)> {
         let (value, slope) = match (self.lower, self.upper) {
             (None, None) => (z, 1.),
             (Some(l), None) => (l + exp(z), exp(z)),

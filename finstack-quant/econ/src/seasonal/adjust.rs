@@ -346,7 +346,13 @@ fn decompose(
     let mut diagnostics = None;
     let (mut trend, mut seasonal, mut irregular) = match spec.method {
         SeasonalMethod::X11 => {
-            let result = x11::extract(series, spec.period, n, controls);
+            let result = x11::extract(
+                series,
+                spec.period,
+                n,
+                controls,
+                reg.transform == SeasonalTransform::Log,
+            )?;
             diagnostics = Some(result.diagnostics);
             (result.trend, result.seasonal, result.irregular)
         }
@@ -483,7 +489,9 @@ fn revision(spec: &SeasonalSpec, latest: &SeasonalComponents) -> Result<Seasonal
 
 /// Adjust calendar effects and seasonality by regression with SARIMA errors.
 /// X-11 uses fixed or automatically selected seasonal and Henderson filters
-/// with model-based or asymmetric endpoints. SEATS uses canonical finite-sample
+/// with model-based or asymmetric endpoints. Log-additive X-11 corrects the
+/// back-transformed trend for bias and offsets the irregular component to
+/// preserve the adjusted series. SEATS uses canonical finite-sample
 /// signal extraction for admissible seasonal models.
 ///
 /// # Arguments

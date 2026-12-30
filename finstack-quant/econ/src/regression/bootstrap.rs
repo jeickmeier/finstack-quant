@@ -52,6 +52,9 @@ pub struct BootstrapFit {
     pub cluster_count: Option<usize>,
     /// Number of failed fits omitted from every coefficient's distribution.
     pub failed: usize,
+    /// Per-replicate status in draw order, true for a finite fit of every term.
+    /// Failed replicates remain here even when inference is suppressed.
+    pub successful: Vec<bool>,
     /// Sample deviations of successful estimates, in coefficient units.
     pub std_errors: Option<Vec<f64>>,
     /// Lower interpolated percentiles in coefficient units.
@@ -116,6 +119,7 @@ pub(crate) fn bootstrap<W: Default>(
         .saturating_add(workspace_per_row);
     let storage = terms
         .saturating_mul(spec.replications.saturating_add(8))
+        .saturating_add(spec.replications.div_ceil(size_of::<f64>()))
         .saturating_add(y.len().saturating_mul(workspace_per_row.saturating_add(16)));
     check_workspace(storage.saturating_add(y.len().saturating_mul(draw_cost)))?;
     let blocks = spec
@@ -169,7 +173,9 @@ pub(crate) fn bootstrap<W: Default>(
     };
 
     let mut failed = 0;
+    let mut successful = Vec::with_capacity(spec.replications);
     let mut record = |outcome: Option<Vec<f64>>| {
+        successful.push(outcome.is_some());
         if let Some(values) = outcome {
             for (sample, value) in estimates.iter_mut().zip(values) {
                 sample.push(value);
@@ -301,6 +307,7 @@ pub(crate) fn bootstrap<W: Default>(
         level: spec.level,
         cluster_count,
         failed,
+        successful,
         std_errors: None,
         lower: None,
         upper: None,
@@ -392,6 +399,7 @@ mod tests {
         assert_eq!(a.lower, Some(vec![4., 40.]));
         assert_eq!(a.upper, Some(vec![8., 80.]));
         assert_eq!(a.failed, 0);
+        assert_eq!(a.successful, vec![true; 200]);
     }
 
     #[test]
@@ -410,6 +418,13 @@ mod tests {
             })
             .unwrap();
             assert_eq!(fit.failed, failures);
+            assert_eq!(fit.successful.len(), 20);
+            if failures == 1 {
+                assert!(!fit.successful[18]);
+            } else {
+                assert!(!fit.successful[0]);
+                assert!(!fit.successful[17]);
+            }
             assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 20);
             if failures == 1 {
                 assert!((fit.lower.unwrap()[0] + 3.325).abs() < 1e-12);

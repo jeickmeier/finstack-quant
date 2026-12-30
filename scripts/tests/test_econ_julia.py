@@ -35,6 +35,7 @@ def test_econ_julia_stage_selection() -> None:
         ("10", "latent_extended"),
         ("11", "io"),
         ("12", "structural"),
+        ("13", "shared"),
     ):
         result = _list(stage)
         assert result.returncode == 0, result.stderr
@@ -44,6 +45,8 @@ def test_econ_julia_stage_selection() -> None:
         if stage == "12":
             assert str(PROJECT / "bellman_check.jl") in studies
             assert str(PROJECT / "structural_presets_check.jl") in studies
+        if stage == "13":
+            assert str(PROJECT / "coverage_check.jl") in studies
         assert not seen.intersection(studies)
         seen.update(studies)
     assert seen == set(_list("all").stdout.splitlines()) - {str(PROJECT / "inventory_check.jl")}

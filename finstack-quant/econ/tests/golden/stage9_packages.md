@@ -55,3 +55,35 @@ The installed-package run remained open. R could not resolve the CRAN
 mirror in the sandbox and macOS blocked loading the browser-downloaded
 urca shared library. The exuber, ARDL and svars comparisons still need
 execution with their dependencies.
+
+## Installed packages on 30 December 2026
+
+`mise run econ-r-test --stage 9` ran all six studies on R 4.6.1 with
+the releases listed above. R reported that exuber was built under 4.6.2.
+urca, vars, ARDL and panelvar passed. Two numerical comparisons failed,
+so the runner returned a nonzero status.
+
+- **exuber** passed every lag-zero check, lag-one BADF and SADF, the first
+  five lag-one BSADF endpoints and both weekly DAX suprema. The sixth
+  lag-one BSADF endpoint and the resulting GSADF were 17.351565713277246.
+  The difference from 17.351565713038227 was 2.3902e−10, above 2e−10.
+  The maximizing window starts at observation six. Running `radf` on
+  just `c(5, 3, 7, 11, 19, 32, 53, 89)` with `minw = 6L` and `lag = 1L`
+  reproduced the same package statistic. A separate `lm(y ~ level + growth)`
+  QR fit returned the fixed t statistic exactly for `level` with
+  `y = c(4, 4, 8, 13, 21, 36)`, `level = c(3, 7, 11, 19, 32, 53)` and
+  `growth = c(-2, 4, 4, 8, 13, 21)`. This isolates the difference to the
+  single-window statistic.
+- **svars** passed the Cholesky check. As a separate check on the break
+  date, `cov` on the VAR residuals at rows 1–8 and 9–16 gave sample
+  variances (0.5714285714285714, 2.2857142857142856) and the reverse,
+  with absolute cross-covariances below 1e−16. The lag and intercept
+  coefficients were below 1e−16 in absolute value.
+  Repetitions of `id.cv` with
+  the prescribed GLS criterion of 1e−10 each stopped after two iterations
+  with diagonal entries 4.0000083062183727 and 0.24999959378775638.
+  The smaller maximum absolute error over the two admissible orderings
+  was 8.3062e−6, above the 1e−6 limit on the variance matrix.
+
+These are comparisons of the installed R routines with independent
+controls. The targets and tolerances remain unchanged.

@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "CholeskyPolicy": {
+      "description": "Policy for an explicitly requested Cholesky factor.",
+      "oneOf": [
+        {
+          "const": "strict",
+          "description": "Require a symmetric positive definite matrix.",
+          "type": "string"
+        },
+        {
+          "const": "pivoted",
+          "description": "Diagonal pivoting for a symmetric positive semidefinite matrix.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Factor A + δI, where δ is a strictly positive diagonal shift in matrix units.",
+          "properties": {
+            "jitter": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "jitter"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "InversePolicy": {
+      "description": "Policy for an explicitly requested inverse.",
+      "oneOf": [
+        {
+          "const": "strict",
+          "description": "Require a square matrix of full numerical rank.",
+          "type": "string"
+        },
+        {
+          "const": "pseudo",
+          "description": "Moore–Penrose inverse retaining singular values strictly above the cutoff.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Invert A + λI, where λ is a strictly positive diagonal shift in matrix units.",
+          "properties": {
+            "ridge": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "ridge"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/matrix_diagnostics_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Rectangular matrix, identifying equation and explicit inverse and Cholesky policies.",
+  "examples": [
+    {
+      "cholesky": "strict",
+      "inverse": "strict",
+      "matrix": [
+        [
+          4.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "relative_cutoff": null,
+      "rhs": [
+        8.0,
+        3.0
+      ]
+    }
+  ],
+  "properties": {
+    "cholesky": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CholeskyPolicy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional factorization of a symmetric square matrix."
+    },
+    "inverse": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InversePolicy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional inverse, restricted to square matrices except for the pseudoinverse."
+    },
+    "matrix": {
+      "description": "Nonempty finite rectangular rows, in original units.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "relative_cutoff": {
+      "description": "Relative singular value cutoff in (0,1). The default and minimum\neffective value is binary64 epsilon times the larger dimension.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "rhs": {
+      "description": "Right-hand side for a strict square solve of A x = b, one value per row.\nNo shift or rank truncation is allowed for this identifying equation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "matrix"
+  ],
+  "title": "MatrixDiagnosticsSpec",
+  "type": "object"
+}

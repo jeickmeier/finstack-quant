@@ -18,6 +18,10 @@ The [production studies](2026-12-29-production.md) cover sector and
 regional accounts, source files, network equilibrium and distortions.
 The [structural studies](2026-12-30-structural.md) cover model declarations,
 policy estimation, households, information and counterfactuals.
+The [shared studies](2026-12-30-shared.md) cover preparation, reporting,
+numerical controls, generators, references, replication and publication.
+The [dispatch inventory](2026-12-30-coverage.md) separates source coverage
+from measured comparisons.
 See the [method records](../../../../docs/decisions/financial/econ/README.md)
 and [published references](../../../../docs/REFERENCES.md#econometrics).
 

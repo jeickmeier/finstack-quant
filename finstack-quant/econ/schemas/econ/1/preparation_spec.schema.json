@@ -1,0 +1,376 @@
+{
+  "$defs": {
+    "PreparationColumn": {
+      "additionalProperties": false,
+      "description": "One typed series and its transformation options.",
+      "properties": {
+        "code": {
+          "default": 1,
+          "description": "FRED code 1 through 7. Defaults to unchanged levels.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "description": {
+          "description": "Optional nonblank variable definition.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hp_lambda": {
+          "description": "Optional nonnegative HP penalty for two-sided decomposition of each regular level spell.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "present": {
+          "description": "Optional row mask. False also marks a supplied placeholder missing.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "rename": {
+          "description": "Optional output column name applied after selection.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unit": {
+          "description": "Original nonblank measurement unit.",
+          "type": "string"
+        },
+        "values": {
+          "$ref": "#/$defs/PreparationValues",
+          "description": "Numeric or indicator cells with explicit nulls."
+        }
+      },
+      "required": [
+        "values",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "PreparationMissing": {
+      "description": "Missing cells in the selected vintage. Absent periods never become observed rows.",
+      "oneOf": [
+        {
+          "const": "keep",
+          "description": "Preserve nulls, including internal missing observations.",
+          "type": "string"
+        },
+        {
+          "const": "interpolate",
+          "description": "Interpolate only between observed values within an entity, in period units.",
+          "type": "string"
+        },
+        {
+          "const": "group_mean",
+          "description": "Fill from the same entity's observed series mean, leaving all-null series missing.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Iterative centered principal components within each entity, retaining observed values.",
+          "properties": {
+            "factors": {
+              "additionalProperties": false,
+              "properties": {
+                "rank": {
+                  "description": "Positive number of common factors, below the number of selected variables.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "rank"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "factors"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PreparationRow": {
+      "additionalProperties": false,
+      "description": "One observation or revision, in the original order of the column arrays.",
+      "properties": {
+        "available": {
+          "description": "First public release day since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Exact, nonblank group key.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Stable nonblank identifier, unique across all releases.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Optional nonblank human-readable observation label.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "period": {
+          "description": "Common period ordinal. Consecutive periods differ by one.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period_end": {
+          "description": "Fiscal period end in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "revision": {
+          "default": 0,
+          "description": "Revision within an entity and period, increasing by release day. Defaults to zero.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "entity",
+        "period",
+        "period_end",
+        "available"
+      ],
+      "type": "object"
+    },
+    "PreparationValues": {
+      "description": "Nullable data in original row order. Masks cannot hide invalid floating-point values.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Finite real values.",
+          "properties": {
+            "float": {
+              "items": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "float"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Whole numbers in the cross-host safe integer range, magnitude at most 2^53−1.",
+          "properties": {
+            "integer": {
+              "items": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "integer"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Indicators, mapped to one for true and zero for false.",
+          "properties": {
+            "boolean": {
+              "items": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "boolean"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/preparation_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Labelled typed release columns, vintage, missingness and transformation controls.",
+  "examples": [
+    {
+      "as_of": 3,
+      "columns": {
+        "price": {
+          "code": 7,
+          "description": null,
+          "hp_lambda": null,
+          "present": null,
+          "rename": null,
+          "unit": "USD",
+          "values": {
+            "integer": [
+              121,
+              100,
+              110
+            ]
+          }
+        }
+      },
+      "common_sample": false,
+      "data_cutoff": 3,
+      "frequency": 12,
+      "lag": 1,
+      "lead": 1,
+      "missing": "keep",
+      "origin": 3,
+      "peers": [
+        "a"
+      ],
+      "rows": [
+        {
+          "available": 3,
+          "entity": "a",
+          "id": "x3",
+          "label": null,
+          "period": 3,
+          "period_end": 3,
+          "revision": 0
+        },
+        {
+          "available": 1,
+          "entity": "a",
+          "id": "x1",
+          "label": null,
+          "period": 1,
+          "period_end": 1,
+          "revision": 0
+        },
+        {
+          "available": 2,
+          "entity": "a",
+          "id": "x2",
+          "label": null,
+          "period": 2,
+          "period_end": 2,
+          "revision": 0
+        }
+      ],
+      "select": []
+    }
+  ],
+  "properties": {
+    "as_of": {
+      "description": "Inclusive release day cutoff since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "columns": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PreparationColumn"
+      },
+      "description": "Source names mapped to equally long typed columns. A series uses a single entity.",
+      "type": "object"
+    },
+    "common_sample": {
+      "default": false,
+      "description": "Drop rows with any null transformed cell in the dense view only, default false.",
+      "type": "boolean"
+    },
+    "data_cutoff": {
+      "description": "Inclusive period-end day cutoff since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "frequency": {
+      "description": "Observations per year on a regular ordinal grid.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lag": {
+      "default": 1,
+      "description": "Positive lag and difference distance in periods, default one.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lead": {
+      "default": 1,
+      "description": "Positive lead distance in periods, default one.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "missing": {
+      "$ref": "#/$defs/PreparationMissing",
+      "default": "keep",
+      "description": "Within-entity repair before transformations, default keep."
+    },
+    "origin": {
+      "description": "Last admissible period ordinal.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "peers": {
+      "description": "Frozen nonempty cohort, including peers with no eligible releases.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Keys in original order. For a cross section use one common period and distinct entities.",
+      "items": {
+        "$ref": "#/$defs/PreparationRow"
+      },
+      "type": "array"
+    },
+    "select": {
+      "default": [],
+      "description": "Distinct input names in output order. Empty selects every name in lexical order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "rows",
+    "columns",
+    "peers",
+    "origin",
+    "data_cutoff",
+    "as_of",
+    "frequency"
+  ],
+  "title": "PreparationSpec",
+  "type": "object"
+}

@@ -2,7 +2,13 @@
 //! asymmetric endpoint weights share the same interior linear filters.
 
 use super::{SeasonalMethod, SeasonalSpec, X11Diagnostics, X11Spec};
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        elementary::{exp, log},
+        summation::neumaier_sum,
+    },
+};
 use std::f64::consts::FRAC_PI_4;
 
 pub(super) fn controls(s: &SeasonalSpec) -> Result<X11Spec> {
@@ -88,19 +94,31 @@ fn henderson(x: &[f64], span: usize) -> Vec<f64> {
     smooth(x, &weights, 1, noise)
 }
 
-fn annual(x: &[f64], p: usize) -> Vec<f64> {
+fn annual(x: &[f64], p: usize, asymmetric: bool) -> Vec<f64> {
     let mut w = vec![1.; p + 1];
     w[0] = 0.5;
     w[p] = 0.5;
-    smooth(x, &w, 1, 3.5)
+    let mut result = smooth(x, &w, 1, 3.5);
+    if !asymmetric {
+        // At the outer edge of a model extension use the nearest complete
+        // year. A partial year can create a spurious irregular even for a
+        // perfectly repeating seasonal pattern and bias its second moment.
+        let h = p / 2;
+        let end = x.len() - h;
+        let first = result[h];
+        let last = result[end - 1];
+        result[..h].fill(first);
+        result[end..].fill(last);
+    }
+    result
 }
 
-fn factors(si: &[f64], p: usize, k: usize) -> Vec<f64> {
+fn factors(si: &[f64], p: usize, k: usize, asymmetric: bool) -> Vec<f64> {
     let mut w = vec![3.; k + 2];
     w[..2].copy_from_slice(&[1., 2.]);
     w[k..].copy_from_slice(&[2., 1.]);
     let raw = smooth(si, &w, p, 9.5);
-    difference(&raw, &annual(&raw, p))
+    difference(&raw, &annual(&raw, p, asymmetric))
 }
 
 fn movement(x: &[f64]) -> f64 {
@@ -229,7 +247,31 @@ pub(super) struct Extraction {
     pub diagnostics: X11Diagnostics,
 }
 
-fn pass(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extraction {
+// Thomson–Ozaki correction for the log-additive D12 trend (X-13 manual,
+// §7.19). D8 minus the log seasonal component estimates the irregular
+// *before* the last trend pass. Use the whole extraction span, including
+// model extensions. The level seasonal smoother is distinct from D12's
+// own Henderson filter. The opposite shift to D13 preserves D11.
+fn log_bias(si: &[f64], seasonal: &[f64], p: usize) -> Result<Vec<f64>> {
+    let square = neumaier_sum(si.iter().zip(seasonal).map(|(a, b)| {
+        let v = a - b;
+        v * v
+    }))?;
+    let shift = 0.5 * square / si.len() as f64;
+    let levels: Vec<_> = seasonal.iter().copied().map(exp).collect();
+    let mut factors = henderson(&levels, 2 * p - 1);
+    for f in &mut factors {
+        if *f <= 0. || !f.is_finite() {
+            return Err(Error::Computation(
+                "nonpositive or unresolved log-additive X-11 bias correction".into(),
+            ));
+        }
+        *f = log(*f) + shift;
+    }
+    Ok(factors)
+}
+
+fn pass(series: &[f64], p: usize, n: usize, c: X11Spec, logged: bool) -> Result<Extraction> {
     let pad = (series.len() - n) / 2;
     let (y, begin) = if c.asymmetric {
         (&series[pad..pad + n], 0)
@@ -237,9 +279,9 @@ fn pass(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extraction {
         (series, pad)
     };
     let sample = begin..begin + n;
-    let initial = annual(y, p);
+    let initial = annual(y, p, c.asymmetric);
     let mut si = difference(y, &initial);
-    let mut preliminary = factors(&si, p, 3);
+    let mut preliminary = factors(&si, p, 3, c.asymmetric);
     if let Some(limits) = c.sigma {
         let w = weights(
             &difference(&si[sample.clone()], &preliminary[sample.clone()]),
@@ -247,7 +289,7 @@ fn pass(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extraction {
             limits,
         );
         correct(&mut si[sample.clone()], &w, p);
-        preliminary = factors(&si, p, 3);
+        preliminary = factors(&si, p, 3, c.asymmetric);
     }
     let mut adjusted = difference(y, &preliminary);
     if c.sigma.is_some() {
@@ -268,7 +310,7 @@ fn pass(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extraction {
     let mut si = difference(y, &refined);
     let mut final_weights = vec![1.; n];
     if let Some(limits) = c.sigma {
-        let s = factors(&si, p, 5);
+        let s = factors(&si, p, 5, c.asymmetric);
         final_weights = weights(
             &difference(&si[sample.clone()], &s[sample.clone()]),
             p,
@@ -279,7 +321,7 @@ fn pass(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extraction {
     let (k, msr) = c
         .seasonal_span
         .map_or_else(|| seasonal_span(&si[sample.clone()], p), |k| (k, None));
-    let seasonal = factors(&si, p, k);
+    let seasonal = factors(&si, p, k, c.asymmetric);
     let adjusted = difference(y, &seasonal);
     let mut clean = adjusted.clone();
     if c.sigma.is_some() {
@@ -287,9 +329,14 @@ fn pass(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extraction {
             clean[i] = refined[i] + si[i] - seasonal[i];
         }
     }
-    let trend = henderson(&clean, h);
+    let mut trend = henderson(&clean, h);
+    if logged {
+        for (t, bias) in trend.iter_mut().zip(log_bias(&si, &seasonal, p)?) {
+            *t += bias;
+        }
+    }
     let irregular = difference(&adjusted[sample.clone()], &trend[sample.clone()]);
-    Extraction {
+    Ok(Extraction {
         trend: trend[sample.clone()].to_vec(),
         seasonal: seasonal[sample].to_vec(),
         irregular,
@@ -301,14 +348,20 @@ fn pass(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extraction {
             ic_ratio,
             weights: final_weights,
         },
-    }
+    })
 }
 
 // The B and C passes estimate irregulars for extreme weighting against
 // original observations. The D pass chooses filters on the corrected data.
-pub(super) fn extract(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extraction {
+pub(super) fn extract(
+    series: &[f64],
+    p: usize,
+    n: usize,
+    c: X11Spec,
+    logged: bool,
+) -> Result<Extraction> {
     let Some(limits) = c.sigma else {
-        return pass(series, p, n, c);
+        return pass(series, p, n, c, logged);
     };
     let begin = (series.len() - n) / 2;
     let mut clean = series.to_vec();
@@ -319,7 +372,7 @@ pub(super) fn extract(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extract
         ..c
     };
     for _ in 0..2 {
-        let estimate = pass(&clean, p, n, provisional);
+        let estimate = pass(&clean, p, n, provisional, false)?;
         let irregular: Vec<_> = (0..n)
             .map(|j| series[begin + j] - estimate.trend[j] - estimate.seasonal[j])
             .collect();
@@ -328,10 +381,10 @@ pub(super) fn extract(series: &[f64], p: usize, n: usize, c: X11Spec) -> Extract
             clean[begin + j] = series[begin + j] - (1. - retained[j]) * irregular[j];
         }
     }
-    let mut result = pass(&clean, p, n, X11Spec { sigma: None, ..c });
+    let mut result = pass(&clean, p, n, X11Spec { sigma: None, ..c }, logged)?;
     result.diagnostics.weights = retained;
     for j in 0..n {
         result.irregular[j] = series[begin + j] - result.trend[j] - result.seasonal[j];
     }
-    result
+    Ok(result)
 }

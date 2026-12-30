@@ -14,6 +14,18 @@ Start with the quantity you want to estimate. The
 | What can I forecast from the releases available today? | [Vintage forecast](vintage_forecast.rs) | Use the observations available by the forecast date. Compare ARIMA, VAR and a fixed Kalman system under the same information set. |
 | How does a quarterly borrower forecast compare with management guidance? | [Quarterly borrower replay](quarterly_borrower.rs) and its [guide](../README.md#quarterly-borrower-forecasts) | Supply a fiscal calendar, dated filings, indicators and guidance. Keep each decision frozen when actuals change. |
 
+For a dated forecast, follow the [replication notebook](../../../finstack-quant-py/examples/notebooks/08_econometrics/replication.ipynb).
+Save the original inputs and model options. A [study](study.rs) accepts a
+`StudyArchiveSpec` on standard input and emits its result as JSON. Use
+the [exchange driver](../tests/golden/archive_exchange.py) to reproduce
+a seven-member study in another host. The [regression exchange](regression_exchange.rs)
+uses Julia for [JLD2 I/O](../tests/golden/julia/shared.md).
+See the [release notes and commands](../tests/golden/2026-12-30-shared.md)
+for supported model families and limitations.
+
+Use the [publication example](../tests/golden/publication.md) to select shock
+responses and export offline HTML, SVG, PNG and PDF from Rust, Python or Node.
+
 See the [policy studies](policy_studies.rs) for three causal examples.
 The [comparison notes](../tests/golden/julia/README.md) explain which
 settings to align before comparing to a Julia result.

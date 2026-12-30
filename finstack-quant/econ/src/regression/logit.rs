@@ -64,7 +64,7 @@ fn probability(eta: f64) -> Result<f64> {
     logistic(eta).map_err(|err| Error::Computation(format!("logit probability failed: {err}")))
 }
 
-fn loss(eta: &[f64], y: &[f64]) -> Result<f64> {
+pub(crate) fn loss(eta: &[f64], y: &[f64]) -> Result<f64> {
     let mut sum = Vec::with_capacity(eta.len());
     for (&z, &outcome) in eta.iter().zip(y) {
         let margin = (2.0 * outcome - 1.0) * z;

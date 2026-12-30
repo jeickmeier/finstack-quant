@@ -113,9 +113,11 @@ fn log_filters_and_transformation_comparison_include_the_jacobian() {
     let fit = seasonal_adjustment(&s).unwrap();
     let c = fit.components.unwrap();
     assert_eq!(c.scale, SeasonalScale::Multiplicative);
-    close(c.trend[0], 14.30803601176883, 2e-12);
+    // Corrected D12 and D13 in golden/seasonal.R and Census X-13.
+    close(c.trend[0], 13.730_382_137_344_9, 2e-12);
+    close(c.trend[23], 23.73668232156196, 2e-12);
     close(c.seasonal[8], 0.861502244776816, 2e-12);
-    close(c.irregular[19], 0.9915663090490977, 2e-12);
+    close(c.irregular[19], 1.000415050547324, 2e-12);
     close(c.adjusted[23], 24.17729296390681, 2e-12);
     close(c.original[23], 23., 2e-12);
     s.transform = SeasonalTransform::Auto;
@@ -369,17 +371,38 @@ fn rejects_bad_clock_calendar_dimensions_or_controls() {
     );
 }
 
-#[test]
-fn canonical_monthly_signals_recover_endpoints_and_annual_harmonics() {
-    let mut s = SeasonalSpec {
+fn monthly() -> SeasonalSpec {
+    SeasonalSpec {
         period: 12,
-        method: SeasonalMethod::Seats,
         y: vec![
             24., 21., 25., 30., 28., 29., 32., 35., 26., 24., 19., 27., 25., 23., 26., 32., 28.,
             30., 33., 34., 29., 26., 21., 30., 27., 25., 27., 34., 31., 33., 36., 38., 32., 28.,
             23., 31., 28., 26., 30., 35., 31., 35., 38., 39., 34., 29., 25., 32.,
         ],
         ..quarterly()
+    }
+}
+
+#[test]
+fn monthly_log_x11_corrects_the_trend_without_changing_adjusted_levels() {
+    let fit = seasonal_adjustment(&SeasonalSpec {
+        transform: SeasonalTransform::Log,
+        ..monthly()
+    })
+    .unwrap();
+    let c = fit.components.unwrap();
+    close(c.trend[0], 24.97289275960286, 2e-12);
+    close(c.trend[47], 30.34886479920839, 2e-12);
+    close(c.irregular[36], 1.044850111968631, 2e-12);
+    close(c.adjusted[11], 26.392_916_176_360_9, 2e-12);
+    close(c.original[47], 32., 2e-12);
+}
+
+#[test]
+fn canonical_monthly_signals_recover_endpoints_and_annual_harmonics() {
+    let mut s = SeasonalSpec {
+        method: SeasonalMethod::Seats,
+        ..monthly()
     };
     s.orders[0].d = 1;
     s.orders[0].q = 1;

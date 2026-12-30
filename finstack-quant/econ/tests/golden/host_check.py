@@ -82,7 +82,7 @@ def _compare(actual: _Value, expected: _Value, path: str) -> float:
             return error
     elif type(actual) is type(expected) and actual == expected:
         return 0
-    raise ValueError(f"{path} differs between Python ({actual!r}) and WASM ({expected!r})")
+    raise ValueError(f"{path} differs, got {actual!r}, expected {expected!r}")
 
 
 def main() -> None:
@@ -106,6 +106,9 @@ def main() -> None:
         "wald_test": econ.LinearFit,
     }
     operations["coefficient_table"] = econ.LinearFit.to_arrow
+    tables = {"coefficient_table", "prepared_table", "report_table", "report_prediction_table"}
+    for name in tables - {"coefficient_table"}:
+        operations[name] = getattr(econ, name)
     seen = set()
     peak = 0.0
     calls = json.load(sys.stdin)
@@ -127,9 +130,9 @@ def main() -> None:
         if name in fitted_inputs:
             args[0] = fitted_inputs[name].from_json(json.dumps(args[0], allow_nan=False))
         result = operations[name](*args)
-        if hasattr(result, "to_json") and name != "coefficient_table":
+        if hasattr(result, "to_json") and name not in tables:
             result = json.loads(result.to_json())
-        if name == "coefficient_table":
+        if name in tables:
             actual_table = {"columns": result.to_dict(), "row_count": result.num_rows}
             expected_table = {
                 "columns": {col["name"]: col["data"]["values"] for col in call["result"]["columns"]},

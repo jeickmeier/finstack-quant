@@ -344,29 +344,27 @@ def test_dcc_scores_table_averages_holdout_losses() -> None:
 
 
 def test_quantile_table_pairs_bootstrap_errors_with_terms() -> None:
-    fit = json.loads(econ.schema.get("quantile_fit.schema.json"))["examples"][0]
-    fit["names"] = ["intercept", "x"]
-    fit["quantiles"] = [0.1, 0.5]
-    fit["coefficients"] = [[1.0, 2.0], [3.0, 4.0]]
-    fit["uncertainty"] = {
-        "seed": 1,
-        "replications": 9,
-        "level": 0.9,
-        "cluster_count": None,
-        "failed": 0,
-        "std_errors": [0.1, 0.2, 0.3, 0.4],
-        "lower": None,
-        "upper": None,
-        "warnings": [],
-    }
+    # Independent grouped quantiles and NumPy PCG64 draws in golden/2026-12-30-shared.md.
+    fit = econ.quantile(
+        [[0.0], [1.0], [0.0], [1.0], [0.0], [1.0], [0.0], [1.0], [0.0], [1.0]],
+        [0, 2, 1, 4, 2, 8, 3, 15, 4, 19],
+        {
+            "names": ["x"],
+            "intercept": True,
+            "quantiles": [0.25, 0.75],
+            "bootstrap": {"seed": 11, "replications": 24, "level": 0.9, "clusters": [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]},
+        },
+    )
+    assert fit["uncertainty"]["successful"] == [True] * 24
     table = econ.quantile_table(fit).to_pandas()
-    assert table[["quantile", "term", "estimate", "std_error"]].values.tolist() == [
-        [0.1, "intercept", 1.0, 0.1],
-        [0.1, "x", 2.0, 0.2],
-        [0.5, "intercept", 3.0, 0.3],
-        [0.5, "x", 4.0, 0.4],
-    ]
-    assert table["lower"].isna().all()
+    assert table["quantile"].tolist() == [0.25, 0.25, 0.75, 0.75]
+    assert table["term"].tolist() == ["intercept", "x", "intercept", "x"]
+    assert table["estimate"].tolist() == pytest.approx([1, 3, 3, 12], abs=1e-10)
+    assert table["std_error"].tolist() == pytest.approx(
+        [1.103354568734741, 3.716151585806969, 0.928611242975073, 4.035844828317966], abs=1e-10
+    )
+    assert table["lower"].tolist() == pytest.approx([0, 2, 1.15, 3.45], abs=1e-10)
+    assert table["upper"].tolist() == pytest.approx([3, 12, 4, 15], abs=1e-10)
 
 
 def test_trial_std_dev_is_zero_for_scaled_copies() -> None:
@@ -842,7 +840,7 @@ def test_table_exports_enumeration_matches_live_surface() -> None:
         "PcaFit",
         "ArimaFit",
     }
-    assert len(TABLE_EXPORTS) + len(result_tables) == 41
+    assert len(TABLE_EXPORTS) + len(result_tables) == 44
     assert callable(econ.ForecastEvaluation.to_errors_table)
 
 

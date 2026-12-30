@@ -214,3 +214,31 @@ kpss0 <- function(v) {
 }
 print(kpss0(y))
 print(asym(monthly,p=12,k=9,h=23)[c(1,12,37,48),])
+
+# Independent level-trend control for the Census log-additive definition.
+# The uncorrected geometric trends above remain useful intermediate controls.
+# Use the local cubic and projected edges above, separately from Rust.
+log_x11 <- function(levels,p) {
+    x <- log(levels)
+    z <- c(rep(head(x,p),8),x,rep(tail(x,p),8))
+    rows <- 8*p+seq_along(x)
+    year <- function(a) {
+        raw <- as.numeric(filter(a,c(.5,rep(1,p-1),.5)/p))
+        approx(seq_along(a),raw,seq_along(a),rule=2)$y
+    }
+    season <- function(si,k) {
+        w <- convolve(rep(1,3),rep(1,k),type="open")
+        a <- edges(si,w,9.5,p)
+        a-year(a)
+    }
+    initial <- season(z-year(z),3)
+    si <- z-cubic(z-initial,p+1)
+    seasonal <- season(si,5)
+    geometric <- exp(cubic(z-seasonal,p+1))
+    correction <- cubic(exp(seasonal),2*p-1)*exp(mean((si-seasonal)^2)/2)
+    trend <- geometric*correction
+    adjusted <- exp(z-seasonal)
+    cbind(trend,irregular=adjusted/trend,adjusted,correction)[rows,]
+}
+print(log_x11(y,4)[c(1,9,20,24),])
+print(log_x11(monthly,12)[c(1,12,37,48),])

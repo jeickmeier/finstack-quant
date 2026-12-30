@@ -1,0 +1,182 @@
+{
+  "$defs": {
+    "ForecastLaw": {
+      "description": "Conditional distribution of the forecast coordinates.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Jointly Gaussian forecasts in caller-defined units.",
+          "properties": {
+            "normal": {
+              "additionalProperties": false,
+              "properties": {
+                "covariance": {
+                  "description": "Symmetric positive definite covariance in products of those units, by row.",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "mean": {
+                  "description": "Conditional mean of each series in input order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "mean",
+                "covariance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "normal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Independent draws on the unit interval.",
+          "properties": {
+            "unit_uniform": {
+              "additionalProperties": false,
+              "properties": {
+                "dimension": {
+                  "description": "Number of independent uniform coordinates.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "dimension"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unit_uniform"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ForecastMoment": {
+      "additionalProperties": false,
+      "description": "One raw moment, optionally multiplied by exp(tilt · x).",
+      "properties": {
+        "powers": {
+          "description": "Nonnegative integer exponent per coordinate, each at most 24.",
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "tilt": {
+          "description": "Optional exponential loadings in inverse coordinate units. Omit for raw moments.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "powers"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/expectation_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Forecast distribution and moments to integrate.",
+  "examples": [
+    {
+      "law": {
+        "normal": {
+          "covariance": [
+            [
+              4.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mean": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "order": 5,
+      "terms": [
+        {
+          "powers": [
+            1,
+            1
+          ],
+          "tilt": null
+        },
+        {
+          "powers": [
+            4,
+            0
+          ],
+          "tilt": null
+        }
+      ],
+      "tolerance": 1e-10
+    }
+  ],
+  "properties": {
+    "law": {
+      "$ref": "#/$defs/ForecastLaw",
+      "description": "Forecast distribution in the coordinate order used by every term."
+    },
+    "order": {
+      "description": "Initial nodes per dimension. Gaussian accepts 5, 7, 10, 15 or 20,\nuniform accepts 2, 4, 8 or 16.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "terms": {
+      "description": "One or more moment requests, evaluated together at each node.",
+      "items": {
+        "$ref": "#/$defs/ForecastMoment"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "Positive absolute/relative refinement target. Omit for a fixed rule.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "law",
+    "terms",
+    "order"
+  ],
+  "title": "ExpectationSpec",
+  "type": "object"
+}

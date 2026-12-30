@@ -49,6 +49,7 @@ mod seasonal;
 mod seasonal_arima;
 mod seasonal_seats;
 mod separation;
+mod shared;
 mod shocks;
 mod smooth;
 mod stability;

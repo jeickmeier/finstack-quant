@@ -4,8 +4,9 @@
 helper, as ``obj.plot(...)``, draws the main chart. Its methods draw the
 others. A class without one obvious chart has methods only.
 
-Every chart draws into one Matplotlib axes and returns it. Pass ``ax`` to add
-to an existing panel, or omit it for a new figure. Theme, units and overlays
+Single-panel charts draw into one Matplotlib axes and return it. Pass ``ax`` to add
+to an existing panel, or omit it for a new figure. A complete ``ExhibitFit``
+owns its panel layout and returns a Matplotlib figure. Theme, units and overlays
 follow :mod:`~finstack_quant.reporting.plots`, which holds the charts that take
 several objects.
 
@@ -55,6 +56,7 @@ from .plots._econometrics import (
     KalmanFitPlots,
     VarFitPlots,
 )
+from .plots._exhibit import ExhibitFitPlots
 from .plots._exposure import ExposureProfilePlots, ImProfilePlots, XvaResultPlots
 from .plots._factor import FactorPnlProfilePlots, RiskBudgetResultPlots, RiskDecompositionPlots, SensitivityMatrixPlots
 from .plots._features import PanelTransformResultPlots
@@ -173,6 +175,7 @@ __all__ = [
     "EquityOptionPlots",
     "EstimateProfilePlots",
     "ExecutionCostPlots",
+    "ExhibitFitPlots",
     "ExposureProfilePlots",
     "FacilityProjectionPlots",
     "FactorPnlProfilePlots",

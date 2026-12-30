@@ -469,6 +469,24 @@
       "type_name": "BoostedHpSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_fit.schema.json",
+      "bytes": 4616,
+      "kind": "output",
+      "path": "schemas/econ/1/bounded_regression_fit.schema.json",
+      "summary": "Estimated exposures, transforms, projected gradients and numerical convergence.",
+      "title": "BoundedRegressionFit",
+      "type_name": "BoundedRegressionFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_spec.schema.json",
+      "bytes": 4006,
+      "kind": "input",
+      "path": "schemas/econ/1/bounded_regression_spec.schema.json",
+      "summary": "Named exposure observations, coefficient limits, initial values and optimizer.",
+      "title": "BoundedRegressionSpec",
+      "type_name": "BoundedRegressionSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/breaks_fit.schema.json",
       "bytes": 4964,
       "kind": "output",
@@ -602,6 +620,24 @@
       "summary": "Classical test of regression stability across a specified split.",
       "title": "ChowTest",
       "type_name": "ChowTest"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/citation_fit.schema.json",
+      "bytes": 8270,
+      "kind": "output",
+      "path": "schemas/econ/1/citation_fit.schema.json",
+      "summary": "Publication records, unresolved keys, statistical calibration and rendered references.",
+      "title": "CitationFit",
+      "type_name": "CitationFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/citation_spec.schema.json",
+      "bytes": 76003,
+      "kind": "input",
+      "path": "schemas/econ/1/citation_spec.schema.json",
+      "summary": "Method or fitted result, publication keys, data credits and reference format.",
+      "title": "CitationSpec",
+      "type_name": "CitationSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/cluster_fit.schema.json",
@@ -890,6 +926,24 @@
       "summary": "Stability test from cumulative regression residuals.",
       "title": "CusumTest",
       "type_name": "CusumTest"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/dataset_fit.schema.json",
+      "bytes": 25088,
+      "kind": "output",
+      "path": "schemas/econ/1/dataset_fit.schema.json",
+      "summary": "Source entries and verified data with ordered axes, measurements and provenance.",
+      "title": "DatasetFit",
+      "type_name": "DatasetFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/dataset_spec.schema.json",
+      "bytes": 8566,
+      "kind": "input",
+      "path": "schemas/econ/1/dataset_spec.schema.json",
+      "summary": "Offline economic data catalogue filter and optional pinned extract.",
+      "title": "DatasetSpec",
+      "type_name": "DatasetSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_fit.schema.json",
@@ -1351,6 +1405,42 @@
       "type_name": "EventStudySpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_fit.schema.json",
+      "bytes": 10998,
+      "kind": "output",
+      "path": "schemas/econ/1/exhibit_fit.schema.json",
+      "summary": "Ordered exhibit panels with unmodified model estimates, missing values and bands.",
+      "title": "ExhibitFit",
+      "type_name": "ExhibitFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/exhibit_spec.schema.json",
+      "bytes": 116842,
+      "kind": "input",
+      "path": "schemas/econ/1/exhibit_spec.schema.json",
+      "summary": "Labelled result coordinates, display order, scales and publication metadata.",
+      "title": "ExhibitSpec",
+      "type_name": "ExhibitSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/expectation_fit.schema.json",
+      "bytes": 1350,
+      "kind": "output",
+      "path": "schemas/econ/1/expectation_fit.schema.json",
+      "summary": "Moment estimates, joint node count and refinement diagnostics.",
+      "title": "ExpectationFit",
+      "type_name": "ExpectationFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/expectation_spec.schema.json",
+      "bytes": 4699,
+      "kind": "input",
+      "path": "schemas/econ/1/expectation_spec.schema.json",
+      "summary": "Forecast distribution and moments to integrate.",
+      "title": "ExpectationSpec",
+      "type_name": "ExpectationSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/explanation_spec.schema.json",
       "bytes": 16352,
       "kind": "input",
@@ -1655,6 +1745,24 @@
       "summary": "Recover generalized dynamic factors and ragged-panel nowcasts with Bartlett spectra.",
       "title": "GeneralizedFactorsSpec",
       "type_name": "GeneralizedFactorsSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/generator_fit.schema.json",
+      "bytes": 2643,
+      "kind": "output",
+      "path": "schemas/econ/1/generator_fit.schema.json",
+      "summary": "Masked sample, innovation stream, latent paths and population targets.",
+      "title": "GeneratorFit",
+      "type_name": "GeneratorFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/generator_spec.schema.json",
+      "bytes": 117982,
+      "kind": "input",
+      "path": "schemas/econ/1/generator_spec.schema.json",
+      "summary": "Economic design, retained rows, burn-in, observation mask and fixed or indexed standard-normal draws.",
+      "title": "GeneratorSpec",
+      "type_name": "GeneratorSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
@@ -2204,6 +2312,24 @@
       "summary": "Equations, structural targets, weighting and shared innovation draws.",
       "title": "MatchSpec",
       "type_name": "MatchSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/matrix_diagnostics_fit.schema.json",
+      "bytes": 7593,
+      "kind": "output",
+      "path": "schemas/econ/1/matrix_diagnostics_fit.schema.json",
+      "summary": "Original rank and condition, checked products, factorization, shifts and residuals.",
+      "title": "MatrixDiagnosticsFit",
+      "type_name": "MatrixDiagnosticsFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/matrix_diagnostics_spec.schema.json",
+      "bytes": 3761,
+      "kind": "input",
+      "path": "schemas/econ/1/matrix_diagnostics_spec.schema.json",
+      "summary": "Rectangular matrix, identifying equation and explicit inverse and Cholesky policies.",
+      "title": "MatrixDiagnosticsSpec",
+      "type_name": "MatrixDiagnosticsSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/mean_reversion.schema.json",
@@ -2935,6 +3061,24 @@
       "type_name": "PredictiveSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/preparation_fit.schema.json",
+      "bytes": 31653,
+      "kind": "output",
+      "path": "schemas/econ/1/preparation_fit.schema.json",
+      "summary": "Frozen sample, group and repair diagnostics, transformed cells and dated anchors.",
+      "title": "PreparationFit",
+      "type_name": "PreparationFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/preparation_spec.schema.json",
+      "bytes": 10229,
+      "kind": "input",
+      "path": "schemas/econ/1/preparation_spec.schema.json",
+      "summary": "Labelled typed release columns, vintage, missingness and transformation controls.",
+      "title": "PreparationSpec",
+      "type_name": "PreparationSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/projection_fit.schema.json",
       "bytes": 12068,
       "kind": "output",
@@ -2981,7 +3125,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_fit.schema.json",
-      "bytes": 7433,
+      "bytes": 7747,
       "kind": "output",
       "path": "schemas/econ/1/quantile_fit.schema.json",
       "summary": "Conditional quantile coefficients, fitted values and solver diagnostics.",
@@ -2990,7 +3134,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_inference_fit.schema.json",
-      "bytes": 7486,
+      "bytes": 7800,
       "kind": "output",
       "path": "schemas/econ/1/quantile_inference_fit.schema.json",
       "summary": "Quantile-major coefficients (constant first), fitted responses, residuals, summed check losses, iteration counts, objective gap bounds and solver feasibility diagnostics. Analytic inference includes bandwidths, covariance matrices and coefficient standard errors. Pairs inference reports flattened quantile-major bootstrap summaries, including failed draws.",
@@ -3026,7 +3170,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_var_fit.schema.json",
-      "bytes": 13436,
+      "bytes": 13750,
       "kind": "output",
       "path": "schemas/econ/1/quantile_var_fit.schema.json",
       "summary": "Equation-wise quantile regressions, crossing diagnostics and one path per quantile. Forecasts are recursive plug-in paths in outcome units. Responses are indexed by horizon from zero, response and one-unit structural shock in supplied order.",
@@ -3169,6 +3313,24 @@
       "type_name": "ReleasesAsOfSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/report_fit.schema.json",
+      "bytes": 16969,
+      "kind": "output",
+      "path": "schemas/econ/1/report_fit.schema.json",
+      "summary": "Named post-estimation diagnostics, coefficient and prediction tables, CSV, text, HTML and LaTeX.",
+      "title": "ReportFit",
+      "type_name": "ReportFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/report_spec.schema.json",
+      "bytes": 39474,
+      "kind": "input",
+      "path": "schemas/econ/1/report_spec.schema.json",
+      "summary": "Fitted regression or VAR, sample inputs, optional forecast origin and local reporting settings.",
+      "title": "ReportSpec",
+      "type_name": "ReportSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/residual_coint_fit.schema.json",
       "bytes": 5201,
       "kind": "output",
@@ -3203,6 +3365,24 @@
       "summary": "Fit robust regression with empirical score sandwich uncertainty.",
       "title": "ResistantSpec",
       "type_name": "ResistantSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/restoration_fit.schema.json",
+      "bytes": 1888,
+      "kind": "output",
+      "path": "schemas/econ/1/restoration_fit.schema.json",
+      "summary": "Reconstructed levels by variable, entity and period.",
+      "title": "RestorationFit",
+      "type_name": "RestorationFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/restoration_spec.schema.json",
+      "bytes": 2505,
+      "kind": "input",
+      "path": "schemas/econ/1/restoration_spec.schema.json",
+      "summary": "Consecutive transformed paths with original-unit anchors and period labels.",
+      "title": "RestorationSpec",
+      "type_name": "RestorationSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/reversion_report.schema.json",
@@ -3278,7 +3458,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/robust_fit.schema.json",
-      "bytes": 5626,
+      "bytes": 5940,
       "kind": "output",
       "path": "schemas/econ/1/robust_fit.schema.json",
       "summary": "Huber coefficients, final observation weights, residual scale and optional uncertainty.",
@@ -3779,6 +3959,24 @@
       "summary": "Fit a multi-shock local projection system and decompose forecasts and history.",
       "title": "StructuralProjectionSpec",
       "type_name": "StructuralProjectionSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_fit.schema.json",
+      "bytes": 254731,
+      "kind": "output",
+      "path": "schemas/econ/1/study_archive_fit.schema.json",
+      "summary": "Portable bytes, typed study records, manifests, replication recipes and differences.",
+      "title": "StudyArchiveFit",
+      "type_name": "StudyArchiveFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/study_archive_spec.schema.json",
+      "bytes": 184451,
+      "kind": "input",
+      "path": "schemas/econ/1/study_archive_spec.schema.json",
+      "summary": "Named study inputs, a host-owned archive or a pair of archives for verification.",
+      "title": "StudyArchiveSpec",
+      "type_name": "StudyArchiveSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/survival_fit.schema.json",

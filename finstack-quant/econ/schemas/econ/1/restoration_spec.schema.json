@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "RestorationPath": {
+      "additionalProperties": false,
+      "description": "One consecutive non-null transformed spell with enough context to reconstruct levels.",
+      "properties": {
+        "anchors": {
+          "description": "Original levels immediately before the first transformed period, oldest first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "code": {
+          "description": "Stationarity transformation from 1 through 7.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entity": {
+          "description": "Entity for this path.",
+          "type": "string"
+        },
+        "first": {
+          "description": "First period represented by values.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Output variable name.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Original level unit.",
+          "type": "string"
+        },
+        "values": {
+          "description": "Transformed observations, optionally extended with consecutive forecasts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "unit",
+        "entity",
+        "code",
+        "anchors",
+        "first",
+        "values"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/restoration_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Consecutive transformed paths with original-unit anchors and period labels.",
+  "examples": [
+    {
+      "paths": [
+        {
+          "anchors": [
+            100.0,
+            110.0
+          ],
+          "code": 7,
+          "entity": "a",
+          "first": 3,
+          "name": "price",
+          "unit": "USD",
+          "values": [
+            0.0
+          ]
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "paths": {
+      "description": "Nonempty list of paths. A variable's dates cannot overlap within an entity.",
+      "items": {
+        "$ref": "#/$defs/RestorationPath"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "paths"
+  ],
+  "title": "RestorationSpec",
+  "type": "object"
+}

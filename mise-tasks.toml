@@ -252,7 +252,7 @@ fi
 [econ-r-test]
 description = "Check Econ reference packages in R and compare the Census X-13 tables"
 usage = '''
-flag "--stage <number>" help="Run one stage from 8 through 12"
+flag "--stage <number>" help="Run one stage from 8 through 13"
 flag "--install" help="Install missing R dependencies under target/econ-r before testing"
 '''
 run = '''
@@ -262,7 +262,7 @@ exec bash finstack-quant/econ/tests/golden/run_r.sh "${usage_stage:-all}" "${usa
 [econ-julia-test]
 description = "Run the pinned Econ Julia reference studies in isolated processes"
 usage = '''
-flag "--stage <number>" help="Run one stage from 8 through 12 and the API inventory"
+flag "--stage <number>" help="Run one stage from 8 through 13 and the API inventory"
 flag "--list" help="List the selected studies without starting Julia"
 '''
 run = '''

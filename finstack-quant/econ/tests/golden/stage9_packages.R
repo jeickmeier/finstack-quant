@@ -4,17 +4,28 @@ source(file.path(golden, "package_checks.R"))
 
 bubbles <- function() {
     x <- jsonlite::read_json(file.path(golden, "bubbles.json"))$cases[[1]]
+    # Keep the full-precision criterion while exposing every failed series.
+    compare <- function(label, actual, expected) {
+        tryCatch({
+            check(actual, expected, 2e-10)
+            NULL
+        }, error = function(e) paste(label, conditionMessage(e)))
+    }
+    failures <- character()
     for (lag in 0:1) {
         target <- if (lag == 0) x$host_scan else x$augmented
         fit <- exuber::radf(unlist(x$host_y), minw = 6L, lag = lag)
-        check(fit$badf[, 1], unlist(target$adf), 2e-10)
-        check(fit$bsadf[, 1], unlist(target$bsadf), 2e-10)
-        check(fit$sadf, target$sadf, 2e-10)
-        check(fit$gsadf, target$gsadf, 2e-10)
+        label <- paste("lag", lag)
+        failures <- c(failures,
+                      compare(paste(label, "BADF"), fit$badf[, 1], unlist(target$adf)),
+                      compare(paste(label, "BSADF"), fit$bsadf[, 1], unlist(target$bsadf)),
+                      compare(paste(label, "SADF"), fit$sadf, target$sadf),
+                      compare(paste(label, "GSADF"), fit$gsadf, target$gsadf))
     }
     dax <- exuber::radf(unlist(x$dax), minw = 38L, lag = 1L)
-    check(dax$sadf, x$dax_sadf, 2e-10)
-    check(dax$gsadf, x$dax_gsadf, 2e-10)
+    failures <- c(failures, compare("DAX SADF", dax$sadf, x$dax_sadf),
+                  compare("DAX GSADF", dax$gsadf, x$dax_gsadf))
+    if (length(failures)) stop(paste(failures, collapse = "; "))
 }
 
 johansen <- function() {
@@ -111,8 +122,12 @@ shocks <- function() {
     shifts <- svars::id.cv(vars::VAR(z, p = 1L, type = "const"), SB = 10L, crit = 1e-10)
     lambda <- shifts$Lambda
     stopifnot(identical(dim(lambda), c(2L, 2L)), all(is.finite(lambda)))
-    stopifnot(all(abs(lambda - rbind(c(4, 0), c(0, .25))) <= 1e-6) ||
-              all(abs(lambda - rbind(c(.25, 0), c(0, 4))) <= 1e-6))
+    error <- min(max(abs(lambda - rbind(c(4, 0), c(0, .25)))),
+                 max(abs(lambda - rbind(c(.25, 0), c(0, 4)))))
+    if (error > 1e-6) {
+        stop(sprintf("id.cv after %d iterations: Lambda diagonal (%.17g, %.17g), expected (4, 0.25) up to permutation, max error %.9g exceeds 1e-6",
+                     shifts$iteration, lambda[1, 1], lambda[2, 2], error))
+    }
 }
 
 if (sys.nframe() == 0L) {

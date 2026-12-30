@@ -34,7 +34,15 @@ pub(crate) fn pacf(point: &[f64]) -> Vec<f64> {
     slopes
 }
 
-fn multiply(ordinary: &[f64], seasonal: &[f64], period: usize, sign: f64) -> Vec<f64> {
+/// Expand the nonconstant lag coefficients of two seasonal factors.
+///
+/// # Arguments
+///
+/// * `ordinary` - Slopes beginning at lag one.
+/// * `seasonal` - Slopes beginning at one seasonal period.
+/// * `period` - Positive seasonal length. Caller preflights expanded sizes.
+/// * `sign` - Minus one for feedback or plus one for moving averages.
+pub(crate) fn multiply(ordinary: &[f64], seasonal: &[f64], period: usize, sign: f64) -> Vec<f64> {
     let mut out = ordinary.to_vec();
     out.resize(ordinary.len() + period * seasonal.len(), 0.);
     for (i, &a) in seasonal.iter().enumerate() {

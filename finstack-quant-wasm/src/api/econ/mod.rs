@@ -19,3 +19,4 @@ pub mod spreads;
 pub mod structural;
 pub mod time_series;
 pub mod validation;
+pub mod workflow;

@@ -815,6 +815,11 @@ export function latentCases(check) {
       near(fit.x11.msr, 4.618201231124756);
       near(fit.components.trend[0], 14.19579848459007, 2e-11);
       near(fit.components.adjusted[23], 25.50571386816466, 2e-11);
+      // Census log-additive D12 and D13 with independently checked D11.
+      const logged = econ.seasonalAdjustment({ ...seasonal, transform: 'log' }).components;
+      near(logged.trend[0], 13.7303821373449, 2e-12);
+      near(logged.irregular[19], 1.000415050547324, 2e-12);
+      near(logged.adjusted[23], 24.17729296390681, 2e-12);
       const seats = econ.seasonalAdjustment({
         ...seasonal,
         ...{

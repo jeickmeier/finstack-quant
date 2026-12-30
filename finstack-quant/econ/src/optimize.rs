@@ -97,13 +97,13 @@ fn gradient(x: &DVector<f64>, f: &impl Fn(&[f64]) -> f64) -> Result<DVector<f64>
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum BfgsOutcome {
+pub(crate) enum BfgsOutcome {
     Updated,
     Skipped,
     Reset,
 }
 
-fn bfgs_update(
+pub(crate) fn bfgs_update(
     inverse: &mut DMatrix<f64>,
     step: &DVector<f64>,
     change: &DVector<f64>,

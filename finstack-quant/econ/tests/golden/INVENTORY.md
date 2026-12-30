@@ -1,10 +1,10 @@
-# Econ inventory reconciliation · 2026-12-13
+# Econ inventory reconciliation · 2026-12-30
 
 The [remediation record](REMEDIATION.md) covers regressions and
 statistical support on the existing interfaces. Its checks do not add
 rows to the Julia comparison counts.
 
-**Stage 13.8 remains open.** The [external comparisons](julia/README.md)
+**Release qualification remains open.** The [external comparisons](julia/README.md)
 cover specific inputs and conventions within the rows below.
 This reconciliation compares the [frozen CSV](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
 for [MacroEconometricModels.jl v2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9)
@@ -22,8 +22,8 @@ neither completeness nor statistical equivalence.
 | 10 · Latent states and simulation | 46 | 46 | 0 |
 | 11 · Input–output economics | 23 | 23 | 0 |
 | 12 · Structural macroeconomics | 54 | 54 | 0 |
-| 13 · Shared capabilities | 75 | 12 | 63 |
-| **Total** | **338** | **275** | **63** |
+| 13 · Shared capabilities | 75 | 75 | 0 |
+| **Total** | **338** | **338** | **0** |
 
 The [22 operations](EVIDENCE.md#case-map) cite 49 distinct IDs. The
 [policy notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
@@ -37,10 +37,12 @@ add 40 manual pages and 26 export groups. The [latent model checks](2026-12-29-s
 add 25 manual pages, 15 export groups and one public group. The
 [production network studies](2026-12-29-production.md) add seven manual pages,
 six export groups and two file extensions. The [structural studies](2026-12-30-structural.md)
-add 28 manual pages and 22 export groups. Together these reference 160
-manual pages, 112 export groups, one public group and two extensions. Stages
-8 through 12 have a cited case in each row. P001 covers the typed seasonal
-adjustment and serialization examples only.
+add 28 manual pages and 22 export groups. The [shared workflow studies](2026-12-30-shared.md)
+and [API reconciliation](2026-12-30-coverage.md) add 33 manual pages,
+12 export groups, three extension comparisons, 13 dataset records and
+two resources. X001–X003 compare solver problem classes and document
+unavailable backends. A001–A013 cite provenance and loader scope.
+P001 covers seasonal adjustment and selected serialization examples.
 The [combined replay](2026-12-29-stage8-10.md) covers the expanded Julia
 studies, R package comparisons and the shared Chrome suite. Differences
 between estimators, untested variants and release qualification remain open. No cited case means that the
@@ -100,14 +102,14 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
 | S12.8 · Generations and continuous time | 4 | D141–D143, E036 | — |
 | S12.9 · Information and attention | 8 | D144–D148, E018, E023, E038 | — |
 | S12.10 · Policy rules | 4 | D149–D151, E037 | — |
-| S13.1 · Samples and transforms | 9 | D156, E102 | D152–D155, D157–D158, E016 |
-| S13.2 · Reporting and prediction | 12 | D160–D161, E063, E101 | D159, D162–D163, E010, E065, E067, E071, E075 |
-| S13.3 · Numerical qualification | 6 | — | D164–D165, E073, X001–X003 |
-| S13.4 · Simulation and resampling | 4 | — | D166–D168, E104 |
-| S13.5 · Data and citations | 21 | — | A001–A013, D169–D173, E103, M001–M002 |
-| S13.6 · Persistence | 3 | D174 | D175, E064 |
-| S13.7 · Publication figures | 4 | D177 | D176, D178, E122 |
-| S13.8 · API and release reconciliation | 16 | D188–D189, D191–D192 | D179–D187, D190, D193, E123 |
+| S13.1 · Samples and transforms | 9 | D152–D158, E016, E102 | — |
+| S13.2 · Reporting and prediction | 12 | D159–D163, E010, E063, E065, E067, E071, E075, E101 | — |
+| S13.3 · Numerical qualification | 6 | D164–D165, E073, X001–X003 | — |
+| S13.4 · Simulation and resampling | 4 | D166–D168, E104 | — |
+| S13.5 · Data and citations | 21 | A001–A013, D169–D173, E103, M001–M002 | — |
+| S13.6 · Persistence | 3 | D174–D175, E064 | — |
+| S13.7 · Publication figures | 4 | D176–D178, E122 | — |
+| S13.8 · API and release reconciliation | 16 | D179–D193, E123 | — |
 
 ## Boundaries of the evidence
 
@@ -117,9 +119,12 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
 - The [monetary policy study](2026-12-30-structural.md) starts from
   declared equations. The [preset register](structural_presets.md) records
   separate Julia checks and limits on full calibration replication.
-- D174 covers a Quant JSON result reload. JLD2 exchange remains open.
-  D177 covers static exports in the Python notebook. Interactive rendering
-  and publication across hosts remain open.
+- The [study archive](archive.md) and [Julia exchange](julia/shared.md)
+  distinguish typed Quant replay from Julia-assisted input exchange.
+  Native JLD2 reconstruction remains open.
+- The [publication consumer](publication.md) renders Quant exhibits in
+  Python, including data emitted by Rust and WASM. [Direct model adapters](exhibits.md)
+  cover a subset of the upstream dispatches.
 
 ## Integrity check
 
@@ -140,8 +145,9 @@ feed to each and hashing the UTF-8 bytes gave SHA-256
 The same procedure on just the exports gave
 `7cf6cd08ed75a5c2a0b52404ce58afa0852b302f1a44231e5159b09da3c8f536`.
 
-Matching the count leaves individual declarations, dispatched methods,
-optional integrations and complete release qualification open under the
+The [dispatch inventory](2026-12-30-coverage.md) resolves declaration groups
+and fingerprints methods. Option-level comparisons, optional integrations
+and release qualification remain open under the
 [stage 13.8 criteria](../../../../docs/plans/partial/ECON-2026-12-13-13-SHARED.md#138-close-the-inventory-and-repeat-the-release).
 This dated check uses the existing index. Its SHA-256 digest is
 `02ce86d464c772f8c350865b0f1b06fa659c9ab83a0a1407a24639c020cb8c2a`.

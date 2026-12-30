@@ -32,7 +32,14 @@ units, rounded here only.
 | --- | ---: | ---: | ---: | ---: |
 | Julia, levels or logs | 14.215058 | 24.282709 | 14.423432 | 24.095024 |
 | Quant, levels | 14.443583 | 24.214045 | 14.578006 | 24.051994 |
-| Quant, logs | 14.115148 | 24.177293 | 14.308036 | 23.927791 |
+| Quant, logs | 14.115148 | 24.177293 | 13.730382 | 23.736682 |
+
+The 2026-12-30 [Census replay](../x13.md) identified the separate
+log-additive trend correction. The earlier geometric trend endpoints
+were 14.308036 and 23.927791. The corrected level trend changes the
+irregular by the reciprocal factor and leaves both adjusted endpoints
+unchanged. The [R calculation](../seasonal.md#log-additive-trend-in-levels)
+records both definitions.
 
 For the Julia controls, the offline base R worksheet repeated one year at
 each end and used a centered 2×4 moving average. Each quarter's average

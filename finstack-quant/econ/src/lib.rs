@@ -48,6 +48,7 @@
 
 mod accuracy;
 mod adoption;
+mod archive;
 mod baskets;
 mod bayesian;
 mod bayesian_var;
@@ -57,6 +58,7 @@ mod calibration;
 mod causal;
 mod checks;
 mod choice;
+mod citations;
 mod coint;
 mod cointegration;
 mod comparisons;
@@ -66,12 +68,15 @@ mod conditional_variance;
 mod correction;
 mod correlation;
 mod custom;
+mod datasets;
 mod diagnostic;
 mod diagnostics;
 mod distributed;
 mod dynamic_panel;
 mod equilibrium;
 mod evaluation;
+mod exhibits;
+mod expectations;
 mod factor_models;
 mod factor_var;
 mod factors;
@@ -81,6 +86,7 @@ mod forecast;
 mod fractional;
 mod frequency;
 mod generalized_factors;
+mod generators;
 mod hierarchical;
 mod identification;
 mod instruments;
@@ -93,6 +99,7 @@ mod migration;
 mod mixed_frequency;
 mod model_search;
 mod moments;
+mod numerics;
 mod optimize;
 mod panel;
 mod panel_ardl;
@@ -102,12 +109,14 @@ mod panel_roots;
 mod panel_var;
 mod persistence;
 mod posterior;
+mod preparation;
 mod projection;
 mod projections;
 mod reduced;
 mod regimes;
 mod regression;
 mod regularization;
+mod reporting;
 mod resistant;
 mod returns;
 mod risk;
@@ -142,6 +151,16 @@ pub(crate) use checks::{
     MAX_WORK, check_finite, check_level, check_names, check_work, check_workspace,
     ensure_finite_computation, map_core_numeric, max_abs, normal_critical, with_intercept_name,
 };
+
+pub use archive::*;
+pub use citations::*;
+pub use datasets::*;
+pub use exhibits::*;
+pub use expectations::*;
+pub use generators::*;
+pub use numerics::*;
+pub use preparation::*;
+pub use reporting::*;
 
 pub use bayesian_var::{
     BayesianVarCalibration, BayesianVarDraw, BayesianVarFit, BayesianVarMoments, BayesianVarPrior,

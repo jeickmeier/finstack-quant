@@ -19,7 +19,7 @@ pub(super) struct Density {
     pub(super) law: VarianceLaw,
     pub(super) abs_mean: f64,
     normalizer: f64,
-    scale: f64,
+    pub(super) scale: f64,
 }
 
 impl Density {

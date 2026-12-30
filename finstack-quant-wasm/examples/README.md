@@ -24,3 +24,10 @@ have different origins and step counts.
 
 The lattice example joins the parent and child IDs from each edge to the
 corresponding levels.
+
+## Publish an Econ study
+
+[publication.mjs](publication.mjs) uses the local WASM facade to select
+responses to each shock in a two-equation VAR. Pipe its JSON into the
+[offline publication example](../../finstack-quant/econ/tests/golden/publication.md)
+to export interactive HTML and print figures with the shared Python renderer.

@@ -1,0 +1,142 @@
+# Quant study archive v1
+
+The native FQS format is independent of JLD2. It accepts closed Quant study
+operations, never arbitrary objects, paths or callbacks. The public input
+and output types are `StudyArchiveSpec` and `StudyArchiveFit`. The fixture
+in `tests/shared/archive.rs` was made independently with Python's standard
+library. The regression result was not used to create any of its fields.
+
+## Wire format and resource bounds
+
+| Region | Representation |
+|---|---|
+| 0 through 3 | ASCII FQS1 |
+| 4 through 7 | Unsigned little-endian JSON directory byte count |
+| 8 through 39 | SHA-256 of the exact directory bytes, raw 32-byte digest |
+| Directory | Canonical UTF-8 `StudyManifest` |
+| Payload area | Contiguous records, in directory order, offsets relative to this area |
+
+The current version requires an exact Quant version and method revision 1.
+JSON has no whitespace outside strings. Fields follow declaration order
+including explicit nulls and defaults. Ordered maps use their lexical key
+order. Integer fields are decimal. Floating fields are finite binary64,
+encoded with the workspace's compact round-trip JSON representation,
+including the decimal point for small integral doubles and signed zero.
+Each independent record holds an entry (key, input, functions) followed by
+the retained Bayesian VAR draws, or an empty draw array for other methods.
+Compressed records use one complete zlib stream each. Compression changes
+storage fingerprints, not logical payload hashes.
+
+The directory is limited to 1 MiB and each member's settings to 64 KiB.
+The archive, sum of uncompressed records, selected serialized results,
+verification entries and external sources each have a
+16 MiB limit. There are at most 256 keys. Offsets are contiguous and
+all lengths are checked against remaining bytes. Inspection verifies the
+directory and every stored block without decompressing records. A selected
+read also checks exact zlib consumption, expanded byte count, canonical
+form, raw digest, typed shapes and recomputed metadata. A fresh production
+fit rebuilds private numerical state. The stored bytes and hashes are checked
+exactly. Seeded posterior replay checks every saved coefficient, covariance,
+spectral radius, innovation and forecast. Native and WASM elementary functions
+and matrix operations can differ by rounding. The allowed absolute discrepancy
+is 64 binary64 epsilons times the larger of one and the magnitude of the
+recomputed entry. This is a small arithmetic budget per entry, independent
+of simulation uncertainty. Dimensions, seed and stability classification
+must agree exactly. Forecast summaries and coverage use the original stored
+draws after verification. A numerically sensitive path outside the budget
+fails the read. Fingerprints detect accidental or partial modification.
+A party able to replace the complete file can replace those fingerprints too.
+
+The manifest's settings record regression and VAR options in their declared
+field order. Data settings give origin, cutoff, vintage, frequency, lag,
+lead, peers, selection, missing policy and deletion. Posterior settings give
+VAR specification, own-lag means, tightness, decay, scales, draws and
+retention. Structural settings give policy and horizon. Generator settings
+give design, burn-in and replicate. Report settings give options and local
+overrides. The input fingerprint binds every option, including the seed.
+External sources are fingerprinted separately. User functions are references
+to named external dependencies with pinned versions and source digests.
+
+Native writers validate and replay every member before opening a temporary
+file. They synchronize the temporary file in the destination directory
+and publish it by atomic replacement. Dropping a pending write before commit
+leaves the earlier file in place. Browser clients own the archive byte array.
+
+## Independent wire controls
+
+Starting from the request below, Python `json.dumps` with compact separators,
+insertion order and UTF-8 gives the exact regression payload. The fixture
+uses Python floats for each scalar training and prediction measurement.
+
+```python
+import hashlib
+import json
+import struct
+
+
+def compact(value):
+    return json.dumps(value, separators=(",", ":")).encode()
+
+
+spec = dict(
+    names=["x"],
+    intercept=True,
+    covariance="hc0",
+    level=0.95,
+    weights=None,
+    periods=None,
+    clusters=None,
+    other_clusters=None,
+)
+x = [-2.0, -1.0, 0.0, 1.0, 2.0]
+y = [0.0, 0.0, 2.0, 3.0, 5.0]
+predict = [3.0]
+request = dict(regression=dict(spec=spec, x=x, y=y, predict=predict))
+entry = dict(key="ols", input=request, functions=[])
+raw = compact(dict(entry=entry, draws=[]))
+```
+
+For the uncompressed example the three independent SHA-256 controls are
+
+| Content | Lowercase hexadecimal |
+|---|---|
+| Compact array of x, y and predict | `18951aca5dbc2b738ac9ae0c35c5fdbd4b1e0147a6ab627353fd3feb9b6e1499` |
+| Request | `f1f40645e20d8d54dab29396571fee9151d0c911a4955d300c865a0d862e1a00` |
+| Raw record | `55615455b475f14d6a67464b9ef78811ca1fdbaa876fe9e27e67edcb055b2ba2` |
+
+The record is 284 bytes. The fixture's manifest is 811 bytes for release
+0.11.0. The envelope follows from the recorded manifest literal.
+
+```python
+def envelope(index, payload):
+    digest = hashlib.sha256(index).digest()
+    return b"FQS1" + struct.pack("<I", len(index)) + digest + index + payload
+```
+
+Negative fixtures change the directory or payload independently. Further
+fixtures carry a correct new directory hash but declare a false sample
+shape, a 16,777,217-byte expansion, an unknown type, an incorrect data
+digest or an incorrect specification digest. Python `zlib.compress` at
+level 9 on 65,537 ASCII A bytes produced the expansion test stream. Its
+valid stored digest permits inspection but its declared raw length of
+284 is insufficient for replay. No encoder runs inside the reference tests.
+
+## Numerical controls
+
+- With columns 1 and x, the normal equations have diagonal entries 5 and
+  10 and right side (10,13). The slope is 1.3, residual sum of squares is
+  1.1 and the fitted mean at x = 3 is 5.9. See [reporting](reporting.md)
+  for the independent Gaussian log likelihood −3.309373334448933.
+- For consecutive observations (1,1,0,0,1), a no-intercept one-lag
+  regression has cross-product 1 and lag sum of squares 2. The coefficient
+  is 0.5, second forecast 0.25 and ML variance 0.375. A zero prior mean,
+  unit prior precision and unit inverse-Wishart scale give posterior mean
+  coefficient 1/3 and mean variance (1+2−1/3)/5 = 8/15.
+- The policy x(t) = 0.8 x(t−1) + 0.3 e(t) with a single unit innovation
+  produces 0.3, 0.24 and 0.192. The dated sample 100, 110, 121 has constant
+  growth and zero growth difference. The fixed generator's two responses
+  are 2 and 1 from an intercept of 1, slope 0.5 and errors 0 and 1.
+
+Absolute tolerances of 1e−10 for small linear systems and 1e−9 for the
+report likelihood cover floating-point factorization and logarithm rounding.
+Bytes, names, masks, seeds, key order and discrete comparisons are exact.

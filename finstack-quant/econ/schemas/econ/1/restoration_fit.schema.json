@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "RestoredPath": {
+      "additionalProperties": false,
+      "description": "Original-scale observations covering the transformed portion of a path.",
+      "properties": {
+        "entity": {
+          "description": "Entity for this path.",
+          "type": "string"
+        },
+        "levels": {
+          "description": "Inverted levels excluding input anchors.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Output variable name.",
+          "type": "string"
+        },
+        "periods": {
+          "description": "Consecutive periods in input order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "unit": {
+          "description": "Original level unit.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "unit",
+        "entity",
+        "periods",
+        "levels"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/restoration_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reconstructed levels by variable, entity and period.",
+  "examples": [
+    {
+      "paths": [
+        {
+          "entity": "a",
+          "levels": [
+            121.0
+          ],
+          "name": "price",
+          "periods": [
+            3
+          ],
+          "unit": "USD"
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "paths": {
+      "description": "Reconstructed paths in request order.",
+      "items": {
+        "$ref": "#/$defs/RestoredPath"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "paths"
+  ],
+  "title": "RestorationFit",
+  "type": "object"
+}

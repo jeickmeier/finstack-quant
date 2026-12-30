@@ -357,6 +357,41 @@ unreconciled discrepancies before any grouping. The strict reader requires
 nonnegative balanced accounts. With fixed account margins, `balance` returns
 the adjusted transactions in `table` for validation by the national solver.
 
+#### Shared econometric workflows
+
+The [replication study](../finstack-quant/econ/tests/golden/2026-12-30-shared.md)
+links the public schema components below to fixed controls. Preserve the
+source row and release axes when preparing a vintage. Use the stored
+anchors to invert a forecast. Each table adapter consumes a validated fit.
+Table cells retain full precision independently of display settings.
+
+| Rust and Python | WebAssembly | Input | Result |
+| --- | --- | --- | --- |
+| `prepare_sample` | `prepareSample` | `preparation_spec` | `preparation_fit` |
+| `restore_sample` | `restoreSample` | `restoration_spec` | `restoration_fit` |
+| `prepared_table` | `preparedTable` | `preparation_fit` | Core table |
+| `report` | `report` | `report_spec` | `report_fit` |
+| `report_table` | `reportTable` | `report_fit` | Core table |
+| `report_prediction_table` | `reportPredictionTable` | `report_fit` | Core table |
+| `matrix_diagnostics` | `matrixDiagnostics` | `matrix_diagnostics_spec` | `matrix_diagnostics_fit` |
+| `bounded_regression` | `boundedRegression` | `bounded_regression_spec` | `bounded_regression_fit` |
+| `expectation` | `expectation` | `expectation_spec` | `expectation_fit` |
+| `generate_sample` | `generateSample` | `generator_spec` | `generator_fit` |
+| `dataset` | `dataset` | `dataset_spec` | `dataset_fit` |
+| `citations` | `citations` | `citation_spec` | `citation_fit` |
+| `study_archive` | `studyArchive` | `study_archive_spec` | `study_archive_fit` |
+| `exhibit` | `exhibit` | `exhibit_spec` | `exhibit_fit` |
+
+A dataset catalogue lookup performs no network I/O. Supply normalized
+bytes explicitly for an import. Keep large generator seeds as decimal
+strings across JSON boundaries. Pairs bootstrap results expose
+`successful` in draw order, including failed replicates. Percentiles
+require at least two usable draws and at most 5% failures.
+The [archive format](../finstack-quant/econ/tests/golden/archive.md)
+uses a bounded directory and typed records. The host owns storage.
+The Python `ExhibitFit.plot` accessor handles rendering. Rust and
+JavaScript can send the same labelled data to the [publication consumer](../finstack-quant/econ/tests/golden/publication.md).
+
 #### Structural models
 
 The [monetary study](../finstack-quant/econ/tests/golden/2026-12-30-structural.md)

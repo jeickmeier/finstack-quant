@@ -294,6 +294,7 @@ notebooks = [
   "08_econometrics/production_networks",
   "08_econometrics/monetary_policy",
   "08_econometrics/structural_methods",
+  "08_econometrics/replication",
 ]
 
 [[level]]

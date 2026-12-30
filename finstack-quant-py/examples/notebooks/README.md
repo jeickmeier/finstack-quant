@@ -457,6 +457,7 @@ operation to the notebook that uses it.
 | [`08_econometrics/production_networks`](08_econometrics/production_networks.ipynb) | Follow an order across borders and measure the extra emissions |
 | [`08_econometrics/monetary_policy`](08_econometrics/monetary_policy.ipynb) | Estimate a policy rule, impose a rate floor and study household saving |
 | [`08_econometrics/structural_methods`](08_econometrics/structural_methods.ipynb) | Infer persistence from a shock and assess household saving and capital forecasts |
+| [`08_econometrics/replication`](08_econometrics/replication.ipynb) | Reproduce a shipment forecast and inspect the inputs behind it |
 
 ### Reporting
 

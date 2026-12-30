@@ -1,0 +1,191 @@
+{
+  "$defs": {
+    "BoundOptimizer": {
+      "description": "Solver for the closed coefficient box.",
+      "oneOf": [
+        {
+          "const": "lbfgs",
+          "description": "Projected limited-memory BFGS using up to eight secant pairs.",
+          "type": "string"
+        },
+        {
+          "const": "bfgs",
+          "description": "Projected dense inverse BFGS.",
+          "type": "string"
+        },
+        {
+          "const": "simplex",
+          "description": "Feasible Nelder–Mead with an independent projected-score check.",
+          "type": "string"
+        },
+        {
+          "const": "scalar",
+          "description": "Minimize along one finite interval by endpoint scores and a bracketed Brent solve.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimated exposures, transforms, projected gradients and numerical convergence.",
+  "examples": [
+    {
+      "coefficients": [
+        1.0,
+        0.0
+      ],
+      "decoded": [
+        0.0,
+        0.25
+      ],
+      "derivatives": [
+        0.5,
+        1.0
+      ],
+      "fitted": [
+        1.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "gradient": [
+        -4.0,
+        0.0
+      ],
+      "iterations": 2,
+      "log_jacobian": -0.69314718056,
+      "method": "lbfgs",
+      "names": [
+        "beta",
+        "alpha"
+      ],
+      "objective": 6.0,
+      "projected_gradient": [
+        0.0,
+        0.0
+      ],
+      "residuals": [
+        1.0,
+        -1.0,
+        3.0,
+        1.0
+      ],
+      "unconstrained": [
+        0.0,
+        0.25
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Least squares coefficients in natural units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "decoded": {
+      "description": "Initial natural coefficients recovered by the inverse transformation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "derivatives": {
+      "description": "Signed derivatives of the inverse transformation at the initial point.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fitted": {
+      "description": "Response predictions in row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "gradient": {
+      "description": "Objective derivatives with respect to the coefficients.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Completed optimizer updates, or Brent interior evaluations for scalar minimization.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_jacobian": {
+      "description": "Log absolute determinant of the inverse transformation at the initial point.",
+      "format": "double",
+      "type": "number"
+    },
+    "method": {
+      "$ref": "#/$defs/BoundOptimizer",
+      "description": "Solver selected by the caller."
+    },
+    "names": {
+      "description": "Coefficient axis in original order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "objective": {
+      "description": "Half the sum of squared residuals.",
+      "format": "double",
+      "type": "number"
+    },
+    "projected_gradient": {
+      "description": "Derivatives after removing outward descent at active limits.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Observed responses less predictions.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "unconstrained": {
+      "description": "Initial coefficients transformed by identity, log distance to one\nendpoint or log odds between two finite endpoints.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "method",
+    "coefficients",
+    "fitted",
+    "residuals",
+    "objective",
+    "gradient",
+    "projected_gradient",
+    "iterations",
+    "unconstrained",
+    "decoded",
+    "derivatives",
+    "log_jacobian"
+  ],
+  "title": "BoundedRegressionFit",
+  "type": "object"
+}

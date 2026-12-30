@@ -134,7 +134,19 @@ pub struct BvarFit {
 /// Rejects invalid dimensions, nonfinite inputs, unsupported scales, excessive
 /// work and numerical failures in factorization, simulation or scoring.
 pub fn bvar(spec: &BvarSpec) -> Result<BvarFit> {
+    bvar_with_draws(spec, None)
+}
+
+pub(crate) fn bvar_with_draws(spec: &BvarSpec, retained: Option<Vec<BvarDraw>>) -> Result<BvarFit> {
     validate(spec)?;
+    if retained
+        .as_ref()
+        .is_some_and(|d| !spec.retain_draws || d.len() != spec.draws)
+    {
+        return Err(Error::Validation(
+            "BVAR posterior draw count mismatch".into(),
+        ));
+    }
     let model = &spec.model;
     let k = model.names.len();
     let scales = match &spec.scales {
@@ -154,7 +166,7 @@ pub fn bvar(spec: &BvarSpec) -> Result<BvarFit> {
         }
     }
     let best = best.ok_or_else(numerical)?;
-    let mut result = simulate(&best, spec, scales, log_evidence)?;
+    let mut result = simulate(&best, spec, scales, log_evidence, retained)?;
     if let Some(actuals) = &spec.actuals {
         // p(future | training) = p(training, future) / p(training).
         // Hold the prior and the grid choice fixed in both evidence terms.
@@ -488,12 +500,37 @@ fn draw(
     })
 }
 
+impl BvarDraw {
+    // Seeded draws involve platform elementary functions and matrix products.
+    // Verify each field independently within a binary64 roundoff budget, and
+    // never allow that budget to move a draw across the stability boundary.
+    fn verifies(&self, generated: &Self) -> bool {
+        fn agrees(a: &[f64], b: &[f64]) -> bool {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(x, y)| {
+                    x.is_finite()
+                        && y.is_finite()
+                        && (x - y).abs() <= 64. * f64::EPSILON * y.abs().max(1.)
+                })
+        }
+        (self.spectral_radius >= ROOT_LIMIT) == (generated.spectral_radius >= ROOT_LIMIT)
+            && self.spectral_radius >= 0.
+            && agrees(&[self.spectral_radius], &[generated.spectral_radius])
+            && agrees(&self.coefficients, &generated.coefficients)
+            && agrees(&self.covariance, &generated.covariance)
+            && agrees(&self.innovations, &generated.innovations)
+            && agrees(&self.forecasts, &generated.forecasts)
+    }
+}
+
 fn simulate(
     fit: &Posterior,
     spec: &BvarSpec,
     scales: Vec<f64>,
     log_evidence: Vec<f64>,
+    retained: Option<Vec<BvarDraw>>,
 ) -> Result<BvarFit> {
+    let mut retained = retained.map(Vec::into_iter);
     let tightness = fit.tightness;
     let fit = &fit.law;
     let (m, k) = fit.beta.shape();
@@ -547,7 +584,18 @@ fn simulate(
         // the parameters' stream 0: path_stream is one-to-one and its input
         // for 0 is above 2^62.
         let mut shocks = Pcg64Rng::new(u64::from(spec.seed), path_stream(i as u64));
-        let d = draw(fit, spec, &mut parameters, &mut shocks)?;
+        let generated = draw(fit, spec, &mut parameters, &mut shocks)?;
+        let d = match &mut retained {
+            Some(records) => records
+                .next()
+                .filter(|d| d.verifies(&generated))
+                .ok_or_else(|| {
+                    Error::Validation(format!(
+                        "BVAR retained draw {i} disagrees with seeded replay"
+                    ))
+                })?,
+            None => generated,
+        };
         unstable_draws += usize::from(d.spectral_radius >= ROOT_LIMIT);
         for (j, y) in d.forecasts.iter().enumerate() {
             paths[(i, j)] = *y;
@@ -611,6 +659,22 @@ mod tests {
         for (&a, &b) in actual.iter().zip(expected) {
             assert!((a - b).abs() < 2e-10, "{a} differs from {b}");
         }
+    }
+
+    #[test]
+    fn replay_rejects_draws_from_another_seed_or_count() {
+        let mut spec = bvar_example();
+        spec.retain_draws = true;
+        let original = bvar(&spec).unwrap();
+        let replay = bvar_with_draws(&spec, Some(original.draws.clone())).unwrap();
+        assert_eq!(replay, original);
+        let wrong = BvarSpec {
+            seed: 7,
+            ..spec.clone()
+        };
+        assert!(bvar_with_draws(&wrong, Some(original.draws.clone())).is_err());
+        spec.draws = 12;
+        assert!(bvar_with_draws(&spec, Some(original.draws)).is_err());
     }
 
     #[test]

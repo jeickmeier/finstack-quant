@@ -622,6 +622,28 @@ def widen_fixed_arrays(text: str) -> str:
     return spliced(ast.parse(text), 0, len(data)).decode()
 
 
+def qualify_builtins(text: str) -> tuple[str, bool]:
+    """Keep a wire key such as float from shadowing the type in its TypedDict."""
+    scalars = {"bool", "bytes", "dict", "float", "int", "list", "str", "tuple"}
+    lines = text.splitlines(keepends=True)
+    replacements = []
+    for cls in ast.parse(text).body:
+        if not isinstance(cls, ast.ClassDef):
+            continue
+        fields = [f for f in cls.body if isinstance(f, ast.AnnAssign) and isinstance(f.target, ast.Name)]
+        shadowed = scalars.intersection(f.target.id for f in fields)
+        if not shadowed:
+            continue
+        for field in fields:
+            for node in ast.walk(field.annotation):
+                if isinstance(node, ast.Name) and node.id in shadowed:
+                    replacements.append((node.lineno - 1, node.col_offset))
+    for row, offset in sorted(replacements, reverse=True):
+        line = lines[row].encode()
+        lines[row] = (line[:offset] + b"_builtins." + line[offset:]).decode()
+    return "".join(lines), bool(replacements)
+
+
 def plain_aliases(text: str) -> tuple[str, bool]:
     """Write every `type X = ...` as `X: TypeAlias = ...` (see the module docstring for why)."""
     text, count = re.subn(r"^type (\w+) = ", r"\1: TypeAlias = ", text, flags=re.M)
@@ -648,6 +670,9 @@ def finish(unit: dict, text: str, host_types: dict[str, str]) -> str:
     text, imported = drop_common_import(text)
     text, extra_imports = overlay(text, def_names, host_types)
     text = widen_fixed_arrays(text)
+    text, shadowed = qualify_builtins(text)
+    if shadowed:
+        extra_imports.append("import builtins as _builtins")
     text, aliased = plain_aliases(text)
     if aliased:
         extra_imports.append("from typing import TypeAlias")

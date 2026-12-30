@@ -29,7 +29,7 @@ impl Parameters {
 }
 
 impl Model {
-    pub(super) fn memory(&self) -> usize {
+    pub(crate) fn memory(&self) -> usize {
         match self {
             Self::Arch { alpha } => alpha.len(),
             Self::Garch { alpha, beta } => alpha.len().max(beta.len()),
@@ -73,7 +73,7 @@ pub(super) struct Engine<'a> {
     pub(super) density: Density,
     pub(super) persistence: f64,
     pub(super) weights: Vec<f64>,
-    initial: State,
+    pub(super) initial: State,
 }
 
 fn invalid() -> Error {

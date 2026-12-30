@@ -58,6 +58,13 @@
             "null"
           ]
         },
+        "successful": {
+          "description": "Per-replicate status in draw order, true for a finite fit of every term.\nFailed replicates remain here even when inference is suppressed.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
         "upper": {
           "description": "Upper interpolated percentiles in coefficient units.",
           "items": {
@@ -82,6 +89,7 @@
         "replications",
         "level",
         "failed",
+        "successful",
         "warnings"
       ],
       "type": "object"

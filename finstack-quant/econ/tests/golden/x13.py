@@ -37,7 +37,8 @@ MONTHS: list[float] = [
     for value in year
 ]
 
-PROFILES = ("quarterly", "prefix", "logarithmic", "easter", "airline")
+PROFILES = ("quarterly", "prefix", "logarithmic", "easter", "airline", "logmonthly")
+LOG_PROFILES = ("logarithmic", "logmonthly")
 X11 = {"d10": "seasonal", "d11": "adjusted", "d12": "trend", "d13": "irregular"}
 SEATS = {"s10": "seasonal", "s11": "adjusted", "s12": "trend", "s13": "irregular"}
 INPUTS = {
@@ -46,6 +47,7 @@ INPUTS = {
     "logarithmic": (QUARTERS, 2018, 4),
     "easter": (MONTHS, 2019, 12),
     "airline": (QUARTERS, 2018, 4),
+    "logmonthly": (MONTHS, 2019, 12),
 }
 # Tolerances declared before any executable comparison. No rounding of
 # production values or offsets, conversion of scales or re-estimation.
@@ -73,7 +75,7 @@ def _census(name: str) -> str:
             "seats { noadmiss=no appendfcst=no save=(s10 s11 s12 s13) }",
         ]
     else:
-        log = name == "logarithmic"
+        log = name in LOG_PROFILES
         lines.append("transform { function=log }" if log else "transform { function=none }")
         if name == "easter":
             lines.append("regression { variables=(easter[8]) eastermeans=yes b=(1f) save=hol }")
@@ -81,14 +83,15 @@ def _census(name: str) -> str:
             "arima { model=(0 0 0)(0 1 0) }",
             "estimate { }",
             "forecast {",
-            "  maxlead=96 maxback=96" if name == "easter" else "  maxlead=32 maxback=32",
+            "  maxlead=96 maxback=96" if period == 12 else "  maxlead=32 maxback=32",
             "  lognormal=no save=(fct bct)",
             "}",
             "x11 {",
             "  appendfcst=no appendbcst=no",
             "  mode=logadd" if log else "  mode=add",
-            "  trendma=13" if name == "easter" else "  trendma=5",
-            "  seasonalma=s3x5 sigmalim=(20 30) save=(d10 d11 d12 d13)",
+            "  trendma=13" if period == 12 else "  trendma=5",
+            # Census manual Table 7.56. Production uses 3x3 initially, then 3x5.
+            "  seasonalma=x11default sigmalim=(20 30) save=(d10 d11 d12 d13)",
             "}",
         ]
     return "\n".join(lines) + "\n"
@@ -102,14 +105,14 @@ def _production(name: str, window: int = 8) -> SeasonalSpec:
         "start_year": start,
         "start_period": 1,
         "method": "x11",
-        "transform": "log" if name == "logarithmic" else "additive",
+        "transform": "log" if name in LOG_PROFILES else "additive",
         "orders": [{"p": 0, "d": 0, "q": 0, "seasonal_p": 0, "seasonal_d": 1, "seasonal_q": 0}],
         "estimation": "exact",
         "term": "none",
         "search": "grid",
         "criterion": "aic",
         "interventions": [],
-        "horizon": 32,
+        "horizon": 96 if period == 12 else 32,
         "revise": name == "quarterly",
     }
     if name == "airline":
@@ -127,7 +130,6 @@ def _production(name: str, window: int = 8) -> SeasonalSpec:
         }
     if name == "easter":
         series["calendar"] = {"trading_days": False, "leap_year": False, "easter_days": window}
-        series["horizon"] = 96
         series["fixed"] = {
             "ar": [],
             "ma": [],

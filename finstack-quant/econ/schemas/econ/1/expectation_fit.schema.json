@@ -1,0 +1,60 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/expectation_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Moment estimates, joint node count and refinement diagnostics.",
+  "examples": [
+    {
+      "changes": [
+        0.0,
+        3.5527136788e-14
+      ],
+      "nodes": 74,
+      "order": 7,
+      "values": [
+        1.0,
+        48.0
+      ]
+    }
+  ],
+  "properties": {
+    "changes": {
+      "description": "Absolute change per term from the preceding order, absent for a fixed rule.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "nodes": {
+      "description": "Joint evaluations across every order attempted.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "order": {
+      "description": "Nodes per dimension in the last rule.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "values": {
+      "description": "Unnormalized moment expectations in term order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "values",
+    "order",
+    "nodes"
+  ],
+  "title": "ExpectationFit",
+  "type": "object"
+}

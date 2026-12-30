@@ -198,6 +198,9 @@ file's SHA-256 and follows the same table through trade, emissions and
 a productivity shock. The [structural cases](facade/econ_structural.mjs)
 exercise the model solvers with the same fixed controls in Node, the
 browser and the [Python replay export](facade/econ_export.mjs).
+The [study workflow](facade/econ_workflow.mjs) checks dense typed inputs,
+nullable release tables, restoration, reporting, numerical policies, synthetic
+data, reference attribution, archive replay and publication coordinates.
 A browser runner can wait for `#results` to change its `data-status`
 from `running` to `passed` or `failed`. The page identifies the failing case
 and prints its stack trace.

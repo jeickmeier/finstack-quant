@@ -2081,6 +2081,11 @@ def test_adaptive_adjustment_and_autoregressive_seats() -> None:
     )
     assert fit["components"]["trend"][0] == pytest.approx(14.19579848459007, abs=2e-11, rel=0)
     assert fit["components"]["adjusted"][23] == pytest.approx(25.50571386816466, abs=2e-11, rel=0)
+    # Census log-additive D12 and D13 with independently checked D11.
+    logged = econ.seasonal_adjustment({**spec, "transform": "log"})["components"]
+    assert logged["trend"][0] == pytest.approx(13.7303821373449, abs=2e-12, rel=0)
+    assert logged["irregular"][19] == pytest.approx(1.000415050547324, abs=2e-12, rel=0)
+    assert logged["adjusted"][23] == pytest.approx(24.17729296390681, abs=2e-12, rel=0)
     with pytest.raises(ValueError, match=r"\S"):
         econ.seasonal_adjustment({**spec, "x11": {"asymmetric": True, "sigma": [2, 1]}})
     seats = econ.seasonal_adjustment({

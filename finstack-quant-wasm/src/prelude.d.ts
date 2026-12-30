@@ -1821,6 +1821,36 @@ export type NumericArray = number[] | Float64Array;
 export type NumericMatrix = NumericArray[];
 
 /**
+ * Release columns may use dense typed buffers in place of JSON arrays.
+ * Use the nullable array variants for missing cells or supply a present mask.
+ */
+export type PreparationInput = WithFields<
+  generated.econ.PreparationSpec,
+  {
+    columns: Record<
+      string,
+      WithFields<
+        generated.econ.PreparationColumn,
+        {
+          values:
+            | generated.econ.PreparationValues
+            | { float: Float64Array }
+            | { integer: Int32Array };
+        }
+      >
+    >;
+  }
+>;
+
+/** Offline catalogue request accepting either JSON bytes or a UTF-8 byte buffer. */
+export type DatasetInput = WithFields<
+  generated.econ.DatasetSpec,
+  {
+    file: WithFields<generated.econ.DatasetFile, { bytes: number[] | Uint8Array }> | null;
+  }
+>;
+
+/**
  * Dated rolling result derived from the Rust schema, with its numeric column
  * exposed as a typed array. Undefined windows contain `NaN`.
  * Dates and metric labels retain the generated Rust wire contract.

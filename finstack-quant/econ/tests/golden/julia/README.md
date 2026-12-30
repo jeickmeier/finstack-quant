@@ -8,9 +8,10 @@ The comparisons use [common targets](../EVIDENCE.md) such as the R and
 Python fixtures and hand calculations tested in Rust. Passing a study
 includes reproducing documented differences.
 
-## Expanded studies · 2026-12-29
+## Expanded studies · 2026-12-29 and 2026-12-30
 
-Julia 1.13.5 completed all 16 studies with the pinned project. The
+Julia 1.13.5 completed 16 studies on 29 December. The [30 December run](../2026-12-30-shared.md)
+completed all 19, including the optional regression exchange. The
 [combined evidence](../2026-12-29-stage8-10.md) includes the corresponding
 R, Python and WASM runs. The counts below include checks of documented
 differences. Read the reported convergence and comparison flags alongside
@@ -24,6 +25,7 @@ the assertions.
 | 10 | [Filtering, memory, X-11, thresholds, volatility, Bayesian VAR, factors and bridge vintages](latent_extended_check.jl) | [123 checks](latent_extended.md) |
 | 11 | [Input-output accounts, trade and production networks](io_check.jl) | [180 checks in the separate Stage 11 run](io.md) |
 | 12 | [Structural models and policy](structural_check.jl), [grid decisions](bellman_check.jl) and [preset controls](structural_presets_check.jl) | [68 numerical checks and four Bellman runs](structural.md), [67 checks across 40 presets](../structural_presets.md) |
+| 13 | [Public API](coverage_check.jl) and [shared workflows](shared_check.jl) | [Dispatch inventory](../2026-12-30-coverage.md) and [163 assertions with optional JLD2 exchange](shared.md) |
 
 ## Results for policy studies
 
@@ -143,8 +145,8 @@ require separate comparisons.
 ## Reproduction
 
 From the workspace root, list studies or run a single stage with the
-[runner](run.sh). Omitting the stage runs all 17 studies, including the
-economic accounts and structural examples. Every run checks the API
+[runner](run.sh). Omitting the stage runs all 19 studies, including the
+[API reconciliation](../2026-12-30-coverage.md) and shared study. Every run checks the API
 inventory first. A failed assertion or missing prerequisite stops the run.
 
 ```sh
@@ -154,6 +156,7 @@ mise run econ-julia-test --stage 9
 mise run econ-julia-test --stage 10
 mise run econ-julia-test --stage 11
 mise run econ-julia-test --stage 12
+mise run econ-julia-test --stage 13
 mise run econ-julia-test
 ```
 

@@ -3382,6 +3382,24 @@ describe the sample, null and reporting convention for each calculation.
   Compare the ranking and calibration of predicted default probabilities
   separately. The review-capacity rule and tie order are Quant conventions.
 
+### Shared econometric workflows
+
+- The [transformation controls](../finstack-quant/econ/tests/golden/preparation.md)
+  and [report controls](../finstack-quant/econ/tests/golden/reporting.md)
+  give independent examples of initial levels, dropped dates and confidence
+  limits. The [reference catalogue](../finstack-quant/econ/src/citations/catalog.rs)
+  associates publications and persistent identifiers with supported methods.
+- Nocedal, J. and S. Wright (2006). [*Numerical Optimization*](https://doi.org/10.1007/978-0-387-40065-5).
+  See [bounded and matrix controls](../finstack-quant/econ/tests/golden/numerics.md)
+  and [conditional moment identities](../finstack-quant/econ/tests/golden/expectations.md)
+  for stopping tests, conditioning and quadrature.
+- [Generator references](../finstack-quant/econ/tests/golden/generators.md),
+  [dynamic designs](../finstack-quant/econ/tests/golden/generators_time.md) and
+  [multivariate targets](../finstack-quant/econ/tests/golden/generators_vector.md)
+  distinguish fixed innovations from sampled paths. Consult the
+  [provider register](../finstack-quant/econ/tests/golden/datasets.md)
+  for data vintages, source restrictions and byte checks.
+
 ### Structural macroeconomics and policy
 
 The [method and calibration ledger](../finstack-quant/econ/tests/golden/2026-12-30-structural.md)

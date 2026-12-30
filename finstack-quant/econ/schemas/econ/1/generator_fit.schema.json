@@ -1,0 +1,123 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/generator_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Masked sample, innovation stream, latent paths and population targets.",
+  "examples": [
+    {
+      "burn_in": 0,
+      "innovations": [
+        [
+          2.0,
+          0.0
+        ],
+        [
+          -2.0,
+          1.0
+        ]
+      ],
+      "names": [
+        "y",
+        "x1"
+      ],
+      "replicate": null,
+      "seed": null,
+      "truth": {
+        "beta": [
+          1.0,
+          0.5
+        ],
+        "index": [
+          2.0,
+          0.0
+        ]
+      },
+      "values": [
+        [
+          2.0,
+          2.0
+        ],
+        [
+          1.0,
+          -2.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "burn_in": {
+      "description": "Number of initial rows excluded from values.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "innovations": {
+      "description": "Standard normal inputs in simulation order, including burn-in.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Ordered variable names corresponding to columns in values.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "replicate": {
+      "description": "Zero-based stream index, absent for fixed inputs.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "seed": {
+      "description": "Decimal PCG64 seed for indexed draws, absent for fixed inputs.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "truth": {
+      "additionalProperties": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "description": "Named population quantities and latent vectors before masking and burn-in removal.\nMulticolumn paths are flattened in row-major order.",
+      "type": "object"
+    },
+    "values": {
+      "description": "Retained rows, with unavailable or masked entries represented by null.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "values",
+    "innovations",
+    "truth",
+    "burn_in"
+  ],
+  "title": "GeneratorFit",
+  "type": "object"
+}

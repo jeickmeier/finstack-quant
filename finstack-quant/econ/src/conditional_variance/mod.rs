@@ -4,6 +4,8 @@ mod dynamics;
 mod estimation;
 mod forecast;
 mod model;
+mod simulation;
+pub(crate) use simulation::{standardize, variance_path};
 
 pub use model::{
     ConditionalVarianceFit, ConditionalVarianceSpec, VarianceEstimation, VarianceInference,

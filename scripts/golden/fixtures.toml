@@ -136,6 +136,12 @@ files = [
     "finstack-quant/curve_fit/tests/data/reference/spline_fit.json",
 ]
 
+[external_generator.econ_julia_coverage]
+script = "finstack-quant/econ/tests/golden/julia/coverage_check.jl"
+files = [
+    "finstack-quant/econ/tests/golden/2026-12-30-coverage.csv",
+]
+
 [external_generator.econ_ardl]
 script = "finstack-quant/econ/tests/golden/ardl.R"
 files = [

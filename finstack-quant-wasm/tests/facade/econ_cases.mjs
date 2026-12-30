@@ -1,5 +1,6 @@
 import { ioCases } from './econ_io.mjs';
 import { checkMonetary } from './econ_monetary.mjs';
+import { workflowCases } from './econ_workflow.mjs';
 import { checkVintages } from './econ_vintages.mjs';
 import { empiricalCases, rejects } from './econ_empirical.mjs';
 import { datedSystems } from './econ_dated.mjs';
@@ -75,6 +76,7 @@ function cashRelease(slot, value, delay = 0) {
 export const econCases = {
   ...empiricalCases,
   ...ioCases,
+  ...workflowCases,
   'New Keynesian policy rules, rate floor, estimation and intervention': checkMonetary,
   'growth release vintages and posterior retention': checkVintages,
   'dated system forecasts and historical reconstruction'(econ) {

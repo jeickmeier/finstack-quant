@@ -1,0 +1,305 @@
+{
+  "$defs": {
+    "CholeskyPolicy": {
+      "description": "Policy for an explicitly requested Cholesky factor.",
+      "oneOf": [
+        {
+          "const": "strict",
+          "description": "Require a symmetric positive definite matrix.",
+          "type": "string"
+        },
+        {
+          "const": "pivoted",
+          "description": "Diagonal pivoting for a symmetric positive semidefinite matrix.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Factor A + δI, where δ is a strictly positive diagonal shift in matrix units.",
+          "properties": {
+            "jitter": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "jitter"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "InversePolicy": {
+      "description": "Policy for an explicitly requested inverse.",
+      "oneOf": [
+        {
+          "const": "strict",
+          "description": "Require a square matrix of full numerical rank.",
+          "type": "string"
+        },
+        {
+          "const": "pseudo",
+          "description": "Moore–Penrose inverse retaining singular values strictly above the cutoff.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Invert A + λI, where λ is a strictly positive diagonal shift in matrix units.",
+          "properties": {
+            "ridge": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "ridge"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/matrix_diagnostics_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Original rank and condition, checked products, factorization, shifts and residuals.",
+  "examples": [
+    {
+      "cholesky": [
+        [
+          2.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "cholesky_policy": "strict",
+      "cholesky_rank": 2,
+      "cholesky_residual": 0.0,
+      "columns": 2,
+      "condition": 4.0,
+      "cutoff": 1.7763568394e-15,
+      "inverse": [
+        [
+          0.25,
+          0.0
+        ],
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "inverse_policy": "strict",
+      "inverse_residual": 0.0,
+      "jitter": 0.0,
+      "order": [
+        0,
+        1
+      ],
+      "rank": 2,
+      "relative_cutoff": 4.4408920985e-16,
+      "residual": 0.0,
+      "ridge": 0.0,
+      "rows": 2,
+      "singular_values": [
+        4.0,
+        1.0
+      ],
+      "solution": [
+        2.0,
+        3.0
+      ],
+      "truncation": 0.0,
+      "workspace_bytes": 1664
+    }
+  ],
+  "properties": {
+    "cholesky": {
+      "description": "Lower triangular rows in elimination order. Columns beyond the\nCholesky rank are zero under pivoting.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "cholesky_policy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CholeskyPolicy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Requested Cholesky policy, if any."
+    },
+    "cholesky_rank": {
+      "description": "Number of successful pivots, using the factor's own rank criterion.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "cholesky_residual": {
+      "description": "Relative maximum absolute reconstruction error on the factorized matrix.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "columns": {
+      "description": "Original column count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "condition": {
+      "description": "Ratio of extreme singular values, absent at numerical rank loss.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cutoff": {
+      "description": "Absolute cutoff in the units of the singular values.",
+      "format": "double",
+      "type": "number"
+    },
+    "inverse": {
+      "description": "Requested inverse, one row per original column.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "inverse_policy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InversePolicy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Requested inverse policy, if any."
+    },
+    "inverse_residual": {
+      "description": "Maximum discrepancy of the two identity products or the four\nMoore–Penrose conditions on the retained matrix.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "jitter": {
+      "description": "Diagonal addition applied to the Cholesky input alone, zero if none.",
+      "format": "double",
+      "type": "number"
+    },
+    "order": {
+      "description": "Zero-based original index at each elimination position.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "rank": {
+      "description": "Count of singular values strictly above the cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "relative_cutoff": {
+      "description": "Effective fraction of the largest singular value used in the rank test.",
+      "format": "double",
+      "type": "number"
+    },
+    "residual": {
+      "description": "Maximum absolute solve error relative to the largest absolute right-hand side.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "ridge": {
+      "description": "Diagonal addition applied to the inverse input alone, zero if none.",
+      "format": "double",
+      "type": "number"
+    },
+    "rows": {
+      "description": "Original row count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "singular_values": {
+      "description": "Singular values in nonincreasing order and original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "solution": {
+      "description": "Unique solution in the original column order if a right-hand side was supplied.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "truncation": {
+      "description": "Largest discarded singular value relative to the largest original\nsingular value for a truncated pseudoinverse, zero otherwise.",
+      "format": "double",
+      "type": "number"
+    },
+    "workspace_bytes": {
+      "description": "Conservative in-memory reservation for inputs, outputs and numerical work.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "rows",
+    "columns",
+    "singular_values",
+    "relative_cutoff",
+    "cutoff",
+    "rank",
+    "truncation",
+    "ridge",
+    "jitter",
+    "workspace_bytes"
+  ],
+  "title": "MatrixDiagnosticsFit",
+  "type": "object"
+}

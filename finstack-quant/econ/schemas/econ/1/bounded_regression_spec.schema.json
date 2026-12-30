@@ -1,0 +1,170 @@
+{
+  "$defs": {
+    "BoundOptimizer": {
+      "description": "Solver for the closed coefficient box.",
+      "oneOf": [
+        {
+          "const": "lbfgs",
+          "description": "Projected limited-memory BFGS using up to eight secant pairs.",
+          "type": "string"
+        },
+        {
+          "const": "bfgs",
+          "description": "Projected dense inverse BFGS.",
+          "type": "string"
+        },
+        {
+          "const": "simplex",
+          "description": "Feasible Nelder–Mead with an independent projected-score check.",
+          "type": "string"
+        },
+        {
+          "const": "scalar",
+          "description": "Minimize along one finite interval by endpoint scores and a bracketed Brent solve.",
+          "type": "string"
+        }
+      ]
+    },
+    "ParameterBound": {
+      "additionalProperties": false,
+      "description": "Open interval for one parameter, in model units.",
+      "properties": {
+        "lower": {
+          "description": "Strict lower limit, omitted for no lower limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Strict upper limit, omitted for no upper limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bounded_regression_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Named exposure observations, coefficient limits, initial values and optimizer.",
+  "examples": [
+    {
+      "bounds": [
+        {
+          "lower": -1.0,
+          "upper": 1.0
+        },
+        {
+          "lower": null,
+          "upper": null
+        }
+      ],
+      "initial": [
+        0.0,
+        0.25
+      ],
+      "max_iterations": 500,
+      "method": "lbfgs",
+      "names": [
+        "beta",
+        "alpha"
+      ],
+      "x": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0
+        ],
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "y": [
+        2.0,
+        -1.0,
+        4.0,
+        1.0
+      ]
+    }
+  ],
+  "properties": {
+    "bounds": {
+      "description": "One pair per coefficient. Missing limits are unbounded. Initial transforms\nuse the open interior, and minimization permits either endpoint.",
+      "items": {
+        "$ref": "#/$defs/ParameterBound"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "initial": {
+      "description": "Starting coefficients strictly inside all supplied limits, in model units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "max_iterations": {
+      "default": 500,
+      "description": "Positive iteration budget, default 500.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/BoundOptimizer",
+      "default": "lbfgs",
+      "description": "Solver, defaulting to projected limited-memory BFGS."
+    },
+    "names": {
+      "description": "Unique nonempty coefficient names in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "x": {
+      "description": "Finite observations by named regressor, including any constant explicitly.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite response in observation order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "names",
+    "initial"
+  ],
+  "title": "BoundedRegressionSpec",
+  "type": "object"
+}

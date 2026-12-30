@@ -1944,30 +1944,43 @@ const BASE: &[SchemaArtifact] = &[
     ),
 ];
 
-/// All registered Econ contracts, including time-series and latent models.
+/// All Econ contracts in publication order.
 pub const ARTIFACTS: &[SchemaArtifact] = &{
-    const SERIES: &[SchemaArtifact] = super::time_series::ARTIFACTS;
-    const LATENT: &[SchemaArtifact] = super::latent::ARTIFACTS;
-    const BASKETS: &[SchemaArtifact] = super::baskets::ARTIFACTS;
-    const STRUCTURAL: &[SchemaArtifact] = super::structural::ARTIFACTS;
-    const ACCOUNTS: &[SchemaArtifact] = super::accounts::ARTIFACTS;
-    let mut entries = [BASE[0];
-        BASE.len()
-            + SERIES.len()
-            + LATENT.len()
-            + BASKETS.len()
-            + ACCOUNTS.len()
-            + STRUCTURAL.len()];
-    let (base, rest) = entries.split_at_mut(BASE.len());
-    let (series, rest) = rest.split_at_mut(SERIES.len());
-    let (latent, rest) = rest.split_at_mut(LATENT.len());
-    let (baskets, rest) = rest.split_at_mut(BASKETS.len());
-    let (accounts, structural) = rest.split_at_mut(ACCOUNTS.len());
-    base.copy_from_slice(BASE);
-    series.copy_from_slice(SERIES);
-    latent.copy_from_slice(LATENT);
-    baskets.copy_from_slice(BASKETS);
-    accounts.copy_from_slice(ACCOUNTS);
-    structural.copy_from_slice(STRUCTURAL);
+    const GROUPS: &[&[SchemaArtifact]] = &[
+        BASE,
+        super::time_series::ARTIFACTS,
+        super::latent::ARTIFACTS,
+        super::baskets::ARTIFACTS,
+        super::accounts::ARTIFACTS,
+        super::structural::ARTIFACTS,
+        super::archive::ARTIFACTS,
+        super::citations::ARTIFACTS,
+        super::datasets::ARTIFACTS,
+        super::exhibits::ARTIFACTS,
+        super::expectations::ARTIFACTS,
+        super::generators::ARTIFACTS,
+        super::numerics::ARTIFACTS,
+        super::preparation::ARTIFACTS,
+        super::reporting::ARTIFACTS,
+    ];
+    const COUNT: usize = {
+        let mut count = 0;
+        let mut i = 0;
+        while i < GROUPS.len() {
+            count += GROUPS[i].len();
+            i += 1;
+        }
+        count
+    };
+    let mut entries = [BASE[0]; COUNT];
+    let mut remaining = entries.as_mut_slice();
+    let mut i = 0;
+    while i < GROUPS.len() {
+        let group = GROUPS[i];
+        let (target, rest) = remaining.split_at_mut(group.len());
+        target.copy_from_slice(group);
+        remaining = rest;
+        i += 1;
+    }
     entries
 };

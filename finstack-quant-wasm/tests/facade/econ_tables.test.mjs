@@ -820,26 +820,20 @@ test('econ: predictiveTable lists walk-forward forecasts', () => {
 });
 
 test('econ: quantileTable pairs bootstrap standard errors with terms', () => {
-  const table = econ.quantileTable({
-    ...schemaExample('quantile_fit'),
-    names: ['intercept', 'x'],
-    quantiles: [0.1, 0.5],
-    coefficients: [
-      [1, 2],
-      [3, 4],
-    ],
-    uncertainty: {
-      seed: 1,
-      replications: 9,
+  // Independent grouped quantiles and NumPy PCG64 draws in golden/2026-12-30-shared.md.
+  const fit = econ.quantile([0, 1, 0, 1, 0, 1, 0, 1, 0, 1], [0, 2, 1, 4, 2, 8, 3, 15, 4, 19], {
+    names: ['x'],
+    intercept: true,
+    quantiles: [0.25, 0.75],
+    bootstrap: {
+      seed: 11,
+      replications: 24,
       level: 0.9,
-      cluster_count: null,
-      failed: 0,
-      std_errors: [0.1, 0.2, 0.3, 0.4],
-      lower: null,
-      upper: null,
-      warnings: [],
+      clusters: [1, 1, 2, 2, 3, 3, 4, 4, 5, 5],
     },
   });
+  assert.deepEqual(fit.uncertainty.successful, Array(24).fill(true));
+  const table = econ.quantileTable(fit);
   assert.deepEqual(columnNames(table), [
     'quantile',
     'term',
@@ -849,12 +843,17 @@ test('econ: quantileTable pairs bootstrap standard errors with terms', () => {
     'upper',
   ]);
   assert.equal(rowCount(table), 4);
-  assert.deepEqual(column(table, 'quantile'), [0.1, 0.1, 0.5, 0.5]);
+  assert.deepEqual(column(table, 'quantile'), [0.25, 0.25, 0.75, 0.75]);
   assert.deepEqual(column(table, 'term'), ['intercept', 'x', 'intercept', 'x']);
-  assert.deepEqual(column(table, 'estimate'), [1, 2, 3, 4]);
-  assert.deepEqual(column(table, 'std_error'), [0.1, 0.2, 0.3, 0.4]);
-  assert.deepEqual(column(table, 'lower'), [null, null, null, null]);
-  assert.deepEqual(column(table, 'upper'), [null, null, null, null]);
+  for (const [name, expected] of Object.entries({
+    estimate: [1, 3, 3, 12],
+    std_error: [1.103354568734741, 3.716151585806969, 0.928611242975073, 4.035844828317966],
+    lower: [0, 2, 1.15, 3.45],
+    upper: [3, 12, 4, 15],
+  })) {
+    const values = column(table, name);
+    expected.forEach((value, i) => assert.ok(Math.abs(values[i] - value) <= 1e-10, name));
+  }
 });
 
 test('econ: reversionTable exports one headline row', () => {
@@ -1118,11 +1117,11 @@ test('econ: riskReplayTable preserves the actual column', () => {
   );
 });
 
-test('econ: all 40 table exports reject non-plain-object inputs with invalid_type', () => {
+test('econ: all 43 table exports reject non-plain-object inputs with invalid_type', () => {
   const tableExports = Object.keys(econ)
     .filter((key) => key.endsWith('Table'))
     .sort();
-  assert.equal(tableExports.length, 40);
+  assert.equal(tableExports.length, 43);
   for (const name of tableExports) {
     for (const badInput of ['{}', [], new Float64Array([1]), 1]) {
       assert.throws(
