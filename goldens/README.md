@@ -148,6 +148,8 @@ fixture's inputs change; no gate calls them.
 | `generators/academic/sculpting_reference.py` | `goldens/data/cashflows/sculpting_references.json` | Decimal debt service sized to a cover ratio (Yescombe 2014) |
 | `generators/academic/deposit_book_reference.py` | `goldens/data/portfolio/book_rollup.json` | Decimal deposit cashflows under ISDA (2006) day counts |
 | `generators/academic/risk_budget_reference.py` | `goldens/data/models/risk_budget.json` | Decimal normal tail and Euler shares (Litterman 1996) |
+| `generators/academic/variance_observations_reference.py` | `goldens/data/valuations/variance_observations.json` | Decimal log returns and an `erfc` Black option strip (Demeterfi et al. 1999) |
+| `generators/academic/vendor_bond_reference.py` | `goldens/data/valuations/vendor_bond.json` | Decimal par call and street yield (Mayle 1993) |
 | `generators/academic/tranche_loss_reference.py` | `goldens/data/valuations/production_tranche_loss_reference.json` and, with `--distribution`, `pool_loss_distribution.json` | SciPy `binom` + `quad` and `quad_vec` (Vasicek 1987; Hull & White 2004) |
 
 ### Tranche numerical references

@@ -1130,7 +1130,7 @@ for (const [tag, kind] of [
 ]) {
   const root = new URL('../../../finstack-quant/valuations/tests/', import.meta.url);
   const inputs = JSON.parse(
-    readFileSync(new URL('fixtures/variance_observations_host.json', root))
+    readFileSync(new URL('fixtures/variance_observations_inputs.json', root))
   );
   const contract = JSON.parse(readFileSync(new URL(`instruments/json_examples/${tag}.json`, root)));
   const spec = { ...contract.instrument.spec, ...inputs.terms };
@@ -1167,7 +1167,7 @@ test('FX fixing value lag defaults to cash and rejects non-integer or negative l
 test('series restoration validates provenance and preserves absent authority', () => {
   const root = new URL('../../../finstack-quant/valuations/tests/', import.meta.url);
   const [series] = JSON.parse(
-    readFileSync(new URL('fixtures/variance_observations_host.json', root))
+    readFileSync(new URL('fixtures/variance_observations_inputs.json', root))
   ).market.series;
   series.authority = null;
   const plain = core.ScalarTimeSeries.fromJson(series);

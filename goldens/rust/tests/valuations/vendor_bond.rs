@@ -13,7 +13,8 @@ use time::macros::date;
 #[test]
 fn bdt_par_call_and_straight_leg_share_dated_cash_and_yield() {
     let case: Value =
-        serde_json::from_str(include_str!("../fixtures/vendor_bond.json")).expect("BDT control");
+        serde_json::from_str(include_str!("../../../data/valuations/vendor_bond.json"))
+            .expect("BDT control");
     let market: MarketContext = serde_json::from_value(case["market"].clone()).expect("curve");
     // The 365-day horizon includes the coupon and call at day 181. Both
     // resolutions admit each date exactly. No interpolation is required.
@@ -58,7 +59,8 @@ fn bdt_par_call_and_straight_leg_share_dated_cash_and_yield() {
 #[test]
 fn bdt_zero_spread_is_recovered_from_the_independent_clean_quote() {
     let case: Value =
-        serde_json::from_str(include_str!("../fixtures/vendor_bond.json")).expect("BDT control");
+        serde_json::from_str(include_str!("../../../data/valuations/vendor_bond.json"))
+            .expect("BDT control");
     let market: MarketContext = serde_json::from_value(case["market"].clone()).expect("curve");
     let mut quoted = case["instrument"].clone();
     quoted["instrument"]["spec"]["instrument_pricing_overrides"]["market_quotes"] =

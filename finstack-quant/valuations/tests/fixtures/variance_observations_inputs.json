@@ -1,0 +1,263 @@
+{
+  "terms": {
+    "id": "OBSERVED",
+    "start_date": "2025-01-06",
+    "maturity": "2025-01-08",
+    "settlement_date": "2026-01-08",
+    "strike_variance": 0.01,
+    "notional": {
+      "amount": "1000000",
+      "currency": "USD"
+    },
+    "side": "receive",
+    "trading_days_per_year": 126,
+    "observation_frequency": {
+      "count": 1,
+      "unit": "days"
+    },
+    "realized_var_method": "close_to_close",
+    "close_series_id": "CLOSE",
+    "publication": {
+      "as_of": "2025-01-08",
+      "phase": "released",
+      "source": "official",
+      "version": "final",
+      "basis": "raw"
+    },
+    "payment": {
+      "status": "unpaid"
+    }
+  },
+  "market": {
+    "schema_version": 1,
+    "curves": [
+      {
+        "type": "discount",
+        "id": "USD-OIS",
+        "base": "2025-01-08",
+        "day_count": "act_365f",
+        "knot_points": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0.99
+          ]
+        ],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": null,
+        "fx_policy": null
+      }
+    ],
+    "fx": null,
+    "surfaces": [],
+    "prices": {},
+    "series": [
+      {
+        "id": "CLOSE",
+        "authority": {
+          "source": "official",
+          "version": "final",
+          "basis": "raw"
+        },
+        "interpolation": "step",
+        "extrapolation": "error",
+        "observations": [
+          [
+            "2025-01-06",
+            1.1
+          ],
+          [
+            "2025-01-07",
+            1.11
+          ],
+          [
+            "2025-01-08",
+            1.12
+          ]
+        ]
+      }
+    ],
+    "inflation_indices": [],
+    "dividends": [],
+    "credit_indices": [],
+    "fx_delta_vol_surfaces": [],
+    "vol_cubes": [],
+    "hierarchy": null
+  },
+  "live": {
+    "terms": {
+      "spot_id": "LIVE",
+      "vol_surface_id": "VOL",
+      "publication": {
+        "as_of": "2025-01-07",
+        "phase": "released",
+        "source": "official",
+        "version": "final",
+        "basis": "raw"
+      }
+    },
+    "market": {
+      "curves": [
+        {
+          "type": "discount",
+          "id": "USD-OIS",
+          "base": "2025-01-07",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0,
+              1
+            ],
+            [
+              2,
+              1
+            ]
+          ],
+          "interp_style": "log_linear",
+          "extrapolation": "extend",
+          "rate_calibration": null,
+          "fx_policy": null
+        },
+        {
+          "type": "discount",
+          "id": "EUR-OIS",
+          "base": "2025-01-07",
+          "day_count": "act_365f",
+          "knot_points": [
+            [
+              0,
+              1
+            ],
+            [
+              2,
+              1
+            ]
+          ],
+          "interp_style": "log_linear",
+          "extrapolation": "extend",
+          "rate_calibration": null,
+          "fx_policy": null
+        }
+      ],
+      "prices": {
+        "LIVE": {
+          "unitless": 1.115
+        },
+        "SPX-DIVYIELD": {
+          "unitless": 0
+        }
+      },
+      "surfaces": [
+        {
+          "id": "VOL",
+          "expiry_clock": {
+            "reference_date": "2025-01-07",
+            "day_count": "act_365f",
+            "context": {}
+          },
+          "expiries": [
+            0.001,
+            1.0
+          ],
+          "secondary_values": [
+            0.5,
+            1.05,
+            1.115,
+            1.18,
+            2.5
+          ],
+          "secondary_axis": "strike",
+          "quote_type": "black_lognormal",
+          "interpolation_mode": "vol",
+          "vols_row_major": [
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1,
+            0.1
+          ]
+        }
+      ]
+    }
+  },
+  "invalid_terms": {
+    "null_settlement_date": {
+      "settlement_date": null
+    },
+    "early_settlement": {
+      "settlement_date": "2025-01-07"
+    },
+    "null_publication": {
+      "publication": null
+    },
+    "missing_version": {
+      "publication": {
+        "as_of": "2025-01-08",
+        "phase": "released",
+        "source": "official",
+        "basis": "raw"
+      }
+    },
+    "invalid_phase": {
+      "publication": {
+        "as_of": "2025-01-08",
+        "phase": "assumed",
+        "source": "official",
+        "basis": "raw",
+        "version": "final"
+      }
+    },
+    "empty_basis": {
+      "publication": {
+        "as_of": "2025-01-08",
+        "phase": "released",
+        "source": "official",
+        "basis": "",
+        "version": "final"
+      }
+    },
+    "null_payment": {
+      "payment": null
+    },
+    "early_discharge": {
+      "payment": {
+        "status": "discharged",
+        "date": "2025-01-08"
+      }
+    },
+    "payment_without_evidence": {
+      "payment": {
+        "status": "discharged"
+      }
+    },
+    "contradictory_payment": {
+      "payment": {
+        "status": "residual",
+        "due": "2026-01-09",
+        "amount": {
+          "currency": "USD",
+          "amount": "0"
+        }
+      }
+    },
+    "wrong_currency": {
+      "payment": {
+        "status": "residual",
+        "due": "2026-01-09",
+        "amount": {
+          "currency": "EUR",
+          "amount": "50"
+        }
+      }
+    }
+  }
+}

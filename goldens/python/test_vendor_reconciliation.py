@@ -3,7 +3,6 @@
 from collections.abc import Callable
 import json
 import math
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,7 +14,6 @@ from finstack_quant.valuations.instruments import price_instrument
 from .fixtures import load
 from .pricing import resolve_market
 
-BOND_INPUTS = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/vendor_bond.json"
 BOND = "bloomberg/bond/bhccn_10_2032_callable_bloomberg"
 CAP = "bloomberg/cap_floor/usd_cap_5y_atm_black"
 PAYER = "bloomberg/swaption/usd_swaption_1y_into_5y_payer_5pct_20261216"
@@ -59,7 +57,7 @@ def _bundle(case: dict[str, Any], metrics: list[str], singles: list[str]) -> Val
 
 def test_bond_option_and_street_yield() -> None:
     """Exercise both BHCCN metric paths against the independently priced one-call tree."""
-    case = json.loads(BOND_INPUTS.read_text())
+    case = load("valuations/vendor_bond.json")
     options = ["embedded_option_value", "option_free_ytm"]
     result = _bundle(case, options, options)
     assert result.price == pytest.approx(case["expected"]["npv"], abs=case["tolerances"]["npv"]["abs"], rel=0)

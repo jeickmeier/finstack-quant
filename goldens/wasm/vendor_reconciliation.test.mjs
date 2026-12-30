@@ -49,7 +49,7 @@ function bundle(fixture, metrics, singles) {
 }
 
 test('One-call bond, independent tree holder value and Street yield', () => {
-  const fixture = load('../../finstack-quant/valuations/tests/fixtures/vendor_bond.json');
+  const fixture = load('valuations/vendor_bond.json');
   const options = ['embedded_option_value', 'option_free_ytm'];
   const result = bundle(fixture, options, options);
   close(Number(result.value.amount), fixture.expected.npv, fixture.tolerances.npv.abs);

@@ -114,6 +114,18 @@ files = [
     "goldens/data/core/sifma_settlement_search.json",
 ]
 
+[cited_formula.variance_observations]
+script = "goldens/generators/academic/variance_observations_reference.py"
+files = [
+    "goldens/data/valuations/variance_observations.json",
+]
+
+[cited_formula.vendor_bond]
+script = "goldens/generators/academic/vendor_bond_reference.py"
+files = [
+    "goldens/data/valuations/vendor_bond.json",
+]
+
 [external_generator.cashflows_step_bond]
 script = "goldens/data/cashflows/generate_step_bond.py"
 files = [
@@ -421,6 +433,12 @@ files = [
     "goldens/data/models/merton_reference.json",
 ]
 
+[external_generator.mortgage_pool]
+script = "goldens/data/valuations/generate_mortgage_pool.py"
+files = [
+    "goldens/data/valuations/mortgage_pool.json",
+]
+
 [external_generator.quantlib]
 script = "goldens/generators/quantlib/generate.py"
 files = [
@@ -639,6 +657,7 @@ files = [
 
 [inputs]
 files = [
+    "finstack-quant/valuations/tests/fixtures/variance_observations_inputs.json",
     "finstack-quant-py/tests/data/book_rollup_inputs.json",
     "finstack-quant-py/tests/data/credit_factor_inputs.json",
     "finstack-quant/econ/tests/golden/adoption_coverage.txt",
@@ -1133,7 +1152,6 @@ files = [
     "finstack-quant/valuations/rates/tests/performance/lmm_caplet_pvs.json",
     "finstack-quant/valuations/rates/tests/performance/lmm_consumer.json",
     "finstack-quant/valuations/structured-credit/src/cmo/tests/accrual_cashflows.json",
-    "finstack-quant/valuations/structured-credit/tests/structured_credit/unit/mortgage_pool.in",
     "finstack-quant/valuations/tests/data/pins/bond_future/ust_ty_10y_front_month.json",
     "finstack-quant/valuations/tests/data/pins/cds/usd_5y_cds_self_test.json",
     "finstack-quant/valuations/tests/data/pins/cds_tranche/cdx_ig_5y_3_7_mezz.json",
@@ -1165,8 +1183,6 @@ files = [
     "finstack-quant/valuations/tests/data/registry_snapshot.json",
     "finstack-quant/valuations/tests/fixtures/host_valuation_references.json",
     "finstack-quant/valuations/tests/fixtures/usd_cap_5y_atm_black__hw1f.csv",
-    "finstack-quant/valuations/tests/fixtures/variance_observations_host.json",
-    "finstack-quant/valuations/tests/fixtures/vendor_bond.json",
     # High-precision Decimal derivatives for a unit test of private items.
     # Independently evaluated binary64 and rational controls.
     # Offline NumPy and HiGHS bootstrap references. See econ/tests/data/bootstrap.md.

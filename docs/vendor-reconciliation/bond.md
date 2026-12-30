@@ -1,7 +1,7 @@
 # Callable bond controls and remaining gaps
 
 The [original BHCCN case](../../goldens/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json)
-still has two unresolved metrics. The [independent Rust controls](../../finstack-quant/valuations/tests/instruments/vendor_bond.rs)
+still has two unresolved metrics. The [independent Rust controls](../../goldens/rust/tests/valuations/vendor_bond.rs)
 separate settlement and street yield inversion from the short-rate model.
 All numerical references below were prepared outside test execution.
 
@@ -36,7 +36,7 @@ observations. No unrounded Bloomberg straight price has been established.
 
 ## B1 and B2 · Common exact grid control
 
-The [shared case](../../finstack-quant/valuations/tests/fixtures/vendor_bond.json)
+The [shared case](../../goldens/data/valuations/vendor_bond.json)
 uses annual log-rate volatility 1%, BDT simple node discounting, zero
 OAS, 5% continuous ACT/365F discounting and one unconditional par call.
 Days 181 and 365 from January 7, 2025 align with both the 365- and

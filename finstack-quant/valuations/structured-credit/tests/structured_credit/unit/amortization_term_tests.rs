@@ -3,7 +3,6 @@
 //! principal is scheduled inside the interest-only window, and a seasoned rep
 //! line amortizes over the term less its seasoning.
 
-use finstack_quant_cashflows::aggregation::repayment_life;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::currency::Currency;
@@ -13,8 +12,8 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, AssetType, DealType, NonWaterfallSource, PoolAsset, RepLine, SimulationRun,
-    StructuredCredit, Tranche, TrancheStructure,
+    AssetPool, AssetType, DealType, PoolAsset, RepLine, SimulationRun, StructuredCredit, Tranche,
+    TrancheStructure,
 };
 use time::Month;
 
@@ -85,85 +84,6 @@ fn mortgage_deal(pool: AssetPool, maturity: Date, senior: f64, equity: f64) -> S
 
 fn simulate(deal: &StructuredCredit) -> SimulationRun {
     deal.run_simulation(&market(), close()).expect("simulation")
-}
-
-#[test]
-fn mortgage_pool_psa_sda_360_month_ledger() {
-    let maturity = d(2054, 1, 1);
-    let mut pool = AssetPool::new("P", DealType::Rmbs, Currency::USD);
-    let mut line = RepLine::new(
-        "MORTGAGES",
-        usd(10_000_000.0),
-        0.06,
-        maturity,
-        DayCount::Thirty360,
-        AssetType::SingleFamilyMortgage { ltv: None },
-    );
-    line.amortization_term_months = Some(360);
-    pool.rep_lines = Some(vec![line]);
-    let mut deal = mortgage_deal(pool, maturity, 9_000_000.0, 1_000_000.0);
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5).expect("valid model");
-    deal.credit_model.default_spec = DefaultModelSpec::sda(1.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12)
-        .expect("valid model")
-        .with_severity_vector(vec![0.45, 0.50, 0.55, 0.60])
-        .expect("valid model");
-
-    let run = simulate(&deal);
-    let periods = &run.diagnostics.periods;
-    let (ledger, settlements, expected_life) = include!("mortgage_pool.in");
-    assert_eq!(ledger.len(), 360);
-    assert_eq!(periods.len(), ledger.len());
-    // A microdollar permits accumulated binary64 error over 360 periods on USD 10m.
-    for (period, (date, interest, principal, defaults, recoveries, balance)) in
-        periods.iter().zip(ledger)
-    {
-        assert_eq!(period.payment_date, date);
-        for (field, actual, expected) in [
-            ("interest", period.interest_collections, interest),
-            ("principal", period.principal_collections, principal),
-            ("defaults", period.defaults, defaults),
-            ("recoveries", period.recoveries, recoveries),
-            ("balance", period.pool_balance, balance),
-        ] {
-            assert_eq!(actual.currency(), Currency::USD);
-            assert!(
-                (actual.amount() - expected).abs() < 1e-6,
-                "{date} {field} {actual:?} vs {expected}"
-            );
-        }
-    }
-    let last = periods.last().expect("final distribution");
-    assert_eq!(last.pool_balance, usd(0.0));
-    let releases: Vec<_> = last
-        .non_waterfall_payments
-        .iter()
-        .filter(|p| p.source == NonWaterfallSource::RecoveryRelease)
-        .collect();
-    assert_eq!(releases.len(), settlements.len());
-    for (payment, (date, amount)) in releases.into_iter().zip(settlements) {
-        assert_eq!(payment.payment_date, date);
-        assert_eq!(payment.principal.currency(), Currency::USD);
-        assert!(
-            (payment.principal.amount() - amount).abs() < 1e-6,
-            "{date} terminal recovery {payment:?} vs {amount}"
-        );
-    }
-    let life = repayment_life(
-        periods
-            .iter()
-            .map(|p| (p.payment_date, p.principal_collections)),
-        close(),
-        Currency::USD,
-        false,
-    )
-    .expect("valid principal ledger")
-    .expect("positive repayments");
-    // Allow sub-second differences from the Decimal reference's cash weights.
-    assert!(
-        (life - expected_life).abs() < 1e-10,
-        "principal WAL {life} vs {expected_life}"
-    );
 }
 
 /// A 10-year 6% commercial mortgage: interest-only for five years, then a
