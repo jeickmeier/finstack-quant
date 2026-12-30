@@ -248,6 +248,52 @@ fn test_json_bridge_build_validate_flows_and_accrual() {
 }
 
 #[test]
+fn a_built_schedule_reencodes_to_the_same_json() {
+    let programs = [
+        json!([{"kind": "fixed", "spec": canonical_fixed_coupon("0.0625")}]),
+        json!([{"kind": "floating", "spec": canonical_floating_coupon("275")}]),
+    ];
+    let forward =
+        finstack_quant_core::market_data::term_structures::ForwardCurve::builder("TEST-INDEX")
+            .day_count(DayCount::Act360)
+            .index_tenor(Tenor::quarterly())
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .base_date(time::macros::date!(2025 - 01 - 01))
+            .knots([(0.0, 1.0), (1.0, 0.961), (3.0, 0.893)])
+            .build()
+            .expect("forward curve");
+    let market = finstack_quant_core::market_data::context::MarketContext::new()
+        .insert(forward)
+        .expect("market");
+    for program in programs {
+        let program = program.as_array().expect("coupon program").clone();
+        let kind = program[0]["kind"].clone();
+        let spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
+            serde_json::from_value(canonical_build_spec(program, vec![])).expect("build spec");
+        let schedule = spec
+            .build(Some(&market), Some(time::macros::date!(2025 - 01 - 01)))
+            .expect("schedule");
+        let coupons = schedule.get_flows().iter().filter(|flow| {
+            matches!(
+                flow.get_kind(),
+                finstack_quant_core::cashflow::CFKind::Fixed
+                    | finstack_quant_core::cashflow::CFKind::Floating
+            )
+        });
+        assert_eq!(coupons.count(), 8, "{kind}: two years of quarterly coupons");
+        let encoded = serde_json::to_string(&schedule).expect("encode");
+        let decoded: finstack_quant_cashflows::builder::CashFlowSchedule =
+            serde_json::from_str(&encoded).expect("decode");
+        assert_eq!(
+            serde_json::to_string(&decoded).expect("re-encode"),
+            encoded,
+            "{kind}"
+        );
+    }
+}
+
+#[test]
 fn test_dated_flows_validates_the_schedule() {
     let spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
         serde_json::from_value(fixed_schedule_build_spec()).expect("spec should deserialize");

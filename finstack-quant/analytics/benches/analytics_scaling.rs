@@ -5,14 +5,13 @@
 //! across sizes: flat is linear; rising means a super-linear term is back.
 //!
 //! ```sh
-//! cargo bench -p finstack-quant-analytics --bench analytics_scaling
+//! mise run rust-bench-crate -- finstack-quant-analytics analytics_scaling
 //! ```
-
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/histories.rs"]
+mod histories;
 
 use std::hint::black_box;
 
@@ -20,38 +19,65 @@ use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_m
 use finstack_quant_analytics::Performance;
 use finstack_quant_analytics::regression::constrained_least_squares;
 use finstack_quant_core::dates::PeriodKind;
-#[path = "support/rolling.rs"]
-mod rolling;
 use finstack_quant_core::math::linalg::{
     NearestCorrelationOpts, nearest_correlation, validate_correlation_matrix,
 };
-use fixtures::{
-    constrained_ls_inputs, near_correlation_needs_repair, perf_from_returns, perf_panel,
-    synthetic_dates, synthetic_returns,
-};
+use fixtures::{perf_from_returns, perf_panel, synthetic_dates, synthetic_returns};
+use histories::HISTORIES;
 
-fn check_scalar(raw: &[f64], expected: f64, tolerance: f64) {
-    assert_eq!(raw.len(), 1);
-    assert!(
-        (raw[0] - expected).abs() < tolerance,
-        "{:e} vs {expected:e}",
-        raw[0]
-    );
+/// Symmetric unit-diagonal matrix that is indefinite for every `n >= 3`.
+///
+/// The decaying off-diagonal kernel used by the crate's Higham unit test is
+/// actually positive definite (smallest eigenvalue ≈ 0.20 at `n = 50`). This
+/// fixture keeps that bulk and overwrites the leading 3×3 with the classic
+/// indefinite correlation-shaped block so Cholesky fails and Higham iterates.
+fn near_correlation_needs_repair(n: usize) -> Vec<f64> {
+    let mut input = vec![0.0; n * n];
+    for i in 0..n {
+        input[i * n + i] = 1.0;
+        for j in (i + 1)..n {
+            let rho = 0.2 + 0.6 * ((i as f64 + 1.0) / (j as f64 + 1.0));
+            let rho = rho.clamp(-0.9, 0.9);
+            input[i * n + j] = rho;
+            input[j * n + i] = rho;
+        }
+    }
+    if n >= 3 {
+        // Leading 3×3 in row-major layout: (0,1)/(1,0)/(0,2)/(2,0) = 0.9,
+        // (1,2)/(2,1) = −0.9.
+        input[1] = 0.9;
+        input[n] = 0.9;
+        input[2] = 0.9;
+        input[2 * n] = 0.9;
+        input[n + 2] = -0.9;
+        input[2 * n + 1] = -0.9;
+    }
+    input
+}
+
+/// Full-rank exposure panel plus returns/weights for constrained LS.
+fn constrained_ls_inputs(n_assets: usize, n_factors: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let mut exposures = Vec::with_capacity(n_assets * n_factors);
+    let mut returns = Vec::with_capacity(n_assets);
+    let mut weights = Vec::with_capacity(n_assets);
+    let w = 1.0 / n_assets as f64;
+    for i in 0..n_assets {
+        for j in 0..n_factors {
+            let base = if i % n_factors == j { 1.0 } else { 0.05 };
+            exposures.push(base + 0.01 * ((i * 17 + j * 13) % 7) as f64);
+        }
+        returns.push(0.01 + 0.001 * (i % 11) as f64);
+        weights.push(w);
+    }
+    (exposures, returns, weights)
 }
 
 fn scaling_value_at_risk(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_value_at_risk");
-    // Signed R7, full sort in a 90-digit Decimal worksheet using the
-    // binary64 confidence and synthetic input words.
-    for (n, target) in [
-        (2_500, -0.01797081091823853),
-        (10_000, -0.018036087208376756),
-        (40_000, -0.017991463020010666),
-        (100_000, -0.017957909781454045),
-    ] {
+    for n in HISTORIES {
         let perf = perf_from_returns(n, 42);
         let operation = || perf.value_at_risk(0.95).expect("valid confidence");
-        check_scalar(&operation(), target, 2e-17);
+        assert_eq!(operation().len(), 1);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
             b.iter(|| black_box(operation()));
@@ -62,16 +88,10 @@ fn scaling_value_at_risk(c: &mut Criterion) {
 
 fn scaling_expected_shortfall(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_expected_shortfall");
-    // Empirical fractional tail mass n*(1-c), same offline method as VaR.
-    for (n, target) in [
-        (2_500, -0.019032252784122277),
-        (10_000, -0.019027573045343592),
-        (40_000, -0.019001616811203475),
-        (100_000, -0.01898741615882165),
-    ] {
+    for n in HISTORIES {
         let perf = perf_from_returns(n, 43);
         let operation = || perf.expected_shortfall(0.95).expect("valid confidence");
-        check_scalar(&operation(), target, 2e-17);
+        assert_eq!(operation().len(), 1);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
             b.iter(|| black_box(operation()));
@@ -82,7 +102,7 @@ fn scaling_expected_shortfall(c: &mut Criterion) {
 
 fn scaling_from_returns(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_from_returns");
-    for n in [750_usize, 2_500, 10_000, 40_000] {
+    for n in HISTORIES {
         let dates = synthetic_dates(n + 1);
         let rets = synthetic_returns(n, 3);
         group.throughput(Throughput::Elements(n as u64));
@@ -106,7 +126,7 @@ fn scaling_from_returns(c: &mut Criterion) {
 
 fn scaling_cumulative_returns(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_cumulative_returns");
-    for n in [2_500_usize, 10_000, 40_000] {
+    for n in HISTORIES {
         let perf = perf_from_returns(n, 53);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
@@ -121,9 +141,74 @@ fn scaling_cumulative_returns(c: &mut Criterion) {
     group.finish();
 }
 
+/// A cash fund accruing about 4.5% a year, with one 2% loss each year.
+///
+/// Its volatility without the loss is far below 1%, where the rolling kernels
+/// often fall back to exact arithmetic.
+fn cash_fund(n: usize) -> Vec<f64> {
+    synthetic_returns(n, 17)
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| {
+            if i % 252 == 125 {
+                -0.02
+            } else {
+                0.000_18 + 5e-6 * r
+            }
+        })
+        .collect()
+}
+
+fn scaling_rolling_risk(c: &mut Criterion) {
+    let mut group = c.benchmark_group("scaling_rolling_risk");
+    // One month, one quarter and one year of trading days.
+    for window in [21_usize, 63, 252] {
+        for n in HISTORIES.into_iter().filter(|&n| n > window) {
+            let perf = perf_from_returns(n, 17);
+            group.throughput(Throughput::Elements((n - window + 1) as u64));
+            group.bench_function(BenchmarkId::new(format!("sharpe_w{window}"), n), |b| {
+                b.iter(|| {
+                    perf.rolling_sharpe(0, window, 0.02)
+                        .expect("rolling Sharpe")
+                });
+            });
+            group.bench_function(BenchmarkId::new(format!("volatility_w{window}"), n), |b| {
+                b.iter(|| {
+                    perf.rolling_volatility(0, window)
+                        .expect("rolling volatility")
+                });
+            });
+        }
+    }
+    group.finish();
+}
+
+/// Rolling risk of a cash fund, which costs many times an ordinary history.
+fn scaling_rolling_cash_fund(c: &mut Criterion) {
+    let mut group = c.benchmark_group("scaling_rolling_cash_fund");
+    for n in HISTORIES {
+        let perf = Performance::new(&fixtures::returns_panel(
+            synthetic_dates(n + 1),
+            vec![cash_fund(n)],
+            vec!["X".to_string()],
+            None,
+            PeriodKind::Daily,
+        ))
+        .expect("cash fund panel");
+        group.throughput(Throughput::Elements((n - 63 + 1) as u64));
+        group.bench_function(BenchmarkId::new("sharpe_w63", n), |b| {
+            b.iter(|| perf.rolling_sharpe(0, 63, 0.02).expect("rolling Sharpe"));
+        });
+        group.bench_function(BenchmarkId::new("volatility_w63", n), |b| {
+            b.iter(|| perf.rolling_volatility(0, 63).expect("rolling volatility"));
+        });
+    }
+    group.finish();
+}
+
 fn scaling_rolling_greeks(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_rolling_greeks");
-    for n in [2_500_usize, 10_000, 25_000] {
+    for n in HISTORIES {
         let perf = perf_panel(n, 2, 17);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
@@ -195,7 +280,7 @@ fn scaling_constrained_least_squares(c: &mut Criterion) {
 
 fn scaling_drawdown_details(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_drawdown_details");
-    for n in [2_500_usize, 10_000, 40_000] {
+    for n in HISTORIES {
         let perf = perf_from_returns(n, 11);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
@@ -207,7 +292,7 @@ fn scaling_drawdown_details(c: &mut Criterion) {
 
 fn scaling_period_stats(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_period_stats");
-    for n in [2_500_usize, 10_000, 40_000] {
+    for n in HISTORIES {
         let perf = perf_from_returns(n, 47);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
@@ -224,7 +309,7 @@ fn scaling_period_stats(c: &mut Criterion) {
 
 fn scaling_multi_factor_greeks(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_multi_factor_greeks");
-    for n in [500_usize, 2_500, 10_000] {
+    for n in HISTORIES {
         let perf = perf_panel(n, 4, 23);
         let factor_a = synthetic_returns(n, 23);
         let factor_b = synthetic_returns(n, 24);
@@ -249,7 +334,8 @@ criterion_group!(
     scaling_expected_shortfall,
     scaling_from_returns,
     scaling_cumulative_returns,
-    rolling::scaling,
+    scaling_rolling_risk,
+    scaling_rolling_cash_fund,
     scaling_rolling_greeks,
     scaling_correlation_matrix,
     scaling_nearest_correlation,

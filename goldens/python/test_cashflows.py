@@ -224,3 +224,31 @@ def test_sculpted_debt_service(case: str, tolerance: float) -> None:
             assert Decimal(actual[field]["amount"]) == pytest.approx(
                 Decimal(str(expected[field])), abs=Decimal(str(tolerance))
             )
+
+
+def test_business_252_coupons_match_quantlib() -> None:
+    suite = load("cashflows/business_252.json")
+    tolerance = suite["meta"]["extra"]["tolerance"]
+    (case,) = suite["cases"]
+    spec = {
+        **SCHEDULE,
+        "rate": "0.06",
+        "frequency": {"count": 1, "unit": "months"},
+        "day_count": "bus_252",
+        "business_day_convention": "modified_following",
+        "calendar_id": "usny",
+    }
+    schedule = (
+        CashFlowSchedule
+        .builder()
+        .principal(_usd(1_000_000), ISSUE, dt.date(2055, 1, 15))
+        .fixed_cf(FixedCouponSpec.from_json(json.dumps(spec)))
+        .build()
+    )
+    coupons = schedule.coupons()
+    assert [coupon.date.isoformat() for coupon in coupons] == [row["payment_date"] for row in case["coupons"]]
+    for name, actual in (
+        ("accrual_factor", [coupon.accrual_factor for coupon in coupons]),
+        ("amount", [coupon.amount.amount for coupon in coupons]),
+    ):
+        assert actual == pytest.approx([row[name] for row in case["coupons"]], rel=0, abs=tolerance[name])

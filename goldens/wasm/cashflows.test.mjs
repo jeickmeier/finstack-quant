@@ -160,6 +160,35 @@ test('calendar-year ladder of the fixed bond', () => {
   assert.deepEqual(ladder, references.ladder);
 });
 
+test('BUS/252 coupons match QuantLib business-day counts', () => {
+  const { meta, cases } = load('cashflows/business_252.json');
+  const [{ coupons }] = cases;
+  const builder = cashflows.CashFlowSchedule.builder();
+  const built = builder
+    .principal(usd('1000000'), ISSUE, '2055-01-15')
+    .fixedCf({
+      ...fixed('0.06'),
+      frequency: { count: 1, unit: 'months' },
+      day_count: 'bus_252',
+      business_day_convention: 'modified_following',
+      calendar_id: 'usny',
+    })
+    .build();
+  const actual = JSON.parse(built.toJson()).flows.filter(({ kind }) => kind === 'fixed');
+  built.free();
+  builder.free();
+  assert.deepEqual(
+    actual.map(({ date }) => date),
+    coupons.map(({ payment_date }) => payment_date)
+  );
+  const { accrual_factor, amount } = meta.extra.tolerance;
+  actual.forEach((flow, i) => {
+    const expected = coupons[i];
+    assert.ok(Math.abs(flow.accrual_factor - expected.accrual_factor) <= accrual_factor, flow.date);
+    assert.ok(Math.abs(flow.amount.amount - expected.amount) <= amount, flow.date);
+  });
+});
+
 const flatRecovery = cashflows.recoveryModelSpecConstant(0.4, 6);
 const rateTables = {
   mdr: {

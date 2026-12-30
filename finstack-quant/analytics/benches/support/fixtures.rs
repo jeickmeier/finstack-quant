@@ -1,7 +1,7 @@
 //! Deterministic fixtures shared by analytics Criterion targets.
 //!
-//! No RNG crate and no clock. A seeded generator is required: these inputs
-//! feed the same code paths the correctness tests pin.
+//! A seeded generator, with no RNG crate and no clock, so every run times the
+//! same input.
 
 use finstack_quant_analytics::{PanelSeriesKind, Performance, PerformancePanel};
 use finstack_quant_core::dates::{Date, PeriodKind};
@@ -68,57 +68,7 @@ pub fn perf_panel(n_obs: usize, n_tickers: usize, seed: u64) -> Performance {
     .expect("performance panel")
 }
 
-/// Symmetric unit-diagonal matrix that is indefinite for every `n >= 3`.
-///
-/// The decaying off-diagonal kernel used by the crate's Higham unit test is
-/// actually positive definite (smallest eigenvalue ≈ 0.20 at `n = 50`). This
-/// fixture keeps that bulk and overwrites the leading 3×3 with the classic
-/// indefinite correlation-shaped block so Cholesky fails and Higham iterates.
-#[allow(dead_code)]
-pub fn near_correlation_needs_repair(n: usize) -> Vec<f64> {
-    let mut input = vec![0.0; n * n];
-    for i in 0..n {
-        input[i * n + i] = 1.0;
-        for j in (i + 1)..n {
-            let rho = 0.2 + 0.6 * ((i as f64 + 1.0) / (j as f64 + 1.0));
-            let rho = rho.clamp(-0.9, 0.9);
-            input[i * n + j] = rho;
-            input[j * n + i] = rho;
-        }
-    }
-    if n >= 3 {
-        // Leading 3×3 in row-major layout: (0,1)/(1,0)/(0,2)/(2,0) = 0.9,
-        // (1,2)/(2,1) = −0.9.
-        input[1] = 0.9;
-        input[n] = 0.9;
-        input[2] = 0.9;
-        input[2 * n] = 0.9;
-        input[n + 2] = -0.9;
-        input[2 * n + 1] = -0.9;
-    }
-    input
-}
-
-/// Full-rank exposure panel plus returns/weights for constrained LS.
-#[allow(dead_code)]
-pub fn constrained_ls_inputs(n_assets: usize, n_factors: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
-    let mut exposures = Vec::with_capacity(n_assets * n_factors);
-    let mut returns = Vec::with_capacity(n_assets);
-    let mut weights = Vec::with_capacity(n_assets);
-    let w = 1.0 / n_assets as f64;
-    for i in 0..n_assets {
-        for j in 0..n_factors {
-            let base = if i % n_factors == j { 1.0 } else { 0.05 };
-            exposures.push(base + 0.01 * ((i * 17 + j * 13) % 7) as f64);
-        }
-        returns.push(0.01 + 0.001 * (i % 11) as f64);
-        weights.push(w);
-    }
-    (exposures, returns, weights)
-}
-
 /// A price panel from the five values a benchmark supplies.
-#[allow(dead_code)]
 pub fn prices_panel(
     dates: Vec<Date>,
     series: Vec<Vec<f64>>,
@@ -137,7 +87,6 @@ pub fn prices_panel(
 }
 
 /// A simple-return panel from the five values a benchmark supplies.
-#[allow(dead_code)]
 pub fn returns_panel(
     dates: Vec<Date>,
     series: Vec<Vec<f64>>,

@@ -1,38 +1,49 @@
-//! Checked full-call cashflow benchmarks at representative fixed sizes.
+//! Complete cashflow calls: schedule builds, structured programs, the JSON
+//! bridge, period aggregation, merging and the schedule lifecycle.
 //!
-//! Fixture creation and independent output checks run only for selected cases.
-//! Extraction-plus-NPV and clone-plus-merge deliberately retain their original
-//! setup, allocation and destruction work inside the measured operation.
+//! Each selected case builds its input before timing. Extraction-plus-NPV and
+//! clone-plus-merge deliberately keep their setup, allocation and destruction
+//! work inside the measured operation. Exact cash totals, balance replay,
+//! payment-year ladders and plain floating builds are in `cashflow_scaling.rs`.
 
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
+#[path = "support/common.rs"]
+mod common;
+#[path = "support/schedules.rs"]
+mod schedules;
+#[path = "support/usd_market.rs"]
+mod usd_market;
 
-#[path = "support/checks.rs"]
-mod checks;
-#[path = "support/fixtures.rs"]
-mod fixtures;
-#[path = "support/history_workloads.rs"]
-mod history_workloads;
-
-use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_cashflows::accrual::accrued_interest;
-use finstack_quant_cashflows::aggregation::{aggregate_by_period, cash_total, repayment_life};
+use common::{base_date, curve_base, forward_curve, maturity_of, schedule_params, usd};
+use criterion::measurement::WallTime;
+use criterion::{
+    BatchSize, BenchmarkGroup, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main,
+};
+use finstack_quant_cashflows::accrual::{AccrualConfig, ExCouponRule, accrued_interest_amount};
+use finstack_quant_cashflows::aggregation::{aggregate_by_period, repayment_life};
 use finstack_quant_cashflows::builder::{
-    AmortizationSpec, BuildPeriodsParams, CashFlowSchedule, CashflowRepresentation, CouponType,
-    FeeAccrualBasis, FeeBase, FeeSpec, FixedCouponSpec, FloatingLegCompounding,
-    PrepaymentApplicationOrder, PrincipalEventSpec, PrincipalExchange, ScheduleParams,
-    StepUpCouponSpec, build_periods, merge_cashflow_schedules,
+    AmortizationSpec, BuildPeriodsParams, CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+    CouponType, FeeAccrualBasis, FeeBase, FeeSpec, FixedCouponSpec, FloatingCouponSpec,
+    FloatingLegCompounding, FloatingRateSpec, Notional, PrepaymentApplicationOrder,
+    PrincipalEventSpec, PrincipalExchange, RollRule, ScheduleParams, StepUpCouponSpec,
+    build_periods, merge_cashflow_schedules,
 };
 use finstack_quant_cashflows::{
     CashflowProvider, CashflowScheduleBuildSpec, CashflowScheduleSource, DatedFlowJson,
 };
-use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DateExt, DayCount, Period, StubKind, Tenor,
+    build_periods as build_calendar_periods, third_wednesday,
+};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
+use schedules::{fixed_schedule, fixed_spec, require_rows, term_float_spec};
 use std::collections::BTreeMap;
 use std::hint::black_box;
 use std::sync::Mutex;
@@ -75,68 +86,113 @@ impl CashflowScheduleSource for PrebuiltScheduleSource {
     }
 }
 
+fn date(year: i32, month: Month, day: u8) -> Date {
+    Date::from_calendar_date(year, month, day).expect("valid bench date")
+}
+
+fn count_kind(schedule: &CashFlowSchedule, kind: CFKind) -> usize {
+    schedule
+        .get_flows()
+        .iter()
+        .filter(|flow| flow.get_kind() == kind)
+        .count()
+}
+
+fn quarterly_fee(base: FeeBase, bp: Decimal, accrual_basis: FeeAccrualBasis) -> FeeSpec {
+    FeeSpec::PeriodicBp {
+        base,
+        bp,
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".to_string(),
+        stub: StubKind::None,
+        accrual_basis,
+    }
+}
+
+/// PIK for the first fifth of the term, half PIK until the middle, then cash.
+fn pik_split_steps(base: Date, years: i32) -> [(Date, CouponType); 3] {
+    [
+        (
+            base.add_months(12 * years / 5).expect("valid PIK end"),
+            CouponType::Pik,
+        ),
+        (
+            base.add_months(6 * years).expect("valid split end"),
+            CouponType::Split {
+                cash_fraction: dec!(0.5),
+                pik_fraction: dec!(0.5),
+            },
+        ),
+        (maturity_of(base, years), CouponType::Cash),
+    ]
+}
+
 fn bench_build_fixed_schedule(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_build_fixed");
-    group.throughput(Throughput::Elements(20));
-    group.bench_function("5y_q", |b| {
-        let base = fixtures::base_date();
-        checks::fixed_bullet(
-            &fixtures::make_fixed_schedule(base, 5, Tenor::quarterly()),
-            base,
-            20,
-            "quarterly",
-        );
-        b.iter(|| {
-            black_box(fixtures::make_fixed_schedule(
-                black_box(base),
-                black_box(5),
-                black_box(Tenor::quarterly()),
-            ))
+    for years in [5i32, 10, 30] {
+        let coupons = (4 * years) as usize;
+        group.throughput(Throughput::Elements(coupons as u64));
+        group.bench_function(format!("{years}y_q"), |b| {
+            let base = base_date();
+            require_rows(
+                &fixed_schedule(base, years, Tenor::quarterly()),
+                coupons + 2,
+            );
+            b.iter(|| {
+                black_box(fixed_schedule(
+                    black_box(base),
+                    black_box(years),
+                    black_box(Tenor::quarterly()),
+                ))
+            });
         });
-    });
+    }
     group.finish();
+}
+
+fn quarterly_periods(years: i32) -> Vec<Period> {
+    let last = format!("{}Q4", 2024 + years);
+    build_calendar_periods(&format!("2025Q1..{last}"), Some(&last))
+        .expect("valid quarterly periods")
+        .into_periods()
+}
+
+/// `per_period` flows three days apart in every period, cycling four currencies.
+fn dense_multicurrency_flows(periods: &[Period], per_period: usize) -> Vec<(Date, Money)> {
+    const CURRENCIES: [Currency; 4] = [Currency::USD, Currency::EUR, Currency::GBP, Currency::JPY];
+    let mut flows = Vec::with_capacity(periods.len() * per_period);
+    for (index, period) in periods.iter().enumerate() {
+        for slot in 0..per_period {
+            let ordinal = index * per_period + slot;
+            let cents = 100_000_i64 + ((ordinal as i64 * 37) % 50_000);
+            flows.push((
+                period.get_start() + time::Duration::days(3 * slot as i64),
+                Money::from_decimal(Decimal::new(cents, 2), CURRENCIES[ordinal % 4]),
+            ));
+        }
+    }
+    flows
 }
 
 fn bench_aggregate_by_period(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_aggregate_by_period");
+    // A 5-year report over 30 years of quarterly cash.
     group.throughput(Throughput::Elements(120));
     group.bench_function("120inputs_20periods_20included", |b| {
-        let base = fixtures::base_date();
-        let flows = fixtures::make_dated_flows(120, base);
-        let periods = fixtures::make_quarterly_periods(20);
+        let base = base_date();
+        let flows: Vec<(Date, Money)> = (1..=120)
+            .map(|i| {
+                (
+                    base + time::Duration::days(90 * i),
+                    usd(10_000.0 - 75.0 * i as f64),
+                )
+            })
+            .collect();
+        let periods = quarterly_periods(5);
         assert_eq!(flows.len(), 120);
         assert_eq!(periods.len(), 20);
-        let preflight = aggregate_by_period(&flows, &periods).expect("valid nominal aggregation");
-        let expected = [
-            0., 10000., 10000., 10000., 10000., 10000., 10000., 10000., 10000., 10000., 10000.,
-            20000., 10000., 10000., 10000., 10000., 10000., 10000., 10000., 10000.,
-        ];
-        assert_eq!(preflight.iter().len(), 19);
-        for (period, total) in periods.iter().zip(expected) {
-            if total == 0.0 {
-                assert!(
-                    preflight
-                        .get_period(period.get_id())
-                        .expect("period")
-                        .is_none()
-                );
-            } else {
-                let by_currency = preflight
-                    .get_period(period.get_id())
-                    .expect("period")
-                    .expect("occupied nominal bucket");
-                assert_eq!(by_currency.len(), 1);
-                let amount = by_currency.get(&Currency::USD).expect("USD aggregation");
-                assert_eq!(amount.currency(), Currency::USD);
-                checks::close(amount.amount(), total, 0.0);
-            }
-        }
-        for (index, (date, amount)) in flows.iter().enumerate() {
-            assert_eq!(*date, base + time::Duration::days((index as i64 + 1) * 90));
-            assert_eq!(amount.currency(), Currency::USD);
-            checks::close(amount.amount(), 10_000.0, 0.0);
-        }
-        drop(preflight);
         b.iter(|| {
             black_box(
                 aggregate_by_period(black_box(&flows), black_box(&periods))
@@ -145,186 +201,173 @@ fn bench_aggregate_by_period(c: &mut Criterion) {
         });
     });
 
-    group.throughput(Throughput::Elements(1_000));
-    for (label, is_presorted) in [
-        ("1000inputs_40periods_4ccy_presorted", true),
-        ("1000inputs_40periods_4ccy_unsorted", false),
-    ] {
-        group.bench_with_input(
-            BenchmarkId::from_parameter(label),
-            &is_presorted,
-            |b, &is_presorted| {
-                let periods = fixtures::make_quarterly_periods(40);
-                let presorted = fixtures::make_dense_multicurrency_flows(&periods, 25);
-                let flows: Vec<(Date, Money)> = if is_presorted {
-                    presorted
-                } else {
-                    (0..1_000).map(|i| presorted[(i * 397) % 1_000]).collect()
-                };
-                assert_eq!(flows.len(), 1_000);
-                assert_eq!(periods.len(), 40);
-                assert_eq!(flows.windows(2).all(|w| w[0].0 <= w[1].0), is_presorted);
-                let preflight = aggregate_by_period(&flows, &periods)
-                    .expect("valid dense multi-currency aggregation");
-                assert_eq!(preflight.iter().len(), 40);
-                assert_eq!(preflight.rows().len(), 160);
-                let buckets: Vec<[Decimal; 4]> =
-                    serde_json::from_str(include_str!("data/buckets.json")).unwrap();
-                assert_eq!(buckets.len(), periods.len());
-                for (period, totals) in periods.iter().zip(buckets) {
-                    let actual_by_ccy = preflight
-                        .get_period(period.get_id())
-                        .expect("period")
-                        .expect("occupied period");
-                    assert_eq!(actual_by_ccy.len(), 4);
-                    for (ccy, expected) in
-                        [Currency::USD, Currency::EUR, Currency::GBP, Currency::JPY]
-                            .into_iter()
-                            .zip(totals)
-                    {
-                        let actual = actual_by_ccy.get(&ccy).expect("currency present in period");
-                        assert_eq!(actual.currency(), ccy);
-                        assert_eq!(actual.amount_decimal(), expected);
-                    }
-                }
-                drop(preflight);
-                b.iter(|| {
-                    black_box(
-                        aggregate_by_period(black_box(&flows), black_box(&periods))
-                            .expect("valid dense multi-currency aggregation"),
-                    )
-                });
-            },
-        );
+    for years in [5i32, 10, 30] {
+        let n_periods = (4 * years) as usize;
+        let inputs = 25 * n_periods;
+        group.throughput(Throughput::Elements(inputs as u64));
+        for (label, is_presorted) in [("presorted", true), ("unsorted", false)] {
+            group.bench_with_input(
+                BenchmarkId::from_parameter(format!(
+                    "{inputs}inputs_{n_periods}periods_4ccy_{label}"
+                )),
+                &is_presorted,
+                |b, &is_presorted| {
+                    let periods = quarterly_periods(years);
+                    let presorted = dense_multicurrency_flows(&periods, 25);
+                    let flows: Vec<(Date, Money)> = if is_presorted {
+                        presorted
+                    } else {
+                        (0..inputs).map(|i| presorted[(i * 397) % inputs]).collect()
+                    };
+                    assert_eq!(flows.len(), inputs);
+                    assert_eq!(periods.len(), n_periods);
+                    assert_eq!(flows.windows(2).all(|w| w[0].0 <= w[1].0), is_presorted);
+                    b.iter(|| {
+                        black_box(
+                            aggregate_by_period(black_box(&flows), black_box(&periods))
+                                .expect("valid dense multi-currency aggregation"),
+                        )
+                    });
+                },
+            );
+        }
     }
-    group.finish();
-}
-
-fn bench_aggregate_precise(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cashflow_aggregate_precise");
-    group.throughput(Throughput::Elements(120));
-    group.bench_function("120", |b| {
-        let flows = fixtures::make_dated_flows(120, fixtures::base_date());
-        let preflight = cash_total(&flows, Currency::USD).unwrap();
-        assert_eq!(preflight.currency(), Currency::USD);
-        checks::close(preflight.amount(), 1_200_000.0, 0.0);
-        b.iter(|| {
-            black_box(
-                cash_total(black_box(&flows), black_box(Currency::USD))
-                    .expect("valid single-currency sum"),
-            )
-        });
-    });
     group.finish();
 }
 
 fn bench_npv(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_extract_and_npv");
-    group.throughput(Throughput::Elements(12));
-    group.bench_function("5y_semiannual_12rows", |b| {
-        let base = fixtures::base_date();
-        let market = fixtures::make_discount_market(base);
-        let disc = market.get_discount("USD-OIS").unwrap();
-        let schedule = fixtures::make_fixed_schedule(base, 5, Tenor::semi_annual());
-        checks::fixed_bullet(&schedule, base, 10, "semiannual");
-        let flows = schedule
-            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
-            .unwrap();
-        assert_eq!(flows.len(), 12);
-        for (row, flow) in flows.iter().zip(schedule.get_flows()) {
-            assert_eq!(*row, (flow.get_date(), flow.get_amount()));
-        }
-        // ACT/365F and log-linear interpolation on the independent semiannual rows.
-        let expected = 1_053_510.811_369_351;
-        let preflight =
-            finstack_quant_core::cashflow::npv(disc.as_ref(), base, &flows, false).unwrap();
-        assert_eq!(preflight.currency(), Currency::USD);
-        checks::close(preflight.amount(), expected, 1e-6);
-        drop(flows);
-        b.iter(|| {
-            let flows = black_box(&schedule)
-                .get_settlements(finstack_quant_core::dates::Date::MIN, true)
-                .expect("valid dated cash extraction");
-            black_box(
-                finstack_quant_core::cashflow::npv(
-                    black_box(disc.as_ref()),
-                    black_box(base),
-                    black_box(&flows),
-                    black_box(false),
+    for years in [5i32, 10, 30] {
+        let rows = (2 * years + 2) as usize;
+        group.throughput(Throughput::Elements(rows as u64));
+        group.bench_function(format!("{years}y_semiannual_{rows}rows_curve25"), |b| {
+            let base = base_date();
+            let market = usd_market::discount_market(base);
+            let disc = market.get_discount("USD-OIS").expect("discount curve");
+            let schedule = fixed_schedule(base, years, Tenor::semi_annual());
+            assert_eq!(
+                schedule.dated_flows().expect("valid dated cash").len(),
+                rows
+            );
+            b.iter(|| {
+                let flows = black_box(&schedule)
+                    .dated_flows()
+                    .expect("valid dated cash extraction");
+                black_box(
+                    finstack_quant_core::cashflow::npv(
+                        black_box(disc.as_ref()),
+                        black_box(base),
+                        black_box(&flows),
+                        black_box(false),
+                    )
+                    .expect("valid extracted-cash NPV"),
                 )
-                .expect("valid extracted-cash NPV"),
-            )
+            });
         });
-    });
+    }
     group.finish();
 }
 
 fn bench_merge_schedules(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_clone_and_merge_schedules");
-    group.throughput(Throughput::Elements(240));
-    group.bench_function("20schedules_240rows", |b| {
-        let base = fixtures::base_date();
-        let schedules: Vec<_> = (0..20)
-            .map(|_| fixtures::make_fixed_schedule(base, 5, Tenor::semi_annual()))
-            .collect();
-        for schedule in &schedules {
-            checks::fixed_bullet(schedule, base, 10, "semiannual");
-        }
-        let schedules = schedules
-            .into_iter()
-            .map(|s| {
-                let (rows, _, meta) = s.into_parts();
-                CashFlowSchedule::from_flows(rows, None, meta).unwrap()
-            })
-            .collect::<Vec<_>>();
-        let preflight =
-            merge_cashflow_schedules(schedules.clone()).expect("valid schedule fixture");
-        checks::rows(&preflight, 240);
-        assert_eq!(preflight.coupons().count(), 200);
-        assert_eq!(preflight.get_meta().issue_date, Some(base));
-        assert_eq!(
-            preflight.get_meta().maturity,
-            schedules[0].get_meta().maturity
-        );
-        assert_eq!(
-            preflight.get_meta().calendar_ids,
-            vec!["weekends_only".to_string()]
-        );
-        assert!(preflight.get_meta().projected_fixings.is_empty());
-        for input in schedules[0].get_flows() {
-            assert_eq!(
-                preflight
-                    .get_flows()
-                    .iter()
-                    .filter(|row| row.get_date() == input.get_date()
-                        && row.get_kind() == input.get_kind()
-                        && row.get_amount() == input.get_amount())
-                    .count(),
-                20
-            );
-        }
-        drop(preflight);
-        b.iter(|| {
-            black_box(
-                merge_cashflow_schedules(black_box(schedules.clone()))
+    for count in [5usize, 20, 100] {
+        let rows = 12 * count;
+        let notional = 1_000_000.0 * count as f64;
+        group.throughput(Throughput::Elements(rows as u64));
+        group.bench_function(format!("{count}schedules_{rows}rows"), |b| {
+            let schedules: Vec<_> = (0..count)
+                .map(|_| fixed_schedule(base_date(), 5, Tenor::semi_annual()))
+                .collect();
+            for schedule in &schedules {
+                require_rows(schedule, 12);
+            }
+            b.iter(|| {
+                black_box(
+                    merge_cashflow_schedules(
+                        black_box(schedules.clone()),
+                        Notional::par(black_box(notional), black_box(Currency::USD))
+                            .expect("valid merged notional"),
+                        black_box(DayCount::Act365F),
+                    )
                     .expect("valid schedule fixture"),
-            )
+                )
+            });
         });
-    });
+    }
     group.finish();
+}
+
+/// Legs that vary in currency, calendar, issue, tenor, frequency, rate and
+/// size; a third amortize and a third pay a fee.
+fn heterogeneous_multicurrency_schedules(base: Date, count: usize) -> Vec<CashFlowSchedule> {
+    const CURRENCIES: [Currency; 4] = [Currency::USD, Currency::EUR, Currency::GBP, Currency::JPY];
+    const CALENDARS: [&str; 4] = ["usny", "target2", "gblo", "jpto"];
+
+    (0..count)
+        .map(|i| {
+            let ccy = CURRENCIES[i % 4];
+            let cal = CALENDARS[i % 4];
+            let issue = base + time::Duration::days((i % 7) as i64 * 15);
+            let maturity = maturity_of(issue, 3 + (i % 5) as i32);
+            let (frequency, day_count) = if i % 2 == 0 {
+                (Tenor::quarterly(), DayCount::Act360)
+            } else {
+                (Tenor::semi_annual(), DayCount::Act365F)
+            };
+            let principal = Money::new(500_000.0 + (i % 5) as f64 * 250_000.0, ccy)
+                .expect("valid leg principal");
+            let mut builder = CashFlowSchedule::builder();
+            let _ = builder
+                .principal(principal, issue, maturity)
+                .fixed_cf(FixedCouponSpec {
+                    coupon_type: CouponType::Cash,
+                    rate: dec!(0.03) + Decimal::new((i % 9) as i64 * 25, 4),
+                    schedule: ScheduleParams {
+                        calendar_id: cal.into(),
+                        ..schedule_params(frequency, day_count)
+                    },
+                });
+            if i % 3 == 1 {
+                let _ = builder.amortization(AmortizationSpec::LinearTo {
+                    final_notional: Money::zero(ccy),
+                });
+            } else if i % 3 == 2 {
+                let _ = builder.fee(FeeSpec::PeriodicBp {
+                    base: FeeBase::Drawn,
+                    bp: dec!(25),
+                    frequency,
+                    day_count: DayCount::Act360,
+                    business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: cal.to_string(),
+                    stub: StubKind::None,
+                    accrual_basis: FeeAccrualBasis::PointInTime,
+                });
+            }
+            let built = builder.build(None, None).expect("valid heterogeneous leg");
+            let mut meta = built.get_meta().clone();
+            meta.untracked_principal = true;
+            if i % 3 == 0 {
+                meta.representation = CashflowRepresentation::Projected;
+            }
+            let notional = built.get_notional().clone();
+            let dc = built.get_day_count();
+            CashFlowSchedule::from_flows(built.into_flows(), notional, dc, meta)
+                .expect("valid untracked multi-currency leg")
+        })
+        .collect()
 }
 
 fn bench_merge_schedules_heterogeneous(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_merge_schedules_heterogeneous");
-    // Offline row inventory by USD, EUR, GBP and JPY, including principal and fees.
-    for (count, expected_rows, [usd, eur, gbp, jpy]) in [
+    // Input rows in total and in USD, EUR, GBP and JPY.
+    for (count, rows, [usd, eur, gbp, jpy]) in [
         (20usize, 529usize, [176, 94, 169, 90]),
-        (100usize, 2663usize, [866, 457, 890, 450]),
+        (100, 2_663, [866, 457, 890, 450]),
+        (500, 13_329, [4_376, 2_294, 4_369, 2_290]),
     ] {
-        group.throughput(Throughput::Elements(expected_rows as u64));
+        group.throughput(Throughput::Elements(rows as u64));
         group.bench_with_input(BenchmarkId::from_parameter(count), &count, |b, &count| {
-            let base = fixtures::base_date();
-            let schedules = fixtures::make_heterogeneous_multicurrency_schedules(base, count);
+            let schedules = heterogeneous_multicurrency_schedules(base_date(), count);
             let expected_by_ccy = BTreeMap::from([
                 (Currency::USD, usd),
                 (Currency::EUR, eur),
@@ -341,35 +384,6 @@ fn bench_merge_schedules_heterogeneous(c: &mut Criterion) {
                     *expected
                 );
             }
-            let preflight =
-                merge_cashflow_schedules(schedules.clone()).expect("valid heterogeneous merge");
-            preflight.validate().expect("valid merged schedule");
-            assert_eq!(preflight.get_flows().len(), expected_rows);
-            assert!(
-                preflight
-                    .get_flows()
-                    .windows(2)
-                    .all(|w| w[0].get_date() <= w[1].get_date())
-            );
-            assert!(preflight.get_opening().is_none());
-            assert_eq!(
-                preflight.get_meta().representation,
-                CashflowRepresentation::Contractual
-            );
-            assert_eq!(preflight.get_meta().calendar_ids, Vec::<String>::new());
-            assert_eq!(preflight.get_meta().issue_date, None);
-            assert_eq!(preflight.get_meta().maturity, None);
-            for (currency, expected) in expected_by_ccy {
-                assert_eq!(
-                    preflight
-                        .get_flows()
-                        .iter()
-                        .filter(|row| row.get_amount().currency() == currency)
-                        .count(),
-                    expected
-                );
-            }
-            drop(preflight);
 
             b.iter_batched(
                 || schedules.clone(),
@@ -386,38 +400,34 @@ fn bench_merge_schedules_heterogeneous(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_outstanding_by_date(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cashflow_outstanding_by_date");
-    group.throughput(Throughput::Elements(40));
-    group.bench_function("40", |b| {
-        let base = fixtures::base_date();
-        let schedule = fixtures::make_amortizing_schedule(base, 40);
-        checks::amortization_path(&schedule, 40);
-        b.iter(|| {
-            black_box(
-                black_box(&schedule)
-                    .outstanding_by_date()
-                    .expect("valid balance replay"),
+/// Monthly repayments whose amounts carry 4, 6 or 8 significant decimals.
+fn fractional_repayments(base: Date, n: usize) -> Vec<(Date, Money)> {
+    const TAILS: [i64; 4] = [1, 3, 7, 9];
+    (0..n)
+        .map(|i| {
+            let date = base
+                .add_months((i + 1) as i32)
+                .expect("valid repayment date");
+            let scale = [4_u32, 6, 8][i % 3];
+            let unit = 10_i64.pow(scale);
+            let fraction = ((i as i64 * 1_373 + 17) % (unit / 10)) * 10 + TAILS[i % 4];
+            let mantissa = (1_500 + (i as i64) * 7) * unit + fraction;
+            (
+                date,
+                Money::from_decimal(Decimal::new(mantissa, scale), Currency::USD),
             )
-        });
-    });
-    group.finish();
+        })
+        .collect()
 }
 
 fn bench_repayment_life(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_repayment_life");
     group.throughput(Throughput::Elements(40));
     group.bench_function("40", |b| {
-        let base = fixtures::base_date();
-        let schedule = fixtures::make_amortizing_schedule(base, 40);
-        checks::amortization_path(&schedule, 40);
-        let repayments = schedule
-            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
-            .expect("amortization cash");
-        let life = repayment_life(repayments.iter().copied(), base, Currency::USD, false)
-            .expect("valid repayments")
-            .expect("eligible repayments");
-        checks::close(life, 5.054_794_520_547_945, 1e-12);
+        let base = base_date();
+        let schedule = schedules::installment_schedule(base, 40);
+        let repayments = schedule.dated_flows().expect("installment cash");
+        assert_eq!(repayments.len(), 40);
         b.iter(|| {
             black_box(
                 repayment_life(
@@ -434,8 +444,8 @@ fn bench_repayment_life(c: &mut Criterion) {
     for n in [40usize, 120, 360] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::new("fractional", n), &n, |b, &n| {
-            let base = fixtures::base_date();
-            let repayments = fixtures::make_fractional_repayments(base, n);
+            let base = base_date();
+            let repayments = fractional_repayments(base, n);
             assert_eq!(repayments.len(), n);
             for (date, amount) in &repayments {
                 assert!(*date > base);
@@ -443,17 +453,6 @@ fn bench_repayment_life(c: &mut Criterion) {
                 assert!(amount.amount_decimal().scale() >= 4);
                 assert_ne!(amount.amount_decimal().mantissa() % 10, 0);
             }
-            let life = repayment_life(repayments.iter().copied(), base, Currency::USD, false)
-                .expect("valid fractional repayments")
-                .expect("non-empty fractional repayments");
-            // Principal-weighted ACT/365F from the unrounded decimal inputs.
-            let reference = match n {
-                40 => 1.753_854_799_013_145,
-                120 => 5.407_659_925_643_516,
-                360 => 17.335_890_512_891_552,
-                _ => unreachable!(),
-            };
-            checks::close(life, reference, 1e-11);
             b.iter(|| {
                 black_box(
                     repayment_life(
@@ -470,230 +469,198 @@ fn bench_repayment_life(c: &mut Criterion) {
     group.finish();
 }
 
+fn amortizing_loan(base: Date, years: i32, payment_lag_days: i32) -> CashFlowSchedule {
+    schedules::amortizing_monthly_schedule(
+        base,
+        12 * years,
+        PrincipalExchange::InitialAndFinal,
+        payment_lag_days,
+    )
+}
+
+/// The rows of a monthly amortizing loan, out of date order.
+fn shuffled_loan_flows(base: Date, years: i32, rows: usize) -> Vec<CashFlow> {
+    let schedule = amortizing_loan(base, years, 0);
+    let flows = schedule.get_flows();
+    assert_eq!(flows.len(), rows);
+    let shuffled: Vec<_> = (0..rows).map(|i| flows[(i * 257) % rows].clone()).collect();
+    assert!(
+        !shuffled
+            .windows(2)
+            .all(|w| w[0].get_date() <= w[1].get_date())
+    );
+    shuffled
+}
+
+fn loan_meta(base: Date, years: i32) -> CashFlowMeta {
+    CashFlowMeta {
+        issue_date: Some(base),
+        maturity: Some(maturity_of(base, years)),
+        calendar_ids: vec!["weekends_only".to_string()],
+        ..Default::default()
+    }
+}
+
 fn bench_schedule_lifecycle(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_schedule_lifecycle");
 
-    group.throughput(Throughput::Elements(721));
-    group.bench_function("validate_30y_m_721rows", |b| {
-        let base = fixtures::base_date();
-        let schedule = fixtures::make_amortizing_monthly_schedule(
-            base,
-            360,
-            PrincipalExchange::InitialAndFinal,
-            0,
-        );
-        schedule.validate().expect("valid 30Y monthly schedule");
-        assert_eq!(schedule.get_flows().len(), 721);
-        b.iter(|| {
-            black_box(
+    for years in [5i32, 10, 30] {
+        let months = (12 * years) as usize;
+        let rows = 2 * months + 1;
+
+        group.throughput(Throughput::Elements(rows as u64));
+        group.bench_function(format!("validate_{years}y_m_{rows}rows"), |b| {
+            let schedule = amortizing_loan(base_date(), years, 0);
+            schedule.validate().expect("valid monthly schedule");
+            assert_eq!(schedule.get_flows().len(), rows);
+            b.iter(|| {
                 black_box(&schedule)
                     .validate()
-                    .expect("valid 30Y monthly schedule"),
-            )
+                    .expect("valid monthly schedule")
+            });
         });
-    });
 
-    group.throughput(Throughput::Elements(158));
-    group.bench_function("get_settlements_10y_m_pik_158rows", |b| {
-        let base = fixtures::base_date();
-        let maturity = fixtures::maturity_of(base, 10);
-        let split_steps = [
-            (base.add_months(24).expect("2y split"), CouponType::Pik),
-            (
-                base.add_months(60).expect("5y split"),
-                CouponType::split(dec!(0.5)).expect("cash share"),
-            ),
-            (maturity, CouponType::Cash),
-        ];
-        let schedule = CashFlowSchedule::builder()
-            .principal(
-                Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-                base,
-                base,
-                maturity,
-            )
-            .expect("valid principal")
-            .principal_exchange(
-                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
-            )
-            .expect("valid principal exchange")
-            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
-            .expect("valid amortization")
-            .fixed_cf(FixedCouponSpec {
-                coupon_type: CouponType::Cash,
-                rate: dec!(0.08),
-                schedule: ScheduleParams::new(
-                    finstack_quant_cashflows::builder::ScheduleParamsInput {
-                        frequency: Tenor::monthly(),
-                        day_count: DayCount::Act365F,
-                        business_day_convention: BusinessDayConvention::Unadjusted,
-                        calendar_id: Some("weekends_only".into()),
-                        stub: StubKind::None,
-                        grid: finstack_quant_core::dates::GridMode::Natural,
-                        payment_lag_days: 0,
-                        adjust_accrual_dates: false,
-                    },
-                )
-                .expect("valid schedule conventions"),
-            })
-            .expect("valid fixed cf")
-            .payment_splits_until(&split_steps)
-            .expect("valid payment split program")
-            .build(None, None)
-            .expect("valid 10Y monthly PIK/split schedule");
-        assert_eq!(schedule.get_flows().len(), 158);
-        let dated = schedule
-            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
-            .expect("valid dated flows");
-        assert_eq!(dated.len(), 98);
-        let expected: Vec<(Date, f64)> =
-            serde_json::from_str(include_str!("data/pik_monthly.json")).unwrap();
-        assert_eq!(dated.len(), expected.len());
-        for ((date, amount), (expected_date, cash)) in dated.iter().zip(expected) {
-            assert_eq!(*date, expected_date);
-            assert_eq!(amount.currency(), Currency::USD);
-            checks::close(amount.amount(), cash, 1e-7);
-        }
-        drop(dated);
-        b.iter(|| {
-            black_box(
-                black_box(&schedule)
-                    .get_settlements(finstack_quant_core::dates::Date::MIN, true)
-                    .expect("valid dated flows"),
-            )
-        });
-    });
-
-    group.throughput(Throughput::Elements(360));
-    group.bench_function("outstanding_at_dates_30y_m_360q", |b| {
-        let base = fixtures::base_date();
-        let schedule = fixtures::make_amortizing_monthly_schedule(
-            base,
-            360,
-            PrincipalExchange::InitialAndFinal,
-            0,
-        );
-        let query_dates: Vec<Date> = (0..360)
-            .map(|i| {
-                base.add_months(i as i32).expect("valid query month") + time::Duration::days(10)
-            })
-            .collect();
-        assert!(query_dates.windows(2).all(|w| w[0] < w[1]));
-        let balances = schedule
-            .outstanding_at_dates(&query_dates)
-            .expect("valid balance snapshots");
-        assert_eq!(balances.len(), 360);
-        checks::close(balances[0].amount(), 1_000_000.0, 1e-6);
-        assert!(balances.windows(2).all(|w| w[0].amount() >= w[1].amount()));
-        checks::close(balances[359].amount(), 2_777.777_777_777_778, 1e-4);
-        drop(balances);
-        b.iter(|| {
-            black_box(
-                black_box(&schedule)
-                    .outstanding_at_dates(black_box(&query_dates))
-                    .expect("valid balance snapshots"),
-            )
-        });
-    });
-
-    group.throughput(Throughput::Elements(721));
-    group.bench_function("complete_schedule_seasoned_30y_m", |b| {
-        let base = fixtures::base_date();
-        let raw = fixtures::make_amortizing_monthly_schedule(
-            base,
-            360,
-            PrincipalExchange::InitialAndFinal,
-            2,
-        );
-        assert_eq!(raw.get_flows().len(), 721);
-        let as_of = Date::from_calendar_date(2040, Month::January, 16).expect("valid as_of date");
-        let market = MarketContext::new();
-        let preflight_source = PrebuiltScheduleSource::new(raw.clone());
-        let complete = preflight_source
-            .cashflow_schedule(&market, as_of)
-            .expect("valid complete seasoned schedule");
-        complete
-            .validate()
-            .expect("valid complete seasoned schedule");
-        assert_eq!(complete.get_flows(), raw.get_flows());
-        assert_eq!(complete.get_opening(), raw.get_opening());
-        checks::close(
-            complete
-                .outstanding_by_date()
-                .expect("valid complete balances")
-                .last()
-                .expect("final complete balance")
-                .1
-                .amount(),
-            0.0,
-            1e-6,
-        );
-        drop((complete, preflight_source));
-        b.iter_batched(
-            || PrebuiltScheduleSource::new(raw.clone()),
-            |source| {
+        group.throughput(Throughput::Elements(months as u64));
+        group.bench_function(format!("outstanding_at_dates_{years}y_m_{months}q"), |b| {
+            let base = base_date();
+            let schedule = amortizing_loan(base, years, 0);
+            let query_dates: Vec<Date> = (0..12 * years)
+                .map(|i| base.add_months(i).expect("valid query month") + time::Duration::days(10))
+                .collect();
+            assert!(query_dates.windows(2).all(|w| w[0] < w[1]));
+            let balances = schedule
+                .outstanding_at_dates(&query_dates)
+                .expect("valid balance snapshots");
+            assert_eq!(balances.len(), months);
+            drop(balances);
+            b.iter(|| {
                 black_box(
-                    black_box(&source)
-                        .cashflow_schedule(black_box(&market), black_box(as_of))
-                        .expect("valid complete seasoned schedule"),
+                    black_box(&schedule)
+                        .outstanding_at_dates(black_box(&query_dates))
+                        .expect("valid balance snapshots"),
                 )
-            },
-            BatchSize::LargeInput,
-        );
-    });
+            });
+        });
 
-    group.throughput(Throughput::Elements(721));
-    group.bench_function("from_flows_721rows", |b| {
-        let base = fixtures::base_date();
-        let schedule = fixtures::make_amortizing_monthly_schedule(
-            base,
-            360,
-            PrincipalExchange::InitialAndFinal,
-            0,
-        );
-        let canonical_flows = schedule.get_flows().to_vec();
-        assert_eq!(canonical_flows.len(), 721);
-        let shuffled_flows: Vec<_> = (0..721)
-            .map(|i| canonical_flows[(i * 257) % 721].clone())
-            .collect();
-        assert!(
-            !shuffled_flows
-                .windows(2)
-                .all(|w| w[0].get_date() <= w[1].get_date())
-        );
-        let opening = schedule.get_opening().copied();
-        let meta = schedule.get_meta().clone();
-        let rebuilt = CashFlowSchedule::from_flows(shuffled_flows.clone(), opening, meta.clone())
-            .expect("valid from_flows");
-        rebuilt.validate().expect("valid rebuilt schedule");
-        assert_eq!(rebuilt.get_flows(), canonical_flows.as_slice());
-        checks::close(
-            rebuilt
-                .outstanding_by_date()
-                .expect("valid rebuilt balances")
-                .last()
-                .expect("final rebuilt balance")
-                .1
-                .amount(),
-            0.0,
-            1e-6,
-        );
-        drop((rebuilt, canonical_flows, schedule));
-        b.iter_batched(
-            || (shuffled_flows.clone(), opening, meta.clone()),
-            |(flows, opening, meta)| {
+        group.throughput(Throughput::Elements(rows as u64));
+        group.bench_function(format!("balances_by_flow_{years}y_m_{rows}rows"), |b| {
+            let schedule = amortizing_loan(base_date(), years, 0);
+            let balances = schedule
+                .balances_by_flow()
+                .expect("valid per-flow balances");
+            assert_eq!(balances.len(), rows);
+            assert!(balances.iter().all(Option::is_some));
+            drop(balances);
+            b.iter(|| {
                 black_box(
-                    CashFlowSchedule::from_flows(
-                        black_box(flows),
-                        black_box(opening),
-                        black_box(meta),
+                    black_box(&schedule)
+                        .balances_by_flow()
+                        .expect("valid per-flow balances"),
+                )
+            });
+        });
+
+        group.bench_function(format!("normalize_public_seasoned_{years}y_m"), |b| {
+            let base = base_date();
+            let raw = amortizing_loan(base, years, 2);
+            assert_eq!(raw.get_flows().len(), rows);
+            // Half-way, while the last coupon is still waiting out its payment lag.
+            let as_of =
+                base.add_months(6 * years).expect("valid mid-life month") + time::Duration::DAY;
+            let market = MarketContext::new();
+            let normalized = PrebuiltScheduleSource::new(raw.clone())
+                .cashflow_schedule(&market, as_of)
+                .expect("valid normalized seasoned schedule");
+            assert_eq!(normalized.get_flows().len(), months + 2);
+            drop(normalized);
+            b.iter_batched(
+                || PrebuiltScheduleSource::new(raw.clone()),
+                |source| {
+                    black_box(
+                        black_box(&source)
+                            .cashflow_schedule(black_box(&market), black_box(as_of))
+                            .expect("valid normalized seasoned schedule"),
                     )
-                    .expect("valid from_flows"),
+                },
+                BatchSize::LargeInput,
+            );
+        });
+
+        group.bench_function(format!("schedule_from_classified_flows_{rows}rows"), |b| {
+            let base = base_date();
+            let shuffled_flows = shuffled_loan_flows(base, years, rows);
+            let opts = ScheduleBuildOpts {
+                notional_hint: Some(usd(1_000_000.0)),
+                meta: loan_meta(base, years),
+            };
+            b.iter_batched(
+                || (shuffled_flows.clone(), opts.clone()),
+                |(flows, opts)| {
+                    black_box(
+                        schedule_from_classified_flows(
+                            black_box(flows),
+                            black_box(DayCount::Act365F),
+                            black_box(opts),
+                        )
+                        .expect("valid schedule_from_classified_flows"),
+                    )
+                },
+                BatchSize::LargeInput,
+            );
+        });
+
+        group.bench_function(format!("from_flows_{rows}rows"), |b| {
+            let base = base_date();
+            let shuffled_flows = shuffled_loan_flows(base, years, rows);
+            let notional = Notional::par(1_000_000.0, Currency::USD).expect("valid notional");
+            let meta = loan_meta(base, years);
+            b.iter_batched(
+                || (shuffled_flows.clone(), notional.clone(), meta.clone()),
+                |(flows, notional, meta)| {
+                    black_box(
+                        CashFlowSchedule::from_flows(
+                            black_box(flows),
+                            black_box(notional),
+                            black_box(DayCount::Act365F),
+                            black_box(meta),
+                        )
+                        .expect("valid from_flows"),
+                    )
+                },
+                BatchSize::LargeInput,
+            );
+        });
+    }
+
+    for years in [5i32, 10, 15] {
+        let pik_months = 12 * years / 5;
+        let rows = (18 * years - pik_months + 2) as usize;
+        group.throughput(Throughput::Elements(rows as u64));
+        group.bench_function(format!("dated_flows_{years}y_m_pik_{rows}rows"), |b| {
+            let base = base_date();
+            let schedule = CashFlowSchedule::builder()
+                .principal(usd(1_000_000.0), base, maturity_of(base, years))
+                .fixed_cf(FixedCouponSpec {
+                    coupon_type: CouponType::Cash,
+                    rate: dec!(0.08),
+                    schedule: ScheduleParams {
+                        business_day_convention: BusinessDayConvention::Unadjusted,
+                        ..schedule_params(Tenor::monthly(), DayCount::Act365F)
+                    },
+                })
+                .payment_split_program(&pik_split_steps(base, years))
+                .build(None, None)
+                .expect("valid monthly PIK/split schedule");
+            assert_eq!(schedule.get_flows().len(), rows);
+            b.iter(|| {
+                black_box(
+                    black_box(&schedule)
+                        .dated_flows()
+                        .expect("valid dated flows"),
                 )
-            },
-            BatchSize::LargeInput,
-        );
-    });
+            });
+        });
+    }
 
     group.finish();
 }
@@ -701,1057 +668,532 @@ fn bench_schedule_lifecycle(c: &mut Criterion) {
 fn bench_build_periods(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_build_periods");
 
-    group.throughput(Throughput::Elements(21));
-    group.bench_function("imm_short_front_5y", |b| {
-        let start = Date::from_calendar_date(2025, Month::January, 15).expect("valid start");
-        let end = Date::from_calendar_date(2030, Month::March, 20).expect("valid IMM end");
-        let params = BuildPeriodsParams {
-            start,
-            end,
-            frequency: Tenor::quarterly(),
-            stub: StubKind::ShortFront,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some("usny"),
-            grid: finstack_quant_core::dates::GridMode::QuarterlyImm,
-            day_count: DayCount::Act360,
-            payment_lag_days: 2,
-            end_is_termination_date: Some(true),
-            fixing_calendar_id: Some("usny"),
-            reset_lag_days: Some(2),
-            adjust_accrual_dates: true,
-        };
-        let preflight = build_periods(params).expect("valid IMM short-front periods");
-        assert_eq!(preflight.len(), 21);
-        assert_eq!(preflight[0].get_unadjusted_start(), start);
-        assert_eq!(
-            preflight[0].get_unadjusted_end(),
-            Date::from_calendar_date(2025, Month::March, 19).expect("valid IMM date")
-        );
-        assert_eq!(
-            preflight.last().expect("last period").get_unadjusted_end(),
-            end
-        );
-        assert!(
-            preflight
-                .iter()
-                .all(|p| p.get_reset_date().is_some() && p.get_accrual_year_fraction() > 0.0)
-        );
-        drop(preflight);
-        b.iter(|| black_box(build_periods(black_box(params)).expect("valid IMM short-front")));
-    });
-
-    group.throughput(Throughput::Elements(120));
-    group.bench_function("imm_long_front_30y", |b| {
-        let start = Date::from_calendar_date(2025, Month::January, 15).expect("valid start");
-        let end = Date::from_calendar_date(2055, Month::March, 17).expect("valid IMM end");
-        let params = BuildPeriodsParams {
-            start,
-            end,
-            frequency: Tenor::quarterly(),
-            stub: StubKind::LongFront,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some("usny"),
-            grid: finstack_quant_core::dates::GridMode::QuarterlyImm,
-            day_count: DayCount::Act360,
-            payment_lag_days: 2,
-            end_is_termination_date: Some(true),
-            fixing_calendar_id: Some("usny"),
-            reset_lag_days: Some(2),
-            adjust_accrual_dates: true,
-        };
-        let preflight = build_periods(params).expect("valid IMM long-front periods");
-        assert_eq!(preflight.len(), 120);
-        assert_eq!(preflight[0].get_unadjusted_start(), start);
-        assert_eq!(
-            preflight[0].get_unadjusted_end(),
-            Date::from_calendar_date(2025, Month::June, 18).expect("valid IMM date")
-        );
-        assert_eq!(
-            preflight.last().expect("last period").get_unadjusted_end(),
-            end
-        );
-        assert!(
-            preflight
-                .iter()
-                .all(|p| p.get_reset_date().is_some() && p.get_accrual_year_fraction() > 0.0)
-        );
-        drop(preflight);
-        b.iter(|| black_box(build_periods(black_box(params)).expect("valid IMM long-front")));
-    });
-
-    group.throughput(Throughput::Elements(21));
-    group.bench_function("eom_short_back_5y", |b| {
-        let start = Date::from_calendar_date(2025, Month::January, 31).expect("valid EOM start");
-        let end = Date::from_calendar_date(2030, Month::March, 15).expect("valid off-EOM end");
-        let params = BuildPeriodsParams {
-            start,
-            end,
-            frequency: Tenor::quarterly(),
-            stub: StubKind::ShortBack,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some("usny"),
-            grid: finstack_quant_core::dates::GridMode::EndOfMonth,
-            day_count: DayCount::ActActIsma,
-            payment_lag_days: 0,
-            end_is_termination_date: Some(true),
-            fixing_calendar_id: None,
-            reset_lag_days: None,
-            adjust_accrual_dates: false,
-        };
-        let preflight = build_periods(params).expect("valid EOM short-back periods");
-        assert_eq!(preflight.len(), 21);
-        let last = preflight.last().expect("last period");
-        assert_eq!(
-            last.get_unadjusted_start(),
-            Date::from_calendar_date(2030, Month::January, 31).expect("valid EOM date")
-        );
-        assert_eq!(last.get_unadjusted_end(), end);
-        assert!(last.get_accrual_year_fraction() < 0.25);
-        drop(preflight);
-        b.iter(|| black_box(build_periods(black_box(params)).expect("valid EOM short-back")));
-    });
-
-    group.throughput(Throughput::Elements(120));
-    group.bench_function("eom_long_back_30y", |b| {
-        let start = Date::from_calendar_date(2025, Month::January, 31).expect("valid EOM start");
-        let end = Date::from_calendar_date(2055, Month::March, 15).expect("valid off-EOM end");
-        let params = BuildPeriodsParams {
-            start,
-            end,
-            frequency: Tenor::quarterly(),
-            stub: StubKind::LongBack,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some("usny"),
-            grid: finstack_quant_core::dates::GridMode::EndOfMonth,
-            day_count: DayCount::ActActIsma,
-            payment_lag_days: 0,
-            end_is_termination_date: Some(true),
-            fixing_calendar_id: None,
-            reset_lag_days: None,
-            adjust_accrual_dates: false,
-        };
-        let preflight = build_periods(params).expect("valid EOM long-back periods");
-        assert_eq!(preflight.len(), 120);
-        let last = preflight.last().expect("last period");
-        assert_eq!(
-            last.get_unadjusted_start(),
-            Date::from_calendar_date(2054, Month::October, 31).expect("valid EOM date")
-        );
-        assert_eq!(last.get_unadjusted_end(), end);
-        assert!(last.get_accrual_year_fraction() > 0.25);
-        drop(preflight);
-        b.iter(|| black_box(build_periods(black_box(params)).expect("valid EOM long-back")));
-    });
+    for (label, stub, imm) in [
+        ("imm_short_front", StubKind::ShortFront, true),
+        ("imm_long_front", StubKind::LongFront, true),
+        ("eom_short_back", StubKind::ShortBack, false),
+        ("eom_long_back", StubKind::LongBack, false),
+    ] {
+        for years in [5i32, 10, 30] {
+            let is_short = matches!(stub, StubKind::ShortFront | StubKind::ShortBack);
+            let n_periods = (4 * years) as usize + usize::from(is_short);
+            group.throughput(Throughput::Elements(n_periods as u64));
+            group.bench_function(format!("{label}_{years}y"), |b| {
+                let regular = BuildPeriodsParams {
+                    start: date(2025, Month::January, 31),
+                    end: date(2025 + years, Month::March, 15),
+                    frequency: Tenor::quarterly(),
+                    stub,
+                    business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: "usny",
+                    end_of_month: true,
+                    day_count: DayCount::ActActIsma,
+                    payment_lag_days: 0,
+                    reset_lag_days: None,
+                    adjust_accrual_dates: false,
+                    roll_rule: RollRule::None,
+                };
+                let params = if imm {
+                    BuildPeriodsParams {
+                        start: base_date(),
+                        end: third_wednesday(Month::March, 2025 + years).expect("valid IMM end"),
+                        end_of_month: false,
+                        day_count: DayCount::Act360,
+                        payment_lag_days: 2,
+                        reset_lag_days: Some(2),
+                        adjust_accrual_dates: true,
+                        roll_rule: RollRule::Imm,
+                        ..regular
+                    }
+                } else {
+                    regular
+                };
+                assert_eq!(
+                    build_periods(params).expect("valid stub periods").len(),
+                    n_periods
+                );
+                b.iter(|| black_box(build_periods(black_box(params)).expect("valid stub periods")));
+            });
+        }
+    }
 
     group.finish();
 }
 
 fn bench_build_floating(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_build_floating");
-    group.throughput(Throughput::Elements(20));
-    group.bench_function("term_5y_q", |b| {
-        let base = fixtures::base_date();
-        let market = fixtures::make_forward_market(base);
-        checks::floating_bullet(
-            &fixtures::build_floating_term(base, 5, &market),
-            base,
-            20,
-            None,
-        );
-        b.iter(|| {
-            black_box(fixtures::build_floating_term(
-                black_box(base),
-                black_box(5),
-                black_box(&market),
-            ))
+    for years in [5i32, 10, 30] {
+        let coupons = (4 * years) as usize;
+        group.throughput(Throughput::Elements(coupons as u64));
+        group.bench_function(format!("overnight_lookback5_{years}y_q_curve25"), |b| {
+            let base = base_date();
+            let market = common::forward_market(base);
+            let method = FloatingLegCompounding::CompoundedInArrears { lookback_days: 5 };
+            require_rows(
+                &schedules::overnight_schedule(base, years, method, &market),
+                coupons + 2,
+            );
+            b.iter(|| {
+                black_box(schedules::overnight_schedule(
+                    black_box(base),
+                    black_box(years),
+                    black_box(method),
+                    black_box(&market),
+                ))
+            });
         });
-    });
-    for (label, lookback_days) in [
-        ("overnight_arrears_5y_q", 0),
-        ("overnight_lookback5_5y_q", 5),
-    ] {
-        group.bench_with_input(
-            BenchmarkId::from_parameter(label),
-            &lookback_days,
-            |b, &lookback_days| {
-                let base = fixtures::base_date();
-                let market = fixtures::make_forward_market(base);
-                let method = FloatingLegCompounding::CompoundedInArrears { lookback_days };
-                let preflight = fixtures::build_overnight(base, 5, method, &market);
-                checks::floating_bullet(&preflight, base, 20, Some(lookback_days));
-                drop(preflight);
-                b.iter(|| {
-                    black_box(fixtures::build_overnight(
-                        black_box(base),
-                        black_box(5),
-                        black_box(method),
-                        black_box(&market),
-                    ))
-                });
-            },
-        );
     }
     group.finish();
 }
 
+/// 6% quarterly loan of USD 1mm repaid under `amort`.
+fn amortizing_schedule(
+    base: Date,
+    years: i32,
+    amort: &AmortizationSpec,
+    fixed: &FixedCouponSpec,
+) -> CashFlowSchedule {
+    CashFlowSchedule::builder()
+        .principal(usd(1_000_000.0), base, maturity_of(base, years))
+        .amortization(amort.clone())
+        .fixed_cf(fixed.clone())
+        .build(None, None)
+        .expect("valid amortizing schedule")
+}
+
+fn bench_build_amortizing(group: &mut BenchmarkGroup<WallTime>) {
+    for years in [5i32, 10, 30] {
+        let coupons = (4 * years) as usize;
+        group.throughput(Throughput::Elements(coupons as u64));
+
+        group.bench_function(format!("amortizing_linear_{years}y_q"), |b| {
+            let base = base_date();
+            let build = |base: Date, years: i32| {
+                CashFlowSchedule::builder()
+                    .principal(usd(1_000_000.0), base, maturity_of(base, years))
+                    .amortization(AmortizationSpec::LinearTo {
+                        final_notional: usd(0.0),
+                    })
+                    .fixed_cf(fixed_spec(Tenor::quarterly()))
+                    .build(None, None)
+                    .expect("valid linear amortization schedule")
+            };
+            let schedule = build(base, years);
+            require_rows(&schedule, 2 * coupons + 1);
+            assert_eq!(schedule.coupons().count(), coupons);
+            assert_eq!(count_kind(&schedule, CFKind::Amortization), coupons);
+            drop(schedule);
+            b.iter(|| black_box(build(black_box(base), black_box(years))));
+        });
+
+        let base = base_date();
+        let maturity = maturity_of(base, years);
+        for (label, repayments, amort) in [
+            (
+                "amortizing_weighted_schedule",
+                coupons,
+                AmortizationSpec::WeightedSchedule {
+                    start: None,
+                    end: None,
+                    weights: (0..coupons).map(|i| [1.0, 2.0, 2.0, 1.0][i % 4]).collect(),
+                    final_notional: Some(usd(200_000.0)),
+                },
+            ),
+            (
+                // Two interest-only years.
+                "amortizing_linear_between",
+                coupons - 8,
+                AmortizationSpec::LinearBetween {
+                    start: base.add_months(24).expect("valid IO end date"),
+                    end: maturity,
+                },
+            ),
+            (
+                // 80% repaid semiannually, the rest at maturity.
+                "amortizing_custom_principal",
+                coupons / 2,
+                AmortizationSpec::CustomPrincipal {
+                    items: (1..=2 * years)
+                        .map(|k| {
+                            (
+                                base.add_months(6 * k).expect("valid repayment date"),
+                                usd(f64::from(800_000 / (2 * years))),
+                            )
+                        })
+                        .collect(),
+                },
+            ),
+        ] {
+            group.bench_function(format!("{label}_{years}y_q"), |b| {
+                let fixed = fixed_spec(Tenor::quarterly());
+                let schedule = amortizing_schedule(base, years, &amort, &fixed);
+                assert_eq!(count_kind(&schedule, CFKind::Amortization), repayments);
+                drop(schedule);
+                b.iter(|| {
+                    black_box(amortizing_schedule(
+                        base,
+                        years,
+                        black_box(&amort),
+                        black_box(&fixed),
+                    ))
+                });
+            });
+        }
+    }
+}
+
+/// Delayed-draw loan with two draws in the first year, one prepayment each
+/// August from the second year, and an undrawn fee on a USD 10mm commitment.
+fn bench_build_ddtl(group: &mut BenchmarkGroup<WallTime>) {
+    let event = |date: Date, amount: f64, kind, application_order| PrincipalEventSpec {
+        date,
+        payment_date: date,
+        delta: usd(amount),
+        settlement_cash: None,
+        kind,
+        cap_to_outstanding: false,
+        application_order,
+    };
+    for years in [3i32, 5, 7] {
+        group.throughput(Throughput::Elements(4 * years as u64));
+        group.bench_function(format!("ddtl_draws_and_prepayments_{years}y_q"), |b| {
+            let base = base_date();
+            let maturity = maturity_of(base, years);
+            let draw_events = [Month::May, Month::November]
+                .map(|month| event(date(2025, month, 15), 3_000_000.0, CFKind::Notional, None));
+            let prepay_events: Vec<_> = (0..years - 2)
+                .zip(
+                    [
+                        PrepaymentApplicationOrder::InverseOrder,
+                        PrepaymentApplicationOrder::ProRata,
+                        PrepaymentApplicationOrder::ForwardOrder,
+                    ]
+                    .into_iter()
+                    .cycle(),
+                )
+                .map(|(i, order)| {
+                    event(
+                        date(2026 + i, Month::August, 15),
+                        -500_000.0,
+                        CFKind::PrePayment,
+                        Some(order),
+                    )
+                })
+                .collect();
+            let fixed = FixedCouponSpec {
+                rate: dec!(0.075),
+                ..fixed_spec(Tenor::quarterly())
+            };
+            let fee = quarterly_fee(
+                FeeBase::Undrawn {
+                    commitment: usd(10_000_000.0),
+                },
+                dec!(50),
+                FeeAccrualBasis::TimeWeightedAverage,
+            );
+            let build = |draws: &[PrincipalEventSpec],
+                         prepays: &[PrincipalEventSpec],
+                         fixed: &FixedCouponSpec,
+                         fee: &FeeSpec| {
+                let mut builder = CashFlowSchedule::builder();
+                let _ = builder
+                    .principal(usd(4_000_000.0), base, maturity)
+                    .amortization(AmortizationSpec::LinearTo {
+                        final_notional: usd(2_000_000.0),
+                    })
+                    .prepayment_application_order(PrepaymentApplicationOrder::InverseOrder)
+                    .fixed_cf(fixed.clone())
+                    .fee(fee.clone());
+                for event in draws {
+                    let _ = builder.add_principal_event(event.clone());
+                }
+                for event in prepays {
+                    let _ = builder.add_principal_event(event.clone());
+                }
+                builder.build(None, None).expect("valid DDTL schedule")
+            };
+            b.iter(|| {
+                black_box(build(
+                    black_box(&draw_events),
+                    black_box(&prepay_events),
+                    black_box(&fixed),
+                    black_box(&fee),
+                ))
+            });
+        });
+    }
+}
+
 fn bench_build_structured(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_build_structured");
+    bench_build_amortizing(&mut group);
+    bench_build_ddtl(&mut group);
 
-    group.throughput(Throughput::Elements(20));
-    group.bench_function("amortizing_linear_5y_q", |b| {
-        let base = fixtures::base_date();
-        let preflight = fixtures::build_amortizing_linear(base, 5);
-        checks::rows(&preflight, 41);
-        checks::fixed_amounts(&preflight, "linear");
-        assert_eq!(preflight.coupons().count(), 20);
-        let principal: Vec<_> = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Amortization)
-            .collect();
-        assert_eq!(principal.len(), 20);
-        for flow in principal {
-            checks::close(flow.get_amount().amount(), 50_000.0, 1e-8);
-        }
-        checks::close(
-            preflight
-                .outstanding_by_date()
-                .unwrap()
-                .last()
-                .expect("final amortization")
-                .1
-                .amount(),
-            0.0,
-            1e-6,
-        );
-        drop(preflight);
-        b.iter(|| {
-            black_box(fixtures::build_amortizing_linear(
-                black_box(base),
-                black_box(5),
-            ))
+    for years in [5i32, 10, 30] {
+        let coupons = (4 * years) as usize;
+        group.throughput(Throughput::Elements(coupons as u64));
+
+        group.bench_function(format!("fixed_plus_periodic_fee_{years}y_q"), |b| {
+            let base = base_date();
+            let build = |base: Date, years: i32| {
+                CashFlowSchedule::builder()
+                    .principal(usd(1_000_000.0), base, maturity_of(base, years))
+                    .fixed_cf(fixed_spec(Tenor::quarterly()))
+                    .fee(quarterly_fee(
+                        FeeBase::Drawn,
+                        dec!(25),
+                        FeeAccrualBasis::default(),
+                    ))
+                    .build(None, None)
+                    .expect("valid fee schedule")
+            };
+            let schedule = build(base, years);
+            require_rows(&schedule, 2 * coupons + 2);
+            assert_eq!(schedule.coupons().count(), coupons);
+            assert_eq!(count_kind(&schedule, CFKind::Fee), coupons);
+            drop(schedule);
+            b.iter(|| black_box(build(black_box(base), black_box(years))));
         });
-    });
 
-    group.throughput(Throughput::Elements(20));
-    group.bench_function("fixed_plus_periodic_fee_5y_q", |b| {
-        let base = fixtures::base_date();
-        let preflight = fixtures::build_fixed_with_periodic_fee(base, 5);
-        checks::rows(&preflight, 42);
-        checks::fixed_amounts(&preflight, "quarterly");
-        assert_eq!(preflight.coupons().count(), 20);
-        let fees: Vec<_> = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Fee)
-            .collect();
-        assert_eq!(fees.len(), 20);
-        let fee_amounts: [f64; 20] = serde_json::from_str(include_str!("data/fees.json")).unwrap();
-        for (fee, amount) in fees.into_iter().zip(fee_amounts) {
-            let accrual = fee.get_accrual().as_ref().expect("fee accrual metadata");
-            assert_eq!(accrual.get_day_count(), DayCount::Act360);
-            checks::close(fee.get_amount().amount(), amount, 1e-7);
-        }
-        drop(preflight);
-        b.iter(|| {
-            black_box(fixtures::build_fixed_with_periodic_fee(
-                black_box(base),
-                black_box(5),
-            ))
+        // 25 bp step every two years.
+        group.bench_function(format!("step_up_{years}y_q"), |b| {
+            let base = base_date();
+            let maturity = maturity_of(base, years);
+            let spec = StepUpCouponSpec {
+                coupon_type: CouponType::Cash,
+                initial_rate: dec!(0.04),
+                step_schedule: (1..=(years - 1) / 2)
+                    .map(|k| {
+                        (
+                            maturity_of(base, 2 * k),
+                            dec!(0.04) + dec!(0.0025) * Decimal::from(k),
+                        )
+                    })
+                    .collect(),
+                schedule: schedule_params(Tenor::quarterly(), DayCount::Act365F),
+            };
+            let build = |spec: &StepUpCouponSpec| {
+                CashFlowSchedule::builder()
+                    .principal(usd(1_000_000.0), base, maturity)
+                    .step_up_cf(spec.clone())
+                    .build(None, None)
+                    .expect("valid step-up schedule")
+            };
+            let schedule = build(&spec);
+            require_rows(&schedule, coupons + 2);
+            assert_eq!(schedule.coupons().count(), coupons);
+            drop(schedule);
+            b.iter(|| black_box(build(black_box(&spec))));
         });
-    });
+    }
 
-    group.throughput(Throughput::Elements(40));
-    group.bench_function("step_up_10y_q", |b| {
-        let base = fixtures::base_date();
-        let maturity = fixtures::maturity_of(base, 10);
-        let spec = StepUpCouponSpec {
-            coupon_type: CouponType::Cash,
-            initial_rate: dec!(0.04),
-            step_schedule: vec![
-                (base.add_months(24).expect("2y step"), dec!(0.05)),
-                (base.add_months(48).expect("4y step"), dec!(0.06)),
-                (base.add_months(72).expect("6y step"), dec!(0.07)),
-                (base.add_months(96).expect("8y step"), dec!(0.08)),
-            ],
-            schedule: fixtures::weekends_params(Tenor::quarterly()),
-        };
-        let build = |spec: &StepUpCouponSpec| {
-            CashFlowSchedule::builder()
-                .principal(
-                    Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
-                    base,
-                    base,
-                    maturity,
-                )
-                .expect("valid principal")
-                .principal_exchange(
-                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
-                )
-                .expect("valid principal exchange")
-                .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
-                .expect("valid amortization")
-                .step_up_cf(spec.clone())
-                .expect("valid step up cf")
-                .build(None, None)
-                .expect("valid step-up schedule")
-        };
-        let preflight = build(&spec);
-        checks::rows(&preflight, 42);
-        assert_eq!(preflight.coupons().count(), 40);
-        let expected_rates = [
-            0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05,
-            0.05, 0.05, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.07, 0.07, 0.07, 0.07,
-            0.07, 0.07, 0.07, 0.07, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08,
-        ];
-        for (coupon, expected) in preflight.coupons().zip(expected_rates) {
-            checks::close(
-                coupon.get_rate().expect("step-up coupon rate"),
-                expected,
-                1e-14,
-            );
-        }
-        drop(preflight);
-        b.iter(|| black_box(build(black_box(&spec))));
-    });
-
-    group.throughput(Throughput::Elements(34));
-    group.bench_function("fixed_to_float_10y", |b| {
-        let base = fixtures::base_date();
-        let switch = fixtures::maturity_of(base, 3);
-        let maturity = fixtures::maturity_of(base, 10);
-        let market = fixtures::make_forward_market(base);
-        let fixed_spec = FixedCouponSpec {
-            coupon_type: CouponType::Cash,
-            rate: dec!(0.055),
-            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-                frequency: Tenor::semi_annual(),
-                day_count: DayCount::Thirty360,
-                business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: Some("weekends_only".into()),
-                stub: StubKind::None,
-                grid: finstack_quant_core::dates::GridMode::Natural,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-            })
-            .expect("valid schedule conventions"),
-        };
-        let floating_spec = fixtures::term_float_spec(Tenor::quarterly());
-        let build = |fixed: &FixedCouponSpec,
-                     floating: &finstack_quant_cashflows::builder::FloatingCouponSpec,
-                     market: &MarketContext| {
-            CashFlowSchedule::builder()
-                .principal(
-                    Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
-                    base,
-                    base,
-                    maturity,
-                )
-                .expect("valid principal")
-                .principal_exchange(
-                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
-                )
-                .expect("valid principal exchange")
-                .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
-                .expect("valid amortization")
-                .fixed_to_float(switch, fixed.clone(), floating.clone())
-                .expect("valid fixed to float")
-                .build(Some(market), Some(fixtures::curve_base(base)))
-                .expect("valid fixed-to-float schedule")
-        };
-        let preflight = build(&fixed_spec, &floating_spec, &market);
-        checks::rows(&preflight, 36);
-        let fixed_count = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Fixed)
-            .count();
-        let float_count = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Floating)
-            .count();
-        let notional_count = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Notional)
-            .count();
-        assert_eq!((fixed_count, float_count, notional_count), (6, 28, 2));
-        assert_eq!(preflight.get_meta().projected_fixings.len(), 28);
-        drop(preflight);
-        b.iter(|| {
-            black_box(build(
-                black_box(&fixed_spec),
-                black_box(&floating_spec),
-                black_box(&market),
-            ))
+    for (years, fixed_years) in [(5i32, 2i32), (10, 3), (30, 10)] {
+        let fixed_coupons = (2 * fixed_years) as usize;
+        let float_coupons = (4 * (years - fixed_years)) as usize;
+        group.throughput(Throughput::Elements((fixed_coupons + float_coupons) as u64));
+        group.bench_function(format!("fixed_to_float_{years}y_curve25"), |b| {
+            let base = base_date();
+            let switch = maturity_of(base, fixed_years);
+            let maturity = maturity_of(base, years);
+            let market = common::forward_market(base);
+            let fixed_spec = FixedCouponSpec {
+                coupon_type: CouponType::Cash,
+                rate: dec!(0.055),
+                schedule: schedule_params(Tenor::semi_annual(), DayCount::Thirty360),
+            };
+            let floating_spec = term_float_spec(Tenor::quarterly());
+            let build =
+                |fixed: &FixedCouponSpec, floating: &FloatingCouponSpec, market: &MarketContext| {
+                    CashFlowSchedule::builder()
+                        .principal(usd(1_000_000.0), base, maturity)
+                        .fixed_to_float(switch, fixed.clone(), floating.clone())
+                        .build(Some(market), Some(curve_base(base)))
+                        .expect("valid fixed-to-float schedule")
+                };
+            let schedule = build(&fixed_spec, &floating_spec, &market);
+            require_rows(&schedule, fixed_coupons + float_coupons + 2);
+            assert_eq!(count_kind(&schedule, CFKind::Fixed), fixed_coupons);
+            assert_eq!(count_kind(&schedule, CFKind::Floating), float_coupons);
+            assert_eq!(count_kind(&schedule, CFKind::Notional), 2);
+            assert_eq!(schedule.get_meta().projected_fixings.len(), float_coupons);
+            drop(schedule);
+            b.iter(|| {
+                black_box(build(
+                    black_box(&fixed_spec),
+                    black_box(&floating_spec),
+                    black_box(&market),
+                ))
+            });
         });
-    });
+    }
 
-    group.throughput(Throughput::Elements(40));
-    group.bench_function("float_margin_steps_10y_q", |b| {
-        let base = fixtures::base_date();
-        let maturity = fixtures::maturity_of(base, 10);
-        let market = fixtures::make_forward_market(base);
-        let base_spec = fixtures::term_float_spec(Tenor::quarterly());
-        let steps = [
-            (time::macros::date!(2026 - 01 - 15), dec!(225)),
-            (time::macros::date!(2027 - 01 - 15), dec!(250)),
-            (time::macros::date!(2028 - 01 - 15), dec!(275)),
-            (time::macros::date!(2029 - 01 - 15), dec!(300)),
-            (time::macros::date!(2030 - 01 - 15), dec!(325)),
-            (time::macros::date!(2031 - 01 - 15), dec!(350)),
-            (time::macros::date!(2032 - 01 - 15), dec!(375)),
-            (time::macros::date!(2033 - 01 - 15), dec!(400)),
-        ];
-        let build = |steps: &[(Date, Decimal)],
-                     base_spec: &finstack_quant_cashflows::builder::FloatingCouponSpec,
-                     market: &MarketContext| {
-            CashFlowSchedule::builder()
-                .principal(
-                    Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
-                    base,
-                    base,
-                    maturity,
-                )
-                .expect("valid principal")
-                .principal_exchange(
-                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
-                )
-                .expect("valid principal exchange")
-                .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
-                .expect("valid amortization")
-                .float_margin_steps(steps, base_spec.clone())
-                .expect("valid float margin steps")
-                .build(Some(market), Some(fixtures::curve_base(base)))
-                .expect("valid float margin steps schedule")
-        };
-        let preflight = build(&steps, &base_spec, &market);
-        checks::rows(&preflight, 42);
-        assert_eq!(preflight.coupons().count(), 40);
-        assert_eq!(preflight.get_meta().projected_fixings.len(), 40);
-        let first_rate = preflight
-            .coupons()
-            .next()
-            .expect("first coupon")
-            .get_rate()
-            .expect("first coupon rate");
-        let last_rate = preflight
-            .coupons()
-            .last()
-            .expect("last coupon")
-            .get_rate()
-            .expect("last coupon rate");
-        checks::close(first_rate, 0.06525407689444579, 1e-10);
-        checks::close(last_rate, 0.08525974473321199, 1e-10);
-        drop(preflight);
-        b.iter(|| {
-            black_box(build(
-                black_box(&steps),
-                black_box(&base_spec),
-                black_box(&market),
-            ))
+    for years in [5i32, 7, 10] {
+        let coupons = (4 * years) as usize;
+        group.throughput(Throughput::Elements(coupons as u64));
+        // 25 bp margin step every year until two years before maturity.
+        group.bench_function(format!("float_margin_steps_{years}y_q_curve25"), |b| {
+            let base = base_date();
+            let maturity = maturity_of(base, years);
+            let market = common::forward_market(base);
+            let base_spec = term_float_spec(Tenor::quarterly());
+            let steps: Vec<(Date, Decimal)> = (1..=years - 2)
+                .map(|k| (maturity_of(base, k), Decimal::from(200 + 25 * k)))
+                .collect();
+            let build = |steps: &[(Date, Decimal)],
+                         base_spec: &FloatingCouponSpec,
+                         market: &MarketContext| {
+                CashFlowSchedule::builder()
+                    .principal(usd(1_000_000.0), base, maturity)
+                    .float_margin_steps(steps, base_spec.clone())
+                    .build(Some(market), Some(curve_base(base)))
+                    .expect("valid float margin steps schedule")
+            };
+            let schedule = build(&steps, &base_spec, &market);
+            require_rows(&schedule, coupons + 2);
+            assert_eq!(schedule.coupons().count(), coupons);
+            assert_eq!(schedule.get_meta().projected_fixings.len(), coupons);
+            drop(schedule);
+            b.iter(|| {
+                black_box(build(
+                    black_box(&steps),
+                    black_box(&base_spec),
+                    black_box(&market),
+                ))
+            });
         });
-    });
+    }
 
-    group.throughput(Throughput::Elements(40));
-    group.bench_function("pik_split_program_10y_q", |b| {
-        let base = fixtures::base_date();
-        let maturity = fixtures::maturity_of(base, 10);
-        let steps = [
-            (base.add_months(24).expect("2y split"), CouponType::Pik),
-            (
-                base.add_months(60).expect("5y split"),
-                CouponType::split(dec!(0.5)).expect("cash share"),
-            ),
-            (maturity, CouponType::Cash),
-        ];
-        let fixed_spec = FixedCouponSpec {
-            coupon_type: CouponType::Cash,
-            rate: dec!(0.09),
-            schedule: fixtures::weekends_params(Tenor::quarterly()),
-        };
-        let build = |spec: &FixedCouponSpec, steps: &[(Date, CouponType)]| {
-            CashFlowSchedule::builder()
-                .principal(
-                    Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
-                    base,
-                    base,
-                    maturity,
-                )
-                .expect("valid principal")
-                .principal_exchange(
-                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
-                )
-                .expect("valid principal exchange")
-                .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
-                .expect("valid amortization")
-                .fixed_cf(spec.clone())
-                .expect("valid fixed cf")
-                .payment_splits_until(steps)
-                .expect("valid payment split program")
-                .build(None, None)
-                .expect("valid PIK/split program schedule")
-        };
-        let preflight = build(&fixed_spec, &steps);
-        checks::rows(&preflight, 54);
-        let pik_flows: Vec<_> = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Pik)
-            .collect();
-        let fixed_flows = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Fixed)
-            .count();
-        assert_eq!(pik_flows.len(), 20);
-        assert_eq!(fixed_flows, 32);
-        let deltas: [f64; 20] =
-            serde_json::from_str(include_str!("data/pik_quarterly.json")).unwrap();
-        for (pik, expected) in pik_flows.into_iter().zip(deltas) {
-            checks::close(pik.get_amount().amount(), 0.0, 0.0);
-            checks::close(
-                pik.get_principal_delta()
-                    .expect("PIK principal delta")
-                    .amount(),
-                expected,
-                1e-7,
-            );
-        }
-        let redemption = preflight
-            .get_flows()
-            .iter()
-            .rev()
-            .find(|f| f.get_kind() == CFKind::Notional)
-            .expect("maturity redemption");
-        checks::close(redemption.get_amount().amount(), 1366664.1590287932, 1e-7);
-        checks::close(
-            preflight
-                .outstanding_by_date()
-                .expect("valid PIK balances")
-                .last()
-                .expect("final PIK balance")
-                .1
-                .amount(),
-            0.0,
-            1e-6,
-        );
-        drop(preflight);
-        b.iter(|| black_box(build(black_box(&fixed_spec), black_box(&steps))));
-    });
-
-    group.throughput(Throughput::Elements(20));
-    group.bench_function("ddtl_draws_and_prepayments_5y_q", |b| {
-        let base = fixtures::base_date();
-        let maturity = fixtures::maturity_of(base, 5);
-        let draw_events = [
-            PrincipalEventSpec::new(
-                Date::from_calendar_date(2025, Month::May, 15).expect("valid draw 1"),
-                Date::from_calendar_date(2025, Month::May, 15).expect("valid draw 1"),
-                Money::new(3_000_000.0, Currency::USD).expect("valid draw amount"),
-                Money::new(-3_000_000.0, Currency::USD).expect("valid draw amount"),
-                CFKind::Notional,
-            )
-            .expect("valid principal event"),
-            PrincipalEventSpec::new(
-                Date::from_calendar_date(2025, Month::November, 15).expect("valid draw 2"),
-                Date::from_calendar_date(2025, Month::November, 15).expect("valid draw 2"),
-                Money::new(3_000_000.0, Currency::USD).expect("valid draw amount"),
-                Money::new(-3_000_000.0, Currency::USD).expect("valid draw amount"),
-                CFKind::Notional,
-            )
-            .expect("valid principal event"),
-        ];
-        let prepay_events = [
-            PrincipalEventSpec::new(
-                Date::from_calendar_date(2026, Month::August, 15).expect("valid prepay 1"),
-                Date::from_calendar_date(2026, Month::August, 15).expect("valid prepay 1"),
-                Money::new(-500_000.0, Currency::USD).expect("valid prepay amount"),
-                Money::new(500_000.0, Currency::USD).expect("valid prepay amount"),
-                CFKind::PrePayment,
-            )
-            .expect("valid principal event")
-            .with_application_order(Some(PrepaymentApplicationOrder::InverseOrder))
-            .expect("prepayment allocation"),
-            PrincipalEventSpec::new(
-                Date::from_calendar_date(2027, Month::August, 15).expect("valid prepay 2"),
-                Date::from_calendar_date(2027, Month::August, 15).expect("valid prepay 2"),
-                Money::new(-500_000.0, Currency::USD).expect("valid prepay amount"),
-                Money::new(500_000.0, Currency::USD).expect("valid prepay amount"),
-                CFKind::PrePayment,
-            )
-            .expect("valid principal event")
-            .with_application_order(Some(PrepaymentApplicationOrder::ProRata))
-            .expect("prepayment allocation"),
-            PrincipalEventSpec::new(
-                Date::from_calendar_date(2028, Month::August, 15).expect("valid prepay 3"),
-                Date::from_calendar_date(2028, Month::August, 15).expect("valid prepay 3"),
-                Money::new(-500_000.0, Currency::USD).expect("valid prepay amount"),
-                Money::new(500_000.0, Currency::USD).expect("valid prepay amount"),
-                CFKind::PrePayment,
-            )
-            .expect("valid principal event")
-            .with_application_order(Some(PrepaymentApplicationOrder::ForwardOrder))
-            .expect("prepayment allocation"),
-        ];
-        let fixed_spec = FixedCouponSpec {
-            coupon_type: CouponType::Cash,
-            rate: dec!(0.075),
-            schedule: fixtures::weekends_params(Tenor::quarterly()),
-        };
-        let fee_spec = FeeSpec::PeriodicBp {
-            base: FeeBase::Undrawn {
-                commitment: Money::new(10_000_000.0, Currency::USD).expect("valid commitment"),
-            },
-            bp: dec!(50),
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".to_string(),
-            stub: StubKind::None,
-            accrual_basis: FeeAccrualBasis::Integrated,
-        };
-        let build = |draws: &[PrincipalEventSpec],
-                     prepays: &[PrincipalEventSpec],
-                     fixed: &FixedCouponSpec,
-                     fee: &FeeSpec| {
-            let mut builder = CashFlowSchedule::builder();
-            let _ = builder
-                .principal(
-                    Money::new(4_000_000.0, Currency::USD).expect("valid initial draw"),
-                    base,
-                    base,
-                    maturity,
-                )
-                .expect("valid principal")
-                .principal_exchange(
-                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
-                )
-                .expect("valid principal exchange")
-                .amortization(AmortizationSpec::LinearTo {
-                    final_notional: Money::new(2_000_000.0, Currency::USD)
-                        .expect("valid final notional"),
-                })
-                .expect("valid amortization")
-                .prepayment_application_order(PrepaymentApplicationOrder::InverseOrder)
-                .expect("valid prepayment application order")
-                .fixed_cf(fixed.clone())
-                .expect("valid fixed cf")
-                .fee(fee.clone())
-                .expect("valid fee");
-            for event in draws {
-                let _ = builder
-                    .add_principal_event(event.clone())
-                    .expect("add principal event");
-            }
-            for event in prepays {
-                let _ = builder
-                    .add_principal_event(event.clone())
-                    .expect("add principal event");
-            }
-            builder.build(None, None).expect("valid DDTL schedule")
-        };
-        let preflight = build(&draw_events, &prepay_events, &fixed_spec, &fee_spec);
-        preflight.validate().expect("valid DDTL schedule");
-        let notional_flows = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Notional)
-            .count();
-        let prepay_flows: Vec<_> = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::PrePayment)
-            .collect();
-        let coupon_flows = preflight.coupons().count();
-        let fee_flows = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Fee)
-            .count();
-        let amort_flows = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Amortization)
-            .count();
-        assert_eq!(notional_flows, 4);
-        assert_eq!(prepay_flows.len(), 3);
-        for row in prepay_flows {
-            checks::close(row.get_amount().amount(), 500_000., 1e-6);
-        }
-        assert!(coupon_flows > 20);
-        assert!(fee_flows > 20);
-        assert!(amort_flows > 0 && amort_flows < 20);
-        checks::close(
-            preflight
-                .outstanding_by_date()
-                .expect("valid DDTL balances")
-                .last()
-                .expect("final DDTL balance")
-                .1
-                .amount(),
-            0.0,
-            1e-6,
-        );
-        drop(preflight);
-        b.iter(|| {
-            black_box(build(
-                black_box(&draw_events),
-                black_box(&prepay_events),
-                black_box(&fixed_spec),
-                black_box(&fee_spec),
-            ))
+    for years in [5i32, 10, 15] {
+        let coupons = (4 * years) as usize;
+        group.throughput(Throughput::Elements(coupons as u64));
+        group.bench_function(format!("pik_split_program_{years}y_q"), |b| {
+            let base = base_date();
+            let maturity = maturity_of(base, years);
+            let steps = pik_split_steps(base, years);
+            let fixed = FixedCouponSpec {
+                rate: dec!(0.09),
+                ..fixed_spec(Tenor::quarterly())
+            };
+            let build = |spec: &FixedCouponSpec, steps: &[(Date, CouponType)]| {
+                CashFlowSchedule::builder()
+                    .principal(usd(1_000_000.0), base, maturity)
+                    .fixed_cf(spec.clone())
+                    .payment_split_program(steps)
+                    .build(None, None)
+                    .expect("valid PIK/split program schedule")
+            };
+            b.iter(|| black_box(build(black_box(&fixed), black_box(&steps))));
         });
-    });
-
-    group.throughput(Throughput::Elements(40));
-    group.bench_function("amortizing_weighted_schedule_10y_q", |b| {
-        let base = fixtures::base_date();
-        let maturity = fixtures::maturity_of(base, 10);
-        let weights: Vec<f64> = (0..40).map(|i| [1.0, 2.0, 2.0, 1.0][i % 4]).collect();
-        let amort = AmortizationSpec::WeightedSchedule {
-            start: None,
-            end: None,
-            weights,
-            final_notional: Some(Money::new(200_000.0, Currency::USD).expect("valid balloon")),
-        };
-        let fixed_spec = FixedCouponSpec {
-            coupon_type: CouponType::Cash,
-            rate: dec!(0.06),
-            schedule: fixtures::weekends_params(Tenor::quarterly()),
-        };
-        let build = |amort: &AmortizationSpec, fixed: &FixedCouponSpec| {
-            CashFlowSchedule::builder()
-                .principal(
-                    Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
-                    base,
-                    base,
-                    maturity,
-                )
-                .expect("valid principal")
-                .principal_exchange(
-                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
-                )
-                .expect("valid principal exchange")
-                .amortization(amort.clone())
-                .expect("valid amortization")
-                .fixed_cf(fixed.clone())
-                .expect("valid fixed cf")
-                .build(None, None)
-                .expect("valid weighted amortization schedule")
-        };
-        let preflight = build(&amort, &fixed_spec);
-        checks::rows(&preflight, 82);
-        let repayments: Vec<_> = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Amortization)
-            .collect();
-        assert_eq!(repayments.len(), 40);
-        for (row, amount) in repayments.into_iter().zip(
-            [
-                13_333.333_333_333_334,
-                26_666.666_666_666_668,
-                26_666.666_666_666_668,
-                13_333.333_333_333_334,
-            ]
-            .into_iter()
-            .cycle(),
-        ) {
-            checks::close(row.get_amount().amount(), amount, 1e-6);
-        }
-        let balloon = preflight
-            .get_flows()
-            .iter()
-            .rev()
-            .find(|f| f.get_kind() == CFKind::Notional)
-            .expect("maturity balloon");
-        checks::close(balloon.get_amount().amount(), 200_000.0, 1e-6);
-        checks::close(
-            preflight
-                .outstanding_by_date()
-                .expect("valid weighted balances")
-                .last()
-                .expect("final weighted balance")
-                .1
-                .amount(),
-            0.0,
-            1e-6,
-        );
-        drop(preflight);
-        b.iter(|| black_box(build(black_box(&amort), black_box(&fixed_spec))));
-    });
-
-    group.throughput(Throughput::Elements(40));
-    group.bench_function("amortizing_linear_between_10y_q", |b| {
-        let base = fixtures::base_date();
-        let maturity = fixtures::maturity_of(base, 10);
-        let amort = AmortizationSpec::LinearBetween {
-            start: base.add_months(24).expect("valid IO end date"),
-            end: maturity,
-        };
-        let fixed_spec = FixedCouponSpec {
-            coupon_type: CouponType::Cash,
-            rate: dec!(0.06),
-            schedule: fixtures::weekends_params(Tenor::quarterly()),
-        };
-        let build = |amort: &AmortizationSpec, fixed: &FixedCouponSpec| {
-            CashFlowSchedule::builder()
-                .principal(
-                    Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
-                    base,
-                    base,
-                    maturity,
-                )
-                .expect("valid principal")
-                .principal_exchange(
-                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
-                )
-                .expect("valid principal exchange")
-                .amortization(amort.clone())
-                .expect("valid amortization")
-                .fixed_cf(fixed.clone())
-                .expect("valid fixed cf")
-                .build(None, None)
-                .expect("valid linear-between amortization schedule")
-        };
-        let preflight = build(&amort, &fixed_spec);
-        checks::rows(&preflight, 73);
-        let amort_flows: Vec<_> = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Amortization)
-            .collect();
-        assert_eq!(amort_flows.len(), 32);
-        for flow in &amort_flows {
-            checks::close(flow.get_amount().amount(), 31_250.0, 1e-6);
-        }
-        checks::close(
-            preflight
-                .outstanding_by_date()
-                .expect("valid linear-between balances")
-                .last()
-                .expect("final linear-between balance")
-                .1
-                .amount(),
-            0.0,
-            1e-6,
-        );
-        drop(preflight);
-        b.iter(|| black_box(build(black_box(&amort), black_box(&fixed_spec))));
-    });
-
-    group.throughput(Throughput::Elements(40));
-    group.bench_function("amortizing_custom_principal_10y_q", |b| {
-        let base = fixtures::base_date();
-        let maturity = fixtures::maturity_of(base, 10);
-        let items: Vec<(Date, Money)> = (1..=20_i32)
-            .map(|k| {
-                (
-                    base.add_months(k * 6).expect("valid custom amort date"),
-                    Money::new(40_000.0, Currency::USD).expect("valid custom amort amount"),
-                )
-            })
-            .collect();
-        let amort = AmortizationSpec::CustomPrincipal { items };
-        let fixed_spec = FixedCouponSpec {
-            coupon_type: CouponType::Cash,
-            rate: dec!(0.06),
-            schedule: fixtures::weekends_params(Tenor::quarterly()),
-        };
-        let build = |amort: &AmortizationSpec, fixed: &FixedCouponSpec| {
-            CashFlowSchedule::builder()
-                .principal(
-                    Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
-                    base,
-                    base,
-                    maturity,
-                )
-                .expect("valid principal")
-                .principal_exchange(
-                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
-                )
-                .expect("valid principal exchange")
-                .amortization(amort.clone())
-                .expect("valid amortization")
-                .fixed_cf(fixed.clone())
-                .expect("valid fixed cf")
-                .build(None, None)
-                .expect("valid custom principal amortization schedule")
-        };
-        let preflight = build(&amort, &fixed_spec);
-        checks::rows(&preflight, 62);
-        let repayments: Vec<_> = preflight
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Amortization)
-            .collect();
-        assert_eq!(repayments.len(), 20);
-        for (row, amount) in repayments.into_iter().zip([40_000.].into_iter().cycle()) {
-            checks::close(row.get_amount().amount(), amount, 1e-6);
-        }
-        let balloon = preflight
-            .get_flows()
-            .iter()
-            .rev()
-            .find(|f| f.get_kind() == CFKind::Notional)
-            .expect("maturity balloon");
-        checks::close(balloon.get_amount().amount(), 200_000.0, 1e-6);
-        checks::close(
-            preflight
-                .outstanding_by_date()
-                .expect("valid custom principal balances")
-                .last()
-                .expect("final custom principal balance")
-                .1
-                .amount(),
-            0.0,
-            1e-6,
-        );
-        drop(preflight);
-        b.iter(|| black_box(build(black_box(&amort), black_box(&fixed_spec))));
-    });
+    }
 
     group.finish();
+}
+
+/// JSON build spec of the 6% quarterly bullet that `fixed_schedule` builds.
+fn fixed_spec_json(years: i32) -> String {
+    format!(
+        r#"{{
+      "notional": {{
+        "initial": {{ "amount": "1000000", "currency": "USD" }},
+        "amort": "none"
+      }},
+      "issue_date": "2025-01-15",
+      "maturity": "{}-01-15",
+      "coupon_program": [{{
+        "kind": "fixed",
+        "spec": {{
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "frequency": {{ "count": 3, "unit": "months" }},
+          "day_count": "act_365f",
+          "business_day_convention": "modified_following",
+          "calendar_id": "weekends_only",
+          "stub": "none",
+          "end_of_month": false,
+          "payment_lag_days": 0
+        }}
+      }}]
+    }}"#,
+        2025 + years
+    )
 }
 
 fn bench_json_bridge(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_json_bridge");
-    group.throughput(Throughput::Elements(22));
-    group.bench_function("build_5y_q", |b| {
-        let spec_json = fixtures::five_year_fixed_json();
-        let preflight_schedule = serde_json::from_str::<CashflowScheduleBuildSpec>(spec_json)
-            .expect("valid JSON spec")
-            .build(None, None)
-            .expect("valid JSON schedule build");
-        checks::fixed_bullet(&preflight_schedule, fixtures::base_date(), 20, "quarterly");
-        let preflight_json =
-            serde_json::to_string(&preflight_schedule).expect("serialize built schedule");
-        let roundtrip: CashFlowSchedule =
-            serde_json::from_str(&preflight_json).expect("round-trip built schedule JSON");
-        checks::fixed_bullet(&roundtrip, fixtures::base_date(), 20, "quarterly");
-        drop((roundtrip, preflight_json, preflight_schedule));
-        b.iter(|| {
-            let spec: CashflowScheduleBuildSpec =
-                serde_json::from_str(black_box(spec_json)).expect("valid JSON spec");
-            let schedule = spec.build(None, None).expect("valid JSON schedule build");
-            black_box(serde_json::to_string(&schedule).expect("serialize built schedule"))
-        });
-    });
-    group.bench_function("validate_5y_q", |b| {
-        let schedule =
-            serde_json::from_str::<CashflowScheduleBuildSpec>(fixtures::five_year_fixed_json())
+    for years in [5i32, 10, 30] {
+        let rows = (4 * years + 2) as usize;
+        group.throughput(Throughput::Elements(rows as u64));
+        group.bench_function(format!("build_{years}y_q"), |b| {
+            let spec_json = fixed_spec_json(years);
+            let schedule = serde_json::from_str::<CashflowScheduleBuildSpec>(&spec_json)
                 .expect("valid JSON spec")
                 .build(None, None)
                 .expect("valid JSON schedule build");
-        let schedule_json = serde_json::to_string(&schedule).expect("serialize fixture schedule");
-        let parsed: CashFlowSchedule =
-            serde_json::from_str(&schedule_json).expect("deserialize and validate JSON schedule");
-        checks::fixed_bullet(&parsed, fixtures::base_date(), 20, "quarterly");
-        let reserialized = serde_json::to_string(&parsed).expect("reserialize validated schedule");
-        assert_eq!(reserialized, schedule_json);
-        drop((reserialized, parsed, schedule));
-        b.iter(|| {
-            // CashFlowSchedule::deserialize delegates to CashFlowSchedule::from_flows,
-            // which canonically sorts rows and runs CashFlowSchedule::validate().
-            let parsed: CashFlowSchedule =
-                serde_json::from_str(black_box(&schedule_json)).expect("valid JSON schedule");
-            black_box(serde_json::to_string(&parsed).expect("serialize validated schedule"))
+            require_rows(&schedule, rows);
+            drop(schedule);
+            b.iter(|| {
+                let spec: CashflowScheduleBuildSpec =
+                    serde_json::from_str(black_box(&spec_json)).expect("valid JSON spec");
+                let schedule = spec.build(None, None).expect("valid JSON schedule build");
+                black_box(serde_json::to_string(&schedule).expect("serialize built schedule"))
+            });
         });
-    });
-    group.bench_function("get_settlements_5y_q", |b| {
-        let schedule =
-            serde_json::from_str::<CashflowScheduleBuildSpec>(fixtures::five_year_fixed_json())
-                .expect("valid JSON spec")
-                .build(None, None)
-                .expect("valid JSON schedule build");
-        checks::fixed_bullet(&schedule, fixtures::base_date(), 20, "quarterly");
-        let preflight_rows: Vec<DatedFlowJson> = schedule
-            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
-            .expect("valid dated flows")
-            .into_iter()
-            .map(DatedFlowJson::from)
-            .collect();
-        assert_eq!(preflight_rows.len(), 22);
-        for (row, flow) in preflight_rows.iter().zip(schedule.get_flows()) {
-            assert_eq!((row.date, row.amount), (flow.get_date(), flow.get_amount()));
-            assert_eq!(row.amount.currency(), Currency::USD);
-        }
-        let preflight_json = serde_json::to_string(&preflight_rows).expect("serialize dated flows");
-        let decoded: Vec<DatedFlowJson> =
-            serde_json::from_str(&preflight_json).expect("decode dated flows JSON");
-        assert_eq!(decoded.len(), 22);
-        for (row, flow) in decoded.iter().zip(schedule.get_flows()) {
-            assert_eq!((row.date, row.amount), (flow.get_date(), flow.get_amount()));
-        }
-        drop((decoded, preflight_json, preflight_rows));
-        b.iter(|| {
-            let rows: Vec<DatedFlowJson> = black_box(&schedule)
-                .get_settlements(finstack_quant_core::dates::Date::MIN, true)
-                .expect("valid dated flows")
-                .into_iter()
-                .map(DatedFlowJson::from)
-                .collect();
-            black_box(serde_json::to_string(&rows).expect("serialize dated flows"))
+        group.bench_function(format!("validate_{years}y_q"), |b| {
+            let schedule = fixed_schedule(base_date(), years, Tenor::quarterly());
+            require_rows(&schedule, rows);
+            let schedule_json =
+                serde_json::to_string(&schedule).expect("serialize fixture schedule");
+            b.iter(|| {
+                // CashFlowSchedule::deserialize delegates to CashFlowSchedule::from_flows,
+                // which canonically sorts rows and runs CashFlowSchedule::validate().
+                let parsed: CashFlowSchedule =
+                    serde_json::from_str(black_box(&schedule_json)).expect("valid JSON schedule");
+                black_box(serde_json::to_string(&parsed).expect("serialize validated schedule"))
+            });
         });
-    });
-    group.finish();
-}
-
-fn bench_calendar_year_ladder(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cashflow_calendar_year_ladder");
-    group.throughput(Throughput::Elements(42));
-    group.bench_function("10y_q_42rows", |b| {
-        let base = fixtures::base_date();
-        let schedule = fixtures::make_fixed_schedule(base, 10, Tenor::quarterly());
-        checks::fixed_bullet(&schedule, base, 40, "quarterly");
-        checks::ladder(42, &schedule.calendar_year_ladder().expect("ladder"));
-        b.iter(|| {
-            black_box(
-                black_box(&schedule)
-                    .calendar_year_ladder()
-                    .expect("valid calendar-year ladder"),
-            )
+        group.bench_function(format!("dated_flows_{years}y_q"), |b| {
+            let schedule = fixed_schedule(base_date(), years, Tenor::quarterly());
+            assert_eq!(
+                schedule.dated_flows().expect("valid dated flows").len(),
+                rows
+            );
+            b.iter(|| {
+                let rows: Vec<DatedFlowJson> = black_box(&schedule)
+                    .dated_flows()
+                    .expect("valid dated flows")
+                    .into_iter()
+                    .map(DatedFlowJson::from)
+                    .collect();
+                black_box(serde_json::to_string(&rows).expect("serialize dated flows"))
+            });
         });
-    });
+    }
     group.finish();
 }
 
 fn bench_accrued_variants(c: &mut Criterion) {
     let mut group = c.benchmark_group("cashflow_accrued_variants");
     group.throughput(Throughput::Elements(20));
-    for (label, active) in [
-        ("ex_coupon_rule_outside_window_usny_5y", false),
-        ("ex_coupon_active_negative_usny_5y", true),
+    let base = base_date();
+    for (label, as_of) in [
+        (
+            "ex_coupon_rule_outside_window_usny_5y",
+            base + time::Duration::days(400),
+        ),
+        (
+            // One day before the April 15, 2026 coupon.
+            "ex_coupon_active_negative_usny_5y",
+            date(2026, Month::April, 14),
+        ),
     ] {
-        group.bench_with_input(BenchmarkId::from_parameter(label), &active, |b, &active| {
-            let base = fixtures::base_date();
-            let schedule = fixtures::make_fixed_schedule(base, 5, Tenor::quarterly());
-            checks::fixed_bullet(&schedule, base, 20, "quarterly");
-            let payment = Date::from_calendar_date(2026, Month::April, 15).unwrap();
-            let as_of = if active {
-                payment - time::Duration::days(1)
-            } else {
-                base + time::Duration::days(400)
+        group.bench_with_input(BenchmarkId::from_parameter(label), &as_of, |b, &as_of| {
+            let schedule = fixed_schedule(base, 5, Tenor::quarterly());
+            let cfg = AccrualConfig {
+                ex_coupon: Some(ExCouponRule {
+                    days_before_coupon: 7,
+                    calendar_id: Some("usny".into()),
+                }),
             };
-            let expected = if active {
-                -164.383_561_643_835_6
-            } else {
-                5_753.424_657_534_247
-            };
-            let mut cfg = [None; 20];
-            cfg[4] = Some(Date::from_calendar_date(2026, Month::April, 6).unwrap());
-            let preflight = accrued_interest(
-                &schedule,
-                as_of,
-                finstack_quant_core::currency::Currency::USD,
-                &cfg,
-            )
-            .unwrap()
-            .amount();
-            checks::close(preflight, expected, 1e-7);
-            assert_eq!(preflight < 0.0, active);
             b.iter(|| {
                 black_box(
                     accrued_interest(
@@ -1769,45 +1211,73 @@ fn bench_accrued_variants(c: &mut Criterion) {
     group.finish();
 }
 
+/// Builds of a 16-year quarterly loan half a year after issue. `pieces` equal
+/// coupon windows cover the loan, and `history` weekday fixings precede the
+/// valuation date.
 fn bench_history_builds(c: &mut Criterion) {
-    for leg in [
-        history_workloads::Leg::Term,
-        history_workloads::Leg::Overnight,
+    const COUPONS: u64 = 64;
+    const MONTHS: i32 = 192;
+    for (group_name, index_id, compounding) in [
+        ("ccm_build_term_history", "CCM-TERM", None),
+        (
+            "ccm_build_overnight_history",
+            "CCM-ON",
+            Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        ),
     ] {
-        let mut group = c.benchmark_group(leg.group());
-        group.throughput(Throughput::Elements(history_workloads::COUPONS as u64));
-        for case in history_workloads::cases(leg) {
-            group.bench_with_input(
-                BenchmarkId::from_parameter(case.suffix()),
-                &case,
-                |b, &case| {
-                    let fixture =
-                        history_workloads::fixture(case, history_workloads::mixed_cutoff());
-                    let output = fixture
-                        .builder
-                        .build(Some(&fixture.market), Some(fixture.as_of))
-                        .expect("valid mixed-history floating build");
-                    drop(history_workloads::check(&fixture, &output));
-                    drop(output);
-                    let history_workloads::Fixture {
-                        builder,
-                        market,
-                        as_of,
-                        required_history,
-                        history,
-                        ..
-                    } = fixture;
-                    drop(required_history);
-                    drop(history);
-                    b.iter(|| {
-                        black_box(
-                            black_box(&builder)
-                                .build(Some(black_box(&market)), Some(black_box(as_of)))
-                                .expect("valid mixed-history floating build"),
-                        )
-                    });
-                },
-            );
+        let mut group = c.benchmark_group(group_name);
+        group.throughput(Throughput::Elements(COUPONS));
+        for (pieces, history) in [(16, 250), (16, 1_250), (16, 2_500), (1, 2_500), (4, 2_500)] {
+            group.bench_function(format!("mixed_p{pieces}_hist{history}"), |b| {
+                let issue = base_date();
+                let as_of = date(2025, Month::July, 16);
+                let fixings = ScalarTimeSeries::new(
+                    format!("FIXING:{index_id}"),
+                    usd_market::weekday_fixings(as_of - time::Duration::DAY, history),
+                    Some(Currency::USD),
+                    SeriesInterpolation::Linear,
+                    SeriesExtrapolation::Error,
+                )
+                .expect("valid fixing series");
+                let market = MarketContext::new()
+                    .insert(forward_curve(
+                        index_id,
+                        curve_base(issue),
+                        None,
+                        common::rising_rate,
+                    ))
+                    .expect("insert forward curve")
+                    .insert_series(fixings);
+                let spec = match compounding {
+                    None => term_float_spec(Tenor::quarterly()),
+                    Some(method) => schedules::overnight_float_spec(Tenor::quarterly(), method),
+                };
+                let spec = FloatingCouponSpec {
+                    rate_spec: FloatingRateSpec {
+                        index_id: index_id.into(),
+                        forward_curve_id: index_id.into(),
+                        ..spec.rate_spec
+                    },
+                    ..spec
+                };
+                let month = |months: i32| issue.add_months(months).expect("valid window date");
+                let mut builder = CashFlowSchedule::builder();
+                let _ = builder.principal(usd(1_000_000.0), issue, month(MONTHS));
+                for piece in 0..pieces {
+                    let _ = builder.add_floating_window(
+                        month(MONTHS * piece / pieces),
+                        month(MONTHS * (piece + 1) / pieces),
+                        spec.clone(),
+                    );
+                }
+                b.iter(|| {
+                    black_box(
+                        black_box(&builder)
+                            .build(Some(black_box(&market)), Some(black_box(as_of)))
+                            .expect("valid mixed-history floating build"),
+                    )
+                });
+            });
         }
         group.finish();
     }
@@ -1819,14 +1289,11 @@ criterion_group!(
     bench_build_floating,
     bench_build_structured,
     bench_json_bridge,
-    bench_calendar_year_ladder,
     bench_accrued_variants,
     bench_aggregate_by_period,
-    bench_aggregate_precise,
     bench_npv,
     bench_merge_schedules,
     bench_merge_schedules_heterogeneous,
-    bench_outstanding_by_date,
     bench_repayment_life,
     bench_schedule_lifecycle,
     bench_build_periods,

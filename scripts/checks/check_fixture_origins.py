@@ -90,12 +90,8 @@ BENCH_READ_RE = re.compile(r"\b(include_str!|include_bytes!|fs::read\w*|File::op
 BENCH_MODULE_RE = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
 # Bench directories that still hold or read data files. This list only shrinks.
 UNCONVERTED_BENCHES = frozenset({
-    "finstack-quant/analytics/benches",
     "finstack-quant/calibration/benches",
-    "finstack-quant/cashflows/benches",
     "finstack-quant/econ/benches",
-    "finstack-quant/factor/benches",
-    "finstack-quant/features/benches",
     "finstack-quant/models/benches",
     "finstack-quant/portfolio/benches",
     "finstack-quant/valuations/benches",

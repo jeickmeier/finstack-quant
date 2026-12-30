@@ -1,52 +1,52 @@
-//! Selected-case registration for the bounded contractual-position query sweep.
+//! Accrued-interest queries concentrated in one contractual band of the schedule.
 
-#[path = "../../tests/performance/support/accrual_fixture.rs"]
-mod fixture;
-
+use super::{common, monthly_schedule};
 use criterion::{BenchmarkId, Criterion, Throughput};
-use finstack_quant_cashflows::accrual::AccrualIndex;
+use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex};
+use finstack_quant_core::dates::{Date, DateExt};
 use std::hint::black_box;
 
 pub(super) fn register(c: &mut Criterion) {
     let mut group = c.benchmark_group("ccm_accrued_contractual_band");
-    for case in fixture::cases()
-        .into_iter()
-        .filter(|case| !matches!(case.shape, fixture::QueryShape::Synthetic))
-    {
-        group.throughput(Throughput::Elements(case.periods as u64));
-        group.bench_with_input(
-            BenchmarkId::new(case.shape.label(), case.periods),
-            &case,
-            |b, &case| {
-                // The history, dates and independent checks exist only for selected cases.
-                let fixture = fixture::fixture(case);
-                fixture::validate(case, &fixture);
-                let fixture::Fixture {
-                    schedule,
-                    config,
-                    dates,
-                    expected,
-                } = fixture;
-                drop(expected);
-                b.iter(|| {
-                    let index = AccrualIndex::build(
-                        black_box(&schedule),
-                        finstack_quant_core::currency::Currency::USD,
-                        black_box(&config),
-                    )
-                    .expect("timed accrual index");
+    for years in [5i32, 10, 20, 40] {
+        let periods = 12 * years;
+        group.throughput(Throughput::Elements(periods as u64));
+        for (label, first_coupon) in [
+            ("early", 0),
+            ("middle", periods / 2),
+            ("late", 3 * periods / 4),
+        ] {
+            group.bench_with_input(
+                BenchmarkId::new(label, periods),
+                &first_coupon,
+                |b, &first_coupon| {
+                    let base = common::base_date();
+                    let schedule = monthly_schedule(base, years);
+                    let config = AccrualConfig::default();
+                    // Four queries on each of `periods / 4` consecutive mid-coupon dates.
+                    let dates: Vec<Date> = (0..periods)
+                        .map(|i| {
+                            base.add_months(first_coupon + i / 4)
+                                .expect("valid coupon date")
+                                + time::Duration::days(15)
+                        })
+                        .collect();
+                    b.iter(|| {
+                        let index = AccrualIndex::build(black_box(&schedule), black_box(&config))
+                            .expect("timed accrual index");
 
-                    for &date in &dates {
-                        black_box(
-                            index
-                                .get_accrued(black_box(date))
-                                .expect("timed query")
-                                .amount(),
-                        );
-                    }
-                });
-            },
-        );
+                        for &date in &dates {
+                            black_box(
+                                index
+                                    .accrued_at(black_box(date))
+                                    .expect("timed query")
+                                    .amount(),
+                            );
+                        }
+                    });
+                },
+            );
+        }
     }
     group.finish();
 }

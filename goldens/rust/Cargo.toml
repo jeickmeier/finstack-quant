@@ -18,10 +18,13 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+finstack-quant-analytics = { path = "../../finstack-quant/analytics", version = "0.11.0" }
 finstack-quant-attribution = { path = "../../finstack-quant/attribution", version = "0.11.0" }
 finstack-quant-cashflows = { path = "../../finstack-quant/cashflows", version = "0.11.0" }
 finstack-quant-curve_fit = { path = "../../finstack-quant/curve_fit", version = "0.11.0" }
 finstack-quant-econ = { path = "../../finstack-quant/econ", version = "0.11.0" }
+finstack-quant-factor = { path = "../../finstack-quant/factor", version = "0.11.0" }
+finstack-quant-features = { path = "../../finstack-quant/features", version = "0.11.0" }
 finstack-quant-models = { path = "../../finstack-quant/models", version = "0.11.0" }
 finstack-quant-test-utils = { path = "../../finstack-quant/test-utils", version = "0.11.0" }
 finstack-quant-valuations-core = { path = "../../finstack-quant/valuations/core", version = "0.11.0" }

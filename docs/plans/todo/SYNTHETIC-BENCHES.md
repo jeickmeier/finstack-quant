@@ -217,6 +217,10 @@ precondition, which rule 2 allows.
 - The rows to delete were read again too. Two behaviours had no Rust test and now
   have one: the currency of a model value, and an unconstrained curve fit that
   reports no constraints.
+- Slice 3 compared the 113 covered rows of cashflows, analytics, features and
+  factor. In cashflows, eight were weak. In the other three, seven had a gap and
+  four named the wrong test. Tests or golden fields were added for all 15 gaps,
+  and the rows below now name the right tests.
 - The usual causes were a looser bound, a smaller input that misses a branch, and
   a test that compares the engine with itself.
 
@@ -232,12 +236,13 @@ precondition, which rule 2 allows.
   files outside `benches/`. Remove the read from the bench. Keep each file that a
   test, an example or a host benchmark uses.
 
-**Data files that nothing reads**
+**Data files that nothing reads** (deleted in slice 3)
 
 - `SHA256SUMS` and the 25 `*_internal.json` files in
   `factor/benches/support/credit_controls`. Delete them.
-- `factor/tests/data/monthly_covariance.json` and `double_beta.json`. They are
-  outside `benches/`, so decide on them in slice 3.
+- `factor/tests/data/monthly_covariance.json` and `double_beta.json`. The second
+  case of `credit_levels.json` keeps the rank-deficient covariance that the first
+  one held. `leave_one_out_ols_recovers_double_beta` covers the other.
 
 **Bench sources that tests depend on**
 
@@ -518,8 +523,8 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | --- | --- | --- | --- | --- |
 | cashflow_hot_paths.rs | shared | repayment life, uniform and fractional repayments | Covered | `tier1_repayment_life_uniform_amortizing_ladder`, `tier1_repayment_life_order_invariance_and_duplicate_dates`, `tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize` |
 | cashflow_hot_paths.rs | shared | linear, weighted, linear-between and custom principal amounts | Covered | `tier1_builder_amortization_all_variants_conservation`, `weighted_schedule_seasonal_with_balloon_and_prepayment_orders`, `linear_between_repays_in_equal_installments_by_end`, `tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation` |
-| cashflow_hot_paths.rs | shared | step-up, margin-step and fixed-to-float rates | Covered | `tier1_builder_floating_margin_steps_step_up_and_windows`, `step_up_uses_contractual_start_under_both_adjustment_directions`, `float_margin_steps_apply_base_spread_until_first_step`, `fixed_to_float_window_has_fresh_front_stub_at_switch`, `tier1_rate_helpers_calculate_and_project_conventions` |
-| cashflow_hot_paths.rs | shared | capitalized interest and redemption of a PIK program | Covered | `tier1_builder_fixed_cash_pik_split_exact_conservation`, `tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation` |
+| cashflow_hot_paths.rs | shared | step-up and margin-step rates, fixed-to-float row counts | Covered | `tier1_builder_floating_margin_steps_step_up_and_windows`, `step_up_uses_contractual_start_under_both_adjustment_directions`, `float_margin_steps_apply_base_spread_until_first_step`, `fixed_to_float_window_has_fresh_front_stub_at_switch`, `tier1_rate_helpers_calculate_and_project_conventions` |
+| cashflow_hot_paths.rs | shared | capitalized interest and redemption of a PIK program | Covered | `tier1_builder_floating_margin_steps_step_up_and_windows`, `tier1_builder_fixed_cash_pik_split_exact_conservation`, `tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation` |
 | cashflow_hot_paths.rs | 115, 118, 123, 125 | period totals, single currency, empty period absent | Covered | `tier1_aggregate_by_period_multi_currency_and_half_open_boundaries`, `nominal_aggregation_preserves_exact_decimal_cents` |
 | cashflow_hot_paths.rs | 164–165, 171, 178–179 | period totals by currency, sorted and shuffled, exact decimals | Covered | `tier1_aggregate_by_period_multi_currency_and_half_open_boundaries`, `tier1_aggregate_by_period_unsorted_matches_sorted_and_preserves_plan_order`, `tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation` |
 | cashflow_hot_paths.rs | 201 | cash total of 120 flows | Covered | `tier1_cash_total_exact_decimal_and_empty`, `nominal_aggregation_preserves_exact_decimal_cents` |
@@ -527,22 +532,22 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | cashflow_hot_paths.rs | 231 | NPV of semiannual coupons on a log-linear curve | Covered | `npv_matches_quantlib_cashflows_npv` |
 | cashflow_hot_paths.rs | 270–272, 276, 280, 282 | merge of 20 schedules: dates, calendars, principal rows | Covered | `tier1_merge_cashflow_schedules_metadata_precedence_and_sorting`, `merge_cashflow_schedules_merges_meta_and_resorts`, `tier5_gap09_merge_k_way_loser_tree_non_pow2_collisions_and_overnight_flatten` |
 | cashflow_hot_paths.rs | 343–344, 350–351, 355, 359–360, 362 | heterogeneous merge: order, metadata, rows per currency | Covered | `tier1_merge_cashflow_schedules_metadata_precedence_and_sorting`, `merge_cashflow_schedules_preserves_mixed_currency_rows`, `merge_cashflow_schedules_marks_mixed_projection_as_projected` |
-| cashflow_hot_paths.rs | 544–545 | dated cash of a PIK split loan | Covered | `tier1_builder_fixed_cash_pik_split_exact_conservation`, `tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation` |
+| cashflow_hot_paths.rs | 544–545 | dated cash of a PIK split loan | Covered | `tier1_builder_floating_margin_steps_step_up_and_windows`, `tier1_builder_fixed_cash_pik_split_exact_conservation`, `tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation` |
 | cashflow_hot_paths.rs | 578 | outstanding balances at query dates and by flow | Covered | `tier1_schedule_balance_views_outstanding_by_date_at_dates_on_and_balances_by_flow`, `tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize` |
 | cashflow_hot_paths.rs | 647–648, 663 | mid-life normalization: dates, notional, pending flow | Covered | `tier1_schedule_provider_normalize_public_midlife_rebasing`, `normalized_amortizing_schedule_keeps_only_resolved_remaining_principal`, `tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize` |
 | cashflow_hot_paths.rs | 722, 785 | shuffled flows rebuild the canonical order | Covered | `tier5_gap06_canonical_sort_large_cycle_permutation_bce_and_level4_to_10_ties`, `from_flows_sorts_by_date_then_kind_rank`, `from_rows_round_trips_schedule_flows_in_canonical_order` |
 | cashflow_hot_paths.rs | 841–842, 846–847 | IMM short front grid | Covered | `tier1_builder_periods_and_day_counts_act_act_isma_and_bus252`, `imm_roll_rule_honours_the_leg_frequency_and_stub`, `test_schedule_quantlib_parity` |
-| cashflow_hot_paths.rs | 876–877, 881–882 | IMM long front grid | Covered | `imm_schedule_long_stubs_merge_into_the_adjacent_regular_period`, `test_schedule_quantlib_parity` |
+| cashflow_hot_paths.rs | 876–877, 881–882 | IMM long front grid | Covered | `imm_roll_rule_merges_a_long_front_stub`, `imm_schedule_long_stubs_merge_into_the_adjacent_regular_period`, `test_schedule_quantlib_parity` |
 | cashflow_hot_paths.rs | 912, 916–917 | month-end short back stub | Covered | `test_eom_with_stub_conventions`, `tier2_periods_icma_grid_limit_and_degenerate_inputs`, `short_back_icma_uses_forward_quasi_coupon` |
-| cashflow_hot_paths.rs | 943, 947–948 | month-end long back stub | Covered | `test_schedule_quantlib_parity`, `long_front_and_back_icma_stubs_decompose_across_nominal_periods` |
+| cashflow_hot_paths.rs | 943, 947–948 | month-end long back stub | Covered | `tier2_periods_icma_grid_limit_and_degenerate_inputs`, `test_schedule_quantlib_parity`, `long_front_and_back_icma_stubs_decompose_across_nominal_periods` |
 | cashflow_hot_paths.rs | 1059 | periodic 25 bp ACT/360 fee amounts | Covered | `tier1_builder_fees_fixed_periodic_twa_undrawn_and_tiers`, `b14_fee_uses_contract_daycount_on_each_balance_segment`, `tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table` |
-| cashflow_hot_paths.rs | 1440–1441, 1445–1447 | delayed draw loan: draw, prepayment, coupon and fee row counts | Covered | `tier3_ddtl_prepayment_orders_with_level_payment_weighted_and_undrawn_fees`, `weighted_schedule_seasonal_with_balloon_and_prepayment_orders` |
+| cashflow_hot_paths.rs | 1440–1441, 1445–1447 | delayed draw loan: draw, prepayment, coupon and fee row counts | Covered | `prepayment_order_applies_identically_before_on_and_after_issue`, `tier3_ddtl_prepayment_orders_with_level_payment_weighted_and_undrawn_fees`, `weighted_schedule_seasonal_with_balloon_and_prepayment_orders` |
 | cashflow_hot_paths.rs | 1716–1717, 1724 | dated-flow JSON rows equal schedule cash flows | Covered | `dated_flows_omits_non_cash_state_and_matches_json`, `tier1_json_bridge_all_coupon_leg_variants_payment_program_and_dated_flow_json`, `tier3_json_spec_fixed_to_float_split_prepayment_and_table_lifecycle` |
-| cashflow_hot_paths.rs | 1780, 1793 | ex-coupon window and accrued sign and amount | Covered | `tier1_accrual_ex_coupon_calendar_and_business_day_windows`, `ccm_accrual_ex_coupon_segments_and_record_equality`, `ex_coupon_negative_ai_linear_value` |
+| cashflow_hot_paths.rs | 1780, 1793 | ex-coupon window and accrued sign and amount | Covered | `gilt_ex_date_counts_business_days_and_trades_ex_inclusive`, `tier1_accrual_ex_coupon_calendar_and_business_day_windows`, `ccm_accrual_ex_coupon_segments_and_record_equality`, `ex_coupon_negative_ai_linear_value` |
 | cashflow_hot_paths.rs | 130–131 | bench input dates and currency | Delete | Restates how the bench built its input. |
 | cashflow_hot_paths.rs | 108–109, 159–161, 168, 223, 327, 441, 443–446, 488, 537, 539, 542, 572, 576, 602–603, 637, 653, 699, 703, 761, 765, 840, 875, 910, 941, 1013, 1019, 1049, 1055, 1099, 1168–1169, 1211–1212, 1281–1282, 1505, 1572, 1628, 1714, 1722 | aggregation input sizes and bucket count; dated flow count for NPV; heterogeneous merge input inventory; repayment life input checks; lifecycle row counts and query order; period counts; structured coupon, principal, fee and fixing counts; dated-flow JSON row counts | Stays | |
 | cashflow_scaling.rs | shared | level payment interest and principal by month | Covered | `tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize`, `level_payment_fixed_30_360_matches_closed_form_annuity`, `level_payment_act360_and_balloon_amortization_periods_exact` |
-| cashflow_scaling.rs | shared | table outstanding column ends at zero | Covered | `tier1_schedule_table_roundtrip_to_table_and_from_rows` |
+| cashflow_scaling.rs | shared | table outstanding column ends at zero | Covered | `to_table_with_outstanding_appends_replayed_balances`, `tier1_schedule_table_roundtrip_to_table_and_from_rows` |
 | cashflow_scaling.rs | 54, 60, 67–70 | amortizing monthly loan: dates and declining interest | Covered | `tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize`, `tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation`, `ccm_accrual_monthly_matrix_matches_independent_elapsed_days` |
 | cashflow_scaling.rs | 363–364 | floating level payment recast: repayment every period, no PIK | Covered | `tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries`, `level_payment_floating_reset_policies_cover_recast_cap_zero_and_neg_amort`, `tier3_level_payment_with_floating_term_and_overnight_resets` |
 | cashflow_scaling.rs | 438–439, 448 | negative amortization: PIK rows, balloon range | Covered | `tier2_builder_level_payment_floating_neg_amort_and_cap_zero_boundaries`, `level_payment_floating_reset_policies_cover_recast_cap_zero_and_neg_amort` |
@@ -589,7 +594,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | analytics_coverage.rs | 25–26, 28 | summary table rows, column name and column type | Stays | |
 | analytics_hot_paths.rs | shared | VaR and expected shortfall, 2.5k and 100k observations | Covered | `validated_tail_risk_matches_joint_estimator_across_lengths`, `historical_summary_covers_gains_neighbors_terminal_and_cancellation`, `tail_mass_is_exact_with_ties_and_fractional_observations`, `fa5_t1_quantiles_median_and_tail_means_exact_r7` |
 | analytics_hot_paths.rs | shared | period statistics: win rate, payoff, profit factor, Kelly, CPC | Covered | `neutral_bucket_changes_cpc_but_not_loss_normalized_kelly`, `period_stats_basic`, `losses_without_gains_preserve_defined_zero_profit_factor`, `missing_calendar_bucket_does_not_interrupt_occupied_streak`, `fiscal_period_stats_matches_shared_boundary_groups`, `equal_returns_have_their_own_value_as_every_mean` |
-| analytics_hot_paths.rs | 67 | confidence outside (0,1) is rejected | Covered | `performance_tail_metrics_reject_confidence_outside_open_unit_interval`, `requests_are_validated_before_availability` |
+| analytics_hot_paths.rs | 67 | confidence of 0.5 or less, or 1 or more, is rejected | Covered | `performance_tail_metrics_reject_confidence_outside_open_unit_interval`, `requests_are_validated_before_availability` |
 | analytics_hot_paths.rs | 139 | non-finite return row is rejected with its row number | Covered | `cash_and_validation` |
 | analytics_hot_paths.rs | 278–281 | performance built from prices: names, benchmark, frequency, dates, returns | Covered | `w60_and_prices`, `a_price_back_at_its_peak_ends_the_drawdown` |
 | analytics_hot_paths.rs | 334 | rolling greeks alpha and beta, 2,500 days, window 63 | Covered | `rolling_greeks_matches_independent_decimal_ols_on_long_series`, `derived_consumers`, `rolling_greeks_matches_fresh_windows_across_constant_benchmark_spans` |
@@ -600,7 +605,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | analytics_scaling.rs | 34, 165 | one scalar per call; needs-repair fixture is not a valid correlation matrix | Stays | |
 | support/fixtures.rs | 53 | panel has a benchmark and one series | Stays | |
 | support/rolling.rs | shared | long periodic series risk values, 2,500 to 250,000 rows, eight widths | Covered | `changing_wide_windows_preserve_cash_remainders`, `departed_rewards_cannot_mask_a_cash_neighbor`, `seed_and_cash_eviction_worksheets` |
-| support/rolling.rs | shared | risk after an anchor or outlier leaves the window, 68 cases | Covered | `seed_and_cash_eviction_worksheets`, `eviction_w4`, `eviction_w63`, `rescaling_recovers_small_risk_after_an_anchor_is_evicted`, `scaled_replacement_alternates_between_exact_cash_and_outlier_risk` |
+| support/rolling.rs | shared | risk after an anchor or outlier leaves the window, 68 cases | Covered | `test_complete_dated_outputs_survive_panel_release`, `rolling_qualification.test.mjs`, `seed_and_cash_eviction_worksheets`, `eviction_w4`, `eviction_w63`, `rescaling_recovers_small_risk_after_an_anchor_is_evicted`, `scaled_replacement_alternates_between_exact_cash_and_outlier_risk` |
 | support/rolling.rs | shared | risk across a scheduled refit, 12,291 windows, 8 cases | Covered | `wide_windows_recover_and_cross_the_scheduled_refit`, `shared_risk_words` |
 | support/rolling.rs | 121–122, 177–178, 187 | seed17 rolling volatility, Sharpe and Sortino, width 63 | Covered | `seed_and_cash_eviction_worksheets` |
 | support/rolling.rs | 224, 246–247 | cancellation: Sharpe of 5.29e-18 from tiny excess returns | Covered | `daily_sharpe_keeps_small_excess_and_january_close` |
@@ -612,7 +617,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 
 | Bench | Lines | Control | Class | Tests or reason |
 | --- | --- | --- | --- | --- |
-| features_hot_paths.rs | shared | robust z-score values | Covered | `signal_numerics`, `interleaved_groups_clear_reused_rank_and_robust_storage` |
+| features_hot_paths.rs | shared | robust z-score values | Covered | golden `cross_section.json`, `signal_numerics`, `interleaved_groups_clear_reused_rank_and_robust_storage` |
 | features_hot_paths.rs | 248 | missing cells stay missing | Covered | `signal_numerics` |
 | features_hot_paths.rs | 273 | cross-sectional rank with ties | Covered | `grouped_operations_and_named_rank_pipeline`, `interleaved_groups_clear_reused_rank_and_robust_storage`, `ambiguous_coordinates_keep_partition_units_and_exact_zero` |
 | features_hot_paths.rs | 581, 583, 601, 603 | signal numerics fixture: values and validation errors | Covered | `signal_numerics` |
@@ -640,24 +645,24 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | factor_model.rs | 71–72, 75, 101–102 | covariance and correlation lookups | Covered | `test_variance_accessor`, `known_two_factor_correlations` |
 | factor_model.rs | 140, 160 | mapping table returns first and last rule | Covered | `exact_id_hit_does_not_require_later_exact_rules`, `test_first_match_wins` |
 | factor_model.rs | 303, 320 | cascade returns exact stage then fallback stage | Covered | `test_cascade_tries_in_order` |
-| factor_model.rs | 421–422 | level decomposition generic and IG bucket | Covered | `decompose_levels_reconciles_each_issuer` |
-| factor_model.rs | 436–438, 442, 453–454, 456–457 | period decomposition dates, moves, adders and unchanged membership | Covered | `decompose_period_reconciles_each_issuer`, `issuer_replacement_reports_membership_and_continuing_residual_change` |
+| factor_model.rs | 421–422 | level decomposition generic and IG bucket | Covered | golden `credit_levels.json`, `decompose_levels_reconciles_each_issuer` |
+| factor_model.rs | 436–438, 442, 453–454, 456–457 | period decomposition dates, moves, adders and unchanged membership | Covered | `decompose_period_reconciles_each_issuer`, `test_decompose_period_runs_without_error`, `issuer_replacement_reports_membership_and_continuing_residual_change` |
 | factor_model.rs | 476–477, 494–495, 539–542 | credit matcher factor ids and betas | Covered | `credit_hierarchical_matcher_returns_generic_and_bucket_factors`, `matcher_finds_issuer_in_sorted_vec`, `explicit_proxy_emits_signed_authorized_loadings_only` |
 | factor_model.rs | 508 | unknown issuer without a proxy is rejected | Covered | `runtime_tags_cannot_authorize_a_proxy_or_override_an_exact_row` |
 | factor_model.rs | 591–592 | sensitivity matrix row and column element | Covered | `test_matrix_set_and_get`, `test_factor_deltas_column` |
-| factor_model.rs | 632 | restored model keeps its IG anchor | Covered | `ridge_marginals_correlation_and_forecast_use_final_covariance` |
+| factor_model.rs | 632 | restored model keeps its IG anchor | Covered | `fresh_calibration_and_restoration_verify_once_per_unchanged_model` |
 | factor_model.rs | 439–440, 450–451 | counts of period decomposition levels and adders | Stays | |
 | factor_model_scale.rs | 61 | mapping table last-rule hit | Covered | `exact_id_hit_does_not_require_later_exact_rules` |
 | factor_model_scale.rs | 67 | mapping table miss returns none | Covered | `test_no_match_returns_none` |
 | factor_model_scale.rs | 86–87 | credit matcher generic factor and beta | Covered | `matcher_finds_issuer_in_sorted_vec` |
-| factor_model_scale.rs | 180 | 500-issuer generic level | Covered | `calibrated_anchor_matches_decompose_levels_for_single_level_case`, `decompose_levels_reconciles_each_issuer` |
+| factor_model_scale.rs | 180 | 500-issuer generic level | Covered | golden `credit_levels.json`, `calibrated_anchor_matches_decompose_levels_for_single_level_case`, `decompose_levels_reconciles_each_issuer` |
 | factor_model_scale.rs | 202 | new sensitivity matrix is zero | Covered | `test_matrix_construction` |
 | factor_model_scale.rs | 224–225 | covariance and correlation lookups | Covered | `test_variance_accessor`, `known_two_factor_correlations` |
 | factor_model_scale.rs | 181 | one adder per issuer | Stays | |
-| support/credit_controls.rs | 108, 117, 119–120, 168, 180, 195–196, 202, 206–207 | factor ids, issuer ids, tags, proxy and history dates in order | Covered | `single_level_hierarchy_builds_expected_factor_ids`, `decompose_levels_reconciles_each_issuer` |
-| support/credit_controls.rs | 128, 160 | no bucket is folded to its parent | Covered | `mixed_mode_bucket_above_threshold_is_not_folded`, `sparse_bucket_folds_to_parent` |
+| support/credit_controls.rs | 108, 117, 119–120, 168, 180, 195–196, 202, 206–207 | factor ids, issuer ids, tags, proxy and history dates in order | Covered | golden `credit_levels.json`, `single_level_hierarchy_builds_expected_factor_ids`, `decompose_levels_reconciles_each_issuer` |
+| support/credit_controls.rs | 128, 160 | no bucket is folded to its parent | Covered | golden `credit_levels.json`, `mixed_mode_bucket_above_threshold_is_not_folded`, `sparse_bucket_folds_to_parent` |
 | support/credit_controls.rs | 150, 190 | recorded calendar and risk input identity | Covered | `calibrated_identity_must_resolve_to_the_recorded_panel_and_method`, `fresh_calibration_and_restoration_verify_once_per_unchanged_model` |
-| support/credit_controls.rs | 157–159 | bucket sizes, mode counts and R-squared histogram | Covered | `bucket_sizes_count_all_members`, `mixed_mode_bucket_above_threshold_is_not_folded`, `fit_preserves_signed_application_quality_and_raw_slope_under_shrinkage` |
+| support/credit_controls.rs | 157–159 | bucket sizes, mode counts and R-squared histogram | Covered | golden `credit_levels.json`, `bucket_sizes_count_all_members`, `mixed_mode_bucket_above_threshold_is_not_folded`, `fit_preserves_signed_application_quality_and_raw_slope_under_shrinkage` |
 | support/credit_controls.rs | 192–193, 197 | vol model, annualization factor and observation count recorded | Covered | `frequencies_and_panel_space_annualize_the_same_three_moves_once`, `ledoit_wolf_covariance_is_independent_of_vol_model` |
 | support/credit_controls.rs | 231 | source of each issuer residual volatility | Covered | `singleton_uses_deepest_qualified_pool_excluding_overrides_and_assigned_proxies` |
 | support/credit_controls.rs | 233 | issuer mode is fitted or bucket-only as elected | Covered | `globally_off_uses_elected_unit_loadings_and_measured_residuals`, `override_force_issuer_beta_wins` |

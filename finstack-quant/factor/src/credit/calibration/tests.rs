@@ -767,6 +767,7 @@ mod calibration_pipeline {
                 row.loadings[2].reason.as_deref(),
                 Some("non-refining hierarchy level")
             );
+            assert_eq!(row.loadings[2].aligned_count, 0);
             assert!(row.level_fit_quality[1].is_none());
             let beta_sector = row.betas.levels[1];
             assert!(

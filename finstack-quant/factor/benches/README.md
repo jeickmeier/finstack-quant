@@ -1,77 +1,87 @@
 # Factor-model benchmarks
 
-Criterion benchmarks for the factor-model primitives that sit in inner loops:
-`FactorCovarianceMatrix` construction and lookups, and the three `FactorMatcher`
-implementations. The crate sets `autobenches = false` in
-[`../Cargo.toml`](../Cargo.toml), so a new file here is inert until it is added as a
-`[[bench]]` target. One target is registered: `factor_model` (`harness = false`).
+Three Criterion targets for `finstack-quant-factor`, registered in
+[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets
+`autobenches = false`, so a new file here is inert until it is added as a
+`[[bench]]` target.
 
-Scope note: this target does **not** cover credit calibration or risk decomposition.
-Everything measured here is matrix lookup and matcher dispatch — the per-dependency work
-a risk run repeats once per instrument leg.
+| Target | Measures | Sizes |
+| --- | --- | --- |
+| `factor_model` | Single covariance lookups and matcher calls; the change between two decompositions; restoring and reading a calibrated model | 50 factors, 200 matcher issuers, books of 25, 100 and 500 issuers |
+| `factor_model_scale` | Growth of construction, batch lookups, matching, calibration, level decomposition and the sensitivity matrix | See below |
+| `credit_factor_calibration` | Calibration paths that an ordinary book does not take, and streams of four requests | 25, 100 and 500 issuers |
 
-## Groups
-
-| Group | Ids | Measures |
-|-------|-----|----------|
-| `covariance_construction` | `validated/50` | `FactorCovarianceMatrix::new` on a 50×50 matrix, including the symmetry and PSD validation it performs on every construction |
-| `covariance_lookups` | `variance/50`, `covariance/50`, `correlation/50` | Single-entry lookups by `FactorId` |
-| `covariance_batch_lookups` | `all_variances/50`, `all_correlations/50` | The N and N(N−1)/2 keyed lookup loop shapes a risk run issues |
-| `mapping_table_matcher` | `hit_first/50`, `hit_last/50`, `miss/50` | `MatchingConfig::MappingTable` (`FactorMatcher::match_factor`) over 50 rules; the three ids bracket best case, worst case, and full-scan miss |
-| `hierarchical_matcher` | `{shallow_2x3,medium_3x3,deep_4x2}_{hit,fallback}` | `MatchingConfig::Hierarchical` tree traversal at three depth/branching shapes, matched on an `Attributes` tag and on a tag that hits no child |
-| `cascade_matcher` | `hit_first_stage`, `hit_second_stage`, `miss_all_stages` | `MatchingConfig::Cascade` over two `MatchingConfig::MappingTable` stages (exact rule, then generic-credit fallback) |
-
-`hit_first` vs `hit_last` vs `miss` in `mapping_table_matcher` is the linear-scan guard:
-if rule matching ever gains an index, `hit_last` should collapse toward `hit_first`. If
-`hit_last` drifts away from `hit_first` faster than rule count grows, the scan gained a
-per-rule cost.
-
-The covariance fixture is deterministic and PSD by construction — unit diagonal with
-off-diagonal `0.3 / (|i−j| + 1)` — so `FactorCovarianceMatrix::new` always takes the
-success path and the measurement is not an early-return.
-
-## Layout
-
-| File | Registered bench? | Contents |
-|------|-------------------|----------|
-| `factor_model.rs` | yes | All six groups above |
-| `support/bench_utils.rs` | no | `bench_iter(group, id, f)`, pulled in via `#[path = "support/bench_utils.rs"] mod bench_utils;` — a helper module, not a target |
-
-`bench_iter` only wraps `group.bench_function(id, |b| b.iter(f))`.
-
-## Run
-
-```bash
-mise run rust-bench-crate -- finstack-quant-factor factor_model
+```sh
+mise run rust-bench-crate -- finstack-quant-factor factor_model_scale
 ```
 
-Benchmarks are measurement tasks, not gates: they are not run by `mise run rust-test`
-(nextest), not by `mise run all`, and not by CI. `mise run rust-lint` and
-`mise run rust-fix` do not compile Criterion targets. Workspace-wide measurement goes through `mise run rust-bench` (reduced
-sampling, tunable via `FQ_BENCH_SAMPLE_SIZE`, `FQ_BENCH_WARM_UP_TIME`,
-`FQ_BENCH_MEASUREMENT_TIME`, `FQ_BENCH_NRESAMPLES`), with
-`mise run rust-bench-baseline` and `mise run rust-bench-compare` (fails above a 10%
-median regression).
+Every input is built in the bench. The results are checked in the crate's tests
+and in [`goldens/`](../../../goldens/README.md).
 
-Criterion writes to `target/criterion/<group>/<id>/report/index.html`; the
-`mise run rust-bench*` tasks pass `--noplot`.
+## `factor_model`
 
-## Conventions when adding a case
+| Group | Measures |
+| --- | --- |
+| `covariance_lookups` | One variance, covariance or correlation by factor id |
+| `mapping_table_matcher` | 50 rules: first rule, last rule and no match |
+| `hierarchical_matcher` | Three tree shapes, on a tag that matches and one that falls back |
+| `cascade_matcher` | Two mapping tables in a row: first stage, second stage and no match |
+| `credit_hierarchical_matcher` | One credit dependency in a 200-issuer configuration |
+| `credit_decomposition` | The factor and issuer changes between two dates |
+| `credit_validate` | Restoring a model with its full check, and asking a checked model again |
+| `credit_lifecycle` | Serializing a model, first and repeated reads of a new and a restored one, and reads after an edit |
+| `credit_readers` | Four threads that read one model, checked before or checked again |
 
-- A new `FactorMatcher` implementation should get the same three-id treatment as the
-  existing ones — first-rule hit, last-rule hit, and total miss. Matcher regressions
-  show up in the miss path first.
-- Build matchers and matrices outside `b.iter`; only the `match_factor` or
-  lookup call belongs inside.
-- Register the function in the `criterion_group!` list at the bottom of
-  `factor_model.rs`, or it never runs.
+The matchers scan their rules in order. If `hit_last` moves away from
+`hit_first` faster than the rule count grows, the scan gained a cost per rule.
 
-## See also
+## `factor_model_scale`
 
-- [`../README.md`](../README.md) — crate overview, the credit-calibration surface not
-  covered here, and the contract tests under [`../tests/`](../tests)
-- [`../../portfolio/benches/README.md`](../../portfolio/benches/README.md) — where these
-  primitives are exercised at book scale (`sensitivity_simulation`,
-  `parallel_thresholds`)
-- [`credit_factor_calibration.rs`](credit_factor_calibration.rs) — end-to-end
-  `CreditCalibrator` panel this target omits
+| Group | Sizes |
+| --- | --- |
+| `scaling_covariance_construction` | 20, 50, 100 and 200 factors, with the symmetry and definiteness checks |
+| `scaling_covariance_batch_lookups` | 20, 50 and 100 factors: every variance, every pair |
+| `scaling_mapping_table` | 50, 200 and 500 rules |
+| `scaling_credit_matcher` | 50, 200 and 1,000 issuers |
+| `scaling_calibration` | 25, 100 and 500 issuers over 36 months, by covariance, weighting, volatility and beta choice. The diagonal case also runs 100 issuers over 24 and 60 months |
+| `scaling_calibration_json` | The same books, from a JSON request |
+| `scaling_decompose_levels` | The same books |
+| `scaling_sensitivity_matrix` | 100 by 10, 1,000 by 50 and 5,000 by 50 positions by factors |
+
+A credit id gives issuers, months and hierarchy levels, as in `500x36x3`. Read
+the time per element across sizes. Flat is linear, and rising means a
+super-linear term.
+
+## `credit_factor_calibration`
+
+| Case | Path |
+| --- | --- |
+| `repeated_buckets` | One region per rating, so the second level needs exact totals |
+| `dominant_dts` | One issuer outweighs all others, so its peers need an exact leave-one-out total |
+| `sparse_peers` | One issuer takes its residual volatility from two peers |
+| `missing_dates` | A panel with a gap is rejected |
+| `stream_primary`, `stream_holdout` | Four requests in a row, one of them rejected |
+
+## Fixtures
+
+| File | Contents |
+| --- | --- |
+| [`support/credit_book.rs`](support/credit_book.rs) | Seeded monthly spreads that move by a common factor, a rating, a region, a sector and issuer noise, and the base calibration |
+| [`support/fixtures.rs`](support/fixtures.rs) | Factor ids, a positive definite covariance and the matcher rules |
+| [`support/credit_lifecycle.rs`](support/credit_lifecycle.rs) | The `credit_lifecycle` and `credit_readers` groups |
+| [`support/bench_utils.rs`](support/bench_utils.rs) | `bench_iter`, a short form of `bench_function` |
+
+## Adding a case
+
+- Give a new matcher the same three cases as the others: first match, last match
+  and no match.
+- Build matchers, matrices and models outside `b.iter`.
+- Give a case whose work depends on size at least three sizes, each one a desk
+  would meet.
+
+Benches are measurements, not gates. No gate stage compiles them, so lint them
+after a change:
+
+```sh
+mise run rust-lint-crate -- finstack-quant-factor --benches
+```

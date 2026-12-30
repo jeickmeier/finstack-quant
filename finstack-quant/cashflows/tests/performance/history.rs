@@ -1,6 +1,6 @@
 //! Independent CCM-I2 numerical records, separate from clean benchmark timing.
 
-#[path = "../../benches/support/history_workloads.rs"]
+#[path = "support/history_workloads.rs"]
 mod history_workloads;
 use rust_decimal::Decimal;
 
