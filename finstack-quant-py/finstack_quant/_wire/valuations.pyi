@@ -2472,6 +2472,32 @@ class PoolConcentrationEntryDict(TypedDict):
     cannot collide with a real name.
     """
 
+class PoolLossParams(TypedDict):
+    """
+    Size, default probability, recovery, correlation and copula of a finite homogeneous credit pool.
+    """
+
+    copula: CopulaSpec
+    """
+    Dependence model of the defaults. It has no default value.
+    """
+    correlation: float
+    """
+    Effective pairwise latent correlation, as a decimal in [0, 1).
+    """
+    default_probability: float
+    """
+    Default probability of each name over the horizon, as a decimal in [0, 1].
+    """
+    num_constituents: int
+    """
+    Number of names in the pool, at least one. Each carries an equal share of pool notional.
+    """
+    recovery_rate: float
+    """
+    Recovery on each defaulted name, as a decimal in [0, 1] of its notional.
+    """
+
 class PoolReportFieldUnits(TypedDict):
     """
     The display units of the collateral-pool report fields.
@@ -5467,6 +5493,7 @@ __all__ = [
     "PoolAsset",
     "PoolConcentrationEntry",
     "PoolGranularity",
+    "PoolLossParams",
     "PoolReport",
     "PoolReportFieldUnits",
     "PoolStats",

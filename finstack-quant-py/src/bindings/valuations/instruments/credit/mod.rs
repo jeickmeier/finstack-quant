@@ -1,6 +1,6 @@
 //! Typed credit instruments: `CreditDefaultSwap`, `CdsIndex`, `CdsTranche`
 //! and `CdsOption`, plus their small typed helper classes (`CdsIndexParams`,
-//! `CdsIndexConstituent`, `CdsTrancheParams`).
+//! `CdsIndexConstituent`, `CdsTrancheParams`) and the finite pool loss.
 //! Mirrors the `PyBond` pattern in `bond.rs`.
 
 mod cds;
@@ -30,4 +30,9 @@ pub fn register(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
 ///
 /// Extend this list (sorted) when adding a class or function here; `mod.rs`
 /// merges every submodule list so registration stays in one place per file.
-pub(crate) const EXPORTS: &[&str] = &["CdsIndexConstituent", "CdsIndexParams", "CdsTrancheParams"];
+pub(crate) const EXPORTS: &[&str] = &[
+    "CdsIndexConstituent",
+    "CdsIndexParams",
+    "CdsTrancheParams",
+    "expected_pool_loss",
+];

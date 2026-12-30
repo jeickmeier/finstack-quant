@@ -588,26 +588,9 @@ def test_tba_delivery_excludes_prior_receivable_and_adjusts_payment_date() -> No
     assert result.value.amount == pytest.approx(REFERENCE["mortgage"]["tba_delivery_pv"], abs=1e-9)
 
 
-def test_credit_tranche_loss_and_complete_issuer_coverage() -> None:
+def test_credit_index_requires_complete_issuer_coverage() -> None:
     valuations = Path(__file__).resolve().parents[2] / "finstack-quant/valuations"
     f = json.loads((valuations / "tests/fixtures/production_credit_tranche.json").read_text())
-    # The SciPy reference pins live with the Rust test that shares them, in the credit crate.
-    reference = json.loads((valuations / "credit/tests/fixtures/production_tranche_loss_reference.json").read_text())
-    result = price_instrument(
-        f["instrument"],
-        MarketContext.from_json(json.dumps(f["market"])),
-        f["as_of"],
-        "hazard_rate",
-        ["expected_loss"],
-    )
-    # Index-sized homogeneous pools use the exact conditional binomial, so the
-    # independent SciPy binomial-CDF case for this fixture's pool is the pin.
-    case = next(
-        c for c in reference["cases"] if (c["n"], c["pd"], c["correlation"], c["cap"]) == (125, 0.01, 0.3, 0.03)
-    )
-    assert case["expected_loss"] == 0.004849053828078889
-    # Same SciPy reference in USD on 1 million notional.
-    assert result.get_metric("expected_loss") == pytest.approx(4849.053828078889, abs=2e-4)
     f["market"]["credit_indices"][0]["num_constituents"] = 2
     f["market"]["credit_indices"][0]["issuer_credit_curve_ids"] = {"A": "HZ"}
     with pytest.raises(ValueError, match=r"complete coverage|num_constituents"):

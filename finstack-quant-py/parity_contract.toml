@@ -885,7 +885,8 @@ public = [
 # `CdsTradeParams`, `FxForward.from_trade_date(params)` binds
 # `FxForwardTradeDateParams`, `FxOption.european(params)` binds
 # `FxOptionParams` and `EquityOption.european(params)` binds
-# `EquityOptionParams`. `Bond.fixed` and `Bond.with_convention` take the notional
+# `EquityOptionParams`. `expected_pool_loss(params, cap)` binds `PoolLossParams`.
+# `Bond.fixed` and `Bond.with_convention` take the notional
 # as a `Money` only; `Bond.with_convention` binds the `BondConvention`
 # presets and `Bond.with_stub` overrides a preset's stub (both hosts). Leg specs
 # carry to_json/from_json/pickle and field getters. WASM binds the same
@@ -1151,6 +1152,7 @@ public = [
     "compute_quotes",
     "convertible_spot_ladder",
     "equity_metrics_field_units",
+    "expected_pool_loss",
     "instrument_cashflows",
     "instrument_envelope_from_spec",
     "list_models",

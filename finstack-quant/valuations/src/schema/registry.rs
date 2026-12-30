@@ -40,7 +40,7 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
     use crate::instruments::composite::{CompositeHistoryRow, CompositeRebalanceResult};
     use crate::instruments::credit_derivatives::cds::CdsTradeParams;
     use crate::instruments::credit_derivatives::cds_index::CdsIndexParams;
-    use crate::instruments::credit_derivatives::cds_tranche::CdsTrancheParams;
+    use crate::instruments::credit_derivatives::cds_tranche::{CdsTrancheParams, PoolLossParams};
     use crate::instruments::equity::equity_option::EquityOptionParams;
     use crate::instruments::fixed_income::BondQuoteInput;
     use crate::instruments::fixed_income::asset_backed_facility::FacilityProjection;
@@ -781,6 +781,15 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::cds_tranche_params),
+        finstack_quant_core::schema_artifact!(
+            PoolLossParams,
+            "common",
+            "pool_loss_params",
+            Input,
+            "Size, default probability, recovery, correlation and copula of a finite homogeneous credit pool."
+        )
+        .with_packager(package_valuations_schema)
+        .with_examples(examples::pool_loss_params),
         finstack_quant_core::schema_artifact!(
             MarketHistory,
             "common",

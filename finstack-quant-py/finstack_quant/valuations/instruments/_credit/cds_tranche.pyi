@@ -6,7 +6,7 @@ import datetime
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.valuations import TrancheCreditEvent, TrancheCopula
+from finstack_quant._wire.valuations import PoolLossParams, TrancheCreditEvent, TrancheCopula
 from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps
@@ -1688,3 +1688,63 @@ class CdsTrancheParams:
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the canonical JSON decoder and arguments for pickle."""
         ...
+
+def expected_pool_loss(params: PoolLossParams, cap: float) -> float:
+    """
+    Expected loss of a finite homogeneous credit pool, counted up to a cap.
+
+    Returns ``E[min(L, cap)]``, where ``L`` is the loss on the whole pool:
+    each default loses ``1 - recovery_rate`` of one name's equal share. The
+    tranche pricer uses the same calculation for an equity tranche. The
+    expected loss between two attachment points is the difference of two
+    capped losses. To get the expected capped recovered amount instead, pass
+    ``1 - recovery_rate`` as the recovery.
+
+    The correlation is used exactly as given. Tranche pricing smooths a
+    correlation near ``0.01`` and ``0.99`` first, so its results differ there.
+
+    Parameters
+    ----------
+    params : PoolLossParams
+        The pool as a dict. Every key is required:
+
+        - ``num_constituents`` (int): number of equally weighted names, at least 1.
+        - ``default_probability`` (float): default probability of each name over the horizon, a decimal in ``[0, 1]``.
+        - ``recovery_rate`` (float): recovery on each defaulted name, a decimal in ``[0, 1]``.
+        - ``correlation`` (float): effective pairwise latent correlation, a decimal in ``[0, 1)``.
+        - ``copula`` (CopulaSpec | dict): dependence model, such as ``CopulaSpec.gaussian()``. There is no default.
+    cap : float
+        Largest loss counted, as a finite non-negative fraction of pool
+        notional (``0.03`` for a 3% equity tranche). A cap at or above
+        ``1 - recovery_rate`` gives the uncapped expected loss.
+
+    Returns
+    -------
+    float
+        Expected capped loss as a fraction of pool notional.
+
+    Raises
+    ------
+    ValueError
+        If ``params`` has a missing, unknown or out-of-range field, or
+        ``cap`` is negative or not finite.
+    RuntimeError
+        If the factor integration cannot meet its absolute error budget of
+        ``1e-10`` of pool notional. A Student-t copula with few degrees of
+        freedom often cannot: 6 at a 5% default probability fails.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.correlation import CopulaSpec
+    >>> from finstack_quant.valuations.instruments import expected_pool_loss
+    >>> pool = {
+    ...     "num_constituents": 125,
+    ...     "default_probability": 0.01,
+    ...     "recovery_rate": 0.4,
+    ...     "correlation": 0.3,
+    ...     "copula": CopulaSpec.gaussian(),
+    ... }
+    >>> round(expected_pool_loss(pool, 0.03), 6)
+    0.004849
+    """
+    ...

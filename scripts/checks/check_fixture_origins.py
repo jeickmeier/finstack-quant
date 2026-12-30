@@ -150,7 +150,6 @@ PENDING_MOVES: frozenset[str] = frozenset({
     "finstack-quant/models/tests/fixtures/quantlib_implied_vol.json",
     "finstack-quant/models/tests/golden/data/merton_reference.json",
     "finstack-quant/models/tests/golden/data/vol_models_quantlib.json",
-    "finstack-quant/valuations/credit/tests/fixtures/production_tranche_loss_reference.json",
     "finstack-quant/valuations/exotics/tests/barrier_option/data/barrier_boundary_quantlib.json",
     "finstack-quant/valuations/fx/tests/fx_barrier_option/data/fx_barrier_boundary_quantlib.json",
     "finstack-quant/valuations/tests/data/quantlib_parity/bond_5pct_10y_usd.json",

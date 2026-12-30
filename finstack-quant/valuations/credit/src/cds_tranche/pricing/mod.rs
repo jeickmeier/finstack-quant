@@ -61,6 +61,7 @@ mod expected_loss;
 mod heterogeneous;
 mod integration;
 mod pool;
+pub(crate) mod pool_loss;
 pub(crate) mod prepared;
 pub(crate) mod pricer;
 mod registry;

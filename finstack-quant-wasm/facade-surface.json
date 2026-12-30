@@ -6792,6 +6792,7 @@
       "coverageRulesCloStandard",
       "coverageRulesValidate",
       "equityMetricsFieldUnits",
+      "expectedPoolLoss",
       "facilityProjectionLenderCashflows",
       "facilityProjectionTotals",
       "futureOptionTerms",
@@ -11505,6 +11506,9 @@
     "kind": "function"
   },
   "valuations.instruments.cdsTrancheParamsGaussianMezzanineTranche": {
+    "kind": "function"
+  },
+  "valuations.instruments.expectedPoolLoss": {
     "kind": "function"
   },
   "valuations.instruments.instrumentEnvelopeFromSpec": {

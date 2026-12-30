@@ -2779,47 +2779,6 @@ fn seasoned_first_period_default_timing_starts_at_valuation_date() {
     );
 }
 
-mod production_credit_audit {
-    use super::*;
-
-    /// Every homogeneous pool uses the exact finite-n conditional binomial, so
-    /// the independent SciPy binomial-CDF pins apply at all fixture pool
-    /// sizes, including index-sized (125-name) pools.
-    #[test]
-    fn finite_pool_loss_matches_independent_adaptive_reference() {
-        let reference: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/production_tranche_loss_reference.json"
-        ))
-        .expect("reference");
-        let pricer = CdsTranchePricer::new();
-        let cases = reference["cases"].as_array().expect("cases");
-        assert_eq!(cases.len(), 10);
-        for row in cases {
-            let n = row["n"].as_u64().expect("N") as usize;
-            let pd = row["pd"].as_f64().expect("PD");
-            let rho = row["correlation"].as_f64().expect("rho");
-            let cap = row["cap"].as_f64().expect("cap");
-            let recovery = row["recovery"].as_f64().expect("recovery");
-            let expected = row["expected_loss"].as_f64().expect("EL");
-            // The fixture supplies effective correlation to the finite
-            // pool engine. This also exercises the 99% boundary cases.
-            let actual = super::super::pool::HomogeneousPool::new(&pricer, n, pd, recovery)
-                .expect("finite pool")
-                .expectation(
-                    &pricer,
-                    super::super::pool::PoolPayoff::Cap(cap),
-                    rho,
-                    PoolExposure::Loss,
-                )
-                .expect("loss");
-            assert!(
-                (actual - expected).abs() < 2e-10,
-                "N={n}, PD={pd}, rho={rho}, cap={cap}: {actual:.15} vs {expected:.15}"
-            );
-        }
-    }
-}
-
 #[test]
 fn expired_protection_keeps_rolled_coupon_and_later_upfront() {
     use time::macros::date;

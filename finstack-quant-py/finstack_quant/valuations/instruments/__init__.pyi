@@ -146,6 +146,7 @@ from finstack_quant.valuations.instruments._credit.cds_tranche import (
     CdsTranche as CdsTranche,
     CdsTrancheBuilder as CdsTrancheBuilder,
     CdsTrancheParams as CdsTrancheParams,
+    expected_pool_loss as expected_pool_loss,
 )
 from finstack_quant.valuations.instruments._convertible import (
     CallPutSchedule as CallPutSchedule,
@@ -724,6 +725,7 @@ __all__ = [
     "scenario_table_field_units",
     "simulation_field_units",
     "equity_metrics_field_units",
+    "expected_pool_loss",
     "price_driver_fields",
     "price_instrument",
     "risk_ladder",

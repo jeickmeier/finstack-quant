@@ -87,5 +87,6 @@ mod types;
 pub use parameters::CdsTrancheParams;
 pub use types::{CdsTranche, CdsTrancheBuilder};
 
+pub use pricing::pool_loss::{PoolLossParams, expected_pool_loss};
 pub use pricing::prepared::PreparedTranche;
 pub use pricing::pricer::CdsTranchePricer;

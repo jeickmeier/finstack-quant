@@ -316,6 +316,15 @@
       "type_name": "PoolAccounts"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/common/1/pool_loss_params.schema.json",
+      "bytes": 4849,
+      "kind": "input",
+      "path": "schemas/common/1/pool_loss_params.schema.json",
+      "summary": "Size, default probability, recovery, correlation and copula of a finite homogeneous credit pool.",
+      "title": "PoolLossParams",
+      "type_name": "PoolLossParams"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
       "bytes": 33334,
       "kind": "input",

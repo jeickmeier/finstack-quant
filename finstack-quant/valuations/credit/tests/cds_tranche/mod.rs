@@ -3,6 +3,7 @@
 //! Test organization:
 //! - `helpers`: Shared test fixtures and utilities
 //! - `params_tests`: Copula and tranche parameter validation
+//! - `pool_loss`: Finite homogeneous pool loss without a tranche
 //! - `pricing_tests`: Core pricing functionality (PV, legs, schedules)
 //! - `risk_metrics_tests`: Risk sensitivities (CS01, correlation delta, JTD)
 //! - `expected_loss_tests`: Expected loss calculations (homogeneous & heterogeneous)
@@ -11,3 +12,4 @@
 //! - `metrics_calculator_tests`: Metric framework integration tests
 
 mod params_tests;
+mod pool_loss;

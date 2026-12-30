@@ -806,42 +806,6 @@ test('TBA delivery excludes prior receivables and adjusts the agency payment dat
   assert.ok(Math.abs(Number(result.value.amount) - expected) < 1e-9);
 });
 
-test('large homogeneous credit-pool loss meets the independent LHP reference', () => {
-  const f = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_credit_tranche.json',
-        import.meta.url
-      )
-    )
-  );
-  const reference = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/credit/tests/fixtures/production_tranche_loss_reference.json',
-        import.meta.url
-      )
-    )
-  );
-  const result = valuations.instruments.priceInstrument(
-    JSON.stringify(f.instrument),
-    JSON.stringify(f.market),
-    f.as_of,
-    'hazard_rate',
-    ['expected_loss']
-  );
-  // Index-sized homogeneous pools use the exact conditional binomial, so the
-  // independent SciPy binomial-CDF case matching this fixture's pool is the
-  // pin. Mirrors the Python twin in tests/test_production_audit.py.
-  const expectedCase = reference.cases.find(
-    (c) => c.n === 125 && c.pd === 0.01 && c.correlation === 0.3 && c.cap === 0.03
-  );
-  assert.ok(expectedCase, 'reference fixture must carry the n=125 pd=0.01 rho=0.3 cap=0.03 case');
-  assert.equal(expectedCase.expected_loss, 0.004849053828078889);
-  // Same SciPy reference in USD on 1 million notional.
-  assert.ok(Math.abs(result.measures.expected_loss - 4849.053828078889) < 2e-4);
-});
-
 test('credit-index snapshots require complete issuer coverage', () => {
   const f = JSON.parse(
     readFileSync(

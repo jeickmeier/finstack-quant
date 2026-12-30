@@ -4034,6 +4034,31 @@ export interface PoolConcentrationEntry {
   key?: string | null;
 }
 /**
+ * Size, default probability, recovery, correlation and copula of a finite homogeneous credit pool.
+ */
+export interface PoolLossParams {
+  /**
+   * Dependence model of the defaults. It has no default value.
+   */
+  copula: _common.CopulaSpec;
+  /**
+   * Effective pairwise latent correlation, as a decimal in [0, 1).
+   */
+  correlation: number;
+  /**
+   * Default probability of each name over the horizon, as a decimal in [0, 1].
+   */
+  default_probability: number;
+  /**
+   * Number of names in the pool, at least one. Each carries an equal share of pool notional.
+   */
+  num_constituents: number;
+  /**
+   * Recovery on each defaulted name, as a decimal in [0, 1] of its notional.
+   */
+  recovery_rate: number;
+}
+/**
  * Collateral-pool statistics, WARF and concentration by obligor, industry and rating.
  */
 export interface PoolReport {

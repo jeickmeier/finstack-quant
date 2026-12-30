@@ -7444,6 +7444,13 @@
             "bytes": 3021
           },
           {
+            "path": "schemas/common/1/pool_loss_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/common/1/pool_loss_params.schema.json",
+            "type_name": "PoolLossParams",
+            "kind": "input",
+            "bytes": 4849
+          },
+          {
             "path": "schemas/common/1/price_extras.schema.json",
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
@@ -16157,6 +16164,14 @@
             "type_name": "PoolAccounts",
             "kind": "component",
             "bytes": 3021
+          },
+          {
+            "domain": "valuations",
+            "path": "schemas/common/1/pool_loss_params.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/common/1/pool_loss_params.schema.json",
+            "type_name": "PoolLossParams",
+            "kind": "input",
+            "bytes": 4849
           },
           {
             "domain": "valuations",
