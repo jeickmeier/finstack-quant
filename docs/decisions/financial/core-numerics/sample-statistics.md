@@ -1,8 +1,8 @@
 # CORE-NUMERICS-09: Compensated aggregation, online moments and R7 quantiles
 
 - Decision status: **Accepted — complete aggregation/moments/R7/mean-uncertainty package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Source inspected; independent exact-rational/scalar-expression examples and semantic reviews passed**. Production shifted/scaled state, host/caller and statistical qualification remain pending; this record is not a correctness certification.
+- Implementation status: **Reviewed 2026-12-30**. Statistical checks cover shifted samples, R7 rank interpolation, representability and interval estimates. [Implementation and checks](../../../../finstack-quant/core/src/math/stats).
+- Validation status at the November audit: **Source inspected; independent exact-rational/scalar-expression examples and semantic reviews passed**. Production shifted/scaled state, host/caller and statistical qualification were outside the November review; this record is not a correctness certification.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -18,9 +18,7 @@ NPV accumulation and financial/Monte Carlo consumer policies remain separately o
 
 ## Accepted decision: checked sums, moments, quantiles and mean uncertainty
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller/host reconciliation and independent numerical/statistical qualification
-remain pending; observed source behavior is retained separately below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Require literal finite equally weighted observations and explicit pairing.**
    Ordinary moments and quantiles validate every supplied observation, not silently
@@ -267,7 +265,7 @@ Sample versus population normalization and NaN versus zero insufficient-data beh
 
 ## Evidence
 
-- [Statistics implementation and inline tests](../../../../finstack-quant/core/src/math/stats.rs), [summation implementation](../../../../finstack-quant/core/src/math/summation.rs), [summation tests](../../../../finstack-quant/core/tests/math/summation.rs).
+- [Statistics implementation and inline tests](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/math/stats.rs), [summation implementation](../../../../finstack-quant/core/src/math/summation.rs), [summation tests](../../../../finstack-quant/core/tests/math/summation.rs).
 - `confidence_intervals_account_for_estimated_small_sample_variance` uses the df=1 Cauchy closed form (1e-10 absolute) and a tabulated df=15 value; table provenance is not documented there. `quantile_matches_r7_interpolation` is a hand-worked convention check. Merge/batch agreement checks consistency, not independent coverage of every scale.
 - [Welford](../../../REFERENCES.md#welford-1962),
   [parallel centered moments](../../../REFERENCES.md#pebay-2008-moments),
@@ -325,9 +323,4 @@ Observed current correlation can return NaN/zero from overflow/underflowed
 variance products; no scale-normalized kernel is implemented yet. Production
 Rust/host/model tests were located or inspected, not executed. Shifted/scaled
 update/merge and query accuracy, atomic errors/counts, rank residual/support,
-CI tail/range/coverage and actual consumer qualification remain pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).
+CI tail/range/coverage and actual consumer qualification were outside the November review.

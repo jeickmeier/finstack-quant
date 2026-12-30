@@ -16,6 +16,13 @@
       "id": "TIPS-10Y",
       "indexation_method": "tips",
       "inflation_index_id": "US-CPI",
+      "inflation_series": {
+        "currency": "USD",
+        "reference_base": "fixture=100",
+        "seasonally_adjusted": false,
+        "selection": "first",
+        "series_id": "US-CPI-U"
+      },
       "issue_date": "2024-01-15",
       "lag": {
         "months": 3

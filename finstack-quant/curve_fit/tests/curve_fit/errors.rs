@@ -274,10 +274,9 @@ fn the_first_offending_row_wins_across_columns() {
 
 #[test]
 fn a_mismatched_table_is_rejected() {
-    let mut data = table(columns());
-    data.row_count = 5;
-    let error = fit(&spec(full_spec()), &data).expect_err("inconsistent table");
-    assert_eq!(error.kind(), ErrorKind::Validation);
+    let mut wire = serde_json::to_value(table(columns())).expect("valid input");
+    wire["row_count"] = 5.into();
+    assert!(serde_json::from_value::<TableEnvelope>(wire).is_err());
 }
 
 fn prediction_columns(rating: &[&str], x: &[f64], level: &[&str]) -> TableEnvelope {

@@ -284,7 +284,7 @@ impl FxOption {
         }
         finstack_quant_core::validation::validate_money_gt(
             self.notional,
-            0.0,
+            0.into(),
             "FxOption notional",
         )?;
         Ok(())

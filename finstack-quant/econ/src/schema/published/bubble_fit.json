@@ -1,0 +1,176 @@
+{
+  "calibration": "wild_normal",
+  "duration": 2,
+  "episodes": [
+    {
+      "end": 2013,
+      "start": 2010
+    }
+  ],
+  "first": 2001,
+  "gsadf": 26.905522940842776,
+  "gsadf_test": {
+    "critical": 5.904897931262165,
+    "exceedances": 0,
+    "p_value": 0.025,
+    "reject": true
+  },
+  "lags": 0,
+  "last": 2013,
+  "level": 0.95,
+  "min_window": 6,
+  "n_obs": 13,
+  "null": "unit_root",
+  "path": [
+    {
+      "adf": -2.142047753916897,
+      "adf_test": {
+        "critical": 0.1308617997498863,
+        "exceedances": 36,
+        "p_value": 0.925,
+        "reject": false
+      },
+      "bsadf": -2.142047753916897,
+      "bsadf_test": {
+        "critical": 0.1308617997498863,
+        "exceedances": 36,
+        "p_value": 0.925,
+        "reject": false
+      },
+      "end": 2007,
+      "first_response": 2002,
+      "start": 2001
+    },
+    {
+      "adf": -1.426516479818156,
+      "adf_test": {
+        "critical": 0.07443101017395795,
+        "exceedances": 20,
+        "p_value": 0.525,
+        "reject": false
+      },
+      "bsadf": -1.2554059619245157,
+      "bsadf_test": {
+        "critical": 0.3145572932541547,
+        "exceedances": 16,
+        "p_value": 0.425,
+        "reject": false
+      },
+      "end": 2008,
+      "first_response": 2003,
+      "start": 2002
+    },
+    {
+      "adf": -0.27632401920773053,
+      "adf_test": {
+        "critical": 0.7383688157555962,
+        "exceedances": 4,
+        "p_value": 0.125,
+        "reject": false
+      },
+      "bsadf": -0.18888589072394207,
+      "bsadf_test": {
+        "critical": 2.413170825919886,
+        "exceedances": 6,
+        "p_value": 0.175,
+        "reject": false
+      },
+      "end": 2009,
+      "first_response": 2003,
+      "start": 2002
+    },
+    {
+      "adf": 1.2242864934169926,
+      "adf_test": {
+        "critical": 0.941710862064362,
+        "exceedances": 1,
+        "p_value": 0.05,
+        "reject": true
+      },
+      "bsadf": 1.5790507295956335,
+      "bsadf_test": {
+        "critical": 1.4665370774983013,
+        "exceedances": 0,
+        "p_value": 0.025,
+        "reject": true
+      },
+      "end": 2010,
+      "first_response": 2005,
+      "start": 2004
+    },
+    {
+      "adf": 3.2670816461908267,
+      "adf_test": {
+        "critical": 1.9215713638879015,
+        "exceedances": 1,
+        "p_value": 0.05,
+        "reject": true
+      },
+      "bsadf": 3.74802323089392,
+      "bsadf_test": {
+        "critical": 3.5605444313481436,
+        "exceedances": 1,
+        "p_value": 0.05,
+        "reject": true
+      },
+      "end": 2011,
+      "first_response": 2005,
+      "start": 2004
+    },
+    {
+      "adf": 6.4046473317365065,
+      "adf_test": {
+        "critical": 4.664114403115558,
+        "exceedances": 0,
+        "p_value": 0.025,
+        "reject": true
+      },
+      "bsadf": 7.216891873286999,
+      "bsadf_test": {
+        "critical": 5.904897931262165,
+        "exceedances": 0,
+        "p_value": 0.025,
+        "reject": true
+      },
+      "end": 2012,
+      "first_response": 2005,
+      "start": 2004
+    },
+    {
+      "adf": 11.991844253614545,
+      "adf_test": {
+        "critical": 4.980140962167714,
+        "exceedances": 1,
+        "p_value": 0.05,
+        "reject": true
+      },
+      "bsadf": 26.905522940842776,
+      "bsadf_test": {
+        "critical": 5.7363575507960025,
+        "exceedances": 0,
+        "p_value": 0.025,
+        "reject": true
+      },
+      "end": 2013,
+      "first_response": 2008,
+      "start": 2007
+    }
+  ],
+  "regression": "constant",
+  "replications": 39,
+  "sadf": 11.991844253614545,
+  "sadf_episodes": [
+    {
+      "end": 2013,
+      "start": 2010
+    }
+  ],
+  "sadf_test": {
+    "critical": 4.980140962167714,
+    "exceedances": 1,
+    "p_value": 0.05,
+    "reject": true
+  },
+  "seed": 421,
+  "tail": "right"
+}

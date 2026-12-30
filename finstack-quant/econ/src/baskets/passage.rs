@@ -14,7 +14,7 @@ use finstack_quant_core::{
         elementary::{exp, expm1},
         integration::gauss_legendre_integrate_adaptive,
         solver::BrentSolver,
-        special_functions::norm_cdf_unchecked,
+        special_functions::norm_cdf,
     },
 };
 use schemars::JsonSchema;
@@ -43,8 +43,8 @@ fn positive(x: f64) -> Result<f64> {
     }
 }
 
-fn integrate(f: impl Fn(f64) -> f64, lo: f64, hi: f64) -> Result<f64> {
-    gauss_legendre_integrate_adaptive(|x| Ok(f(x)), lo, hi, 16, 1e-12, 18, 100_000)
+fn integrate(f: impl Fn(f64) -> Result<f64>, lo: f64, hi: f64) -> Result<f64> {
+    gauss_legendre_integrate_adaptive(f, lo, hi, 16, 1e-12, 18, 100_000)
         .map_err(|e| map_core_numeric("OU passage integral", e))
 }
 
@@ -106,7 +106,7 @@ pub fn ou_passage(start: f64, target: f64, mean: f64, speed: f64, diffusion: f64
         ));
     }
     // erfc(-u) = 2 Φ(√2 u). Evaluate the lower tail directly throughout the bounded interval.
-    let integral = integrate(|u| exp(u * u) * (2. * norm_cdf_unchecked(SQRT_2 * u)), a, b)?;
+    let integral = integrate(|u| Ok(exp(u * u) * (2. * norm_cdf(SQRT_2 * u)?)), a, b)?;
     positive(PI.sqrt() * integral / speed)
 }
 
@@ -181,7 +181,7 @@ pub fn ou_thresholds(mean: f64, speed: f64, diffusion: f64, cost: f64) -> Result
     let c = positive(0.5 * cost / scale)?;
     // For half-width a, maximize (a-c)/integral_0^a exp(t²)dt.
     // Evaluate a - exp(-a²) integral_0^a exp(t²)dt without cancellation.
-    let equation = |a: f64| Ok(integrate(|t| -expm1((t - a) * (t + a)), 0., a)? - c);
+    let equation = |a: f64| Ok(integrate(|t| Ok(-expm1((t - a) * (t + a))), 0., a)? - c);
     if equation(LIMIT)? < 0. {
         return Err(Error::Validation(
             "OU optimum outside integration range".into(),
@@ -199,7 +199,7 @@ pub fn ou_thresholds(mean: f64, speed: f64, diffusion: f64, cost: f64) -> Result
     if entry >= mean || exit <= mean {
         return Err(Error::Computation("OU thresholds lost resolution".into()));
     }
-    let cycle_time = positive(4. * PI.sqrt() * integrate(|u| exp(u * u), 0., a)? / speed)?;
+    let cycle_time = positive(4. * PI.sqrt() * integrate(|u| Ok(exp(u * u)), 0., a)? / speed)?;
     let reward_rate = positive((2. * width - cost) / cycle_time)?;
     Ok(OuBands {
         entry,

@@ -49,9 +49,13 @@ def test_structural_wire_and_errors(method: str, input_name: str, output_name: s
     """Every exported operation accepts the input example and rejects foreign fields and lists."""
     run = getattr(econ, method)
     spec = _example(input_name)
-    assert json.loads(econ.schema.validate(f"{input_name}_spec.schema.json", json.dumps(spec, allow_nan=False))) == []
+    assert not json.loads(econ.schema.validate(f"{input_name}_spec.schema.json", json.dumps(spec, allow_nan=False)))[
+        "has_errors"
+    ]
     fit = run(spec)
-    assert json.loads(econ.schema.validate(f"{output_name}_fit.schema.json", json.dumps(fit, allow_nan=False))) == []
+    assert not json.loads(econ.schema.validate(f"{output_name}_fit.schema.json", json.dumps(fit, allow_nan=False)))[
+        "has_errors"
+    ]
     with pytest.raises(ValueError, match="unknown_setting"):
         run({**spec, "unknown_setting": True})
     with pytest.raises(TypeError):

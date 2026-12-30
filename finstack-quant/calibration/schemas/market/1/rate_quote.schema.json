@@ -1,5 +1,14 @@
 {
   "$defs": {
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
+    "Id": {
+      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
+      "type": "string"
+    },
     "IrFutureContractId": {
       "description": "Stable identifier for an Interest Rate Future contract (e.g., \"CME:SR3\").\n\nUsed to look up [`IrFutureConventions`](crate::market::conventions::IrFutureConventions)\nfrom the convention registry.",
       "type": "string"
@@ -12,7 +21,7 @@
           "description": "A relative tenor (e.g., 5Y, 3M).\n\nThe maturity is calculated relative to the valuation date, allowing quotes to \"roll\"\nforward automatically. This is the standard approach for OTC instruments.",
           "properties": {
             "tenor": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
+              "$ref": "#/$defs/Tenor"
             }
           },
           "required": [
@@ -25,7 +34,7 @@
           "description": "An absolute date.\n\nThe maturity is fixed to a specific date, regardless of the valuation date. This is\ntypically used for futures contracts or bespoke instruments with fixed maturities.",
           "properties": {
             "date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             }
           },
           "required": [
@@ -40,6 +49,52 @@
       "minLength": 1,
       "pattern": ".*\\S.*",
       "type": "string"
+    },
+    "Tenor": {
+      "additionalProperties": false,
+      "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
+      "properties": {
+        "count": {
+          "description": "Number of `unit` periods in the tenor. Must be at least 1; `0` is\nrejected because a zero-length period makes schedule generation loop.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unit": {
+          "$ref": "#/$defs/TenorUnit",
+          "description": "Calendar unit the count is expressed in, such as days, weeks, months,\nor years."
+        }
+      },
+      "required": [
+        "count",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "TenorUnit": {
+      "description": "Unit of a tenor period.",
+      "oneOf": [
+        {
+          "const": "days",
+          "description": "Days (D)",
+          "type": "string"
+        },
+        {
+          "const": "weeks",
+          "description": "Weeks (W)",
+          "type": "string"
+        },
+        {
+          "const": "months",
+          "description": "Months (M)",
+          "type": "string"
+        },
+        {
+          "const": "years",
+          "description": "Years (Y)",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/market/1/rate_quote.schema.json",
@@ -69,7 +124,7 @@
           "description": "Unique identifier for the quote."
         },
         "index": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Rate index identifier (e.g. \"USD-SOFR-3M\")."
         },
         "pillar": {
@@ -108,7 +163,7 @@
           "description": "Unique identifier for the quote."
         },
         "index": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Rate index identifier."
         },
         "rate": {
@@ -149,7 +204,7 @@
           "type": "number"
         },
         "expiry": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Last trading date of the future.\n\nThe convention registry derives the underlying reference period from\nthis date. For in-arrears IMM contracts such as `CME:SR3`, pass the\nbusiness day before the ending IMM Wednesday, not the named contract\nmonth's starting IMM date."
         },
         "id": {
@@ -185,7 +240,7 @@
           "description": "Unique identifier for the quote."
         },
         "index": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Rate index identifier (floating leg)."
         },
         "pillar": {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
@@ -1199,21 +1199,14 @@ class CorrelatedBernoulli:
     """
     Correlated Bernoulli distribution for two binary events.
 
-    Example
-    -------
-    >>> from finstack_quant.models.correlation import CorrelatedBernoulli
-    >>> cb = CorrelatedBernoulli(p1=0.05, p2=0.03, correlation=0.3)
-    >>> cb.joint_p11  # P(both default)
-    0.012653...
-
     Examples
     --------
     >>> from finstack_quant.models.correlation import CorrelatedBernoulli
     >>> distribution = CorrelatedBernoulli(0.05, 0.03, 0.3)
-    >>> assert abs(distribution.joint_p11 - 0.01265358686701278) < 1e-12
+    >>> assert abs(distribution.get_p11() - 0.01265358686701278) < 1e-12
     >>> import numpy as np
     >>> np.testing.assert_allclose(
-    ...     distribution.joint_probabilities(),
+    ...     distribution.get_joint(),
     ...     (0.01265358686701278, 0.03734641313298722, 0.017346413132987216, 0.9326535868670128),
     ...     rtol=0,
     ...     atol=1e-12,
@@ -1221,7 +1214,7 @@ class CorrelatedBernoulli:
 
     """
 
-    def __init__(self, p1: float, p2: float, correlation: float) -> None:
+    def __init__(self, p1: float, p2: float, correlation: float | None) -> None:
         """
         Create a correlated Bernoulli distribution.
 
@@ -1234,21 +1227,23 @@ class CorrelatedBernoulli:
             Marginal probability of event 1.
         p2 : float
             Marginal probability of event 2.
-        correlation : float
+        correlation : float or None
             Desired finite correlation in ``[-1, 1]``. Values inside that
             domain but outside the feasible Fréchet-Hoeffding interval are
-            rejected. For a deterministic marginal supply zero.
+            rejected. Supply ``None`` exactly when either marginal is zero or one.
 
         Raises
         ------
         ValueError
             If a marginal is not finite and in ``[0, 1]`` or correlation is
-            outside the feasible interval for these marginals.
+            absent for interior marginals, supplied for deterministic marginals
+            or outside the feasible interval for these marginals.
+        RuntimeError
+            If the joint law or its conditional probabilities cannot be represented.
         """
         ...
 
-    @property
-    def p1(self) -> float:
+    def get_p1(self) -> float:
         """
         Marginal probability of event 1.
 
@@ -1263,8 +1258,7 @@ class CorrelatedBernoulli:
         """
         ...
 
-    @property
-    def p2(self) -> float:
+    def get_p2(self) -> float:
         """
         Marginal probability of event 2.
 
@@ -1279,15 +1273,14 @@ class CorrelatedBernoulli:
         """
         ...
 
-    @property
-    def correlation(self) -> float:
+    def get_correlation(self) -> float | None:
         """
         Feasible correlation supplied at construction.
 
         Returns
         -------
-        float
-            Feasible correlation supplied at construction.
+        float or None
+            Admitted Pearson coefficient or ``None`` for a deterministic marginal.
 
         Notes
         -----
@@ -1295,8 +1288,7 @@ class CorrelatedBernoulli:
         """
         ...
 
-    @property
-    def joint_p11(self) -> float:
+    def get_p11(self) -> float:
         """
         Joint probability P(X₁=1, X₂=1) under the fitted Bernoulli pair.
 
@@ -1311,8 +1303,7 @@ class CorrelatedBernoulli:
         """
         ...
 
-    @property
-    def joint_p10(self) -> float:
+    def get_p10(self) -> float:
         """
         Joint probability P(X₁=1, X₂=0) under the fitted Bernoulli pair.
 
@@ -1327,8 +1318,7 @@ class CorrelatedBernoulli:
         """
         ...
 
-    @property
-    def joint_p01(self) -> float:
+    def get_p01(self) -> float:
         """
         Joint probability P(X₁=0, X₂=1) under the fitted Bernoulli pair.
 
@@ -1343,8 +1333,7 @@ class CorrelatedBernoulli:
         """
         ...
 
-    @property
-    def joint_p00(self) -> float:
+    def get_p00(self) -> float:
         """
         Joint probability P(X₁=0, X₂=0) under the fitted Bernoulli pair.
 
@@ -1359,12 +1348,12 @@ class CorrelatedBernoulli:
         """
         ...
 
-    def __reduce__(self) -> tuple[type[CorrelatedBernoulli], tuple[float, float, float]]:
+    def __reduce__(self) -> tuple[type[CorrelatedBernoulli], tuple[float, float, float | None]]:
         """Return the pickle reconstruction tuple for this distribution.
 
         Returns
         -------
-        tuple[type[CorrelatedBernoulli], tuple[float, float, float]]
+        tuple[type[CorrelatedBernoulli], tuple[float, float, float | None]]
             The validated constructor with both marginal probabilities and the
             correlation. Reconstruction recomputes the joint probabilities.
 
@@ -1374,14 +1363,14 @@ class CorrelatedBernoulli:
         """
         ...
 
-    def joint_probabilities(self) -> tuple[float, float, float, float]:
+    def get_joint(self) -> tuple[float, float, float, float]:
         """
         All four joint probabilities ``(p11, p10, p01, p00)``.
 
         Returns
         -------
         tuple[float, float, float, float]
-            ``(p11, p10, p01, p00)`` summing to 1.
+            Individually rounded masses in order ``(p11, p10, p01, p00)``.
 
         Notes
         -----
@@ -1389,14 +1378,14 @@ class CorrelatedBernoulli:
         """
         ...
 
-    def conditional_p2_given_x1(self) -> float:
+    def get_p2_given_x1(self) -> float | None:
         """
         Conditional probability P(X₂=1 | X₁=1).
 
         Returns
         -------
-        float
-            Conditional probability.
+        float or None
+            The conditional probability or ``None`` when event 1 has zero probability.
 
         Notes
         -----
@@ -1404,14 +1393,14 @@ class CorrelatedBernoulli:
         """
         ...
 
-    def conditional_p1_given_x2(self) -> float:
+    def get_p1_given_x2(self) -> float | None:
         """
         Conditional probability P(X₁=1 | X₂=1).
 
         Returns
         -------
-        float
-            Conditional probability.
+        float or None
+            The conditional probability or ``None`` when event 2 has zero probability.
 
         Notes
         -----
@@ -1419,24 +1408,24 @@ class CorrelatedBernoulli:
         """
         ...
 
-    def sample_from_uniform(self, u: float) -> tuple[int, int]:
+    def sample(self, u: float) -> tuple[int, int]:
         """
-        Sample a pair of correlated binary outcomes from a uniform ``[0,1]`` draw.
+        Sample a pair of correlated binary outcomes from a uniform ``[0,1)`` draw.
 
         Parameters
         ----------
         u : float
-            Uniform random variate in ``[0, 1]``.
+            Finite variate in ``[0, 1)``. Supply independent uniforms for independent draws.
 
         Returns
         -------
         tuple[int, int]
-            ``(x1, x2)`` where each is 0 or 1.
+            ``(x1, x2)`` in order 11, 10, 01, 00. Equality selects the next nonempty interval.
 
         Raises
         ------
         ValueError
-            If ``u`` is not finite and in ``[0, 1]``.
+            If ``u`` is not finite and in ``[0, 1)``.
         """
         ...
 
@@ -1524,7 +1513,7 @@ def simulate_portfolio_loss(
     """
     ...
 
-def correlation_bounds(p1: float, p2: float) -> tuple[float, float]:
+def correlation_bounds(p1: float, p2: float) -> tuple[float, float] | None:
     """
     Fréchet-Hoeffding correlation bounds for two Bernoulli marginals.
 
@@ -1537,13 +1526,16 @@ def correlation_bounds(p1: float, p2: float) -> tuple[float, float]:
 
     Returns
     -------
-    tuple[float, float]
-        ``(rho_min, rho_max)`` — the feasible correlation range.
+    tuple[float, float] or None
+        Rounded ``(rho_min, rho_max)`` or ``None`` if a marginal is deterministic.
+        A rounded endpoint may lie outside the exact feasible interval.
 
     Raises
     ------
     ValueError
         If either marginal is not finite and in ``[0, 1]``.
+    RuntimeError
+        If the computed bounds are outside the valid correlation range.
 
     Examples
     --------
@@ -1556,7 +1548,9 @@ def correlation_bounds(p1: float, p2: float) -> tuple[float, float]:
     """
     ...
 
-def validate_correlation_matrix(matrix: Sequence[float] | Sequence[Sequence[float]], n: int) -> None:
+def validate_correlation_matrix(
+    matrix: Sequence[float] | Sequence[Sequence[float]], n: int, pivot_tolerance: float
+) -> None:
     """
     Validate a correlation matrix.
 
@@ -1568,6 +1562,9 @@ def validate_correlation_matrix(matrix: Sequence[float] | Sequence[Sequence[floa
     n : int
         Non-negative square-matrix dimension representable as the platform's
         unsigned pointer-sized integer; ``n * n`` must also fit that range.
+
+    pivot_tolerance : float
+        Finite residual pivot cutoff in [0, 1) in unit-diagonal coordinates.
 
     Raises
     ------
@@ -1586,7 +1583,7 @@ def validate_correlation_matrix(matrix: Sequence[float] | Sequence[Sequence[floa
     Examples
     --------
     >>> from finstack_quant.models.correlation import validate_correlation_matrix
-    >>> validate_correlation_matrix([1.0, 0.3, 0.3, 1.0], 2) is None
+    >>> validate_correlation_matrix([1.0, 0.3, 0.3, 1.0], 2, 1e-10) is None
     True
 
     """
@@ -1595,69 +1592,59 @@ def validate_correlation_matrix(matrix: Sequence[float] | Sequence[Sequence[floa
 def nearest_correlation(
     matrix: Sequence[float] | Sequence[Sequence[float]],
     n: int,
-    max_iter: int | None = None,
-    tol: float | None = None,
+    options: Mapping[str, float],
 ) -> list[list[float]]:
     """
-    Nearest correlation matrix (Higham 2002) for a near-PSD input.
-
-    Projects a symmetric, unit-diagonal, near-PSD matrix onto the valid
-    correlation matrices (symmetric, unit diagonal) whose eigenvalues are at
-    least ``1e-8``, in Frobenius norm, so ``validate_correlation_matrix`` and
-    ``cholesky_correlation`` with ``pivot_tolerance=0.0`` both accept the
-    result. An input both already accept is returned with its diagonal set
-    to one. Gross input violations raise rather than being silently
-    reshaped.
+    Project a finite square matrix onto the correlation set by Higham iteration.
 
     Parameters
     ----------
     matrix : Sequence[float] or Sequence[Sequence[float]]
-        Flat row-major ``n x n`` input matrix, or a 2-D ``n x n`` list/array.
+        Dimensionless coefficients in flat row-major order or nested rows.
+        Both halves and all diagonal changes count toward displacement.
     n : int
-        Non-negative matrix dimension representable as the platform's
-        unsigned pointer-sized integer; ``n * n`` must also fit that range.
-    max_iter : int or None
-        Non-negative maximum alternating-projection iterations,
-        representable as the platform's unsigned pointer-sized integer.
-        Defaults to the Rust ``NearestCorrelationOpts::default()`` value
-        (currently ``200``).
-    tol : float or None
-        Frobenius-norm tolerance between successive iterates. Defaults to
-        the Rust ``NearestCorrelationOpts::default()`` value (currently
-        ``1e-10``).
+        Nonnegative row and column count. Zero accepts the empty matrix.
+    options : Mapping[str, float]
+        Exactly six controls. Supply relative stopping tolerance and QR
+        deflation eigen_epsilon in (0, 1), positive integer max_iterations
+        and eigen_max_iterations, relative pivot_tolerance in [0, 1) and
+        finite nonnegative max_distance in absolute Frobenius units.
 
     Returns
     -------
     list[list[float]]
-        The ``n x n`` correlation matrix as ``n`` rows of ``n`` entries.
+        Unit-diagonal iterate in nested rows. Positive pivot tolerance can
+        admit small negative directions. No eigenvalue floor is imposed.
 
     Raises
     ------
     ValueError
-        If ``n * n`` overflows the platform's unsigned pointer-sized integer
-        range, the input shape does not match ``n``, is grossly asymmetric,
-        or the diagonal is far from 1.
-    OverflowError
-        If ``n`` or ``max_iter`` is negative or exceeds the platform's
-        unsigned pointer-sized integer range.
+        For invalid dimensions, coefficients or controls, or excess displacement.
     TypeError
-        If ``n`` or a supplied ``max_iter`` is not an integer.
+        For malformed inputs or boolean controls.
+    OverflowError
+        For counts outside the unsigned platform range.
     RuntimeError
-        If the projection does not converge within ``max_iter`` iterations.
+        If the numerical computation fails or a work budget is exhausted.
 
     Examples
     --------
-    >>> from finstack_quant.models.correlation import nearest_correlation, validate_correlation_matrix
-    >>> matrix = nearest_correlation([1.0, 1.01, 1.01, 1.0], 2)
-    >>> len(matrix), len(matrix[0])
-    (2, 2)
-    >>> validate_correlation_matrix(matrix, 2) is None
-    True
+    >>> from finstack_quant.models.correlation import nearest_correlation
+    >>> options = dict(
+    ...     tolerance=1e-12,
+    ...     max_iterations=200,
+    ...     eigen_epsilon=1e-15,
+    ...     eigen_max_iterations=1000,
+    ...     pivot_tolerance=1e-10,
+    ...     max_distance=0.1,
+    ... )
+    >>> nearest_correlation([0.95], 1, options)
+    [[1.0]]
 
     """
     ...
 
-def cholesky_correlation(
+def cholesky_psd(
     matrix: Sequence[float] | Sequence[Sequence[float]], n: int, pivot_tolerance: float
 ) -> list[list[float]]:
     """
@@ -1677,8 +1664,8 @@ def cholesky_correlation(
 
     pivot_tolerance : float
         Finite relative cutoff in [0, 1) against the largest variance. Zero
-        attempts every positive pivot. A roundoff-sized residual can represent
-        a null space if further factorization fails. Positive cutoffs also
+        attempts every positive pivot and requires an exactly zero stopped
+        residual block. Positive cutoffs also
         permit truncating small positive directions.
 
     Returns
@@ -1707,8 +1694,8 @@ def cholesky_correlation(
 
     Examples
     --------
-    >>> from finstack_quant.models.correlation import cholesky_correlation
-    >>> factor = cholesky_correlation([1.0, 0.3, 0.3, 1.0], 2, 0.0)
+    >>> from finstack_quant.models.correlation import cholesky_psd
+    >>> factor = cholesky_psd([1.0, 0.3, 0.3, 1.0], 2, 0.0)
     >>> import numpy as np
     >>> np.testing.assert_allclose(factor, [[1.0, 0.0], [0.3, 0.9539392014169457]], rtol=0, atol=1e-12)
 

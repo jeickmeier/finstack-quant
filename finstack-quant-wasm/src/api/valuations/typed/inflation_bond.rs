@@ -93,6 +93,10 @@ getters!(JsInflationLinkedBond, "InflationLinkedBond", |i| {
     /// Read the bond's inflation index id.
     /// @returns ID shared by the realized CPI series and projected CPI curve.
     inflation_index_id as inflationIndexId: "string" => text(i.inflation_index_id),
+    /// Read the contractual CPI publication identity.
+    /// @returns Series, reference base, seasonal adjustment, currency and release selection.
+    /// @throws FinstackError when the identity cannot be serialized.
+    inflation_series as inflationSeries: "InflationSeries" => json(i.inflation_series),
 });
 common_getters!(JsInflationLinkedBond, "InflationLinkedBond");
 to_builder_method!(
@@ -190,6 +194,11 @@ setters!(JsInflationLinkedBondBuilder, "InflationLinkedBondBuilder", {
     /// @returns The same builder for chaining.
     /// @throws TypeError for a mistyped value or FinstackError for invalid input or a consumed builder.
     inflation_index_id as inflationIndexId: "string" => id,
+    /// Select the contractual CPI publication identity.
+    /// @param value - Required series, reference base, seasonal adjustment, currency and release selection.
+    /// @returns The active builder.
+    /// @throws FinstackError when the identity cannot be converted or the builder has already been consumed.
+    inflation_series as inflationSeries: "InflationSeries" => js_wire,
     /// Set the exact annual real coupon.
     /// @param value - Decimal string in rate units. Use "0.025" for 2.5 percent.
     /// @returns The builder for chaining.

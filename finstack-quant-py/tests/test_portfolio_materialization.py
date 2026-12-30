@@ -209,13 +209,13 @@ def test_malformed_bundle_raises_structured_contract_error() -> None:
 
     assert not isinstance(caught.value, ContractLimitExceededError)
     assert issubclass(ContractValidationError, ValueError)
-    assert caught.value.report == [
+    assert caught.value.report["diagnostics"] == [
         {
             "code": "contract/parse-error",
             "phase": "parse",
             "severity": "error",
             "pointer": None,
-            "message": caught.value.report[0]["message"],
+            "message": caught.value.report["diagnostics"][0]["message"],
             "contract": None,
             "expected_version": None,
             "actual_version": None,

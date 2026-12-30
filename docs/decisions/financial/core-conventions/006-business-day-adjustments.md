@@ -1,7 +1,7 @@
 # CORE-CONVENTIONS-006: Business-day rolling, joint calendars and bounded stepping
 
 - Decision status: **Accepted — complete rolling/joint-calendar package, 2026-11-07**.
-- Implementation status: **Partly reconciled 2026-11-08**: no default convention (enum, cashflow/statements wire forms, host tenor rolls), strict joint-ID parsing, year+month Modified comparison and uncapped minimal searches (2026-11-09) landed; resolver fallbacks and composite coverage remain, scoped to `dates/calendar/{business_days,composite}.rs` and business-day methods in `date_extensions.rs`.
+- November implementation checkpoint: **Partly reconciled 2026-11-08**: no default convention (enum, cashflow/statements wire forms, host tenor rolls), strict joint-ID parsing, year+month Modified comparison and uncapped minimal searches (2026-11-09) landed; resolver fallbacks and composite coverage remain, scoped to `dates/calendar/{business_days,composite}.rs` and business-day methods in `date_extensions.rs`.
 - Validation status: **Independently qualified 2026-12-28** for rolls, offsets, counts, ties, long and month-long closures, joint calendars and frozen restoration against QuantLib 1.44.1 (214 cases); date-range ends, missing data and joint-ID parsing rest on production boundary tests. See [independent qualification](#independent-qualification-2026-12-28).
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
@@ -12,8 +12,7 @@ Settlement and payment adjustment uses a named convention over one calendar or t
 ## Accepted decision: rolling and joint-calendar conventions
 
 Accepted on **2026-11-07** after whole-record review. This is the complete
-rolling, stepping, counting, joint-calendar and resolution package. Runtime
-reconciliation and independent qualification remain open.
+rolling, stepping, counting, joint-calendar and resolution package.
 Inherit the accepted [004 engine/data boundary](004-holiday-engine.md#accepted-decision-holiday-engine-and-data-boundaries)
 and [005 purpose/coverage matrix](005-jurisdiction-calendars.md#accepted-decision-jurisdiction-calendar-purposes-and-coverage).
 The observed source behavior remains separate below.
@@ -156,8 +155,7 @@ The observed source behavior remains separate below.
     to unchanged dates or use one calendar/search side as repair for another's
     missing data. Reconcile Rust, Python/WASM, wire/schema forms, metadata,
     parity entries and callers together; operation-owned defaults retain
-    their own adoption status. The [existing follow-ups](../FOLLOW_UPS.md#core-conventions)
-    own implementation and independent qualification. Methodology acceptance
+    their own adoption status. Methodology acceptance
     does not execute those changes or qualify settlement eligibility.
 
 ## Boundary examples for the accepted package
@@ -237,11 +235,6 @@ Qualified for this record:
   - the new `closed_member_does_not_hide_an_uncovered_member_in_either_order` in [composite.rs](../../../../finstack-quant/core/src/dates/calendar/composite.rs): a joint whose member is closed while another member has no data errors in both member orders.
 - **Joint-ID parsing.** QuantLib has no identifier syntax. The production tests `joint_calendar_ids_reject_empty_members` and `canonical_id_normalizes_union_members` in [business_days.rs](../../../../finstack-quant/core/src/dates/calendar/business_days.rs) check every row of the boundary table: `+nyse`, `nyse+`, `nyse++gblo` and `nyse+ +gblo` are rejected, and `GBLO + nyse` canonicalizes to `gblo+nyse`.
 
-Remains open:
+**Limits of the December qualification**
 
 - **Product-level instrument defaults.** Removing defaults such as valuations' `bdc_modified_following` belongs to each product and is not part of this qualification.
-
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

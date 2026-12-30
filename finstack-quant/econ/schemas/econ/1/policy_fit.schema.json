@@ -89,7 +89,7 @@
   "examples": [
     {
       "anticipation": [
-        0.0
+        -0.0
       ],
       "coincident_zero": 0,
       "exists": true,
@@ -105,12 +105,12 @@
       "near_boundary": 0,
       "rank": 1,
       "reduced_order": 2,
-      "residual": 1.28102656688e-16,
+      "residual": 1.2810265668751808e-16,
       "roots": [
         {
           "imaginary": 0.0,
-          "modulus": 0.8,
-          "real": 0.8
+          "modulus": 0.7999999999999989,
+          "real": 0.7999999999999989
         },
         {
           "imaginary": null,
@@ -118,16 +118,16 @@
           "real": null
         }
       ],
-      "schur_residual": 4.83934996913e-16,
+      "schur_residual": 4.839349969133127e-16,
       "shocks": [
         "e"
       ],
       "stable": 1,
       "stable_projector": [
-        0.609756097561,
-        0.487804878049,
-        0.487804878049,
-        0.390243902439
+        0.6097560975609759,
+        0.4878048780487806,
+        0.4878048780487806,
+        0.3902439024390244
       ],
       "states": [
         0
@@ -135,7 +135,7 @@
       "stationary": true,
       "status": "unique",
       "transition": [
-        0.8
+        0.7999999999999997
       ],
       "unique": true,
       "unit": 0,

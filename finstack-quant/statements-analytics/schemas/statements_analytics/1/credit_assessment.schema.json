@@ -896,7 +896,7 @@
       "currency": "USD",
       "free_cash_flow": null,
       "interest_coverage": 2.6875,
-      "leverage_ratio": 0.93023255814,
+      "leverage_ratio": 0.9302325581395349,
       "period": "2025Q4",
       "series": [
         {
@@ -920,7 +920,7 @@
         {
           "free_cash_flow": null,
           "interest_coverage": 2.6875,
-          "leverage_ratio": 0.93023255814,
+          "leverage_ratio": 0.9302325581395349,
           "period": "2025Q4"
         }
       ]

@@ -15,7 +15,7 @@ use super::numerics::*;
 /// Constructs segment-average forwards `f^d_i = -ln(D[i+1] / D[i]) / (t[i+1] - t[i])`,
 /// estimates uncollared nodal instantaneous forwards, and evaluates the exact regional
 /// zero-integral excess forward polynomial within each interval. On two-point grids,
-/// evaluates constant interval forward `f^d_0` (identical to [`LogLinearStrategy`](crate::math::interp::LogLinearStrategy)).
+/// evaluates constant interval forward `f^d_0` (identical to [`InterpStyle::LogLinear`](crate::math::interp::InterpStyle::LogLinear)).
 ///
 /// Positivity of discount factors is validated at construction; no nodal positivity
 /// projection or small-deviation Region I override is applied.
@@ -28,8 +28,8 @@ use super::numerics::*;
 pub struct MonotoneConvexStrategy {
     /// Discrete forward rates f^d_i for each segment (length n-1).
     fd: Box<[f64]>,
-    /// Instantaneous forward rates f_i at each knot (length n).
-    f: Box<[f64]>,
+    /// Deviations from each interval forward at its two ends.
+    deviations: Box<[(f64, f64)]>,
     /// Segment widths (`knots[i+1] - knots[i]`).
     dt: Box<[f64]>,
 }
@@ -99,7 +99,7 @@ impl InterpolationStrategy for MonotoneConvexStrategy {
                     -f0,
                     "monotone convex left extrapolation",
                 )?;
-                checked_finite(-f0 * df, "monotone convex left derivative")
+                checked_scale(-f0 * df, f0, "monotone convex left derivative")
             }
             BoundaryDecision::ExtendRight => {
                 let last = knots.len() - 1;
@@ -111,11 +111,11 @@ impl InterpolationStrategy for MonotoneConvexStrategy {
                     -f_last,
                     "monotone convex right extrapolation",
                 )?;
-                checked_finite(-f_last * df, "monotone convex right derivative")
+                checked_scale(-f_last * df, f_last, "monotone convex right derivative")
             }
             BoundaryDecision::Interior(i) => {
                 let (df, fwd) = self.segment_df_and_forward(i, x, knots, values)?;
-                checked_finite(-fwd * df, "monotone convex derivative")
+                checked_scale(-fwd * df, fwd, "monotone convex derivative")
             }
         }
     }
@@ -131,33 +131,35 @@ impl MonotoneConvexStrategy {
             "monotone convex discrete forward",
         )?;
 
-        let mut f = vec![0.0; n];
-        if n == 2 {
-            f[0] = fd[0];
-            f[1] = fd[0];
-        } else {
+        // Compute differences directly so rounding a nodal forward to its
+        // adjacent average cannot put a non-flat interval on a zero axis.
+        let mut deviations = vec![(0.0, 0.0); n - 1];
+        if n > 2 {
             for i in 1..n - 1 {
-                let l_l = dt[i - 1];
-                let l_r = dt[i];
-                let scale = l_l.max(l_r);
-                let hl = l_l / scale;
-                let hr = l_r / scale;
-                f[i] = checked_finite(
-                    (hl * fd[i] + hr * fd[i - 1]) / (hl + hr),
-                    "monotone convex interior forward",
+                let scale = dt[i - 1].max(dt[i]);
+                let hl = dt[i - 1] / scale;
+                let hr = dt[i] / scale;
+                let diff = fd[i] - fd[i - 1];
+                deviations[i - 1].1 = checked_scale(
+                    (hl / (hl + hr)) * diff,
+                    diff,
+                    "monotone convex right deviation",
+                )?;
+                deviations[i].0 = checked_scale(
+                    -(hr / (hl + hr)) * diff,
+                    diff,
+                    "monotone convex left deviation",
                 )?;
             }
-
-            f[0] = checked_finite(1.5 * fd[0] - 0.5 * f[1], "monotone convex left forward")?;
-            f[n - 1] = checked_finite(
-                1.5 * fd[n - 2] - 0.5 * f[n - 2],
-                "monotone convex right forward",
-            )?;
+            let left = deviations[0].1;
+            let right = deviations[n - 2].0;
+            deviations[0].0 = checked_scale(-0.5 * left, left, "monotone convex first deviation")?;
+            deviations[n - 2].1 =
+                checked_scale(-0.5 * right, right, "monotone convex last deviation")?;
         }
-
         Ok(Self {
             fd: fd.into_boxed_slice(),
-            f: f.into_boxed_slice(),
+            deviations: deviations.into_boxed_slice(),
             dt: dt.into_boxed_slice(),
         })
     }
@@ -165,8 +167,7 @@ impl MonotoneConvexStrategy {
     #[inline]
     fn left_boundary_forward(&self) -> f64 {
         let fd0 = self.fd[0];
-        let g_left = self.f[0] - fd0;
-        let g_right = self.f[1] - fd0;
+        let (g_left, g_right) = self.deviations[0];
         fd0 + Self::forward_adjustment(0.0, g_left, g_right).0
     }
 
@@ -174,8 +175,7 @@ impl MonotoneConvexStrategy {
     fn right_boundary_forward(&self) -> f64 {
         let last_seg = self.fd.len() - 1;
         let fd_last = self.fd[last_seg];
-        let g_left = self.f[last_seg] - fd_last;
-        let g_right = self.f[last_seg + 1] - fd_last;
+        let (g_left, g_right) = self.deviations[last_seg];
         fd_last + Self::forward_adjustment(1.0, g_left, g_right).0
     }
 
@@ -190,8 +190,7 @@ impl MonotoneConvexStrategy {
         let u = (t - knots[i]) / dt_seg;
 
         let fd_i = self.fd[i];
-        let g_left = self.f[i] - fd_i;
-        let g_right = self.f[i + 1] - fd_i;
+        let (g_left, g_right) = self.deviations[i];
 
         let (g_x, g_integral) = Self::forward_adjustment(u, g_left, g_right);
         let forward = checked_finite(fd_i + g_x, "monotone convex instantaneous forward")?;

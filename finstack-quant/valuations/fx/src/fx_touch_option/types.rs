@@ -99,15 +99,15 @@ pub struct FxTouchOption {
     pub foreign_discount_curve_id: CurveId,
     /// FX volatility surface ID
     pub vol_surface_id: CurveId,
-    /// Observed barrier event state for expired valuations.
+    /// Processed touch state required after monitoring starts and at expiry.
     ///
     /// `Some(true)` means the barrier was touched during the option life,
     /// `Some(false)` means it was observed not to have touched, and `None`
     /// means the historical touch state is unavailable.
     ///
-    /// This is only required once the option has expired. Without it, a
-    /// touched-and-reverted path cannot be distinguished from an untouched path
-    /// using the terminal spot alone.
+    /// A recorded touch assumes at-hit cash has settled. Track any unpaid
+    /// at-hit receivable separately. A one-touch paid at expiry retains
+    /// its payout after a recorded hit.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_barrier_breached: Option<bool>,

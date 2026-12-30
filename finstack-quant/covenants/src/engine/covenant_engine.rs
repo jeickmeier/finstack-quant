@@ -69,7 +69,7 @@ pub struct CovenantEngine {
     /// Chronological tracking log supporting replay safety and conflict rejection.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tracking_log: Vec<TrackingRecord>,
-    /// Optional explicit calculation config stamped onto report `meta` when supplied.
+    /// Caller configuration. Its presence opts into producer metadata.
     #[serde(skip)]
     #[schemars(skip)]
     config: Option<FinstackConfig>,
@@ -98,14 +98,14 @@ impl CovenantEngine {
         }
     }
 
-    /// Record an explicit calculation config to stamp on evaluated report `meta`.
+    /// Record a request and include known producer facts in evaluated reports.
     ///
     /// When omitted, `CovenantReport::meta` remains `None` rather than stamping
     /// a fabricated default configuration.
     ///
     /// # Arguments
     ///
-    /// * `config` - Configuration actually in force for evaluations.
+    /// * `config` - Declared controls. Covenant comparison rounding comes from the authored spec.
     #[must_use]
     pub fn with_config(mut self, config: FinstackConfig) -> Self {
         self.config = Some(config);
@@ -1037,7 +1037,7 @@ impl CovenantEngine {
         is_actual: Option<bool>,
     ) -> Result<CovenantReport> {
         let cid = spec.covenant.label.as_str();
-        let meta = self.config.as_ref().map(results_meta);
+        let meta = self.config.as_ref().map(|_| results_meta());
         let source_id = self.source_id.clone();
         let cure_status = self.report_cure_status(cid, spec.covenant.scope, test_date);
         let base_report = |outcome, description: String, details: Option<String>| CovenantReport {

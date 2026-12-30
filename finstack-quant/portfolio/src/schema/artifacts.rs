@@ -49,50 +49,10 @@ use crate::{
     sensitivity::FactorPnlProfile,
 };
 use finstack_quant_core::Result;
-use finstack_quant_core::schema::{
-    ExternalSchemaDefinition, SchemaArtifact, SchemaKind, externalize_schema_definitions,
-};
-use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
-use finstack_quant_valuations::results::ValuationResult;
+use finstack_quant_core::schema::{SchemaArtifact, SchemaKind};
 use serde_json::Value;
 
 type MetricSeriesEntry = crate::metrics::MetricSeriesEntry<'static>;
-
-const INSTRUMENT_SCHEMA_URI: &str =
-    "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json";
-
-const INSTRUMENT_JSON_SCHEMA_URI: &str =
-    "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json";
-
-const VALUATION_RESULT_SCHEMA_URI: &str =
-    "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json";
-
-const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
-    ExternalSchemaDefinition::new::<InstrumentEnvelope>(
-        "InstrumentEnvelope",
-        INSTRUMENT_SCHEMA_URI,
-    ),
-    ExternalSchemaDefinition::new::<InstrumentJson>("InstrumentJson", INSTRUMENT_JSON_SCHEMA_URI),
-    ExternalSchemaDefinition::new::<ValuationResult>(
-        "ValuationResult",
-        VALUATION_RESULT_SCHEMA_URI,
-    ),
-];
-
-/// Replace embedded instrument and valuation-result definitions with references
-/// to their published valuations artifacts.
-///
-/// # Arguments
-///
-/// * `schema` - Generated portfolio schema to repoint in place.
-///
-/// # Errors
-///
-/// Returns [`finstack_quant_core::Error::Validation`] if a replaced definition
-/// is not assertion-equivalent to the published artifact.
-fn package_materialization_schema(schema: &mut Value) -> Result<()> {
-    externalize_schema_definitions(schema, EXTERNAL_DEFINITIONS)
-}
 
 /// The one-deposit fixture used by the portfolio materialization examples.
 pub(super) fn example_portfolio() -> Result<crate::Portfolio> {
@@ -159,7 +119,7 @@ fn materialization_examples() -> Result<Vec<Value>> {
     let envelope = portfolio.to_materialization().map_err(|error| {
         finstack_quant_core::Error::Internal(format!("materialize example portfolio: {error}"))
     })?;
-    let value = serde_json::to_value(&envelope).map_err(|error| {
+    let value = finstack_quant_core::schema::example_value(&envelope).map_err(|error| {
         finstack_quant_core::Error::Internal(format!("serialize example portfolio: {error}"))
     })?;
     Ok(vec![value])
@@ -208,7 +168,7 @@ fn optimization_result_examples() -> Result<Vec<Value>> {
         degraded_positions: Vec::new(),
         missing_metric_positions: Vec::new(),
     };
-    let value = serde_json::to_value(&result).map_err(|error| {
+    let value = finstack_quant_core::schema::example_value(&result).map_err(|error| {
         finstack_quant_core::Error::Internal(format!(
             "serialize optimization result example: {error}"
         ))
@@ -236,7 +196,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "Strict, versioned, content-addressed portfolio materialization bundle.",
         title = "Portfolio Materialization Envelope"
     )
-    .with_packager(package_materialization_schema)
     .with_kind(SchemaKind::Input)
     .with_summary("Positions, books and their instruments as one content-addressed bundle.")
     .with_examples(materialization_examples),
@@ -257,7 +216,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Period dates, reporting currency, and basis for single-period Brinson-Fachler and grid attribution."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::attribution_period_config),
     finstack_quant_core::schema_artifact!(
         BrinsonAttributionSource,
@@ -266,7 +224,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Period config and sector weights/returns for Brinson-Fachler attribution."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::brinson_attribution_source),
     finstack_quant_core::schema_artifact!(
         CarinoLinkedAttribution,
@@ -275,7 +232,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Compounded portfolio vs. benchmark return and Carino-linked effects across multiple periods."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::carino_linked_attribution),
     finstack_quant_core::schema_artifact!(
         CashflowAggregationOptions,
@@ -284,7 +240,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Options for `aggregate_full_cashflows`."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::cashflow_aggregation_options),
     finstack_quant_core::schema_artifact!(
         CellConfig,
@@ -293,7 +248,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Configuration for `cell_returns_from_reference`."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::cell_config),
     finstack_quant_core::schema_artifact!(
         CreditAllocation,
@@ -302,7 +256,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Single credit ticket and independently checked post-trade balances."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::credit_allocation),
     finstack_quant_core::schema_artifact!(
         CreditAllocationSpec,
@@ -311,7 +264,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Dated funded credit book, eligible facilities and hard allocation limits."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::credit_allocation_spec),
     finstack_quant_core::schema_artifact!(
         CreditPolicies,
@@ -320,7 +272,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "The recommended credit ticket beside no trade, equal amounts and the incumbent policy."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::credit_policies),
     finstack_quant_core::schema_artifact!(
         CreditPoliciesSpec,
@@ -329,7 +280,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "One credit opportunity set with an optional incumbent policy and realized returns."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::credit_policies_spec),
     finstack_quant_core::schema_artifact!(
         CreditVolReport,
@@ -338,7 +288,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Aggregated credit risk grouped by hierarchy level."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::credit_vol_report),
     finstack_quant_core::schema_artifact!(
         DatedCashflow,
@@ -347,7 +296,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "A dated cashflow amount for money-weighted return calculations."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::dated_cashflow),
     finstack_quant_core::schema_artifact!(
         DurationCellTable,
@@ -356,7 +304,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "A full duration-cell base-return curve built from a reference universe."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::duration_cell_table),
     finstack_quant_core::schema_artifact!(
         ExcessReturnPosition,
@@ -365,7 +312,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "One position's beginning-of-period duration, weight and realized total return, the input to `excess_returns`."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::excess_return_position),
     finstack_quant_core::schema_artifact!(
         ExcessReturnResult,
@@ -374,7 +320,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Per-position and portfolio-level duration-matched credit excess return result, produced by `excess_returns`."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::excess_return_result),
     finstack_quant_core::schema_artifact!(
         FactorAssignmentReport,
@@ -383,7 +328,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Assignment results for a portfolio-level factor mapping pass."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::factor_assignment_report),
     finstack_quant_core::schema_artifact!(
         FactorBrinsonInput,
@@ -392,7 +336,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Inputs to `factor_brinson_attribution`: per-asset returns, a factor exposure matrix, and portfolio/benchmark weights."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::factor_brinson_input),
     finstack_quant_core::schema_artifact!(
         FactorBrinsonResult,
@@ -401,7 +344,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Factor-Brinson unified attribution result."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::factor_brinson_result),
     finstack_quant_core::schema_artifact!(
         FactorPnlProfile,
@@ -410,7 +352,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "P&L profile for one factor across a scenario grid."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::factor_pnl_profile),
     finstack_quant_core::schema_artifact!(
         FiAttributionConfig,
@@ -419,7 +360,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Configuration for `campisi_attribution`."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::fi_attribution_config),
     finstack_quant_core::schema_artifact!(
         FiPositionSnapshot,
@@ -428,7 +368,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Dated position inputs with exact signed weight and matched Campisi quote experiments."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::fi_position_snapshot),
     finstack_quant_core::schema_artifact!(
         FiCarinoLinkedResult,
@@ -437,7 +376,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Multi-period Carino-linked Campisi attribution."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::fi_carino_linked_result),
     finstack_quant_core::schema_artifact!(
         GridAttributionSource,
@@ -446,7 +384,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Period config and portfolio/benchmark positions for hierarchical grid attribution."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::grid_attribution_source),
     finstack_quant_core::schema_artifact!(
         GridCarinoLinkedResult,
@@ -455,7 +392,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Multi-period Carino-linked hierarchical grid attribution."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::grid_carino_linked_result),
     finstack_quant_core::schema_artifact!(
         GridPosition,
@@ -464,7 +400,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "One position (or pre-aggregated bucket) in a duration-cell x sector grid, for one period and one side (portfolio or benchmark)."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::grid_position),
     finstack_quant_core::schema_artifact!(
         LinkedReturn,
@@ -473,7 +408,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Result of geometrically linking sub-period returns."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::linked_return),
     finstack_quant_core::schema_artifact!(
         MarketFactorKey,
@@ -482,7 +416,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Normalized market factor key for portfolio-level dependency tracking."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::market_factor_key),
     finstack_quant_core::schema_artifact!(
         PortfolioCashflows,
@@ -491,7 +424,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Rich portfolio cashflow ladder preserving event classifications."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::portfolio_cashflows),
 
     finstack_quant_core::schema_artifact!(
@@ -546,7 +478,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Portfolio-wide margin calculation results."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::portfolio_margin_result),
     finstack_quant_core::schema_artifact!(
         PortfolioOptimizationSpec,
@@ -555,7 +486,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "JSON-serializable specification for a portfolio optimization problem."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::portfolio_optimization_spec),
     finstack_quant_core::schema_artifact!(
         PortfolioPrimitiveExposureReport,
@@ -564,7 +494,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Portfolio primitive decomposition retaining both path and concentration views."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::portfolio_primitive_exposure_report),
     finstack_quant_core::schema_artifact!(
         MetricSeriesEntry,
@@ -581,7 +510,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Complete results from portfolio evaluation."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::portfolio_result),
     finstack_quant_core::schema_artifact!(
         PortfolioSpec,
@@ -590,7 +518,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Portfolio document: identity, base currency, valuation date, entities and positions with their instruments."
     )
-    .with_packager(package_materialization_schema)
     .with_summary("Entities and positions with their instruments, as the bare document a portfolio is loaded from.")
     .with_examples(super::examples::portfolio_spec),
     finstack_quant_core::schema_artifact!(
@@ -600,7 +527,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Position edits supported by `FactorModel::position_what_if`."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::position_change),
     finstack_quant_core::schema_artifact!(
         ReconciliationReport,
@@ -609,7 +535,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Report from reconciling an attribution's effect buckets against its total."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::reconciliation_report),
     finstack_quant_core::schema_artifact!(
         ReferenceReturn,
@@ -618,7 +543,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "One reference instrument's duration and period total return for duration-cell base-return construction."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::reference_return),
     finstack_quant_core::schema_artifact!(
         ReplayConfig,
@@ -627,7 +551,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Configuration for a replay run."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::replay_config),
     finstack_quant_core::schema_artifact!(
         ReplayResult,
@@ -636,7 +559,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Full output of a replay run."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::replay_result),
     finstack_quant_core::schema_artifact!(
         ReportingBasis,
@@ -645,7 +567,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Component,
         "Common return, valuation, FX and fee conventions for both sides of an attribution comparison."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::reporting_basis),
     finstack_quant_core::schema_artifact!(
         ScenarioPnlBatchItem,
@@ -654,7 +575,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "One scenario's P&L with its provenance: one entry of `scenario_pnl`."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::scenario_pnl_batch_item),
     finstack_quant_core::schema_artifact!(
         ScenarioAttributionView,
@@ -663,7 +583,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Ordered portfolio scenario attribution and stressed revaluation."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::scenario_attribution_view),
     finstack_quant_core::schema_artifact!(
         ScenarioRevalueView,
@@ -672,7 +591,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Scenario-and-revalue view returned by binding surfaces."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::scenario_revalue_view),
     finstack_quant_core::schema_artifact!(
         SectorPeriod,
@@ -681,7 +599,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Per-sector portfolio and benchmark weights and returns for a single attribution period."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::sector_period),
     finstack_quant_core::schema_artifact!(
         StressPnl,
@@ -690,7 +607,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "P&L-only result of a factor-stress scenario."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::stress_pnl),
     finstack_quant_core::schema_artifact!(
         StressResult,
@@ -699,7 +615,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Result of a factor-stress scenario."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::stress_result),
     finstack_quant_core::schema_artifact!(
         TwrrPeriod,
@@ -708,7 +623,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "A single sub-period of a portfolio, with the information needed to compute a Modified-Dietz return."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::twrr_period),
     finstack_quant_core::schema_artifact!(
         WeightAllocationResult,
@@ -717,7 +631,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Strategy allocation result."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::weight_allocation_result),
     finstack_quant_core::schema_artifact!(
         WeightAllocationSpec,
@@ -726,7 +639,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "JSON specification for strategy-level allocation."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::weight_allocation_spec),
     finstack_quant_core::schema_artifact!(
         WhatIfResult,
@@ -735,6 +647,5 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Output,
         "Result of a position what-if scenario."
     )
-    .with_packager(package_materialization_schema)
     .with_examples(super::examples::what_if_result),
 ];

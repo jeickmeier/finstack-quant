@@ -6,7 +6,7 @@
   "examples": [
     {
       "bartlett_d": 0.5,
-      "bartlett_p_value": 0.699374199131,
+      "bartlett_p_value": 0.6993741991310155,
       "cumulative": [
         0.5,
         0.5,
@@ -19,8 +19,8 @@
         0.25,
         0.375
       ],
-      "grid_d": 0.166666666667,
-      "grid_p_value": 0.999996769956,
+      "grid_d": 0.16666666666666669,
+      "grid_p_value": 0.9999967699558223,
       "n_obs": 8,
       "peak_frequency": 0.125
     }

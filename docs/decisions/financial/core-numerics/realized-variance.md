@@ -1,8 +1,8 @@
 # CORE-NUMERICS-10: Close and OHLC realized variance estimators
 
 - Decision status: **Accepted — complete positive-price/log-return/realized-variance package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Source inspected; independent high-precision/algebraic examples and semantic reviews passed**. Production log/estimator/host/caller and financial qualification remain pending; this record is not a correctness certification.
+- Implementation status: **Reviewed 2026-12-30**. Realized variance requires an explicit estimator and annualization. The shared fixtures exercise the four return and range formulas. [Implementation and checks](../../../../goldens/data/core/realized_variance.json).
+- Validation status at the November audit: **Source inspected; independent high-precision/algebraic examples and semantic reviews passed**. Production log/estimator/host/caller and financial qualification were outside the November review; this record is not a correctness certification.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -16,9 +16,7 @@ frequency and terminal-loss definitions and product sampling/payoff remain separ
 
 ## Accepted decision: explicit log returns and realized variance
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller/host reconciliation and independent numerical/financial qualification
-remain pending; observed source behavior is retained separately below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Keep a strict positive-price domain and complete bar validation.** Every
    supplied price must be finite and strictly positive, including singleton/
@@ -240,7 +238,7 @@ All five alternatives are implemented. Range estimators consume intraperiod info
 
 ## Evidence
 
-- [Owning implementation and inline tests](../../../../finstack-quant/core/src/math/stats.rs).
+- [Owning implementation and inline tests](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/math/stats.rs).
 - `range_estimators_use_each_observed_bar_from_the_first` reconstructs the same formulas (1e-12 absolute) and checks one-bar inclusion; it is a convention regression, not independent market validation. `realized_variance_rejects_invalid_ohlc_and_annualization` and `realized_variance_defaults_are_rust_owned` cover errors and defaults.
 - Dedicated [Parkinson](../../../REFERENCES.md#parkinson-1980-range-variance),
   [Garman–Klass](../../../REFERENCES.md#garman-klass-1980-range-variance),
@@ -268,7 +266,7 @@ All five alternatives are implemented. Range estimators consume intraperiod info
   and [FX swap types](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/types.rs)
   derive method defaults from the shared enum and separately default contractual
   trading-days-per-year. [Equity pricing](../../../../finstack-quant/valuations/equity/src/variance_swap/pricer.rs)
-  and [FX pricing](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/pricer.rs)
+  and [FX pricing](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/fx/src/fx_variance_swap/pricer.rs)
   already pass method/A explicitly. Reconcile schemas, anchors, window/availability
   and actual financial contracts; these observations do not adopt their defaults
   or reproduce a wrong swap value.
@@ -288,11 +286,6 @@ helper/params or certify an all-domain error bound. Independent semantic reviews
 
 Production Rust/host/product tests were located or inspected, not executed.
 Log/annualization range and cancellation, full-bar anchor/parsing/error/availability,
-schema/host and actual product reconciliation remain pending. Independent market
+schema/host and actual product reconciliation were outside the November review. Independent market
 benchmarks, discrete-extrema bias, small-sample and financial precision assessment
 are not established by formula-reconstruction or these bounded reference examples.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

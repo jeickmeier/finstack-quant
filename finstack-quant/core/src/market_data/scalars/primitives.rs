@@ -800,6 +800,7 @@ struct ScalarTimeSeriesWire {
     pub currency: Option<Currency>,
     /// Observations as (date, value) pairs
     #[schemars(with = "Vec<(crate::wire::DateWire, f64)>")]
+    #[serde(deserialize_with = "crate::wire::DateWire::observations")]
     pub observations: Vec<(Date, f64)>,
     /// Interpolation method
     pub interpolation: SeriesInterpolation,

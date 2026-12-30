@@ -40,11 +40,11 @@ struct PreparedHw1fGrid {
 }
 
 fn constant_sigma_cache(params: &HullWhite1FParams, grid: &TimeGrid) -> Option<Hw1fStepConstants> {
-    if grid.num_steps() > 0 && params.model.get_times().len() == 1 {
+    if params.model.get_times().len() == 1 {
         Some(Hw1fStepConstants::compute(
             params.model.kappa,
             params.model.get_values()[0],
-            grid.dt(0),
+            *grid.get_dts().first()?,
         ))
     } else {
         None
@@ -248,15 +248,15 @@ impl Discretization<HullWhite1FProcess> for ExactHullWhite1F {
     fn prepare(&mut self, process: &HullWhite1FProcess, time_grid: &TimeGrid) {
         let params = process.params();
         self.prepared = constant_sigma_cache(params, time_grid);
-        let num_steps = time_grid.num_steps();
+        let num_steps = time_grid.get_num_steps();
         if num_steps == 0 {
             self.prepared_grid = None;
             return;
         }
         let intervals: finstack_quant_core::Result<Vec<PreparedHw1fInterval>> = (0..num_steps)
             .map(|idx| {
-                let t = time_grid.time(idx);
-                let dt = time_grid.dt(idx);
+                let t = time_grid.get_time(idx)?;
+                let dt = time_grid.get_dt(idx)?;
                 let step = HullWhiteStep::compute(params, t, dt, self.prepared)?;
                 Ok(PreparedHw1fInterval { t, dt, step })
             })
@@ -479,7 +479,7 @@ mod tests {
         let direct = ExactHullWhite1F::new();
         let mut rates = [-0.03, 0., 0.07];
         let mut direct_rates = rates;
-        for step in 0..grid.num_steps() {
+        for step in 0..grid.get_num_steps() {
             let row: Vec<f64> = rows
                 .next()
                 .expect("scenario row")
@@ -487,7 +487,7 @@ mod tests {
                 .map(|v| v.parse().unwrap())
                 .collect();
             let [decay, theta, sd, shock, r1, r2, r3, tol]: [f64; 8] = row.try_into().unwrap();
-            let (t, dt) = (grid.time(step), grid.dt(step));
+            let (t, dt) = (grid.get_time(step).unwrap(), grid.get_dt(step).unwrap());
             let transition =
                 HullWhiteStep::compute(process.params(), t, dt, cached.prepared).unwrap();
             let inline = HullWhiteStep::compute(process.params(), t, dt, None).unwrap();
@@ -583,8 +583,11 @@ mod tests {
             let direct = ExactHullWhite1F::new();
             let mut prep_rate = [-0.03];
             let mut dir_rate = [-0.03];
-            for step in 0..grids[0].num_steps() {
-                let (t, dt) = (grids[0].time(step), grids[0].dt(step));
+            for step in 0..grids[0].get_num_steps() {
+                let (t, dt) = (
+                    grids[0].get_time(step).unwrap(),
+                    grids[0].get_dt(step).unwrap(),
+                );
                 let prepared =
                     HullWhiteStep::compute(process.params(), t, dt, cached.prepared).unwrap();
                 let inline = HullWhiteStep::compute(process.params(), t, dt, None).unwrap();
@@ -768,8 +771,8 @@ mod tests {
                 let z = [shock];
                 let interval = StepInterval {
                     index: i,
-                    t: grid.time(i),
-                    dt: grid.dt(i),
+                    t: grid.get_time(i).unwrap(),
+                    dt: grid.get_dt(i).unwrap(),
                 };
                 disc.step_at(interval, proc, &mut x_prep, &z, &mut [])
                     .expect("prepared step_at");
@@ -784,8 +787,8 @@ mod tests {
             let mut x_alt_dir = [0.03];
             let iv = StepInterval {
                 index: 10,
-                t: grid.time(10),
-                dt: grid.dt(10),
+                t: grid.get_time(10).unwrap(),
+                dt: grid.get_dt(10).unwrap(),
             };
             disc.step_at(iv, &alt_theta, &mut x_alt_prep, &[0.5], &mut [])
                 .expect("fallback different process");

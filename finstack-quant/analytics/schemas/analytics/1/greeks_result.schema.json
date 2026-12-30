@@ -35,9 +35,14 @@
       "description": "A finite numeric representation or the undefined-result sentinel `\"nan\"`.\n\nUse `f64` for an unrestricted JSON number, or a validated numeric wire type\nsuch as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.\nUnlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings."
     },
     "NanSentinel": {
-      "const": "nan",
       "description": "The undefined-result token accepted by [`FiniteOrNanWire`].",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "nan",
+          "description": "An undefined result, written as `\"nan\"`.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/analytics/1/greeks_result.schema.json",
@@ -46,11 +51,11 @@
   "description": "Greeks (alpha, beta, R-squared, adjusted R-squared) from a single-factor regression.",
   "examples": [
     {
-      "adjusted_r_squared": 0.992222088072,
-      "alpha": -0.150547458039,
-      "beta": 1.81104749028,
+      "adjusted_r_squared": 0.9922220880715656,
+      "alpha": -0.150547458039091,
+      "beta": 1.81104749028374,
       "n_obs": 5,
-      "r_squared": 0.994166566054
+      "r_squared": 0.9941665660536743
     }
   ],
   "properties": {

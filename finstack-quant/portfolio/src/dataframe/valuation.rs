@@ -375,8 +375,12 @@ mod tests {
             .expect("test should succeed");
         let table = positions_to_table(&valuation).expect("test should succeed");
 
-        assert_eq!(table.row_count, 1);
-        let column_names: Vec<_> = table.columns.iter().map(|col| col.name.as_str()).collect();
+        assert_eq!(table.get_row_count(), 1);
+        let column_names: Vec<_> = table
+            .get_columns()
+            .iter()
+            .map(|col| col.name.as_str())
+            .collect();
         assert_eq!(
             column_names,
             [

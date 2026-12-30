@@ -52,13 +52,14 @@ impl EquityForwardInputs {
         let prepaid = if let Some(dividend_yield) = self.continuous_yield {
             self.spot * (-dividend_yield * expiry).exp()
         } else {
-            let dividend_pv: f64 = self
+            let entitled = self
                 .cash_dividends
                 .iter()
                 .filter(|(time, _)| *time <= expiry)
-                .map(|(_, present_value)| *present_value)
-                .sum();
-            self.spot - dividend_pv
+                .map(|(_, present_value)| -*present_value);
+            finstack_quant_core::math::summation::neumaier_sum(
+                std::iter::once(self.spot).chain(entitled),
+            )?
         };
         let forward = prepaid / discount_factor;
         if !forward.is_finite() || forward <= 0.0 {
@@ -253,7 +254,15 @@ pub(crate) fn resolve_equity_forward_inputs(
             DayCountContext::default(),
         )?;
         let discount_factor = discount.df_between_dates(base_date, event.get_pay_date())?;
-        cash_dividends.push((ex_time, event.get_amount().amount() * discount_factor));
+        let amount = event.get_amount().amount();
+        let pv = amount * discount_factor;
+        if !pv.is_finite() || (amount != 0.0 && pv <= 0.0) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "equity '{ticker}' dividend '{}' has an unrepresentable present value",
+                event.get_event_id()
+            )));
+        }
+        cash_dividends.push((ex_time, pv));
     }
 
     Ok(EquityForwardInputs {
@@ -748,6 +757,49 @@ mod tests {
                     < 1e-10
             );
         }
+    }
+
+    #[test]
+    fn market_13_new_holder_excludes_ex_past_cash_and_discounts_each_entitled_payment() {
+        let base = date!(2025 - 01 - 01);
+        let ex_date = date!(2025 - 06 - 01);
+        let first = date!(2026 - 01 - 01);
+        let last = date!(2027 - 01 - 01);
+        let curve = DiscountCurve::builder("USD")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+            .knots([(0.0, 1.0), (1.0, 0.75), (2.0, 0.5)])
+            .build()
+            .unwrap();
+        let spot = EquitySpot {
+            amount: 100.0,
+            currency: Some(Currency::USD),
+        };
+        let event = |id: &str, ex, pay, amount: i64| {
+            DividendEvent::new(id, ex, pay, Money::from((amount, Currency::USD))).unwrap()
+        };
+        let market = |events| {
+            MarketContext::new().insert_dividends(
+                DividendSchedule::new("EQ-CASH", "EQ", "EQ", Currency::USD, events).unwrap(),
+            )
+        };
+        let source = market(vec![
+            event("prior", date!(2024 - 12 - 30), first, 40),
+            event("today", base, first, 30),
+            event("A", ex_date, first, 4),
+            event("B", ex_date, last, 2),
+        ]);
+        let inputs =
+            resolve_equity_forward_inputs("EQ", base, spot, None, &curve, &source).unwrap();
+        // A and B are the only claims acquired after the base-date ex event.
+        // Their present values are USD 3 and USD 1. The prepaid spot is USD 96.
+        assert!((inputs.forward(&curve, 1.0).unwrap() - 128.0).abs() < 1e-12);
+        let special = market(vec![event("special", ex_date, date!(2025 - 05 - 01), 4)]);
+        let err =
+            resolve_equity_forward_inputs("EQ", base, spot, None, &curve, &special).unwrap_err();
+        assert!(err.to_string().contains("payment before entitlement"));
     }
 
     #[test]

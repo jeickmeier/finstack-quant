@@ -4,7 +4,10 @@
 use std::num::NonZeroU32;
 
 use super::curve_args::js_compounding;
-use crate::utils::input::{js_f64, js_f64_seq, js_opt_f64, js_opt_string, js_uint};
+use crate::utils::input::{
+    has_exact_fields, invalid_type, is_plain_object, js_f64, js_f64_seq, js_object_prop, js_string,
+    js_uint,
+};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::math::{Compounding, linalg, special_functions, stats, summation};
 use wasm_bindgen::prelude::*;
@@ -13,10 +16,7 @@ use wasm_bindgen::prelude::*;
 ///
 /// Accepts a `Float64Array`/`number[]` containing `n * n` row-major entries
 /// and returns a flat lower-triangular factor.
-/// Rust normalizes the matrix before factorization and restores the factor's
-/// scale afterwards. Numerical singularity is measured relative to the square
-/// root of the largest input diagonal magnitude. Uniformly scaling the matrix
-/// by a positive constant scales the factor by its square root.
+/// Every computed Schur pivot must be strictly positive.
 ///
 /// # Returns
 ///
@@ -27,8 +27,7 @@ use wasm_bindgen::prelude::*;
 /// Throws a `TypeError` if `n` is non-finite, fractional, or negative. Throws
 /// a JavaScript exception if `matrix` does not contain exactly `n * n`
 /// entries (including when `n * n` overflows), or the matrix contains a
-/// non-finite value, is not symmetric, is numerically singular under that
-/// relative criterion, or is not positive definite.
+/// non-finite value, is not symmetric, or has a nonpositive computed pivot.
 /// @param matrix - Flat row-major finite entries of a symmetric positive-definite matrix.
 /// @param n - Positive integral dimension in `1..=4294967295`; the input must have exactly `n * n` entries.
 /// @returns Lower-triangular factor L as a flat row-major `Float64Array`.
@@ -47,8 +46,7 @@ pub fn cholesky_decomposition(
 /// Solve a symmetric positive-definite linear system from a flat Cholesky factor.
 ///
 /// The system dimension is `b.length`, as in Rust `cholesky_solve` and Python
-/// `cholesky_solve(chol, b)`. A factor diagonal is numerically singular when
-/// its magnitude is below `1e-10` times the largest factor diagonal magnitude.
+/// `cholesky_solve(chol, b)`. Supplied diagonals may have either sign and must be nonzero.
 /// Uniformly scaling the matrix and right-hand side preserves the solution.
 ///
 /// # Returns
@@ -59,8 +57,7 @@ pub fn cholesky_decomposition(
 ///
 /// Throws a JavaScript exception if `chol` does not contain exactly
 /// `b.length * b.length` entries, a consumed lower-triangular or
-/// right-hand-side entry is non-finite, a diagonal factor is numerically
-/// singular under that relative criterion, or the solution overflows to a
+/// right-hand-side entry is non-finite, a diagonal factor is zero, or the solution overflows to a
 /// non-finite value.
 /// @param chol - Cholesky factor as a flat row-major array of `b.length * b.length` entries; consumed lower-triangular entries must be finite, and the upper triangle is ignored.
 /// @param b - Finite right-hand-side vector of the linear system; its length is the system dimension.
@@ -194,94 +191,86 @@ pub fn covariance(
     stats::covariance(x, y).map_err(to_js_err)
 }
 
-/// Annualized realized variance of a close price series (Rust
-/// `stats::realized_variance`): the mean of squared log returns times the
-/// annualization factor, with no mean subtraction.
+/// Annualized mean of squared close-to-close log returns, without demeaning.
 ///
-/// @returns Annualized decimal variance, or `undefined` for fewer than two valid prices.
-/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
-/// `validation`) for a non-positive or non-finite price or a non-positive
-/// annualization factor; kind `computation` if the annualized result is unrepresentable.
-/// @param prices - Close prices in time order; each must be finite and positive.
-/// @param annualizationFactor - Observations per year (for example `252` for daily closes); omitted selects the Rust daily default (252).
+/// @param prices - Chronologically ordered, finite, positive close prices.
+/// @param annualizationFactor - Finite positive return intervals per year.
+/// @returns Annualized decimal variance, or `null` for fewer than two valid prices.
+/// @throws `TypeError` for a mistyped argument, `FinstackError` for invalid
+/// prices or annualization (validation) or an unrepresentable variance (computation).
 ///
 /// @example
 /// ```typescript
-/// core.realizedVariance([100, 101, 99.5, 100.2]);  // close-to-close, 252/yr
+/// core.realizedVariance([100, 101, 99.5, 100.2], 252);
 /// ```
-#[wasm_bindgen(js_name = realizedVariance)]
+#[wasm_bindgen(js_name = realizedVariance, unchecked_return_type = "number | null")]
 pub fn realized_variance(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] prices: JsValue,
-    #[wasm_bindgen(
-        js_name = "annualizationFactor",
-        unchecked_optional_param_type = "number | null"
-    )]
-    annualization_factor: Option<JsValue>,
-) -> Result<Option<f64>, JsValue> {
-    let prices: &[f64] = &js_f64_seq(&prices, "prices")?;
-    let annualization_factor = js_opt_f64(annualization_factor.as_ref(), "annualizationFactor")?;
-    stats::realized_variance(prices, annualization_factor).map_err(to_js_err)
+    #[wasm_bindgen(js_name = "annualizationFactor", unchecked_param_type = "number")]
+    annualization_factor: JsValue,
+) -> Result<JsValue, JsValue> {
+    let prices = js_f64_seq(&prices, "prices")?;
+    let annualization_factor = js_f64(&annualization_factor, "annualizationFactor")?;
+    stats::realized_variance(&prices, annualization_factor)
+        .map(|value| value.map_or(JsValue::NULL, JsValue::from_f64))
+        .map_err(to_js_err)
 }
 
-/// Annualized realized variance from OHLC bars (Rust `stats::realized_variance_ohlc`).
+/// Estimate annualized decimal variance using every supplied OHLC bar.
 ///
-/// @param previousClose - Positive finite close immediately before the first target bar, required for close-to-close and Yang-Zhang; range estimators require it omitted.
-/// @returns Annualized variance in decimal units, or `undefined` for a valid empty window or fewer than two Yang-Zhang bars.
-/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
-/// `validation`) for an unknown method, series of different lengths, an
-/// missing or inappropriate preceding close, invalid bar, or a non-positive annualization factor;
-/// kind `computation` if the annualized result is unrepresentable.
-/// @param open - Opening prices, one per bar.
-/// @param high - High prices, one per bar.
-/// @param low - Low prices, one per bar.
-/// @param close - Closing prices, one per bar.
-/// @param method - Estimator name: `"close_to_close"`, `"parkinson"`, `"garman_klass"`, `"rogers_satchell"` or `"yang_zhang"`. Omitted selects the Rust OHLC default (`"yang_zhang"`).
-/// @param annualizationFactor - Bars per year (for example `252` for daily bars); omitted selects the Rust daily default (252).
-#[wasm_bindgen(js_name = realizedVarianceOhlc)]
+/// @param params - Complete ordered bars, estimator, positive bars per year and preceding
+/// close. Use a positive close for close-to-close and Yang–Zhang and null otherwise.
+/// @returns Annualized decimal variance or `null` for empty data or fewer than two Yang–Zhang bars.
+/// @throws `TypeError` for missing, extra or mistyped fields. Throws `FinstackError`
+/// for invalid method, bars, anchor or annualization (validation), or an
+/// unrepresentable variance (computation).
+///
+/// @example
+/// ```typescript
+/// core.realizedVarianceOhlc({ open: [100], high: [102], low: [99], close: [101],
+///   method: "parkinson", annualizationFactor: 252, previousClose: null });
+/// ```
+#[wasm_bindgen(js_name = realizedVarianceOhlc, unchecked_return_type = "number | null")]
 pub fn realized_variance_ohlc(
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] open: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] high: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] low: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] close: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "string | null")] method: Option<JsValue>,
-    #[wasm_bindgen(
-        js_name = "annualizationFactor",
-        unchecked_optional_param_type = "number | null"
-    )]
-    annualization_factor: Option<JsValue>,
-    #[wasm_bindgen(
-        js_name = "previousClose",
-        unchecked_optional_param_type = "number | null"
-    )]
-    previous_close: Option<JsValue>,
-) -> Result<Option<f64>, JsValue> {
-    let open: &[f64] = &js_f64_seq(&open, "open")?;
-    let high: &[f64] = &js_f64_seq(&high, "high")?;
-    let low: &[f64] = &js_f64_seq(&low, "low")?;
-    let close: &[f64] = &js_f64_seq(&close, "close")?;
-    let method = realized_var_method(method)?;
-    let annualization_factor = js_opt_f64(annualization_factor.as_ref(), "annualizationFactor")?;
-    let previous_close = js_opt_f64(previous_close.as_ref(), "previousClose")?;
-    stats::realized_variance_ohlc(
-        open,
-        high,
-        low,
-        close,
+    #[wasm_bindgen(unchecked_param_type = "OhlcParams")] params: JsValue,
+) -> Result<JsValue, JsValue> {
+    if !is_plain_object(&params) {
+        return Err(invalid_type("params", "expected an OHLC parameter object"));
+    }
+    let fields = [
+        "open",
+        "high",
+        "low",
+        "close",
+        "method",
+        "annualizationFactor",
+        "previousClose",
+    ];
+    if !has_exact_fields(&params, &fields)? {
+        return Err(invalid_type(
+            "params",
+            "expected exactly open, high, low, close, method, annualizationFactor and previousClose",
+        ));
+    }
+    let field = |name: &str| js_object_prop(params.unchecked_ref(), name);
+    let label = js_string(&field("method")?, "method")?;
+    let method = finstack_quant_core::wire::serde_parse(&label).map_err(to_js_err)?;
+    let annualization_factor = js_f64(&field("annualizationFactor")?, "annualizationFactor")?;
+    let anchor = field("previousClose")?;
+    let previous_close = (!anchor.is_null())
+        .then(|| js_f64(&anchor, "previousClose"))
+        .transpose()?;
+    stats::realized_variance_ohlc(stats::OhlcParams {
+        open: &js_f64_seq(&field("open")?, "open")?,
+        high: &js_f64_seq(&field("high")?, "high")?,
+        low: &js_f64_seq(&field("low")?, "low")?,
+        close: &js_f64_seq(&field("close")?, "close")?,
         method,
         annualization_factor,
         previous_close,
-    )
+    })
+    .map(|value| value.map_or(JsValue::NULL, JsValue::from_f64))
     .map_err(to_js_err)
-}
-
-/// Parse an optional `RealizedVarMethod` from its serde name.
-fn realized_var_method(
-    method: Option<JsValue>,
-) -> Result<Option<stats::RealizedVarMethod>, JsValue> {
-    js_opt_string(method.as_ref(), "method")?
-        .map(|name| finstack_quant_core::wire::serde_parse(&name))
-        .transpose()
-        .map_err(to_js_err)
 }
 
 /// Empirical quantile over a typed numeric array.
@@ -446,23 +435,34 @@ pub fn neumaier_sum(
 /// Symmetric eigendecomposition of a flat row-major matrix (Rust `symmetric_eigen`).
 ///
 /// @returns A two-element array `[eigenvalues, eigenvectors]`: `n` eigenvalues
-/// (in the solver's order, not sorted) and a flat `n * n` `Float64Array` in
+/// (in ascending order) and a flat `n * n` `Float64Array` in
 /// which `eigenvectors[i * n + k]` is component `i` of eigenvector `k`.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) if `matrix` does not hold exactly `n * n` entries, is not
 /// symmetric, or contains a non-finite value; kind `computation` if the
-/// decomposition exceeds 1,000 total QR iterations or any eigenvalue or
+/// decomposition exhausts the QR budget or any eigenvalue or
 /// eigenvector entry is non-finite, including overflow from finite input.
 /// @param matrix - Flat row-major `n * n` entries of a symmetric matrix; it need not be positive definite.
 /// @param n - Positive matrix dimension; `matrix` must contain exactly `n * n` entries.
+/// @param epsilon - Finite QR deflation threshold in (0,1).
+/// @param maxIterations - Positive integer QR iteration limit.
 #[wasm_bindgen(js_name = symmetricEigen, unchecked_return_type = "[Float64Array, Float64Array]")]
 pub fn symmetric_eigen(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] matrix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] n: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] epsilon: JsValue,
+    #[wasm_bindgen(js_name = "maxIterations", unchecked_param_type = "number")]
+    max_iterations: JsValue,
 ) -> Result<js_sys::Array, JsValue> {
     let matrix: &[f64] = &js_f64_seq(&matrix, "matrix")?;
     let n: usize = js_uint(&n, "n")?;
-    let (values, vectors) = linalg::symmetric_eigen(matrix, n).map_err(to_js_err)?;
+    let (values, vectors) = linalg::symmetric_eigen(
+        matrix,
+        n,
+        js_f64(&epsilon, "epsilon")?,
+        js_uint(&max_iterations, "maxIterations")?,
+    )
+    .map_err(to_js_err)?;
     Ok(js_sys::Array::of2(
         &js_sys::Float64Array::from(values.as_slice()),
         &js_sys::Float64Array::from(vectors.as_slice()),
@@ -724,7 +724,7 @@ pub fn compounding_periodic(
 /// @param rate - Annual rate as a decimal (`0.05` is 5%).
 /// @param t - Non-negative maturity in years.
 /// @returns Value today of 1 paid at `t`.
-/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate below the lowest the convention allows.
+/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate outside the convention domain. Kind `computation` indicates a numerical range failure.
 #[wasm_bindgen(js_name = compoundingDfFromRate)]
 pub fn compounding_df_from_rate(
     #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
@@ -742,7 +742,7 @@ pub fn compounding_df_from_rate(
 /// @param df - Positive discount factor.
 /// @param t - Positive maturity in years.
 /// @returns Annual rate as a decimal.
-/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, or a `df` or `t` that is not finite and positive.
+/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, or a `df` or `t` that is not finite and positive. Kind `computation` indicates an unrepresentable rate.
 #[wasm_bindgen(js_name = compoundingRateFromDf)]
 pub fn compounding_rate_from_df(
     #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
@@ -761,7 +761,7 @@ pub fn compounding_rate_from_df(
 /// @param t - Non-negative maturity in years. It matters only when either side is simple.
 /// @param to - Target convention: a typed value from compoundingPeriodic or a Rust label.
 /// @returns Equivalent annual rate in `to`, as a decimal.
-/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate outside either convention's domain.
+/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a source rate outside its domain. Kind `computation` indicates an unrepresentable conversion.
 #[wasm_bindgen(js_name = compoundingConvertRate)]
 pub fn compounding_convert_rate(
     #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,

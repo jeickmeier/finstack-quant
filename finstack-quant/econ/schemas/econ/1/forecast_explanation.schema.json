@@ -275,7 +275,7 @@
           "residual_error": 0.0,
           "revisions": 0.0,
           "reweight": 0.0,
-          "unattributed": 4.8,
+          "unattributed": 4.800000000000001,
           "updated": null,
           "updated_weight": null,
           "weight": 0.8
@@ -285,14 +285,14 @@
       "error": {
         "driver_error": 0.2,
         "first_day": 20,
-        "first_error": 5.2,
+        "first_error": 5.200000000000001,
         "latest_day": 30,
-        "latest_error": 6.2,
+        "latest_error": 6.200000000000001,
         "residual_error": 0.2,
         "revision": 1.0,
-        "unattributed": 4.8
+        "unattributed": 4.800000000000001
       },
-      "forecast": 9.2,
+      "forecast": 9.200000000000001,
       "period": 4,
       "target": "FCF",
       "update": null

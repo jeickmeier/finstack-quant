@@ -35,8 +35,8 @@ impl SobolBridge {
             append(times, mid, right, splits);
         }
         // Sobol admission bounds the number of intervals to 1..=40.
-        let mut splits = Vec::with_capacity(grid.num_steps() - 1);
-        append(grid.times(), 0, grid.num_steps(), &mut splits);
+        let mut splits = Vec::with_capacity(grid.get_num_steps() - 1);
+        append(grid.get_times(), 0, grid.get_num_steps(), &mut splits);
         Self { splits }
     }
 

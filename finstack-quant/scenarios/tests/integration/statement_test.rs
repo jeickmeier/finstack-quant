@@ -291,7 +291,7 @@ fn invalid_rate_conversion_reports_failure_without_mutating_forecasts() {
         (
             overflowing,
             Compounding::Periodic(std::num::NonZeroU32::MIN),
-            "overflowed",
+            "convert_rate target rate unrepresentable for continuous -> periodic(1)",
         ),
         (untenored, Compounding::Continuous, "index_tenor"),
     ] {

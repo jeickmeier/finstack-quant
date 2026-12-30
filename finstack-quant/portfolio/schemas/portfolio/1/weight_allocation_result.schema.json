@@ -236,8 +236,8 @@
       ]
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DecimalWire": {
@@ -548,15 +548,15 @@
           "capital": "7235196.34",
           "capital_f64": 7235196.34,
           "id": "carry",
-          "volatility": 0.00597215762239,
-          "weight": 0.723519633747
+          "volatility": 0.0059721576223896395,
+          "weight": 0.72351963374692
         },
         {
           "capital": "2764803.66",
           "capital_f64": 2764803.66,
           "id": "trend",
-          "volatility": 0.0156284996081,
-          "weight": 0.276480366253
+          "volatility": 0.015628499608087782,
+          "weight": 0.27648036625308003
         }
       ],
       "diagnostics": {

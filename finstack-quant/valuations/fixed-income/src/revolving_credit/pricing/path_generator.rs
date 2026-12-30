@@ -325,7 +325,7 @@ pub(super) fn visit_three_factor_paths(
     let disc = CreditLineDiscretization::new(process.correlation())?;
 
     let num_paths = run.num_paths;
-    let num_steps = time_grid.num_steps();
+    let num_steps = time_grid.get_num_steps();
     let num_factors = process.num_factors() + usize::from(fitted_model.is_some());
     // Utilization is drawn over the commitment in force at the anchor.
     let initial_utilization = facility.utilization_at(simulation_anchor);
@@ -363,7 +363,7 @@ pub(super) fn visit_three_factor_paths(
     // batches by both estimator count and the number of dated observations.
     let capture_states = recorder.as_ref().is_some_and(|r| r.request().states);
     let batch_knots = if capture_states {
-        num_payment_dates.max(time_grid.times().len())
+        num_payment_dates.max(time_grid.get_times().len())
     } else {
         num_payment_dates
     };
@@ -373,7 +373,7 @@ pub(super) fn visit_three_factor_paths(
         // The two series have different origins. Include both opening points
         // and every refined interval in the fixed-storage admission check.
         let knots = if capture_states {
-            num_payment_dates.saturating_add(time_grid.times().len())
+            num_payment_dates.saturating_add(time_grid.get_times().len())
         } else {
             num_payment_dates
         };
@@ -466,7 +466,7 @@ pub(super) fn visit_three_factor_paths(
         }
 
         if let Some(path) = &mut selected {
-            path.simulation_times = time_grid.times().to_vec();
+            path.simulation_times = time_grid.get_times().to_vec();
             path.simulation_states = Vec::with_capacity(3 * path.simulation_times.len());
             path.simulation_states.extend_from_slice(state);
         }
@@ -477,8 +477,8 @@ pub(super) fn visit_three_factor_paths(
             discounts.push((as_of, 1.0));
         }
         for i in 0..num_steps {
-            let t = time_grid.time(i) - facility_start;
-            let dt = time_grid.dt(i);
+            let t = time_grid.get_time(i)? - facility_start;
+            let dt = time_grid.get_dt(i)?;
             for (dst, src) in z_step
                 .iter_mut()
                 .zip(&z_path[i * num_factors..(i + 1) * num_factors])
@@ -488,7 +488,7 @@ pub(super) fn visit_three_factor_paths(
             // Zero utilization vol freezes ONLY the utilization factor;
             // rate and credit-spread dynamics keep stepping.
             let u_frozen = state[0];
-            let z_rate = if time_grid.time(i) >= facility_start {
+            let z_rate = if time_grid.get_time(i)? >= facility_start {
                 disc.step_with_rate_shock(&process, t, dt, state, &z_step[..3])?
             } else {
                 // Before commitment only the dated interest-rate model is active.

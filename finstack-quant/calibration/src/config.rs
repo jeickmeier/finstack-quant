@@ -513,9 +513,8 @@ pub struct CalibrationConfig {
     /// Use parallel processing when available (e.g., for independent curves).
     pub use_parallel: bool,
     /// Explanation options (opt-in step trace on each step report and on the
-    /// plan report). `{"enabled": true}` records every bootstrap knot and
-    /// global solve; add `max_entries` to cap the trace. Omitted from the wire
-    /// form when disabled.
+    /// plan report). Set both enabled and max_entries to capture up to that
+    /// many bootstrap or global solver records per trace. The default is disabled.
     #[serde(skip_serializing_if = "explain_is_disabled")]
     pub explain: ExplainOpts,
     /// Runtime validation mode (warnings vs errors).
@@ -591,7 +590,7 @@ pub struct CalibrationConfig {
 }
 
 fn explain_is_disabled(explain: &ExplainOpts) -> bool {
-    !explain.enabled
+    *explain == ExplainOpts::default()
 }
 
 fn default_fail_on_bad_fit() -> bool {
@@ -603,7 +602,7 @@ impl Default for CalibrationConfig {
         Self {
             solver: SolverConfig::default(),
             use_parallel: false,             // Deterministic by default
-            explain: ExplainOpts::default(), // Disabled by default (zero overhead)
+            explain: ExplainOpts::default(), // Disabled by default
             validation_mode: ValidationMode::Error,
             validation: crate::validation::ValidationConfig::default(),
             rate_bounds_policy: RateBoundsPolicy::AutoCurrency,
@@ -1105,10 +1104,15 @@ mod override_regressions {
             let config = CalibrationConfig {
                 explain: ExplainOpts {
                     enabled,
-                    max_entries: Some(37),
+                    max_entries: 37,
                 },
                 ..Default::default()
             };
+            assert!(
+                config
+                    .with_json_overrides(serde_json::json!({"explain":{"max_entries":null}}))
+                    .is_err()
+            );
             for (overrides, expected) in [
                 (serde_json::json!({}), config.explain),
                 (serde_json::json!({"explain": {}}), config.explain),
@@ -1116,28 +1120,21 @@ mod override_regressions {
                     serde_json::json!({"explain": {"enabled": !enabled}}),
                     ExplainOpts {
                         enabled: !enabled,
-                        max_entries: Some(37),
+                        max_entries: 37,
                     },
                 ),
                 (
                     serde_json::json!({"explain": {"max_entries": 2}}),
                     ExplainOpts {
                         enabled,
-                        max_entries: Some(2),
+                        max_entries: 2,
                     },
                 ),
                 (
                     serde_json::json!({"explain": {"enabled": !enabled, "max_entries": 0}}),
                     ExplainOpts {
                         enabled: !enabled,
-                        max_entries: Some(0),
-                    },
-                ),
-                (
-                    serde_json::json!({"explain": {"max_entries": null}}),
-                    ExplainOpts {
-                        enabled,
-                        max_entries: None,
+                        max_entries: 0,
                     },
                 ),
             ] {

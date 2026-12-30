@@ -61,6 +61,7 @@ mod panel_choice;
 mod panel_errors;
 mod preparation;
 mod providers;
+mod published;
 mod regional;
 mod reporting;
 mod resistant;

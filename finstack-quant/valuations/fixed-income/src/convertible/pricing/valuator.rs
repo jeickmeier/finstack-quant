@@ -468,7 +468,8 @@ impl ConvertibleBondValuator {
             soft_call: bond
                 .soft_call_trigger
                 .as_ref()
-                .map(|trigger| SoftCallProbability::new(trigger, conversion_price, volatility)),
+                .map(|trigger| SoftCallProbability::new(trigger, conversion_price, volatility))
+                .transpose()?,
             rf_step_dfs,
             survival_factors,
             credit_step_dfs,

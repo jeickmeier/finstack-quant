@@ -4,11 +4,10 @@ use super::Inflation01Calculator;
 use super::inflation01::bumped_inflation_market;
 use crate::inflation_linked_bond::InflationLinkedBond;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::DayCountContext;
 use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
-use finstack_quant_core::math::{Compounding, ZERO_TOLERANCE};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
@@ -58,22 +57,9 @@ impl MetricCalculator for BreakevenInflationCalculator {
         let curves = context.curves.as_ref();
         let disc_curve = curves.get_discount(ilb.discount_curve_id.as_str())?;
 
-        let day_count = disc_curve.day_count();
-        let t = if context.as_of < ilb.maturity {
-            day_count.year_fraction(context.as_of, ilb.maturity, DayCountContext::default())?
-        } else {
-            0.0
-        };
-        // Use annually-compounded (effective-annual) forward zero rate from
-        // `as_of` to maturity so that the nominal yield passed to
-        // `breakeven_inflation` is anchored at `as_of` on the same basis as
-        // the real yield after its Street→Annual conversion inside that method.
-        let nominal_yield = if t > 0.0 {
-            let df = disc_curve.df_between_dates(context.as_of, ilb.maturity)?;
-            Compounding::ANNUAL.rate_from_df(df, t)?
-        } else {
-            0.0
-        };
+        let t = disc_curve.time_between_dates(context.as_of, ilb.maturity)?;
+        let df = disc_curve.df_between_dates(context.as_of, ilb.maturity)?;
+        let nominal_yield = Compounding::ANNUAL.rate_from_df(df, t)?;
 
         ilb.breakeven_inflation(nominal_yield, context.as_of)
     }
@@ -121,10 +107,6 @@ impl MetricCalculator for InflationConvexityCalculator {
         let curves_down =
             bumped_inflation_market(context.curves.as_ref(), bond, as_of, bump_spec_down)?;
         let pv_down = bond.value(&curves_down, as_of)?.amount();
-
-        if base_pv.abs() < ZERO_TOLERANCE {
-            return Ok(0.0);
-        }
 
         // InflationConvexity = (PV_up + PV_down - 2×PV_base) / bump²
         // — the raw dollar second derivative d²PV/dπ² ($ per decimal²),

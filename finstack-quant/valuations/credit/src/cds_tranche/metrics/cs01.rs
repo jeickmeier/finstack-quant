@@ -103,13 +103,14 @@ pub(super) fn active_hazards(
     index: &CreditIndexData,
     tranche: &CdsTranche,
 ) -> Vec<Arc<HazardCurve>> {
-    if let Some(issuers) = index.issuer_credit_curves() {
+    if let Some(issuers) = index.members() {
         // One quote shock per curve, even if several names share its recipe.
         let exited = tranche.exited_issuers();
         issuers
             .iter()
-            .filter(|(id, _)| !exited.contains(id.as_str()))
-            .map(|(_, curve)| curve)
+            .filter(|(id, member)| member.weight > 0.0 && !exited.contains(id.as_str()))
+            .map(|(_, member)| &member.curve)
+            .chain(std::iter::once(index.index_credit_curve()))
             .map(|curve| (curve.id().clone(), Arc::clone(curve)))
             .collect::<BTreeMap<_, _>>()
             .into_values()

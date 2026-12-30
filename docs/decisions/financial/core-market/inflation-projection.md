@@ -1,8 +1,8 @@
 # CORE-MARKET-10: Explicit CPI sources, annual growth and parameter risk
 
 - Decision status: **Accepted — complete CPI source/growth/shock package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths identified below; the accepted source, caller and state contract is unimplemented.
-- Validation status: **Primary/source evidence and independent source/clock, numerical/shock and consumer reviews inspected; standalone rational/high-precision examples executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not qualify production indexation, calibration or a universal accuracy bound.
+- Implementation status: **Reviewed 2026-12-30**. Projection and observation inputs identify the CPI series. The consumer checks series and vintage before combining observations with forecast levels. [Implementation and checks](../../../../finstack-quant/core/src/market_data/term_structures/inflation.rs).
+- Validation status at the November audit: **Primary/source evidence and independent source/clock, numerical/shock and consumer reviews inspected; standalone rational/high-precision examples executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not qualify production indexation, calibration or a universal accuracy bound.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -19,8 +19,9 @@ and [record03 bucket geometry](rate-shocks.md#accepted-decision-explicit-zero-ra
 discount/projection factor normalization remains a different operation.
 
 [Record11's observed-CPI and knowledge package](inflation-observations.md#accepted-decision-exact-monthly-fixing-snapshots-and-explicit-availability)
-was accepted on **2026-11-08**, with runtime reconciliation and qualification
-pending. [Publication/reference resolution](../valuations-framework/inflation-references.md),
+was accepted on **2026-11-08**. Its release and revision checks determine
+which observations are available at the knowledge date.
+[Publication/reference resolution](../valuations-framework/inflation-references.md),
 [bond indexation](../valuations-other-fixed-income/04-inflation-indexation.md),
 [inflation swaps](../valuations-rates/13-inflation-swaps.md),
 [options](../valuations-rates/14-inflation-options.md) and
@@ -49,8 +50,7 @@ not depend on an unrequested annual quote being representable.
 ## Accepted decision: explicit CPI levels and anchored annual parameter shocks
 
 Accepted on **2026-11-08** after independent source/clock, numerical/shock and
-consumer review. Runtime/caller/host reconciliation and independent production
-qualification remain pending; observed implementation stays separate below.
+consumer review.
 
 1. **Retain one explicitly associated positive index-level source.** Keep
    InflationCurve for finite strictly positive absolute index points, including
@@ -286,8 +286,3 @@ and [Kerkhof](../../../REFERENCES.md#kerkhof-2005) provide broader model context
 A continuous zero-inflation function shock, a future source reanchored at v,
 seasonal calibration and actual quote recalibration are different operations.
 They are not introduced as modes or fallbacks for this source-parameter package.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

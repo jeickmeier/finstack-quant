@@ -378,7 +378,7 @@ fn check_smile(market: &MarketContext) {
     // A carried-forward seed can be inside the quote tolerances but is
     // not the solved smile.
     assert_ne!(curve.correlations(), &[0.20, 0.21, 0.22, 0.23, 0.24]);
-    assert!(curve.validate_shape().is_monotonic);
+    assert!(curve.get_shape_report().is_monotonic);
     assert_eq!(curve.detachment_points(), &[3.0, 7.0, 10.0, 15.0, 30.0]);
     for (&actual, reference) in curve.correlations().iter().zip([
         0.20052377909159846,

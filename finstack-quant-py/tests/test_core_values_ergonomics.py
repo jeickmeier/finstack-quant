@@ -13,7 +13,7 @@ import pickle
 
 import pytest
 
-from finstack_quant.core.config import FinstackConfig, RoundingMode, ToleranceConfig
+from finstack_quant.core.config import FinstackConfig, RoundingMode
 from finstack_quant.core.money import Money
 from finstack_quant.core.rating_scales import RatingLevel, RatingScaleEntry, RatingScaleRegistry, ScorecardScale
 from finstack_quant.core.types import Attributes, Bps, CreditRating, Rate
@@ -184,18 +184,10 @@ class TestMoney:
 
     def test_config_rounds_float_and_decimal_inputs(self) -> None:
         cfg = FinstackConfig()
-        assert cfg.rounding_mode is None
-        assert cfg.ingest_scale("USD") is None
+        assert cfg.get_rounding_mode() is None
+        assert cfg.get_ingest_scale("USD") is None
         # Record 012 #9: no override means no ingest rounding.
         assert Money(0.001, "USD", config=cfg).amount_decimal == Decimal("0.001")
-        cfg = cfg.with_ingest_scale("USD", 2)
-        # An override without a mode is incomplete; Bankers is never inferred.
-        with pytest.raises(ValueError, match="without a rounding mode"):
-            Money(1.2345, "USD", config=cfg)
-        with pytest.raises(ValueError, match="without a rounding mode"):
-            Money.from_decimal(Decimal("1.2345"), "USD", config=cfg)
-        with pytest.raises(ValueError, match="without a rounding mode"):
-            Money(3, "USD", config=cfg)
         cfg = FinstackConfig(rounding_mode="bankers")
         cfg = cfg.with_ingest_scale("USD", 2)
         assert Money(1.2345, "USD", config=cfg).amount_decimal == Decimal("1.23")
@@ -213,9 +205,9 @@ class TestMoney:
 class TestConfig:
     def test_scale_overrides_and_eq(self) -> None:
         cfg = FinstackConfig(rounding_mode="floor")
-        assert cfg.rounding_mode == RoundingMode.FLOOR
+        assert cfg.get_rounding_mode() == RoundingMode.FLOOR
         cfg = cfg.with_output_scale("JPY", 2)
-        assert cfg.output_scale("JPY") == 2
+        assert cfg.get_output_scale("JPY") == 2
         assert cfg.output_scale_overrides() == {"JPY": 2}
         assert cfg.ingest_scale_overrides() == {}
         assert cfg == FinstackConfig.from_json(cfg.to_json())
@@ -225,8 +217,6 @@ class TestConfig:
             RoundingMode.from_name("BANKERS")
         assert str(RoundingMode.from_json('"ceil"')) == "ceil"
         assert pickle.loads(pickle.dumps(RoundingMode.CEIL)) == RoundingMode.CEIL  # noqa: S301
-        t = ToleranceConfig(generic_epsilon=1e-9)
-        assert ToleranceConfig.from_json(t.to_json()) == t
 
 
 class TestRatingScales:
@@ -268,7 +258,7 @@ class TestMathAdditions:
     def test_linalg_and_special(self) -> None:
         from finstack_quant.core.math import linalg, special_functions
 
-        values, _ = linalg.symmetric_eigen([[2.0, 0.0], [0.0, 5.0]])
+        values, _ = linalg.symmetric_eigen([[2.0, 0.0], [0.0, 5.0]], 1e-15, 1000)
         assert sorted(round(v, 10) for v in values) == [2.0, 5.0]
         _, delta = linalg.ledoit_wolf_shrinkage([[1.0, 1.0], [-1.0, -1.0], [2.0, -2.0], [-2.0, 2.0]])
         assert abs(delta - 17.0 / 18.0) < 1e-12

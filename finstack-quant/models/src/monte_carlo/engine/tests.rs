@@ -803,11 +803,11 @@ fn captured_rough_heston_paths_reset_history_and_match_streaming_prices() {
     let time_grid = TimeGrid::uniform(1.0, 3).unwrap();
     for mismatched in [
         RoughHestonHybrid::new(&[0.0, 0.25, 0.75, 1.0], 0.1).unwrap(),
-        RoughHestonHybrid::new(time_grid.times(), 0.3).unwrap(),
+        RoughHestonHybrid::new(time_grid.get_times(), 0.3).unwrap(),
     ] {
         assert!(mismatched.validate_grid(&process, &time_grid).is_err());
     }
-    let disc = RoughHestonHybrid::new(time_grid.times(), 0.1).unwrap();
+    let disc = RoughHestonHybrid::new(time_grid.get_times(), 0.1).unwrap();
     let payoff = European::new(OptionType::Call, 100.0, 1.0, 3);
     let rng = PhiloxRng::new(42);
     for parallel in [false, true] {

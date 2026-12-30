@@ -44,9 +44,7 @@
 //!
 
 use crate::correlation::{Error, Result};
-use finstack_quant_core::math::linalg::{
-    CorrelationError, CorrelationFactor, factor_correlation_matrix,
-};
+use finstack_quant_core::math::linalg::{CorrelationError, PsdFactor, factor_correlation_matrix};
 
 /// Closed enum over the concrete factor models for correlated behavior.
 ///
@@ -165,7 +163,7 @@ impl LatentFactorKind {
             LatentFactorKind::Multi(m) => {
                 if factor_index < m.num_factors {
                     let n = m.num_factors;
-                    let l_ii = m.cholesky_factor.factor_matrix()[factor_index * n + factor_index];
+                    let l_ii = m.cholesky_factor.get_factor()[factor_index * n + factor_index];
                     z * l_ii * m.volatilities[factor_index]
                 } else {
                     0.0
@@ -679,7 +677,7 @@ pub struct LatentMultiFactor {
     /// Pivoted Cholesky factor (lower-triangular in original variable order) for
     /// correlated sampling. Generates correlated factors from independent normals:
     /// `correlated_z = L · z`.
-    cholesky_factor: CorrelationFactor,
+    cholesky_factor: PsdFactor,
 }
 
 impl LatentMultiFactor {
@@ -717,7 +715,7 @@ impl LatentMultiFactor {
             }
         }
 
-        let cholesky = factor_correlation_matrix(&correlations, n)?;
+        let cholesky = factor_correlation_matrix(&correlations, n, 1e-10)?;
 
         Ok(Self {
             num_factors: n,
@@ -796,7 +794,7 @@ impl LatentMultiFactor {
 
     /// Get the Cholesky factor for correlated factor generation.
     ///
-    /// Returns the [`CorrelationFactor`] holding the lower-triangular L in original
+    /// Returns the [`PsdFactor`] holding the lower-triangular L in original
     /// variable ordering. To generate n correlated factors from n independent standard
     /// normals z:
     /// ```text
@@ -808,7 +806,7 @@ impl LatentMultiFactor {
     ///
     /// The cached Cholesky factor in original variable order.
     #[must_use]
-    pub fn cholesky_factor(&self) -> &CorrelationFactor {
+    pub fn cholesky_factor(&self) -> &PsdFactor {
         &self.cholesky_factor
     }
 

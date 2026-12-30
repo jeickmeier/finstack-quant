@@ -17,7 +17,7 @@ use crate::error::{Error, Result};
 use finstack_quant_core::decimal::decimal_to_f64_nearest;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::linalg::{
-    cholesky_correlation, cholesky_decomposition, covariance_to_correlation, exact_risk_shares,
+    cholesky_decomposition, cholesky_psd, covariance_to_correlation, exact_risk_shares,
 };
 use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::math::stats::{CenterScale, exact};
@@ -1077,7 +1077,7 @@ fn risk_budget_weights(
     let pos_indices: Vec<usize> = (0..n).filter(|&i| flat_cov[i * n + i] > 0.0).collect();
     let m_pos = pos_indices.len();
     let r_pos = correlation_block(&corr_options, n, &pos_indices)?;
-    cholesky_correlation(&r_pos, m_pos, 0.0).map_err(|err| {
+    cholesky_psd(&r_pos, m_pos, 0.0).map_err(|err| {
         Error::invalid_input(format!(
             "Covariance positive-variance block is not positive semi-definite: {err}"
         ))

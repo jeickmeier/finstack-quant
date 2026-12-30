@@ -59,7 +59,7 @@ impl Sample {
     pub(super) fn new(values: &[f64], k: usize) -> Result<Self> {
         let (z, mean, scales) = standardized(values, k)?;
         let corr = z.tr_mul(&z) / (z.nrows() as f64);
-        let (eigenvalues, _) = symmetric_eigen(corr.as_slice(), k)?;
+        let (eigenvalues, _) = symmetric_eigen(corr.as_slice(), k, f64::EPSILON, 1000)?;
         if eigenvalues
             .iter()
             .any(|&v| v <= 64. * f64::EPSILON * k as f64)

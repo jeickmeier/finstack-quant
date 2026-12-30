@@ -596,9 +596,7 @@ impl CalibrationReport {
             None => (None, None),
         };
 
-        let results_meta = finstack_quant_core::config::results_meta(
-            &finstack_quant_core::config::FinstackConfig::default(),
-        );
+        let results_meta = finstack_quant_core::config::results_meta();
 
         Self {
             success,

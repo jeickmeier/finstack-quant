@@ -607,7 +607,7 @@ mod tests {
             report.rows[3].value,
             CreditMeasureValue::Unavailable { .. }
         ));
-        assert_eq!(report.to_table().unwrap().row_count, 4);
+        assert_eq!(report.to_table().unwrap().get_row_count(), 4);
 
         spec.reference_values.push(spec.reference_values[0].clone());
         assert!(evaluate_credit_context(&results, &spec).is_err());

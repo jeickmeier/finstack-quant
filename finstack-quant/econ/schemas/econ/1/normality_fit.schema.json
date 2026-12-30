@@ -40,29 +40,29 @@
       "components": [
         {
           "df": 2,
-          "p_value": 0.710993730794,
-          "statistic": 0.682183333333
+          "p_value": 0.7109937307938344,
+          "statistic": 0.6821833333333336
         }
       ],
       "doornik_hansen": {
         "df": 2,
-        "p_value": 0.807948461343,
-        "statistic": 0.426514015925
+        "p_value": 0.807948461342569,
+        "statistic": 0.4265140159250772
       },
       "henze_zirkler": {
         "df": null,
-        "p_value": 0.635403976577,
-        "statistic": 0.0907173366711
+        "p_value": 0.6354039765767017,
+        "statistic": 0.09071733667108628
       },
       "joint": {
         "df": 2,
-        "p_value": 0.710993730794,
-        "statistic": 0.682183333333
+        "p_value": 0.7109937307938344,
+        "statistic": 0.6821833333333336
       },
       "mardia_kurtosis": {
         "df": null,
-        "p_value": 0.408835913554,
-        "statistic": -0.825943904471
+        "p_value": 0.40883591355444204,
+        "statistic": -0.8259439044713228
       },
       "mardia_skewness": {
         "df": 1,

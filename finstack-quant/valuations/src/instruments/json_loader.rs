@@ -384,7 +384,7 @@ macro_rules! define_instrument_json {
             REGISTRY.get_or_init(|| vec![$({
                 fn examples() -> Result<Vec<serde_json::Value>> {
                     let spec: $ty = $example?;
-                    let value = serde_json::to_value(InstrumentEnvelope::new(
+                    let value = finstack_quant_core::schema::example_value(InstrumentEnvelope::new(
                         InstrumentJson::$variant(instrument_payload!(wrap $kind spec)),
                     ))
                     .map_err(|error| {
@@ -410,7 +410,6 @@ macro_rules! define_instrument_json {
                         $tag,
                         "Canonical single-instrument v1 envelope generated from its serde type.",
                     )
-                    .with_packager(finstack_quant_valuations_core::schema::package_valuations_schema)
                     .with_kind(finstack_quant_core::schema::SchemaKind::Input)
                     .with_summary($summary)
                     .with_examples(examples),
@@ -700,7 +699,7 @@ impl InstrumentEnvelope {
     ) -> std::result::Result<(Box<dyn Instrument>, ValidationReport), ContractError> {
         let envelope = Self::decode_bytes(bytes, limits)?;
         let instrument = envelope.into_boxed()?;
-        Ok((instrument, ValidationReport::default()))
+        Ok((instrument, ValidationReport::new(limits)))
     }
 }
 

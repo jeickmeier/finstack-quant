@@ -1650,7 +1650,7 @@
                 "amount": "20000000",
                 "currency": "USD"
               },
-              "detachment_multiple": 1.86046511628,
+              "detachment_multiple": 1.8604651162790697,
               "equity_cushion_before_impairment": {
                 "amount": "-4681250",
                 "currency": "USD"
@@ -1711,7 +1711,7 @@
                 "amount": "20000000",
                 "currency": "USD"
               },
-              "detachment_multiple": 1.86046511628,
+              "detachment_multiple": 1.8604651162790697,
               "equity_cushion_before_impairment": {
                 "amount": "10637500",
                 "currency": "USD"
@@ -1753,9 +1753,9 @@
             "amount": "20000000",
             "currency": "USD"
           },
-          "detachment_multiple": 1.86046511628,
+          "detachment_multiple": 1.8604651162790697,
           "id": "SENIOR-BOND",
-          "implied_creation_multiple": 1.58139534884,
+          "implied_creation_multiple": 1.5813953488372092,
           "kind": "bond",
           "market_price_pct": 85.0,
           "market_value": {

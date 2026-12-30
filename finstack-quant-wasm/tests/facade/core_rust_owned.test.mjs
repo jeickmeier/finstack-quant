@@ -378,18 +378,6 @@ test('tiny annual zero rates avoid subtractive cancellation', () => {
 });
 
 test('plain-object constructor factories use Rust validation and defaults', () => {
-  assert.deepEqual(core.toleranceConfigNew(), { generic_epsilon: 1e-10 });
-  assert.deepEqual(core.toleranceConfigNew(null), core.toleranceConfigNew());
-  for (const epsilon of [0, -1, NaN, Infinity]) {
-    assert.throws(
-      () => core.toleranceConfigNew(epsilon),
-      (error) => error.kind === 'validation'
-    );
-  }
-  assert.throws(
-    () => core.toleranceConfigNew('small'),
-    (error) => error.kind === 'invalid_type'
-  );
   for (const [name, score, minimum] of [
     ['', 50, 40],
     ['A', 101, 90],

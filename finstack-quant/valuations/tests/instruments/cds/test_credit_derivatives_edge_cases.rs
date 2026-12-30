@@ -140,9 +140,7 @@ fn test_recovery01_at_lower_boundary() {
 
 /// Test Recovery01 with recovery rate close to (but below) the 1.0 boundary.
 /// Recovery01 bumps recovery internally, so the base value must leave room
-/// for an upward bump while staying strictly less than 1.0 (the
-/// `validate_recovery_rate` upper bound — see legs validation in
-/// `instruments/common/validation.rs`).
+/// for an upward bump while the CDS protection leg retains positive LGD.
 #[test]
 fn test_recovery01_at_upper_boundary() {
     let base = base_date();

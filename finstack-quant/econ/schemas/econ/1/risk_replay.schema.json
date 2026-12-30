@@ -237,7 +237,7 @@
           "statistic": null,
           "unavailable": "Both breach states are required as transition origins and destinations"
         },
-        "expected_breaches": 0.2,
+        "expected_breaches": 0.20000000000000018,
         "independence": {
           "df": 1,
           "p_value": null,
@@ -246,18 +246,18 @@
         },
         "joint_calibration": {
           "df": 2,
-          "p_value": 0.151672898188,
-          "statistic": 3.77205812518,
+          "p_value": 0.1516728981880621,
+          "statistic": 3.7720581251781735,
           "unavailable": null
         },
         "kupiec": {
           "df": 1,
-          "p_value": 0.179646843777,
-          "statistic": 1.80054315648,
+          "p_value": 0.1796468437772853,
+          "statistic": 1.8005431564828167,
           "unavailable": null
         },
         "mean_breach_actual": -0.06,
-        "mean_exceedance": 0.019,
+        "mean_exceedance": 0.019000000000000003,
         "n_obs": 4,
         "spec": {
           "bandwidth": 0,
@@ -295,7 +295,7 @@
           "issued": 5,
           "period": 6,
           "training_start": 2,
-          "var": -0.041
+          "var": -0.040999999999999995
         },
         {
           "actual": 0.03,
@@ -305,7 +305,7 @@
           "issued": 6,
           "period": 7,
           "training_start": 3,
-          "var": -0.041
+          "var": -0.040999999999999995
         },
         {
           "actual": -0.06,
@@ -315,7 +315,7 @@
           "issued": 7,
           "period": 8,
           "training_start": 4,
-          "var": -0.041
+          "var": -0.040999999999999995
         }
       ]
     }

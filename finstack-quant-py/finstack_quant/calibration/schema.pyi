@@ -45,10 +45,10 @@ def get(selector: str, profile: str = "canonical") -> str:
     selector : str
         Registry path, schema identifier, or trailing schema filename.
     profile : str, optional
-        ``"canonical"`` returns the published validator contract;
-        ``"bundled"`` returns the same contract with every referenced document
-        inlined under ``$defs``; ``"llm"`` returns its self-contained
-        authoring projection, which is not a validator.
+        "canonical" (default) returns the published validation schema.
+        "bundled" inlines referenced documents for standalone use.
+        "compact" preserves assertions and limits descriptions to 240 Unicode
+        characters. Use canonical for validation and complete conventions.
 
     Returns
     -------
@@ -99,13 +99,17 @@ def validate(selector: str, payload: str) -> str:
     KeyError
         If ``selector`` does not identify a calibration artifact.
     ValueError
-        If ``payload`` is malformed JSON or the schema cannot be built.
+        If the selector is blank or ambiguous.
+    ContractValidationError
+        If the JSON is malformed, contains duplicate keys or exceeds the loading limits.
+    RuntimeError
+        If the registry cannot be rendered or compiled.
 
     Examples
     --------
     >>> import json
     >>> from finstack_quant.calibration import schema
-    >>> json.loads(schema.validate("calibration.schema.json", "{}")) != []
+    >>> json.loads(schema.validate("calibration.schema.json", "{}"))["has_errors"]
     True
     """
     ...

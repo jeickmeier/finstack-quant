@@ -53,7 +53,7 @@ pub fn bond_breakeven_ladder_table(
 ) -> Result<JsValue, JsValue> {
     use finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::BondBreakevenLadder;
     let ladder: BondBreakevenLadder = crate::utils::input::from_js_json(&ladder, "ladder")?;
-    crate::utils::to_js_table_numeric(&ladder.to_table())
+    crate::utils::to_js_table_numeric(&ladder.to_table().map_err(to_js_err)?)
 }
 
 /// Yield and I-spread to every call, put and maturity exit of a bond at one market price, with the worst marked (mirrors Rust `bond_workout_ladder`).
@@ -96,7 +96,7 @@ pub fn bond_workout_ladder_table(
 ) -> Result<JsValue, JsValue> {
     let ladder: finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::BondWorkoutLadder =
         crate::utils::input::from_js_json(&ladder, "ladder")?;
-    crate::utils::to_js_table_numeric(&ladder.to_table())
+    crate::utils::to_js_table_numeric(&ladder.to_table().map_err(to_js_err)?)
 }
 
 /// The quote set of a bond as a one-row table (mirrors Rust `BondQuoteSet::to_table`).
@@ -112,7 +112,7 @@ pub fn bond_quote_set_table(
 ) -> Result<JsValue, JsValue> {
     let quotes: finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::BondQuoteSet =
         crate::utils::input::from_js_json(&quotes, "quotes")?;
-    crate::utils::to_js_table_numeric(&quotes.to_table())
+    crate::utils::to_js_table_numeric(&quotes.to_table().map_err(to_js_err)?)
 }
 
 /// Every price, yield and spread quote of a bond, solved from any one of them (mirrors Rust `compute_quotes`).

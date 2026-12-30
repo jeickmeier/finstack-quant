@@ -85,8 +85,7 @@ pub fn standard_correlation_curve() -> BaseCorrelationCurve {
 /// Create standard credit index data (homogeneous pool)
 pub fn standard_credit_index() -> CreditIndexData {
     CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(standard_hazard_curve()))
         .base_correlation_curve(Arc::new(standard_correlation_curve()))
         .build()
@@ -124,8 +123,7 @@ pub fn replayable_market_context() -> MarketContext {
     )
     .expect("index hazard calibration should succeed");
     let index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(correlation))
         .build()
@@ -247,11 +245,9 @@ pub fn market_context_with_issuers(n: usize) -> MarketContext {
     }
 
     let index = CreditIndexData::builder()
-        .num_constituents(n as u16)
-        .recovery_rate(0.40)
         .index_credit_curve(Arc::clone(&index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
-        .issuer_curves(issuer_curves)
+        .equal_weighted(issuer_curves, 0.40)
         .build()
         .unwrap();
 

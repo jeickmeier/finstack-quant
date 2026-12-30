@@ -6,8 +6,8 @@
   "examples": [
     {
       "n_obs": 5,
-      "p_value": 0.98943176235,
-      "statistic": 0.443129367526
+      "p_value": 0.9894317623503044,
+      "statistic": 0.44312936752559756
     }
   ],
   "properties": {

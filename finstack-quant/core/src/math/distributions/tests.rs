@@ -128,3 +128,35 @@ fn test_chi_squared_quantile_validation() {
         assert_eq!(chi_squared_quantile(0.0, unsupported).expect("zero p"), 0.0);
     }
 }
+
+#[test]
+fn chi_squared_quantile_checks_actual_cells_and_normalization_seams() -> crate::Result<()> {
+    // CORE-NUMERICS-15 independent closed forms at the smallest positive
+    // probability and nextDown(1). For df = 32 and 1e8, 55-digit Decimal
+    // bisection/bracketing of the Poisson sums normalized at df / 2.
+    // The tiny shape uses ln Γ(1+a) = -γa + O(a²), where O(a) after
+    // division is below 2e-19 and q itself is below 1e-240.
+    for (p, df, expected, tol) in [
+        (f64::from_bits(1), 4.0, 6.286911138810515e-162, 2e-174),
+        (0.9999999999999999, 2.0, 73.4736011393542, 2e-11),
+        (0.9999999999999999, 4e-19, 9.29997495959718e-242, 2e-252),
+        (0.5, 32.0, 31.3358590886345, 5e-12),
+        (0.9999999999999999, 32.0, 147.05222164122774, 2e-11),
+        (0.5, 1e8, 99999999.33333333, 1e-5),
+    ] {
+        let actual = chi_squared_quantile(p, df)?;
+        assert!(
+            (actual - expected).abs() <= tol,
+            "df={df}, p={p}, q={actual}"
+        );
+    }
+    // At 2^-537 the nearest df=1 cell misses the log-tail gate by
+    // 0.120782. At 2^-538 the true quantile is below half a cell.
+    for p in [2.2227587494850775e-162, 1.1113793747425387e-162] {
+        assert!(matches!(
+            chi_squared_quantile(p, 1.0),
+            Err(crate::Error::Computation(_))
+        ));
+    }
+    Ok(())
+}

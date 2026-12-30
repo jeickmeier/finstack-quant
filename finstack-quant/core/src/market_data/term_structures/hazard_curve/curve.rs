@@ -23,6 +23,27 @@ enum HazardIntegral {
     Overflow,
 }
 
+/// Combine preceding integrated hazard and local conditional mass once,
+/// before the preceding survival could round to a subnormal or zero.
+fn unconditional_mass(history: HazardIntegral, conditional: f64) -> crate::Result<f64> {
+    let HazardIntegral::Finite(j0) = history else {
+        return Ok(0.0);
+    };
+    let pd = if conditional == 0.0 {
+        0.0
+    } else if j0 > 700.0 {
+        (conditional.ln() - j0).exp()
+    } else {
+        (-j0).exp() * conditional
+    };
+    if !(0.0..=1.0).contains(&pd) {
+        return Err(crate::Error::Computation(
+            "unconditional interval default probability outside [0, 1]".into(),
+        ));
+    }
+    Ok(pd)
+}
+
 #[cold]
 #[inline(never)]
 fn hazard_underflow_error() -> crate::Error {
@@ -47,6 +68,7 @@ fn hazard_tail_underflow_error() -> crate::Error {
 pub(in super::super) struct HazardConditionSource {
     /// Original untransformed curve base date.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub(in super::super) base_date: Date,
     /// Original `(time_years, hazard_rate)` pillars from `base_date`.
     pub(in super::super) knot_points: Vec<(f64, f64)>,
@@ -892,20 +914,10 @@ impl HazardCurve {
         if exact_f64_eq(t1, t2) {
             return Ok(0.0);
         }
-        let j0 = match self.integrate_local(0.0, t1)? {
-            HazardIntegral::Finite(v) => v,
-            HazardIntegral::Overflow => return Ok(0.0),
-        };
-        let cond_pd = self.conditional_default_prob(t1, t2)?;
-        if exact_f64_eq(cond_pd, 0.0) {
-            return Ok(0.0);
-        }
-        let pd = if j0 > 700.0 {
-            (cond_pd.ln() - j0).exp()
-        } else {
-            (-j0).exp() * cond_pd
-        };
-        Ok(pd.clamp(0.0, 1.0))
+        unconditional_mass(
+            self.integrate_local(0.0, t1)?,
+            self.conditional_default_prob(t1, t2)?,
+        )
     }
 
     /// Unconditional default probability between two dates, `S(start) - S(end)`.
@@ -924,9 +936,8 @@ impl HazardCurve {
     /// mapping fails, or local integration underflows a positive contribution.
     #[must_use = "computed default probability should not be discarded"]
     pub fn default_prob_on_dates(&self, start: Date, end: Date) -> crate::Result<f64> {
-        let survival = self.sp_on_date(start)?;
-        let conditional = self.conditional_default_prob_on_dates(start, end)?;
-        Ok((survival * conditional).clamp(0.0, 1.0))
+        let (_, _, history) = self.integrated_between_dates_classified(self.base, start)?;
+        unconditional_mass(history, self.conditional_default_prob_on_dates(start, end)?)
     }
 
     /// Default probability on `[t1, t2]` conditional on survival to `t1`.
@@ -1112,10 +1123,7 @@ impl HazardCurve {
     /// calculation fails. No partial vector is returned on error.
     #[must_use = "computed survival probabilities should not be discarded"]
     pub fn survival_at_dates(&self, dates: &[Date]) -> crate::Result<Vec<f64>> {
-        dates
-            .iter()
-            .map(|&date| Ok(self.sp_on_date(date)?.clamp(0.0, 1.0)))
-            .collect()
+        dates.iter().map(|&date| self.sp_on_date(date)).collect()
     }
 
     /// Unique identifier used to register and resolve this hazard curve.
@@ -1244,7 +1252,8 @@ impl HazardCurve {
         self.knots.iter().copied().zip(self.lambdas.iter().copied())
     }
 
-    /// Exact inputs used to calibrate this curve, when available.
+    /// Historical CDS observations and construction evidence. Presence alone
+    /// cannot establish that these observations still fit the evaluator.
     #[inline]
     #[must_use]
     pub fn hazard_calibration(

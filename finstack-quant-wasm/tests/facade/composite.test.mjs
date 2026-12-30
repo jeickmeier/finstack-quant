@@ -251,7 +251,7 @@ test('portfolio.primitiveExposures nets composite legs against direct positions'
     try {
       const withCfg = facade.portfolio.primitiveExposures(book, ctx, [], cfg);
       assert.deepEqual(withCfg, report);
-      assert.equal(cfg.outputScale('USD'), 2);
+      assert.equal(cfg.getOutputScale('USD'), 2);
     } finally {
       cfg.free();
     }

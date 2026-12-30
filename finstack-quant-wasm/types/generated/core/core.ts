@@ -3,10 +3,13 @@ import type * as _common from '../_common.js';
 
 export type {
   BusinessDayConvention,
+  CalibrationOutcome,
   CapFloorHullWhiteKey,
   CapFloorHullWhiteModel,
   CapFloorHullWhiteVolatility,
+  CreditCompositionState,
   CreditIndexState,
+  CreditMemberState,
   Currency,
   CurrencyPair,
   CurveAdjustmentSegment,
@@ -26,6 +29,7 @@ export type {
   FxDeltaVolSurface,
   FxMatrixState,
   HazardCalibrationInput,
+  HazardCalibrationOrigin,
   HazardCalibrationRecipe,
   HazardConditionSource,
   HierarchyNode,
@@ -51,12 +55,12 @@ export type {
   PeriodPlan,
   PiecewiseConstantCurve,
   PiecewiseLinearAdjustment,
-  PositiveF64Wire,
   PriceCurveKind,
   RateCalibrationCurveRole,
   RateCalibrationExecution,
   RateCalibrationMethod,
   RateCalibrationOisCompounding,
+  RateCalibrationOrigin,
   RateCalibrationPillar,
   RateCalibrationQuote,
   RateCalibrationRecipe,
@@ -83,7 +87,6 @@ export type {
   Tenor,
   TenorUnit,
   TermBasisQuotes,
-  ToleranceConfig,
   TrancheCorrelationBinding,
   VolCube,
   VolInterpolationMode,
@@ -156,29 +159,16 @@ export interface FinstackConfig {
    * Detailed rounding policy (ingest/output scales by currency).
    */
   rounding: RoundingPolicy;
-  /**
-   * Numerical tolerance settings for floating-point comparisons.
-   */
-  tolerances?: _common.ToleranceConfig;
 }
 /**
  * Full rounding policy used at IO boundaries and normalization steps.
  */
 export interface RoundingPolicy {
-  /**
-   * Decimal places applied when normalizing inbound values by currency.
-   * A currency without an override is not ingest-rounded.
-   */
   ingest_scale: CurrencyScalePolicy;
   /**
-   * Explicitly selected rounding mode; `None` (absent on the wire) means no
-   * mode was selected. A configured ingest scale without a mode is an
-   * incomplete policy and errors at use instead of inferring Bankers.
+   * Required whenever the ingest map has any entries.
    */
   mode?: _common.RoundingMode | null;
-  /**
-   * Decimal places used at output/serialization for each currency.
-   */
   output_scale: CurrencyScalePolicy;
 }
 /**

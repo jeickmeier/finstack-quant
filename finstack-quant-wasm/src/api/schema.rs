@@ -13,8 +13,8 @@
 //! the root `schema` namespace. Python returns JSON text and WASM returns
 //! the same documents as plain objects.
 
-use crate::utils::input::{from_js_json, js_opt_string, js_string};
-use crate::utils::{to_js_err, to_js_value};
+use crate::utils::input::{js_opt_string, js_string, json_text};
+use crate::utils::{contract_to_js_err, to_js_err, to_js_value};
 use finstack_quant_core::schema::SchemaArtifact;
 use wasm_bindgen::prelude::*;
 
@@ -34,7 +34,10 @@ fn render(artifact: &SchemaArtifact, profile: Option<JsValue>) -> Result<JsValue
 
 /// Validate a payload against one artifact and report its failures.
 fn report(artifact: &SchemaArtifact, payload: &JsValue) -> Result<JsValue, JsValue> {
-    let payload: serde_json::Value = from_js_json(payload, "payload")?;
+    let text = json_text(payload, "payload")?;
+    let payload =
+        finstack_quant_core::contract::parse_json_value(text.as_bytes(), &Default::default())
+            .map_err(contract_to_js_err)?;
     let failures = finstack_quant::schema::validate(artifact, &payload).map_err(to_js_err)?;
     to_js_value(&failures)
 }
@@ -50,7 +53,7 @@ fn report(artifact: &SchemaArtifact, payload: &JsValue) -> Result<JsValue, JsVal
 /// for documents the library emits, `component` for shared definitions).
 /// @param domain - Registered domain name from `schema.domains()`, e.g. `"core"`, `"valuations"`, or `"factor_model"`.
 /// @returns `{ artifacts, schema_index_version }`, with one row per published schema.
-/// @throws Error - Throws with kind `not_found` if `domain` is not a registered schema domain, kind `invalid_type` if `domain` is not a string, and kind `internal` if a schema cannot be rendered (does not occur for a released build).
+/// @throws Error - Throws with kind `not_found` if `domain` is not a registered schema domain, kind `invalid_type` if `domain` is not a string, and kind `computation` if the registry cannot be rendered or compiled, or `validation` for invalid registry entries.
 #[wasm_bindgen(js_name = domainSchemaIndex, unchecked_return_type = "SchemaIndex")]
 pub fn domain_schema_index(
     #[wasm_bindgen(unchecked_param_type = "string")] domain: JsValue,
@@ -62,9 +65,9 @@ pub fn domain_schema_index(
 /// Fetch one published JSON Schema of a domain crate.
 /// @param domain - Registered domain name from `schema.domains()`, e.g. `"core"`, `"valuations"`, or `"factor_model"`.
 /// @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-/// @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+/// @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
 /// @returns JSON Schema document.
-/// @throws Error - Throws with kind `not_found` if `domain` is not a registered schema domain or no schema in that domain matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if any supplied argument is not a string.
+/// @throws Error - Throws with kind `not_found` if `domain` is not a registered schema domain or no schema in that domain matches `selector`, kind `validation` for an unknown profile or a blank or ambiguous selector, kind `computation` if rendering fails, and kind `invalid_type` if any supplied argument is not a string.
 #[wasm_bindgen(js_name = domainSchemaGet, unchecked_return_type = "Record<string, unknown>")]
 pub fn domain_schema_get(
     #[wasm_bindgen(unchecked_param_type = "string")] domain: JsValue,
@@ -81,14 +84,13 @@ pub fn domain_schema_get(
 
 /// Validate a payload against one published JSON Schema of a domain crate.
 ///
-/// A failure inside a tagged union is reported at the offending field of the
-/// branch the payload most nearly matches, not at the union.
+/// Union errors retain their original instance paths from the root validator.
 /// @param domain - Registered domain name from `schema.domains()`, e.g. `"core"`, `"valuations"`, or `"factor_model"`.
 /// @param selector - Schema `$id`, registry path or trailing filename from `index()`.
 /// @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-/// @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
-/// @throws Error - Throws with kind `not_found` if `domain` is not a registered schema domain or no schema in that domain matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `domain` or `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
-#[wasm_bindgen(js_name = domainSchemaValidate, unchecked_return_type = "SchemaValidationFailure[]")]
+/// @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
+/// @throws Error - Throws with kind `not_found` if `domain` is not a registered schema domain or no schema in that domain matches `selector`, kind `validation` for a blank or ambiguous selector, malformed JSON, duplicate keys or exceeded limits, kind `computation` if compilation fails, and kind `invalid_type` if `domain` or `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
+#[wasm_bindgen(js_name = domainSchemaValidate, unchecked_return_type = "ValidationReport")]
 pub fn domain_schema_validate(
     #[wasm_bindgen(unchecked_param_type = "string")] domain: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
@@ -112,7 +114,7 @@ pub fn domain_schema_validate(
 /// (the Rust root type), `summary`, `bytes` and `kind`. Rows are sorted by
 /// domain, then path.
 /// @returns `{ artifacts, schema_index_version }`, with one row per published schema.
-/// @throws Error - Throws with kind `internal` if a schema cannot be rendered (does not occur for a released build).
+/// @throws Error - Throws with kind `computation` if the registry cannot be rendered or compiled, or `validation` for invalid registry entries.
 #[wasm_bindgen(js_name = schemaIndex, unchecked_return_type = "SchemaIndex")]
 pub fn schema_index() -> Result<JsValue, JsValue> {
     to_js_value(&finstack_quant::schema::index().map_err(to_js_err)?)
@@ -120,9 +122,9 @@ pub fn schema_index() -> Result<JsValue, JsValue> {
 
 /// Fetch one published JSON Schema from any domain.
 /// @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"bond.schema.json"`. Partial filenames do not match.
-/// @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+/// @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
 /// @returns JSON Schema document.
-/// @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
+/// @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` for an unknown profile or a blank or ambiguous selector, kind `computation` if rendering fails, and kind `invalid_type` if either argument is not a string.
 #[wasm_bindgen(js_name = schemaGet, unchecked_return_type = "Record<string, unknown>")]
 pub fn schema_get(
     #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
@@ -137,13 +139,12 @@ pub fn schema_get(
 
 /// Validate a payload against one published JSON Schema from any domain.
 ///
-/// A failure inside a tagged union is reported at the offending field of the
-/// branch the payload most nearly matches, not at the union.
+/// Union errors retain their original instance paths from the root validator.
 /// @param selector - Schema `$id`, registry path or trailing filename from `index()`.
 /// @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-/// @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
-/// @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
-#[wasm_bindgen(js_name = schemaValidate, unchecked_return_type = "SchemaValidationFailure[]")]
+/// @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
+/// @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` for a blank or ambiguous selector, malformed JSON, duplicate keys or exceeded limits, kind `computation` if compilation fails, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
+#[wasm_bindgen(js_name = schemaValidate, unchecked_return_type = "ValidationReport")]
 pub fn schema_validate(
     #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string | object")] payload: JsValue,

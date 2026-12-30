@@ -229,7 +229,19 @@ impl MetricCalculator for VannaCalculator {
             }
             // Seasoned period: the pricer values it as intrinsic on the
             // recorded fixing, which has no vol dependence.
-            if fixing_date < as_of {
+            if crate::cms_common::cms_fixing_published(
+                curves,
+                as_of,
+                fixing_date,
+                inst.cms_fixing_index_id.as_ref(),
+            ) {
+                crate::cms_common::historical_cms_fixing(
+                    curves,
+                    inst.cms_fixing_index_id.as_ref(),
+                    &inst.forward_curve_id,
+                    inst.index_id.as_ref(),
+                    fixing_date,
+                )?;
                 continue;
             }
 

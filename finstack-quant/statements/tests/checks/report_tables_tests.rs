@@ -51,7 +51,11 @@ fn imbalanced_report() -> CheckReport {
 }
 
 fn names(table: &TableEnvelope) -> Vec<&str> {
-    table.columns.iter().map(|c| c.name.as_str()).collect()
+    table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect()
 }
 
 fn texts<'a>(table: &'a TableEnvelope, name: &str) -> &'a [Option<String>] {
@@ -95,8 +99,8 @@ fn to_table_summarises_each_check() {
             "finding_count"
         ]
     );
-    assert_eq!(table.row_count, 1);
-    assert!(table.columns.iter().all(|c| c.len() == 1));
+    assert_eq!(table.get_row_count(), 1);
+    assert!(table.get_columns().iter().all(|c| c.len() == 1));
     let result = &report.results[0];
     assert_eq!(texts(&table, "check_id"), [some(CHECK_ID)]);
     assert_eq!(
@@ -136,7 +140,7 @@ fn to_findings_table_flattens_findings_with_materiality_and_comparison() {
             "comparison_currency",
         ]
     );
-    assert_eq!(table.row_count, findings.len());
+    assert_eq!(table.get_row_count(), findings.len());
     assert_eq!(findings.len(), 1);
 
     let row = findings
@@ -224,7 +228,7 @@ fn to_comparisons_table_includes_passing_and_failing_periods() {
             "within_tolerance",
         ]
     );
-    assert_eq!(table.row_count, comparisons.len());
+    assert_eq!(table.get_row_count(), comparisons.len());
     assert_eq!(comparisons.len(), 2);
     assert_eq!(texts(&table, "period"), [some("2025Q1"), some("2025Q2")]);
     assert!(texts(&table, "currency").iter().all(|c| c == &some("USD")));
@@ -274,8 +278,8 @@ fn empty_report_tables_keep_their_schemas() {
         (report.to_findings_table().expect("findings"), 15),
         (report.to_comparisons_table().expect("comparisons"), 11),
     ] {
-        assert_eq!(table.row_count, 0);
-        assert_eq!(table.columns.len(), columns);
+        assert_eq!(table.get_row_count(), 0);
+        assert_eq!(table.get_columns().len(), columns);
         assert_eq!(texts(&table, "check_id").len(), 0);
     }
 }

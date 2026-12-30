@@ -181,7 +181,7 @@ pub fn strong_error_table(
         js_uint(&factor, "factor")?,
     )
     .map_err(to_js_err)?;
-    crate::utils::to_js_value(&table)
+    crate::utils::to_js_table_numeric(&table)
 }
 
 /// Cross-sectional statistics of every factor at every simulation time.

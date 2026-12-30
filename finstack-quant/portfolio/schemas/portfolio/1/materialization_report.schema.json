@@ -32,6 +32,7 @@
           ]
         },
         "expected_version": {
+          "default": null,
           "description": "Version expected by the loader, when version context is available.",
           "format": "uint32",
           "minimum": 0,
@@ -56,6 +57,7 @@
           "description": "Loading stage that produced the finding."
         },
         "pointer": {
+          "default": null,
           "description": "JSON Pointer locating the finding in the source document, when known.",
           "type": [
             "string",
@@ -185,23 +187,35 @@
     },
     "ValidationReport": {
       "additionalProperties": false,
-      "description": "Bounded collection of diagnostics produced by a validation operation.",
+      "description": "A fixed-cap log. Severity and omission are independent of the retained entries.",
       "properties": {
         "diagnostics": {
-          "description": "Individual findings retained up to the configured diagnostic limit.",
+          "description": "Retained findings in encounter order.",
           "items": {
             "$ref": "#/$defs/Diagnostic"
           },
           "type": "array"
         },
+        "has_errors": {
+          "description": "True if any finding, including omitted detail, was fatal.",
+          "type": "boolean"
+        },
+        "max_diagnostics": {
+          "description": "Maximum number of findings retained in encounter order.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "truncated": {
-          "description": "Whether one or more additional findings were omitted due to the limit.\n\nA truncated report with no retained diagnostics is treated as fatal\nbecause the wire format cannot distinguish omitted warnings from errors.",
+          "description": "True if any finding was omitted.",
           "type": "boolean"
         }
       },
       "required": [
-        "diagnostics",
-        "truncated"
+        "max_diagnostics",
+        "has_errors",
+        "truncated",
+        "diagnostics"
       ],
       "type": "object"
     }
@@ -225,6 +239,8 @@
       "positions": 1,
       "report": {
         "diagnostics": [],
+        "has_errors": false,
+        "max_diagnostics": 256,
         "truncated": false
       },
       "timing_available": false,

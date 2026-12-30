@@ -15,6 +15,8 @@
 
 /// Base correlation curve bootstrapping from CDS tranche quotes.
 pub(crate) mod base_correlation;
+/// Output and dependency evidence for rate and hazard calibration.
+pub(crate) mod curve_record;
 /// Discount curve bootstrapping from rate quotes.
 pub(crate) mod discount;
 /// Forward curve bootstrapping from rate quotes.

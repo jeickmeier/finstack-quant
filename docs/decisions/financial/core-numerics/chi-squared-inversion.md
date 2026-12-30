@@ -1,8 +1,8 @@
 # CORE-NUMERICS-15: Chi-squared quantiles through logarithmic tail inversion
 
 - Decision status: **Accepted — complete chi-squared-inversion package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded/exact references and read-only kernel/caller reviews were completed on 2026-11-08; these do not certify the production quantile or a copula model.
+- Implementation status: **Reviewed 2026-12-30**. Chi-squared inversion checks the returned tail probability and refuses unrepresentable quantiles. The model checks cover the shared mixing scale. [Implementation and checks](../../../../finstack-quant/core/src/math/distributions/chi_squared.rs).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent bounded/exact references and read-only kernel/caller reviews were completed on 2026-11-08; these do not certify the production quantile or a copula model.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -11,9 +11,7 @@
 
 ## Accepted decision: checked chi-squared log-tail inversion
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller reconciliation and independent numerical/statistical/financial qualification
-remain pending; source-observed behavior is retained below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Retain one checked central-law quantile.** Keep
    chi_squared_quantile(p,df)->Result<f64>, with F(x)=P(a,x/2), a=df/2 and P/Q
@@ -213,7 +211,7 @@ Direct x-space inversion, Wilson–Hilferty approximations and dependency invers
 
 ## Evidence
 
-- **Observed source and located tests.** [Implementation and inline tests](../../../../finstack-quant/core/src/math/distributions.rs) select the current open upper endpoint, df ceiling, shifted lower-tail correction, clipped residual and latent-log-root postcheck. `chi_squared_quantile_matches_exponential_closed_form_in_both_tails` uses df2, x=-2log1p(-p),1e-11 relative tolerance down to p1e-300. df4 lower-tail tests use a separately coded Taylor series (1e-10 relative mass). Fractional-df tests use transformed midpoint quadrature but share log-Gamma; upper-tail checks share statrs. These roles are distinct. Tests were inspected/located, not executed, and do not validate the accepted closed endpoint, bounded kernels, no-interior-zero or restored-output acceptance rules.
+- **Observed source and located tests.** [Implementation and inline tests](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/math/distributions.rs) select the current open upper endpoint, df ceiling, shifted lower-tail correction, clipped residual and latent-log-root postcheck. `chi_squared_quantile_matches_exponential_closed_form_in_both_tails` uses df2, x=-2log1p(-p),1e-11 relative tolerance down to p1e-300. df4 lower-tail tests use a separately coded Taylor series (1e-10 relative mass). Fractional-df tests use transformed midpoint quadrature but share log-Gamma; upper-tail checks share statrs. These roles are distinct. Tests were inspected/located, not executed, and do not validate the accepted closed endpoint, bounded kernels, no-interior-zero or restored-output acceptance rules.
 - **Primary definitions and fixed evaluation profiles.** [NIST special-function references](../../../REFERENCES.md#nist-special-functions) identify the chi-squared Gamma relation, positive/alternating lower series, upper continued fraction, log-Gamma increment series and Stirling remainder. The three regions,16/64-term profiles,100,000 update cap,1e-15 stopping proxies and1e8 interior ceiling are selected project evaluation policies; the references do not certify their floating accuracy. [Pinned statrs Gamma source](https://github.com/statrs-dev/statrs/blob/v0.18.0/src/function/gamma.rs) has unbounded loops, approximate-zero branches, ordinary complement subtraction and prefactor-underflow shortcuts, justifying the narrow private checked logarithmic adaptation. Preserve actual source/license provenance; no implementation is copied into runtime in this review.
 - **Bracket derivation.** [Laurent–Massart2000](../../../REFERENCES.md#laurent-massart-2000-chi-squared) gives the primary integer-dimension concentration reference. Extending its upper bound to real df>0 here follows directly from the Gamma MGF, not from a claim that the paper stated the fractional case: Pr[X>=df+2sqrt(df*t)+2t]<=exp(-t). At t64 this is below2^-53, and the current coefficient64 gives a wider bracket than16sqrt(df)+128. This real-arithmetic argument motivates the bracket; fallible endpoint/sign checks and numerical qualification remain necessary. [Accepted05 Brent](brent-root.md#accepted-decision-checked-brent-solving-and-bounded-search) and the [Brent reference](../../../REFERENCES.md#brent-1973) own solver behavior separately from this returned-quantile gate.
 - **Independent bounded closed-form references.** On2026-11-08, exact-rational logarithm/alternating-series bounds and high-precision Decimal calculations, independently of production/statrs, gave df2 quantiles2.00000000000000005011818367042e-300 at float64(1e-300),2.00000000000099995977329592514e-12 at float64(1e-12),2log2 at.5, and106log2=73.4736011393542027982266048746 at1-2^-53. At p=eta the true df2 quantile is just above2eta. For df4, exact-rational CDF bounds with quantile interval width below1e-59 relative gave6.28691113881051475563806269122e-162 at eta,2.82842712474619013304228498252e-150 at float64(1e-300), and2.82842845808038764475059602170e-6 at float64(1e-12). These are bounded reference examples, not production runs, new committed fixtures or broad-range certificates.
@@ -223,8 +221,3 @@ Direct x-space inversion, Wilson–Hilferty approximations and dependency invers
 - **Qualification limit.** Read-only independent mathematical/kernel/caller reviews assessed the complete package. No Rust suite, binding build, sampler, generator or financial experiment ran. Formula/bound examples, shared dependency checks, inverse consistency, computational admission and financial-model fitness remain distinct.
 
 Tests do not exhaust the continuous df/probability domain, even where a special-case reference is independent.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

@@ -1713,6 +1713,71 @@
           "seniority": "senior",
           "currency": "USD",
           "hazard_calibration": {
+            "execution": {
+              "fit": {
+                "producer": "finstack-quant-calibration/0.11.0",
+                "output": {
+                  "id": "JUNIPER-HZD",
+                  "base": "2026-02-15",
+                  "day_count": "act_360",
+                  "recovery_rate": 0.6,
+                  "knot_points": [
+                    [
+                      0.8555555555555555,
+                      0.16209860062420847
+                    ],
+                    [
+                      2.886111111111111,
+                      0.16212385842714974
+                    ],
+                    [
+                      4.913888888888889,
+                      0.1621230484132368
+                    ]
+                  ],
+                  "issuer": "JUNIPER",
+                  "seniority": "senior",
+                  "currency": "USD"
+                },
+                "dependencies": {
+                  "USD-OIS": {
+                    "id": "USD-OIS",
+                    "base": "2026-02-15",
+                    "day_count": "act_365f",
+                    "knot_points": [
+                      [
+                        0.0,
+                        1.0
+                      ],
+                      [
+                        0.25205479452054796,
+                        0.9949144585695792
+                      ],
+                      [
+                        1.0191780821917809,
+                        0.9797472622840299
+                      ],
+                      [
+                        3.021917808219178,
+                        0.9411390525059744
+                      ],
+                      [
+                        5.016438356164383,
+                        0.9041994409611848
+                      ]
+                    ],
+                    "interp_style": "log_linear",
+                    "extrapolation": "extend"
+                  }
+                },
+                "residuals_per_unit": {
+                  "JUNIPER-CDS-1Y": 6.938893903907228e-18,
+                  "JUNIPER-CDS-3Y": 2.220446049250313e-16,
+                  "JUNIPER-CDS-5Y": 1.942890293094024e-16
+                },
+                "accepted": true
+              }
+            },
             "hazard_params": {
               "base_date": "2026-02-15",
               "currency": "USD",
@@ -1950,109 +2015,150 @@
           "extrapolation": "extend",
           "rate_calibration": {
             "execution": {
-              "bindings": [
-                {
-                  "quote_id": "USD-OIS-3M",
-                  "pillar_date": "2026-05-18",
-                  "pillar_time": 0.25205479452054796
+              "fit": {
+                "bindings": [
+                  {
+                    "quote_id": "USD-OIS-3M",
+                    "pillar_date": "2026-05-18",
+                    "pillar_time": 0.25205479452054796
+                  },
+                  {
+                    "quote_id": "USD-OIS-1Y",
+                    "pillar_date": "2027-02-22",
+                    "pillar_time": 1.0191780821917809
+                  },
+                  {
+                    "quote_id": "USD-OIS-3Y",
+                    "pillar_date": "2029-02-22",
+                    "pillar_time": 3.021917808219178
+                  },
+                  {
+                    "quote_id": "USD-OIS-5Y",
+                    "pillar_date": "2031-02-20",
+                    "pillar_time": 5.016438356164383
+                  }
+                ],
+                "step_params": {
+                  "base_date": "2026-02-15",
+                  "conventions": {
+                    "curve_day_count": null,
+                    "ois_compounding": null
+                  },
+                  "currency": "USD",
+                  "curve_id": "USD-OIS",
+                  "extrapolation": "extend",
+                  "interpolation": "log_linear",
+                  "kind": "discount",
+                  "method": "bootstrap",
+                  "overnight_projection": {
+                    "index_id": "USD-SOFR-OIS",
+                    "projection_curve_id": "USD-OIS"
+                  },
+                  "pricing_forward_id": null
                 },
-                {
-                  "quote_id": "USD-OIS-1Y",
-                  "pillar_date": "2027-02-22",
-                  "pillar_time": 1.0191780821917809
+                "calibration_config": {
+                  "compute_diagnostics": false,
+                  "discount_curve": {
+                    "bootstrap_seed_global_solve": true,
+                    "df_hard_max": 1000000.0,
+                    "df_hard_min": 1e-12,
+                    "jacobian_step_size": 1e-06,
+                    "min_scan_grid_points": 20,
+                    "scan_grid_points": 48,
+                    "scan_grid_step": 0.0001,
+                    "validation_tolerance": 1e-08,
+                    "weighting_scheme": "sqrt_time"
+                  },
+                  "fail_on_bad_fit": true,
+                  "forward_curve": {
+                    "validation_tolerance": 1e-08,
+                    "weighting_scheme": "sqrt_time"
+                  },
+                  "hazard_curve": {
+                    "hazard_hard_max": 10.0,
+                    "hazard_hard_min": 0.0,
+                    "validation_tolerance": 1e-08,
+                    "weighting_scheme": "sqrt_time"
+                  },
+                  "inflation_curve": {
+                    "cpi_hard_max": 10000.0,
+                    "cpi_hard_min": 1.0,
+                    "validation_tolerance": 1e-08,
+                    "weighting_scheme": "sqrt_time"
+                  },
+                  "rate_bounds": {
+                    "max_rate": 0.5,
+                    "min_rate": -0.02
+                  },
+                  "rate_bounds_policy": "auto_currency",
+                  "solver": {
+                    "max_iterations": 100,
+                    "tolerance": 1e-12
+                  },
+                  "use_parallel": false,
+                  "validation": {
+                    "allow_negative_rates": false,
+                    "check_arbitrage": true,
+                    "check_forward_positivity": true,
+                    "check_monotonicity": true,
+                    "max_cpi_growth": 0.5,
+                    "max_forward_rate": 0.5,
+                    "max_fwd_inflation": 0.5,
+                    "max_hazard_rate": null,
+                    "max_volatility": 5.0,
+                    "min_cpi_growth": -0.1,
+                    "min_forward_rate": -0.01,
+                    "min_fwd_inflation": -0.2,
+                    "minimum_lgd_for_hazard_guess": 1e-06,
+                    "recovery_rate_abs_tolerance": 1e-12,
+                    "tolerance": 1e-10
+                  },
+                  "validation_mode": "error",
+                  "vol_surface": {
+                    "validation_tolerance": 0.001
+                  }
                 },
-                {
-                  "quote_id": "USD-OIS-3Y",
-                  "pillar_date": "2029-02-22",
-                  "pillar_time": 3.021917808219178
-                },
-                {
-                  "quote_id": "USD-OIS-5Y",
-                  "pillar_date": "2031-02-20",
-                  "pillar_time": 5.016438356164383
+                "outcome": {
+                  "producer": "finstack-quant-calibration/0.11.0",
+                  "output": {
+                    "id": "USD-OIS",
+                    "base": "2026-02-15",
+                    "day_count": "act_365f",
+                    "knot_points": [
+                      [
+                        0.0,
+                        1.0
+                      ],
+                      [
+                        0.25205479452054796,
+                        0.9949144585695792
+                      ],
+                      [
+                        1.0191780821917809,
+                        0.9797472622840299
+                      ],
+                      [
+                        3.021917808219178,
+                        0.9411390525059744
+                      ],
+                      [
+                        5.016438356164383,
+                        0.9041994409611848
+                      ]
+                    ],
+                    "interp_style": "log_linear",
+                    "extrapolation": "extend"
+                  },
+                  "dependencies": {},
+                  "residuals_per_unit": {
+                    "USD-OIS-1Y": 6.184563972055912e-17,
+                    "USD-OIS-3M": -1.2005330063402654e-16,
+                    "USD-OIS-3Y": 1.673470251262188e-16,
+                    "USD-OIS-5Y": -4.0745362639427184e-16
+                  },
+                  "accepted": true
                 }
-              ],
-              "step_params": {
-                "base_date": "2026-02-15",
-                "conventions": {
-                  "curve_day_count": null,
-                  "ois_compounding": null
-                },
-                "currency": "USD",
-                "curve_id": "USD-OIS",
-                "extrapolation": "extend",
-                "interpolation": "log_linear",
-                "kind": "discount",
-                "method": "bootstrap",
-                "overnight_projection": {
-                  "index_id": "USD-SOFR-OIS",
-                  "projection_curve_id": "USD-OIS"
-                },
-                "pricing_forward_id": null
-              },
-              "calibration_config": {
-                "compute_diagnostics": false,
-                "discount_curve": {
-                  "bootstrap_seed_global_solve": true,
-                  "df_hard_max": 1000000.0,
-                  "df_hard_min": 1e-12,
-                  "jacobian_step_size": 1e-06,
-                  "min_scan_grid_points": 20,
-                  "scan_grid_points": 48,
-                  "scan_grid_step": 0.0001,
-                  "validation_tolerance": 1e-08,
-                  "weighting_scheme": "sqrt_time"
-                },
-                "fail_on_bad_fit": true,
-                "forward_curve": {
-                  "validation_tolerance": 1e-08,
-                  "weighting_scheme": "sqrt_time"
-                },
-                "hazard_curve": {
-                  "hazard_hard_max": 10.0,
-                  "hazard_hard_min": 0.0,
-                  "validation_tolerance": 1e-08,
-                  "weighting_scheme": "sqrt_time"
-                },
-                "inflation_curve": {
-                  "cpi_hard_max": 10000.0,
-                  "cpi_hard_min": 1.0,
-                  "validation_tolerance": 1e-08,
-                  "weighting_scheme": "sqrt_time"
-                },
-                "rate_bounds": {
-                  "max_rate": 0.5,
-                  "min_rate": -0.02
-                },
-                "rate_bounds_policy": "auto_currency",
-                "solver": {
-                  "max_iterations": 100,
-                  "tolerance": 1e-12
-                },
-                "use_parallel": false,
-                "validation": {
-                  "allow_negative_rates": false,
-                  "check_arbitrage": true,
-                  "check_forward_positivity": true,
-                  "check_monotonicity": true,
-                  "max_cpi_growth": 0.5,
-                  "max_forward_rate": 0.5,
-                  "max_fwd_inflation": 0.5,
-                  "max_hazard_rate": null,
-                  "max_volatility": 5.0,
-                  "min_cpi_growth": -0.1,
-                  "min_forward_rate": -0.01,
-                  "min_fwd_inflation": -0.2,
-                  "minimum_lgd_for_hazard_guess": 1e-06,
-                  "recovery_rate_abs_tolerance": 1e-12,
-                  "tolerance": 1e-10
-                },
-                "validation_mode": "error",
-                "vol_surface": {
-                  "validation_tolerance": 0.001
-                }
-              },
-              "accepted": true
+              }
             },
             "currency": "USD",
             "method": "bootstrap",

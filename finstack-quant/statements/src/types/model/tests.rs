@@ -453,13 +453,16 @@ fn from_json_runs_semantic_validation() {
     let ContractError::Report(report) = &err else {
         panic!("expected a located diagnostic, got {err:?}");
     };
-    assert_eq!(report.diagnostics[0].code, "statements/build");
-    assert_eq!(report.diagnostics[0].pointer.as_deref(), Some("/periods"));
+    assert_eq!(report.get_diagnostics()[0].code, "statements/build");
+    assert_eq!(
+        report.get_diagnostics()[0].pointer.as_deref(),
+        Some("/periods")
+    );
     assert!(err.to_string().contains("at least one period"), "{err}");
 
     let err = FinancialModelSpec::from_json("{\"id\": ").expect_err("malformed JSON is rejected");
     assert!(
-        matches!(&err, ContractError::Report(report) if report.diagnostics[0].code == "contract/parse-error"),
+        matches!(&err, ContractError::Report(report) if report.get_diagnostics()[0].code == "contract/parse-error"),
         "{err:?}"
     );
 

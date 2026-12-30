@@ -254,27 +254,27 @@
       ],
       "covariance": [
         [
-          0.166666666667,
+          0.16666666666666666,
           0.0
         ],
         [
           0.0,
-          0.0416666666667
+          0.041666666666666664
         ]
       ],
       "covariance_method": "classical",
-      "cragg_donald": 24.0,
+      "cragg_donald": 23.99999999999999,
       "first_stage": [
         {
-          "partial_r_squared": 0.8,
+          "partial_r_squared": 0.7999999999999996,
           "test": {
             "denominator_df": 6,
             "df": 1,
             "law": "f",
             "n_obs": 8,
             "null": null,
-            "p_value": 0.00271368203509,
-            "statistic": 24.0,
+            "p_value": 0.002713682035093798,
+            "statistic": 23.999999999999996,
             "unavailable": null
           },
           "treatment": "d"

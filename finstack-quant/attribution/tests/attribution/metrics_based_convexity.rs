@@ -7,7 +7,7 @@
 
 use crate::attribution_support::TestInstrument;
 use finstack_quant_attribution::attribute_pnl_metrics_based;
-use finstack_quant_core::config::{FinstackConfig, results_meta};
+use finstack_quant_core::config::results_meta;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -173,7 +173,7 @@ fn test_valuation_result_supports_convexity_metric() {
     let t0 = date!(2025 - 01 - 15);
 
     // Simulate valuation results with first-order metrics only
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let mut measures_first_order = IndexMap::new();
     measures_first_order.insert(MetricId::Theta, -50.0);
@@ -269,7 +269,7 @@ fn test_valuation_result_supports_all_second_order_metrics() {
     measures.insert(MetricId::Vanna, 1.5);
     measures.insert(MetricId::InflationConvexity, 100.0);
 
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
     let val = ValuationResult::stamped_with_meta("TEST", as_of, value, meta)
         .with_measures(measures)
         .expect("finite measures");
@@ -381,7 +381,7 @@ fn test_metrics_based_convexity_reduces_residual() {
     let mut measures_second = measures_first.clone();
     measures_second.insert(MetricId::Convexity, convexity);
 
-    let meta = results_meta(&FinstackConfig::default());
+    let meta = results_meta();
     let val_t0_first = ValuationResult::stamped_with_meta(
         "METRICS-CONVEXITY",
         as_of_t0,
@@ -516,7 +516,7 @@ fn test_metrics_based_ir_convexity_uses_dollar_convention() {
     measures.insert(MetricId::Dv01, dv01);
     measures.insert(MetricId::IrConvexity, ir_convexity);
 
-    let meta = results_meta(&FinstackConfig::default());
+    let meta = results_meta();
     let val_t0 = ValuationResult::stamped_with_meta(
         "METRICS-IRCONVEXITY",
         as_of_t0,

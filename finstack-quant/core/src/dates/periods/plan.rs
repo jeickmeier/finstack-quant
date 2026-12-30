@@ -153,10 +153,10 @@ pub struct Period {
     /// Identifier of this period.
     pub(super) id: PeriodId,
     /// Inclusive start date.
-    #[schemars(with = "String", extend("format" = "date"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub(super) start: Date,
     /// Exclusive end date.
-    #[schemars(with = "String", extend("format" = "date"))]
+    #[schemars(with = "crate::wire::DateWire")]
     pub(super) end: Date,
     /// True when this period is part of the "actuals" subset.
     pub(super) is_actual: bool,
@@ -167,7 +167,9 @@ pub struct Period {
 #[serde(deny_unknown_fields)]
 struct PeriodWire {
     id: PeriodId,
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     start: Date,
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     end: Date,
     is_actual: bool,
 }

@@ -369,6 +369,41 @@ fn record_016_discounts_relative_to_the_valuation_date_factor() {
 }
 
 #[test]
+fn record_016_relative_npv_respects_curve_holidays_and_coverage() {
+    use finstack_quant_core::cashflow::npv_amounts;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    // TARGET2 excludes Good Friday and Easter Monday. Starting on Wednesday
+    // 16 April, Thursday and Tuesday are at 1/252 and 2/252. The same dates
+    // on a weekdays-only curve are at 1/252 and 4/252, beyond the last knot.
+    let as_of = d(2025, 4, 17);
+    let pay = d(2025, 4, 22);
+    let curve = |calendar: &str| {
+        DiscountCurve::builder("BUS252")
+            .base_date(d(2025, 4, 16))
+            .day_count(DayCount::Bus252)
+            .calendar_id(calendar)
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Error)
+            .knots([
+                (0.0, 1.0),
+                (0.003968253968253968, 0.75),
+                (0.007936507936507936, 0.375),
+            ])
+            .build()
+            .unwrap()
+    };
+    let target = curve("target2");
+    let weekdays = curve("weekends_only");
+    let amounts = [(as_of, -2.0), (pay, 100.0)];
+    let cash = [(as_of, usd_str("-2")), (pay, usd_str("100"))];
+    // Half the future amount plus today's settlement when selected.
+    assert_eq!(npv(&target, as_of, &cash, true).unwrap(), usd_str("48"));
+    assert_eq!(npv_amounts(&target, as_of, &amounts, false).unwrap(), 50.0);
+    assert!(npv(&weekdays, as_of, &cash, true).is_err());
+    assert!(npv_amounts(&weekdays, as_of, &amounts, false).is_err());
+}
+
+#[test]
 fn record_016_same_date_rows_accumulate_without_netting() {
     let base = d(2025, 1, 1);
     let curve = knot_curve(base, &[(0.0, 1.0), (1.0, 0.75), (2.0, 0.375)]);

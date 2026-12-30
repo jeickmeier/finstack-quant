@@ -366,9 +366,9 @@ fn a_cohort_that_did_not_converge_has_no_check_grid_numbers() {
     let ratings = ["A", "B"];
     let x = spread(30, 1.0, 10.0);
     let data = {
-        let mut columns = rows(&x);
-        columns.columns.push(strings("rating", &vec!["A"; x.len()]));
-        columns
+        let (mut columns, _) = rows(&x).into_parts();
+        columns.push(strings("rating", &vec!["A"; x.len()]));
+        table(columns)
     };
     let model = fit(
         &spec(by_rating_with_levels(&ratings, &KNOTS, "zero")),
@@ -414,10 +414,11 @@ fn value_rejects_an_unpublished_cohort_and_a_non_finite_x() {
     let ratings = ["A", "B", "C"];
     let x = spread(30, 1.0, 10.0);
     // `A` has the rows, `B` has none and `C` has two rows at one `x`.
-    let mut data = rows(&[x.clone(), vec![5.0, 5.0]].concat());
+    let (mut columns, _) = rows(&[x.clone(), vec![5.0, 5.0]].concat()).into_parts();
     let mut rating = vec!["A"; x.len()];
     rating.extend(["C", "C"]);
-    data.columns.push(strings("rating", &rating));
+    columns.push(strings("rating", &rating));
+    let data = table(columns);
     let model = fit(
         &spec(by_rating_with_levels(&ratings, &KNOTS, "zero")),
         &data,

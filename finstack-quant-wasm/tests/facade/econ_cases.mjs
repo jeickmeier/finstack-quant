@@ -359,8 +359,8 @@ export const econCases = {
     equal(later.differences[1][0], null);
     equal(later.difference_reasons[0][0], 'missing_current');
     equal(later.difference_reasons[1][0], 'missing_value');
-    equal(econ.schema.validate('sample_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('sample.schema.json', later).length, 0);
+    equal(econ.schema.validate('sample_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('sample.schema.json', later).has_errors, false);
     rejects('validation', () => econ.sample({ ...spec, lag: 0 }));
     rejects('invalid_type', () => econ.sample(JSON.stringify(spec)));
   },
@@ -379,8 +379,8 @@ export const econCases = {
     const fit = econ.ardl(x, y, periods, ardlSpec);
     equal(fit.order.p, 1);
     vector(fit.coefficients, [1.87370084786858, -0.008579642217, 0.4728443731681]);
-    equal(econ.schema.validate('ardl_spec.schema.json', ardlSpec).length, 0);
-    equal(econ.schema.validate('ardl_fit.schema.json', fit).length, 0);
+    equal(econ.schema.validate('ardl_spec.schema.json', ardlSpec).has_errors, false);
+    equal(econ.schema.validate('ardl_fit.schema.json', fit).has_errors, false);
     rejects('invalid_type', () => econ.ardl(x, [1, undefined, ...y.slice(2)], periods, ardlSpec));
     rejects('invalid_type', () => econ.ardl(x, y, ['0', ...periods.slice(1)], ardlSpec));
 
@@ -431,8 +431,8 @@ export const econCases = {
     vector(forecast.panels[0].series[0].x, [12]);
     vector(forecast.panels[0].series[0].y, [3.7221801294559453]);
     equal(forecast.panels[0].series[0].band, null);
-    equal(econ.schema.validate('ardl_prediction_spec.schema.json', predSpec).length, 0);
-    equal(econ.schema.validate('ardl_prediction.schema.json', pred).length, 0);
+    equal(econ.schema.validate('ardl_prediction_spec.schema.json', predSpec).has_errors, false);
+    equal(econ.schema.validate('ardl_prediction.schema.json', pred).has_errors, false);
 
     // Period, quarter end, release date, output, first-month order date, orders.
     const vintages = [
@@ -486,8 +486,8 @@ export const econCases = {
     // NumPy least squares. At cutoff 710, the new predictor row is [1,3,6].
     vector(nowcastFit.means, [3.7686113188731]);
     equal(nowcastFit.rows[0].period, 8);
-    equal(econ.schema.validate('nowcast_spec.schema.json', nowcastSpec).length, 0);
-    equal(econ.schema.validate('nowcast_fit.schema.json', nowcastFit).length, 0);
+    equal(econ.schema.validate('nowcast_spec.schema.json', nowcastSpec).has_errors, false);
+    equal(econ.schema.validate('nowcast_fit.schema.json', nowcastFit).has_errors, false);
 
     const varSpec = {
       names: ['orders'],
@@ -518,8 +518,8 @@ export const econCases = {
     equal(varFit.paths[0].first, 11);
     vector(varFit.paths[0].mean.flat(), [6, 1.5448430493273548]);
     vector(varFit.paths[1].mean.flat(), [6, 1.0448430493273548]);
-    equal(econ.schema.validate('conditional_var_spec.schema.json', varSpec).length, 0);
-    equal(econ.schema.validate('conditional_var_fit.schema.json', varFit).length, 0);
+    equal(econ.schema.validate('conditional_var_spec.schema.json', varSpec).has_errors, false);
+    equal(econ.schema.validate('conditional_var_fit.schema.json', varFit).has_errors, false);
 
     const combSpec = {
       combination: { models: ['m1', 'm2'], method: 'inverse_mse', window: 2 },
@@ -549,8 +549,8 @@ export const econCases = {
     });
     vector(constrained.fit.weights, [0.8, 0.2]);
     close(constrained.point, 11);
-    equal(econ.schema.validate('combination_spec.schema.json', combSpec).length, 0);
-    equal(econ.schema.validate('combination_result.schema.json', comb).length, 0);
+    equal(econ.schema.validate('combination_spec.schema.json', combSpec).has_errors, false);
+    equal(econ.schema.validate('combination_result.schema.json', comb).has_errors, false);
 
     const simSpec = {
       fit,
@@ -570,8 +570,8 @@ export const econCases = {
     equal(interval.band.kind, 'prediction');
     equal(interval.band.level, 0.8);
     rejects('validation', () => econ.exhibit({ ...quarterly, data: draws, level: 0.95 }));
-    equal(econ.schema.validate('ardl_simulation_spec.schema.json', simSpec).length, 0);
-    equal(econ.schema.validate('ardl_simulation.schema.json', sim).length, 0);
+    equal(econ.schema.validate('ardl_simulation_spec.schema.json', simSpec).has_errors, false);
+    equal(econ.schema.validate('ardl_simulation.schema.json', sim).has_errors, false);
   },
 
   'matched forecasts and actual revisions visible at the cutoff'(econ) {
@@ -658,8 +658,8 @@ export const econCases = {
     const first = econ.evaluateForecasts({ ...later, policy: 'first' });
     equal(first.rows[0].actual_id, spec.actuals[0].id);
     close(first.summaries[0].scores.challenger.bias, 1);
-    equal(econ.schema.validate('forecast_evaluation_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('forecast_evaluation.schema.json', result).length, 0);
+    equal(econ.schema.validate('forecast_evaluation_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('forecast_evaluation.schema.json', result).has_errors, false);
     rejects('validation', () => econ.evaluateForecasts({ ...spec, schedule: [] }));
     rejects('validation', () =>
       econ.evaluateForecasts({ ...spec, schedule: [{ ...slot, origin_end: slot.decision - 1 }] })
@@ -808,8 +808,8 @@ export const econCases = {
     close(report.error.first_error, 5.2);
     close(report.error.revision, 1);
     close(report.error.latest_error, 6.2);
-    equal(econ.schema.validate('explanation_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('forecast_explanation.schema.json', report).length, 0);
+    equal(econ.schema.validate('explanation_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('forecast_explanation.schema.json', report).has_errors, false);
     rejects('validation', () =>
       econ.explainForecast({ ...spec, components: spec.components.slice(1) })
     );
@@ -842,8 +842,8 @@ export const econCases = {
     equal(result.overall.policy.missed, 1);
     equal(result.segments.trade.observed, 1);
     equal(result.vintages['2025Q1'].observed, 1);
-    equal(econ.schema.validate('event_evaluation_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('event_evaluation.schema.json', result).length, 0);
+    equal(econ.schema.validate('event_evaluation_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('event_evaluation.schema.json', result).has_errors, false);
     const pending = econ.evaluateEvents({ ...spec, as_of: '2025-01-15' });
     equal(pending.overall.count, 0);
     equal(pending.decisions[0].exclusion, 'pending');
@@ -897,8 +897,8 @@ export const econCases = {
     vector(fit.std_errors, [1.1547005383792515, 1.632993161855452]);
     vector(fit.probabilities, [0.25, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, 0.75]);
     close(fit.log_likelihood, -4.498681156950466);
-    equal(econ.schema.validate('logit_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('logit_fit.schema.json', fit).length, 0);
+    equal(econ.schema.validate('logit_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('logit_fit.schema.json', fit).has_errors, false);
 
     const saved = JSON.parse(JSON.stringify(fit));
     const probabilities = econ.predictLogit(saved, [[0], [0.5], [1]], spec.names);
@@ -933,7 +933,7 @@ export const econCases = {
     vector(fit.probabilities, [0.25, 0.25, 0.75, 0.75]);
     close(fit.log_likelihood, -1.1507282898071236);
     equal(fit.std_errors, null);
-    equal(econ.schema.validate('logit_fit.schema.json', fit).length, 0);
+    equal(econ.schema.validate('logit_fit.schema.json', fit).has_errors, false);
   },
 
   'quantile regression, adjacent crossings and independent resampling'(econ) {
@@ -950,9 +950,9 @@ export const econCases = {
     vector(result.predictions[0], [4, -11]);
     vector(result.predictions[1], [8, -13]);
     equal(result.crossings, 1);
-    equal(econ.schema.validate('quantile_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('quantile_fit.schema.json', fit).length, 0);
-    equal(econ.schema.validate('quantile_prediction.schema.json', result).length, 0);
+    equal(econ.schema.validate('quantile_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('quantile_fit.schema.json', fit).has_errors, false);
+    equal(econ.schema.validate('quantile_prediction.schema.json', result).has_errors, false);
     const median = econ.quantile([], [1, 2, 3, 4, 5, 6, 7, 8, 9], {
       names: [],
       intercept: true,
@@ -990,8 +990,8 @@ export const econCases = {
     equal(fit.uncertainty.failed, 0);
     equal(fit.uncertainty.lower.length, 2);
     equal(fit.uncertainty.upper.length, 2);
-    equal(econ.schema.validate('robust_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('robust_fit.schema.json', fit).length, 0);
+    equal(econ.schema.validate('robust_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('robust_fit.schema.json', fit).has_errors, false);
     const forecast = econ.predictRobust(
       JSON.parse(JSON.stringify(fit)),
       new Float64Array([2, -1]),
@@ -1051,8 +1051,8 @@ export const econCases = {
     const projected = econ.projectPca(saved, new Float64Array([2, 4, -3, -6]), spec.names);
     vector(projected.flat(), [4.47213595499958, -6.708203932499369]);
     vector(econ.reconstructPca(saved, projected).flat(), [2, 4, -3, -6]);
-    equal(econ.schema.validate('pca_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('pca_fit.schema.json', fit).length, 0);
+    equal(econ.schema.validate('pca_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('pca_fit.schema.json', fit).has_errors, false);
     const scaled = econ.pca([9, 2, 10, 4, 11, 6], {
       names: spec.names,
       standardize: true,
@@ -1070,7 +1070,7 @@ export const econCases = {
 
   'published fit examples remain executable after schema rounding'(econ) {
     const fit = econ.schema.get('pca_fit.schema.json').examples[0];
-    equal(econ.schema.validate('pca_fit.schema.json', fit).length, 0);
+    equal(econ.schema.validate('pca_fit.schema.json', fit).has_errors, false);
     const scores = econ.projectPca(fit, [[3, 4]], fit.names);
     vector(scores[0], [3]);
     vector(econ.reconstructPca(fit, scores)[0], [3, 0]);
@@ -1108,8 +1108,8 @@ export const econCases = {
     vector(result.residuals, [0.6, -0.7, 0, -0.3, 0.4]);
     vector(reordered.coefficients, [2, 1.3]);
     vector(reordered.residuals, [-0.3, -0.7, 0.4, 0.6, 0]);
-    equal(econ.schema.validate('linear_fit.schema.json', result).length, 0);
-    equal(econ.schema.validate('linear_spec.schema.json', linearSpec).length, 0);
+    equal(econ.schema.validate('linear_fit.schema.json', result).has_errors, false);
+    equal(econ.schema.validate('linear_spec.schema.json', linearSpec).has_errors, false);
   },
 
   'linear inference omits only unsupported terms'(econ) {
@@ -1121,7 +1121,7 @@ export const econCases = {
       covariance: 'hc1',
       level: 0.95,
     });
-    equal(econ.schema.validate('linear_fit.schema.json', fit).length, 0);
+    equal(econ.schema.validate('linear_fit.schema.json', fit).has_errors, false);
     vector(fit.coefficients, [0, 10]);
     close(fit.std_errors[0], 0);
     close(fit.covariance[0][0], 0);
@@ -1148,7 +1148,7 @@ export const econCases = {
     vector(prediction.lower, [1.5063543213239494, 2.837637446356517]);
     vector(prediction.upper, [2.493645678676051, 3.7623625536434826]);
     equal(prediction.level, 0.9);
-    equal(econ.schema.validate('prediction.schema.json', prediction).length, 0);
+    equal(econ.schema.validate('prediction.schema.json', prediction).has_errors, false);
     vector(econ.predict(fit, new Float64Array([0, 1]), ['x']).mean, [2, 3.3]);
     const { columns } = econ.coefficientTable(fit);
     equal(
@@ -1245,7 +1245,7 @@ export const econCases = {
     close(report.mean_correlation, 1);
     close(report.cd, 1.7320508075688772);
     close(report.p_value, 0.0832645166635504);
-    equal(econ.schema.validate('panel_dependence.schema.json', report).length, 0);
+    equal(econ.schema.validate('panel_dependence.schema.json', report).has_errors, false);
     rejects('validation', () => econ.panelDependence({ ...fe, periods: [1, 2] }));
     rejects('invalid_type', () => econ.panelDependence(null));
     const x = [
@@ -1639,8 +1639,8 @@ export const econCases = {
       close(result.lower, 0);
       close(result.upper, 4);
     }
-    equal(econ.schema.validate('metric_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('metric_test.schema.json', paired).length, 0);
+    equal(econ.schema.validate('metric_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('metric_test.schema.json', paired).has_errors, false);
     rejects('validation', () => econ.metricTest(a, b.slice(1), mean, spec));
     rejects('validation', () => econ.metricTest(a, null, () => 1, spec));
     rejects('validation', () => econ.metricTest(a, null, () => NaN, spec));
@@ -1667,8 +1667,8 @@ export const econCases = {
     close(test.upper, 3.4819094801575137);
     close(reverse.lower, -3.4819094801575137);
     close(reverse.upper, 1.9902926779883114);
-    equal(econ.schema.validate('sharpe_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('sharpe_test.schema.json', test).length, 0);
+    equal(econ.schema.validate('sharpe_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('sharpe_test.schema.json', test).has_errors, false);
     rejects('validation', () => econ.sharpeTest(a, b.slice(1), spec));
     rejects('validation', () => econ.sharpeTest(a, a, spec));
     rejects('invalid_type', () => econ.sharpeTest(a, b, JSON.stringify(spec)));
@@ -1682,20 +1682,20 @@ export const econCases = {
     const test = econ.adf(levels, spec);
     equal(test.n_obs, 14);
     close(test.statistic, -1.8996613749959839);
-    equal(econ.schema.validate('adf_spec.schema.json', spec).length, 0);
-    equal(econ.schema.validate('adf_test.schema.json', test).length, 0);
+    equal(econ.schema.validate('adf_spec.schema.json', spec).has_errors, false);
+    equal(econ.schema.validate('adf_test.schema.json', test).has_errors, false);
     rejects('validation', () => econ.adf(levels, { ...spec, lags: 16 }));
     const scaling = econ.hurst(levels, 4);
     equal(scaling.lag_std_dev.length, 4);
     close(scaling.exponent, 0.45602317694649647);
-    equal(econ.schema.validate('hurst_fit.schema.json', scaling).length, 0);
+    equal(econ.schema.validate('hurst_fit.schema.json', scaling).has_errors, false);
     rejects('invalid_type', () => econ.hurst(levels, 2.5));
     rejects('validation', () => econ.hurst(levels, 1));
     const ar = econ.meanReversion(levels);
     equal(ar.n_obs, 15);
     close(ar.phi, 0.6180811808118073);
     close(ar.half_life, 1.4406486828235685);
-    equal(econ.schema.validate('mean_reversion.schema.json', ar).length, 0);
+    equal(econ.schema.validate('mean_reversion.schema.json', ar).has_errors, false);
     const explosive = econ.meanReversion([1, 2, 4, 8, 16]);
     equal(explosive.equilibrium, null);
     equal(explosive.half_life, null);

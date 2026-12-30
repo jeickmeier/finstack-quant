@@ -150,12 +150,15 @@ mod tests {
         let err: finstack_quant_core::Error = Error::Matrix(CorrelationError::DidNotConverge {
             max_iter: 10,
             tol: 1e-8,
+            residuals: [Some(0.1), Some(0.02), None],
         })
         .into();
         assert_eq!(err.kind(), ErrorKind::Computation);
         assert!(err.to_string().contains("10 iterations"));
-        let err: finstack_quant_core::Error =
-            Error::Matrix(CorrelationError::EigenDecompositionFailed).into();
+        let err: finstack_quant_core::Error = Error::Matrix(CorrelationError::Computation {
+            reason: "eigendecomposition failed".into(),
+        })
+        .into();
         assert_eq!(err.kind(), ErrorKind::Computation);
     }
 

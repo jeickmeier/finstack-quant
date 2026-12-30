@@ -244,7 +244,7 @@ mod tests {
         result.meta.residual_pct = Some(f64::NAN);
 
         let table = result.to_table().expect("wide table");
-        assert_eq!(table.row_count, 1);
+        assert_eq!(table.get_row_count(), 1);
         for name in ["pv_t0", "pv_t1", "residual_pct"] {
             assert_eq!(
                 table.column(name).map(|column| &column.data),

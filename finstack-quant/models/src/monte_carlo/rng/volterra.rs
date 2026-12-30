@@ -88,6 +88,7 @@
 
 use super::fbm::FractionalNoiseGenerator;
 use finstack_quant_core::math::fractional::HurstExponent;
+use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
 
 /// Riemann-Liouville Volterra process increment generator (κ = 1 hybrid scheme).
@@ -126,6 +127,30 @@ pub struct RiemannLiouvilleVolterra {
 }
 
 impl RiemannLiouvilleVolterra {
+    /// Check that the uniform Volterra convolution is suitable for these knots.
+    pub(crate) fn validate_grid(&self, grid: &TimeGrid) -> Result<()> {
+        if self.num_steps != grid.get_num_steps() || !grid.is_uniform() {
+            return Err(Error::Validation(format!(
+                "Volterra requires an equally spaced grid with {} steps",
+                self.num_steps
+            )));
+        }
+        // Allow only the batch engine's existing mesh roundoff budget.
+        let tolerance = (1e-12 * self.dt).max(16.0 * f64::EPSILON * grid.get_t_max());
+        if let Some((step, dt)) = grid
+            .get_dts()
+            .iter()
+            .enumerate()
+            .find(|&(_, &dt)| (dt - self.dt).abs() > tolerance)
+        {
+            return Err(Error::Validation(format!(
+                "time grid step {step} dt ({dt}) does not match uniform Volterra generator dt ({})",
+                self.dt
+            )));
+        }
+        Ok(())
+    }
+
     /// Create a new RL Volterra generator for a uniform grid.
     ///
     /// # Arguments
@@ -137,7 +162,8 @@ impl RiemannLiouvilleVolterra {
     /// # Errors
     ///
     /// Returns [`Error::Validation`] if `t_end` is not finite and positive,
-    /// `num_steps` is zero, or the Hurst exponent is outside (0, 1).
+    /// `num_steps` is zero, the step width underflows or is subnormal,
+    /// or the Hurst exponent is outside (0, 1).
     pub fn new(t_end: f64, num_steps: usize, hurst: f64) -> Result<Self> {
         let h = HurstExponent::new(hurst)?;
         if !t_end.is_finite() || t_end <= 0.0 {
@@ -154,6 +180,12 @@ impl RiemannLiouvilleVolterra {
         let h_val = h.get_value();
         let gamma = h_val - 0.5; // kernel exponent γ = H − ½ ∈ (−½, ½)
         let dt = t_end / num_steps as f64;
+        if !dt.is_normal() {
+            return Err(Error::Validation(
+                "Volterra requires a normal positive time step for the near-field covariance"
+                    .into(),
+            ));
+        }
         let sqrt_two_h = (2.0 * h_val).sqrt();
 
         // 2×2 near-field covariance of (ΔW, I) where

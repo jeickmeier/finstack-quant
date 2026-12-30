@@ -295,7 +295,7 @@ fn check_result(result: &MonteCarloResult, case: Case, seed: u64, capture: bool)
         panic!("Sobol diagnostics missing")
     };
     assert_eq!(Some(*profile), config(case, seed, capture).sobol);
-    assert_eq!(times, grid(case).times());
+    assert_eq!(times, grid(case).get_times());
     assert!(!use_parallel);
     assert!(replicate_std_dev.is_finite() && *replicate_std_dev > 0.0);
     let metadata = result.run.as_ref().expect("public run metadata");
@@ -347,13 +347,15 @@ fn result_record(
     result: &MonteCarloResult,
 ) -> Value {
     let time_grid = grid(case);
-    let dts: Vec<f64> = (0..case.steps).map(|step| time_grid.dt(step)).collect();
+    let dts: Vec<f64> = (0..case.steps)
+        .map(|step| time_grid.get_dt(step).unwrap())
+        .collect();
     let mut record = json!({
         "case_id": format!("sobol_bridge_price/{}", case.id),
         "seed_hex": format!("{seed:016x}"),
         "grid": { "constructor": if case.irregular { "from_times_i_squared" } else { "uniform" },
             "steps": case.steps, "factors": 1, "sobol_dimension": case.steps,
-            "times_bits": float_bits(time_grid.times()), "dts_bits": float_bits(&dts) },
+            "times_bits": float_bits(time_grid.get_times()), "dts_bits": float_bits(&dts) },
         "config": { "num_paths": case.points, "use_parallel": false, "chunk_size": 256,
             "capture": config(case, seed, capture).capture,
             "steps_per_year_bits": bits(252.0), "min_steps": 8, "sobol": config(case, seed, capture).sobol,
@@ -410,7 +412,7 @@ fn check_captured_reference(result: &MonteCarloResult, case: Case, seed: u64) ->
         assert_eq!(path.path_id, id);
         assert_eq!(path.replicate, Some(row.replicate));
         assert_eq!(path.point_index, Some(row.point));
-        assert_eq!(path.times, time_grid.times());
+        assert_eq!(path.times, time_grid.get_times());
         assert_eq!(path.states.len(), row.spot.len());
         for (&observed, expected) in path.states.iter().zip(row.spot) {
             assert!(
@@ -504,10 +506,12 @@ fn european_accuracy_record() -> Value {
     let error = (result.estimate.mean.amount() - reference).abs();
     assert!(error < 0.025);
     let time_grid = grid(case);
-    let dts: Vec<f64> = (0..case.steps).map(|step| time_grid.dt(step)).collect();
+    let dts: Vec<f64> = (0..case.steps)
+        .map(|step| time_grid.get_dt(step).unwrap())
+        .collect();
     json!({ "case_id": case.id, "seed_hex": format!("{:016x}", 42),
         "grid": { "constructor": "uniform", "steps": case.steps,
-            "times_bits": float_bits(time_grid.times()), "dts_bits": float_bits(&dts),
+            "times_bits": float_bits(time_grid.get_times()), "dts_bits": float_bits(&dts),
             "factors": 1, "sobol_dimension": case.steps },
         "config": { "num_paths": case.points, "use_parallel": false, "chunk_size": 256,
             "capture": null,

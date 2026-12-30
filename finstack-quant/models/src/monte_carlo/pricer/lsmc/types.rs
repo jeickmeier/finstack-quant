@@ -451,7 +451,7 @@ impl LsmcSettings {
     }
 
     pub(super) fn validate(&self) -> Result<()> {
-        let steps = self.time_grid.num_steps();
+        let steps = self.time_grid.get_num_steps();
         if !(1..=100_000).contains(&steps) {
             return Err(Error::Validation(
                 "LSMC num_steps must be in 1..=100000".into(),
@@ -487,7 +487,7 @@ impl LsmcSettings {
     pub(super) fn check_workspace(&self, interior: usize) -> Result<()> {
         // All factors have already passed the path and degree limits. Compute
         // bytes in u64 so the same admission applies on 32-bit targets.
-        let nodes = self.time_grid.num_steps() as u64 + 1;
+        let nodes = self.time_grid.get_num_steps() as u64 + 1;
         let p = self.basis_degree as u64 + 1;
         let legs = self.legs() as u64;
         let training = self.training_paths as u64 * legs;

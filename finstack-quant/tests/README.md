@@ -9,7 +9,7 @@ contracts that need the complete workspace registry.
 | File | Covers |
 |------|--------|
 | [`umbrella/main.rs`](umbrella/main.rs) | Entry point for the `umbrella` integration target |
-| [`umbrella/schema_projection.rs`](umbrella/schema_projection.rs) | Whole-corpus properties of the LLM schema projection |
+| [`umbrella/schema_projection.rs`](umbrella/schema_projection.rs) | Whole-corpus properties of the compact schema view |
 
 Per-pass projection behaviour (single-document rewriting, budget arithmetic,
 handle substitution) is unit-tested inside `finstack_quant_core::schema`. These
@@ -21,37 +21,10 @@ compares all registered IDs and paths against the checked-in schema indexes.
 
 ## What `schema_projection.rs` asserts
 
-The projection tests exercise the public `canonical` and `llm` profiles.
-The example check compiles a fresh validator for each artifact, sharing
-only the documents and resources reachable through its references.
-
-- **Self-containment.** Published artifacts reference each other by absolute
-  `$id` on a host that does not resolve. Projection must leave zero non-fragment
-  `$ref`s across the whole corpus.
-- **Determinism.** Projecting the same artifact twice yields identical JSON.
-- **Union collapse.** The `Currency` union of 159 `const` branches, which is
-  inlined wherever `Money` appears, must become a flat `enum` more than 4x
-  smaller while keeping every ISO code.
-- **Handle substitution.** An oversized reference (the instrument union reached
-  from `portfolio_materialization.schema.json`) must be replaced by a
-  `RESOLVES_FROM_KEYWORD` handle rather than inlined.
-- **Not a validator.** A payload the canonical artifact accepts must be
-  *rejected* by its projection. This is deliberate: the projection is both
-  stricter and looser than the runtime contract, and a caller that reached for
-  it as a schema would silently mis-validate.
-- **Still JSON Schema.** Every projected artifact must compile under
-  `jsonschema::validator_for`. An array-form `items` once broke this.
-- **Inline budget boundary.** `DEFAULT_MAX_INLINE_BYTES` is a boundary in the
-  corpus, not a tuning knob: `money`, `currency`, `day_count`, `date`,
-  `decimal` and `tenor` must sit below it; `instrument_pricing_overrides` and
-  `metric_pricing_overrides` must sit above it.
-- **Both sides of that boundary on one artifact.** A projected `fx_forward`
-  must keep `Currency` inline as a flat `enum` (a payload author needs the codes
-  in front of them) while `InstrumentPricingOverrides` survives only as a
-  `RESOLVES_FROM_KEYWORD` handle with no `properties`, and the whole document
-  must stay under 24 KB.
-- **Examples.** Every published artifact must carry at least one `examples`
-  entry, and every example must validate against its own artifact.
+The compact view retains the canonical ID for reference resolution. Each
+view carries the compact label, original examples and required fields.
+The corpus check compiles a fresh offline validator for each canonical artifact
+and verifies that every artifact provides at least one valid example.
 
 ## Running
 

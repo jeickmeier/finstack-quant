@@ -373,10 +373,8 @@ fn metrics_based_attribution_forwards_caller_config() {
     )
     .expect("position");
     let mut config = FinstackConfig::default();
-    config
-        .rounding
-        .output_scale
-        .set_scale(Currency::USD, 4)
+    config = config
+        .with_output_scale(Currency::USD, 4)
         .expect("valid decimal scale");
 
     let portfolio = Portfolio::builder("CONFIG_PORTFOLIO")
@@ -530,10 +528,8 @@ fn repricing_methods_prepare_endpoints_once() {
             .build()
             .expect("portfolio");
         let mut config = FinstackConfig::default();
-        config
-            .rounding
-            .output_scale
-            .set_scale(Currency::USD, 4)
+        config = config
+            .with_output_scale(Currency::USD, 4)
             .expect("valid decimal scale");
         let market_t0 = spot_market();
         let market_t1 = spot_market();
@@ -692,10 +688,10 @@ fn test_explain_formats_percentages_and_zero_total_safely() {
     assert!(zero_rendered.contains("Residual: USD -5.00 (0.0%)"));
 }
 
-/// A total below half a cent is zero for the explain text exactly as it is
-/// for the bucket shares, so the table and the text never disagree.
+/// PORTFOLIO-ATTRIBUTION-08 §6. Two and one mills out of three remain
+/// two thirds and one third even when the dollar display rounds to cents.
 #[test]
-fn explain_and_bucket_shares_share_the_zero_total_rule() {
+fn subcent_total_preserves_shares_in_the_table_and_explanation() {
     let usd = |amount: f64| Money::new(amount, Currency::USD).expect("finite amount");
     let zero = usd(0.0);
     let attribution = PortfolioAttribution {
@@ -721,19 +717,14 @@ fn explain_and_bucket_shares_share_the_zero_total_rule() {
         attribution.total_pnl.amount() > 0.0,
         "0.003 is kept, not rounded away"
     );
-    assert!(
-        attribution
-            .pct_of_total_by_bucket()
-            .iter()
-            .all(|bucket| bucket.pct_of_total.is_none())
-    );
+    let shares = attribution.pct_of_total_by_bucket();
+    assert!(shares.iter().all(|bucket| bucket.pct_of_total.is_some()));
+    assert_eq!(shares[0].field, PnlBucket::Carry);
+    assert_eq!(shares[1].field, PnlBucket::RatesCurvesPnl);
     let explained = attribution.explain();
-    assert!(explained.contains("Carry: USD"), "{explained}");
+    assert!(explained.contains("Carry: USD 0.00 (66.7%)"), "{explained}");
     assert!(
-        explained
-            .lines()
-            .skip(1)
-            .all(|line| line.ends_with("(0.0%)")),
+        explained.contains("Rates Curves: USD 0.00 (33.3%)"),
         "{explained}"
     );
 }

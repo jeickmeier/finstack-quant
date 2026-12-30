@@ -37,9 +37,22 @@ def test_triangular_operations_preserve_logical_matrix_order(layout: str) -> Non
 def test_shrinkage_preserves_observation_rows_and_variable_columns(layout: str) -> None:
     values = [[1.0, 10.0], [2.0, 20.0], [4.0, 30.0], [8.0, 40.0]]
     covariance, shrinkage = linalg.ledoit_wolf_shrinkage(matrix_layout(values, layout))
-    expected_covariance, expected_shrinkage = linalg.ledoit_wolf_shrinkage(values)
-    np.testing.assert_allclose(covariance, expected_covariance, rtol=0.0, atol=0.0)
-    assert shrinkage == expected_shrinkage
+    # Exact rational evaluation of the population-normalized Frobenius
+    # estimator, intensity 1448358 / 4399625. Allow binary64 reduction error.
+    np.testing.assert_allclose(
+        covariance,
+        [[26.57945691394153, 19.285490524760633], [19.285490524760633, 105.60804308605847]],
+        rtol=0.0,
+        atol=1e-13,
+    )
+    assert shrinkage == pytest.approx(0.3292003295735432, rel=0.0, abs=1e-15)
+
+
+def test_shrinkage_distinguishes_range_failure_from_invalid_panel() -> None:
+    with pytest.raises(RuntimeError):
+        linalg.ledoit_wolf_shrinkage([[1e308], [-1e308]])
+    with pytest.raises(ValueError, match="finite"):
+        linalg.ledoit_wolf_shrinkage([[1.0], [np.nan]])
 
 
 def test_rating_equality_and_hashing_use_typed_values() -> None:
@@ -86,7 +99,12 @@ def test_statistic_array_inputs_match_list_semantics(function: str, layout: str)
         source = source[::-1]
     statistic = getattr(stats, function)
     before = source.copy()
-    assert statistic(source) == pytest.approx(statistic(source.tolist()), nan_ok=True)
+    if function == "realized_variance":
+        # Each return is +ln(2) or -ln(2), so unit annualization gives ln(2)^2.
+        for prices in (source, source.tolist()):
+            assert statistic(prices, 1.0) == pytest.approx(0.4804530139182014, abs=1e-15)
+    else:
+        assert statistic(source) == pytest.approx(statistic(source.tolist()), nan_ok=True)
     np.testing.assert_array_equal(source, before)
 
 
@@ -112,10 +130,24 @@ def test_ohlc_array_inputs_match_list_semantics() -> None:
     high = np.array([104.0, 105.0, 103.0, 102.0])
     low = np.array([100.0, 101.0, 99.0, 98.0])
     close = np.array([103.0, 104.0, 102.0, 101.0])
-    actual = stats.realized_variance_ohlc(opening, high, low, close, previous_close=100.0)
-    from_lists = stats.realized_variance_ohlc(
-        opening.tolist(), high.tolist(), low.tolist(), close.tolist(), previous_close=100.0
-    )
+    actual = stats.realized_variance_ohlc({
+        "open": opening,
+        "high": high,
+        "low": low,
+        "close": close,
+        "method": "yang_zhang",
+        "annualization_factor": 252.0,
+        "previous_close": 100.0,
+    })
+    from_lists = stats.realized_variance_ohlc({
+        "open": opening.tolist(),
+        "high": high.tolist(),
+        "low": low.tolist(),
+        "close": close.tolist(),
+        "method": "yang_zhang",
+        "annualization_factor": 252.0,
+        "previous_close": 100.0,
+    })
     # NumPy sample variances and Rogers-Satchell range, Yang-Zhang annualization.
     assert actual == pytest.approx(0.29438974497605097, abs=1e-13)
     assert from_lists == pytest.approx(0.29438974497605097, abs=1e-13)
@@ -139,7 +171,7 @@ def test_statistics_keep_empty_and_non_finite_policies_in_rust() -> None:
     with pytest.raises(ValueError, match="finite"):
         stats.mean(np.array([1.0, np.nan]))
     with pytest.raises(ValueError, match="finite"):
-        stats.realized_variance(np.array([1.0, np.nan]))
+        stats.realized_variance(np.array([1.0, np.nan]), 252.0)
 
 
 def test_mean_preserves_small_terms_after_large_values_cancel() -> None:
@@ -194,7 +226,7 @@ def test_flat_curves_preserve_real_rate_domain(curve_name: str, rate: float, exp
 
 def test_symmetric_eigen_reports_output_overflow_as_runtime_error() -> None:
     with pytest.raises(RuntimeError, match="non-finite eigenvalue"):
-        linalg.symmetric_eigen([[1e308, 9e307], [9e307, 1e308]])
+        linalg.symmetric_eigen([[1e308, 9e307], [9e307, 1e308]], 1e-15, 1000)
 
 
 # Equal-diagonal 2x2 matrices with symmetric and antisymmetric modes.
@@ -210,7 +242,7 @@ def test_symmetric_eigen_reports_output_overflow_as_runtime_error() -> None:
 def test_symmetric_eigen_preserves_finite_eigenpairs_at_extreme_scales(
     scale: float, off: float, expected: list[float], tolerance: float
 ) -> None:
-    values, vectors = linalg.symmetric_eigen([[scale, off], [off, scale]])
+    values, vectors = linalg.symmetric_eigen([[scale, off], [off, scale]], 1e-15, 1000)
     assert sorted(values) == pytest.approx(expected, abs=tolerance)
     assert np.isfinite(vectors).all()
 
@@ -294,7 +326,6 @@ def test_cancellation_and_extreme_price_levels() -> None:
 def test_real_inputs_reject_boolean_scalars(flag: bool | np.bool_) -> None:
     """Real-valued inputs must not be coerced to 1.0 or 0.0."""
     from finstack_quant.core.cashflow import CashFlowAccrual
-    from finstack_quant.core.config import ToleranceConfig
     from finstack_quant.core.dates import DayCount, DayCountContext
     from finstack_quant.core.market_data import ForwardCurve, HazardCurve
     from finstack_quant.core.math import special_functions
@@ -314,7 +345,6 @@ def test_real_inputs_reject_boolean_scalars(flag: bool | np.bool_) -> None:
             "F", base, [(1.0, flag), (2.0, 0.04)], "continuous", "act_365f", "linear", "flat"
         ),
         lambda: CashFlowAccrual(base, "2025-04-02", DayCount.ACT_360, DayCountContext(), flag),
-        lambda: ToleranceConfig(flag),
         lambda: RatingLevel("B", flag, 0.0),
         lambda: stats.quantile([1, 2], flag),
         lambda: special_functions.norm_cdf(flag),
@@ -336,7 +366,6 @@ def test_real_inputs_reject_boolean_scalars(flag: bool | np.bool_) -> None:
 def test_real_inputs_preserve_integer_and_fractional_values(value: float, expected_df: float) -> None:
 
     from finstack_quant.core.cashflow import CashFlowAccrual
-    from finstack_quant.core.config import ToleranceConfig
     from finstack_quant.core.dates import DayCount, DayCountContext
     from finstack_quant.core.market_data import ForwardCurve, HazardCurve
 
@@ -355,7 +384,6 @@ def test_real_inputs_preserve_integer_and_fractional_values(value: float, expect
     assert forward.df(1.0) == pytest.approx(expected_df)
     accrual = CashFlowAccrual(base, "2025-04-02", DayCount.ACT_360, DayCountContext(), value)
     assert accrual.projected_index_rate == value
-    assert ToleranceConfig(value).generic_epsilon == value
 
 
 def test_nominal_dates_presence() -> None:

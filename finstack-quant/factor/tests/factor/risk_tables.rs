@@ -9,7 +9,11 @@ use finstack_quant_factor::risk::{
 use finstack_quant_factor::{FactorId, RiskMeasure};
 
 fn names(table: &TableEnvelope) -> Vec<&str> {
-    table.columns.iter().map(|c| c.name.as_str()).collect()
+    table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect()
 }
 
 fn data<'a>(table: &'a TableEnvelope, name: &str) -> &'a TableColumnData {
@@ -107,8 +111,8 @@ fn factor_contribution_table_keeps_slice_order_and_schema() {
             "marginal_risk"
         ]
     );
-    assert_eq!(table.row_count, 2);
-    assert!(table.metadata.is_empty());
+    assert_eq!(table.get_row_count(), 2);
+    assert!(table.get_metadata().is_empty());
     assert_eq!(
         data(&table, "factor_id"),
         &strings(&["rates::usd", "credit::ig"])
@@ -127,7 +131,7 @@ fn factor_contribution_table_keeps_slice_order_and_schema() {
     );
 
     let single = rows[1].to_table().expect("single-row table");
-    assert_eq!(single.row_count, 1);
+    assert_eq!(single.get_row_count(), 1);
     assert_eq!(names(&single), names(&table));
     assert_eq!(data(&single, "factor_id"), &strings(&["credit::ig"]));
 
@@ -145,7 +149,7 @@ fn position_factor_contribution_table_pairs_positions_with_factors() {
         names(&table),
         ["position_id", "factor_id", "risk_contribution"]
     );
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(data(&table, "position_id"), &strings(&["BOND-A", "BOND-B"]));
     assert_eq!(
         data(&table, "factor_id"),
@@ -157,7 +161,7 @@ fn position_factor_contribution_table_pairs_positions_with_factors() {
     );
 
     let single = rows[0].to_table().expect("single row");
-    assert_eq!(single.row_count, 1);
+    assert_eq!(single.get_row_count(), 1);
     assert_eq!(
         data(&single, "risk_contribution"),
         &TableColumnData::Float64(vec![70.0])
@@ -183,7 +187,7 @@ fn position_residual_table_splits_source_into_kind_and_nullable_issuer() {
             "source_issuer_id"
         ]
     );
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(data(&table, "position_id"), &strings(&["BOND-A", "SWAP-1"]));
     assert_eq!(
         data(&table, "residual_variance"),
@@ -205,7 +209,7 @@ fn position_residual_table_splits_source_into_kind_and_nullable_issuer() {
     );
     let empty = PositionResidualContribution::table_from_rows(&[]).expect("empty");
     assert!(empty.is_empty());
-    assert_eq!(empty.columns.len(), 4);
+    assert_eq!(empty.get_columns().len(), 4);
 }
 
 #[test]
@@ -228,7 +232,7 @@ fn risk_decomposition_tables_export_each_contribution_list() {
     let position_factor = decomposition
         .to_position_factor_table()
         .expect("position factor table");
-    assert_eq!(position_factor.row_count, 2);
+    assert_eq!(position_factor.get_row_count(), 2);
     assert_eq!(
         data(&position_factor, "position_id"),
         &strings(&["BOND-A", "BOND-B"])
@@ -236,7 +240,7 @@ fn risk_decomposition_tables_export_each_contribution_list() {
     let residual = decomposition
         .to_position_residual_table()
         .expect("residual table");
-    assert_eq!(residual.row_count, 2);
+    assert_eq!(residual.get_row_count(), 2);
     assert_eq!(
         data(&residual, "source_kind"),
         &strings(&["from_credit_model", "other"])
@@ -264,7 +268,7 @@ fn position_var_contribution_table_keeps_optional_measures_nullable() {
             "incremental_var"
         ]
     );
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(data(&table, "position_id"), &strings(&["BOND-A"]));
     assert_eq!(
         data(&table, "component_var"),
@@ -298,7 +302,7 @@ fn position_es_contribution_table_keeps_marginal_es_nullable() {
         names(&table),
         ["position_id", "component_es", "relative_es", "marginal_es"]
     );
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(data(&table, "position_id"), &strings(&["SWAP-1"]));
     assert_eq!(
         data(&table, "component_es"),
@@ -336,7 +340,7 @@ fn risk_budget_tables_export_utilization_rows() {
             "breach"
         ]
     );
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(
         data(&table, "breach"),
         &TableColumnData::Boolean(rows.iter().map(|row| row.breach).collect())
@@ -360,7 +364,7 @@ fn risk_budget_tables_export_utilization_rows() {
     );
 
     let single = rows[0].to_table().expect("single entry");
-    assert_eq!(single.row_count, 1);
+    assert_eq!(single.get_row_count(), 1);
     assert_eq!(
         data(&single, "excess"),
         &TableColumnData::Float64(vec![50.0])

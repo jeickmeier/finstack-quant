@@ -128,15 +128,15 @@ fn table(
 ) -> Result<String> {
     let mut writer = csv::Writer::from_writer(Vec::new());
     let failure = |e: csv::Error| Error::Computation(format!("Report CSV encoding failed: {e}"));
-    let header: Vec<_> = table.columns.iter().map(|c| c.name.clone()).collect();
+    let header: Vec<_> = table.get_columns().iter().map(|c| c.name.clone()).collect();
     writer.write_record(&header).map_err(failure)?;
-    if table.row_count != 0 {
+    if table.get_row_count() != 0 {
         // Trailing attribute columns describe the entire table. Show them
         // once in the caption, leaving the estimates and bounds side by side.
         let count = table
-            .columns
+            .get_columns()
             .partition_point(|c| c.role != Some(TableColumnRole::Attribute));
-        let columns = &table.columns[..count];
+        let columns = &table.get_columns()[..count];
         let alignment: String = columns
             .iter()
             .map(|c| {
@@ -160,9 +160,9 @@ fn table(
         row(out, &header[..count], true);
         out.html.push_str("</thead>\n<tbody>\n");
         out.latex.push_str("\\hline\n");
-        for i in 0..table.row_count {
+        for i in 0..table.get_row_count() {
             let record = table
-                .columns
+                .get_columns()
                 .iter()
                 .map(|c| cell(&c.data, i, None))
                 .collect::<Result<Vec<_>>>()?;

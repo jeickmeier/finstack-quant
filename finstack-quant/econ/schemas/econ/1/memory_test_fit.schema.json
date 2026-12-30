@@ -24,15 +24,15 @@
     {
       "bandwidth": 5,
       "boundary": false,
-      "d": -0.188747345952,
+      "d": -0.18874734595199738,
       "method": "gph",
       "n_obs": 12,
       "null": 0.0,
-      "p_value": 0.882667819231,
-      "regression_std_error": 0.981954098004,
+      "p_value": 0.8826678192312287,
+      "regression_std_error": 0.9819540980036159,
       "retained": 4,
-      "statistic": -0.147588135273,
-      "std_error": 1.2788788584,
+      "statistic": -0.14758813527337195,
+      "std_error": 1.2788788584013733,
       "trim": 1
     }
   ],

@@ -130,6 +130,8 @@ pub struct InflationCapFloor {
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Inflation index/curve identifier (e.g., US-CPI-U).
     pub inflation_index_id: CurveId,
+    /// Contractual monthly publication, index base, seasonal basis, currency and release version.
+    pub inflation_series: finstack_quant_core::market_data::scalars::InflationSeries,
     /// Discount curve identifier.
     pub discount_curve_id: CurveId,
     /// Volatility surface identifier.
@@ -198,6 +200,15 @@ impl InflationCapFloor {
             .stub(StubKind::ShortFront)
             .business_day_convention(BusinessDayConvention::ModifiedFollowing)
             .inflation_index_id(CurveId::new("US-CPI"))
+            .inflation_series(
+                finstack_quant_core::market_data::scalars::InflationSeries::new(
+                    "US-CPI-U",
+                    "fixture=100",
+                    false,
+                    finstack_quant_core::currency::Currency::USD,
+                    "first",
+                ),
+            )
             .discount_curve_id(CurveId::new("USD-OIS"))
             .vol_surface_id(CurveId::new("USD-INFL-VOL"))
             .lag(InflationLag::months(3))
@@ -208,6 +219,12 @@ impl InflationCapFloor {
 
     /// Validate structural invariants.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        self.inflation_series.validate()?;
+        if self.inflation_series.currency != self.notional.currency() {
+            return Err(finstack_quant_core::Error::Validation(
+                "inflation series currency differs from the contract notional".into(),
+            ));
+        }
         validation::require_or(
             self.start_date < self.maturity,
             finstack_quant_core::InputError::InvalidDateRange,
@@ -265,7 +282,8 @@ impl InflationCapFloor {
         let resolved = finstack_quant_valuations_core::instruments::pricing::inflation::resolve_reference_inflation(
             curves,
             self.inflation_index_id.as_str(),
-            date,
+            &self.inflation_series,
+                date,
             index.knowledge_date(),
             self.effective_lag()?,
             interpolation,

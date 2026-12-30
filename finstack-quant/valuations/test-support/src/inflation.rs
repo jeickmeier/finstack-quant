@@ -14,6 +14,17 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 
+/// Synthetic first-release CPI series shared by USD instruments and their fixing and projection inputs.
+pub fn usd_cpi_series() -> finstack_quant_core::market_data::scalars::InflationSeries {
+    finstack_quant_core::market_data::scalars::InflationSeries::new(
+        "US-CPI-U",
+        "fixture=100",
+        false,
+        Currency::USD,
+        "first",
+    )
+}
+
 /// Build a flat inflation curve with constant CPI growth rate
 ///
 /// # Arguments
@@ -45,6 +56,7 @@ pub fn flat_inflation_curve(
     }
 
     InflationCurve::builder(id)
+        .series(usd_cpi_series())
         .base_date(base)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -72,6 +84,7 @@ pub fn realistic_inflation_curve(id: &str, base: Date) -> InflationCurve {
         (30.0, 510.9),
     ];
     InflationCurve::builder(id)
+        .series(usd_cpi_series())
         .base_date(base)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -128,10 +141,25 @@ pub fn simple_index(id: &str, base: Date, base_cpi: f64, ccy: Currency) -> Infla
             }
         })
         .collect();
-    InflationIndex::new(id, observations, ccy, base)
-        .unwrap()
-        .with_expected_releases(expected_releases)
-        .unwrap()
+    InflationIndex::new(
+        id,
+        observations,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            if ccy == Currency::GBP {
+                "UK-RPI"
+            } else {
+                "US-CPI-U"
+            },
+            "fixture=100",
+            false,
+            ccy,
+            "first",
+        ),
+        base,
+    )
+    .unwrap()
+    .with_expected_releases(expected_releases)
+    .unwrap()
 }
 
 /// Build a comprehensive market context for testing

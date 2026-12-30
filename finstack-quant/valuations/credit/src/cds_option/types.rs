@@ -264,7 +264,7 @@ impl CdsOption {
                 self.index_factor
             )));
         }
-        validation::validate_money_gt(self.notional, 0.0, "CDS option notional")?;
+        validation::validate_money_gt(self.notional, 0.into(), "CDS option notional")?;
 
         if let Some(exercise_settlement) = self.exercise_settlement_date {
             if exercise_settlement < self.expiry {
@@ -290,7 +290,7 @@ impl CdsOption {
         }
 
         // Recovery rate: the shared credit-instrument invariant, `[0, 1)`.
-        finstack_quant_core::validation::validate_recovery_rate(self.recovery_rate)?;
+        crate::legs::validate_positive_lgd_recovery(self.recovery_rate)?;
 
         // Realized index loss validation
         if !(0.0..=1.0).contains(&self.realized_loss) {

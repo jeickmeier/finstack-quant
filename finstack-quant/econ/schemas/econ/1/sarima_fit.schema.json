@@ -595,14 +595,14 @@
   "description": "Selected order, coefficients and expanded polynomials, conditional regression uncertainty, aligned one-step innovations and variances starting at zero-based start, likelihood, information criteria, candidate diagnostics and forecast means, variances and Gaussian pointwise limits in original units. Intervals condition on fixed coefficients and future regressors. Invalid dimensions, unresolved innovations, inadmissible roots or no successful candidate cause failure. The seasonal_test and ordinary_tests fields report the selection statistics when requested.",
   "examples": [
     {
-      "aic": 24.0367790603,
-      "aicc": 36.0367790603,
+      "aic": 24.036779060328946,
+      "aicc": 36.036779060328946,
       "ar": [
         0.5
       ],
       "ar_radius": 0.5,
       "beveridge_nelson": [],
-      "bic": 22.8093677826,
+      "bic": 22.809367782568728,
       "candidates": [
         {
           "failure": null,
@@ -615,7 +615,7 @@
             "seasonal_p": 0,
             "seasonal_q": 0
           },
-          "score": 24.0367790603
+          "score": 24.036779060328946
         }
       ],
       "constant": 0.0,
@@ -637,9 +637,9 @@
         2.0,
         1.0
       ],
-      "hq": 21.3433161002,
+      "hq": 21.34331610024207,
       "innovation_variance": [
-        2.66666666667,
+        2.6666666666666665,
         2.0,
         2.0,
         2.0
@@ -652,10 +652,10 @@
       ],
       "intercept": 0.0,
       "iterations": 0,
-      "log_likelihood": -10.0183895302,
+      "log_likelihood": -10.018389530164473,
       "lower": [
-        -0.771807648699,
-        -2.09897516152
+        -0.7718076486993559,
+        -2.098975161522808
       ],
       "ma": [],
       "ma_radius": 0.0,
@@ -680,8 +680,8 @@
       "seasonal_test": null,
       "start": 0,
       "upper": [
-        4.7718076487,
-        4.09897516152
+        4.771807648699356,
+        4.098975161522808
       ],
       "variance": 2.0
     }

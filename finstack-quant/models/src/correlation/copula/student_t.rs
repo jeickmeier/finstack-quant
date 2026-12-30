@@ -186,6 +186,26 @@ mod tests {
     }
 
     #[test]
+    fn mixing_preserves_the_shared_scale_across_both_tails() -> finstack_quant_core::Result<()> {
+        // Offline 100-digit Decimal inversion of the df=4 mixing CDF
+        // 1 - exp(-2w) (1 + 2w) at the exact supplied probabilities.
+        let model = copula(4.0);
+        for (p, expected, tolerance) in [
+            (1e-12, 7.071071145200969e-7, 2e-19),
+            (0.5, 0.8391734950083303, 2e-13),
+            (0.975, 2.7858216954694486, 5e-13),
+            (0.9999999999999999, 20.230783741543732, 5e-12),
+        ] {
+            let actual = model.sample_mixing(p)?;
+            assert!(
+                (actual - expected).abs() <= tolerance,
+                "p={p}, scale={actual}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn mixing_lower_tail_is_positive_and_inversion_failures_propagate() {
         let copula = copula(2.00001);
         for u in [1e-15, 1e-12, 1e-6, 0.5, 1.0 - 1e-12] {

@@ -198,6 +198,11 @@ pub(crate) fn yield_risk_basis(
         yield_rate,
         compounding,
     )?;
+    if !price.is_finite() || price <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "Yield risk requires a finite positive dirty price".into(),
+        ));
+    }
     let basis = YieldRiskBasis {
         yield_rate,
         timed,

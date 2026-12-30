@@ -9,6 +9,14 @@ from finstack_quant.core.dates import DayCount, DayCountContext, HolidayCalendar
 from finstack_quant.core.market_data import DiscountCurve, InflationCurve, PriceCurve
 from finstack_quant.portfolio import mwr_xirr
 
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 
 def test_icma_rejects_an_adjusted_reference_that_changes_the_nominal_roll() -> None:
     context = DayCountContext(frequency="6M", coupon_period=("2025-01-15", "2025-07-16"))
@@ -61,6 +69,7 @@ def test_future_cpi_quotes_interpolate_from_explicit_origin() -> None:
         "CPI",
         "2025-01-01",
         [(0.0, 300.0), (1.0, 330.0), (2.0, 345.0)],
+        series=_USD_SERIES,
         day_count="act_365f",
         interp="log_linear",
         extrapolation="error",
@@ -78,6 +87,7 @@ def test_inflation_queries_reject_invalid_coordinates(t: float) -> None:
         "CPI",
         "2025-01-01",
         [(0.0, 300.0), (1.0, 330.0)],
+        series=_USD_SERIES,
         day_count="act_365f",
         interp="log_linear",
         extrapolation="error",
@@ -94,6 +104,7 @@ def test_inflation_curve_requires_explicit_source_conventions_and_origin() -> No
             "CPI",
             "2025-01-01",
             [(1.0, 330.0), (2.0, 345.0)],
+            series=_USD_SERIES,
             day_count="act_365f",
             interp="log_linear",
             extrapolation="error",

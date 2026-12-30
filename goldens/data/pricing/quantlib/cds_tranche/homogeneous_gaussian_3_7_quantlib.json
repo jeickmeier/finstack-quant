@@ -55,14 +55,14 @@
       "market_data": [
         {
           "base_correlation_curve_id": "QL-BC",
+          "composition": {
+            "mode": "homogeneous",
+            "num_constituents": 100,
+            "recovery_rate": 0.4
+          },
           "id": "QL.POOL",
           "index_credit_curve_id": "QL-HAZ",
-          "issuer_credit_curve_ids": null,
-          "issuer_recovery_rates": null,
-          "issuer_weights": null,
-          "kind": "credit_index",
-          "num_constituents": 100,
-          "recovery_rate": 0.4
+          "kind": "credit_index"
         }
       ],
       "plan": {

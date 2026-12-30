@@ -59,8 +59,7 @@ fn create_market(base_date: Date, correlations: [f64; 2]) -> MarketContext {
             .expect("base correlation"),
     );
     let index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::clone(&hazard))
         .base_correlation_curve(Arc::clone(&correlation))
         .build()
@@ -229,7 +228,7 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
     let curve = market
         .get_base_correlation("CDX_CORR")
         .expect("calibrated curve");
-    assert!(curve.validate_shape().is_monotonic);
+    assert!(curve.get_shape_report().is_monotonic);
     assert_eq!(curve.detachment_points(), &[3.0, 7.0]);
     for (actual, expected) in curve.correlations().iter().zip([0.25, 0.35]) {
         assert!(
@@ -321,6 +320,13 @@ fn restored_market_selects_exact_three_and_five_year_tranche_correlations() {
         let source = market
             .get_tranche_index("CDX", 40, 1, quote.maturity)
             .expect("dated source");
+        assert_eq!(source.num_constituents(), 125);
+        assert_eq!(source.recovery_rate(), Some(0.4));
+        assert!(source.members().is_none());
+        assert!(Arc::ptr_eq(
+            source.index_credit_curve(),
+            &market.get_hazard("CDX_HAZARD").expect("rebound hazard")
+        ));
         assert!((source.base_correlation_curve().correlations()[0] - rho).abs() < 1e-4);
         let tranche = build_tranche(
             quote,

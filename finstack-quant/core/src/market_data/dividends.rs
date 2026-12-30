@@ -14,8 +14,10 @@ use std::collections::HashSet;
 struct EventWire {
     event_id: String,
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     ex_date: Date,
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pay_date: Date,
     amount: Money,
 }

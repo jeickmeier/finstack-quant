@@ -421,8 +421,8 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
             CdsTrancheQuote(fields | patch)
 
 
-@pytest.mark.parametrize(("enabled", "limit"), [(False, 1), (True, 0), (True, 1), (True, None)])
-def test_explanation_options_reach_step_report(enabled: bool, limit: int | None) -> None:
+@pytest.mark.parametrize(("enabled", "limit"), [(False, 1), (True, 0), (True, 1), (True, 1000)])
+def test_explanation_options_reach_step_report(enabled: bool, limit: int) -> None:
     envelope = json.loads(json.dumps(PARITY["envelope"]))
     envelope["plan"]["settings"] = json.loads(
         CalibrationConfig(explain={"enabled": enabled, "max_entries": limit}).to_json()
@@ -432,8 +432,9 @@ def test_explanation_options_reach_step_report(enabled: bool, limit: int | None)
     if enabled:
         trace = report["explanation"]
         count = len(PARITY["step_report"]["residual_ids"])
-        assert len(trace["entries"]) == (count if limit is None else min(count, limit))
-        assert trace.get("truncated", False) == (limit is not None and count > limit)
+        assert len(trace["entries"]) == min(count, limit)
+        assert trace["truncated"] == (count > limit)
+        assert trace["max_entries"] == limit
     else:
         assert report.get("explanation") is None
 

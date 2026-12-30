@@ -911,7 +911,7 @@ impl LogitFit {
     /// let spec = LogitSpec { names: vec![], intercept: true, ridge: 0. };
     /// let fit = logit(&[], &[0., 1., 1., 1.], &spec)?;
     /// let terms = fit.to_table()?;
-    /// assert_eq!(terms.row_count, 1);
+    /// assert_eq!(terms.get_row_count(), 1);
     /// assert!(terms.column("std_error").is_some());
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
@@ -956,8 +956,8 @@ impl RobustFit {
     /// };
     /// let fit = robust(&[-2., -1., 0., 1., 2.], &[-3., -2., 2., 4., 9.], &spec)?;
     /// let terms = fit.to_table()?;
-    /// assert_eq!(terms.row_count, 2);
-    /// assert_eq!(terms.columns[2].data, TableColumnData::NullableFloat64(vec![None, None]));
+    /// assert_eq!(terms.get_row_count(), 2);
+    /// assert_eq!(terms.get_columns()[2].data, TableColumnData::NullableFloat64(vec![None, None]));
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     pub fn to_table(&self) -> Result<TableEnvelope> {
@@ -1635,7 +1635,7 @@ mod tests {
             warnings: vec![],
         };
         let table = fit.to_table().expect("table");
-        assert_eq!(table.row_count, 4);
+        assert_eq!(table.get_row_count(), 4);
         assert_eq!(floats(&table, "output"), [0.01, 0.02, -0.01, -0.02]);
         assert_eq!(floats(&table, "rate"), [0.04, 0.05, 0.06, 0.07]);
         match &table.column("period").expect("period").data {
@@ -1673,8 +1673,8 @@ mod tests {
             warnings: vec![],
         };
         let table = fit.to_table().expect("valid empty fit");
-        assert_eq!(table.row_count, 0);
-        assert_eq!(table.columns.len(), 2);
+        assert_eq!(table.get_row_count(), 0);
+        assert_eq!(table.get_columns().len(), 2);
     }
 
     #[test]
@@ -1745,9 +1745,9 @@ mod tests {
         };
         let mut fit = crate::logit(&x, &y, &spec)?;
         let table = fit.to_table()?;
-        assert_eq!(table.row_count, 2);
+        assert_eq!(table.get_row_count(), 2);
         assert_eq!(
-            table.columns[0].data,
+            table.get_columns()[0].data,
             TableColumnData::String(vec!["intercept".into(), "signal".into()])
         );
         // Saturated binomial log odds and inverse Fisher errors for two groups of four.
@@ -1785,9 +1785,9 @@ mod tests {
             bootstrap: None,
         };
         let table = crate::robust(&x, &y, &spec)?.to_table()?;
-        assert_eq!(table.row_count, 2);
+        assert_eq!(table.get_row_count(), 2);
         assert_eq!(
-            table.columns[0].data,
+            table.get_columns()[0].data,
             TableColumnData::String(vec!["intercept".into(), "x".into()])
         );
         let estimates = floats(&table, "estimate");

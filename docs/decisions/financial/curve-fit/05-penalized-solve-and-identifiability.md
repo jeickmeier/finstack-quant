@@ -29,7 +29,7 @@ Every solve of the crate: the single solve under squared loss and each reweighte
 2. Accumulate the diagonal of `H' W H` on its own: the products the assembly of step 3 puts on the diagonal, added in the order that assembly adds them, so that the sum is the diagonal the assembled matrix has at unit robustness weights, bit for bit. Take `d_j = 1 / sqrt(A_jj)` from the diagonal of `A = H' W H + P`. A diagonal entry that is zero means a coefficient with neither data nor penalty: `unidentified`, check `pivot`. A non-finite entry is an error.
 3. For each solve, accumulate `H' W Omega H` and `H' W Omega z` in row order (for a joint system, block by block as [CURVE-FIT-007](07-joint-fits-and-shared-terms.md) describes) and form `D (H' W Omega H + P) D` with the scaling fixed in step 2. At unit robustness weights its diagonal is one.
 4. Factor the scaled matrix with core's `cholesky_pivoted`: Cholesky with complete diagonal pivoting ([Higham 2002](../../../REFERENCES.md#higham-accuracy-and-stability), Algorithm 10.2). It returns the factor in elimination order, that order, the diagonal met at each step and a rank.
-5. The rank is below the number of coefficients when the elimination ends early: at a step where the largest remaining diagonal is not positive and what is left of the matrix is at rounding level, or at the first pivot whose root is below `1e-10` times the largest root, which is the floor core's solve applies to a factor. The system is then `unidentified`, check `pivot`, and the pivot reported is the diagonal the elimination ended at: zero up to rounding, of either sign. A remaining diagonal that is negative beyond rounding is core's `NotPositiveDefinite`, reported the same way with that diagonal.
+5. The solver passes a relative pivot tolerance of `min(2 * width * f64::EPSILON, min_pivot.next_down())` to core. Elimination stops when the largest remaining diagonal and the whole residual block are within that tolerance relative to the largest original diagonal magnitude. A rank shortfall gives `unidentified`, check `pivot`, with the stopped diagonal. If the residual exceeds the bound at a stopped pivot, core reports `NotPositiveDefinite` and the solver reports the corresponding negative diagnostic.
 6. At full rank the reported pivot is the smallest diagonal met. Below `min_pivot`: `unidentified`, check `pivot`.
 7. Solve with core's `cholesky_solve` on the factor in elimination order, undo the permutation and the scaling, and return the coefficients in original units.
 
@@ -148,6 +148,13 @@ Repairing a singular system, by a ridge the spec did not ask for or by a pseudo-
 - A non-finite entry in the matrix, which validated input can produce only by overflow, is an error for the whole fit and not an outcome.
 
 ## Evidence
+
+On 2026-12-30 the [solver](../../../../finstack-quant/curve_fit/src/solve/system.rs)
+began setting the unit-weight diagonal to exactly one so reciprocal rounding
+cannot break a pivot tie. The separate BBB fit's minimum pivot changed from
+`0.8224616996085359` to `0.8125756195473136` in both diagnostics and the
+published summary. Python and WASM agreed exactly. The fitted predictions
+passed the unchanged [SciPy checks](../../../../goldens/data/curve_fit/sector_ladder.json).
 
 - Owning [system](../../../../finstack-quant/curve_fit/src/solve/system.rs): `System::new`, `System::solve`, `Solution::degrees_of_freedom`; the elimination is `cholesky_pivoted` in core's [factor](../../../../finstack-quant/core/src/math/linalg/factor.rs), and the solves for the degrees of freedom are `cholesky_solve_many` in core's [cholesky](../../../../finstack-quant/core/src/math/linalg/cholesky.rs). The `distinct_x` check and the assembly of outcomes are in [fit](../../../../finstack-quant/curve_fit/src/fit.rs).
 - Unit tests in the system file, executed: an exact line is recovered with two degrees of freedom; a penalty lowers the degrees of freedom; the penalized weighted solve equals ordinary least squares on stacked rows, solved in the test by the singular value decomposition of `nalgebra`; rescaling a column rescales its coefficient and nothing else; duplicate columns fall below the threshold; a column with no data and no penalty cannot be scaled; a singular matrix behind small pivots is still reported at rounding level; at the lowest threshold a spec may set a singular system is still an outcome; robustness weights enter the data term only; the scaling is read from the diagonal the assembled matrix has, bit for bit, on a system with a coefficient two blocks reach.

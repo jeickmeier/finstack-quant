@@ -2,6 +2,7 @@
 import type * as _common from '../_common.js';
 
 export type {
+  CalibrationOutcome,
   CapFloorHullWhiteKey,
   CapFloorHullWhiteModel,
   CapFloorHullWhiteVolatility,
@@ -9,11 +10,17 @@ export type {
   CdsDocClause,
   CdsValuationConvention,
   CopulaSpec,
+  CreditCompositionState,
   CreditIndexState,
+  CreditMemberState,
+  Currency,
   CurrencyPair,
   CurveAdjustmentSegment,
   CurveState,
+  DateWire,
+  DayCount,
   DayCountContextState,
+  DecimalWire,
   DiscountCurveTransform,
   DividendEvent,
   DividendSchedule,
@@ -26,11 +33,13 @@ export type {
   FxDeltaVolSurface,
   FxMatrixState,
   HazardCalibrationInput,
+  HazardCalibrationOrigin,
   HazardCalibrationRecipe,
   HazardConditionSource,
   HierarchyNode,
   HierarchyNodeEntry,
   HullWhiteCalibrationParams,
+  Id,
   InflationExpectedRelease,
   InflationIndex,
   InflationObservation,
@@ -40,16 +49,17 @@ export type {
   MarketDataHierarchy,
   MarketDataTarget,
   MarketScalar,
+  Money,
   NelsonSiegelModel,
   OvernightProjection,
   PiecewiseConstantCurve,
   PiecewiseLinearAdjustment,
-  PositiveF64Wire,
   PriceCurveKind,
   RateCalibrationCurveRole,
   RateCalibrationExecution,
   RateCalibrationMethod,
   RateCalibrationOisCompounding,
+  RateCalibrationOrigin,
   RateCalibrationPillar,
   RateCalibrationQuote,
   RateCalibrationRecipe,
@@ -69,8 +79,9 @@ export type {
   ShortRateQuotes,
   StudentTFit,
   SviParams,
+  Tenor,
+  TenorUnit,
   TermBasisQuotes,
-  ToleranceConfig,
   TraceEntry,
   TrancheCorrelationBinding,
   TrancheCreditEvent,
@@ -658,10 +669,6 @@ export type MarketDatum =
     }
   | {
       /**
-       * Reporting currency association.
-       */
-      currency: _common.Currency;
-      /**
        * Distinct strictly ascending monthly expected-release schedule assumptions.
        */
       expected_releases?: _common.InflationExpectedRelease[];
@@ -678,13 +685,17 @@ export type MarketDatum =
        * Strictly ascending canonical monthly fixing observations.
        */
       observations: _common.InflationObservation[];
-      series?: _common.InflationSeries | null;
+      series: _common.InflationSeries;
     }
   | {
       /**
        * ID of the base correlation curve (must exist in context curves)
        */
       base_correlation_curve_id: string;
+      /**
+       * Explicit anonymous or named exposure inputs.
+       */
+      composition: _common.CreditCompositionState;
       /**
        * Exact dated correlation sources for calibrated tranches of this index.
        */
@@ -697,33 +708,7 @@ export type MarketDatum =
        * ID of the index hazard curve (must exist in context curves)
        */
       index_credit_curve_id: string;
-      /**
-       * Optional map of issuer ID → hazard curve ID
-       */
-      issuer_credit_curve_ids?: {
-        [k: string]: string;
-      } | null;
-      /**
-       * Optional map of issuer ID → recovery rate
-       */
-      issuer_recovery_rates?: {
-        [k: string]: number;
-      } | null;
-      /**
-       * Optional map of issuer ID → weight
-       */
-      issuer_weights?: {
-        [k: string]: number;
-      } | null;
       kind: "credit_index";
-      /**
-       * Number of constituents
-       */
-      num_constituents: number;
-      /**
-       * Recovery rate
-       */
-      recovery_rate: number;
     }
   | {
       /**
@@ -1932,7 +1917,7 @@ export type PriorMarketObject =
        * Strictly increasing `(time_years, cpi_level)` pillars starting at `0.0`.
        */
       knot_points: [number, number][];
-      series?: _common.InflationSeries | null;
+      series: _common.InflationSeries;
     }
   | {
       correlations: number[];
@@ -3374,9 +3359,8 @@ export interface CalibrationConfig {
   discount_curve?: DiscountCurveSolveConfig;
   /**
    * Explanation options (opt-in step trace on each step report and on the
-   * plan report). `{"enabled": true}` records every bootstrap knot and
-   * global solve; add `max_entries` to cap the trace. Omitted from the wire
-   * form when disabled.
+   * plan report). Set both enabled and max_entries to capture up to that
+   * many bootstrap or global solver records per trace. The default is disabled.
    */
   explain?: ExplainOpts;
   /**
@@ -3507,21 +3491,17 @@ export interface DiscountCurveSolveConfig {
   weighting_scheme?: ResidualWeightingScheme;
 }
 /**
- * Opt-in configuration for generating explanation traces.
- *
- * Controls whether detailed execution traces are captured during computation.
- * When disabled, there is zero runtime overhead.
+ * Optional capture with an explicit, portable entry budget.
  */
 export interface ExplainOpts {
   /**
-   * Whether explanation tracing is enabled
+   * Whether the producer captures diagnostic records.
    */
-  enabled?: boolean;
+  enabled: boolean;
   /**
-   * Maximum number of trace entries (caps memory usage). `None` records
-   * every entry.
+   * Maximum retained records for each trace, including merged traces.
    */
-  max_entries?: number | null;
+  max_entries: number;
 }
 /**
  * Forward-curve specific numerical solver configuration.

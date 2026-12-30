@@ -138,7 +138,7 @@ test('rolling carriers and summary retain native unavailable numbers', () => {
   assert.throws(() => analytics.validateSummary(invalid));
   const misshapen = structuredClone(summary);
   misshapen.columns[0].data.type = 'float32';
-  for (const table of [misshapen, '{']) {
+  for (const table of [misshapen, { ...summary, extra: true }, '{']) {
     assert.throws(() => analytics.validateSummary(table), {
       name: 'FinstackError',
       kind: 'validation',

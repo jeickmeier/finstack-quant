@@ -924,7 +924,7 @@
       "description": "Result field holding this bucket (`carry`, `rates_curves_pnl`, ...,\n`residual`); the instrument and portfolio results use the same names."
     },
     "pct_of_total": {
-      "description": "Signed share of total P&L in percentage points (`25.0` = 25%); `None`\nwhen `total_pnl` is effectively zero and the share is undefined.",
+      "description": "Signed share of total P&L in percentage points (`25.0` = 25%); `None`\nwhen `total_pnl` is exactly zero and the share is undefined.",
       "format": "double",
       "type": [
         "number",

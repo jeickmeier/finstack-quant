@@ -13,9 +13,8 @@ impl HazardCurve {
     /// Return a copy of this curve with its `recovery_rate` metadata replaced.
     ///
     /// Hazard intensities, source clock, and survival/default probabilities remain
-    /// unchanged. An exact unchanged `recovery_rate` preserves calibration
-    /// provenance; a distinct recovery clears `hazard_calibration` because the
-    /// stored recipe no longer certifies a calibration at the new recovery.
+    /// unchanged. Historical calibration inputs retain the original recovery.
+    /// A changed recovery prevents reuse of the original fit.
     ///
     /// # Arguments
     ///
@@ -29,7 +28,6 @@ impl HazardCurve {
         let mut curve = self.clone();
         if !exact_f64_eq(recovery_rate, self.recovery_rate) {
             curve.recovery_rate = recovery_rate;
-            curve.hazard_calibration = None;
         }
         Ok(curve)
     }
@@ -40,10 +38,7 @@ impl HazardCurve {
     ///
     /// * `new_id` - Identifier assigned to the rebuilt curve.
     pub fn to_builder_with_id(&self, new_id: impl Into<CurveId>) -> HazardCurveBuilder {
-        let mut builder = self
-            .metadata_builder(new_id)
-            .knots(self.iter_knots())
-            .hazard_calibration_opt(self.hazard_calibration.clone());
+        let mut builder = self.metadata_builder(new_id).knots(self.iter_knots());
         builder.source = self.source.clone();
         builder.adjustment = self.adjustment.clone();
         builder
@@ -59,6 +54,7 @@ impl HazardCurve {
             .issuer_opt(self.issuer.clone())
             .seniority_opt(self.seniority)
             .currency_opt(self.currency)
+            .hazard_calibration_opt(self.hazard_calibration.clone())
             .fx_policy_opt(self.fx_policy.clone())
     }
 
@@ -125,7 +121,6 @@ impl HazardCurve {
             }
             self.lambdas = next_lambdas.into_boxed_slice();
             self.cum_hazard = Self::compute_cum_hazard(&self.knots, &self.lambdas);
-            self.hazard_calibration = None;
             return Ok(());
         }
 
@@ -134,16 +129,14 @@ impl HazardCurve {
         next_adjustment.add_intensity_bump(offset, shift, spec.bump_type)?;
         self.validate_adjustment_non_negative(&next_adjustment)?;
         self.adjustment = next_adjustment;
-        self.hazard_calibration = None;
         Ok(())
     }
 
     /// Create a curve with every model hazard intensity shifted additively in basis points.
     ///
     /// Adds `bump_bp * 1e-4` directly to every intensity parameter; does not
-    /// convert par CDS spreads by `1 / (1 - R)` or recalibrate quotes. An
-    /// exact `0.0` bump preserves `hazard_calibration` and metadata; any nonzero
-    /// shift clears `hazard_calibration`.
+    /// convert par CDS spreads by `1 / (1 - R)` or recalibrate quotes.
+    /// The original calibration remains available for audit.
     ///
     /// # Arguments
     ///
@@ -271,7 +264,6 @@ impl HazardCurve {
             next.validate_adjustment_non_negative(&next.adjustment)?;
         }
         next.cum_hazard = Self::compute_cum_hazard(&next.knots, &next.lambdas);
-        next.hazard_calibration = None;
         Ok(next)
     }
 

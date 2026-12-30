@@ -17,11 +17,11 @@ pub fn check_effective_rates() {
     let fixture = include_str!("effective_rates.csv");
     assert_eq!(
         content_hash(&fixture).expect("reference words"),
-        "sha256:12763451c9b896ed1fd8353104d25d82a85472a1a6a4f41e13384dd3247828e8"
+        "sha256:4110fe466da52e8d25f0e208f098d7eafe4e0ac63e2c324090010f5bfcfcdbc0"
     );
     assert_eq!(
         content_hash(&include_str!("effective_rates.bounds.csv")).expect("reference enclosures"),
-        "sha256:43fa19dae38638ba34b19ae6c77704c723aa5f93033bb1fd73ee498811889d74"
+        "sha256:b8eef9a77d53d9baf2326d349ebc3fa0f6d92dd1124dfacd57ee5e23a31f7aa4"
     );
     let mut rows = fixture.lines();
     assert_eq!(rows.next(), Some("operation,rate,factor,expected"));

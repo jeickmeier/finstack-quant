@@ -120,7 +120,13 @@ fn monthly_cpi_has_the_same_reference_month_in_index_and_hybrid_sources() {
                 available_on: date!(2024 - 12 - 13),
             },
         ],
-        Currency::USD,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ),
         date!(2025 - 01 - 16),
     )
     .expect("published monthly CPI");
@@ -130,6 +136,15 @@ fn monthly_cpi_has_the_same_reference_month_in_index_and_hybrid_sources() {
         .clone()
         .insert(
             InflationCurve::builder("US-CPI")
+                .series(
+                    finstack_quant_core::market_data::scalars::InflationSeries::new(
+                        "US-CPI-U",
+                        "fixture=100",
+                        false,
+                        finstack_quant_core::currency::Currency::USD,
+                        "first",
+                    ),
+                )
                 .base_date(date!(2024 - 11 - 01))
                 .day_count(DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -165,6 +180,15 @@ fn m20_historical_inflation_requires_an_observation() {
         .expect("insert market curve")
         .insert(
             InflationCurve::builder("US-CPI")
+                .series(
+                    finstack_quant_core::market_data::scalars::InflationSeries::new(
+                        "US-CPI-U",
+                        "fixture=100",
+                        false,
+                        finstack_quant_core::currency::Currency::USD,
+                        "first",
+                    ),
+                )
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -304,6 +328,15 @@ fn b17_projected_inflation_uses_contract_month_interpolation_weights() {
         .expect("insert market curve")
         .insert(
             InflationCurve::builder("US-CPI")
+                .series(
+                    finstack_quant_core::market_data::scalars::InflationSeries::new(
+                        "US-CPI-U",
+                        "fixture=100",
+                        false,
+                        finstack_quant_core::currency::Currency::USD,
+                        "first",
+                    ),
+                )
                 .base_date(origin)
                 .day_count(DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)

@@ -25,6 +25,13 @@
         },
         "id": "USD-YOY-INFLATION-CAP-BLACK-QUANTLIB",
         "inflation_index_id": "US-CPI",
+        "inflation_series": {
+          "currency": "USD",
+          "reference_base": "fixture=100",
+          "seasonally_adjusted": false,
+          "selection": "first",
+          "series_id": "US-CPI-U"
+        },
         "interpolation": "linear",
         "lag": {
           "months": 3
@@ -333,6 +340,13 @@
               341.56468656143676
             ]
           ],
+          "series": {
+            "currency": "USD",
+            "reference_base": "fixture=100",
+            "seasonally_adjusted": false,
+            "selection": "first",
+            "series_id": "US-CPI-U"
+          },
           "type": "inflation"
         }
       ],
@@ -342,7 +356,6 @@
       "hierarchy": null,
       "inflation_indices": [
         {
-          "currency": "USD",
           "expected_releases": [
             {
               "expected_release": "2027-03-15",
@@ -393,7 +406,14 @@
               "reference_month": "2026-03-01",
               "value": 300.0
             }
-          ]
+          ],
+          "series": {
+            "currency": "USD",
+            "reference_base": "fixture=100",
+            "seasonally_adjusted": false,
+            "selection": "first",
+            "series_id": "US-CPI-U"
+          }
         }
       ],
       "prices": {},

@@ -18,9 +18,9 @@
 //! ```
 //!
 //! where `PV(z)` re-discounts each cashflow with the spread `z` added to the
-//! periodically-compounded zero rate implied by the base discount factor (see
-//! `z_spread_discount_factor`) — i.e. the same compounding-aware shift used
-//! by the Z-spread solver, not a continuous `exp(-z·t)` shift. This is a deliberate
+//! zero rate in the bond's explicit quote convention (see
+//! `Compounding::spread_discount_factor`) — i.e. the same compounding-aware shift used
+//! by the Z-spread solver. This is a deliberate
 //! deviation from the canonical methodology in two respects, called out here
 //! so consumers can audit the regime:
 //!

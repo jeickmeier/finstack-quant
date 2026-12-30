@@ -202,11 +202,9 @@ fn credit_fixture() -> MarketContext {
         .build()
         .expect("base correlation");
     let index = CreditIndexData::builder()
-        .num_constituents(1)
-        .recovery_rate(0.4)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(correlation.clone()))
-        .issuer_curves([("Issuer".to_string(), Arc::new(issuer.clone()))])
+        .equal_weighted([("Issuer".to_string(), Arc::new(issuer.clone()))], 0.4)
         .build()
         .expect("credit index");
     mixed_fixture(8)

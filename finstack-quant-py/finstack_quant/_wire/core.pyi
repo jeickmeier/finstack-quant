@@ -15,10 +15,13 @@ from typing import TypeAlias
 
 from finstack_quant._wire._common import (
     BusinessDayConvention as BusinessDayConvention,
+    CalibrationOutcome as CalibrationOutcome,
     CapFloorHullWhiteKey as CapFloorHullWhiteKey,
     CapFloorHullWhiteModel as CapFloorHullWhiteModel,
     CapFloorHullWhiteVolatility as CapFloorHullWhiteVolatility,
+    CreditCompositionState as CreditCompositionState,
     CreditIndexState as CreditIndexState,
+    CreditMemberState as CreditMemberState,
     Currency as Currency,
     CurrencyPair as CurrencyPair,
     CurveAdjustmentSegment as CurveAdjustmentSegment,
@@ -38,6 +41,7 @@ from finstack_quant._wire._common import (
     FxDeltaVolSurface as FxDeltaVolSurface,
     FxMatrixState as FxMatrixState,
     HazardCalibrationInput as HazardCalibrationInput,
+    HazardCalibrationOrigin as HazardCalibrationOrigin,
     HazardCalibrationRecipe as HazardCalibrationRecipe,
     HazardConditionSource as HazardConditionSource,
     HierarchyNode as HierarchyNode,
@@ -63,12 +67,12 @@ from finstack_quant._wire._common import (
     PeriodPlan as PeriodPlan,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
-    PositiveF64Wire as PositiveF64Wire,
     PriceCurveKind as PriceCurveKind,
     RateCalibrationCurveRole as RateCalibrationCurveRole,
     RateCalibrationExecution as RateCalibrationExecution,
     RateCalibrationMethod as RateCalibrationMethod,
     RateCalibrationOisCompounding as RateCalibrationOisCompounding,
+    RateCalibrationOrigin as RateCalibrationOrigin,
     RateCalibrationPillar as RateCalibrationPillar,
     RateCalibrationQuote as RateCalibrationQuote,
     RateCalibrationRecipe as RateCalibrationRecipe,
@@ -95,7 +99,6 @@ from finstack_quant._wire._common import (
     Tenor as Tenor,
     TenorUnit as TenorUnit,
     TermBasisQuotes as TermBasisQuotes,
-    ToleranceConfig as ToleranceConfig,
     TrancheCorrelationBinding as TrancheCorrelationBinding,
     VolCube as VolCube,
     VolInterpolationMode as VolInterpolationMode,
@@ -197,20 +200,11 @@ class RoundingPolicy(TypedDict):
     """
 
     ingest_scale: CurrencyScalePolicy
-    """
-    Decimal places applied when normalizing inbound values by currency.
-    A currency without an override is not ingest-rounded.
-    """
     mode: NotRequired[RoundingMode | None]
     """
-    Explicitly selected rounding mode; `None` (absent on the wire) means no
-    mode was selected. A configured ingest scale without a mode is an
-    incomplete policy and errors at use instead of inferring Bankers.
+    Required whenever the ingest map has any entries.
     """
     output_scale: CurrencyScalePolicy
-    """
-    Decimal places used at output/serialization for each currency.
-    """
 
 class ScheduleDict(TypedDict):
     """
@@ -276,10 +270,6 @@ class FinstackConfigDict(TypedDict):
     """
     Detailed rounding policy (ingest/output scales by currency).
     """
-    tolerances: NotRequired[ToleranceConfig]
-    """
-    Numerical tolerance settings for floating-point comparisons.
-    """
 
 FinstackConfig: TypeAlias = _host_FinstackConfig | FinstackConfigDict
 
@@ -291,11 +281,14 @@ VolCubeExpirySlice: TypeAlias = _host_VolCubeExpirySlice | VolCubeExpirySliceDic
 
 __all__ = [
     "BusinessDayConvention",
+    "CalibrationOutcome",
     "CapFloorHullWhiteKey",
     "CapFloorHullWhiteModel",
     "CapFloorHullWhiteVolatility",
     "ConfigExtensions",
+    "CreditCompositionState",
     "CreditIndexState",
+    "CreditMemberState",
     "Currency",
     "CurrencyPair",
     "CurrencyScalePolicy",
@@ -318,6 +311,7 @@ __all__ = [
     "FxMatrixState",
     "GridMode",
     "HazardCalibrationInput",
+    "HazardCalibrationOrigin",
     "HazardCalibrationRecipe",
     "HazardConditionSource",
     "HierarchyNode",
@@ -344,12 +338,12 @@ __all__ = [
     "PeriodPlan",
     "PiecewiseConstantCurve",
     "PiecewiseLinearAdjustment",
-    "PositiveF64Wire",
     "PriceCurveKind",
     "RateCalibrationCurveRole",
     "RateCalibrationExecution",
     "RateCalibrationMethod",
     "RateCalibrationOisCompounding",
+    "RateCalibrationOrigin",
     "RateCalibrationPillar",
     "RateCalibrationQuote",
     "RateCalibrationRecipe",
@@ -379,7 +373,6 @@ __all__ = [
     "Tenor",
     "TenorUnit",
     "TermBasisQuotes",
-    "ToleranceConfig",
     "TrancheCorrelationBinding",
     "VolCube",
     "VolCubeExpirySlice",

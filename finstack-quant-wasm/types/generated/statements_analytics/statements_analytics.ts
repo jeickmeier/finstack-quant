@@ -1,18 +1,63 @@
 // Generated from the finstack-quant-statements-analytics JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
 import type * as _common from '../_common.js';
-import type * as statements from '../statements/index.js';
 
 export type {
+  AblBalanceUpdate,
+  AblCollateralCategory,
+  AblReserve,
+  Adjustment,
+  AdjustmentBasketCap,
+  AdjustmentCap,
+  AdjustmentValue,
   AllNodes,
+  AmortizationSpec,
   AmountOrScalar,
+  AntiDilutionPolicy,
+  AssetDynamics,
   Attributes,
   BalanceSheetArticulation,
+  BarrierCrossing,
+  BasketSelector,
+  Bond,
+  BondQuoteInput,
+  BondRiskBasis,
   BootstrapParams,
+  BoundKind,
   BoundsParams,
   BreachInclusionReason,
+  BreakevenConfig,
+  BreakevenMode,
+  BreakevenTarget,
   BuiltinCheckSpec,
+  BumpConfig,
+  BusinessDayConvention,
+  CFKind,
+  CalibrationParameter,
+  CallPut,
+  CallPutSchedule,
+  CallRateModel,
+  CapBaseMode,
+  CapFloor,
+  CapFloorVolType,
+  CapitalFxPolicy,
+  CapitalStructureCashflows,
+  CapitalStructureCovenantsSpec,
+  CapitalStructureSpec,
+  CapitalStructureWarning,
+  CashFlow,
+  CashFlowAccrual,
+  CashFlowMeta,
+  CashFlowSchedule,
   CashReconciliation,
+  CashSettlementMethod,
+  CashSweepEvent,
+  CashTrapSpec,
+  CashTrapTrigger,
+  CashflowBreakdown,
+  CashflowRepresentation,
+  CashflowSpec,
   CellSource,
+  CellStatus,
   CheckCategory,
   CheckComparison,
   CheckConfig,
@@ -26,10 +71,27 @@ export type {
   ClaimLien,
   ClaimObligor,
   ClaimRecovery,
+  ClearingStatus,
   ClosedUnitIntervalF64Wire,
+  CollateralAssetClass,
+  CollateralEligibility,
   CollateralPool,
+  CommitmentFeeBase,
+  CommitmentStep,
   ComparisonRounding,
+  Compounding,
+  ConsequenceApplication,
+  ConsequenceApplicationOutcome,
+  ConsequenceConflictPolicy,
+  ConversionEvent,
+  ConversionPolicy,
+  ConversionSpec,
+  ConvertibleBond,
+  ConvertibleSettlement,
+  CorporateBorrowingBaseSpec,
+  CouponType,
   Covenant,
+  CovenantBreach,
   CovenantConsequence,
   CovenantForecastConfig,
   CovenantObservationBinding,
@@ -40,21 +102,60 @@ export type {
   CovenantStatementUnit,
   CovenantType,
   CovenantValue,
+  CovenantWaiver,
+  CreditSpreadProcessSpec,
+  CreditStateVariable,
+  CsaSpec,
+  CureBasis,
+  CureRecord,
+  CureRule,
   Currency,
   CurvePctParams,
   DateWire,
   DatedOpening,
   DayCount,
+  DayCountContextState,
+  DdtlSpec,
+  DebtInstrumentSpec,
   DecimalWire,
+  DefaultRateSpec,
+  DilutionEvent,
+  DistressCashflow,
+  DistributionGateSpec,
   DistributionParams,
+  DividendAdjustment,
   DownturnLgd,
   DownturnMethod,
+  DrawEvent,
+  DrawRepayEvent,
+  DrawRepaySpec,
+  DynamicRecoveryModel,
+  DynamicRecoverySpec,
+  EcfStepDownSpec,
+  EcfSweepSpec,
+  EcfSweepTier,
+  EcfTerm,
+  EligibleCollateralSchedule,
+  EndogenousHazardSpec,
   EntityClaim,
   EntityOutcome,
   EntityRecovery,
   EquityBridge,
+  EquityComparison,
+  EvalWarning,
+  FacilitySelection,
   FadeToTargetParams,
+  FeeStep,
+  FeeTier,
+  FinancialModelSpec,
+  FinancialStatementInstrument,
   FiscalConfig,
+  FixedCouponSpec,
+  FixedLegSpec,
+  FloatLegSpec,
+  FloatingCouponSpec,
+  FloatingLegCompounding,
+  FloatingRateSpec,
   ForecastBootstrapMode,
   ForecastFadeShape,
   ForecastMode,
@@ -68,58 +169,182 @@ export type {
   GrowthPctParams,
   HeadroomOverflow,
   Id,
+  ImMethodology,
+  ImParameters,
   IndeterminatePolicy,
   IndeterminateReason,
+  InstrumentPricingOverrides,
   IntercompanyClaim,
   IntercompanyRecovery,
+  InterestRateProcessSpec,
+  InterestRateSwap,
+  IssuePrice,
+  LcEvent,
+  LetterOfCreditSpec,
+  LevelPaymentResetPolicy,
+  LeverageHazardMap,
+  LoanCall,
+  LoanCallSchedule,
+  LoanCallType,
+  LoanPricingChange,
+  LoanPricingSource,
+  MakeWholeSpec,
+  MarginStep,
+  MarginTenor,
+  MarketQuoteOverrides,
   Materiality,
+  MaturityConflictRule,
+  MaturityConstraints,
+  McConfig,
   MeanRevertingParams,
+  MertonBarrierType,
+  MertonMcCalibrationSpec,
+  MertonMcConfig,
+  MertonModel,
+  MetricPricingOverrides,
+  MissingMetric,
   MissingValueCheck,
+  ModelConfig,
   Money,
   MonteCarloSamplingMeta,
   NodeSelection,
+  NodeSpec,
   NodeType,
   NodeValueType,
   NonFiniteCheck,
   NonFiniteF64Wire,
   NonFiniteSentinel,
   NonNegativeF64Wire,
+  NormalizationConfig,
+  Notional,
   ObservationCutoff,
+  OidEirSpec,
+  OidPolicy,
+  OptionType,
+  OtcMarginSpec,
+  OveradvancePolicy,
+  OvernightCoupon,
+  OvernightCouponConvention,
+  OvernightIndexConstraintApplication,
+  OvernightSpreadCompounding,
   OverrideParams,
+  PayReceive,
+  PaymentClassSpec,
+  PaymentPriority,
+  Period,
+  PeriodCalendar,
   PeriodId,
+  PeriodKind,
+  PeriodPlan,
   PeriodScope,
+  PiecewiseConstantCurve,
+  PikElectionSpec,
+  PikMode,
+  PikSchedule,
+  PikToggle,
+  PikToggleSpec,
+  PoolGranularity,
   PositiveF64Wire,
+  PreSweepLeverageSpec,
+  PrepaymentApplicationOrder,
+  PrepaymentOutcome,
+  PrepaymentPrice,
+  PrepaymentSpec,
+  PriceTrigger,
+  PricingGridSpec,
+  PricingTier,
+  ProceedsEvent,
+  ProceedsSource,
+  ProceedsSweepRule,
+  ProjectedFixing,
+  ProtectionWindow,
+  RateConflictRule,
+  RateOptionType,
+  RateSpec,
   RatingLevel,
   RatingScaleEntry,
   RecoveryEntity,
   RecoverySource,
   RecoverySourceKind,
   RecoveryStructure,
+  RefinancingGate,
+  RefinancingLimit,
+  RefinancingOutcome,
+  RefinancingSpec,
+  RefinancingStatus,
   ReportCureStatus,
+  ReserveSpec,
+  ReserveTargetSpec,
+  ResultCell,
   ResultsMeta,
   RetainedEarningsReconciliation,
+  ReturnFloorKind,
+  ReturnFloorSpec,
+  RevolverLiquiditySpec,
+  RevolverTermOutSpec,
+  RevolvingCredit,
+  RevolvingCreditFees,
+  RollRule,
+  RollupMethod,
+  RollupProvenance,
+  RoughHestonControls,
   RoundingContext,
   RoundingMode,
   RunProvenance,
+  SabrParameters,
   SamplingEndpointFlag,
+  ScenarioPricingOverrides,
+  ScheduledFee,
+  SchemaVersion,
   ScorecardScale,
   ScoringResult,
   ScoringZone,
   SeasonalMode,
   SeasonalParams,
   SeedWire,
+  SeriesAuthority,
+  SettlementSource,
+  SettlementType,
+  ShortRateTreeModel,
   SignConventionCheck,
   SignConventionPolicy,
+  SimmCreditClassification,
+  SimmCreditSector,
   SpringingCondition,
+  StatementEvalStats,
+  StatementProceedsSweepSpec,
+  StatementResult,
+  StepUpCouponSpec,
+  StochasticToggle,
+  StochasticUtilizationSpec,
+  StubKind,
+  Swaption,
+  SweepConflictRule,
+  TailConfidenceF64Wire,
   Tenor,
   TenorUnit,
+  TermLoan,
+  TermLoanCovenantEvents,
   TerminalValueSpec,
+  ThetaDayBasis,
+  ThresholdDirection,
   ThresholdSchedule,
   ThresholdSource,
   ThresholdTest,
+  ThresholdToggle,
   TimeSeriesParams,
-  ToleranceConfig,
+  ToggleExerciseModel,
+  UnavailableReason,
+  UpfrontFee,
+  UtilizationProcess,
   ValuationDiscounts,
+  VarConfig,
+  VarMethod,
+  VmParameters,
+  VolSurfaceExtrapolation,
+  VolatilityModel,
+  WaterfallSpec,
+  YieldBasis,
 } from '../_common.js';
 
 /**
@@ -1748,7 +1973,7 @@ export interface CorporateAnalysis {
   /**
    * Statement evaluation used by every reported result.
    */
-  statement: statements.StatementResult;
+  statement: _common.StatementResult;
   [k: string]: unknown;
 }
 /**
@@ -4197,7 +4422,7 @@ export interface ForecastMetrics {
    *
    * Interpretation: Average error as a percentage. Scale-independent.
    * Be cautious when actual values are near zero (can produce extreme values).
-   * The implementation treats `|actual| < ZERO_TOLERANCE` as a zero-weight
+   * The implementation treats `actual == 0` as a zero-weight
    * term and excludes that sample from both the numerator and the count;
    * [`ForecastMetrics::mape_effective_n`] records how many samples were
    * used so callers can tell a low MAPE from a MAPE that was computed on
@@ -4209,7 +4434,7 @@ export interface ForecastMetrics {
   mape?: number | null;
   /**
    * Number of samples that actually contributed to MAPE (i.e. had
-   * `|actual| >= ZERO_TOLERANCE`). Always `<= n`.
+   * `actual != 0`). Always `<= n`.
    */
   mape_effective_n: number;
   /**
@@ -4230,8 +4455,8 @@ export interface ForecastMetrics {
    *
    * Bounded in `[0, 200]` for available observations. Preferred over MAPE
    * when the actual series contains zeros or near-zeros. Terms whose
-   * denominator is below `ZERO_TOLERANCE` are skipped. Returns `None` when
-   * every denominator is below that threshold.
+   * denominator is exactly zero are skipped. Returns `None` when
+   * every denominator is zero.
    */
   smape?: number | null;
   [k: string]: unknown;
@@ -4272,7 +4497,7 @@ export interface GoalSeekResult {
   /**
    * Verified runnable copy when requested.
    */
-  model?: statements.FinancialModelSpec | null;
+  model?: _common.FinancialModelSpec | null;
   /**
    * Provenance for the input statement run.
    */
@@ -5970,7 +6195,7 @@ export interface VarianceRow {
   period: _common.PeriodId;
   /**
    * Relative variance as a decimal fraction (`abs_var / baseline`).
-   * When the baseline is effectively zero the wire field is omitted
+   * When the baseline is exactly zero the wire field is omitted
    * and the corresponding table cell is null.
    */
   variance_fraction?: number | null;
@@ -5979,7 +6204,7 @@ export interface VarianceRow {
  * Evaluated results for all scenarios in a `ScenarioSet`.
  */
 export interface ScenarioResults {
-  [k: string]: statements.StatementResult;
+  [k: string]: _common.StatementResult;
 }
 /**
  * Registry of named scenarios built on top of a base model.
@@ -6317,7 +6542,7 @@ export interface SensitivityResult {
    * Used by tornado chart generation as the reference metric
    * when a parameter's base value is not part of the perturbation grid.
    */
-  baseline?: statements.StatementResult | null;
+  baseline?: _common.StatementResult | null;
   /**
    * Configuration used
    */
@@ -6341,7 +6566,7 @@ export interface SensitivityScenario {
   /**
    * Full evaluation results
    */
-  results: statements.StatementResult;
+  results: _common.StatementResult;
   [k: string]: unknown;
 }
 /**

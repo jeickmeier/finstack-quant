@@ -438,6 +438,72 @@ mod tests {
     }
 
     #[test]
+    fn beta_extreme_shapes_match_independent_cdf_bands() -> Result<()> {
+        // F(x)=x^a for Beta(a,1). Offline 80-digit Decimal CDFs, with
+        // six binomial standard errors and one rank for R-7 interpolation.
+        // The small shape exercises boosts through the subnormal range.
+        for (a, cases) in [
+            (
+                0.0078125,
+                [
+                    (2.938735877055719e-39, 0.47650146484375, 0.52349853515625),
+                    (
+                        7.458340731200207e-155,
+                        0.05109233394665796,
+                        0.07390766605334204,
+                    ),
+                    (
+                        5.562684646268003e-309,
+                        0.0009212549885245403,
+                        0.00689124501147546,
+                    ),
+                ],
+            ),
+            (
+                1e6,
+                [
+                    (0.999999, 0.3452137716684531, 0.39054474277367984),
+                    (0.999995, 0.0028421019373551784, 0.010633623612190675),
+                    (0.9999993068530597, 0.4765014648, 0.5234985352),
+                ],
+            ),
+        ] {
+            for seed in [41, 735, 2019] {
+                let mut rng = Pcg64Rng::new(seed, 0);
+                let mut draws = (0..16384)
+                    .map(|_| sample_beta(&mut rng, a, 1.0))
+                    .collect::<Result<Vec<_>>>()?;
+                for (x, lower, upper) in cases {
+                    let lo = quantile(&mut draws, lower)?.expect("nonempty sample");
+                    let hi = quantile(&mut draws, upper)?.expect("nonempty sample");
+                    assert!(lo <= x && x < hi, "a={a}, seed={seed}, x={x}");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn beta_failure_preserves_the_actual_rng_position() {
+        // Independent NumPy PCG64 XSL-RR stream 0, seed 42. Bad shapes
+        // consume nothing. For the second draw request, the shape ratio
+        // equals log(U1)/log(U5) to binary64 precision. Both Gamma proposals
+        // pass the squeeze, but their boost difference is unresolved.
+        let mut invalid = Pcg64Rng::new(42, 0);
+        assert!(sample_beta(&mut invalid, 2., f64::NAN).is_err());
+        assert_eq!(invalid.uniform(), 0.24615760998905478);
+        let mut cancelled = Pcg64Rng::new(42, 0);
+        let error = sample_beta(
+            &mut cancelled,
+            1.0850455109331654e-12,
+            9.149102456265916e-13,
+        )
+        .expect_err("unresolved boost ratio");
+        assert_eq!(error.kind(), crate::ErrorKind::Computation);
+        assert_eq!(cancelled.uniform(), 0.698504815130556);
+    }
+
+    #[test]
     fn gamma_rejection_loop_has_a_hard_limit() {
         let error = draw_gamma(
             &mut |kind| {

@@ -39,7 +39,6 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::stats::mean_var;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_core::math::z_spread_discount_factor;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
@@ -255,7 +254,7 @@ pub fn tranche_oas(
             }
             let t = day_count.year_fraction(quote.settlement, *date, DayCountContext::default())?;
             // Deterministic curve DF over `[settlement, date]` feeds
-            // `z_spread_discount_factor`, keeping the zero-rate base exact.
+            // `Compounding::spread_discount_factor`, keeping the zero-rate base exact.
             let curve_df = disc.df_between_dates(quote.settlement, *date)?;
             let mut stochastic_factor = 1.0;
             if let Some(dev) = deviation {
@@ -281,7 +280,7 @@ pub fn tranche_oas(
     };
 
     // Cache `(t, curve_df, CF · ou_df · convexity_adj)` per scenario; a trial
-    // OAS adds only its own spread discount factor via `z_spread_discount_factor`.
+    // OAS adds only its own spread discount factor via `Compounding::spread_discount_factor`.
     let mut scenarios: Vec<Vec<(f64, f64, f64)>> = Vec::with_capacity(num_paths);
 
     if !stochastic {
@@ -409,7 +408,7 @@ pub fn tranche_oas(
     let path_pv = |entries: &[(f64, f64, f64)], oas: f64| -> Result<f64> {
         let mut pv = NeumaierAccumulator::new();
         for &(t, curve_df, cf_stoch) in entries {
-            pv.add(cf_stoch * z_spread_discount_factor(curve_df, t, oas, compounding)?)?;
+            pv.add(cf_stoch * compounding.spread_discount_factor(curve_df, t, oas)?)?;
         }
         pv.get_total()
     };

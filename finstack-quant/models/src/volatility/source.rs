@@ -406,7 +406,7 @@ pub(super) fn segment(axis: &[f64], value: f64) -> Result<(usize, usize, f64)> {
         (value - lo) / width
     } else {
         // Opposite-signed Normal strikes can span more than f64::MAX.
-        finstack_quant_core::math::interp::LinearStrategy::interpolate_segment(
+        finstack_quant_core::math::interp::Interpolator::linear_segment(
             (lo, 0.0),
             (hi, 1.0),
             value,

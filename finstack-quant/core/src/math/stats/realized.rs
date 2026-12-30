@@ -6,20 +6,11 @@ use crate::math::{log_ratio::checked_log_cross_ratio, summation::neumaier_sum};
 
 /// Methods for calculating realized variance from price series.
 #[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum RealizedVarMethod {
-    /// Standard close-to-close returns (market standard default)
-    #[default]
+    /// Uncentered second moment of close-to-close returns.
     CloseToClose,
     /// Parkinson (1980) high-low estimator
     Parkinson,
@@ -43,22 +34,38 @@ impl RealizedVarMethod {
     pub fn requires_ohlc(self) -> bool {
         !matches!(self, Self::CloseToClose)
     }
-
-    /// Estimator [`realized_variance_ohlc`] uses when no method is given.
-    ///
-    /// Yang-Zhang (2000) is the minimum-variance OHLC estimator that is robust
-    /// to both drift and opening gaps, so it is the natural choice once all
-    /// four bar fields are supplied. The close-series entry point
-    /// [`realized_variance`] instead defaults to [`RealizedVarMethod::default`]
-    /// (`CloseToClose`), the only method it supports.
-    pub const OHLC_DEFAULT: Self = Self::YangZhang;
 }
 
-/// Annualization factor applied when a realized-variance caller passes none:
-/// [`PeriodKind::Daily`](crate::dates::PeriodKind::Daily) observations, i.e.
-/// 252 trading days per year.
-fn default_annualization_factor() -> f64 {
-    f64::from(crate::dates::PeriodKind::Daily.annualization_factor())
+/// One ordered observation window for an annualized variance estimate.
+///
+/// Prices share one currency and adjustment basis. Every bar must have finite
+/// positive levels with both open and close inside its inclusive low/high range.
+#[derive(Clone, Copy, Debug)]
+pub struct OhlcParams<'a> {
+    /// Opening prices in chronological order.
+    pub open: &'a [f64],
+    /// Intrabar highs, in the same order as the opening prices.
+    pub high: &'a [f64],
+    /// Intrabar lows, in the same order as the opening prices.
+    pub low: &'a [f64],
+    /// Closing prices, one per opening price.
+    pub close: &'a [f64],
+    /// Estimator applied to every supplied bar.
+    pub method: RealizedVarMethod,
+    /// Finite, strictly positive number of bars per year.
+    pub annualization_factor: f64,
+    /// Positive finite close immediately before the window for close-to-close
+    /// and Yang–Zhang. Must be absent for the three range estimators.
+    pub previous_close: Option<f64>,
+}
+
+fn collect_logs(logs: impl ExactSizeIterator<Item = f64>) -> crate::Result<Vec<f64>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(logs.len()).map_err(|err| {
+        crate::Error::Computation(format!("failed to reserve log returns: {err}"))
+    })?;
+    values.extend(logs);
+    Ok(values)
 }
 
 /// Calculate log returns from a price series.
@@ -75,7 +82,7 @@ fn default_annualization_factor() -> f64 {
 /// Returns a validation error if any supplied level is nonpositive or nonfinite.
 pub fn log_returns(prices: &[f64]) -> crate::Result<Vec<f64>> {
     validate_prices(prices)?;
-    Ok(prices.windows(2).map(|w| log_ratio(w[1], w[0])).collect())
+    collect_logs(prices.windows(2).map(|w| log_ratio(w[1], w[0])))
 }
 
 /// Calculate simple returns from a price series.
@@ -119,7 +126,7 @@ fn log_ratio(x: f64, y: f64) -> f64 {
 // both the annualization and the contractual divisor have been applied.
 fn annualize(sum: f64, count: usize, factor: f64) -> crate::Result<Option<f64>> {
     if !sum.is_finite() || sum < 0.0 {
-        return Err(crate::Error::Internal(
+        return Err(crate::Error::Computation(
             "invalid realized variance sum".into(),
         ));
     }
@@ -127,6 +134,9 @@ fn annualize(sum: f64, count: usize, factor: f64) -> crate::Result<Option<f64>> 
         .mul_scaled(ScaledFloat::new(factor))
         .div_scaled(ScaledFloat::new(count as f64))
         .checked_value()
+        .map_err(|err| {
+            crate::Error::Computation(format!("annualized variance out of range: {err}"))
+        })
         .map(Some)
 }
 
@@ -148,8 +158,7 @@ fn annualize(sum: f64, count: usize, factor: f64) -> crate::Result<Option<f64>> 
 ///   and strictly positive.
 /// * `annualization_factor` - Observations per year used to annualize the
 ///   per-period variance (for example `252.0` for daily closes); must be
-///   finite and positive. `None` selects the daily convention,
-///   `PeriodKind::Daily.annualization_factor()` (252).
+///   finite and positive.
 ///
 /// # Errors
 ///
@@ -158,11 +167,7 @@ fn annualize(sum: f64, count: usize, factor: f64) -> crate::Result<Option<f64>> 
 ///
 /// # Returns
 /// Annualized realized variance, or `None` when fewer than two prices are available.
-pub fn realized_variance(
-    prices: &[f64],
-    annualization_factor: Option<f64>,
-) -> crate::Result<Option<f64>> {
-    let annualization_factor = annualization_factor.unwrap_or_else(default_annualization_factor);
+pub fn realized_variance(prices: &[f64], annualization_factor: f64) -> crate::Result<Option<f64>> {
     if !annualization_factor.is_finite() || annualization_factor <= 0.0 {
         return Err(crate::Error::Validation(format!(
             "realized_variance: annualization_factor must be positive and finite, got {annualization_factor}"
@@ -183,45 +188,36 @@ pub fn realized_variance(
     annualize(sum, intervals, annualization_factor)
 }
 
-/// Calculate realized variance from OHLC data using advanced estimators.
+/// Estimate annualized decimal variance from complete OHLC bars.
 ///
-/// All five methods are supported. For `CloseToClose`, only the `close` slice
-/// enters its return calculation. All supplied bars are validated.
+/// Parkinson, Garman–Klass and Rogers–Satchell measure intrabar variation.
+/// Yang–Zhang also includes overnight gaps using the supplied preceding close.
+/// Close-to-close averages squared close returns without demeaning.
 ///
 /// # Arguments
-/// * `open` - Opening prices (required for `GarmanKlass`, `RogersSatchell`, `YangZhang`)
-/// * `high` - High prices (required for `Parkinson`, `GarmanKlass`, `RogersSatchell`, `YangZhang`)
-/// * `low` - Low prices (required for `Parkinson`, `GarmanKlass`, `RogersSatchell`, `YangZhang`)
-/// * `close` - Closing prices (required for all methods)
-/// * `previous_close` - Finite positive close immediately preceding the first target bar for close-to-close and Yang–Zhang. Other estimators require `None`.
-/// * `method` - Estimator to use. `None` selects
-///   [`RealizedVarMethod::OHLC_DEFAULT`] (Yang-Zhang).
-/// * `annualization_factor` - Bars per year used to annualize the per-bar
-///   variance (for example `252.0` for daily bars); must be finite and
-///   positive. `None` selects the daily convention,
-///   `PeriodKind::Daily.annualization_factor()` (252).
+///
+/// * `params` - Complete ordered bars, explicit estimator, bars per year
+///   and method-specific preceding close. Every method validates all bars.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Validation`](crate::Error::Validation) if the four slices
-/// have different lengths, the annualization factor is not finite and
-/// positive, or a bar is not finite, positive and internally consistent.
+/// Invalid controls, shapes, prices or anchors are validation failures.
+/// Numerical failures include an unrepresentable annualized variance.
 ///
 /// # Returns
-/// Annualized realized variance. Parkinson, Garman-Klass, and Rogers-Satchell
-/// use each complete OHLC bar, including a single bar. Close-to-close requires
-/// one target bar and Yang–Zhang requires two. Shorter samples return `None`.
-pub fn realized_variance_ohlc(
-    open: &[f64],
-    high: &[f64],
-    low: &[f64],
-    close: &[f64],
-    method: Option<RealizedVarMethod>,
-    annualization_factor: Option<f64>,
-    previous_close: Option<f64>,
-) -> crate::Result<Option<f64>> {
-    let method = method.unwrap_or(RealizedVarMethod::OHLC_DEFAULT);
-    let annualization_factor = annualization_factor.unwrap_or_else(default_annualization_factor);
+///
+/// All methods require at least one bar and Yang–Zhang requires two.
+/// A shorter valid window returns `None`.
+pub fn realized_variance_ohlc(params: OhlcParams<'_>) -> crate::Result<Option<f64>> {
+    let OhlcParams {
+        open,
+        high,
+        low,
+        close,
+        method,
+        annualization_factor,
+        previous_close,
+    } = params;
     let n = close.len();
     if open.len() != n || high.len() != n || low.len() != n {
         return Err(crate::Error::Validation(format!(
@@ -313,20 +309,17 @@ pub fn realized_variance_ohlc(
         return annualize(range_sum, n, annualization_factor);
     }
 
-    let previous = previous_close.into_iter().chain(close.iter().copied());
-    let overnight: Vec<_> = open
-        .iter()
-        .zip(previous)
-        .map(|(&o, p)| log_ratio(o, p))
-        .collect();
-    let intraday: Vec<_> = close
-        .iter()
-        .zip(open)
-        .map(|(&c, &o)| log_ratio(c, o))
-        .collect();
+    let anchor =
+        previous_close.ok_or_else(|| crate::Error::Validation("missing previous close".into()))?;
+    let overnight = collect_logs(
+        open.iter()
+            .enumerate()
+            .map(|(i, &o)| log_ratio(o, if i == 0 { anchor } else { close[i - 1] })),
+    )?;
+    let intraday = collect_logs(close.iter().zip(open).map(|(&c, &o)| log_ratio(c, o)))?;
     let k = 0.34 / (2.34 + 2.0 / (n - 1) as f64);
     let (Some(vo), Some(vc)) = (variance(&overnight)?, variance(&intraday)?) else {
-        return Err(crate::Error::Internal(
+        return Err(crate::Error::Computation(
             "Yang-Zhang requires two observed intervals".into(),
         ));
     };

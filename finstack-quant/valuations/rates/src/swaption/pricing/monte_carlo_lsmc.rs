@@ -159,7 +159,7 @@ impl SwaptionLsmcPricer {
         }
         if exercise_indices
             .iter()
-            .any(|&step| step > time_grid.num_steps())
+            .any(|&step| step > time_grid.get_num_steps())
         {
             return Err(finstack_quant_core::Error::Validation(
                 "swaption exercise index lies outside the simulation grid".into(),
@@ -204,10 +204,10 @@ impl SwaptionLsmcPricer {
                 "Swaption path count exceeds the simulation limit".into(),
             ));
         }
-        let stride = time_grid.times().len();
+        let stride = time_grid.get_times().len();
         let num_paths = self.config.simulated_path_count();
         let bytes = num_paths as u128 * stride as u128 * (2 * size_of::<f64>()) as u128
-            + time_grid.num_steps() as u128
+            + time_grid.get_num_steps() as u128
                 * (size_of::<FittedHullWhiteStep>() + 2 * size_of::<f64>()) as u128;
         if bytes > MAX_WORKSPACE_BYTES as u128 {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -405,7 +405,7 @@ impl SwaptionLsmcPricer {
                 1.0,
                 |i| {
                     let step = exercise_step_of[i];
-                    Settlement {
+                    Ok(Settlement {
                         step,
                         amount: cashflows[i],
                         exercise: cashflows[i],
@@ -413,16 +413,12 @@ impl SwaptionLsmcPricer {
                             .cash_dates
                             .get(&step)
                             .map(|&date| (date, (-paths.log_banks[i * stride + step]).exp())),
-                    }
+                    })
                 },
                 |i, path, last| {
-                    for step in 0..=last {
+                    for (step, &time) in time_grid.get_times()[..=last].iter().enumerate() {
                         let index = i * stride + step;
-                        path.point(
-                            time_grid.time(step),
-                            &[paths.data[index], paths.log_banks[index]],
-                            None,
-                        );
+                        path.point(time, &[paths.data[index], paths.log_banks[index]], None);
                     }
                 },
                 |i, step, coefficients| {
@@ -712,7 +708,7 @@ mod tests {
         const LEGS: usize = 100_002;
         let pricer = pricer(LEGS / 2, true, false);
         let grid = TimeGrid::uniform(4.0, 64)?;
-        let steps = (1..=grid.num_steps()).collect::<Vec<_>>();
+        let steps = (1..=grid.get_num_steps()).collect::<Vec<_>>();
         let paths = FlatRatePaths::new(LEGS, steps.len() + 1);
         let basis = PolynomialBasis::new(2)?;
         for events in [false, true] {

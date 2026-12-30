@@ -1,8 +1,8 @@
 # CORE-NUMERICS-20: Checked simulation grids and exact event knots
 
 - Decision status: **Accepted — complete time-grid package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded binary64/rational references and read-only constructor/state/caller reviews were completed on 2026-11-08; these do not certify production execution, a uniform-only scheme or pricing convergence.
+- Implementation status: **Reviewed 2026-12-30**. Checked time and step getters reject invalid indices. Coincident events share one grid time and retain their individual event identities. [Implementation and checks](../../../../finstack-quant/core/src/math/time_grid.rs).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent bounded binary64/rational references and read-only constructor/state/caller reviews were completed on 2026-11-08; these do not certify production execution, a uniform-only scheme or pricing convergence.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -12,9 +12,7 @@ times. Core does not choose a product timestep, calendar, or numerical scheme.
 
 ## Accepted decision: checked simulation grids and exact event knots
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller/host reconciliation and independent numerical/financial qualification
-remain pending; observed behavior is retained below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Keep numeric model time and financial chronology separate.** `TimeGrid`
    stores year-fraction coordinates from model time zero, not dates, observation
@@ -229,10 +227,10 @@ Merge required events for exact represented timing, or snap to a fixed uniform g
   two-stage knot profile, zero-grid admission, exact event policy and removals
   are project decisions, not portable financial-error or convergence guarantees.
 - Read-only constructor/state/caller reviews identified actual boundaries:
-  [model config/grid builder](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs),
-  [simulation and independent Rough-Heston precomputation](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
+  [model config/grid builder](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs),
+  [simulation and independent Rough-Heston precomputation](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/monte_carlo/simulate.rs),
   [fractional uniform-only selection](../../../../finstack-quant/models/src/monte_carlo/simulate/fractional.rs),
-  [Asian fixing multiplicity/epsilon lookup](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs),
+  [Asian fixing multiplicity/epsilon lookup](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs),
   [binomial exercise mapping](../../../../finstack-quant/models/src/trees/binomial_tree.rs)
   and [convertible clock/window mapping](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/valuator.rs).
   Convertible coupon/window adjustments are owner financial behavior; they are
@@ -247,8 +245,3 @@ Merge required events for exact represented timing, or snap to a fixed uniform g
 
 Exact grid/event representation does not establish validated product timing,
 rounded uniform-only eligibility, numerical convergence or financial fitness.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

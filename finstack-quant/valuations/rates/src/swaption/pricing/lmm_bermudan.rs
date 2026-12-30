@@ -120,7 +120,7 @@ pub fn price_bermudan_lmm(
     let disc = LmmPredictorCorrector::new();
 
     // The grid includes every exercise, fixing, and volatility-change date.
-    let num_steps = time_grid.num_steps();
+    let num_steps = time_grid.get_num_steps();
     let work_size = disc.work_size(&process);
 
     let mut recorder = SwaptionCapture::new(config, currency, &time_grid, "lmm_swaption", || {
@@ -199,8 +199,8 @@ pub fn price_bermudan_lmm(
                 next_ex = 1;
             }
             for step in 0..num_steps {
-                let t = time_grid.time(step);
-                let dt = time_grid.dt(step);
+                let t = time_grid.get_time(step)?;
+                let dt = time_grid.get_dt(step)?;
                 let z = &z_path[step * num_factors..(step + 1) * num_factors];
                 disc.step(&process, t, dt, &mut x, z, &mut work)?;
                 if keep_all_steps {
@@ -282,7 +282,7 @@ pub fn price_bermudan_lmm(
     // Iterate backward through exercise dates
     for ex_idx in (0..exercise_step_indices.len()).rev() {
         let step = exercise_step_indices[ex_idx];
-        let t_exercise = time_grid.time(step);
+        let t_exercise = time_grid.get_time(step)?;
 
         exercise_values.clear();
         basis_inputs.clear();
@@ -410,12 +410,12 @@ pub fn price_bermudan_lmm(
     // `discount_factor_terminal = P(0, T_N)`.
     if let (Some(capture), Some(stopping_steps)) = (recorder, stopping_steps) {
         let terms = |i: usize, step: usize| {
-            let t = time_grid.time(step);
+            let t = time_grid.get_time(step)?;
             let forwards = path_slice(i, step);
             let alive = first_alive_forward(&params.tenors[..n], t);
             let inputs = compute_swap_rate_and_annuity(forwards, &params.accrual_factors, alive, n);
             let bond = params.bond_ratio(forwards, alive, n);
-            (inputs, bond)
+            finstack_quant_core::Result::Ok((inputs, bond))
         };
         capture.finish(
             &time_grid,
@@ -423,22 +423,22 @@ pub fn price_bermudan_lmm(
             discount_factor_terminal,
             |i| {
                 let step = stopping_steps[i];
-                let (inputs, bond) = terms(i, step);
-                Settlement {
+                let (inputs, bond) = terms(i, step)?;
+                Ok(Settlement {
                     step,
                     amount: cashflow[i] * bond,
                     exercise: intrinsic_at(inputs),
                     // LMM is physical delivery of the remaining swap.
                     cash: None,
-                }
+                })
             },
             |i, path, last| {
-                for step in 0..=last {
-                    path.point(time_grid.time(step), path_slice(i, step), None);
+                for (step, &time) in time_grid.get_times()[..=last].iter().enumerate() {
+                    path.point(time, path_slice(i, step), None);
                 }
             },
             |i, step, coefficients| {
-                let (inputs, bond) = terms(i, step);
+                let (inputs, bond) = terms(i, step)?;
                 let immediate = intrinsic_at(inputs);
                 let continuation = coefficients
                     .filter(|_| immediate > 0.0 && bond > 0.0)
@@ -547,7 +547,7 @@ pub fn build_exercise_aligned_grid(
     let exercise_indices = canonical_exercises
         .iter()
         .map(|time| {
-            grid.times()
+            grid.get_times()
                 .binary_search_by(|node| node.total_cmp(time))
                 .map_err(|_| {
                     finstack_quant_core::Error::Validation(format!(

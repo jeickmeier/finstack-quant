@@ -460,6 +460,7 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
         .stub(StubKind::None)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .attributes(Attributes::new())
         .build()
         .unwrap();
@@ -487,6 +488,7 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
         .unwrap();
     // Flat CPI so the real-yield leg is unaffected by inflation.
     let inflation = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(InterpStyle::LogLinear)

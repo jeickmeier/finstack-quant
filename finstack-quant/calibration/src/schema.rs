@@ -22,13 +22,8 @@ fn calibration_envelope_example() -> crate::api::schema::CalibrationEnvelope {
 }
 
 /// The result of executing [`calibration_envelope_example`].
-///
-/// Execution stamps a wall-clock timestamp, which would make the checked-in
-/// artifact differ on every regeneration; the example carries none.
 fn calibration_result_examples() -> finstack_quant_core::Result<Vec<Value>> {
-    let mut envelope = crate::api::engine::calibrate(&calibration_envelope_example())?;
-    envelope.result.results_meta.timestamp = None;
-    envelope.result.report.results_meta.timestamp = None;
+    let envelope = crate::api::engine::calibrate(&calibration_envelope_example())?;
     example(&envelope)
 }
 
@@ -194,7 +189,6 @@ fn build_artifacts() -> Vec<SchemaArtifact> {
     "Canonical typed calibration request and result envelope.",
     title = "Calibration"
 )
-        .with_packager(finstack_quant_valuations_core::schema::package_valuations_schema)
         .with_kind(SchemaKind::Input)
         .with_summary(
             "Build a market from quotes: a calibration plan, flat market data, and any pre-built curves or surfaces.",
@@ -208,7 +202,6 @@ fn build_artifacts() -> Vec<SchemaArtifact> {
     "Canonical typed calibration result envelope.",
     title = "Calibration Result"
 )
-        .with_packager(finstack_quant_valuations_core::schema::package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_summary(
             "The calibrated market snapshot with the plan-level and per-step fit reports.",
@@ -222,7 +215,6 @@ fn build_artifacts() -> Vec<SchemaArtifact> {
     "Structural validation findings and the static step dependency graph.",
     title = "Calibration Validation Report"
 )
-        .with_packager(finstack_quant_valuations_core::schema::package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_summary("Dry-run findings for a calibration envelope; nothing is solved.")
         .with_examples(calibration_validation_report_examples),
@@ -324,5 +316,4 @@ fn component<T: finstack_quant_core::schema::SerdeSchema>(
     description: &'static str,
 ) -> SchemaArtifact {
     SchemaArtifact::new::<T>(relative_path, id, title, description)
-        .with_packager(finstack_quant_valuations_core::schema::package_valuations_schema)
 }

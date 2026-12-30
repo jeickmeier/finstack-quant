@@ -70,6 +70,18 @@ def _state() -> dict[str, object]:
     return json.loads(market.to_json())
 
 
+def test_failed_condition_preserves_the_replayable_curve() -> None:
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2025-01-02", 0.04, "act_365f"))
+    original = market.to_json()
+    with pytest.raises(ValueError, match="on or after source base date"):
+        market.condition("2025-01-01")
+    assert market.to_json() == original
+    horizon = MarketContext.from_json(market.to_json()).condition("2025-07-02")
+    restored = MarketContext.from_json(horizon.to_json())
+    # One ACT/365F year at 4% continuously compounded from the new anchor.
+    assert restored.get_discount("USD-OIS").df(1.0) == pytest.approx(0.9607894391523232, abs=1e-14)
+
+
 def test_from_json_is_the_strict_persisted_state_load() -> None:
     """Twin of the ``market re-ingestion`` tests in ``tests/facade/calibration_errors.test.mjs``."""
     state = _state()
@@ -89,6 +101,7 @@ def test_from_json_rejects_nesting_beyond_the_canonical_depth_limit() -> None:
         MarketContext.from_json(json.dumps(state))
     assert isinstance(excinfo.value, ContractValidationError)
     assert isinstance(excinfo.value, ValueError)
+    assert excinfo.value.code == "limit_exceeded"
     assert excinfo.value.report is None
 
 
@@ -101,8 +114,11 @@ def test_from_json_requires_an_explicit_supported_schema_version() -> None:
     ):
         with pytest.raises(ContractValidationError) as excinfo:
             MarketContext.from_json(json.dumps(state))
+        assert excinfo.value.code == "report"
         assert excinfo.value.report is not None
-        assert [(item["code"], item["pointer"]) for item in excinfo.value.report] == [(code, "/schema_version")]
+        assert [(item["code"], item["pointer"]) for item in excinfo.value.report["diagnostics"]] == [
+            (code, "/schema_version")
+        ]
 
 
 @pytest.mark.parametrize(
@@ -116,7 +132,7 @@ def test_from_json_reports_malformed_and_unknown_state_as_contract_errors(payloa
     with pytest.raises(ContractValidationError) as excinfo:
         MarketContext.from_json(payload)
     assert excinfo.value.report is not None
-    assert [item["code"] for item in excinfo.value.report] == [code]
+    assert [item["code"] for item in excinfo.value.report["diagnostics"]] == [code]
 
 
 def test_replacing_overnight_source_preserves_and_refreshes_projection() -> None:

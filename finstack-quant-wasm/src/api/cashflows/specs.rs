@@ -185,7 +185,7 @@ pub fn floating_rate_spec_overnight_fixings(
         )
         .and_then(|fixings| fixings.to_table())
         .map_err(to_js_err)?;
-    to_js_value(&table)
+    crate::utils::to_js_table_numeric(&table)
 }
 
 // --- Validation ------------------------------------------------------------------

@@ -273,36 +273,31 @@ impl ReplayTemplate {
             .redemption_step
             .and_then(|step| self.step_dates.get(step).copied().flatten());
         for claim in &self.static_accruals {
+            let start = claim.accrual.get_start();
+            let end = claim.accrual.get_end();
             let settlement_date = if claim.pik {
-                redemption_date.map_or(claim.end, |redemption| claim.end.min(redemption))
+                redemption_date.map_or(end, |redemption| end.min(redemption))
             } else {
                 claim.payment
             };
-            if date <= claim.start || date >= settlement_date {
+            if date <= start || date >= settlement_date {
                 continue;
             }
-            let elapsed_end = date.min(claim.end);
-            let ratio = if claim.day_count == DayCount::Act365L {
-                // Preserve the emitted coupon's contractual leap denominator.
+            let elapsed_end = date.min(end);
+            let ratio = if claim.accrual.get_day_count() == DayCount::OneOne {
+                // A 1/1 coupon earns pro rata by actual days.
                 safe_accrual_ratio(
-                    (elapsed_end - claim.start).whole_days() as f64,
-                    (claim.end - claim.start).whole_days() as f64,
+                    (elapsed_end - start).whole_days() as f64,
+                    (end - start).whole_days() as f64,
                 )
             } else {
-                let mut elapsed_context = claim.day_count_context;
-                elapsed_context.end_is_termination_date = elapsed_context
-                    .end_is_termination_date
-                    .map(|terminal| terminal && elapsed_end == claim.end);
-                let elapsed =
-                    claim
-                        .day_count
-                        .year_fraction(claim.start, elapsed_end, elapsed_context)?;
-                let total = claim.day_count.year_fraction(
-                    claim.start,
-                    claim.end,
-                    claim.day_count_context,
-                )?;
-                safe_accrual_ratio(elapsed, total)
+                // Retain the emitted coupon's complete nominal grid, calendar,
+                // business-day basis and full-period leap denominator.
+                let elapsed = claim
+                    .accrual
+                    .subperiod(start, elapsed_end)?
+                    .year_fraction()?;
+                safe_accrual_ratio(elapsed, claim.accrual.year_fraction()?)
             };
             let amount = claim.amount * ratio;
             if claim.pik {

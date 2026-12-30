@@ -100,26 +100,13 @@ impl IntoJsError for finstack_quant_scenarios::Error {
 /// materialization errors do.
 impl IntoJsError for finstack_quant_core::contract::ContractError {
     fn js_kind(&self) -> &'static str {
-        match self {
-            Self::Core(error) => error.js_kind(),
-            _ => "validation",
-        }
+        self.kind().as_str()
     }
     fn js_message(&self) -> String {
-        match self {
-            Self::Core(error) => error.js_message(),
-            other => other.to_string(),
-        }
+        finstack_quant_core::format_chain(self)
     }
     fn js_code(&self) -> Option<&'static str> {
-        match self {
-            Self::UnsupportedVersion { .. } => Some("unsupported_version"),
-            Self::MissingVersion { .. } => Some("missing_version"),
-            Self::MalformedSchema { .. } => Some("malformed_schema"),
-            Self::LimitExceeded { .. } => Some("limit_exceeded"),
-            Self::Report(_) => Some("report"),
-            _ => None,
-        }
+        self.code()
     }
 }
 

@@ -188,9 +188,22 @@ pub fn stub_short_front() -> crate::dates::StubKind {
 ///
 /// # Errors
 ///
-/// Returns [`crate::Error::Validation`] if `json` is malformed or does not
-/// match `T`'s wire schema.
+/// Rejects duplicate keys, integers outside i64::MIN through u64::MAX,
+/// documents exceeding the default loader limits and invalid typed input.
 pub fn parse_json<T: serde::de::DeserializeOwned>(json: &str, context: &str) -> crate::Result<T> {
+    let limits = crate::contract::LoadLimits::default();
+    // Validate the original tokens, then preserve declaration order for typed maps.
+    crate::contract::check_json_collections(json.as_bytes(), &limits, &[]).map_err(|error| {
+        let detail = match &error {
+            crate::contract::ContractError::Report(report) => report
+                .get_diagnostics()
+                .first()
+                .map(|finding| finding.message.clone()),
+            _ => None,
+        }
+        .unwrap_or_else(|| error.to_string());
+        crate::Error::Validation(format!("{context}: {detail}"))
+    })?;
     serde_json::from_str(json).map_err(|e| crate::Error::Validation(format!("{context}: {e}")))
 }
 

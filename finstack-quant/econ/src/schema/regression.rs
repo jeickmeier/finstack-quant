@@ -4,9 +4,9 @@
 use std::sync::OnceLock;
 
 use crate::{
-    Covariance, FoldRow, FoldsSpec, LinearFit, LinearSpec, LogitSpec, MixedEffectsSpec,
-    MixedObservation, PcaFit, PcaSpec, PenalizedSpec, PenaltyModel, PredictMixedSpec,
-    PredictPenalizedSpec, QuantileFit, QuantileSpec, RobustFit, RobustSpec, mixed_effects,
+    Covariance, FoldRow, FoldsSpec, LinearFit, LinearSpec, LogitSpec, MixedEffectsFit,
+    MixedEffectsSpec, MixedObservation, PcaFit, PcaSpec, PenalizedSpec, PenaltyModel,
+    PredictMixedSpec, PredictPenalizedSpec, QuantileFit, QuantileSpec, RobustFit, RobustSpec,
 };
 use finstack_quant_core::Result;
 
@@ -88,7 +88,7 @@ pub(super) fn pca_spec() -> PcaSpec {
 
 pub(super) fn pca_fit() -> Result<PcaFit> {
     // Unequal variances on orthogonal axes give an exactly representable
-    // loading vector even after the schema publisher rounds the example.
+    // loading vector in the published example.
     crate::pca(&[-2., 0., 2., 0., 0., -1., 0., 1.], &pca_spec())
 }
 
@@ -153,9 +153,19 @@ pub(crate) fn mixed_effects_example() -> MixedEffectsSpec {
     }
 }
 
+/// Exact balanced one-way REML example for the four observations above.
+/// The issuer means are 2 and 6. Between- and within-issuer mean squares
+/// are 16 and 2, giving variance components 7 and 2 for groups of size 2.
+/// The resulting shrinkage is 7/8 on deviations of -2 and +2.
+pub(super) fn mixed_fit_example() -> Result<MixedEffectsFit> {
+    serde_json::from_str(include_str!("published/mixed_effects_fit.json")).map_err(|e| {
+        finstack_quant_core::Error::Internal(format!("mixed_effects_fit example: {e}"))
+    })
+}
+
 pub(crate) fn predict_mixed_example() -> Result<PredictMixedSpec> {
     Ok(PredictMixedSpec {
-        fit: mixed_effects(&mixed_effects_example())?,
+        fit: mixed_fit_example()?,
         names: vec![],
         issuer: "A".into(),
         sector: "Food".into(),

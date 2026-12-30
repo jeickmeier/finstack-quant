@@ -590,7 +590,6 @@ def call_attribute_portfolio_pnl_with_a_config_and_its_dict() -> None:
                 "ingest_scale": {"overrides": {}},
                 "output_scale": {"overrides": {"JPY": 0}},
             },
-            "tolerances": {"generic_epsilon": 1e-10},
         },
     )
     assert with_object.total_pnl.amount == with_dict.total_pnl.amount == 0

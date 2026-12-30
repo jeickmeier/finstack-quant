@@ -507,7 +507,7 @@ fn the_bundled_template_grades_a_borrower() {
     assert!(report.forecast);
 
     let table = report.to_factors_table().expect("table");
-    assert_eq!(table.row_count, 5);
-    assert_eq!(report.to_groups_table().expect("table").row_count, 2);
-    assert_eq!(report.to_table().expect("table").row_count, 1);
+    assert_eq!(table.get_row_count(), 5);
+    assert_eq!(report.to_groups_table().expect("table").get_row_count(), 2);
+    assert_eq!(report.to_table().expect("table").get_row_count(), 1);
 }

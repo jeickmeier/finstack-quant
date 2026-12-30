@@ -9,10 +9,10 @@ use crate::{
     AdfRegression, Alternative, ArchLmSpec, DccEvaluationSpec, DccSpec, DeflatedSharpeSpec,
     DistributionFamily, DistributionSpec, EngleGrangerSpec, EventAsset, EventStudySpec,
     FamaMacBethSpec, ForwardReturns, ForwardSpec, GarchFit, GarchSpec, HacKernel, HalfLifeSpec,
-    JohansenSpec, JohansenTest, JointMetricSpec, JointMetricTest, KpssRegression, KpssSpec,
-    MetricValues, PValueAdjustment, PredictiveSpec, ReturnRelease, ReversionSpec, RiskModel,
-    RiskReplaySpec, RiskSpec, RollingSpec, SelectionSpec, SelectionTest, SignalRelease, SignalSpec,
-    SpreadStudy, SpreadStudySpec, VolatilitySpec, WaldSpec, checks::map_core_numeric,
+    JohansenSpec, JointMetricSpec, JointMetricTest, KpssRegression, KpssSpec, MetricValues,
+    PValueAdjustment, PredictiveSpec, ReturnRelease, ReversionSpec, RiskModel, RiskReplaySpec,
+    RiskSpec, RollingSpec, SelectionSpec, SelectionTest, SignalRelease, SignalSpec, SpreadStudy,
+    SpreadStudySpec, VolatilitySpec, WaldSpec, checks::map_core_numeric,
 };
 use finstack_quant_core::{Result, math::summation::neumaier_sum};
 
@@ -155,15 +155,6 @@ pub(super) fn johansen_spec() -> JohansenSpec {
         lags: 2,
         regression: AdfRegression::Constant,
     }
-}
-
-pub(super) fn johansen_test() -> Result<JohansenTest> {
-    let levels: Vec<_> = LEG_A
-        .into_iter()
-        .zip(LEG_B)
-        .flat_map(|(a, b)| [a, b])
-        .collect();
-    crate::johansen(&levels, &johansen_spec())
 }
 
 pub(super) fn reversion_spec() -> ReversionSpec {

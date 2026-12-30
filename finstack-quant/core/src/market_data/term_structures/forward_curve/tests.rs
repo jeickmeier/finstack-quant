@@ -269,7 +269,7 @@ fn rate_change_table_reports_both_rates_and_the_basis_in_bp() {
         .expect("table");
     let column = |name: &str| {
         table
-            .columns
+            .get_columns()
             .iter()
             .find(|c| c.name == name)
             .map(|c| c.data.clone())

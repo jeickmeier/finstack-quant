@@ -145,7 +145,7 @@ fn inflation_preflight_rejects_invalid_observation_lag() {
             extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Flat,
             notional: 1.0,
             method: Default::default(),
-            interpolation: Default::default(),
+            interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         }),
     };
 
@@ -195,7 +195,7 @@ fn inflation_preflight_rejects_day_based_observation_lag() {
             extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Flat,
             notional: 1.0,
             method: Default::default(),
-            interpolation: Default::default(),
+            interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         }),
     };
 
@@ -293,8 +293,7 @@ fn base_correlation_preflight_rejects_invalid_attachment_detachment() {
             .expect("base correlation curve"),
     );
     let index_data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(std::sync::Arc::clone(&hazard))
         .base_correlation_curve(std::sync::Arc::clone(&base_corr))
         .build()
@@ -435,8 +434,7 @@ fn base_correlation_preflight_rejects_non_monotone_tranche_points() {
     let hazard_clone = hazard.as_ref().clone();
     let base_corr_clone = base_corr.as_ref().clone();
     let index_data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(hazard)
         .base_correlation_curve(base_corr)
         .build()
@@ -501,8 +499,19 @@ fn base_correlation_preflight_rejects_non_monotone_tranche_points() {
 fn inflation_preflight_requires_release_facts_for_unobserved_anchors() {
     let base_date = base_date();
     let discount = usd_discount_curve(base_date);
-    let index = InflationIndex::new("USD-CPI", vec![], Currency::USD, base_date)
-        .expect("empty explicitly selected snapshot");
+    let index = InflationIndex::new(
+        "USD-CPI",
+        vec![],
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ),
+        base_date,
+    )
+    .expect("empty explicitly selected snapshot");
 
     let source_market = MarketContext::new()
         .insert(discount)
@@ -538,7 +547,7 @@ fn inflation_preflight_requires_release_facts_for_unobserved_anchors() {
             extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Flat,
             notional: 1.0,
             method: Default::default(),
-            interpolation: Default::default(),
+            interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         }),
     };
 
@@ -565,7 +574,7 @@ fn forward_preflight_requires_quotes() {
             base_date,
             index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
             discount_curve_id: "USD-OIS".into(),
-            interpolation: Default::default(),
+            interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
             extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
             conventions: Default::default(),
         }),

@@ -781,3 +781,38 @@ fn one_node_grid_without_the_mark_is_still_refused_off_its_node() {
         serde_json::from_value(serde_json::to_value(&flat).unwrap()).unwrap();
     assert_eq!(get_surface_vol(&restored, 0.75, 100.0).unwrap(), 0.25);
 }
+
+#[test]
+fn native_sigma_shock_precedes_total_variance_interpolation() {
+    use finstack_quant_models::volatility::get_surface_vol;
+
+    // CORE-MARKET-14. Independent Decimal reference for total variances
+    // 0.01/0.18 and, after a one-point sigma shock, 0.0121/0.1922.
+    let surface = VolSurface::from_grid(
+        "TV-SHOCK",
+        &[1.0, 2.0],
+        &[100.0],
+        &[0.1, 0.3],
+        VolGridOpts {
+            interpolation_mode: VolInterpolationMode::TotalVariance,
+            ..black_vol_opts()
+        },
+        None,
+    )
+    .unwrap();
+    let shocked = surface
+        .apply_bump(BumpSpec {
+            mode: BumpMode::Additive,
+            units: BumpUnits::Fraction,
+            value: 0.01,
+            bump_type: BumpType::Parallel,
+        })
+        .unwrap();
+    for (source, expected) in [
+        (&surface, 0.2516611478423583),
+        (&shocked, 0.26095976701399776),
+    ] {
+        let sigma = get_surface_vol(source, 1.5, 100.0).unwrap();
+        assert!((sigma - expected).abs() < 1e-14);
+    }
+}

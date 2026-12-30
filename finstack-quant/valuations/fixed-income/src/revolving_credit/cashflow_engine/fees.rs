@@ -3,7 +3,6 @@
 use super::super::types::RevolvingCredit;
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
-use finstack_quant_core::config::{RoundingContext, ZeroKind};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 
@@ -115,7 +114,6 @@ impl FeeAccrual {
         flows: &mut Vec<CashFlow>,
         payment_date: Date,
         accrual: f64,
-        rc: &RoundingContext,
     ) -> finstack_quant_core::Result<()> {
         let avg = |weighted: f64| (accrual > 0.0 && weighted > 0.0).then(|| weighted / accrual);
         for (amount, kind, rate) in [
@@ -137,7 +135,7 @@ impl FeeAccrual {
                 avg(self.weighted_fronting),
             ),
         ] {
-            if !rc.is_effectively_zero(amount.amount(), ZeroKind::Money(amount.currency())) {
+            if !amount.amount_decimal().is_zero() {
                 flows.push(
                     CashFlowParams::new(payment_date, None, amount, kind, accrual, rate).build()?,
                 );

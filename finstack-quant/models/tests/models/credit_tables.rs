@@ -21,7 +21,11 @@ use finstack_quant_models::credit::scoring::{AltmanZScoreInput, ScoringZone, alt
 use finstack_quant_models::credit::{DynamicRecoverySpec, EndogenousHazardSpec, MertonModel};
 
 fn names(table: &TableEnvelope) -> Vec<&str> {
-    table.columns.iter().map(|c| c.name.as_str()).collect()
+    table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect()
 }
 
 fn data<'a>(table: &'a TableEnvelope, name: &str) -> &'a TableColumnData {
@@ -77,7 +81,7 @@ fn master_scale_tables_export_grades_and_mapped_pds() {
     let scale = three_grade_scale();
     let table = scale.to_table().expect("scale table");
     assert_eq!(names(&table), ["label", "upper_pd", "central_pd"]);
-    assert_eq!(table.row_count, 3);
+    assert_eq!(table.get_row_count(), 3);
     assert_eq!(*data(&table, "label"), nstr(&["A", "B", "C"]));
     assert_eq!(*data(&table, "upper_pd"), nf64(&[0.01, 0.10, 1.0]));
     assert_eq!(*data(&table, "central_pd"), nf64(&[0.005, 0.04, 0.30]));
@@ -97,7 +101,7 @@ fn master_scale_tables_export_grades_and_mapped_pds() {
     assert_eq!(*data(&rows, "central_pd"), nf64(&[0.30, 0.005, 0.04]));
 
     let single = mapped[2].to_table().expect("single row");
-    assert_eq!(single.row_count, 1);
+    assert_eq!(single.get_row_count(), 1);
     assert_eq!(*data(&single, "grade"), nstr(&["B"]));
 }
 
@@ -226,7 +230,7 @@ fn merton_tables_export_parameters_and_long_format_paths() {
         .expect("simulated paths");
     let table = paths.to_table().expect("paths table");
     assert_eq!(names(&table), ["path", "time", "asset_value"]);
-    assert_eq!(table.row_count, 8);
+    assert_eq!(table.get_row_count(), 8);
     assert_eq!(
         *data(&table, "path"),
         TableColumnData::Int64(vec![0, 0, 0, 0, 1, 1, 1, 1])
@@ -449,7 +453,7 @@ fn migration_tables_are_labelled_square_matrices() {
     let matrix = TransitionMatrix::new(three_state_scale(), &data_rows, 1.0).expect("matrix");
     let table = matrix.to_table().expect("transition table");
     assert_eq!(names(&table), ["from_state", "A", "B", "D"]);
-    assert_eq!(table.row_count, 3);
+    assert_eq!(table.get_row_count(), 3);
     assert_eq!(
         *data(&table, "from_state"),
         TableColumnData::String(vec!["A".into(), "B".into(), "D".into()])

@@ -59,10 +59,10 @@ fn payoff_sees_the_full_qe_cell_variance_in_plain_paired_and_captured_paths() {
         for (index, (&z, expected)) in shocks.iter().zip(cells).enumerate() {
             let interval = StepInterval {
                 index,
-                t: grid.time(index),
-                dt: grid.dt(index),
+                t: grid.get_time(index).unwrap(),
+                dt: grid.get_dt(index).unwrap(),
             };
-            let mut node = PathState::new(index + 1, grid.time(index + 1));
+            let mut node = PathState::new(index + 1, grid.get_time(index + 1).unwrap());
             scheme
                 .step_at_with_state(interval, &process, &mut state, &z, &mut [], &mut node)
                 .unwrap();
@@ -526,8 +526,8 @@ fn prepared_qe_heston_step_at_matches_direct_bits_and_invalidates_on_change() {
         for (index, &z) in shocks.iter().enumerate() {
             let iv = StepInterval {
                 index,
-                t: grid.time(index),
-                dt: grid.dt(index),
+                t: grid.get_time(index).unwrap(),
+                dt: grid.get_dt(index).unwrap(),
             };
             prepared
                 .step_at(iv, proc_ref, &mut x_prep, &z, &mut [])
@@ -544,8 +544,8 @@ fn prepared_qe_heston_step_at_matches_direct_bits_and_invalidates_on_change() {
     prepared.prepare(&proc_a, &grid);
     let iv0 = StepInterval {
         index: 0,
-        t: grid.time(0),
-        dt: grid.dt(0),
+        t: grid.get_time(0).unwrap(),
+        dt: grid.get_dt(0).unwrap(),
     };
 
     // 1. Different HestonProcess and with_drift_schedule must invalidate cache.

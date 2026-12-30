@@ -885,7 +885,13 @@ mod tests {
                             available_on: date!(2025 - 02 - 15),
                         },
                     ],
-                    Currency::USD,
+                    finstack_quant_core::market_data::scalars::InflationSeries::new(
+                        "US-CPI-U",
+                        "fixture=100",
+                        false,
+                        Currency::USD,
+                        "first",
+                    ),
                     date!(2025 - 02 - 15),
                 )
                 .unwrap(),

@@ -115,6 +115,13 @@ const swap = (quote) =>
     .maturity('2026-01-01')
     .fixedRate(quote)
     .inflationIndexId('US-CPI')
+    .inflationSeries({
+      series_id: 'US-CPI-U',
+      reference_base: 'fixture=100',
+      seasonally_adjusted: false,
+      currency: 'USD',
+      selection: 'first',
+    })
     .discountCurveId('USD-OIS')
     .dayCount(core.DayCount.act365f())
     .side('pay')
@@ -136,6 +143,13 @@ for (const [quote, expected] of [
     market.insert(core.DiscountCurve.flat('USD-OIS', '2025-01-01', 0, 'act_365f'));
     market.insert(
       new core.InflationCurve({
+        series: {
+          series_id: 'US-CPI-U',
+          reference_base: 'fixture=100',
+          seasonally_adjusted: false,
+          currency: 'USD',
+          selection: 'first',
+        },
         id: 'US-CPI',
         baseDate: '2025-01-01',
         knots: [0, 100, 1, 100, 2, 100],
@@ -145,7 +159,18 @@ for (const [quote, expected] of [
       })
     );
     market.insertInflationIndex(
-      new core.InflationIndex('US-CPI', [], 'USD', '2025-01-01').withExpectedReleases([
+      new core.InflationIndex(
+        'US-CPI',
+        [],
+        {
+          series_id: 'US-CPI-U',
+          reference_base: 'fixture=100',
+          seasonally_adjusted: false,
+          currency: 'USD',
+          selection: 'first',
+        },
+        '2025-01-01'
+      ).withExpectedReleases([
         { reference_month: '2026-01-01', expected_release: '2026-02-12', known_on: '2025-01-01' },
       ])
     );

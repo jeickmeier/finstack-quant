@@ -14,7 +14,7 @@ use crate::monte_carlo::process::credit_line::{
 };
 use crate::monte_carlo::traits::{Discretization, StepInterval};
 use crate::rates::hull_white::ou_transition_std_dev;
-use finstack_quant_core::math::linalg::{CorrelationFactor, factor_correlation_matrix};
+use finstack_quant_core::math::linalg::{PsdFactor, factor_correlation_matrix};
 use finstack_quant_core::math::time_grid::TimeGrid;
 
 #[derive(Debug, Clone, Copy)]
@@ -139,7 +139,7 @@ struct PreparedCreditLine {
 pub struct CreditLineDiscretization {
     /// Pivoted Cholesky factor of correlation matrix (if correlation is used), in
     /// original variable order [utilization, rate, credit].
-    cholesky_factor: Option<CorrelationFactor>,
+    cholesky_factor: Option<PsdFactor>,
     /// Per-step precomputed OU, short-rate, and CIR-QE constants populated by
     /// [`Discretization::prepare`].
     prepared: Option<PreparedCreditLine>,
@@ -159,7 +159,7 @@ impl CreditLineDiscretization {
     /// unit diagonal, symmetry or positive-semidefiniteness requirements.
     pub fn new(correlation: Option<&[[f64; 3]; 3]>) -> finstack_quant_core::Result<Self> {
         let cholesky_factor = correlation
-            .map(|matrix| factor_correlation_matrix(matrix.as_flattened(), 3))
+            .map(|matrix| factor_correlation_matrix(matrix.as_flattened(), 3, 1e-10))
             .transpose()?;
 
         Ok(Self {
@@ -226,11 +226,7 @@ impl CreditLineDiscretization {
         };
         let mut correlated = [z_util, z_rate, z_spread];
         if let Some(factor) = &self.cholesky_factor {
-            factor.apply(z, &mut correlated).map_err(|err| {
-                finstack_quant_core::Error::Validation(format!(
-                    "correlating credit-line shocks: {err}"
-                ))
-            })?;
+            factor.apply(z, &mut correlated)?;
         }
         Ok(correlated)
     }
@@ -266,13 +262,14 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
 
     fn prepare(&mut self, process: &CreditLineProcess, time_grid: &TimeGrid) {
         self.prepared = None;
-        if time_grid.num_steps() == 0 {
+        if time_grid.get_num_steps() == 0 {
             return;
         }
-        let steps: finstack_quant_core::Result<Vec<_>> = (0..time_grid.num_steps())
-            .map(|i| {
-                CreditLineStep::compute(process.get_params(), time_grid.time(i), time_grid.dt(i))
-            })
+        let steps: finstack_quant_core::Result<Vec<_>> = time_grid
+            .get_times()
+            .iter()
+            .zip(time_grid.get_dts())
+            .map(|(&t, &dt)| CreditLineStep::compute(process.get_params(), t, dt))
             .collect();
         // An invalid coefficient is reported by the direct step.
         self.prepared = steps.ok().map(|steps| PreparedCreditLine {
@@ -642,7 +639,7 @@ mod tests {
             let mut x_dir = x_prep;
             let mut w_prep = vec![0.0; prepared.work_size(&proc)];
             let mut w_dir = vec![0.0; direct.work_size(&proc)];
-            for i in 0..grid.num_steps() {
+            for i in 0..grid.get_num_steps() {
                 let z = [
                     ((i as f64 + 1.0) * 0.27).sin(),
                     ((i as f64 + 2.0) * 0.41).cos(),
@@ -650,8 +647,8 @@ mod tests {
                 ];
                 let iv = StepInterval {
                     index: i,
-                    t: grid.time(i),
-                    dt: grid.dt(i),
+                    t: grid.get_time(i).unwrap(),
+                    dt: grid.get_dt(i).unwrap(),
                 };
                 prepared
                     .step_at(iv, &proc, &mut x_prep, &z, &mut w_prep)
@@ -669,8 +666,8 @@ mod tests {
                 let mut x_o_dir = x_o_prep;
                 let iv = StepInterval {
                     index: 2,
-                    t: grid.time(2),
-                    dt: grid.dt(2),
+                    t: grid.get_time(2).unwrap(),
+                    dt: grid.get_dt(2).unwrap(),
                 };
                 prepared
                     .step_at(iv, other, &mut x_o_prep, &[0.5, -0.4, 0.3], &mut w_prep)

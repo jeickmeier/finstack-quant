@@ -380,6 +380,6 @@ def test_forecast_seeds_are_exact_and_choices_are_explicit() -> None:
         s.ForecastSpec.from_json(
             json.dumps({"method": "fade_to_target", "params": {"target": 1.0, "shape": "linear", "half_life": 2.0}})
         )
-    with pytest.raises(ValueError, match="more than once"):
+    with pytest.raises(ValueError, match='duplicate JSON object key "rate"'):
         s.ForecastSpec.from_json('{"method": "growth_pct", "params": {"rate": 0.1, "rate": 0.2}}')
     assert s.ForecastSpec.fade_to_target(1.0, "geometric").params["shape"] == "geometric"

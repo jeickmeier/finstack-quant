@@ -94,20 +94,19 @@ impl QeCir {
     }
 
     fn prepare_params(&mut self, params: &CirParams, grid: &TimeGrid) {
-        if grid.num_steps() == 0 {
+        if grid.get_num_steps() == 0 {
             self.prepared_steps.clear();
             self.prepared_params = None;
             return;
         }
-        self.prepared_steps = (0..grid.num_steps())
-            .map(|i| {
-                let t = grid.time(i);
-                let dt = grid.dt(i);
-                PreparedCirStep {
-                    t,
-                    dt,
-                    qe: QeStepConstants::new(params.kappa, params.theta, params.sigma, dt),
-                }
+        self.prepared_steps = grid
+            .get_times()
+            .iter()
+            .zip(grid.get_dts())
+            .map(|(&t, &dt)| PreparedCirStep {
+                t,
+                dt,
+                qe: QeStepConstants::new(params.kappa, params.theta, params.sigma, dt),
             })
             .collect();
         self.prepared_params = Some(PreparedCirParams::from_params(params));
@@ -293,12 +292,12 @@ mod tests {
 
         let mut x_prep = [0.03];
         let mut x_dir = [0.03];
-        for i in 0..grid.num_steps() {
+        for i in 0..grid.get_num_steps() {
             let z = [((i as f64 + 1.0) * 0.43).sin() * 2.0];
             let interval = StepInterval {
                 index: i,
-                t: grid.time(i),
-                dt: grid.dt(i),
+                t: grid.get_time(i).unwrap(),
+                dt: grid.get_dt(i).unwrap(),
             };
             prepared
                 .step_at(interval, &proc_a, &mut x_prep, &z, &mut [])
@@ -314,8 +313,8 @@ mod tests {
         let mut x_b_dir = [0.03];
         let interval = StepInterval {
             index: 0,
-            t: grid.time(0),
-            dt: grid.dt(0),
+            t: grid.get_time(0).unwrap(),
+            dt: grid.get_dt(0).unwrap(),
         };
         prepared
             .step_at(interval, &proc_b, &mut x_b_prep, &[0.7], &mut [])

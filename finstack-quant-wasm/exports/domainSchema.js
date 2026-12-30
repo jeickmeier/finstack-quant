@@ -21,7 +21,7 @@ export function domainSchema(domain) {
     /**
      * Fetch one published JSON Schema of this crate.
      * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-     * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+     * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
      * @returns JSON Schema document.
      * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
      * @facadeType (selector: string, profile?: SchemaProfile) => Record<string, unknown>
@@ -34,9 +34,9 @@ export function domainSchema(domain) {
      * the branch the payload most nearly matches, not at the union.
      * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
      * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-     * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+     * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
      * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
-     * @facadeType (selector: string, payload: string | object) => SchemaValidationFailure[]
+     * @facadeType (selector: string, payload: string | object) => ValidationReport
      */
     validate: (selector, payload) => wasm.domainSchemaValidate(domain, selector, payload),
   };

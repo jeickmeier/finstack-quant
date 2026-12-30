@@ -231,7 +231,7 @@ fn source_names(s: &PreparationSpec) -> Result<Vec<String>> {
 /// let early = prepare_sample(&request)?;
 /// assert_eq!(early.column("price")?[1], None);
 /// assert_eq!(early.retained, [0]);
-/// assert_eq!(prepared_table(&early)?.row_count, 2);
+/// assert_eq!(prepared_table(&early)?.get_row_count(), 2);
 ///
 /// request.as_of = 4;
 /// let later = prepare_sample(&request)?;

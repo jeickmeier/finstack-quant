@@ -12,7 +12,7 @@ use crate::monte_carlo::traits::{
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
-use finstack_quant_core::math::linalg::{CorrelationFactor, factor_correlation_matrix};
+use finstack_quant_core::math::linalg::{CorrelationError, PsdFactor, factor_correlation_matrix};
 use finstack_quant_core::math::stats::OnlineCovariance;
 use finstack_quant_core::money::Money;
 
@@ -58,10 +58,7 @@ pub(crate) fn adaptive_chunk_size(num_paths: usize) -> usize {
 /// Otherwise returns a Cholesky factor of the declared matrix, which the
 /// engine applies to raw independent shocks before each
 /// [`Discretization::step`] call.
-pub(crate) fn build_correlation_factor<P, D>(
-    process: &P,
-    disc: &D,
-) -> Result<Option<CorrelationFactor>>
+pub(crate) fn build_correlation_factor<P, D>(process: &P, disc: &D) -> Result<Option<PsdFactor>>
 where
     P: StochasticProcess,
     D: Discretization<P>,
@@ -73,10 +70,18 @@ where
         return Ok(None);
     };
     let n = process.num_factors();
-    let factor = factor_correlation_matrix(&matrix, n).map_err(|e| {
-        finstack_quant_core::Error::Validation(format!("invalid process correlation matrix: {e}"))
-    })?;
-    Ok(Some(factor))
+    // Process admission permits a residual of 1e-10. A discarded positive
+    // conditional variance of that size would suppress shocks of order 1e-5.
+    // Preserve every innovation whenever the untruncated factor exists.
+    let admitted = factor_correlation_matrix(&matrix, n, 1e-10)?;
+    if (0..n).all(|i| admitted.get_factor()[i * n + i] != 0.0) {
+        return Ok(Some(admitted));
+    }
+    match factor_correlation_matrix(&matrix, n, 0.0) {
+        Ok(full) => Ok(Some(full)),
+        Err(CorrelationError::NotPositiveSemiDefinite { .. }) => Ok(Some(admitted)),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Both execution modes materialize the ranges. Native parallel execution
@@ -224,7 +229,7 @@ impl McEngine {
             ));
         }
 
-        if self.config.time_grid.num_steps() == 0 {
+        if self.config.time_grid.get_num_steps() == 0 {
             return Err(finstack_quant_core::Error::Validation(
                 "Monte Carlo time_grid must contain at least one simulation step; \
                  a zero-step grid would simply re-evaluate the payoff at t=0 with no \
@@ -393,7 +398,7 @@ impl McEngine {
         let _span = tracing::info_span!(
             "mc_price",
             num_paths = self.config.num_paths,
-            num_steps = self.config.time_grid.num_steps(),
+            num_steps = self.config.time_grid.get_num_steps(),
             parallel = self.config.use_parallel,
             antithetic = self.config.antithetic,
             chunk_size = ?self.config.chunk_size,
@@ -498,7 +503,7 @@ impl McEngine {
                 && !crate::capture::streaming(),
             antithetic: self.config.antithetic,
             chunk_size: self.effective_chunk_size(),
-            num_steps: self.config.time_grid.num_steps(),
+            num_steps: self.config.time_grid.get_num_steps(),
         }
     }
 
@@ -585,7 +590,7 @@ impl McEngine {
     pub(crate) fn prepare<R, P, D, F>(
         &self,
         run: &McPricingInputs<'_, R, P, D, F>,
-    ) -> Result<(D, Option<CorrelationFactor>)>
+    ) -> Result<(D, Option<PsdFactor>)>
     where
         R: RandomStream,
         P: StochasticProcess,
@@ -698,7 +703,7 @@ impl McEngine {
     fn run_loops<R, P, D, F, A>(
         &self,
         run: McPricingInputs<'_, R, P, D, F>,
-        (disc, correlation): &(D, Option<CorrelationFactor>),
+        (disc, correlation): &(D, Option<PsdFactor>),
         mut recorder: Option<&mut PathRecorder>,
         init: impl Fn() -> A + Sync,
         observe: impl Fn(&mut A, &F, usize, f64) -> Result<Option<f64>> + Sync,
@@ -882,7 +887,7 @@ impl<'sink> Sink<'sink> {
         'sink: 'a,
     {
         let paired = config.antithetic;
-        let knots = config.time_grid.times().len();
+        let knots = config.time_grid.get_times().len();
         let (rec, remaining): (&PathRecorder, &'a AtomicUsize) = match self {
             Self::Direct(rec, workspace) => {
                 *direct.get_mut() = rec.remaining_bytes().saturating_sub(*workspace);
@@ -1001,7 +1006,7 @@ pub(crate) struct PathInputs<'a, P, D> {
     /// State at time zero; its length equals `process.dim()`.
     pub(crate) initial_state: &'a [f64],
     /// Engine-applied shock correlation, if any.
-    pub(crate) correlation: Option<&'a CorrelationFactor>,
+    pub(crate) correlation: Option<&'a PsdFactor>,
     /// Currency of the payoff amounts.
     pub(crate) currency: Currency,
     /// Scalar present-value factor applied to every path.

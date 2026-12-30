@@ -1,8 +1,8 @@
 # CORE-NUMERICS-18: Finite-period Sobol points and prefix hash scrambling
 
 - Decision status: **Accepted — complete Sobol package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent table/prefix/midpoint references and read-only sequence/state/caller reviews were completed on 2026-11-08; these do not certify production execution or a randomized-QMC estimator.
+- Implementation status: **Reviewed 2026-12-30**. The direction numbers for dimensions 2–40 were compared against the full published Joe–Kuo table. Replicate dispersion is a descriptive statistic, separate from an estimator confidence interval. [Implementation and checks](../../../../finstack-quant/core/tests/data/README_sobol.md).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent table/prefix/midpoint references and read-only sequence/state/caller reviews were completed on 2026-11-08; these do not certify production execution or a randomized-QMC estimator.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -11,9 +11,7 @@
 
 ## Accepted decision: finite-period Sobol points and prefix hash scrambling
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller reconciliation and independent numerical/statistical/financial qualification
-remain pending; source-observed behavior is retained below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Keep one fixed finite Sobol profile and identify its actual table.**
    Retain dimensions 1..40 and 32-bit directions, including the conventional
@@ -240,10 +238,10 @@ Unscrambled and seeded-scrambled modes are implemented. [PCG](pseudorandom-and-b
   review. Subset agreement and recorded provenance do not certify every upstream
   byte or production execution.
 - Read-only mathematical/state/caller reviews checked the complete proposal.
-  [Model adapter](../../../../finstack-quant/models/src/monte_carlo/rng/sobol.rs),
+  [Model adapter](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/monte_carlo/rng/sobol.rs),
   [scalar trait](../../../../finstack-quant/models/src/monte_carlo/traits.rs),
   [generic-engine rejection](../../../../finstack-quant/models/src/monte_carlo/engine/pricing.rs)
-  and [dedicated driver/private path stream](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs)
+  and [dedicated driver/private path stream](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs)
   identify actual reconciliation work. These are not runtime defect reproductions
   or approval of existing replicate defaults/uncertainty.
 - [Joe–Kuo data and construction](../../../REFERENCES.md#joe-kuo-2008-sobol),
@@ -252,8 +250,3 @@ Unscrambled and seeded-scrambled modes are implemented. [PCG](pseudorandom-and-b
   [first-point/block cautions](../../../REFERENCES.md#owen-2021-sobol-first-point)
   have distinct roles. No cited Owen theorem authenticates this project's hash
   seed law, finite-grid unbiasedness, variance rate or financial estimator.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

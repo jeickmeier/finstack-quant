@@ -8,7 +8,6 @@ use crate::cds::CreditDefaultSwap;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, HolidayCalendar};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::{Error, FxHashMap, Result};
 use std::sync::{Arc, Mutex};
@@ -167,8 +166,6 @@ pub(super) struct PreparedAodPeriod {
     pub(super) t_end: f64,
     pub(super) tau_per_haz: f64,
     pub(super) accrual_bias: f64,
-    pub(super) accrual_period_length_haz: f64,
-    pub(super) tau_remaining: f64,
     pub(super) grid: Arc<PreparedIsdaGrid>,
 }
 
@@ -210,8 +207,6 @@ pub(super) struct FlatPeriodEntry {
     pub(super) t_accrual_start: f64,
     pub(super) tau_per_haz: f64,
     pub(super) accrual_bias: f64,
-    pub(super) accrual_period_length_haz: f64,
-    pub(super) tau_remaining: f64,
 }
 
 pub(super) struct PreparedCdsTopology {
@@ -363,7 +358,7 @@ fn fill_period_boundaries(
         ));
     }
     boundaries.sort_by(f64::total_cmp);
-    boundaries.dedup_by(|a, b| (*a - *b).abs() <= ZERO_TOLERANCE);
+    boundaries.dedup();
     Ok(())
 }
 
@@ -559,8 +554,6 @@ impl IsdaWindowCache {
                     t_accrual_start: 0.0,
                     tau_per_haz: 0.0,
                     accrual_bias: 0.0,
-                    accrual_period_length_haz: 0.0,
-                    tau_remaining: 0.0,
                 });
                 continue;
             }
@@ -591,8 +584,6 @@ impl IsdaWindowCache {
                     t_accrual_start: 0.0,
                     tau_per_haz: 0.0,
                     accrual_bias: 0.0,
-                    accrual_period_length_haz: 0.0,
-                    tau_remaining: 0.0,
                 });
                 continue;
             }
@@ -622,8 +613,6 @@ impl IsdaWindowCache {
                     t_accrual_start,
                     tau_per_haz,
                     accrual_bias,
-                    accrual_period_length_haz,
-                    tau_remaining,
                 });
                 continue;
             }
@@ -679,8 +668,6 @@ impl IsdaWindowCache {
                     t_accrual_start,
                     tau_per_haz,
                     accrual_bias,
-                    accrual_period_length_haz,
-                    tau_remaining,
                 });
                 continue;
             }
@@ -714,8 +701,6 @@ impl IsdaWindowCache {
                                 t_end: fp.end_t,
                                 tau_per_haz: fp.tau_per_haz,
                                 accrual_bias: fp.accrual_bias,
-                                accrual_period_length_haz: fp.accrual_period_length_haz,
-                                tau_remaining: fp.tau_remaining,
                                 grid: Arc::new(PreparedIsdaGrid {
                                     boundaries: b,
                                     discounts: GridDiscounts::AllOk(d),
@@ -750,8 +735,6 @@ impl IsdaWindowCache {
                 t_accrual_start,
                 tau_per_haz,
                 accrual_bias,
-                accrual_period_length_haz,
-                tau_remaining,
             });
             if need_fallback_grids || !all_aod_ok {
                 if period_end_t.len() < flat_periods.len() {
@@ -762,8 +745,6 @@ impl IsdaWindowCache {
                     t_end,
                     tau_per_haz,
                     accrual_bias,
-                    accrual_period_length_haz,
-                    tau_remaining,
                     grid,
                 }));
             }

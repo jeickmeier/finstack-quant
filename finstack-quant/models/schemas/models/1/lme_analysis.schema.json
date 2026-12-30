@@ -70,9 +70,9 @@
   "description": "Issuer-side economics of a liability management exercise.",
   "examples": [
     {
-      "cost": 61.5,
-      "discount_capture": 13.5,
-      "discount_capture_fraction": 0.18,
+      "cost": 61.49999999999999,
+      "discount_capture": 13.500000000000007,
+      "discount_capture_fraction": 0.18000000000000005,
       "leverage_impact": {
         "leverage_reduction": 3.75,
         "post_leverage": 1.25,

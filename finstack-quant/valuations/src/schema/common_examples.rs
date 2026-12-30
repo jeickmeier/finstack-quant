@@ -78,8 +78,10 @@ pub(super) fn diagnostic_examples() -> finstack_quant_core::Result<Vec<Value>> {
 /// Canonical `ValidationReport` payloads.
 pub(super) fn validation_report_examples() -> finstack_quant_core::Result<Vec<Value>> {
     Ok(vec![
-        serde_json::json!({"diagnostics": [], "truncated": false}),
+        serde_json::json!({"max_diagnostics": 256, "has_errors": false, "diagnostics": [], "truncated": false}),
         serde_json::json!({
+            "max_diagnostics": 256,
+            "has_errors": true,
             "diagnostics": [{
                 "code": "contract/unknown_field",
                 "message": "unknown field `maturity_date`",
@@ -119,12 +121,10 @@ pub(super) fn valuation_result_examples() -> finstack_quant_core::Result<Vec<Val
         1_012_345.67,
         finstack_quant_core::currency::Currency::USD,
     )?;
-    let meta = finstack_quant_core::config::results_meta(
-        &finstack_quant_core::config::FinstackConfig::default(),
-    );
+    let meta = finstack_quant_core::config::results_meta();
     let result =
         crate::results::ValuationResult::stamped_with_meta("US912828XG33", as_of, value, meta);
-    let value = serde_json::to_value(&result).map_err(|error| {
+    let value = finstack_quant_core::schema::example_value(&result).map_err(|error| {
         finstack_quant_core::Error::Internal(format!("serialize valuation result example: {error}"))
     })?;
     Ok(vec![value])

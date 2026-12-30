@@ -1,8 +1,8 @@
 # CORE-MARKET-05: CDS quote meaning, explicit hazard risk, and recovery changes
 
 - Decision status: **Accepted — complete quote/risk/recovery package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths identified below; quote removal and explicit risk/caller reconciliation remain unimplemented.
-- Validation status: **Source/reference evidence and independent quote/risk/recovery reviews inspected; standalone rational/high-precision expression checks executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not qualify CDS pricing, market fit or risk accuracy.
+- Implementation status: **Reviewed 2026-12-30**. Direct intensity and recovery changes are distinct from quote repricing. The replay request carries the source market, contractual conventions and requested quote action. [Implementation and checks](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/transform.rs).
+- Validation status at the November audit: **Source/reference evidence and independent quote/risk/recovery reviews inspected; standalone rational/high-precision expression checks executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not qualify CDS pricing, market fit or risk accuracy.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -46,8 +46,6 @@ contract removes these implicit substitutions.
 ## Accepted decision: explicit CDS observations, hazard risk and recovery
 
 Accepted on **2026-11-08** after independent quote, risk and recovery review.
-Runtime/caller/host reconciliation and independent production qualification
-remain pending; observed implementation evidence stays separate below.
 
 1. **Keep intensity sources and CDS quotes at their actual owners.** Remove
    HazardCurve::cds_quote_bp, ParInterp, standalone par-tenor/par-spread arrays,
@@ -213,8 +211,7 @@ remain pending; observed implementation evidence stays separate below.
     migration. Existing lossless provenance stays at its owner; no duplicate
     current-quote cache is added. Checked errors must reach callers instead of
     successful unchecked numeric wrappers, missing-as-zero or an approximation
-    warning followed by a different financial calculation. Runtime reconciliation
-    and independent financial qualification remain pending after adoption.
+    warning followed by a different financial calculation.
 
 ## Rationale and alternatives
 
@@ -261,9 +258,9 @@ Owning code: [quote evaluation](../../../../finstack-quant/core/src/market_data/
 | [Hazard quote evaluator](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/curve.rs), [builder](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/builder.rs), [state](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/wire.rs) | Remove cds_quote_bp, par arrays/interpolation and associated defaults; retain canonical intensity/recovery and separately owned lossless provenance. |
 | [Hazard transforms](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/transform.rs), [curve dispatch](../../../../finstack-quant/core/src/market_data/context/curve_storage.rs) | Remove implicit spread/LGD risk, approximate target selection and misleading recovery/price invariance; publish explicit parameter shocks and atomic identity behavior. |
 | [Scenario adapter](../../../../finstack-quant/scenarios/src/adapters/curves.rs), [scenario spec](../../../../finstack-quant/scenarios/src/spec/mod.rs), [hazard replay](../../../../finstack-quant/calibration/src/recalibration/hazard.rs) | Remove FirstOrderShift and inferred dependencies; use exact quote bindings and explicit full replay/recovery operations. |
-| [Quote CS01](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01.rs), [direct hazard01](../../../../finstack-quant/valuations/fixed-income/src/hazard01.rs), [z-spread dispatcher](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01_z_spread.rs) | Distinct risk keys/units; no recipe-missing substitution, near-zero-LGD unit fallback, catch-all down-bump fallback, synthetic zero-anchor hazard bucket or exact finite bucket-sum claim. |
+| [Quote CS01](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01.rs), [direct hazard01](../../../../finstack-quant/valuations/fixed-income/src/hazard01.rs), [z-spread dispatcher](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/core/src/metrics/sensitivities/cs01_z_spread.rs) | Distinct risk keys/units; no recipe-missing substitution, near-zero-LGD unit fallback, catch-all down-bump fallback, synthetic zero-anchor hazard bucket or exact finite bucket-sum claim. |
 | [Core market differences](../../../../finstack-quant/core/src/market_data/diff.rs), [credit attribution cascade](../../../../finstack-quant/attribution/src/credit_cascade.rs) | Stop labeling mixed quote/triangle/intensity results as par-spread differences; supply a matching risk/market basis. |
-| [CDS par spread](../../../../finstack-quant/valuations/credit/src/cds/types.rs), [recovery consistency](../../../../finstack-quant/valuations/credit/src/cds/pricing/helpers.rs), [Recovery01](../../../../finstack-quant/valuations/credit/src/cds/metrics/recovery01.rs) | Keep full instrument quotation and contractual recovery changes distinct from source metadata replacement; preserve each selected valuation/recalibration operation. |
+| [CDS par spread](../../../../finstack-quant/valuations/credit/src/cds/types.rs), [recovery consistency](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/credit/src/cds/pricing/helpers.rs), [Recovery01](../../../../finstack-quant/valuations/credit/src/cds/metrics/recovery01.rs) | Keep full instrument quotation and contractual recovery changes distinct from source metadata replacement; preserve each selected valuation/recalibration operation. |
 | [CDS quote schema](../../../../finstack-quant/calibration/src/quotes/cds.rs), [recipe](../../../../finstack-quant/core/src/market_data/term_structures/hazard_calibration.rs), [Python](../../../../finstack-quant-py/src/bindings/core/market_data/curves/hazard.rs), [WASM](../../../../finstack-quant-wasm/src/api/core/market_hazard.rs) | Preserve quote-form/domain/provenance distinctions; remove obsolete core quote fields/APIs and reconcile strict error/state/host parity. |
 
 The [ISDA CDS Standard Model](https://www.cdsmodel.com/) describes standardized
@@ -313,8 +310,3 @@ Independent qualification must cover:
 - Frozen-intensity versus quote-preserving recovery changes, zero-LGD boundaries,
   contractual Recovery01, stale quote/fit refusal and independent CDS vendor
   repricing under the actual selected financial conventions.
-
-## Follow-up tracking
-
-Pending decisions, implementation reconciliation and validation work are tracked in the
-[core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

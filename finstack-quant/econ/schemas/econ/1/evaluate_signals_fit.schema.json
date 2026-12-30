@@ -671,7 +671,7 @@
               "benchmark": 0.02,
               "delay": 0,
               "entity": "D",
-              "excess": 0.01,
+              "excess": 0.009999999999999998,
               "exit": null,
               "period": 0,
               "total": 0.03,
@@ -688,7 +688,7 @@
                     "information_ratio": null,
                     "kernel": "parzen",
                     "lower": null,
-                    "mean": -0.972727272727,
+                    "mean": -0.9727272727272727,
                     "n_dates": 1,
                     "p_value": null,
                     "reference_df": null,
@@ -704,7 +704,7 @@
                     "information_ratio": null,
                     "kernel": "parzen",
                     "lower": null,
-                    "mean": 0.377272727273,
+                    "mean": 0.37727272727272726,
                     "n_dates": 1,
                     "p_value": null,
                     "reference_df": null,
@@ -719,8 +719,8 @@
                 "dates": [
                   {
                     "coefficients": [
-                      -0.972727272727,
-                      0.377272727273
+                      -0.9727272727272727,
+                      0.37727272727272726
                     ],
                     "eligible": 4,
                     "matched": 4,
@@ -751,15 +751,15 @@
                       2
                     ],
                     "eligible": 4,
-                    "ic": 0.71828016178,
+                    "ic": 0.7182801617801644,
                     "matched": 4,
                     "period": 0,
                     "quantiles": [
                       -0.67,
                       0.045
                     ],
-                    "rank_ic": 0.737864787373,
-                    "spread": 0.715,
+                    "rank_ic": 0.7378647873726218,
+                    "spread": 0.7150000000000001,
                     "unavailable": null
                   }
                 ],
@@ -770,7 +770,7 @@
                   "information_ratio": null,
                   "kernel": "parzen",
                   "lower": null,
-                  "mean": 0.71828016178,
+                  "mean": 0.7182801617801644,
                   "n_dates": 1,
                   "p_value": null,
                   "reference_df": null,
@@ -820,7 +820,7 @@
                   "information_ratio": null,
                   "kernel": "parzen",
                   "lower": null,
-                  "mean": 0.737864787373,
+                  "mean": 0.7378647873726218,
                   "n_dates": 1,
                   "p_value": null,
                   "reference_df": null,
@@ -836,7 +836,7 @@
                   "information_ratio": null,
                   "kernel": "parzen",
                   "lower": null,
-                  "mean": 0.715,
+                  "mean": 0.7150000000000001,
                   "n_dates": 1,
                   "p_value": null,
                   "reference_df": null,
@@ -884,7 +884,7 @@
               "benchmark": 0.0302,
               "delay": 0,
               "entity": "C",
-              "excess": 0.0478,
+              "excess": 0.047799999999999995,
               "exit": null,
               "period": 0,
               "total": 0.078,
@@ -894,7 +894,7 @@
               "benchmark": 0.0302,
               "delay": 0,
               "entity": "D",
-              "excess": 0.041,
+              "excess": 0.040999999999999995,
               "exit": null,
               "period": 0,
               "total": 0.0712,
@@ -911,7 +911,7 @@
                     "information_ratio": null,
                     "kernel": "parzen",
                     "lower": null,
-                    "mean": -1.00485454545,
+                    "mean": -1.0048545454545454,
                     "n_dates": 1,
                     "p_value": null,
                     "reference_df": null,
@@ -927,7 +927,7 @@
                     "information_ratio": null,
                     "kernel": "parzen",
                     "lower": null,
-                    "mean": 0.393045454545,
+                    "mean": 0.39304545454545453,
                     "n_dates": 1,
                     "p_value": null,
                     "reference_df": null,
@@ -942,8 +942,8 @@
                 "dates": [
                   {
                     "coefficients": [
-                      -1.00485454545,
-                      0.393045454545
+                      -1.0048545454545454,
+                      0.39304545454545453
                     ],
                     "eligible": 4,
                     "matched": 4,
@@ -974,14 +974,14 @@
                       2
                     ],
                     "eligible": 4,
-                    "ic": 0.742790254217,
+                    "ic": 0.7427902542166344,
                     "matched": 4,
                     "period": 0,
                     "quantiles": [
                       -0.67845,
-                      0.0444
+                      0.044399999999999995
                     ],
-                    "rank_ic": 0.737864787373,
+                    "rank_ic": 0.7378647873726218,
                     "spread": 0.72285,
                     "unavailable": null
                   }
@@ -993,7 +993,7 @@
                   "information_ratio": null,
                   "kernel": "parzen",
                   "lower": null,
-                  "mean": 0.742790254217,
+                  "mean": 0.7427902542166344,
                   "n_dates": 1,
                   "p_value": null,
                   "reference_df": null,
@@ -1026,7 +1026,7 @@
                     "information_ratio": null,
                     "kernel": "parzen",
                     "lower": null,
-                    "mean": 0.0444,
+                    "mean": 0.044399999999999995,
                     "n_dates": 1,
                     "p_value": null,
                     "reference_df": null,
@@ -1043,7 +1043,7 @@
                   "information_ratio": null,
                   "kernel": "parzen",
                   "lower": null,
-                  "mean": 0.737864787373,
+                  "mean": 0.7378647873726218,
                   "n_dates": 1,
                   "p_value": null,
                   "reference_df": null,

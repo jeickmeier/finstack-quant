@@ -1,0 +1,28 @@
+{
+  "exposures": [
+    0.25
+  ],
+  "feasible": 2,
+  "legs": 3,
+  "lower_bound": 5.656469250115522e-05,
+  "n_obs": 11,
+  "names": [
+    "a",
+    "b",
+    "c"
+  ],
+  "net_units": 0,
+  "predictability": 0.17622251878464334,
+  "spread_std": 1.9402223609466402,
+  "turnover_units": 2,
+  "units": [
+    2,
+    -1,
+    -1
+  ],
+  "weights": [
+    0.5,
+    -0.25,
+    -0.25
+  ]
+}

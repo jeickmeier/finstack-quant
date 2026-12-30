@@ -94,7 +94,7 @@ fn forward_only_envelope(
                     base_date,
                     index_tenor,
                     discount_curve_id: "USD-OIS".into(),
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     conventions: Default::default(),
                 }),
@@ -158,7 +158,7 @@ fn discount_curve_deposit_repricing() {
                 currency,
                 base_date,
                 method: CalibrationMethod::Bootstrap,
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Extend,
                 overnight_projection: None,
                 pricing_forward_id: None,
@@ -270,7 +270,7 @@ fn discount_curve_swap_repricing() {
                 method: CalibrationMethod::GlobalSolve {
                     use_analytical_jacobian: true,
                 },
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Extend,
                 overnight_projection: Some(
                     finstack_quant_core::market_data::term_structures::OvernightProjection {
@@ -391,7 +391,7 @@ fn forward_curve_fra_repricing() {
                     currency,
                     base_date,
                     method: CalibrationMethod::Bootstrap,
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     overnight_projection: None,
                     pricing_forward_id: None,
@@ -407,7 +407,7 @@ fn forward_curve_fra_repricing() {
                     base_date,
                     index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
                     discount_curve_id: CurveId::from("USD-OIS"),
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     conventions: Default::default(),
                 }),
@@ -696,7 +696,7 @@ fn hazard_curve_cds_repricing() {
                     currency,
                     base_date,
                     method: CalibrationMethod::Bootstrap,
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     overnight_projection: None,
                     pricing_forward_id: None,
@@ -917,7 +917,7 @@ fn hazard_curve_step_report_matches_market_built_cds_repricing() {
                     currency,
                     base_date,
                     method: CalibrationMethod::Bootstrap,
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     overnight_projection: None,
                     pricing_forward_id: None,
@@ -1068,7 +1068,7 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
                     currency,
                     base_date,
                     method: CalibrationMethod::Bootstrap,
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     overnight_projection: None,
                     pricing_forward_id: None,
@@ -1263,7 +1263,7 @@ fn inflation_curve_swap_repricing() {
                     currency,
                     base_date,
                     method: CalibrationMethod::Bootstrap,
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     overnight_projection: None,
                     pricing_forward_id: None,
@@ -1288,7 +1288,7 @@ fn inflation_curve_swap_repricing() {
                     extrapolation: ExtrapolationPolicy::Flat,
                     notional: 1.0,
                     method: CalibrationMethod::Bootstrap,
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 }),
             },
         ],
@@ -1326,6 +1326,15 @@ fn inflation_curve_swap_repricing() {
             .maturity(maturity)
             .fixed_rate(Decimal::try_from(rate).expect("valid decimal"))
             .inflation_index_id("USD-CPI".into())
+            .inflation_series(
+                finstack_quant_core::market_data::scalars::InflationSeries::new(
+                    "US-CPI-U",
+                    "fixture=100",
+                    false,
+                    finstack_quant_core::currency::Currency::USD,
+                    "first",
+                ),
+            )
             .discount_curve_id("USD-OIS".into())
             .day_count(conventions.day_count)
             .side(PayReceive::Pay)

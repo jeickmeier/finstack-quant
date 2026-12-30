@@ -14,7 +14,7 @@ type Vector = DVector<f64>;
 pub(super) fn eig(a: Matrix) -> Result<(Vec<f64>, Matrix)> {
     let p = a.nrows();
     let symmetric = &a * 0.5 + a.transpose() * 0.5;
-    let (values, vectors) = symmetric_eigen(symmetric.as_slice(), p)
+    let (values, vectors) = symmetric_eigen(symmetric.as_slice(), p, f64::EPSILON, 1000)
         .map_err(|e| Error::Computation(format!("factor whitening failed: {e}")))?;
     let mut order: Vec<_> = (0..p).collect();
     order.sort_by(|&i, &j| values[j].total_cmp(&values[i]));

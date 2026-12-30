@@ -55,7 +55,7 @@ impl BarrierMonitoring {
                         .all(|steps| steps[0] < steps[1])
             }
         };
-        if !valid || maturity > grid.num_steps() {
+        if !valid || maturity > grid.get_num_steps() {
             return Err(Error::Validation("monitoring schedule requires ordered observations through maturity on the simulation grid".into()));
         }
         Ok(())
@@ -195,7 +195,7 @@ impl BarrierOptionPayoff {
             time_grid,
             monitoring,
         } = params;
-        let times = time_grid.times().to_vec();
+        let times = time_grid.get_times().to_vec();
 
         Self {
             calendar: None,
@@ -601,7 +601,7 @@ impl Payoff for BarrierOptionPayoff {
         self.monitoring
             .validate(self.maturity_step, grid, self.initial_barrier_hit)?;
         if (matches!(self.monitoring, BarrierMonitoring::Continuous { .. }) && self.barrier <= 0.0)
-            || self.times != grid.times()
+            || self.times != grid.get_times()
             || matches!(self.bridge, BarrierBridge::Gbm{ sigma } if !sigma.is_finite() || sigma < 0.0)
             || !self.barrier.is_finite()
             || !self.strike.is_finite()

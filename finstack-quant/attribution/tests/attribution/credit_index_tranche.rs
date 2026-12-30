@@ -104,8 +104,7 @@ fn market(base: Date, hazard: HazardCurve, detachment_correlation: f64) -> Marke
         .build()
         .expect("base correlation");
     let index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(base_correlation))
         .build()

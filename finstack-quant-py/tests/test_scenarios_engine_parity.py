@@ -315,7 +315,7 @@ def test_application_result_preserves_statement_node_order_and_contract() -> Non
     assert duplicate != encoded
     with pytest.raises(ContractValidationError) as raised:
         ApplicationResult.from_json(duplicate)
-    assert raised.value.report[0]["pointer"] == "/id"
+    assert raised.value.report["diagnostics"][0]["pointer"] == "/id"
 
 
 # ---------------------------------------------------------------------------

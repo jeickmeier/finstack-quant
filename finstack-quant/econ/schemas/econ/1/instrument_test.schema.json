@@ -27,8 +27,8 @@
       "law": "chi_squared",
       "n_obs": 8,
       "null": 3.0,
-      "p_value": 0.233118367432,
-      "statistic": 1.42173301744,
+      "p_value": 0.23311836743177308,
+      "statistic": 1.421733017437095,
       "unavailable": null
     }
   ],

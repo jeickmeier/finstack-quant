@@ -430,9 +430,9 @@ Scope: TypeAlias = Literal["per_cohort", "shared"]
 Whether a term's coefficients belong to one cohort or to all of them.
 """
 
-class Search(TypedDict):
+class SearchFixed(TypedDict):
     """
-    Where hyperparameters take their values.
+    Every hyperparameter is given.
     """
 
     kind: Literal["fixed"]
@@ -441,6 +441,11 @@ class Search(TypedDict):
     Value of each hyperparameter, by the key penalties name. Every
     key a penalty names must be present, and no other.
     """
+
+Search: TypeAlias = SearchFixed
+"""
+Where hyperparameters take their values.
+"""
 
 class SideConstant(TypedDict):
     """

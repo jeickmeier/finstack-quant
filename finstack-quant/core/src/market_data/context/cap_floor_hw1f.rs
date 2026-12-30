@@ -62,6 +62,7 @@ pub struct CapFloorHullWhiteModel {
     pub key: CapFloorHullWhiteKey,
     /// Valuation date at which the volatility clock starts.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub base_date: Date,
     /// Mean reversion in inverse model years, finite and positive.
     pub kappa: f64,

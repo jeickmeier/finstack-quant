@@ -384,7 +384,11 @@ impl DcfShockReport {
     /// the baseline currency (named in the `currency` metadata), like the
     /// grid table. Unavailable endpoints retain their requested level and
     /// reason and leave both amount columns empty.
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let mut parameters = Vec::new();
         let mut directions = Vec::new();
         let mut statuses = Vec::new();
@@ -418,9 +422,8 @@ impl DcfShockReport {
                 }
             }
         }
-        TableEnvelope {
-            row_count: parameters.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new("parameter_id", TableColumnData::String(parameters)),
                 TableColumn::new("direction", TableColumnData::String(directions)),
                 TableColumn::new("status", TableColumnData::String(statuses)),
@@ -432,11 +435,11 @@ impl DcfShockReport {
                 TableColumn::new("change", TableColumnData::NullableFloat64(changes)),
                 TableColumn::new("reason", TableColumnData::NullableString(reasons)),
             ],
-            metadata: indexmap::IndexMap::from([(
+            indexmap::IndexMap::from([(
                 "currency".to_owned(),
                 serde_json::Value::String(self.baseline_enterprise_value.currency().to_string()),
             )]),
-        }
+        )
     }
 }
 

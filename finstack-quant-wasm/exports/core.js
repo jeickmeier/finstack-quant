@@ -129,6 +129,7 @@ chain(wasm.MarketContext, [
   'insertDiscountWithProjection',
   'insertFx',
   'insertCreditIndex',
+  'insertCreditIndexState',
   'insertSeries',
   'insertFixing',
   'insertInflationIndex',
@@ -154,7 +155,6 @@ chain(wasm.ScheduleBuilder, [
  * ```
  */
 export const core = {
-  toleranceConfigNew: wasm.toleranceConfigNew,
   ratingLevelTryNew: wasm.ratingLevelTryNew,
   scorecardScaleTryNew: wasm.scorecardScaleTryNew,
   scorecardScaleClassify: wasm.scorecardScaleClassify,

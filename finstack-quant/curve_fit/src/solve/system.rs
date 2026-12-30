@@ -184,13 +184,37 @@ impl<'a> System<'a> {
         };
         let mut matrix = vec![0.0; width * width];
         for row in 0..width {
-            for column in 0..width {
+            for column in 0..=row {
                 let index = row * width + column;
-                matrix[index] = scaled(row, column, gram[index] + self.penalty[index]);
+                // Under unit robustness weights D A D has unit diagonal by
+                // construction. Reciprocal rounding must not break pivot ties.
+                let mut value = if row == column && robust.is_none() {
+                    1.0
+                } else {
+                    scaled(row, column, gram[index] + self.penalty[index])
+                };
+                // At unit weights, unpenalized columns are unit vectors.
+                // Near collinearity recover their cosine from their distance
+                // before rounding, rather than subtracting rounded moments.
+                if robust.is_none()
+                    && row != column
+                    && value.is_finite()
+                    && value.abs() >= 1.0 - f64::EPSILON.sqrt()
+                    && self.penalty[row * width + row] == 0.0
+                    && self.penalty[column * width + column] == 0.0
+                {
+                    value = self.column_cosine(row, column, value.signum());
+                }
+                matrix[index] = value;
+                matrix[column * width + row] = value;
             }
         }
         // Core chooses the elimination order and leaves the factor in it.
-        let pivoted = match cholesky_pivoted(&matrix, width) {
+        // Preserve the largest stopped diagonal as the diagnostic when an
+        // entire residual block is at roundoff. Never discard a pivot the
+        // problem's own identification threshold would accept.
+        let cutoff = (2.0 * width as f64 * f64::EPSILON).min(self.min_pivot.next_down());
+        let pivoted = match cholesky_pivoted(&matrix, width, cutoff) {
             Ok(pivoted) => pivoted,
             Err(CholeskyError::NotPositiveDefinite { diag, .. }) => {
                 return Ok(Solve::Unidentified { pivot: diag });
@@ -211,11 +235,12 @@ impl<'a> System<'a> {
         let mut ordered_gram = vec![0.0; width * width];
         for (row, from_row) in order.iter().enumerate() {
             for (column, from_column) in order.iter().enumerate() {
-                ordered_gram[row * width + column] = scaled(
-                    *from_row,
-                    *from_column,
-                    gram[from_row * width + from_column],
-                );
+                let index = from_row * width + from_column;
+                ordered_gram[row * width + column] = if self.penalty[index] == 0.0 {
+                    matrix[index]
+                } else {
+                    scaled(*from_row, *from_column, gram[index])
+                };
             }
         }
         let ordered_moment: Vec<f64> = order
@@ -236,6 +261,30 @@ impl<'a> System<'a> {
             order,
             scaling: self.scaling.clone(),
         }))
+    }
+
+    /// For normalized, unpenalized columns u and v, u'v = s (1 - ||u - s v||² / 2)
+    /// where s is the sign of their inner product.
+    fn column_cosine(&self, i: usize, j: usize, sign: f64) -> f64 {
+        let mut squared = 0.;
+        for block in &self.blocks {
+            let left = block.columns.iter().position(|&c| c == i);
+            let right = block.columns.iter().position(|&c| c == j);
+            if left.is_none() && right.is_none() {
+                continue;
+            }
+            for (row, weight) in block
+                .design
+                .chunks_exact(block.columns.len())
+                .zip(block.weights)
+            {
+                let u = left.map_or(0., |c| row[c] * self.scaling[i]);
+                let v = right.map_or(0., |c| row[c] * self.scaling[j]);
+                let difference = u - sign * v;
+                squared += weight * difference * difference;
+            }
+        }
+        sign * (1. - 0.5 * squared)
     }
 
     /// The diagonal of `H' W H`, the data part of the matrix at unit
@@ -652,10 +701,8 @@ mod tests {
 
     #[test]
     fn at_the_lowest_threshold_a_spec_may_set_a_singular_system_is_still_an_outcome() {
-        // The threshold of the spec lies in `(0, 1)`. Below it stands the
-        // floor of core's factorization, which ends the elimination at a
-        // pivot whose root its solve would reject: such a system is reported
-        // by its rank and never reaches the solve as a failed call.
+        // Exact duplicate columns remain unidentified even when the
+        // specification accepts every positive representable normal pivot.
         let lowest = f64::MIN_POSITIVE;
         let x = [0.0, 1.0, 2.0, 3.0];
         let design: Vec<f64> = x.iter().flat_map(|x| [*x + 1.0, *x + 1.0]).collect();

@@ -92,11 +92,11 @@ fn retained_diagnostics_stop_at_the_limit() {
     // A load reports one decode failure: retained within the limit, and
     // dropped with the truncation flag set when the limit is below it.
     let within = report(1);
-    assert_eq!(within.diagnostics.len(), 1);
-    assert!(!within.truncated);
+    assert_eq!(within.get_diagnostics().len(), 1);
+    assert!(!within.truncated());
     let beyond = report(0);
-    assert!(beyond.diagnostics.is_empty());
-    assert!(beyond.truncated);
+    assert!(beyond.get_diagnostics().is_empty());
+    assert!(beyond.truncated());
     assert!(beyond.has_errors());
 }
 
@@ -118,7 +118,7 @@ fn schema_version_is_the_exact_integer_one() {
             panic!("{wrong_token}: expected a report, got {error:?}");
         };
         assert_eq!(
-            report.diagnostics[0].pointer.as_deref(),
+            report.get_diagnostics()[0].pointer.as_deref(),
             Some("/schema_version")
         );
     }
@@ -130,9 +130,9 @@ fn schema_version_is_the_exact_integer_one() {
         let ContractError::Report(report) = &error else {
             panic!("expected a report, got {error:?}");
         };
-        assert_eq!(report.diagnostics[0].code, code);
+        assert_eq!(report.get_diagnostics()[0].code, code);
         assert_eq!(
-            report.diagnostics[0].pointer.as_deref(),
+            report.get_diagnostics()[0].pointer.as_deref(),
             Some("/schema_version")
         );
     }
@@ -143,8 +143,8 @@ fn duplicate_keys_unknown_fields_and_inexact_numbers_are_rejected() {
     let text = document().to_string();
     let first_code = |text: &str| match FinancialModelSpec::from_json(text) {
         Err(ContractError::Report(report)) => (
-            report.diagnostics[0].code.clone(),
-            report.diagnostics[0].pointer.clone(),
+            report.get_diagnostics()[0].code.clone(),
+            report.get_diagnostics()[0].pointer.clone(),
         ),
         other => panic!("expected a report, got {other:?}"),
     };
@@ -346,7 +346,10 @@ fn every_host_document_loads_to_its_recorded_outcome() {
         let ContractError::Report(report) = error else {
             panic!("unexpected rejection for {name}: {error:?}")
         };
-        let diagnostic = report.diagnostics.first().expect("validation diagnostic");
+        let diagnostic = report
+            .get_diagnostics()
+            .first()
+            .expect("validation diagnostic");
         assert_eq!(
             diagnostic.code,
             expected["code"].as_str().expect("rejection code"),

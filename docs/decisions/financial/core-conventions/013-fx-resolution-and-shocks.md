@@ -2,7 +2,7 @@
 
 - Decision status: **Accepted — complete FX resolution/state/shock package, 2026-11-07**.
 - Implementation status: **Reconciled 2026-11-11 (F6-F8)** across all six `money/fx/` implementation files, the statements, valuations, portfolio and scenario consumers, and the Python/WASM hosts. F6: required `pivot_currency: Option<Currency>`, no FX config, matrix or policy defaults, `PeriodAverage` removed, required host policies. F7: pin > global > provider authority with direct before checked reciprocal, stored identity quotes rejected, ordered literal observations, `NotFound`-only routing with preserved leg causes, checked revisions, the one-call limit for revisionless providers, and one fallible validated `FxProvider::snapshot` hook. F8: `load_from_state` removed; `try_from_state` builds a fresh matrix and rejects repeated ordered keys per store (as do bulk `set_quotes` batches); `FxRateResult` deserialization requires a finite positive rate; `with_bumped_rate(reference: FxQuery, bump)` validates the bump before any lookup, captures and freezes the state, scales every stored target quote in place (each orientation from its own baseline), freezes pivot-derived target routes at provider authority per scope, and returns a quote-only, capturable matrix; `MarketBump::FxPct` carries the reference policy.
-- Validation status: **Evidence inspected; independent arithmetic examples passed; production qualification pending**. Documentation links/status/count checks and independent exact-average, cross-rate, shock and binary64 boundary examples passed. The linked Rust/host tests were located or inspected, not run; this is not implementation or methodology certification.
+- Validation status at the November review: **Evidence inspected; independent arithmetic examples passed**. Documentation links/status/count checks and independent exact-average, cross-rate, shock and binary64 boundary examples passed. The linked Rust/host tests were located or inspected, not run; this is not implementation or methodology certification.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -18,8 +18,7 @@ accounting rules.
 
 ## Accepted decision: FX resolution, state and relative shocks
 
-Accepted on **2026-11-07** after whole-record review. Runtime reconciliation
-and independent qualification remain pending. Observed implementation is
+Accepted on **2026-11-07** after whole-record review. Observed implementation is
 retained separately below so accepted behavior is not mistaken for current behavior.
 
 1. **Resolve an explicit ordered point-date query.** `FxQuery` contains
@@ -279,8 +278,3 @@ The 2026-11-07 whole-record review inspected source and primary accounting backg
 Independent rational-average/directional-shock and binary64 boundary examples,
 documentation links/anchors, status/count checks and whitespace checks passed.
 Production Rust/host tests and provider/risk/snapshot qualification were not run.
-
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

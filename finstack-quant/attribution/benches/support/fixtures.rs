@@ -150,6 +150,15 @@ pub fn rich_markets(shift_bp: f64) -> BondMarkets {
         .build()
         .unwrap();
     let cpi_t0 = InflationCurve::builder("USD-CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(lean.as_of_t0)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -158,6 +167,15 @@ pub fn rich_markets(shift_bp: f64) -> BondMarkets {
         .build()
         .unwrap();
     let cpi_t1 = InflationCurve::builder("USD-CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(lean.as_of_t1)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)

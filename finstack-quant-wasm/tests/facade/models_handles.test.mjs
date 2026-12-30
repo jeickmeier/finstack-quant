@@ -201,7 +201,16 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
   assert.throws(() => new credit.lgd.BetaRecovery(0.5, 1e-300), kind('validation'));
   const concentrated = new credit.lgd.BetaRecovery(0.5, 3e-155);
   assert.deepEqual(Array.from(concentrated.sampleSeeded(4, 173)), [0.5, 0.5, 0.5, 0.5]);
+  // Same cancelling Gamma augmentations as the core and Python fixtures.
+  const unresolved = new credit.lgd.BetaRecovery(0.5425347572686392, 0.49818750930106787);
+  assert.throws(() => unresolved.sampleSeeded(4, 42), kind('computation'));
+  // Beta(2,3) inverse of the integrated polynomial density, computed offline.
+  assert.equal(beta.quantile(0), 0);
+  assert.equal(beta.quantile(1), 1);
+  assert.ok(Math.abs(beta.quantile(0.1) - 0.14255931671003072) <= 1e-12);
   assert.throws(() => beta.quantile(2), kind('validation'));
+  const arcsine = new credit.lgd.BetaRecovery(0.5, 0.3535533905932738);
+  assert.throws(() => arcsine.quantile(0.999999), kind('computation'));
   assert.throws(() => beta.sampleSeeded(1.5, 7), invalidType);
   assert.throws(
     () => credit.lgd.seniorityRecoveryStats('nope', 'moodys_recovery_1982_2023'),
@@ -316,33 +325,49 @@ test('collateral-piece derived values are computed in Rust', () => {
 
 test('correlation handles expose their accessors and reject bad input', () => {
   const pair = new correlation.CorrelatedBernoulli(0.1, 0.2, 0.3);
-  assert.equal(pair.p1, 0.1);
-  assert.equal(pair.p2, 0.2);
-  const [low, high] = correlation.correlationBounds(0.2, 0.6);
-  for (const [rho, joint] of [
-    [low, 0],
-    [high, 0.2],
-  ]) {
-    const endpoint = new correlation.CorrelatedBernoulli(0.2, 0.6, rho);
-    assert.equal(endpoint.jointP11, joint);
-    endpoint.free();
-  }
+  assert.equal(pair.getP1(), 0.1);
+  assert.equal(pair.getP2(), 0.2);
+  assert.equal(pair.getCorrelation(), 0.3);
+  assert.equal(correlation.correlationBounds(0, 0.75), null);
+  const deterministic = new correlation.CorrelatedBernoulli(0, 0.75, null);
+  assert.equal(deterministic.getCorrelation(), null);
+  assert.equal(deterministic.getP2GivenX1(), null);
+  assert.equal(deterministic.getP1GivenX2(), 0);
+  assert.deepEqual([...deterministic.getJoint()], [0, 0, 0.75, 0.25]);
+  assert.deepEqual([...deterministic.sample(0)], [0, 1]);
+  assert.deepEqual([...deterministic.sample(0.75)], [0, 0]);
+  assert.equal('jointProbabilities' in deterministic, false);
+  assert.equal('sampleFromUniform' in deterministic, false);
+  deterministic.free();
+  assert.throws(() => new correlation.CorrelatedBernoulli(0, 0.75), invalidType);
+  assert.throws(() => new correlation.CorrelatedBernoulli(0, 0.75, 0), kind('validation'));
+  assert.throws(() => new correlation.CorrelatedBernoulli(0.25, 0.75, null), kind('validation'));
+  assert.throws(
+    () => new correlation.CorrelatedBernoulli(0.25, 0.75, 0.33333333333333337),
+    /infeasible/
+  );
+  assert.throws(() => pair.sample(1), kind('validation'));
+  const tiny = new correlation.CorrelatedBernoulli(Number.MIN_VALUE, 0.5, 0);
+  assert.equal(tiny.getP11(), 0);
+  assert.equal(tiny.getP2GivenX1(), 0.5);
+  assert.deepEqual([...tiny.sample(0)], [1, 1]);
+  tiny.free();
   for (const [p, independentJoint] of [
     [2.9103830456733704e-11, 8.470329472543003e-22],
     [9.094947017729282e-13, 8.271806125530277e-25],
   ]) {
     const rare = new models.correlation.CorrelatedBernoulli(p, p, 1);
-    assert.equal(rare.jointP11, p);
-    assert.equal(rare.conditionalP2GivenX1(), 1);
-    assert.equal(new models.correlation.CorrelatedBernoulli(p, p, 0).jointP11, independentJoint);
+    assert.equal(rare.getP11(), p);
+    assert.equal(rare.getP2GivenX1(), 1);
+    assert.equal(new models.correlation.CorrelatedBernoulli(p, p, 0).getP11(), independentJoint);
     assert.throws(() => new models.correlation.CorrelatedBernoulli(p, p, -1), /infeasible/);
   }
-  assert.ok(Math.abs(pair.jointP11 - 0.056) < 1e-15);
-  assert.ok(Math.abs(pair.jointP10 - 0.044) < 1e-15);
-  assert.ok(Math.abs(pair.jointP01 - 0.144) < 1e-15);
-  assert.ok(Math.abs(pair.jointP00 - 0.756) < 1e-15);
-  assert.ok(pair.sampleFromUniform(0.5) instanceof Uint8Array);
-  assert.throws(() => pair.sampleFromUniform(2), kind('validation'));
+  assert.ok(Math.abs(pair.getP11() - 0.056) < 1e-15);
+  assert.ok(Math.abs(pair.getP10() - 0.044) < 1e-15);
+  assert.ok(Math.abs(pair.getP01() - 0.144) < 1e-15);
+  assert.ok(Math.abs(pair.getP00() - 0.756) < 1e-15);
+  assert.ok(pair.sample(0.5) instanceof Uint8Array);
+  assert.throws(() => pair.sample(2), kind('validation'));
   assert.throws(() => new correlation.CorrelatedBernoulli(2, 0.2, 0.3), kind('validation'));
 
   const spec = correlation.LatentFactorSpec.singleFactor(0.25, 0.1);
@@ -376,13 +401,10 @@ test('correlation handles expose their accessors and reject bad input', () => {
     () => new correlation.LatentMultiFactor(2, [0.2], [1, 0.5, 0.5, 1]),
     kind('validation')
   );
-  assert.equal(correlation.choleskyCorrelation([10000, 0, 0, 1e-8], 2, 0)[1][1], 0.0001);
-  assert.equal(correlation.choleskyCorrelation([10000, 0, 0, 1e-8], 2, 1e-10)[1][1], 0);
-  assert.throws(() => correlation.choleskyCorrelation([1, 2, 2, 1], 2, 0.0), kind('computation'));
-  assert.throws(
-    () => correlation.choleskyCorrelation([1, 0.5, 0.4, 1], 2, 0.0),
-    kind('validation')
-  );
+  assert.equal(correlation.choleskyPsd([10000, 0, 0, 1e-8], 2, 0)[1][1], 0.0001);
+  assert.equal(correlation.choleskyPsd([10000, 0, 0, 1e-8], 2, 1e-10)[1][1], 0);
+  assert.throws(() => correlation.choleskyPsd([1, 2, 2, 1], 2, 0.0), kind('computation'));
+  assert.throws(() => correlation.choleskyPsd([1, 0.5, 0.4, 1], 2, 0.0), kind('validation'));
 
   const exposures = [
     { id: 'A', notional: 100, default_probability: 0.02, lgd: 0.6, factor_loadings: [0.4] },

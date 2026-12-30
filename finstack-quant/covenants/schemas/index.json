@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/batch_covenant_forecast.schema.json",
-      "bytes": 44916,
+      "bytes": 45190,
       "kind": "output",
       "path": "schemas/covenants/1/batch_covenant_forecast.schema.json",
       "summary": "Batch covenant forecast separating coverage, base-case breaches, and probability alerts.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/consequence_execution_report.schema.json",
-      "bytes": 9574,
+      "bytes": 9828,
       "kind": "output",
       "path": "schemas/covenants/1/consequence_execution_report.schema.json",
       "summary": "Result of executing covenant breach consequences with partial-commit visibility.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
-      "bytes": 70890,
+      "bytes": 71189,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_engine.schema.json",
       "summary": "Covenant engine for evaluation, chronological breach tracking, and consequence execution.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast.schema.json",
-      "bytes": 42498,
+      "bytes": 42837,
       "kind": "output",
       "path": "schemas/covenants/1/covenant_forecast.schema.json",
       "summary": "Single-covenant forecast output with effective terms, provenance, and separate headroom summaries.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast_config.schema.json",
-      "bytes": 6070,
+      "bytes": 6324,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_forecast_config.schema.json",
       "summary": "Explicit covenant forecast configuration.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_report.schema.json",
-      "bytes": 39205,
+      "bytes": 37055,
       "kind": "output",
       "path": "schemas/covenants/1/covenant_report.schema.json",
       "summary": "Self-describing covenant check result.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
-      "bytes": 50390,
+      "bytes": 50689,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_template.schema.json",
       "summary": "Named covenant package assembled solely from explicit agreement terms.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/dated_covenant_reports.schema.json",
-      "bytes": 41323,
+      "bytes": 39173,
       "kind": "output",
       "path": "schemas/covenants/1/dated_covenant_reports.schema.json",
       "summary": "Covenant reports produced for one test date of a series evaluation.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/dated_metrics.schema.json",
-      "bytes": 23543,
+      "bytes": 23797,
       "kind": "input",
       "path": "schemas/covenants/1/dated_metrics.schema.json",
       "summary": "Typed covenant metric values observed or projected on one date.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/future_breach.schema.json",
-      "bytes": 31096,
+      "bytes": 31370,
       "kind": "output",
       "path": "schemas/covenants/1/future_breach.schema.json",
       "summary": "A projected base-case covenant breach or stochastic probability alert.",

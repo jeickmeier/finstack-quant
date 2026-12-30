@@ -185,9 +185,7 @@ pub(super) fn compute_cva_from_sampled(
         cva_rows,
         dva_rows: None,
         fva_rows: None,
-        meta: finstack_quant_core::config::results_meta(
-            &finstack_quant_core::config::FinstackConfig::default(),
-        ),
+        meta: finstack_quant_core::config::results_meta(),
     })
 }
 

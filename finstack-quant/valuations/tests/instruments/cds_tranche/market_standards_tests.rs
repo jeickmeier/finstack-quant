@@ -26,7 +26,7 @@ fn test_standard_portfolio_size() {
 
     let index_data = standard_credit_index();
     approx_eq(
-        index_data.recovery_rate(),
+        index_data.recovery_rate().expect("homogeneous"),
         0.40,
         0.01,
         "Standard corporate recovery rate",
@@ -35,8 +35,7 @@ fn test_standard_portfolio_size() {
     for size in [100, 125] {
         let modified_index =
             finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-                .num_constituents(size)
-                .recovery_rate(index_data.recovery_rate())
+                .homogeneous(size, index_data.recovery_rate().expect("homogeneous"))
                 .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
                 .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
                 .build()

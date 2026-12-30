@@ -1,44 +1,13 @@
 //! WASM bindings for `finstack_quant_core::config`: `RoundingMode` and
 //! `FinstackConfig`.
-//!
-//! `ToleranceConfig` is plain data: it crosses the boundary as a plain object
-//! typed by the schema-generated `ToleranceConfig` type.
 
-use crate::utils::input::{
-    from_js_json, js_currency, js_json_value, js_opt_f64, js_opt_string, js_string, js_uint,
-};
+use crate::utils::input::{js_currency, js_json_value, js_opt_string, js_string, js_uint};
 use crate::utils::wire::js_parse;
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_core::config::{FinstackConfig, RoundingMode, ToleranceConfig};
+use finstack_quant_core::config::{FinstackConfig, RoundingMode};
 use finstack_quant_core::currency::Currency;
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
-
-/// Construct validated absolute comparison tolerances using Rust defaults.
-///
-/// @returns A `ToleranceConfig` plain object with `generic_epsilon`.
-/// @throws `TypeError` (kind `invalid_type`) for a supplied non-number;
-/// `FinstackError` (kind `validation`) for zero, negative or non-finite values.
-/// @param genericEpsilon - Optional finite, strictly positive absolute tolerance; `null` or omission uses `ToleranceConfig::default()` (currently `1e-10`).
-/// @example
-/// ```typescript
-/// import init, { core } from "finstack-quant-wasm";
-/// await init();
-/// const tolerance = core.toleranceConfigNew();
-/// console.log(tolerance.generic_epsilon); // 1e-10
-/// ```
-#[wasm_bindgen(js_name = toleranceConfigNew, unchecked_return_type = "ToleranceConfig")]
-pub fn tolerance_config_new(
-    #[wasm_bindgen(
-        js_name = "genericEpsilon",
-        unchecked_optional_param_type = "number | null"
-    )]
-    generic_epsilon: Option<JsValue>,
-) -> Result<JsValue, JsValue> {
-    let epsilon = js_opt_f64(generic_epsilon.as_ref(), "genericEpsilon")?
-        .unwrap_or_else(|| ToleranceConfig::default().generic_epsilon);
-    to_js_value(&ToleranceConfig::new(epsilon).map_err(to_js_err)?)
-}
 
 /// Decimal rounding mode used when amounts are scaled for ingest or output.
 ///
@@ -118,18 +87,17 @@ fn scale_overrides(overrides: &BTreeMap<Currency, u32>) -> Result<JsValue, JsVal
     to_js_value(&by_code)
 }
 
-/// Global configuration: rounding mode, per-currency decimal scales, numeric
-/// tolerances and versioned extension sections.
+/// Rounding mode, per-currency scales and versioned extension sections.
 ///
 /// @example
 /// ```typescript
 /// import init, { core } from "finstack-quant-wasm";
 /// await init();
 /// const config = new core.FinstackConfig("midpoint_away_from_zero").withOutputScale("JPY", 2);
-/// config.outputScale("JPY"); // 2
-/// config.outputScale("USD"); // 2 (the ISO-4217 minor units)
+/// config.getOutputScale("JPY"); // 2
+/// config.getOutputScale("USD"); // 2 (the ISO-4217 minor units)
 /// const copy = core.FinstackConfig.fromJson(config.toJson());
-/// copy.roundingMode?.toString(); // "midpoint_away_from_zero"
+/// copy.getRoundingMode()?.toString(); // "midpoint_away_from_zero"
 /// ```
 #[wasm_bindgen(js_name = FinstackConfig)]
 #[derive(Clone, Debug)]
@@ -137,26 +105,22 @@ pub struct JsFinstackConfig {
     pub(crate) inner: FinstackConfig,
 }
 
-wasm_getters!(JsFinstackConfig, FinstackConfig |s| {
-    /// Explicitly selected rounding mode as a `RoundingMode`, or `undefined`
-    /// when none was selected.
-    rounding_mode as roundingMode -> Option<JsRoundingMode> =
-        s.inner.rounding_mode().map(JsRoundingMode::from_inner);
-    /// Numeric tolerances as a plain `ToleranceConfig` object (`generic_epsilon`).
-    tolerances returns "ToleranceConfig" -> Result<JsValue, JsValue> =
-        to_js_value(&s.inner.tolerances);
-});
-
 #[wasm_bindgen(js_class = FinstackConfig)]
 impl JsFinstackConfig {
+    /// Return the explicitly selected rounding mode.
+    /// @returns The mode, or `undefined` for no financial rounding selection.
+    #[wasm_bindgen(js_name = getRoundingMode)]
+    pub fn get_rounding_mode(&self) -> Option<JsRoundingMode> {
+        self.inner
+            .get_rounding_mode()
+            .map(JsRoundingMode::from_inner)
+    }
     /// Create a configuration from the Rust defaults.
     ///
     /// @returns A new `FinstackConfig`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
-    /// `FinstackError` (kind `validation`) for an unknown rounding mode, an
-    /// unknown tolerance field, or a non-positive tolerance.
+    /// `FinstackError` (kind `validation`) for an unknown rounding mode.
     /// @param roundingMode - Lowercase rounding-mode name (for example `"bankers"`, or `mode.toString()` of a `RoundingMode`); omitted selects no mode (there is no default financial mode, so an ingest scale override then cannot be applied).
-    /// @param tolerances - `ToleranceConfig` object or JSON text with the optional absolute tolerance `generic_epsilon` (default `1e-10`), finite and positive; omitted uses the default.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(
@@ -164,54 +128,55 @@ impl JsFinstackConfig {
             unchecked_optional_param_type = "string | null"
         )]
         rounding_mode: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "ToleranceConfig | string | null")]
-        tolerances: Option<JsValue>,
     ) -> Result<JsFinstackConfig, JsValue> {
         let mut inner = FinstackConfig::default();
         if let Some(name) = js_opt_string(rounding_mode.as_ref(), "roundingMode")? {
-            inner.rounding.mode = Some(name.parse().map_err(to_js_err)?);
-        }
-        if let Some(value) = tolerances.filter(|v| !(v.is_null() || v.is_undefined())) {
-            inner.tolerances = from_js_json::<ToleranceConfig>(&value, "tolerances")?;
+            inner = inner
+                .with_rounding_mode(Some(name.parse().map_err(to_js_err)?))
+                .map_err(to_js_err)?;
         }
         Ok(Self { inner })
     }
 
     /// Decimal places used when formatting amounts in a currency (Rust
-    /// `FinstackConfig::output_scale`).
+    /// `FinstackConfig::get_output_scale`).
     ///
     /// @returns The override for that currency, or its ISO-4217 minor units.
     /// @throws `TypeError` if `currency` is not a string; `FinstackError`
     /// (kind `validation`) if it is not a supported currency code.
     /// @param currency - ISO-4217 alphabetic code, such as `"USD"`.
-    #[wasm_bindgen(js_name = outputScale)]
-    pub fn output_scale(
+    #[wasm_bindgen(js_name = getOutputScale)]
+    pub fn get_output_scale(
         &self,
         #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
     ) -> Result<u32, JsValue> {
-        Ok(self.inner.output_scale(js_currency(&currency, "currency")?))
+        Ok(self
+            .inner
+            .get_output_scale(js_currency(&currency, "currency")?))
     }
 
     /// Configured ingest decimal places for a currency (Rust
-    /// `FinstackConfig::ingest_scale`).
+    /// `FinstackConfig::get_ingest_scale`).
     ///
     /// @returns The override for that currency, or `undefined` when none is
     /// set, which means no ingest rounding.
     /// @throws `TypeError` if `currency` is not a string; `FinstackError`
     /// (kind `validation`) if it is not a supported currency code.
     /// @param currency - ISO-4217 alphabetic code, such as `"USD"`.
-    #[wasm_bindgen(js_name = ingestScale)]
-    pub fn ingest_scale(
+    #[wasm_bindgen(js_name = getIngestScale)]
+    pub fn get_ingest_scale(
         &self,
         #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
     ) -> Result<Option<u32>, JsValue> {
-        Ok(self.inner.ingest_scale(js_currency(&currency, "currency")?))
+        Ok(self
+            .inner
+            .get_ingest_scale(js_currency(&currency, "currency")?))
     }
 
     /// Copy the configuration with a different rounding mode.
     /// @param mode - Exact lowercase rounding label, such as bankers. Null clears the mode.
     /// @returns An independent copy with the selected mode.
-    /// @throws TypeError for a mistyped argument or FinstackError for an unknown rounding label.
+    /// @throws TypeError for a mistyped argument or FinstackError for an unknown rounding label or clearing the mode with ingest overrides.
     #[wasm_bindgen(js_name = withRoundingMode)]
     pub fn with_rounding_mode(
         &self,
@@ -222,7 +187,7 @@ impl JsFinstackConfig {
             .transpose()
             .map_err(to_js_err)?;
         Ok(Self {
-            inner: self.inner.with_rounding_mode(mode),
+            inner: self.inner.with_rounding_mode(mode).map_err(to_js_err)?,
         })
     }
 
@@ -248,9 +213,9 @@ impl JsFinstackConfig {
 
     /// Copy the configuration with one currency-specific ingest scale.
     /// @param currency - ISO-4217 alphabetic currency code.
-    /// @param scale - Number of ingest decimal places from 0 through 28. Applying the override also requires a rounding mode.
+    /// @param scale - Number of ingest decimal places from 0 through 28. Requires an explicit rounding mode.
     /// @returns An independent copy with one updated ingest scale.
-    /// @throws TypeError for mistyped arguments or FinstackError for invalid currency codes or scales.
+    /// @throws TypeError for mistyped arguments or FinstackError for invalid currency codes, invalid scales or a missing mode.
     #[wasm_bindgen(js_name = withIngestScale)]
     pub fn with_ingest_scale(
         &self,
@@ -386,7 +351,7 @@ pub(crate) fn js_opt_finstack_config(
         value,
         label,
         &CONFIG_PROTOTYPE,
-        || JsFinstackConfig::new(None, None),
+        || JsFinstackConfig::new(None),
         "toJson",
     )?
     .ok_or_else(|| {

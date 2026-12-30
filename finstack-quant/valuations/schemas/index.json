@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/bermudan_swaption_params.schema.json",
-      "bytes": 4879,
+      "bytes": 27571,
       "kind": "input",
       "path": "schemas/common/1/bermudan_swaption_params.schema.json",
       "summary": "Option type, notional, strike, underlying swap dates, exercise schedule and curves of a co-terminal Bermudan swaption.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/bond_settlement_convention.schema.json",
-      "bytes": 1855,
+      "bytes": 3148,
       "kind": "component",
       "path": "schemas/common/1/bond_settlement_convention.schema.json",
       "summary": "Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/cap_floor_params.schema.json",
-      "bytes": 4054,
+      "bytes": 44814,
       "kind": "input",
       "path": "schemas/common/1/cap_floor_params.schema.json",
       "summary": "Option type, notional, strike, schedule and curves of a standard cap, floor, caplet or floorlet.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/cds_convention_spec.schema.json",
-      "bytes": 5879,
+      "bytes": 26904,
       "kind": "component",
       "path": "schemas/common/1/cds_convention_spec.schema.json",
       "summary": "Market conventions of one CDS currency and documentation clause.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/cds_trade_params.schema.json",
-      "bytes": 3301,
+      "bytes": 26129,
       "kind": "input",
       "path": "schemas/common/1/cds_trade_params.schema.json",
       "summary": "Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS or CDS index trade.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/cds_tranche_params.schema.json",
-      "bytes": 8194,
+      "bytes": 29794,
       "kind": "component",
       "path": "schemas/common/1/cds_tranche_params.schema.json",
       "summary": "Attachment, detachment, notional and coupon of a CDS index tranche.",
@@ -92,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/cms_swap_schedule_params.schema.json",
-      "bytes": 6985,
+      "bytes": 47371,
       "kind": "input",
       "path": "schemas/common/1/cms_swap_schedule_params.schema.json",
       "summary": "Schedule, CMS terms, funding leg, notional and curves of a CMS swap built from its schedule.",
@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/commodity_underlying_params.schema.json",
-      "bytes": 1234,
+      "bytes": 20741,
       "kind": "component",
       "path": "schemas/common/1/commodity_underlying_params.schema.json",
       "summary": "Commodity class, symbol, unit and currency of a commodity contract; its keys sit beside the instrument's own.",
@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/convention_swap_params.schema.json",
-      "bytes": 3200,
+      "bytes": 25980,
       "kind": "input",
       "path": "schemas/common/1/convention_swap_params.schema.json",
       "summary": "Identifier, notional, side, fixed rate, dates, rate index and curves of a vanilla swap built from market conventions.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/credit_model_config.schema.json",
-      "bytes": 36427,
+      "bytes": 66700,
       "kind": "component",
       "path": "schemas/common/1/credit_model_config.schema.json",
       "summary": "Prepayment, default, recovery and optional stochastic, delinquency and card models of a securitized pool; its keys sit beside the instrument's own.",
@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-      "bytes": 303,
+      "bytes": 415,
       "kind": "component",
       "path": "schemas/common/1/date.schema.json",
       "summary": "ISO 8601 calendar date string.",
@@ -164,7 +164,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/diagnostic.schema.json",
-      "bytes": 4194,
+      "bytes": 4240,
       "kind": "component",
       "path": "schemas/common/1/diagnostic.schema.json",
       "summary": "One structured finding emitted while loading a persisted contract.",
@@ -173,7 +173,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/equity_option_params.schema.json",
-      "bytes": 2592,
+      "bytes": 23726,
       "kind": "input",
       "path": "schemas/common/1/equity_option_params.schema.json",
       "summary": "Identifier, ticker, strike, expiry, quantity, currency, call/put and discount curve of a cash-settled European equity option.",
@@ -182,7 +182,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/floating_bond_params.schema.json",
-      "bytes": 5486,
+      "bytes": 46299,
       "kind": "input",
       "path": "schemas/common/1/floating_bond_params.schema.json",
       "summary": "Identifier, notional, index, spread, dates, frequency, day count and curve of a floating-rate note.",
@@ -191,7 +191,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/fx_forward_trade_date_params.schema.json",
-      "bytes": 3785,
+      "bytes": 31339,
       "kind": "input",
       "path": "schemas/common/1/fx_forward_trade_date_params.schema.json",
       "summary": "Trade-date, tenor and spot-roll inputs of an FX forward built from its trade date.",
@@ -200,7 +200,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/fx_option_params.schema.json",
-      "bytes": 7533,
+      "bytes": 30125,
       "kind": "input",
       "path": "schemas/common/1/fx_option_params.schema.json",
       "summary": "Pair, strike, expiry, notional, volatility surface, call/put and delta convention of a European FX option.",
@@ -209,7 +209,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/fx_swap_trade_date_params.schema.json",
-      "bytes": 3732,
+      "bytes": 31286,
       "kind": "input",
       "path": "schemas/common/1/fx_swap_trade_date_params.schema.json",
       "summary": "Trade-date, far tenor and spot-roll inputs of an FX swap built from its trade date.",
@@ -227,7 +227,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/inflation_swap_conventions.schema.json",
-      "bytes": 2929,
+      "bytes": 23954,
       "kind": "component",
       "path": "schemas/common/1/inflation_swap_conventions.schema.json",
       "summary": "Market conventions of one inflation-swap market.",
@@ -236,7 +236,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/instrument_json.schema.json",
-      "bytes": 1085855,
+      "bytes": 1135935,
       "kind": "component",
       "path": "schemas/common/1/instrument_json.schema.json",
       "summary": "The instrument union embedded by portfolio positions and candidates; the same branches as the instrument envelope's `instrument` field.",
@@ -254,7 +254,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/ir_future_conventions.schema.json",
-      "bytes": 9613,
+      "bytes": 10937,
       "kind": "component",
       "path": "schemas/common/1/ir_future_conventions.schema.json",
       "summary": "Contract conventions of one interest-rate future.",
@@ -263,7 +263,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/market_history.schema.json",
-      "bytes": 10452,
+      "bytes": 31398,
       "kind": "component",
       "path": "schemas/common/1/market_history.schema.json",
       "summary": "Historical market scenarios for historical VaR and expected shortfall.",
@@ -290,7 +290,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/ndf_trade_date_params.schema.json",
-      "bytes": 3955,
+      "bytes": 31557,
       "kind": "input",
       "path": "schemas/common/1/ndf_trade_date_params.schema.json",
       "summary": "Trade-date, tenor, contract rate and fixing inputs of an NDF built from its trade date.",
@@ -308,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/pool_accounts.schema.json",
-      "bytes": 3021,
+      "bytes": 24026,
       "kind": "component",
       "path": "schemas/common/1/pool_accounts.schema.json",
       "summary": "Account balances and performance tallies of a seasoned structured-credit pool.",
@@ -326,7 +326,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
-      "bytes": 33334,
+      "bytes": 86157,
       "kind": "input",
       "path": "schemas/common/1/price_extras.schema.json",
       "summary": "Metric-pricing override patch, market history and step-trace flag of one price call.",
@@ -335,7 +335,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/rate_index_conventions.schema.json",
-      "bytes": 14078,
+      "bytes": 54448,
       "kind": "component",
       "path": "schemas/common/1/rate_index_conventions.schema.json",
       "summary": "Market conventions of one interest-rate index.",
@@ -362,7 +362,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/standard_deal_params.schema.json",
-      "bytes": 307768,
+      "bytes": 393699,
       "kind": "component",
       "path": "schemas/common/1/standard_deal_params.schema.json",
       "summary": "Inputs for the standard structured-credit registry constructor.",
@@ -371,7 +371,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/swaption_conventions.schema.json",
-      "bytes": 1711,
+      "bytes": 22753,
       "kind": "component",
       "path": "schemas/common/1/swaption_conventions.schema.json",
       "summary": "Market conventions of one swaption market.",
@@ -389,7 +389,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/validation_report.schema.json",
-      "bytes": 5598,
+      "bytes": 5908,
       "kind": "component",
       "path": "schemas/common/1/validation_report.schema.json",
       "summary": "Bounded structured diagnostics emitted by persisted-contract validation.",
@@ -398,7 +398,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/common/1/xccy_conventions.schema.json",
-      "bytes": 6448,
+      "bytes": 48191,
       "kind": "component",
       "path": "schemas/common/1/xccy_conventions.schema.json",
       "summary": "Market conventions of one cross-currency swap pair.",
@@ -407,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/commodity/commodity_asian_option.schema.json",
-      "bytes": 9052,
+      "bytes": 96195,
       "kind": "input",
       "path": "schemas/instruments/1/commodity/commodity_asian_option.schema.json",
       "summary": "Commodity option on an average settlement price.",
@@ -416,7 +416,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/commodity/commodity_forward.schema.json",
-      "bytes": 15005,
+      "bytes": 88921,
       "kind": "input",
       "path": "schemas/instruments/1/commodity/commodity_forward.schema.json",
       "summary": "Forward on a commodity reference price.",
@@ -425,7 +425,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/commodity/commodity_future.schema.json",
-      "bytes": 10850,
+      "bytes": 81737,
       "kind": "input",
       "path": "schemas/instruments/1/commodity/commodity_future.schema.json",
       "summary": "Linear listed future on a single or average observed price.",
@@ -434,7 +434,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/commodity/commodity_future_option.schema.json",
-      "bytes": 13119,
+      "bytes": 100270,
       "kind": "input",
       "path": "schemas/instruments/1/commodity/commodity_future_option.schema.json",
       "summary": "Exchange-listed option on a commodity future.",
@@ -443,7 +443,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/commodity/commodity_spot_option.schema.json",
-      "bytes": 11698,
+      "bytes": 98749,
       "kind": "input",
       "path": "schemas/instruments/1/commodity/commodity_spot_option.schema.json",
       "summary": "Option on spot commodity with observed-spot exercise and explicit cash or physical settlement.",
@@ -452,7 +452,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/commodity/commodity_spread_option.schema.json",
-      "bytes": 8221,
+      "bytes": 95356,
       "kind": "input",
       "path": "schemas/instruments/1/commodity/commodity_spread_option.schema.json",
       "summary": "Option on the spread between two commodity legs.",
@@ -461,7 +461,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/commodity/commodity_swap.schema.json",
-      "bytes": 10113,
+      "bytes": 83941,
       "kind": "input",
       "path": "schemas/instruments/1/commodity/commodity_swap.schema.json",
       "summary": "Fixed-versus-floating commodity swap on an average price.",
@@ -470,7 +470,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/commodity/commodity_swaption.schema.json",
-      "bytes": 9475,
+      "bytes": 99519,
       "kind": "input",
       "path": "schemas/instruments/1/commodity/commodity_swaption.schema.json",
       "summary": "Option to enter a commodity swap.",
@@ -479,7 +479,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/composite/composite.schema.json",
-      "bytes": 1093730,
+      "bytes": 1144036,
       "kind": "input",
       "path": "schemas/instruments/1/composite/composite.schema.json",
       "summary": "Resolved cross-asset synthetic instrument with immutable leg quantities.",
@@ -488,7 +488,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_index.schema.json",
-      "bytes": 46942,
+      "bytes": 138296,
       "kind": "input",
       "path": "schemas/instruments/1/credit_derivatives/cds_index.schema.json",
       "summary": "Standardised CDS index such as CDX or iTraxx.",
@@ -497,7 +497,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_option.schema.json",
-      "bytes": 15652,
+      "bytes": 88141,
       "kind": "input",
       "path": "schemas/instruments/1/credit_derivatives/cds_option.schema.json",
       "summary": "Payer or receiver option on a CDS or CDS index.",
@@ -506,7 +506,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/cds_tranche.schema.json",
-      "bytes": 18912,
+      "bytes": 110698,
       "kind": "input",
       "path": "schemas/instruments/1/credit_derivatives/cds_tranche.schema.json",
       "summary": "Synthetic index tranche priced with a correlation model.",
@@ -515,7 +515,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/credit_derivatives/credit_default_swap.schema.json",
-      "bytes": 47495,
+      "bytes": 138853,
       "kind": "input",
       "path": "schemas/instruments/1/credit_derivatives/credit_default_swap.schema.json",
       "summary": "Single-name CDS priced on the ISDA standard model.",
@@ -524,7 +524,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/autocallable.schema.json",
-      "bytes": 12971,
+      "bytes": 101808,
       "kind": "input",
       "path": "schemas/instruments/1/equity/autocallable.schema.json",
       "summary": "Structured note that redeems early when a barrier is met.",
@@ -533,7 +533,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/cliquet_option.schema.json",
-      "bytes": 8214,
+      "bytes": 97095,
       "kind": "input",
       "path": "schemas/instruments/1/equity/cliquet_option.schema.json",
       "summary": "Series of forward-starting options with local and global caps.",
@@ -542,7 +542,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/discounted_cash_flow.schema.json",
-      "bytes": 17033,
+      "bytes": 89702,
       "kind": "input",
       "path": "schemas/instruments/1/equity/discounted_cash_flow.schema.json",
       "summary": "Enterprise DCF valuation with an explicit forecast and terminal value.",
@@ -551,7 +551,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/equity.schema.json",
-      "bytes": 5392,
+      "bytes": 76359,
       "kind": "input",
       "path": "schemas/instruments/1/equity/equity.schema.json",
       "summary": "Cash equity position.",
@@ -560,7 +560,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/equity_future.schema.json",
-      "bytes": 12168,
+      "bytes": 82759,
       "kind": "input",
       "path": "schemas/instruments/1/equity/equity_future.schema.json",
       "summary": "Listed equity future with optional fixed-currency quanto.",
@@ -569,7 +569,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/equity_future_option.schema.json",
-      "bytes": 13102,
+      "bytes": 100253,
       "kind": "input",
       "path": "schemas/instruments/1/equity/equity_future_option.schema.json",
       "summary": "Exchange-listed option on an equity future.",
@@ -578,7 +578,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/equity_option.schema.json",
-      "bytes": 11526,
+      "bytes": 98533,
       "kind": "input",
       "path": "schemas/instruments/1/equity/equity_option.schema.json",
       "summary": "European or American option on a single equity.",
@@ -587,7 +587,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/equity_total_return_future.schema.json",
-      "bytes": 9148,
+      "bytes": 96287,
       "kind": "input",
       "path": "schemas/instruments/1/equity/equity_total_return_future.schema.json",
       "summary": "Listed equity total-return future and financing spread.",
@@ -596,7 +596,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/levered_real_estate_equity.schema.json",
-      "bytes": 250278,
+      "bytes": 337008,
       "kind": "input",
       "path": "schemas/instruments/1/equity/levered_real_estate_equity.schema.json",
       "summary": "Property equity net of its financing stack.",
@@ -605,7 +605,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/private_markets_fund.schema.json",
-      "bytes": 15193,
+      "bytes": 104210,
       "kind": "input",
       "path": "schemas/instruments/1/equity/private_markets_fund.schema.json",
       "summary": "Closed-end fund with a commitment schedule and distribution waterfall.",
@@ -614,7 +614,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/real_estate_asset.schema.json",
-      "bytes": 11502,
+      "bytes": 100335,
       "kind": "input",
       "path": "schemas/instruments/1/equity/real_estate_asset.schema.json",
       "summary": "Direct property asset with rent roll and exit assumptions.",
@@ -623,7 +623,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/trs_equity.schema.json",
-      "bytes": 48098,
+      "bytes": 147558,
       "kind": "input",
       "path": "schemas/instruments/1/equity/trs_equity.schema.json",
       "summary": "Equity total-return swap versus a funding leg.",
@@ -632,7 +632,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/variance_swap.schema.json",
-      "bytes": 17069,
+      "bytes": 108601,
       "kind": "input",
       "path": "schemas/instruments/1/equity/variance_swap.schema.json",
       "summary": "Swap on realised variance against a strike.",
@@ -641,7 +641,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/volatility_index_future.schema.json",
-      "bytes": 8985,
+      "bytes": 80004,
       "kind": "input",
       "path": "schemas/instruments/1/equity/volatility_index_future.schema.json",
       "summary": "Future on a volatility index such as VIX.",
@@ -650,7 +650,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/equity/volatility_index_future_option.schema.json",
-      "bytes": 13269,
+      "bytes": 100420,
       "kind": "input",
       "path": "schemas/instruments/1/equity/volatility_index_future_option.schema.json",
       "summary": "Exchange-listed option on a volatility-index future.",
@@ -659,7 +659,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/asian_option.schema.json",
-      "bytes": 9395,
+      "bytes": 96490,
       "kind": "input",
       "path": "schemas/instruments/1/exotics/asian_option.schema.json",
       "summary": "Option on an average of observed fixings.",
@@ -668,7 +668,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/barrier_option.schema.json",
-      "bytes": 11697,
+      "bytes": 100801,
       "kind": "input",
       "path": "schemas/instruments/1/exotics/barrier_option.schema.json",
       "summary": "Knock-in or knock-out option on a monitored barrier.",
@@ -677,7 +677,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/basket.schema.json",
-      "bytes": 1092692,
+      "bytes": 1142998,
       "kind": "input",
       "path": "schemas/instruments/1/exotics/basket.schema.json",
       "summary": "Weighted basket of constituents priced as one position.",
@@ -686,7 +686,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/callable_range_accrual.schema.json",
-      "bytes": 15349,
+      "bytes": 103806,
       "kind": "input",
       "path": "schemas/instruments/1/exotics/callable_range_accrual.schema.json",
       "summary": "Range accrual with issuer call rights.",
@@ -695,7 +695,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/lookback_option.schema.json",
-      "bytes": 9813,
+      "bytes": 96952,
       "kind": "input",
       "path": "schemas/instruments/1/exotics/lookback_option.schema.json",
       "summary": "Option struck on the path maximum or minimum.",
@@ -704,7 +704,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/range_accrual.schema.json",
-      "bytes": 13185,
+      "bytes": 101730,
       "kind": "input",
       "path": "schemas/instruments/1/exotics/range_accrual.schema.json",
       "summary": "Coupon accruing only on days the index sits inside a range.",
@@ -713,7 +713,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/snowball.schema.json",
-      "bytes": 7420,
+      "bytes": 96349,
       "kind": "input",
       "path": "schemas/instruments/1/exotics/snowball.schema.json",
       "summary": "Path-dependent note whose coupon builds on the previous one.",
@@ -722,7 +722,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/exotics/tarn.schema.json",
-      "bytes": 6532,
+      "bytes": 95461,
       "kind": "input",
       "path": "schemas/instruments/1/exotics/tarn.schema.json",
       "summary": "Target-redemption note that terminates once cumulative coupons hit a cap.",
@@ -731,7 +731,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_cmo.schema.json",
-      "bytes": 22795,
+      "bytes": 114966,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/agency_cmo.schema.json",
       "summary": "Agency CMO tranche carved from a collateral pool.",
@@ -740,7 +740,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_mbs_passthrough.schema.json",
-      "bytes": 12839,
+      "bytes": 105536,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/agency_mbs_passthrough.schema.json",
       "summary": "Agency mortgage pass-through priced off a prepayment model.",
@@ -749,7 +749,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/agency_tba.schema.json",
-      "bytes": 20706,
+      "bytes": 112921,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/agency_tba.schema.json",
       "summary": "To-be-announced agency MBS forward trade.",
@@ -758,7 +758,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/asset_backed_facility.schema.json",
-      "bytes": 355027,
+      "bytes": 449943,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/asset_backed_facility.schema.json",
       "summary": "Warehouse line against a collateral pool: advance rates, concentration limits, borrowing base.",
@@ -767,7 +767,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json",
-      "bytes": 147984,
+      "bytes": 238119,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/bond.schema.json",
       "summary": "Fixed- or floating-rate cash bond with a coupon schedule.",
@@ -776,7 +776,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond_future.schema.json",
-      "bytes": 161050,
+      "bytes": 250663,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/bond_future.schema.json",
       "summary": "Exchange-traded bond future with a deliverable basket and CTD.",
@@ -785,7 +785,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/convertible_bond.schema.json",
-      "bytes": 81767,
+      "bytes": 172636,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/convertible_bond.schema.json",
       "summary": "Corporate bond convertible into a fixed number of shares.",
@@ -794,7 +794,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/dollar_roll.schema.json",
-      "bytes": 12516,
+      "bytes": 88997,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/dollar_roll.schema.json",
       "summary": "Simultaneous TBA sale and forward repurchase.",
@@ -803,7 +803,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/inflation_linked_bond.schema.json",
-      "bytes": 13373,
+      "bytes": 106778,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/inflation_linked_bond.schema.json",
       "summary": "Bond whose principal and coupons index to a price level.",
@@ -812,7 +812,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/revolving_credit.schema.json",
-      "bytes": 93201,
+      "bytes": 182029,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/revolving_credit.schema.json",
       "summary": "Committed revolver with drawn/undrawn balances and commitment fees.",
@@ -821,7 +821,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit.schema.json",
-      "bytes": 467699,
+      "bytes": 560007,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/structured_credit.schema.json",
       "summary": "ABS/CLO/RMBS/CMBS deal: collateral pool, tranches and waterfall.",
@@ -830,7 +830,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/structured_credit_tranche.schema.json",
-      "bytes": 468702,
+      "bytes": 560962,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/structured_credit_tranche.schema.json",
       "summary": "Individual note priced on its originating collateral waterfall.",
@@ -839,7 +839,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/term_loan.schema.json",
-      "bytes": 85003,
+      "bytes": 171836,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/term_loan.schema.json",
       "summary": "Amortising leveraged loan with call protection and covenants.",
@@ -848,7 +848,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fixed_income/trs_fixed_income_index.schema.json",
-      "bytes": 47073,
+      "bytes": 146525,
       "kind": "input",
       "path": "schemas/instruments/1/fixed_income/trs_fixed_income_index.schema.json",
       "summary": "Total-return swap on a fixed-income index versus a funding leg.",
@@ -857,7 +857,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_barrier_option.schema.json",
-      "bytes": 12248,
+      "bytes": 100985,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_barrier_option.schema.json",
       "summary": "FX option with a knock-in or knock-out barrier.",
@@ -866,7 +866,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_digital_option.schema.json",
-      "bytes": 7374,
+      "bytes": 96247,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_digital_option.schema.json",
       "summary": "FX option paying a fixed amount if in the money.",
@@ -875,7 +875,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_forward.schema.json",
-      "bytes": 8313,
+      "bytes": 80878,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_forward.schema.json",
       "summary": "Outright FX forward.",
@@ -884,7 +884,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_future.schema.json",
-      "bytes": 8723,
+      "bytes": 79646,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_future.schema.json",
       "summary": "Exchange-listed future on a deliverable currency pair.",
@@ -893,7 +893,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_future_option.schema.json",
-      "bytes": 13042,
+      "bytes": 100193,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_future_option.schema.json",
       "summary": "Exchange-listed option on an FX future.",
@@ -902,7 +902,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_option.schema.json",
-      "bytes": 10118,
+      "bytes": 98903,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_option.schema.json",
       "summary": "Vanilla European FX option.",
@@ -911,7 +911,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_spot.schema.json",
-      "bytes": 6701,
+      "bytes": 79358,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_spot.schema.json",
       "summary": "Spot foreign-exchange trade.",
@@ -920,7 +920,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_swap.schema.json",
-      "bytes": 5697,
+      "bytes": 78262,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_swap.schema.json",
       "summary": "Near- and far-leg FX swap.",
@@ -929,7 +929,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_touch_option.schema.json",
-      "bytes": 9515,
+      "bytes": 98405,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_touch_option.schema.json",
       "summary": "FX option paying on barrier touch or no-touch.",
@@ -938,7 +938,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/fx_variance_swap.schema.json",
-      "bytes": 17150,
+      "bytes": 108538,
       "kind": "input",
       "path": "schemas/instruments/1/fx/fx_variance_swap.schema.json",
       "summary": "Swap on realised FX variance.",
@@ -947,7 +947,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/ndf.schema.json",
-      "bytes": 14120,
+      "bytes": 86685,
       "kind": "input",
       "path": "schemas/instruments/1/fx/ndf.schema.json",
       "summary": "Non-deliverable forward cash-settled against a fixing.",
@@ -956,7 +956,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/fx/quanto_option.schema.json",
-      "bytes": 8863,
+      "bytes": 97592,
       "kind": "input",
       "path": "schemas/instruments/1/fx/quanto_option.schema.json",
       "summary": "Option on a foreign asset settled in the domestic currency at a fixed rate.",
@@ -965,7 +965,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/instrument.schema.json",
-      "bytes": 1193398,
+      "bytes": 1244531,
       "kind": "input",
       "path": "schemas/instruments/1/instrument.schema.json",
       "summary": "The seventy-nine-branch union of every instrument type. Prefer the per-type schema beside it: this document is too large to hand to a model.",
@@ -974,7 +974,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/basis_swap.schema.json",
-      "bytes": 20499,
+      "bytes": 112281,
       "kind": "input",
       "path": "schemas/instruments/1/rates/basis_swap.schema.json",
       "summary": "Floating-versus-floating swap between two indices or tenors.",
@@ -983,7 +983,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/bermudan_swaption.schema.json",
-      "bytes": 24054,
+      "bytes": 115325,
       "kind": "input",
       "path": "schemas/instruments/1/rates/bermudan_swaption.schema.json",
       "summary": "Bermudan-exercise swaption valued on a short-rate lattice.",
@@ -992,7 +992,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/cap_floor.schema.json",
-      "bytes": 24103,
+      "bytes": 115653,
       "kind": "input",
       "path": "schemas/instruments/1/rates/cap_floor.schema.json",
       "summary": "Strip of caplets or floorlets on a floating index.",
@@ -1001,7 +1001,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/cms_option.schema.json",
-      "bytes": 8842,
+      "bytes": 97433,
       "kind": "input",
       "path": "schemas/instruments/1/rates/cms_option.schema.json",
       "summary": "Option on a constant-maturity swap rate.",
@@ -1010,7 +1010,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/cms_spread_option.schema.json",
-      "bytes": 10831,
+      "bytes": 99278,
       "kind": "input",
       "path": "schemas/instruments/1/rates/cms_spread_option.schema.json",
       "summary": "Option on the spread between two CMS rates.",
@@ -1019,7 +1019,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/cms_swap.schema.json",
-      "bytes": 15463,
+      "bytes": 103644,
       "kind": "input",
       "path": "schemas/instruments/1/rates/cms_swap.schema.json",
       "summary": "Swap paying a constant-maturity swap rate.",
@@ -1028,7 +1028,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/deposit.schema.json",
-      "bytes": 6106,
+      "bytes": 98080,
       "kind": "input",
       "path": "schemas/instruments/1/rates/deposit.schema.json",
       "summary": "Money-market deposit quoted as a simple rate.",
@@ -1037,7 +1037,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/forward_rate_agreement.schema.json",
-      "bytes": 7737,
+      "bytes": 99619,
       "kind": "input",
       "path": "schemas/instruments/1/rates/forward_rate_agreement.schema.json",
       "summary": "Single-period forward rate agreement.",
@@ -1046,7 +1046,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/inflation_cap_floor.schema.json",
-      "bytes": 14454,
+      "bytes": 107903,
       "kind": "input",
       "path": "schemas/instruments/1/rates/inflation_cap_floor.schema.json",
       "summary": "Cap or floor on realised inflation.",
@@ -1055,7 +1055,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/inflation_swap.schema.json",
-      "bytes": 10634,
+      "bytes": 104179,
       "kind": "input",
       "path": "schemas/instruments/1/rates/inflation_swap.schema.json",
       "summary": "Zero-coupon inflation swap on a price index.",
@@ -1064,7 +1064,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/interest_rate_future.schema.json",
-      "bytes": 19663,
+      "bytes": 106622,
       "kind": "input",
       "path": "schemas/instruments/1/rates/interest_rate_future.schema.json",
       "summary": "Exchange-traded short-rate future.",
@@ -1073,7 +1073,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/interest_rate_future_option.schema.json",
-      "bytes": 13368,
+      "bytes": 100519,
       "kind": "input",
       "path": "schemas/instruments/1/rates/interest_rate_future_option.schema.json",
       "summary": "Listed or bilateral option on an interest-rate futures price.",
@@ -1082,7 +1082,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/interest_rate_swap.schema.json",
-      "bytes": 47739,
+      "bytes": 138762,
       "kind": "input",
       "path": "schemas/instruments/1/rates/interest_rate_swap.schema.json",
       "summary": "Vanilla fixed-versus-floating interest-rate swap.",
@@ -1091,7 +1091,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/repo.schema.json",
-      "bytes": 7370,
+      "bytes": 99248,
       "kind": "input",
       "path": "schemas/instruments/1/rates/repo.schema.json",
       "summary": "Repurchase agreement against posted collateral.",
@@ -1100,7 +1100,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/swaption.schema.json",
-      "bytes": 26011,
+      "bytes": 117326,
       "kind": "input",
       "path": "schemas/instruments/1/rates/swaption.schema.json",
       "summary": "European option to enter an interest-rate swap.",
@@ -1109,7 +1109,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/xccy_swap.schema.json",
-      "bytes": 22476,
+      "bytes": 114210,
       "kind": "input",
       "path": "schemas/instruments/1/rates/xccy_swap.schema.json",
       "summary": "Cross-currency swap with notional exchange and a basis spread.",
@@ -1118,7 +1118,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/instrument/1/rates/yoy_inflation_swap.schema.json",
-      "bytes": 10254,
+      "bytes": 103751,
       "kind": "input",
       "path": "schemas/instruments/1/rates/yoy_inflation_swap.schema.json",
       "summary": "Year-on-year inflation swap.",
@@ -1127,7 +1127,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/bond_breakeven_ladder.schema.json",
-      "bytes": 8777,
+      "bytes": 30399,
       "kind": "output",
       "path": "schemas/results/1/bond_breakeven_ladder.schema.json",
       "summary": "Carry, sensitivity, and signed breakeven across the requested bond horizons.",
@@ -1136,7 +1136,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/bond_future_basis.schema.json",
-      "bytes": 5282,
+      "bytes": 5673,
       "kind": "output",
       "path": "schemas/results/1/bond_future_basis.schema.json",
       "summary": "Basis, carry and implied repo rate of every deliverable of a bond future, with the cheapest marked.",
@@ -1145,7 +1145,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/bond_quote_set.schema.json",
-      "bytes": 4219,
+      "bytes": 4260,
       "kind": "output",
       "path": "schemas/results/1/bond_quote_set.schema.json",
       "summary": "Every price, yield and spread quote of a bond, solved from any one of them.",
@@ -1154,7 +1154,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/bond_workout_ladder.schema.json",
-      "bytes": 6944,
+      "bytes": 28487,
       "kind": "output",
       "path": "schemas/results/1/bond_workout_ladder.schema.json",
       "summary": "Yield and I-spread to every call, put and maturity exit of a bond, with the worst marked.",
@@ -1163,7 +1163,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/borrowing_base_report.schema.json",
-      "bytes": 1382,
+      "bytes": 22579,
       "kind": "output",
       "path": "schemas/results/1/borrowing_base_report.schema.json",
       "summary": "Asset-backed facility borrowing base, availability and advance-rate test.",
@@ -1172,7 +1172,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/composite_history_row.schema.json",
-      "bytes": 8371,
+      "bytes": 30867,
       "kind": "output",
       "path": "schemas/results/1/composite_history_row.schema.json",
       "summary": "One dated composite holdings state and its accumulated trades.",
@@ -1181,7 +1181,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/composite_rebalance_result.schema.json",
-      "bytes": 1095338,
+      "bytes": 1145491,
       "kind": "output",
       "path": "schemas/results/1/composite_rebalance_result.schema.json",
       "summary": "Result of resolving a new composite holdings state.",
@@ -1199,7 +1199,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/convertible_spot_ladder.schema.json",
-      "bytes": 7819,
+      "bytes": 27733,
       "kind": "output",
       "path": "schemas/results/1/convertible_spot_ladder.schema.json",
       "summary": "Price, delta, parity, conversion premium, regime and bond floor of a convertible at a ladder of share prices.",
@@ -1208,7 +1208,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/currency_ladder.schema.json",
-      "bytes": 2239,
+      "bytes": 21729,
       "kind": "output",
       "path": "schemas/results/1/currency_ladder.schema.json",
       "summary": "One row currency's calendar-year non-principal, principal and native PV ladder.",
@@ -1217,7 +1217,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/equity_metrics.schema.json",
-      "bytes": 2772,
+      "bytes": 22279,
       "kind": "output",
       "path": "schemas/results/1/equity_metrics.schema.json",
       "summary": "Equity-tranche return metrics: IRR, MOIC, NAV and cash-on-cash.",
@@ -1235,7 +1235,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/facility_projection.schema.json",
-      "bytes": 62910,
+      "bytes": 98945,
       "kind": "output",
       "path": "schemas/results/1/facility_projection.schema.json",
       "summary": "Projected cashflows of an asset-backed facility and its residual.",
@@ -1244,7 +1244,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/instrument_cashflow.schema.json",
-      "bytes": 25152,
+      "bytes": 63840,
       "kind": "output",
       "path": "schemas/results/1/instrument_cashflow.schema.json",
       "summary": "Native cashflow rows, reporting-currency PV and reconciliation status.",
@@ -1262,7 +1262,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/market_dependencies.schema.json",
-      "bytes": 5408,
+      "bytes": 25886,
       "kind": "output",
       "path": "schemas/results/1/market_dependencies.schema.json",
       "summary": "Market data an instrument needs to price: curves, spots, surfaces, FX pairs and fixings.",
@@ -1271,7 +1271,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/merton_mc_result.schema.json",
-      "bytes": 113173,
+      "bytes": 154518,
       "kind": "output",
       "path": "schemas/results/1/merton_mc_result.schema.json",
       "summary": "Merton Monte Carlo price of a PIK or toggle bond with path statistics.",
@@ -1316,7 +1316,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/pool_report.schema.json",
-      "bytes": 7640,
+      "bytes": 28875,
       "kind": "output",
       "path": "schemas/results/1/pool_report.schema.json",
       "summary": "Collateral-pool statistics, WARF and concentration by obligor, industry and rating.",
@@ -1334,7 +1334,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/pool_stats.schema.json",
-      "bytes": 2972,
+      "bytes": 2979,
       "kind": "output",
       "path": "schemas/results/1/pool_stats.schema.json",
       "summary": "Collateral-pool statistics: WAC, spread, maturity, diversity and concentration.",
@@ -1343,7 +1343,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/risk_ladder.schema.json",
-      "bytes": 3100,
+      "bytes": 22975,
       "kind": "output",
       "path": "schemas/results/1/risk_ladder.schema.json",
       "summary": "Position values, P&L and local sensitivities on an ordered shock grid.",
@@ -1352,7 +1352,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/scenario_table.schema.json",
-      "bytes": 2805,
+      "bytes": 22295,
       "kind": "output",
       "path": "schemas/results/1/scenario_table.schema.json",
       "summary": "Structured-credit scenario grid results for one tranche.",
@@ -1370,7 +1370,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/simulation_diagnostics.schema.json",
-      "bytes": 28319,
+      "bytes": 48071,
       "kind": "output",
       "path": "schemas/results/1/simulation_diagnostics.schema.json",
       "summary": "Deal-level accounting produced alongside the tranche cashflows.",
@@ -1388,7 +1388,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/simulation_run.schema.json",
-      "bytes": 59824,
+      "bytes": 96043,
       "kind": "output",
       "path": "schemas/results/1/simulation_run.schema.json",
       "summary": "Tranche cashflows and deal accounting from one deterministic simulation.",
@@ -1397,7 +1397,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/standard_deal_family.schema.json",
-      "bytes": 309239,
+      "bytes": 395170,
       "kind": "output",
       "path": "schemas/results/1/standard_deal_family.schema.json",
       "summary": "One deal family the standard structured-credit constructor accepts, with its registry profile and an example of its inputs.",
@@ -1406,7 +1406,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/tranche_cashflows.schema.json",
-      "bytes": 29623,
+      "bytes": 67826,
       "kind": "output",
       "path": "schemas/results/1/tranche_cashflows.schema.json",
       "summary": "Projected cashflows of one structured-credit tranche, by component.",
@@ -1415,7 +1415,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/tranche_metrics.schema.json",
-      "bytes": 6533,
+      "bytes": 26040,
       "kind": "output",
       "path": "schemas/results/1/tranche_metrics.schema.json",
       "summary": "Per-tranche risk and spread metrics from the tranche's own projected cashflows.",
@@ -1433,7 +1433,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
-      "bytes": 196302,
+      "bytes": 232327,
       "kind": "output",
       "path": "schemas/results/1/valuation_result.schema.json",
       "summary": "PV plus requested measures, with rounding and FX policy stamps.",
@@ -1442,7 +1442,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/var_result.schema.json",
-      "bytes": 2293,
+      "bytes": 2318,
       "kind": "output",
       "path": "schemas/results/1/var_result.schema.json",
       "summary": "Historical-simulation portfolio VaR, expected shortfall and P&L distribution.",

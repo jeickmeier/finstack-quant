@@ -52,7 +52,7 @@ pub struct FractionalPath<'a, P, D> {
     pub initial_state: &'a [f64],
     /// Currency tag assigned to the resulting payoff amount.
     pub currency: Currency,
-    /// Pre-generated fractional increments, at least `time_grid.num_steps()`
+    /// Pre-generated fractional increments, at least `time_grid.get_num_steps()`
     /// long; `fbm_increments[step]` is injected at every step.
     pub fbm_increments: &'a [f64],
     /// Index in `z` where the fractional increment is injected.
@@ -126,7 +126,7 @@ where
         aux,
     } = path;
     validate_run(time_grid, process, disc, initial_state, payoff)?;
-    let num_steps = time_grid.num_steps();
+    let num_steps = time_grid.get_num_steps();
     if let Some((primary, driver)) = disc.coupled_noise_slots()
         && (fbm_z_index != primary || aux.map(|(index, _)| index) != Some(driver))
     {
@@ -150,7 +150,7 @@ where
     }
     if fbm_increments.len() < num_steps {
         return Err(Error::Validation(format!(
-            "fbm_increments length ({}) must be at least time_grid.num_steps() ({num_steps})",
+            "fbm_increments length ({}) must be at least time_grid.get_num_steps() ({num_steps})",
             fbm_increments.len()
         )));
     }
@@ -218,7 +218,7 @@ where
     process.validate_time_grid(time_grid)?;
     disc.validate_grid(process, time_grid)?;
     payoff.validate_events(time_grid)?;
-    if time_grid.num_steps() == 0 || process.num_factors() == 0 {
+    if time_grid.get_num_steps() == 0 || process.num_factors() == 0 {
         return Err(Error::Validation(
             "fractional simulation requires positive steps and factors".into(),
         ));
@@ -253,7 +253,7 @@ where
                 target.settlement_date,
                 target.discount_factor,
                 &remaining,
-                path.time_grid.times().len(),
+                path.time_grid.get_times().len(),
                 path.process.dim(),
             )
         });
@@ -332,7 +332,7 @@ where
     let mut payoff = payoff_template.clone();
     payoff.reset();
     validate_run(time_grid, process, disc, initial_state, &payoff)?;
-    let num_steps = time_grid.num_steps();
+    let num_steps = time_grid.get_num_steps();
     if disc.coupled_noise_slots() != Some((1, 2))
         || process.num_factors() != 3
         || fbm_gen.normals_per_step() != 2
@@ -343,30 +343,13 @@ where
                 .into(),
         ));
     }
-    if fbm_gen.num_steps() != num_steps {
-        return Err(Error::Validation(format!(
-            "Volterra generator step count ({}) must match time grid steps ({num_steps})",
-            fbm_gen.num_steps()
-        )));
-    }
+    fbm_gen.validate_grid(time_grid)?;
     let gen_h = fbm_gen.hurst();
     if let Some(process_h) = process.hurst_exponent()
         && (gen_h - process_h).abs() > 1e-12
     {
         return Err(Error::Validation(format!(
             "Volterra generator Hurst exponent ({gen_h}) must match process Hurst exponent ({process_h})"
-        )));
-    }
-    let gen_dt = fbm_gen.dt();
-    let dt_tol = (1e-12 * gen_dt).max(16.0 * f64::EPSILON * time_grid.t_max());
-    if let Some(step) = time_grid
-        .dts()
-        .iter()
-        .position(|dt| (dt - gen_dt).abs() > dt_tol)
-    {
-        return Err(Error::Validation(format!(
-            "time grid step {step} dt ({}) does not match uniform Volterra generator dt ({gen_dt})",
-            time_grid.dt(step)
         )));
     }
     // A chunk's stream offset counts normals only.

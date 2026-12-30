@@ -70,8 +70,10 @@ pub struct ScheduleSpec {
 #[serde(deny_unknown_fields)]
 struct ScheduleSpecWire {
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     start: Date,
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     end: Date,
     frequency: Tenor,
     stub: StubKind,

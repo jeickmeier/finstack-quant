@@ -37,7 +37,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "bayesian_var_fit",
         Output,
         "Posterior moments when conjugate, calibration results, chain settings, stability counts and pointwise median and tenth and ninetieth percentiles for parameters, predictive paths and requested structural responses, variance shares and historical contributions. Arrays use equation-major coefficients, row-major covariance, horizon then series for forecasts and time then response then shock for decompositions. Invalid or singular inputs, failed identification, excessive work or fewer than two accepted draws fail.",
-        crate::bayesian_var(&super::bayesian_var::bayesian_var())?
+        published
     ),
     econ_schema!(
         BayesianVarSpec,
@@ -289,7 +289,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "smooth_transition_fit",
         Output,
         "Regime coefficients ordered by intercept and newest lag first, driver locations in input units, speed, weights, fitted levels, residuals, linearity and sequential tests, numerical diagnostics and optional recursive bootstrap forecast bands. Model selection uses the common fitted rows. Undefined auxiliary regressions and non-convergence fail the request.",
-        crate::smooth_transition(&super::regimes::smooth_transition())?
+        published
     ),
     econ_schema!(
         SmoothTransitionSpec,
@@ -317,7 +317,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "stochastic_volatility_fit",
         Output,
         "Parameter, latent log variance, conditional variance and predictive moments, standardized residuals and lag-one diagnostics. Retained rows run by chain then draw with parameters in prior order, log variance by date and future returns by horizon. Chain summaries give proposal failures. Batch-mean Monte Carlo errors, effective sample sizes and classical between-chain diagnostics are null when unavailable.",
-        crate::stochastic_volatility(&super::posterior::stochastic_volatility())?
+        published
     ),
     econ_schema!(
         StochasticVolatilitySpec,
@@ -359,7 +359,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "tvp_var_fit",
         Output,
         "Training parameters, smoothed posterior means by date, stability frequencies, recursive responses and FEVD at requested dates, conditional forecasts with terminal parameters frozen, predictive summaries with future shocks and state variation, retention counts and optional paths. Response axes are horizon from zero, response and shock. An empty stability selection fails.",
-        crate::tvp_var(&super::tvp_var::tvp_var())?
+        published
     ),
     econ_schema!(
         TvpVarSpec,

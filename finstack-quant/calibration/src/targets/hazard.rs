@@ -209,13 +209,8 @@ pub(crate) fn validate_hazard_recipe_bindings(
             &build_ctx,
             conventions.day_count,
         )?;
-        let time_scale = prepared
-            .pillar_time
-            .abs()
-            .max(input.pillar_time.abs())
-            .max(1.0);
         if prepared.pillar_date != input.pillar_date
-            || (prepared.pillar_time - input.pillar_time).abs() > 1e-12 * time_scale
+            || prepared.pillar_time.to_bits() != input.pillar_time.to_bits()
         {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "hazard {input_kind} serialized quote '{}' resolves to pillar date {} and time {}, \
@@ -396,6 +391,10 @@ impl HazardCurveTarget {
             prepared_quotes.push(target.prepare_contract(q, &build_ctx)?);
         }
 
+        // The solver works in maturity order. Persist the same permutation for
+        // observations, derived par quotes and their resolved contract dates.
+        prepared_quotes.sort_by(|a, b| a.source.pillar_time.total_cmp(&b.source.pillar_time));
+
         // Target-specific validation tolerance for hazard curves.
         let success_tolerance = config.hazard_curve.validation_tolerance;
 
@@ -475,7 +474,16 @@ impl HazardCurveTarget {
             });
         }
 
+        let dependency = super::curve_record::discount(context, &params.discount_curve_id)?;
+        let outcome = super::curve_record::outcome(
+            &curve,
+            Some((&params.discount_curve_id, dependency)),
+            &report,
+        )?;
         let calibration_recipe = HazardCalibrationRecipe::new(
+            finstack_quant_core::market_data::term_structures::HazardCalibrationOrigin::Fit(
+                Box::new(outcome),
+            ),
             serde_json::to_value(params).map_err(|error| {
                 finstack_quant_core::Error::Validation(format!(
                     "failed to persist hazard calibration parameters: {error}"

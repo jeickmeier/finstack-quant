@@ -33,12 +33,9 @@ use finstack_quant_core::market_data::term_structures::{
     InflationCurve, NelsonSiegelModel, ParametricCurve, PriceCurve, PriceCurveKind,
 };
 use finstack_quant_core::math::Compounding;
-use finstack_quant_core::math::interp::{
-    ExtrapolationPolicy, InterpStyle, Interpolator, LogLinearStrategy, MonotoneConvexStrategy,
-    PiecewiseQuadraticForwardStrategy,
-};
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle, Interpolator};
 use finstack_quant_core::math::linalg::{
-    NearestCorrelationOpts, cholesky_correlation, factor_correlation_matrix, ledoit_wolf_shrinkage,
+    NearestCorrelationOpts, cholesky_psd, factor_correlation_matrix, ledoit_wolf_shrinkage,
     nearest_correlation, symmetric_eigen, validate_correlation_matrix, validate_covariance_matrix,
 };
 use finstack_quant_core::math::random::SobolRng;
@@ -428,18 +425,38 @@ fn t4_cross_asset_credit_vol_horizon_conditioning_and_snapshot_audit() {
             .expect("bc"),
     );
     let idx = CreditIndexData::builder()
-        .num_constituents(2)
-        .recovery_rate(0.4)
         .index_credit_curve(Arc::clone(&cdx_hzd))
         .base_correlation_curve(Arc::clone(&cdx_bc))
-        .issuer_curves([
-            ("ISSUER-A".to_string(), Arc::clone(&iss_a)),
-            ("ISSUER-B".to_string(), Arc::clone(&iss_b)),
+        .named([
+            (
+                "ISSUER-A".into(),
+                finstack_quant_core::market_data::term_structures::CreditMember {
+                    curve: Arc::clone(&iss_a),
+                    recovery_rate: 0.4,
+                    weight: 0.6,
+                },
+            ),
+            (
+                "ISSUER-B".into(),
+                finstack_quant_core::market_data::term_structures::CreditMember {
+                    curve: Arc::clone(&iss_b),
+                    recovery_rate: 0.4,
+                    weight: 0.4,
+                },
+            ),
         ])
-        .issuer_weights([("ISSUER-A".to_string(), 0.6), ("ISSUER-B".to_string(), 0.4)])
         .build()
         .expect("idx");
     let inf = InflationCurve::builder("US-CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base)
         .day_count(DayCount::Act365F)
         .knots([(0.0, 300.0), (1.0, 306.0), (5.0, 331.224)])
@@ -635,17 +652,17 @@ fn t4_qmc_32d_correlation_and_scenario_statistics() {
     let corr = [
         1.0, 0.5, 0.3, 0.2, 0.5, 1.0, 0.4, 0.25, 0.3, 0.4, 1.0, 0.35, 0.2, 0.25, 0.35, 1.0,
     ];
-    let factor = cholesky_correlation(&corr, n_assets, 1e-12).expect("fac");
+    let factor = cholesky_psd(&corr, n_assets, 1e-12).expect("fac");
     let grid = TimeGrid::uniform(1.0, steps).expect("grid");
     let mut sobol = SobolRng::new(dim, Some(2026)).expect("sobol");
     let mut z_all = vec![0.0; paths * dim];
     sobol.fill_std_normals(&mut z_all).expect("fill");
 
     assert_eq!(
-        grid.times(),
+        grid.get_times(),
         &[0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0]
     );
-    assert_eq!(grid.dts(), &[0.125; 8]);
+    assert_eq!(grid.get_dts(), &[0.125; 8]);
     let mut cols = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     for normals in z_all.chunks_exact(n_assets) {
         let mut draw = [0.0; 4];
@@ -795,19 +812,22 @@ fn t4_lm_nonlinear_parametric_discount_curve_calibration() {
         assert_close(df, expected, 1e-10, "quote");
         vals.push(df);
     }
-    let ll = Interpolator::<LogLinearStrategy>::new(
+    let ll = Interpolator::new(
+        InterpStyle::LogLinear,
         knots.clone().into_boxed_slice(),
         vals.clone().into_boxed_slice(),
         ExtrapolationPolicy::Extend,
     )
     .expect("ll");
-    let mc = Interpolator::<MonotoneConvexStrategy>::new(
+    let mc = Interpolator::new(
+        InterpStyle::MonotoneConvex,
         knots.clone().into_boxed_slice(),
         vals.clone().into_boxed_slice(),
         ExtrapolationPolicy::Extend,
     )
     .expect("mc");
-    let pqf = Interpolator::<PiecewiseQuadraticForwardStrategy>::new(
+    let pqf = Interpolator::new(
+        InterpStyle::PiecewiseQuadraticForward,
         knots.clone().into_boxed_slice(),
         vals.clone().into_boxed_slice(),
         ExtrapolationPolicy::Extend,
@@ -929,22 +949,26 @@ fn t4_multi_asset_risk_matrix_repair_shrinkage_and_shock_generation() {
     broken[2 * n] = 0.95;
     broken[n + 2] = -0.90;
     broken[2 * n + 1] = -0.90;
-    assert!(validate_correlation_matrix(&broken, n).is_err());
+    assert!(validate_correlation_matrix(&broken, n, 1e-10).is_err());
 
-    let repaired =
-        nearest_correlation(&broken, n, NearestCorrelationOpts::default()).expect("repair");
-    validate_correlation_matrix(&repaired, n).expect("repaired valid");
-    // Independent NumPy eigendecomposition and Higham projection to
-    // convergence, with the projected eigenvalues floored at the documented
-    // 1e-8. Allow for the production solver's 1e-10 stopping threshold.
+    let repaired = nearest_correlation(
+        &broken,
+        n,
+        NearestCorrelationOpts::new(1e-12, 200, f64::EPSILON, 1000, 1e-10, 10.0)
+            .expect("valid controls"),
+    )
+    .expect("repair");
+    validate_correlation_matrix(&repaired, n, 1e-10).expect("repaired valid");
+    // Independent NumPy eigh and Higham projection to the PSD cone at
+    // zero eigenvalue floor, stopping below 2e-14 absolute Frobenius change.
     assert_eq!(repaired.len(), data.repaired.len());
     for (&actual, &expected) in repaired.iter().zip(&data.repaired) {
         assert_close(actual, expected, 1e-9, "repaired correlation");
     }
-    let (eigs, _) = symmetric_eigen(&repaired, n).expect("eig");
+    let (eigs, _) = symmetric_eigen(&repaired, n, f64::EPSILON, 1000).expect("eig");
     assert!(eigs.iter().all(|&ev| ev >= -1e-10));
 
-    let factor = factor_correlation_matrix(&repaired, n).expect("factor");
+    let factor = factor_correlation_matrix(&repaired, n, 1e-10).expect("factor");
     let n_shocks = 2_048_usize;
     let mut sobol = SobolRng::new(n, Some(99)).expect("sobol");
     let mut zs = vec![0.0; n_shocks * n];
@@ -1088,7 +1112,7 @@ fn t4_fiscal_period_ltm_expr_dag_financial_model_pipeline() {
 fn t4_market_context_state_contract_limits_and_canonical_sha256_pipeline() {
     let lim = LoadLimits::default();
     let pinned_str = include_str!("../data/canonical/market_context_state.json");
-    let pinned_hash = "sha256:2ca35c29dd198cd3897eee2f2e53090409a9466aba056d2fc1c0d949bc274192";
+    let pinned_hash = "sha256:c88c17a1fb54f90b6259d6d7970fe48261aaa741041c1277580b6da54ab04aa1";
 
     check_json_limits(pinned_str.as_bytes(), &lim).expect("lim");
     let parsed = parse_json_value(pinned_str.as_bytes(), &lim).expect("parse");

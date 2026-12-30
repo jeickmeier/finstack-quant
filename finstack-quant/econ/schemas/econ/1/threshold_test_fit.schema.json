@@ -204,7 +204,7 @@
   "description": "Least-squares fit on the common lag and delay sample, residuals, robust supremum LM and Wald tests with Gaussian multiplier probabilities, and the inverted profile likelihood-ratio confidence set conditional on the selected delay. Low states include the cutoff. The profile preserves disconnected accepted cells. Forecasts use fixed parameters and centered regime residual draws.",
   "examples": [
     {
-      "critical": 7.35227669416,
+      "critical": 7.352276694155739,
       "fit": {
         "candidates": 3,
         "coefficients": [
@@ -256,17 +256,17 @@
           "accepted": false,
           "cutoff": 1.0,
           "delay": null,
-          "lm": 2.61333333333,
-          "lr": 261.333333333,
+          "lm": 2.613333333333333,
+          "lr": 261.3333333333333,
           "next_cutoff": 2.0,
-          "rss": 67.3333333333,
-          "wald": 10.9906542056
+          "rss": 67.33333333333333,
+          "wald": 10.99065420560748
         },
         {
           "accepted": true,
           "cutoff": 2.0,
           "delay": null,
-          "lm": 7.84,
+          "lm": 7.839999999999999,
           "lr": 0.0,
           "next_cutoff": 3.0,
           "rss": 2.0,
@@ -276,11 +276,11 @@
           "accepted": false,
           "cutoff": 3.0,
           "delay": null,
-          "lm": 2.61333333333,
-          "lr": 261.333333333,
+          "lm": 2.613333333333333,
+          "lr": 261.3333333333333,
           "next_cutoff": 4.0,
-          "rss": 67.3333333333,
-          "wald": 10.9906542056
+          "rss": 67.33333333333333,
+          "wald": 10.990654205607477
         }
       ],
       "residuals": [
@@ -293,7 +293,7 @@
         0.5,
         -0.5
       ],
-      "sup_lm": 7.84,
+      "sup_lm": 7.839999999999999,
       "sup_wald": 392.0,
       "variance_ratio": 1.0,
       "wald_p_value": 0.01

@@ -11,7 +11,7 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  * import init, { schema } from "finstack-quant-wasm";
  * await init();
  * const failures = schema.validate("bond.schema.json", {});
- * console.log(schema.domains(), failures.map((failure) => failure.message));
+ * console.log(schema.domains(), failures.diagnostics.map((failure) => failure.message));
  * ```
  */
 export const schema = {

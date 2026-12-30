@@ -271,7 +271,7 @@ test('covenants.schema exposes the compiled-in schema registry', () => {
   assert.equal(index.artifacts.length, 10);
   assert.ok(index.artifacts.some((row) => row.path.endsWith('covenant_engine.schema.json')));
   assert.equal(covenants.schema.get('covenant_engine.schema.json').title, 'CovenantEngine');
-  assert.ok(covenants.schema.validate('covenant_engine.schema.json', {}).length > 0);
+  assert.ok(covenants.schema.validate('covenant_engine.schema.json', {}).has_errors);
 });
 
 test('covenant engine accepts a typed standard template', () => {

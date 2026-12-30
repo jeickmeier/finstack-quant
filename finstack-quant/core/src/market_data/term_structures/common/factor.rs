@@ -7,7 +7,7 @@ use super::{
 use crate::dates::{Date, DayCount, DayCountContext};
 use crate::market_data::bumps::{BumpSpec, BumpType};
 use crate::math::elementary::{exp, expm1, log};
-use crate::math::interp::{ExtrapolationPolicy, Interp, InterpStyle, exact_f64_eq};
+use crate::math::interp::{ExtrapolationPolicy, InterpStyle, Interpolator, exact_f64_eq};
 use crate::math::{Compounding, scale_mul_exp};
 
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use std::sync::Arc;
 pub(crate) struct FactorTransform {
     pub(crate) source_base_date: Date,
     /// Only populated during wire/builder ingestion; cleared once `FactorCore::build`
-    /// builds the shared `Interp`, which already stores the canonical source knots/values.
+    /// builds the shared `Interpolator`, which already stores the canonical source knots/values.
     pub(crate) wire_source_points: Option<Vec<(f64, f64)>>,
     pub(crate) adjustment: PiecewiseLinearAdjustment,
     offset: f64,
@@ -57,7 +57,7 @@ impl FactorTransform {
     #[inline]
     pub(crate) fn df_at_source_time(
         &self,
-        interp: &Interp,
+        interp: &Interpolator,
         source_time: f64,
         curve_label: &str,
     ) -> crate::Result<f64> {
@@ -74,7 +74,7 @@ impl FactorTransform {
     fn refresh_normalization(
         adjustment: &PiecewiseLinearAdjustment,
         offset: f64,
-        interp: &Interp,
+        interp: &Interpolator,
         curve_label: &str,
     ) -> crate::Result<f64> {
         adjustment.validate()?;
@@ -92,7 +92,7 @@ impl FactorTransform {
 
     fn condition(
         &mut self,
-        interp: &Interp,
+        interp: &Interpolator,
         reference_date: Date,
         day_count: DayCount,
         ctx: DayCountContext<'_>,
@@ -109,7 +109,7 @@ impl FactorTransform {
         base_date: Date,
         day_count: DayCount,
         ctx: DayCountContext<'_>,
-        interp: &Interp,
+        interp: &Interpolator,
         pillars: (&[f64], &[f64]),
         curve_label: &str,
     ) -> crate::Result<()> {
@@ -155,7 +155,7 @@ pub(crate) struct FactorCore {
     display_knots: Option<Box<[f64]>>,
     /// Override visible factors when bumped or conditioned; `None` borrows `self.interp.values()`.
     display_values: Option<Box<[f64]>>,
-    pub(crate) interp: Arc<Interp>,
+    pub(crate) interp: Arc<Interpolator>,
     pub(crate) transform: Option<FactorTransform>,
 }
 
@@ -208,7 +208,8 @@ impl FactorCore {
                 })?;
                 let (interp_knots, interp_values) =
                     validate_positive_factor_points(src_points, curve_label)?;
-                let interp = style.build_enum(
+                let interp = Interpolator::new(
+                    style,
                     interp_knots.into_boxed_slice(),
                     interp_values.into_boxed_slice(),
                     extrapolation,
@@ -232,7 +233,8 @@ impl FactorCore {
                 )
             }
             None => {
-                let interp = style.build_enum(
+                let interp = Interpolator::new(
+                    style,
                     knots.into_boxed_slice(),
                     values.into_boxed_slice(),
                     extrapolation,
@@ -703,7 +705,7 @@ fn eval_transformed_known_base(
 
 #[inline]
 fn eval_transformed_factor(
-    interp: &Interp,
+    interp: &Interpolator,
     adjustment: &PiecewiseLinearAdjustment,
     offset: f64,
     normalization: f64,
@@ -809,6 +811,7 @@ macro_rules! define_factor_transform_wire {
         struct $name {
             /// Original, untransformed curve base date defining the source coordinate system.
             #[schemars(with = "crate::wire::DateWire")]
+            #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
             source_base_date: $crate::dates::Date,
             /// Original, untransformed interpolation pillars.
             source_points: Vec<(f64, f64)>,

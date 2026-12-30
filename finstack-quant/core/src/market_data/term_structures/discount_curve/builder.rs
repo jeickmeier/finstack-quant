@@ -148,6 +148,9 @@ impl DiscountCurveBuilder {
     /// contain non-finite / non-positive discount factors, or fewer than two
     /// points remain after normalization.
     pub fn build(self) -> crate::Result<DiscountCurve> {
+        if let Some(recipe) = &self.rate_calibration {
+            recipe.validate()?;
+        }
         let core = FactorCore::build(
             "DiscountCurve",
             FactorBuildInput {

@@ -190,11 +190,33 @@ impl DiscountCurve {
         self.core.interp.extrapolation()
     }
 
-    /// Exact typed inputs used to bootstrap this curve, when available.
+    /// Original rate observations and construction evidence. Presence does not certify current fit.
     #[inline]
     #[must_use]
     pub fn rate_calibration(&self) -> Option<&super::super::RateCalibrationRecipe> {
         self.rate_calibration.as_ref()
+    }
+
+    /// Whether supplied benchmark quotes describe this exact discount evaluator.
+    ///
+    /// This compares state only. Quote-space replay independently revalidates
+    /// the source dependencies, instrument bindings and original fit.
+    pub fn matches_recorded_output(&self) -> crate::Result<bool> {
+        let Some(recipe) = &self.rate_calibration else {
+            return Ok(false);
+        };
+        let Some(fit) = recipe.execution.fit() else {
+            return Ok(self.core.transform.is_none());
+        };
+        let mut current = serde_json::to_value(self).map_err(|e| {
+            crate::Error::Validation(format!("cannot inspect discount output: {e}"))
+        })?;
+        let Some(fields) = current.as_object_mut() else {
+            return Ok(false);
+        };
+        fields.remove("rate_calibration");
+        fields.remove("fx_policy");
+        Ok(fit.outcome.accepted && current == fit.outcome.output)
     }
 
     /// Opaque FX policy stamp set by calibration, if any.
@@ -450,7 +472,11 @@ impl DiscountCurve {
         I: IntoIterator<Item = (f64, f64)>,
     {
         self.metadata_builder(self.id.clone())
-            .rate_calibration_opt(None)
+            .rate_calibration_opt(
+                self.rate_calibration
+                    .as_ref()
+                    .and_then(|recipe| recipe.history()),
+            )
             .knots(knots)
             .build()
     }

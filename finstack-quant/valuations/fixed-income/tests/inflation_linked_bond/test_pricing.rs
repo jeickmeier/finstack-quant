@@ -35,6 +35,7 @@ fn adjusted_final_payment_remains_live_after_raw_maturity() {
         .expect("insert market curve")
         .insert(
             InflationCurve::builder("US-CPI")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(base)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
@@ -48,7 +49,7 @@ fn adjusted_final_payment_remains_live_after_raw_maturity() {
         fixing_snapshot(
             "US-CPI",
             (1..=12).map(|month| (d(2025, month, 1), 300.0)).collect(),
-            Currency::USD,
+            finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
             d(2026, 1, 1),
         )
         .unwrap(),
@@ -147,6 +148,7 @@ fn test_npv_increases_with_inflation() {
 
         let curve =
             finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(as_of)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
@@ -181,6 +183,7 @@ fn test_npv_increases_with_inflation() {
 
         let curve =
             finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(as_of)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
@@ -219,6 +222,7 @@ fn test_npv_decreases_with_higher_discount_rate() {
     // Same inflation, different discount curves
     let inflation_curve =
         finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
+            .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(InterpStyle::LogLinear)
@@ -260,6 +264,7 @@ fn test_npv_decreases_with_higher_discount_rate() {
     // Rebuild inflation curve for second context
     let inflation_curve2 =
         finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
+            .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(InterpStyle::LogLinear)
@@ -350,6 +355,7 @@ fn test_npv_with_deflation_protection() {
         .expect("insert market curve")
         .insert(
             finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(as_of)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
@@ -540,6 +546,7 @@ fn test_pv_matches_projected_index_ratio_times_nominal_df() {
         .stub(StubKind::None)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .attributes(Attributes::new())
         .build()
         .unwrap();
@@ -556,6 +563,7 @@ fn test_pv_matches_projected_index_ratio_times_nominal_df() {
         .build()
         .unwrap();
     let inflation = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(InterpStyle::LogLinear)

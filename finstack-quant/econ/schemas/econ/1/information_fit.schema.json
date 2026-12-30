@@ -750,7 +750,7 @@
           0.25
         ]
       ],
-      "slope": 0.333333333333,
+      "slope": 0.3333333333333333,
       "system": {
         "horizon": 0,
         "initial_covariance": [

@@ -1,9 +1,7 @@
 //! Numeric precision, rounding rules, and IO metadata for `finstack-quant-core`.
 //!
-//! FinStack opts into *explicit* configuration: there is no global state and all
-//! helpers in this module expect a `FinstackConfig` supplied by the caller. The
-//! config captures per-currency rounding scales, the active numeric engine, and
-//! helper utilities for stamping outputs.
+//! Requests declare optional IO policies. Result metadata records only
+//! facts supplied by a producer, independent of requested configuration.
 //!
 //! # When to use
 //! - to determine ingest/output decimal scales for [`crate::money::Money`]
@@ -16,14 +14,14 @@
 //! use finstack_quant_core::currency::Currency;
 //!
 //! let mut cfg = FinstackConfig::default();
-//! cfg.rounding.mode = Some(RoundingMode::MidpointAwayFromZero);
-//! cfg.rounding.output_scale.set_scale(Currency::JPY, 0).expect("valid decimal scale");
-//! cfg.rounding.ingest_scale.set_scale(Currency::JPY, 0).expect("valid decimal scale");
+//! cfg = cfg.with_rounding_mode(Some(RoundingMode::MidpointAwayFromZero)).expect("valid mode");
+//! cfg = cfg.with_output_scale(Currency::JPY, 0).expect("valid decimal scale");
+//! cfg = cfg.with_ingest_scale(Currency::JPY, 0).expect("valid decimal scale");
 //!
-//! assert_eq!(cfg.output_scale(Currency::USD), 2);
+//! assert_eq!(cfg.get_output_scale(Currency::USD), 2);
 //! // Ingest rounding applies only where an override is configured.
-//! assert_eq!(cfg.ingest_scale(Currency::JPY), Some(0));
-//! assert_eq!(cfg.ingest_scale(Currency::USD), None);
+//! assert_eq!(cfg.get_ingest_scale(Currency::JPY), Some(0));
+//! assert_eq!(cfg.get_ingest_scale(Currency::USD), None);
 //! ```
 //!
 //! ## Numeric mode
@@ -46,9 +44,9 @@ use std::collections::BTreeMap;
 /// use finstack_quant_core::config::{FinstackConfig, RoundingMode};
 ///
 /// let mut cfg = FinstackConfig::default();
-/// assert_eq!(cfg.rounding.mode, None);
-/// cfg.rounding.mode = Some(RoundingMode::TowardZero);
-/// assert_eq!(cfg.rounding.mode, Some(RoundingMode::TowardZero));
+/// assert_eq!(cfg.get_rounding_mode(), None);
+/// cfg = cfg.with_rounding_mode(Some(RoundingMode::TowardZero)).expect("valid mode");
+/// assert_eq!(cfg.get_rounding_mode(), Some(RoundingMode::TowardZero));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[non_exhaustive]
@@ -100,18 +98,15 @@ impl std::str::FromStr for RoundingMode {
 /// use finstack_quant_core::currency::Currency;
 ///
 /// let mut cfg = FinstackConfig::default();
-/// cfg.rounding.mode = Some(RoundingMode::Bankers);
-/// cfg.rounding.output_scale.set_scale(Currency::CHF, 2).expect("valid decimal scale");
-/// assert_eq!(cfg.output_scale(Currency::CHF), 2);
+/// cfg = cfg.with_rounding_mode(Some(RoundingMode::Bankers)).expect("valid mode");
+/// cfg = cfg.with_output_scale(Currency::CHF, 2).expect("valid decimal scale");
+/// assert_eq!(cfg.get_output_scale(Currency::CHF), 2);
 /// ```
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FinstackConfig {
     /// Detailed rounding policy (ingest/output scales by currency).
-    pub rounding: RoundingPolicy,
-    /// Numerical tolerance settings for floating-point comparisons.
-    #[serde(default)]
-    pub tolerances: ToleranceConfig,
+    rounding: RoundingPolicy,
     /// Optional module-specific configuration sections (versioned, namespaced keys).
     ///
     /// Keys follow `{crate}.{domain}.v{N}`, e.g., `calibration.config.v1`.
@@ -165,12 +160,44 @@ fn is_valid_extension_key(key: &str) -> bool {
     ident_count >= 2
 }
 
+fn unique_map<'de, D, K, V>(deserializer: D) -> Result<BTreeMap<K, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    K: Deserialize<'de> + Ord,
+    V: Deserialize<'de>,
+{
+    struct Unique<K, V>(std::marker::PhantomData<(K, V)>);
+    impl<'de, K: Deserialize<'de> + Ord, V: Deserialize<'de>> serde::de::Visitor<'de> for Unique<K, V> {
+        type Value = BTreeMap<K, V>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a map with unique keys")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut values = BTreeMap::new();
+            while let Some(key) = map.next_key()? {
+                match values.entry(key) {
+                    std::collections::btree_map::Entry::Vacant(slot) => {
+                        slot.insert(map.next_value()?);
+                    }
+                    std::collections::btree_map::Entry::Occupied(_) => {
+                        return Err(serde::de::Error::custom("duplicate configuration key"));
+                    }
+                }
+            }
+            Ok(values)
+        }
+    }
+    deserializer.deserialize_map(Unique(std::marker::PhantomData))
+}
 impl<'de> Deserialize<'de> for ConfigExtensions {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let inner = BTreeMap::<String, JsonValue>::deserialize(deserializer)?;
+        let inner = unique_map::<_, String, JsonValue>(deserializer)?;
         if let Some(bad) = inner.keys().find(|k| !is_valid_extension_key(k)) {
             return Err(serde::de::Error::custom(format!(
                 "invalid config extension key '{bad}': keys must match '{{crate}}.{{domain}}.v{{N}}' (e.g. 'calibration.config.v1')"
@@ -242,16 +269,13 @@ impl ConfigExtensions {
 ///
 /// # Examples
 /// ```rust
-/// use finstack_quant_core::config::{CurrencyScalePolicy, FinstackConfig};
+/// use finstack_quant_core::config::FinstackConfig;
 /// use finstack_quant_core::currency::Currency;
-/// use std::collections::BTreeMap;
 ///
 /// let mut cfg = FinstackConfig::default();
-/// cfg.rounding.output_scale = CurrencyScalePolicy::new(
-///     BTreeMap::from([(Currency::KWD, 3)]),
-/// ).expect("supported decimal scale");
+/// cfg = cfg.with_output_scale(Currency::KWD,3).expect("supported decimal scale");
 ///
-/// assert_eq!(cfg.output_scale(Currency::KWD), 3);
+/// assert_eq!(cfg.get_output_scale(Currency::KWD), 3);
 /// ```
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -321,7 +345,7 @@ fn deserialize_currency_scales<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    let overrides = BTreeMap::deserialize(deserializer)?;
+    let overrides = unique_map(deserializer)?;
     CurrencyScalePolicy::new(overrides)
         .map(|policy| policy.overrides)
         .map_err(serde::de::Error::custom)
@@ -329,109 +353,56 @@ where
 
 /// Full rounding policy used at IO boundaries and normalization steps.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, try_from = "PolicyWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct RoundingPolicy {
-    /// Explicitly selected rounding mode; `None` (absent on the wire) means no
-    /// mode was selected. A configured ingest scale without a mode is an
-    /// incomplete policy and errors at use instead of inferring Bankers.
+    /// Required whenever the ingest map has any entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<RoundingMode>,
-    /// Decimal places applied when normalizing inbound values by currency.
-    /// A currency without an override is not ingest-rounded.
-    pub ingest_scale: CurrencyScalePolicy,
-    /// Decimal places used at output/serialization for each currency.
-    pub output_scale: CurrencyScalePolicy,
+    mode: Option<RoundingMode>,
+    ingest_scale: CurrencyScalePolicy,
+    output_scale: CurrencyScalePolicy,
 }
 
-/// Numerical tolerance configuration for floating-point comparisons.
-///
-/// Provides the configurable epsilon for generic floating-point zero-checks.
-/// The default is chosen to balance numerical stability with practical
-/// precision requirements.
-///
-/// # Examples
-/// ```rust
-/// use finstack_quant_core::config::ToleranceConfig;
-///
-/// let mut tol = ToleranceConfig::default();
-/// assert_eq!(tol.generic_epsilon, 1e-10);
-///
-/// // Customize for stricter comparisons
-/// tol.generic_epsilon = 1e-12;
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-#[schemars(deny_unknown_fields)]
-pub struct ToleranceConfig {
-    /// Epsilon for generic floating-point comparisons (default: 1e-10).
-    ///
-    /// Used for general numerical comparisons where higher tolerance is acceptable.
-    #[serde(
-        default = "default_generic_epsilon",
-        serialize_with = "crate::wire::serialize_positive_f64",
-        deserialize_with = "crate::wire::deserialize_positive_f64"
-    )]
-    #[schemars(with = "crate::wire::PositiveF64Wire")]
-    pub generic_epsilon: f64,
+struct PolicyWire {
+    mode: Option<RoundingMode>,
+    ingest_scale: CurrencyScalePolicy,
+    output_scale: CurrencyScalePolicy,
 }
 
-impl ToleranceConfig {
-    /// Create a validated numerical tolerance for generic comparisons.
-    ///
-    /// # Arguments
-    ///
-    /// * `generic_epsilon` - Absolute (not relative) tolerance for generic
-    ///   floating-point zero-checks. Use the default unless a documented
-    ///   numerical policy requires a different threshold, because changing it
-    ///   alters zero tests and equality-like decisions throughout downstream
-    ///   calculations.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::Error::Validation`] if `generic_epsilon` is `NaN`,
-    /// infinite, zero, or negative. A successful configuration stores the
-    /// value without further normalization.
-    pub fn new(generic_epsilon: f64) -> crate::Result<Self> {
-        if !generic_epsilon.is_finite() || generic_epsilon <= 0.0 {
-            return Err(crate::Error::Validation(format!(
-                "generic_epsilon must be finite and positive, got {generic_epsilon}"
-            )));
-        }
-        Ok(Self { generic_epsilon })
+fn check_mode(
+    mode: Option<RoundingMode>,
+    ingest: &BTreeMap<crate::currency::Currency, u32>,
+) -> crate::Result<()> {
+    if mode.is_none() && !ingest.is_empty() {
+        return Err(crate::Error::Validation(
+            "an ingest scale requires an explicit rounding mode".into(),
+        ));
+    }
+    Ok(())
+}
+
+impl TryFrom<PolicyWire> for RoundingPolicy {
+    type Error = crate::Error;
+    fn try_from(raw: PolicyWire) -> crate::Result<Self> {
+        check_mode(raw.mode, &raw.ingest_scale.overrides)?;
+        Ok(Self {
+            mode: raw.mode,
+            ingest_scale: raw.ingest_scale,
+            output_scale: raw.output_scale,
+        })
     }
 }
 
-/// Default epsilon for generic floating-point comparisons: 1e-10.
-///
-/// # Rationale
-///
-/// - Generic calculations may accumulate rounding error
-/// - Used for quantities like prices, notionals and PVs
-/// - Still tight enough to catch actual numerical errors vs. expected values
-///
-/// At 1e-10, a $1M notional would need to match within $0.0001 (0.01 cents),
-/// which is below any practical settlement precision.
-fn default_generic_epsilon() -> f64 {
-    1e-10
-}
-
-impl Default for ToleranceConfig {
-    fn default() -> Self {
-        Self {
-            generic_epsilon: default_generic_epsilon(),
-        }
-    }
-}
-
-/// Snapshot of active rounding settings used for result stamping.
-///
-/// Instances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted
-/// alongside valuation results.
+/// Immutable version 2 snapshot of declared IO controls.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields, try_from = "ContextWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct RoundingContext {
     /// Explicitly selected rounding mode; absent when none was selected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<RoundingMode>,
+    mode: Option<RoundingMode>,
     /// Validated ingest scale snapshot by currency code, with values in `0..=28`.
     #[serde(deserialize_with = "deserialize_currency_scales")]
     #[schemars(extend("additionalProperties" = {
@@ -448,26 +419,37 @@ pub struct RoundingContext {
             "maximum": 28
         }))]
     output_scale_by_currency: BTreeMap<crate::currency::Currency, u32>,
-    /// Tolerance settings snapshot for floating-point comparisons.
-    #[serde(default)]
-    pub tolerances: ToleranceConfig,
-    /// Schema version for forward compatibility.
-    pub version: u32,
+
+    #[schemars(extend("const" = 2))]
+    version: u32,
 }
 
-/// Zero-kind classification for tolerance checks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ZeroKind {
-    /// Money-like magnitudes (use currency scale).
-    Money(crate::currency::Currency),
-    /// Generic floating-point comparisons.
-    Generic,
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContextWire {
+    mode: Option<RoundingMode>,
+    #[serde(deserialize_with = "deserialize_currency_scales")]
+    ingest_scale_by_currency: BTreeMap<crate::currency::Currency, u32>,
+    #[serde(deserialize_with = "deserialize_currency_scales")]
+    output_scale_by_currency: BTreeMap<crate::currency::Currency, u32>,
+    version: u32,
 }
 
-impl Default for RoundingContext {
-    fn default() -> Self {
-        RoundingContext::from(&FinstackConfig::default())
+impl TryFrom<ContextWire> for RoundingContext {
+    type Error = crate::Error;
+    fn try_from(raw: ContextWire) -> crate::Result<Self> {
+        if raw.version != 2 {
+            return Err(crate::Error::Validation(
+                "expected rounding snapshot version 2".into(),
+            ));
+        }
+        check_mode(raw.mode, &raw.ingest_scale_by_currency)?;
+        Ok(Self {
+            mode: raw.mode,
+            ingest_scale_by_currency: raw.ingest_scale_by_currency,
+            output_scale_by_currency: raw.output_scale_by_currency,
+            version: raw.version,
+        })
     }
 }
 
@@ -483,36 +465,27 @@ fn output_scale_from_map(
 }
 
 impl RoundingContext {
-    /// Effective output scale for the provided currency within this context.
-    #[inline]
-    pub fn output_scale(&self, ccy: crate::currency::Currency) -> u32 {
+    /// Explicit mode, absent when no financial mode was selected.
+    pub fn get_rounding_mode(&self) -> Option<RoundingMode> {
+        self.mode
+    }
+    /// Ingest scale, absent for currencies with no ingest rounding.
+    ///
+    /// # Arguments
+    /// * `ccy` - Currency whose explicit ingest scale is requested.
+    pub fn get_ingest_scale(&self, ccy: crate::currency::Currency) -> Option<u32> {
+        self.ingest_scale_by_currency.get(&ccy).copied()
+    }
+    /// Display scale, falling back to the currency's minor units.
+    ///
+    /// # Arguments
+    /// * `ccy` - Currency whose display decimal places are requested.
+    pub fn get_output_scale(&self, ccy: crate::currency::Currency) -> u32 {
         output_scale_from_map(&self.output_scale_by_currency, ccy)
     }
-
-    /// Money epsilon derived from the currency output scale (half ULP at that scale).
-    #[inline]
-    fn money_epsilon(&self, ccy: crate::currency::Currency) -> f64 {
-        let scale = self.output_scale(ccy) as i32;
-        // Half of one unit in the last place at the configured scale.
-        0.5 * 10f64.powi(-scale)
-    }
-
-    /// Returns true if a floating value is effectively zero for the specified kind.
-    ///
-    /// Uses tolerance values from the context's [`ToleranceConfig`]:
-    /// - Generic: uses [`ToleranceConfig::generic_epsilon`] (default: 1e-10)
-    /// - Money: uses half ULP at the currency's configured output scale
-    #[inline]
-    pub fn is_effectively_zero(&self, x: f64, kind: ZeroKind) -> bool {
-        match kind {
-            ZeroKind::Money(ccy) => x.abs() <= self.money_epsilon(ccy),
-            ZeroKind::Generic => x.abs() <= self.tolerances.generic_epsilon,
-        }
-    }
 }
-
 /// Numeric engine mode compiled into the crate, as stamped into
-/// [`ResultsMeta::numeric_mode`].
+/// [`ResultsMeta::get_numeric_mode`].
 ///
 /// # What the stamp asserts (and what it does not)
 ///
@@ -529,37 +502,24 @@ impl RoundingContext {
 /// [`Money`]: crate::money::Money
 pub const NUMERIC_MODE_F64: &str = "f64";
 
-/// Metadata bundle that accompanies valuation outputs.
-///
-/// The metadata is intentionally small so it can be attached to reports and
-/// downstream data stores for reproducibility and audit trails.
-///
-/// # Examples
-/// ```rust
-/// use finstack_quant_core::config::{results_meta, FinstackConfig, NUMERIC_MODE_F64};
-///
-/// let meta = results_meta(&FinstackConfig::default());
-/// assert_eq!(meta.numeric_mode, NUMERIC_MODE_F64);
-/// assert!(meta.timestamp.is_none()); // deterministic by default
-/// ```
+/// Execution facts supplied by the producer. Omitted facts are unknown.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ResultsMeta {
-    /// Numeric engine mode used to produce the results.
-    ///
-    /// Always [`NUMERIC_MODE_F64`] today; a plain string so result
-    /// envelopes stay wire-compatible across host languages.
-    pub numeric_mode: String,
-    /// Rounding context snapshot applied to IO boundaries.
-    pub rounding: RoundingContext,
-    /// Optional FX policy applied by the computing layer (human-readable key).
-    #[serde(default)]
-    pub fx_policy_applied: Option<String>,
-    /// Whether the producing computation ran in parallel.
-    ///
-    /// Serial results omit the field entirely so existing payloads and saved
-    /// files stay byte-identical.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub parallel: bool,
+    #[serde(deserialize_with = "numeric_profile")]
+    #[schemars(with = "String", extend("const" = "f64"))]
+    numeric_mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rounding_applied: Option<RoundingContext>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_label"
+    )]
+    #[schemars(with = "Option<String>")]
+    fx_policy_applied: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parallel: Option<bool>,
     /// Timestamp when result was computed (ISO 8601 format).
     /// Useful for audit trails and reproducibility.
     #[serde(
@@ -568,48 +528,143 @@ pub struct ResultsMeta {
         with = "time::serde::iso8601::option"
     )]
     #[schemars(with = "Option<String>")]
-    pub timestamp: Option<time::OffsetDateTime>,
-    /// Finstack Quant library version used to produce the result.
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub version: Option<String>,
+    timestamp: Option<time::OffsetDateTime>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_label"
+    )]
+    #[schemars(with = "Option<String>")]
+    version: Option<String>,
+}
+
+fn numeric_profile<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let label = String::deserialize(deserializer)?;
+    if label != NUMERIC_MODE_F64 {
+        return Err(serde::de::Error::custom("unsupported numeric profile"));
+    }
+    Ok(label)
+}
+
+fn optional_label<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let label = Option::<String>::deserialize(deserializer)?;
+    if label.as_deref().is_some_and(|s| s.trim().is_empty()) {
+        return Err(serde::de::Error::custom("blank metadata label"));
+    }
+    Ok(label)
 }
 
 impl ResultsMeta {
-    /// Overlay request-owned defaults without discarding execution metadata.
-    ///
-    /// Field ownership is explicit:
-    /// - `numeric_mode` and `rounding` come from the request configuration.
-    /// - model/execution stamps (`fx_policy_applied`, `parallel`, `timestamp`,
-    ///   and `version`) are preserved when already present.
-    /// - `parallel` is combined with logical OR because either the model or the
-    ///   enclosing request may execute concurrently.
+    /// Compiled non-monetary numeric profile.
+    pub fn get_numeric_mode(&self) -> &str {
+        &self.numeric_mode
+    }
+    /// Producer-reported rounding policy, when known.
+    pub fn get_rounding_applied(&self) -> Option<&RoundingContext> {
+        self.rounding_applied.as_ref()
+    }
+    /// Producer-reported FX policy, when known.
+    pub fn get_fx_policy_applied(&self) -> Option<&str> {
+        self.fx_policy_applied.as_deref()
+    }
+    /// Execution mode, with false indicating known serial execution.
+    pub fn get_parallel(&self) -> Option<bool> {
+        self.parallel
+    }
+    /// Original production time, if supplied.
+    pub fn get_timestamp(&self) -> Option<time::OffsetDateTime> {
+        self.timestamp
+    }
+    /// Original package version, if supplied.
+    pub fn get_version(&self) -> Option<&str> {
+        self.version.as_deref()
+    }
+
+    /// Record execution mode and reject conflicting evidence for the same scope.
     ///
     /// # Arguments
-    ///
-    /// * `request` - Metadata generated from the effective pricing request.
-    #[must_use]
-    pub fn overlay_request(self, request: Self) -> Self {
-        Self {
-            numeric_mode: request.numeric_mode,
-            rounding: request.rounding,
-            fx_policy_applied: self.fx_policy_applied.or(request.fx_policy_applied),
-            parallel: self.parallel || request.parallel,
-            timestamp: self.timestamp.or(request.timestamp),
-            version: self.version.or(request.version),
+    /// * `parallel` - True for parallel execution, false for serial.
+    pub fn set_parallel(&mut self, parallel: bool) -> crate::Result<()> {
+        if self
+            .parallel
+            .as_ref()
+            .is_some_and(|value| value != &parallel)
+        {
+            return Err(crate::Error::Validation(
+                "invalid or conflicting execution mode".into(),
+            ));
         }
+        self.parallel = Some(parallel);
+        Ok(())
+    }
+
+    /// Record FX policy and reject conflicting evidence for the same scope.
+    ///
+    /// # Arguments
+    /// * `fx_policy_applied` - Nonblank policy identifier used for actual conversions.
+    pub fn set_fx_policy_applied(&mut self, fx_policy_applied: String) -> crate::Result<()> {
+        if fx_policy_applied.trim().is_empty()
+            || self
+                .fx_policy_applied
+                .as_ref()
+                .is_some_and(|value| value != &fx_policy_applied)
+        {
+            return Err(crate::Error::Validation(
+                "invalid or conflicting FX policy".into(),
+            ));
+        }
+        self.fx_policy_applied = Some(fx_policy_applied);
+        Ok(())
+    }
+
+    /// Record production time and reject conflicting evidence for the same scope.
+    ///
+    /// # Arguments
+    /// * `timestamp` - Actual production instant including its UTC offset.
+    pub fn set_timestamp(&mut self, timestamp: time::OffsetDateTime) -> crate::Result<()> {
+        if self
+            .timestamp
+            .as_ref()
+            .is_some_and(|value| value != &timestamp)
+        {
+            return Err(crate::Error::Validation(
+                "invalid or conflicting production time".into(),
+            ));
+        }
+        self.timestamp = Some(timestamp);
+        Ok(())
+    }
+
+    /// Record applied rounding and reject conflicting evidence for the same scope.
+    ///
+    /// # Arguments
+    /// * `rounding_applied` - Effective IO policy for the declared production scope.
+    pub fn set_rounding_applied(&mut self, rounding_applied: RoundingContext) -> crate::Result<()> {
+        if self
+            .rounding_applied
+            .as_ref()
+            .is_some_and(|value| value != &rounding_applied)
+        {
+            return Err(crate::Error::Validation(
+                "invalid or conflicting applied rounding".into(),
+            ));
+        }
+        self.rounding_applied = Some(rounding_applied);
+        Ok(())
     }
 }
-
 impl Default for ResultsMeta {
     fn default() -> Self {
-        results_meta(&FinstackConfig::default())
+        results_meta()
     }
 }
 
 impl FinstackConfig {
     /// The explicitly selected rounding mode, or `None` when unset.
     #[must_use]
-    pub const fn rounding_mode(&self) -> Option<RoundingMode> {
+    pub const fn get_rounding_mode(&self) -> Option<RoundingMode> {
         self.rounding.mode
     }
 
@@ -668,12 +723,12 @@ impl FinstackConfig {
     /// Copy this configuration with a different rounding mode.
     ///
     /// # Arguments
-    /// * `mode` - Explicit policy, or `None` to clear the mode.
-    #[must_use]
-    pub fn with_rounding_mode(&self, mode: Option<RoundingMode>) -> Self {
+    /// * `mode` - Explicit policy, or `None` to clear the mode when no ingest overrides exist.
+    pub fn with_rounding_mode(&self, mode: Option<RoundingMode>) -> crate::Result<Self> {
+        check_mode(mode, &self.rounding.ingest_scale.overrides)?;
         let mut next = self.clone();
         next.rounding.mode = mode;
-        next
+        Ok(next)
     }
 
     /// Copy this configuration with one output scale override.
@@ -701,8 +756,7 @@ impl FinstackConfig {
     /// * `scale` - Number of decimal places in `0..=28`.
     ///
     /// # Errors
-    /// Rejects unsupported scales. Applying this ingest override later requires
-    /// that the completed configuration selects a rounding mode.
+    /// Rejects unsupported scales and absent rounding modes.
     pub fn with_ingest_scale(
         &self,
         currency: crate::currency::Currency,
@@ -710,6 +764,7 @@ impl FinstackConfig {
     ) -> crate::Result<Self> {
         let mut next = self.clone();
         next.rounding.ingest_scale.set_scale(currency, scale)?;
+        check_mode(next.rounding.mode, &next.rounding.ingest_scale.overrides)?;
         Ok(next)
     }
 
@@ -732,7 +787,7 @@ impl FinstackConfig {
     }
 
     /// Effective output scale for a currency. Falls back to ISO-4217 `Currency::decimals()`.
-    pub fn output_scale(&self, ccy: crate::currency::Currency) -> u32 {
+    pub fn get_output_scale(&self, ccy: crate::currency::Currency) -> u32 {
         output_scale_from_map(&self.rounding.output_scale.overrides, ccy)
     }
 
@@ -742,7 +797,7 @@ impl FinstackConfig {
     /// # Arguments
     ///
     /// * `ccy` - Currency whose ingest decimal-place override is looked up.
-    pub fn ingest_scale(&self, ccy: crate::currency::Currency) -> Option<u32> {
+    pub fn get_ingest_scale(&self, ccy: crate::currency::Currency) -> Option<u32> {
         self.rounding.ingest_scale.overrides.get(&ccy).copied()
     }
 
@@ -761,7 +816,7 @@ impl FinstackConfig {
         &self,
         ccy: crate::currency::Currency,
     ) -> crate::Result<Option<(u32, RoundingMode)>> {
-        let Some(scale) = self.ingest_scale(ccy) else {
+        let Some(scale) = self.get_ingest_scale(ccy) else {
             return Ok(None);
         };
         let mode = self.rounding.mode.ok_or_else(|| {
@@ -796,37 +851,18 @@ impl From<&FinstackConfig> for RoundingContext {
             mode: cfg.rounding.mode,
             ingest_scale_by_currency: cfg.rounding.ingest_scale.overrides.clone(),
             output_scale_by_currency: cfg.rounding.output_scale.overrides.clone(),
-            tolerances: cfg.tolerances,
-            version: 1,
+            version: 2,
         }
     }
 }
 
-/// Construct a [`ResultsMeta`] snapshot for stamping into result envelopes.
-///
-/// Convenience wrapper that combines [`NUMERIC_MODE_F64`] and
-/// `RoundingContext::from`, without a timestamp (deterministic).
-///
-/// # Examples
-/// ```rust
-/// use finstack_quant_core::config::{results_meta, FinstackConfig, NUMERIC_MODE_F64};
-///
-/// let cfg = FinstackConfig::default();
-/// let meta = results_meta(&cfg);
-/// assert_eq!(meta.numeric_mode, NUMERIC_MODE_F64);
-/// assert!(meta.timestamp.is_none());
-/// ```
-///
-/// # Arguments
-///
-/// * `cfg` - Library configuration used to derive the result's rounding
-///   snapshot. The returned metadata has no timestamp.
-pub fn results_meta(cfg: &FinstackConfig) -> ResultsMeta {
+/// Record only the known numeric profile and package version.
+pub fn results_meta() -> ResultsMeta {
     ResultsMeta {
         numeric_mode: NUMERIC_MODE_F64.to_owned(),
-        rounding: RoundingContext::from(cfg),
+        rounding_applied: None,
         fx_policy_applied: None,
-        parallel: false,
+        parallel: None,
         timestamp: None,
         version: Some(env!("CARGO_PKG_VERSION").to_string()),
     }
@@ -834,7 +870,7 @@ pub fn results_meta(cfg: &FinstackConfig) -> ResultsMeta {
 
 #[cfg(test)]
 mod tests {
-    use super::{ConfigExtensions, RoundingMode, ToleranceConfig};
+    use super::{ConfigExtensions, RoundingMode};
 
     #[test]
     fn patch_extension_merges_members_and_copy_keeps_source_configuration() {
@@ -844,13 +880,14 @@ mod tests {
         let original = super::FinstackConfig::default();
         let mut next = original
             .with_rounding_mode(Some(RoundingMode::Bankers))
+            .expect("valid mode")
             .with_output_scale(Currency::JPY, 3)
             .expect("valid scale")
             .with_ingest_scale(Currency::JPY, 2)
             .expect("valid scale");
-        assert_eq!(next.output_scale(Currency::JPY), 3);
-        assert_eq!(next.ingest_scale(Currency::JPY), Some(2));
-        assert_eq!(original.ingest_scale(Currency::JPY), None);
+        assert_eq!(next.get_output_scale(Currency::JPY), 3);
+        assert_eq!(next.get_ingest_scale(Currency::JPY), Some(2));
+        assert_eq!(original.get_ingest_scale(Currency::JPY), None);
         let key = "core.example.v1";
         next.patch_extension(
             key,
@@ -880,6 +917,8 @@ mod tests {
         for key in [
             "calibration.config.v1",
             "core.dummy_registry.v1",
+            "a.b.v0",
+            "1._.v01",
             "valuations.structured_credit.ytm.v1",
         ] {
             let json = format!(
@@ -925,38 +964,12 @@ mod tests {
                 .is_err()
         );
         assert!(extensions.get("not namespaced").is_none());
-    }
-
-    #[test]
-    fn tolerance_config_rejects_invalid_values_and_roundtrips() {
-        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert!(ToleranceConfig::new(bad).is_err());
-        }
-        for json in [
-            r#"{"generic_epsilon":0.0}"#,
-            r#"{"generic_epsilon":-1.0}"#,
-            r#"{"rate_epsilon":1e-12,"generic_epsilon":1e-10}"#,
-            r#"{"generic_epsilon":1e-10,"extra":true}"#,
-        ] {
-            assert!(serde_json::from_str::<ToleranceConfig>(json).is_err());
-        }
-
-        let schema =
-            serde_json::to_value(schemars::schema_for!(ToleranceConfig)).expect("tolerance schema");
-        assert_eq!(schema["additionalProperties"], false);
-        assert_eq!(schema["$defs"]["PositiveF64Wire"]["exclusiveMinimum"], 0.0);
-
-        let valid = ToleranceConfig::new(1e-10).unwrap();
-        let json = serde_json::to_string(&valid).unwrap();
         assert_eq!(
-            serde_json::from_str::<ToleranceConfig>(&json).unwrap(),
-            valid
+            extensions
+                .insert("calibration.config.v1", serde_json::json!(false))
+                .unwrap(),
+            Some(serde_json::json!({}))
         );
-
-        let invalid_in_memory = ToleranceConfig {
-            generic_epsilon: 0.0,
-        };
-        assert!(serde_json::to_value(invalid_in_memory).is_err());
     }
 
     #[test]

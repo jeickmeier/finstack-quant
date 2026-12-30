@@ -511,7 +511,7 @@
       ]
     }
   },
-  "correlation.cholesky_correlation": {
+  "correlation.cholesky_psd": {
     "source": "NumPy lower Cholesky factor of correlation matrix at 50%, as rows.",
     "abs_tol": 1e-12,
     "expected": [

@@ -127,12 +127,12 @@ class ApplicationReport(_FactoryOnly):
     @property
     def meta(self) -> dict[str, Any] | None:
         """
-        Audit stamp: numeric mode, rounding context, and FX policy in force.
+        Known execution facts recorded by the scenario producer.
 
         Returns
         -------
         dict[str, Any] or None
-            Policy stamp with ``numeric_mode``, ``rounding``,
+            Producer facts with ``numeric_mode``, optional ``rounding_applied``,
             ``fx_policy_applied``, and ``version`` keys, or ``None`` when the
             engine recorded no stamp.
 
@@ -786,7 +786,7 @@ def apply_scenario(
         ``time_roll_forward``. Shocked copies are returned as canonical
         instrument-envelope dicts in ``ApplicationResult.instruments``.
     config : FinstackConfig | None, default None
-        Library configuration (rounding policy stamped into ``report.meta``);
+        Requested library configuration for scenario workflows;
         ``None`` uses the library default.
 
     Returns

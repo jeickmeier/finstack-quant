@@ -22,7 +22,7 @@ impl LsmcPricer {
     ///   512 million byte ceiling on the live workspace including regression.
     pub fn new(settings: LsmcSettings) -> Result<Self> {
         settings.validate()?;
-        let steps = settings.time_grid.num_steps();
+        let steps = settings.time_grid.get_num_steps();
         let mut dates = reserve(steps + 1)?;
         dates.extend(usize::from(!settings.exercise_at_start)..=steps);
         Self::with_exercise_dates(settings, dates)
@@ -37,7 +37,7 @@ impl LsmcPricer {
     ///   Include zero exactly when inception exercise is enabled.
     pub fn with_exercise_dates(settings: LsmcSettings, dates: Vec<usize>) -> Result<Self> {
         settings.validate()?;
-        if dates.last() != Some(&settings.time_grid.num_steps())
+        if dates.last() != Some(&settings.time_grid.get_num_steps())
             || dates.windows(2).any(|w| w[0] >= w[1])
             || (dates.first() == Some(&0)) != settings.exercise_at_start
         {

@@ -411,7 +411,7 @@ impl ExecutionTrajectory {
             Ok(v)
         };
         let mut time_points = reserve(knots)?;
-        time_points.extend_from_slice(grid.times());
+        time_points.extend_from_slice(grid.get_times());
         let mut remaining = reserve(knots)?;
         let mut quantities = reserve(num_buckets)?;
         let q = params.quantity.abs();
@@ -434,7 +434,7 @@ impl ExecutionTrajectory {
         remaining.push(params.quantity);
         let mut temp = NeumaierAccumulator::new();
         let mut variance = NeumaierAccumulator::new();
-        for (i, &width) in grid.dts().iter().enumerate() {
+        for (i, &width) in grid.get_dts().iter().enumerate() {
             let a = remaining[i];
             let b = if i + 1 == num_buckets || q == 0.0 {
                 0.0

@@ -26,138 +26,102 @@ Of the **20 records** below, the complete packages in
 [019](019-credit-ratings.md#accepted-decision-generic-ratings-and-explicit-scorecard-scales)
 and [020](020-barrier-classification.md#accepted-decision-barrier-classification-touch-and-conditional-payment-timing)
 are **Accepted on 2026-11-07**. This completes methodology adoption for all
-20 core-conventions records. Implementation status is Observed for
-each stated scope, except where a record's status line says Reconciled
-(018 and 020, 2026-11-08; 003, 2026-11-09); reconciliation and independent qualification
-otherwise remain open.
-Financial unit/integration/golden tests were read or located, but no Rust test,
-lint or build pass was run. Documentation and independent formula/rule/date
-checks passed. A reference-table generator consistency check passed; it
-confirms shipped source matches maintained inputs, not that market data or
-financial choices are correct. No runtime code, tests or fixtures were changed
-by this review.
+20 core-conventions records.
 
-The inventory separates concrete algorithms, variants, defaults, failure behavior and numerical controls. Calendar definitions are expanded rule by rule in [calendar-selections.md](calendar-selections.md), including exact dates and effective-year bounds. No owned algorithm is deferred for later inspection. Product-level selection outside this slice and primary-source provenance not established by inspected evidence remain explicit open decisions.
+The date-convention work closed on 2026-12-28. [Rating host checks](019-credit-ratings.md#host-validation-2026-12-30)
+closed on 2026-12-30. The [register](../FOLLOW_UPS.md#core-conventions)
+has no open core convention items.
 
-Shared policy is indexed in [financial conventions](../conventions/README.md);
-this catalogue traces the core implementation within that policy’s stated scope.
+The inventory describes the November audit snapshot. See [calendar selections](calendar-selections.md)
+for rule-level coverage and [financial conventions](../conventions/README.md)
+for shared policy.
 
-The inventory below describes observed behavior, including equal-date context
-bypass and sequential ISDA accumulation requiring reconciliation with accepted
-001. The record keeps its formula, context and numerical choices distinct
-from evidence of the current implementation.
+Accepted record 001 defines the actual-day formulas and their required context.
 
 Accepted record 002 replaces ICMA grid inference with explicit single-period
 inputs and schedule-owned composition, and replaces the frequency-dependent
-ACT/365L branch with the ISDA coupon-end-year rule. Its observed inventory
-entries below require reconciliation with that contract.
+ACT/365L branch with the ISDA coupon-end-year rule.
 
 Accepted record 003 retains five distinct 30/360 formulas behind the single
 DayCount interval API, explicit termination status and chronological signed
-semantics. Its public-surface and context changes require reconciliation.
+semantics.
 
 Accepted record 004 selects explicit nominal-year rule semantics, complete checked
 materialization, fallible availability/coverage boundaries and strict frozen
-input/provenance controls. Its observed implementation below remains distinct
-from the accepted contract requiring reconciliation.
+input/provenance controls.
 
 Accepted record 005 selects purpose-specific admission for all 28 audited IDs,
 retaining 26 with explicit coverage/forecast contracts and retiring generic
-CME/mainland-banking IDs. Its known regional, annual-notice and historical
-corrections require reconciliation; current registry contents remain observed evidence.
+CME/mainland-banking IDs.
 
 Accepted record 006 selects explicit roll/calendar selection, six precise roll rules,
 checked searches without the 100-day cutoff, deliberate identity and signed
 offset/count semantics, strict joint parsing and complete member-domain/error
-propagation. Those choices require runtime reconciliation and qualification.
+propagation.
 
 Accepted record 007 selects exact checked calendar arithmetic, representation-based
 tenor limits, completed clamped anniversaries, explicit rolling/contextual
 time, clearly named approximations and separate payment/compounding/epoch
-boundaries. Its inference removals and host changes require reconciliation.
+boundaries.
 
 Accepted record 008 selects explicit anchored grids and literal stubs, strict EOM/IMM
 regular-anchor admission, removal of automatic CDS start substitution, separate
 payment/fixing recipes, atomic failure, a final-output resource limit and validated
-result/state boundaries. Those schedule choices require reconciliation and qualification.
+result/state boundaries.
 
 Accepted record 009 selects exact unadjusted lattice and strict/inclusive search meanings,
 removal of generic option-expiry helpers, narrowed semiannual CDS selector claims
-and explicit product/date/host boundaries. Its product caller reconciliation and
-surface removals require reconciliation and qualification.
+and explicit product/date/host boundaries.
 
 Accepted record 010 selects exact published settlement cells with explicit class,
 required-data errors, strict necessary-month search and frozen class/edition
-coverage. Default/heuristic class selection and the ordinal estimator are
-removed by the accepted package; data/host/product reconciliation remains open.
+coverage.
 
 Accepted record 011 selects ordered explicit quote/pip metadata, checked reciprocals,
 removal of generic spot/market inference and a narrow explicit forward-value-date
-operation with conditional business-EOM preservation. Product date-policy, caller
-and host changes require reconciliation; no universal pair/venue rule is implied.
+operation with conditional business-EOM preservation.
 
 Accepted record 012 requires shared exact input/wire admission, explicit float boundaries,
 exact sums and bounded transform/model-view targets, explicit financial rounding,
 precision-preserving unconfigured ingest, Decimal-rate FX and alphabetic currency
-identity with frozen historical/numeric metadata. Runtime/data reconciliation
-and independent accuracy qualification remain pending; dependency behavior alone
-does not certify the accepted guarantees.
+identity with frozen historical/numeric metadata.
 
 Accepted record 013 requires explicit point-date policies and routing, removal of generic
 PeriodAverage, scoped-before-global source specificity, literal directed rates and
 ordered caches, missing-only fallback, coherent generations and complete snapshots,
-atomic fresh restoration and frozen directional pair shocks. Runtime reconciliation
-completed on 2026-11-11 (F6-F8); independent provider/risk/state qualification
-remains pending and the implementation is not certified.
+atomic fresh restoration and frozen directional pair shocks.
 
 Accepted record 014 requires exact Gregorian/fiscal partitions, explicit retained calendar
 context, strict signed parsing/ranges/stepping, structural total ordering, separate
 statistical factors, validated period/plan state and precisely complete reporting-
-period/calendar-day LTM with weekly LTM excluded. Runtime/caller/host/state
-reconciliation and independent qualification remain pending; source-observed
-fiscal defaults, sparse-grid completeness and ordering are not certified.
+period/calendar-day LTM with weekly LTM excluded.
 
 Accepted record 015 requires signed settlement cash only in amount, explicit principal delta/date
 and zero-cash noncash events, exhaustive kind/predicate semantics, distinct date
 roles, complete single-slice day-count context, atomic validated state and faithful
-cash/event exports. Runtime, product, host and state reconciliation was done on
-2026-11-11 (G5), except the record's #8 accrual fallbacks, which remain owner input
-for CASHFLOWS-001/013; independent qualification remains pending. The endpoint
-wording was clarified on2026-11-08 with accepted CASHFLOWS-001: metadata start/end
-are actual calculation endpoints, including explicit accrual adjustment; nominal
-references remain distinct, with the single-context/formula boundary unchanged.
+cash/event exports. Accrual metadata uses actual calculation endpoints after
+any explicit adjustment. Nominal reference dates remain separate.
 
 Accepted record 016 requires explicit same-day cash selection, whole-input validation,
 empty/zero identities without unused curve queries, source-owned dated relative
 factors, strict factor/range failures, 012 Money arithmetic, ordered checked scalar
 Neumaier accumulation and positive continuous flat factors with stated numerical
-limits. Runtime/product/numeric reconciliation and independent qualification remain
-pending; source-observed fixed cutoff, manual clock mapping and underflow behavior
-are not certified.
+limits.
 
 Accepted record 017 requires effective periodic/fixed-ACT365F dated returns, one canonical
 rounded net/date, one-switch eligibility, removal of guesses/general clocks,
 full-domain log bracketing, shared fallible Brent and a common returned-rate/
-residual gate with explicit numerical limits. Runtime/product/solver reconciliation
-and independent qualification remain pending; source-observed seed bypass,
-generalized timing and product diagnostic/yield behavior are not certified.
+residual gate with explicit numerical limits.
 
 Accepted record 018 requires finite binary64 Rate versus exact whole-i32 Bps, one checked
 numeric scaling rule, fractional canonical bp conversion without implicit integer
 quantization, final-domain text conversion, exact integer division, truthful
-round-trip decimal display and explicit host/wire/product boundaries. These choices
-are accepted; runtime/host/product reconciliation and independent qualification
-remain pending. Source-observed Decimal fallback, saturation, truncation and
-covenant rounding are not certified.
+round-trip decimal display and explicit host/wire/product boundaries.
 
 Accepted record 019 separates generic rated quality from NR status, requires strict
 symbol aliases and honest default/style meanings, and removes unsupported embedded
-scorecard numbers and fallback selection. Its complete package requires an explicit
-immutable custom registry/selected snapshot, full-domain bands, representative
-self-membership, normalized strict references and atomic validated restoration.
-Actual scorecard consumers, comparison/key containers and hosts must reconcile in
-a future implementation slice. These choices are accepted; agency calibration,
-empirical credit data and separately owned scorecard economics are not certified.
+scorecard numbers and fallback selection. It requires an immutable registry
+snapshot, complete bands, normalized references and validated restoration.
 
 Accepted record 020 retains the small barrier/direction/timing classifications,
 removes generic economic defaults, selects exact inclusive eligible-observation
@@ -165,8 +129,6 @@ touch and separates direction from current spot position. Timing remains
 conditional on entitlement and distinct from settlement; monitoring/history,
 numerical validation and product/model economics stay with their owners. Strict
 wire values and existing host surfaces are retained without new core abstractions.
-Runtime/product/host reconciliation landed on 2026-11-08; independent
-observation, window and settlement qualification at each consumer remains pending.
 
 ## Methodology inventory
 
@@ -243,4 +205,4 @@ observation, window and settlement qualification at each consumer remains pendin
 
 `UV_CACHE_DIR=/tmp/finstack-methodology-uv uv run --no-project python finstack-quant/core/build/generate_reference_data.py --check` completed with exit 0. This is a generated-source/input consistency check only. The audit's static check verifies manifest equality, unique IDs, record existence and local links. Financial runtime tests and external publication refreshes were not executed.
 
-The [core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions) track this slice's specific discrepancies and unresolved choices; individual records contain the owning code, evidence role, alternatives and limitations.
+The individual records identify the owning code, reference data and evidence limits.

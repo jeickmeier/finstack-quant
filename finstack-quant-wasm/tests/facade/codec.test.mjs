@@ -136,6 +136,12 @@ test('a local $ref and its sibling bound both constrain the value', () => {
   checkCodecCases(bounded, [1, 5], [0, 1.5, 6]);
 });
 
+test('integer versions enforce the literal and the declared domain', () => {
+  const schema = { type: 'integer', const: 2, minimum: 0, format: 'uint32' };
+  checkCodecCases(createWireCodec(schema), [2], [0, 1, 3, '2']);
+  checkCodecCases(createWireCodec({ ...schema, minimum: 3 }), [], [2, 3]);
+});
+
 test('closed tagged unions enforce shared and branch-specific constraints', () => {
   const source = {
     type: 'object',

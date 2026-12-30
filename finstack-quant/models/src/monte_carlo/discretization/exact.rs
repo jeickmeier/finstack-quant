@@ -41,8 +41,11 @@ impl GbmSteps {
         grid: &TimeGrid,
         step: impl Fn(f64, f64, f64) -> GbmStep,
     ) -> Option<Self> {
-        let steps: Vec<_> = (0..grid.num_steps())
-            .map(|i| step(grid.time(i), grid.time(i + 1), grid.dt(i)))
+        let steps: Vec<_> = grid
+            .get_times()
+            .windows(2)
+            .zip(grid.get_dts())
+            .map(|(pair, &dt)| step(pair[0], pair[1], dt))
             .collect();
         (!steps.is_empty()).then_some(Self { process_id, steps })
     }
@@ -332,7 +335,7 @@ where
             return;
         };
         let dim = process.dim();
-        let num_steps = time_grid.num_steps();
+        let num_steps = time_grid.get_num_steps();
         if dim == 0 || num_steps == 0 {
             return;
         }
@@ -343,9 +346,7 @@ where
         let mut drift_terms = Vec::with_capacity(num_steps * dim);
         let mut vol_sqrt_dts = Vec::with_capacity(num_steps * dim);
 
-        for step in 0..num_steps {
-            let t = time_grid.time(step);
-            let dt = time_grid.dt(step);
+        for (&t, &dt) in time_grid.get_times().iter().zip(time_grid.get_dts()) {
             let sqrt_dt = dt.sqrt();
             process.drift(t, &ones, &mut mu);
             if process.diffusion(t, &ones, &mut sigma).is_err() {

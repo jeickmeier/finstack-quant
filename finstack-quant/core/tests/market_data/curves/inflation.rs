@@ -20,6 +20,7 @@ fn _test_date() -> Date {
 #[test]
 fn clone_is_panic_free_and_equivalent() {
     let original = InflationCurve::builder("US-CPI")
+        .series(crate::market_data::test_helpers::sample_cpi_series())
         .base_date(_test_date())
         .day_count(DayCount::Act365F)
         .knots([
@@ -65,6 +66,7 @@ fn clone_works_for_all_interp_styles() {
 
     for style in interp_styles {
         let curve = InflationCurve::builder("TEST-CPI")
+            .series(crate::market_data::test_helpers::sample_cpi_series())
             .base_date(_test_date())
             .day_count(DayCount::Act365F)
             .knots([(0.0, 100.0), (1.0, 102.0), (5.0, 110.0)])
@@ -94,6 +96,15 @@ fn clone_works_for_all_interp_styles() {
 #[test]
 fn clone_works_with_extrapolation_and_bus252_calendar() {
     let curve = InflationCurve::builder("BR-IPCA")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "BR-IPCA",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::BRL,
+                "first",
+            ),
+        )
         .base_date(_test_date())
         .day_count(DayCount::Bus252)
         .calendar_id("brbd")
@@ -123,6 +134,7 @@ fn clone_works_with_extrapolation_and_bus252_calendar() {
 #[test]
 fn builder_requires_explicit_conventions() {
     let missing_base = InflationCurve::builder("US-CPI")
+        .series(crate::market_data::test_helpers::sample_cpi_series())
         .day_count(DayCount::Act365F)
         .knots([(0.0, 100.0), (1.0, 102.0)])
         .interp(InterpStyle::LogLinear)
@@ -131,6 +143,7 @@ fn builder_requires_explicit_conventions() {
     assert!(missing_base.is_err());
 
     let missing_dc = InflationCurve::builder("US-CPI")
+        .series(crate::market_data::test_helpers::sample_cpi_series())
         .base_date(_test_date())
         .knots([(0.0, 100.0), (1.0, 102.0)])
         .interp(InterpStyle::LogLinear)
@@ -139,6 +152,7 @@ fn builder_requires_explicit_conventions() {
     assert!(missing_dc.is_err());
 
     let missing_interp = InflationCurve::builder("US-CPI")
+        .series(crate::market_data::test_helpers::sample_cpi_series())
         .base_date(_test_date())
         .day_count(DayCount::Act365F)
         .knots([(0.0, 100.0), (1.0, 102.0)])
@@ -147,6 +161,7 @@ fn builder_requires_explicit_conventions() {
     assert!(missing_interp.is_err());
 
     let missing_extrap = InflationCurve::builder("US-CPI")
+        .series(crate::market_data::test_helpers::sample_cpi_series())
         .base_date(_test_date())
         .day_count(DayCount::Act365F)
         .knots([(0.0, 100.0), (1.0, 102.0)])
@@ -161,6 +176,7 @@ mod serde_tests {
     #[test]
     fn roundtrip_with_all_fields() {
         let original = InflationCurve::builder("US-CPI")
+            .series(crate::market_data::test_helpers::sample_cpi_series())
             .base_date(_test_date())
             .day_count(DayCount::Act365F)
             .knots([
@@ -213,6 +229,7 @@ mod serde_tests {
     #[test]
     fn builder_extrapolation_controls_cpi_beyond_last_knot() {
         let flat = InflationCurve::builder("US-CPI")
+            .series(crate::market_data::test_helpers::sample_cpi_series())
             .base_date(_test_date())
             .day_count(DayCount::Act365F)
             .knots([(0.0, 300.0), (1.0, 306.0)])
@@ -221,6 +238,7 @@ mod serde_tests {
             .build()
             .unwrap();
         let extend = InflationCurve::builder("US-CPI")
+            .series(crate::market_data::test_helpers::sample_cpi_series())
             .base_date(_test_date())
             .day_count(DayCount::Act365F)
             .knots([(0.0, 300.0), (1.0, 306.0)])
@@ -229,6 +247,7 @@ mod serde_tests {
             .build()
             .unwrap();
         let err_tail = InflationCurve::builder("US-CPI")
+            .series(crate::market_data::test_helpers::sample_cpi_series())
             .base_date(_test_date())
             .day_count(DayCount::Act365F)
             .knots([(0.0, 300.0), (1.0, 306.0)])
@@ -253,6 +272,15 @@ mod serde_tests {
 
         for style in interp_styles {
             let original = InflationCurve::builder("EUR-HICP")
+                .series(
+                    finstack_quant_core::market_data::scalars::InflationSeries::new(
+                        "EU-HICP",
+                        "fixture=100",
+                        false,
+                        finstack_quant_core::currency::Currency::EUR,
+                        "first",
+                    ),
+                )
                 .base_date(_test_date())
                 .day_count(DayCount::Act365F)
                 .knots([(0.0, 100.0), (1.0, 102.0), (3.0, 106.5), (5.0, 111.0)])

@@ -367,7 +367,7 @@ fn compare_lists_factor_contributions_per_result() {
         date!(2025 - 02 - 14),
     );
     let table = HorizonResult::compare([&same, &mismatched]).expect("compare");
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(
         table.column("total_pnl").map(|column| &column.data),
         Some(&TableColumnData::Float64(vec![10.0, 10.0])),
@@ -379,14 +379,14 @@ fn compare_lists_factor_contributions_per_result() {
         Some(&TableColumnData::NullableFloat64(vec![Some(0.0), None])),
     );
     let names: Vec<&str> = table
-        .columns
+        .get_columns()
         .iter()
         .map(|column| column.name.as_str())
         .collect();
     let at = |name: &str| names.iter().position(|n| *n == name).expect(name);
     assert_eq!(at("carry_contribution"), at("horizon_days") + 1);
     assert_eq!(at("market_scalars_contribution") + 1, at("user_operations"));
-    assert_eq!(same.to_table().expect("single").row_count, 1);
+    assert_eq!(same.to_table().expect("single").get_row_count(), 1);
 }
 
 /// A negative initial value (payer swap, short protection, any liability
@@ -1237,15 +1237,18 @@ fn horizon_breakeven_to_table_prepends_shift_bp() -> Result<()> {
     let breakeven = horizon_breakeven(&instrument, &market, as_of, &scenario, &shift, None, None)?;
     let table = breakeven.to_table()?;
     let result_table = breakeven.result.to_table()?;
-    assert_eq!(table.row_count, 1);
-    assert_eq!(table.columns[0].name, "shift_bp");
+    assert_eq!(table.get_row_count(), 1);
+    assert_eq!(table.get_columns()[0].name, "shift_bp");
     assert!(matches!(
-        &table.columns[0].data,
+        &table.get_columns()[0].data,
         TableColumnData::Float64(values) if values.len() == 1 && (values[0] - breakeven.shift_bp).abs() == 0.0
     ));
-    let tail_names: Vec<&str> = table.columns[1..].iter().map(|c| c.name.as_str()).collect();
+    let tail_names: Vec<&str> = table.get_columns()[1..]
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
     let result_names: Vec<&str> = result_table
-        .columns
+        .get_columns()
         .iter()
         .map(|c| c.name.as_str())
         .collect();

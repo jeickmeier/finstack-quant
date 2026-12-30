@@ -8,7 +8,6 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::validation::validate_f64_finite;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use finstack_quant_valuations_core::metrics::sensitivities::cs01::require_hazard_replay;
@@ -98,9 +97,9 @@ impl<'a> ForwardHedge<'a> {
         let provider = provider.ok_or_else(|| provider_missing("cds_option_quote_risk"))?;
         let hazard = curves.get_hazard(&option.credit_curve_id)?;
         require_hazard_replay(&hazard, "CDS option forward hedge")?;
-        if !bump_bp.is_finite() || bump_bp <= ZERO_TOLERANCE {
+        if !bump_bp.is_finite() || bump_bp <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "CDS option credit spread bump must exceed {ZERO_TOLERANCE} bp, got {bump_bp}"
+                "CDS option credit spread bump must be finite and positive in bp, got {bump_bp}"
             )));
         }
         let cds = synthetic_underlying_cds(option, as_of)?;

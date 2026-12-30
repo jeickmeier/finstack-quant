@@ -45,6 +45,7 @@ fn tips(
         .stub(StubKind::None)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .inflation_index_id(CurveId::new("US-CPI-U"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .build()
         .expect("valid TIPS")
 }
@@ -110,6 +111,15 @@ fn test_uk_linker_creation() {
         .stub(StubKind::None)
         .discount_curve_id(CurveId::new("GBP-NOMINAL"))
         .inflation_index_id(CurveId::new("UK-RPI"))
+        .inflation_series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "UK-RPI",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::GBP,
+                "first",
+            ),
+        )
         .build()
         .expect("valid UK linker");
 
@@ -235,33 +245,33 @@ fn test_deflation_protection_from_str() {
 
 #[test]
 fn test_various_currencies() {
-    // Arrange
-    let issue = d(2020, 1, 1);
-    let maturity = d(2030, 1, 1);
-
-    // Act & Assert - Test various currencies
-    for (ccy, base_cpi) in [
-        (Currency::USD, 250.0),
-        (Currency::GBP, 280.0),
-        (Currency::EUR, 100.0),
-        (Currency::CAD, 140.0),
-        (Currency::JPY, 100.0),
+    // The contract and CPI series must be supplied in the same currency.
+    for (ccy, series_id, base_cpi) in [
+        (Currency::USD, "US-CPI-U", 250.0),
+        (Currency::GBP, "UK-RPI", 280.0),
+        (Currency::EUR, "EU-HICP", 100.0),
+        (Currency::CAD, "CA-CPI", 140.0),
+        (Currency::JPY, "JP-CPI", 100.0),
     ] {
-        let notional = Money::new(1_000_000.0, ccy).expect("valid money fixture");
-        let mut bond = tips(
-            notional,
-            0.01,
-            issue,
-            maturity,
-            base_cpi,
-            Tenor::semi_annual(),
-            DayCount::ActAct,
+        let series = finstack_quant_core::market_data::scalars::InflationSeries::new(
+            series_id,
+            "fixture=100",
+            false,
+            ccy,
+            "first",
         );
-        bond.id = InstrumentId::new(format!("ILB-{}", ccy));
-        bond.discount_curve_id = CurveId::new(format!("{}-REAL", ccy));
-        bond.inflation_index_id = CurveId::new(format!("{}-CPI", ccy));
-
+        let bond = sample_tips()
+            .to_builder()
+            .id(InstrumentId::new(format!("ILB-{ccy}")))
+            .notional(Money::from((1_000_000_i64, ccy)))
+            .base_cpi(base_cpi)
+            .discount_curve_id(CurveId::new(format!("{ccy}-REAL")))
+            .inflation_index_id(CurveId::new(series_id))
+            .inflation_series(series)
+            .build()
+            .unwrap();
         assert_eq!(bond.notional.currency(), ccy);
+        assert_eq!(bond.inflation_series.currency, ccy);
     }
 }
 

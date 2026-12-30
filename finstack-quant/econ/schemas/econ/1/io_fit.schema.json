@@ -341,26 +341,26 @@
       "metadata": null,
       "network": {
         "backward": [
-          0.888888888889,
-          1.11111111111
+          0.8888888888888888,
+          1.1111111111111112
         ],
         "classification": [
           "forward",
           "backward"
         ],
-        "concentration": 0.555555555556,
-        "domar_concentration": 0.661157024793,
+        "concentration": 0.5555555555555556,
+        "domar_concentration": 0.6611570247933884,
         "domar_weights": [
-          0.727272727273,
-          0.363636363636
+          0.7272727272727273,
+          0.36363636363636365
         ],
         "downstreamness": [
           1.0,
           1.25
         ],
         "forward": [
-          1.05882352941,
-          0.941176470588
+          1.0588235294117647,
+          0.9411764705882353
         ],
         "in_degree": [
           0,
@@ -371,8 +371,8 @@
           "backward"
         ],
         "leontief_forward": [
-          1.11111111111,
-          0.888888888889
+          1.1111111111111112,
+          0.8888888888888888
         ],
         "multiplier_dispersion": 0.125,
         "out_degree": [

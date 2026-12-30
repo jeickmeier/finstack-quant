@@ -71,12 +71,26 @@ pub struct CmsReferenceSwap<'a> {
     pub forward_curve_id: &'a CurveId,
 }
 
+/// CMS fixings before the information date are required. On the information
+/// date, only the exact benchmark's release authorizes the recorded rate.
+pub(crate) fn cms_fixing_published(
+    curves: &MarketContext,
+    as_of: Date,
+    fixing_date: Date,
+    fixing_index_id: Option<&IndexId>,
+) -> bool {
+    let cutoff = curves.get_information_date(as_of);
+    fixing_date < cutoff
+        || (fixing_date == cutoff
+            && fixing_index_id.is_some_and(|id| curves.get_fixing_published(id.as_str(), cutoff)))
+}
+
 impl CmsReferenceSwap<'_> {
     /// CMS rate a coupon settles on: the recorded fixing once it is observed,
     /// else the forward swap rate at `as_of`.
     ///
-    /// A rate fixed before `as_of` is observed. So is one fixed up to the date
-    /// through which `curves` knows later fixings.
+    /// The market's information date and benchmark release determine whether
+    /// the coupon is observed, including when repricing on a later vintage.
     pub(crate) fn settled_rate(
         &self,
         curves: &MarketContext,
@@ -85,8 +99,7 @@ impl CmsReferenceSwap<'_> {
         tenor: Tenor,
         fixing_index_id: Option<&IndexId>,
     ) -> Result<f64> {
-        let known = curves.get_fixings_known_through();
-        if fixing_date < as_of || known.is_some_and(|known| known >= fixing_date) {
+        if cms_fixing_published(curves, as_of, fixing_date, fixing_index_id) {
             return historical_cms_fixing(
                 curves,
                 fixing_index_id,

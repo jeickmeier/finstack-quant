@@ -1,8 +1,8 @@
 # CORE-MARKET-07: Checked Nelson–Siegel and Svensson factor evaluation
 
 - Decision status: **Accepted — complete NS/NSS source-evaluation package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths identified below; checked evaluation, stable basis and source/view reconciliation remain unimplemented.
-- Validation status: **Primary/source evidence and independent model/numerical/consumer reviews inspected; standalone high-precision expression examples executed 2026-11-08; production qualification pending.** Existing Rust tests were inspected or located, not executed. No production evaluator, calibration or host suite was run; bounded examples do not establish a universal accuracy bound or market fit.
+- Implementation status: **Reviewed 2026-12-30**. High-precision cases cover decay transitions, subnormals and cancellation in weighted exponentials for the parametric curves. [Implementation and checks](../../../../finstack-quant/core/src/market_data/term_structures/parametric_curve.rs).
+- Validation status at the November audit: **Primary/source evidence and independent model/numerical/consumer reviews inspected; standalone high-precision expression examples executed 2026-11-08.** Existing Rust tests were inspected or located, not executed. No production evaluator, calibration or host suite was run; bounded examples do not establish a universal accuracy bound or market fit.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -40,8 +40,7 @@ horizons are well-defined, although fitting them can be unidentifiable.
 ## Accepted decision: validated NS/NSS sources and analytic factor queries
 
 Accepted on **2026-11-08** after independent model, numerical and consumer
-review. Runtime/caller/host reconciliation and independent production
-qualification remain pending; observed implementation evidence stays separate below.
+review.
 
 1. **Own validated parameters and one financial evaluator.** Retain NS and NSS
    as immutable validated parameter variants, selected explicitly. NS order is
@@ -188,8 +187,6 @@ qualification remain pending; observed implementation evidence stays separate be
     inference. Reconcile the existing calibration payload and context/prior-market
     serialization surfaces in Python/WASM, generated schema/types/docs and
     parity; no new standalone host class is required by this methodology.
-    Runtime/source/trait/caller reconciliation and independent numerical/market
-    qualification remain pending after adoption.
 
 ## Rationale and alternatives
 
@@ -209,7 +206,7 @@ establish accurate calibration to any particular benchmark set.
 
 ## Observed choice and rationale
 
-`ParametricCurve` evaluates a user-supplied Nelson–Siegel (NS) or Nelson–Siegel–Svensson (NSS) parameterization, with analytic zero/instantaneous-forward formulas and realized-forward rolling. It does not fit the coefficients here. A parsimonious smooth term structure is the model rationale supported by the canonical references, but adoption and fit suitability remain open.
+`ParametricCurve` evaluates a user-supplied Nelson–Siegel (NS) or Nelson–Siegel–Svensson (NSS) parameterization, with analytic zero/instantaneous-forward formulas and realized-forward rolling. It does not fit the coefficients here. A parsimonious smooth term structure is the model rationale supported by the canonical references, with fit suitability assessed by the calibration owner.
 
 ## Observed algorithm and domain
 
@@ -235,7 +232,7 @@ Owning implementation and unit tests: [parametric_curve.rs](../../../../finstack
 | --- | --- |
 | [Parametric model/curve/state/trait](../../../../finstack-quant/core/src/market_data/term_structures/parametric_curve.rs) | One validated owner; remove raw unchecked queries, tau separation, nonpositive clamps and offset rolling; stable checked K/f evaluation and analytic trait dispatch. |
 | [Curve context dispatch](../../../../finstack-quant/core/src/market_data/context/curve_storage.rs) | Dated retained-model conditioning and complete accepted03 overlay path, without sampled knot or coefficient-shock substitution. |
-| [Calibration target](../../../../finstack-quant/calibration/src/targets/parametric.rs), [calibration schema](../../../../finstack-quant/calibration/src/api/schema.rs) | Explicit source context and canonical delivered evaluator; keep fit/sampling, tau repair and single-curve assumptions separately owned. |
+| [Calibration target](../../../../finstack-quant/calibration/src/targets/parametric.rs), [calibration schema](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/api/schema.rs) | Explicit source context and canonical delivered evaluator; keep fit/sampling, tau repair and single-curve assumptions separately owned. |
 | [Attribution restoration](../../../../finstack-quant/attribution/src/factors.rs), [context state](../../../../finstack-quant/core/src/market_data/context/state_serde.rs) | Correct declared source role and strict original-model/view state; no FORWARD classification or obsolete offset/default semantics. |
 
 The original [Nelson–Siegel reference](../../../REFERENCES.md#nelson-siegel-1987)
@@ -280,8 +277,3 @@ Qualification must cover:
 - Actual calibration/pricer evaluator equality and declared roles, attribution
   restoration and existing host/context/schema/parity/error surfaces; separate
   independent financial benchmarks for the chosen fit/model assumptions.
-
-## Follow-up tracking
-
-Pending decisions, implementation reconciliation and validation work are tracked in the
-[core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

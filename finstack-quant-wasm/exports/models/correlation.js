@@ -6,8 +6,8 @@ import * as wasm from '../../pkg/finstack_quant_wasm.js';
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const [lower, upper] = models.correlation.correlationBounds(0.1, 0.2);
- * console.log(lower, upper);
+ * const bounds = models.correlation.correlationBounds(0.1, 0.2);
+ * if (bounds !== null) console.log(bounds[0], bounds[1]);
  * ```
  */
 export const correlation = {
@@ -28,7 +28,7 @@ export const correlation = {
   correlationBounds: wasm.correlationBounds,
   validateCorrelationMatrix: wasm.validateCorrelationMatrix,
   nearestCorrelation: wasm.nearestCorrelation,
-  choleskyCorrelation: wasm.choleskyCorrelation,
+  choleskyPsd: wasm.choleskyPsd,
   maxPortfolioLossPaths: wasm.maxPortfolioLossPaths,
   simulatePortfolioLoss: wasm.simulatePortfolioLoss,
 };

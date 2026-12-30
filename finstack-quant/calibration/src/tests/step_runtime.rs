@@ -44,8 +44,7 @@ fn build_student_t_market(
         .build()
         .expect("base correlation curve");
     let credit_index = CreditIndexData::builder()
-        .num_constituents(2)
-        .recovery_rate(0.40)
+        .homogeneous(2, 0.40)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(base_corr.clone()))
         .build()

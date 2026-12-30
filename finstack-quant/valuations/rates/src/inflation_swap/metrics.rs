@@ -123,6 +123,7 @@ mod yoy_inflation01_tests {
             finstack_quant_core::dates::Date::from_calendar_date(1970, time::Month::January, 1)
                 .expect("epoch");
         let inflation = InflationCurve::builder("US-CPI")
+            .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .base_date(epoch)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -171,6 +172,7 @@ mod yoy_inflation01_tests {
             .fixed_rate(Decimal::try_from(0.02).expect("rate"))
             .frequency(Tenor::annual())
             .inflation_index_id(CurveId::new("US-CPI"))
+            .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Act365F)
             .side(finstack_quant_valuations_core::instruments::PayReceive::Pay)

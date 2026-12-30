@@ -23,7 +23,7 @@ Two calendars are now checked against primary lists pinned by URL, edition, retr
 - **Hong Kong.** [hong_kong_general_holidays.csv](../../../../goldens/data/core/hong_kong_general_holidays.csv) holds the 17 gazetted general holidays other than Sundays for 11 years, 187 dates: 1999 from LegCo paper CB(2) 66/98-99(01), 2010, 2012, 2013 and 2020 from the government's gazette press releases, and 2022–2027 from the GovHK lists. `hkhk` equals each year exactly, and `hkex` closes every listed date. The years cover the 1999 Labour Day and Buddha's Birthday adoption and collision rule, the pre-2012 eve-of-New-Year substitute (2010), the 2012 Mid-Autumn/National Day collision, the 2011 amendment's fourth-day substitute (2013 and 2020) and the 2026 Ching Ming/Easter collision.
 - **Coverage edges.** `jpto`, `jpx` and `hkhk` fail on 1969-12-31 and `hkex` on 1986-04-01. All four fail on 2151-01-01. `sse` fails inside its 1991–1999 notice gap and from 2027-01-01. Each error names the uncovered date, and a count across the edge fails. The SG, Indian and Matariki edges were already tested.
 
-Remaining:
+**Limits of the December qualification**
 
 - Hong Kong 1970–1998, 2000–2009, 2011, 2014–2019 and 2021 are not compared with a pinned list. The 2015 special holiday and the HKEX suspensions rest on their per-date sources in the calendar JSON.
 - Tokyo's historical Saturday sessions cite the Japanese Bankers Association and BOJ histories without a pinned copy.
@@ -254,14 +254,12 @@ It does not certify the current rows or execute calendar reconciliation.
     annual schedules; include spillover boundaries, one-off notices, known
     open neighbors and the full required source years. Spot assertions and
     agreement with the old implementation digest are insufficient. Preserve
-    the audited appendix as historical source evidence; corrections and
-    qualification are owned by the [existing follow-ups](../FOLLOW_UPS.md#core-conventions).
+    the audited appendix as historical source evidence.
     Remove retired IDs/inputs/exports rather than retaining compatibility
     aliases; [CME's product/platform schedules](https://www.cmegroup.com/trading-hours.html)
     illustrate the unsupported generic-ID claim. Reconcile Rust, generated
     data, metadata, Python/WASM, wire/parity surfaces and consuming examples
-    together. This is methodology review: runtime changes, data refreshes
-    and independent calendar qualification remain pending.
+    together.
 
 ## Boundary examples for the accepted package
 
@@ -322,8 +320,3 @@ source inspection does not establish their runtime implementation.
 Selected official sources were consulted for the 2026-11-07 decision review; stored
 fixtures were not refreshed or executed, and the source-audit metadata above
 retains its original date and revision.
-
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

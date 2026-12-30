@@ -19,8 +19,7 @@ def test_typed_seeds_and_index_description_travel_as_their_wire_records() -> Non
     correlation = BaseCorrelationCurve("CDX-BASE-CORR", [(3.0, 0.25), (100.0, 0.25)])
     index = CreditIndexState(
         id="CDX-INDEX-DATA",
-        num_constituents=125,
-        recovery_rate=0.40,
+        composition={"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
         index_credit_curve_id="CDX-HAZ",
         base_correlation_curve_id="CDX-BASE-CORR",
     )
@@ -33,13 +32,9 @@ def test_typed_seeds_and_index_description_travel_as_their_wire_records() -> Non
         {
             "kind": "credit_index",
             "id": "CDX-INDEX-DATA",
-            "num_constituents": 125,
-            "recovery_rate": 0.4,
+            "composition": {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
             "index_credit_curve_id": "CDX-HAZ",
             "base_correlation_curve_id": "CDX-BASE-CORR",
-            "issuer_credit_curve_ids": None,
-            "issuer_recovery_rates": None,
-            "issuer_weights": None,
         }
     ]
     restored = calibrate(envelope).market.get_credit_index("CDX-INDEX-DATA")

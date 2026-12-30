@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from finstack_quant._wire.core import TrancheCorrelationBinding
+from finstack_quant._wire.core import CreditCompositionState, TrancheCorrelationBinding
 
 from typing import Any, Optional, Sequence
 import pandas as pd
@@ -311,8 +311,8 @@ class CreditIndexData:
     """
     Credit index data bundle for synthetic tranche pricing.
 
-    Groups the index hazard curve, the base-correlation curve, the number of
-    constituents and the index recovery assumption. The bundle holds shared
+    Groups index hazard and base-correlation curves with a homogeneous
+    pool or a named roster. The bundle holds shared
     curve handles and has no JSON form of its own; serialize the
     :class:`MarketContext` it is inserted into instead.
 
@@ -333,18 +333,11 @@ class CreditIndexData:
         recovery_rate: float,
         index_credit_curve: HazardCurve,
         base_correlation_curve: BaseCorrelationCurve,
-        *,
-        issuer_curves: Optional[dict[str, HazardCurve]] = None,
-        issuer_recovery_rates: Optional[dict[str, float]] = None,
-        issuer_weights: Optional[dict[str, float]] = None,
     ) -> None:
         """
-        Construct credit index data, optionally with issuer-level detail.
+        Construct a homogeneous credit pool with equal-weight anonymous members.
 
-        Without the keyword arguments the bundle is homogeneous: every
-        constituent uses the index curve, the index recovery and weight
-        ``1 / num_constituents``. Supplying ``issuer_curves`` enables
-        heterogeneous (bespoke) tranche pricing.
+        Use MarketContext.insert_credit_index_state for a named roster.
 
         Parameters
         ----------
@@ -356,31 +349,13 @@ class CreditIndexData:
             Hazard curve for the index as a whole.
         base_correlation_curve : BaseCorrelationCurve
             Base correlations by detachment point.
-        issuer_curves : dict[str, HazardCurve], optional
-            Hazard curve per issuer identifier (ticker, CUSIP, ...). When
-            given it must cover exactly ``num_constituents`` distinct, nonblank issuer identifiers.
-        issuer_recovery_rates : dict[str, float], optional
-            Recovery per issuer as a decimal in ``[0, 1]``; requires
-            ``issuer_curves`` and only its identifiers. Issuers left out use
-            ``recovery_rate``.
-        issuer_weights : dict[str, float], optional
-            Notional weight per issuer (decimal fractions in ``[0, 1]`` summing
-            to ``1.0`` within ``2**-52``); requires ``issuer_curves`` and must
-            cover exactly its identifiers. Without it each issuer weighs
-            ``1 / num_constituents``.
 
         Raises
         ------
         ValueError
-            If ``num_constituents`` is zero, a recovery is outside ``[0, 1]``,
-            the issuer curves do not cover ``num_constituents`` issuers, the
-            issuer recoveries or weights name an unknown issuer (or are given
-            without ``issuer_curves``), or the weights lie outside ``[0, 1]``, do not
-            cover every issuer or do not sum to ``1.0``.
+            If the count is outside 1 to 65535 or recovery is outside [0, 1].
         TypeError
-            If ``num_constituents`` is a boolean or lacks an integer index, any
-            numeric input is boolean or complex, or ``issuer_curves`` contains
-            values other than :class:`HazardCurve` objects.
+            If the count is not an integer or recovery is not a real number.
 
         Examples
         --------
@@ -401,7 +376,7 @@ class CreditIndexData:
         Returns
         -------
         int
-            Count of reference names in the index (``125`` for a standard CDX or iTraxx series); each carries equal weight unless ``issuer_weights`` was supplied.
+            Original number of names including zero-weight members.
 
         Notes
         -----
@@ -410,14 +385,14 @@ class CreditIndexData:
         ...
 
     @property
-    def recovery_rate(self) -> float:
+    def recovery_rate(self) -> float | None:
         """
-        Recovery assumption applied uniformly across the index.
+        Common future cash recovery for a homogeneous pool.
 
         Returns
         -------
-        float
-            Recovery as a decimal fraction of notional (``0.4`` is 40%) used for every constituent without an issuer-level recovery.
+        float or None
+            Decimal recovery fraction for anonymous names or None for a named pool.
 
         Notes
         -----
@@ -481,7 +456,7 @@ class CreditIndexData:
         Parameters
         ----------
         issuer_id : str
-            Issuer identifier as supplied in ``issuer_curves``.
+            Exact case-sensitive key in the named roster.
 
         Returns
         -------
@@ -491,22 +466,31 @@ class CreditIndexData:
         Raises
         ------
         KeyError
-            If the pool has no named roster or the issuer is absent.
+            If the issuer is absent from a named roster.
+        ValueError
+            If the pool is homogeneous.
 
         Examples
         --------
         >>> from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData, HazardCurve
         >>> hazard = HazardCurve.flat("CDX-IG", "2025-01-01", 0.01, 0.4, "act_365f")
         >>> base_corr = BaseCorrelationCurve("CDX-IG-BC", [(3.0, 0.25), (10.0, 0.55)])
-        >>> data = CreditIndexData(
-        ...     2,
-        ...     0.4,
-        ...     hazard,
-        ...     base_corr,
-        ...     issuer_curves={"A": HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"), "B": hazard},
-        ...     issuer_recovery_rates={"A": 0.3},
-        ...     issuer_weights={"A": 0.25, "B": 0.75},
+        >>> from finstack_quant.core.market_data import CreditIndexState, MarketContext
+        >>> market = MarketContext().insert(hazard).insert(base_corr)
+        >>> market = market.insert(HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"))
+        >>> state = CreditIndexState(
+        ...     "CDX",
+        ...     {
+        ...         "mode": "named",
+        ...         "members": [
+        ...             {"issuer_id": "A", "credit_curve_id": "A", "recovery_rate": 0.3, "weight": 0.25},
+        ...             {"issuer_id": "B", "credit_curve_id": hazard.id, "recovery_rate": 0.4, "weight": 0.75},
+        ...         ],
+        ...     },
+        ...     hazard.id,
+        ...     base_corr.id,
         ... )
+        >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.get_issuer_curve("A").id, data.get_issuer_curve("B").id
         ('A', 'CDX-IG')
         """
@@ -530,15 +514,22 @@ class CreditIndexData:
         >>> from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData, HazardCurve
         >>> hazard = HazardCurve.flat("CDX-IG", "2025-01-01", 0.01, 0.4, "act_365f")
         >>> base_corr = BaseCorrelationCurve("CDX-IG-BC", [(3.0, 0.25), (10.0, 0.55)])
-        >>> data = CreditIndexData(
-        ...     2,
-        ...     0.4,
-        ...     hazard,
-        ...     base_corr,
-        ...     issuer_curves={"A": HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"), "B": hazard},
-        ...     issuer_recovery_rates={"A": 0.3},
-        ...     issuer_weights={"A": 0.25, "B": 0.75},
+        >>> from finstack_quant.core.market_data import CreditIndexState, MarketContext
+        >>> market = MarketContext().insert(hazard).insert(base_corr)
+        >>> market = market.insert(HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"))
+        >>> state = CreditIndexState(
+        ...     "CDX",
+        ...     {
+        ...         "mode": "named",
+        ...         "members": [
+        ...             {"issuer_id": "A", "credit_curve_id": "A", "recovery_rate": 0.3, "weight": 0.25},
+        ...             {"issuer_id": "B", "credit_curve_id": hazard.id, "recovery_rate": 0.4, "weight": 0.75},
+        ...         ],
+        ...     },
+        ...     hazard.id,
+        ...     base_corr.id,
         ... )
+        >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.has_issuer_curves()
         True
         """
@@ -562,15 +553,22 @@ class CreditIndexData:
         >>> from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData, HazardCurve
         >>> hazard = HazardCurve.flat("CDX-IG", "2025-01-01", 0.01, 0.4, "act_365f")
         >>> base_corr = BaseCorrelationCurve("CDX-IG-BC", [(3.0, 0.25), (10.0, 0.55)])
-        >>> data = CreditIndexData(
-        ...     2,
-        ...     0.4,
-        ...     hazard,
-        ...     base_corr,
-        ...     issuer_curves={"A": HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"), "B": hazard},
-        ...     issuer_recovery_rates={"A": 0.3},
-        ...     issuer_weights={"A": 0.25, "B": 0.75},
+        >>> from finstack_quant.core.market_data import CreditIndexState, MarketContext
+        >>> market = MarketContext().insert(hazard).insert(base_corr)
+        >>> market = market.insert(HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"))
+        >>> state = CreditIndexState(
+        ...     "CDX",
+        ...     {
+        ...         "mode": "named",
+        ...         "members": [
+        ...             {"issuer_id": "A", "credit_curve_id": "A", "recovery_rate": 0.3, "weight": 0.25},
+        ...             {"issuer_id": "B", "credit_curve_id": hazard.id, "recovery_rate": 0.4, "weight": 0.75},
+        ...         ],
+        ...     },
+        ...     hazard.id,
+        ...     base_corr.id,
         ... )
+        >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.issuer_ids()
         ['A', 'B']
         """
@@ -578,7 +576,7 @@ class CreditIndexData:
 
     def get_issuer_recovery(self, issuer_id: str) -> float:
         """
-        Recovery rate of one issuer, falling back to the index recovery.
+        Effective future cash recovery of one named issuer.
 
         Parameters
         ----------
@@ -588,28 +586,36 @@ class CreditIndexData:
         Returns
         -------
         float
-            The issuer's recovery as a decimal, or ``recovery_rate`` when none
-            was supplied for ``issuer_id``.
+            The issuer's recovery as a decimal fraction.
 
         Raises
         ------
         KeyError
-            If the pool has no named roster or the issuer is absent.
+            If the issuer is absent from a named roster.
+        ValueError
+            If the pool is homogeneous.
 
         Examples
         --------
         >>> from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData, HazardCurve
         >>> hazard = HazardCurve.flat("CDX-IG", "2025-01-01", 0.01, 0.4, "act_365f")
         >>> base_corr = BaseCorrelationCurve("CDX-IG-BC", [(3.0, 0.25), (10.0, 0.55)])
-        >>> data = CreditIndexData(
-        ...     2,
-        ...     0.4,
-        ...     hazard,
-        ...     base_corr,
-        ...     issuer_curves={"A": HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"), "B": hazard},
-        ...     issuer_recovery_rates={"A": 0.3},
-        ...     issuer_weights={"A": 0.25, "B": 0.75},
+        >>> from finstack_quant.core.market_data import CreditIndexState, MarketContext
+        >>> market = MarketContext().insert(hazard).insert(base_corr)
+        >>> market = market.insert(HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"))
+        >>> state = CreditIndexState(
+        ...     "CDX",
+        ...     {
+        ...         "mode": "named",
+        ...         "members": [
+        ...             {"issuer_id": "A", "credit_curve_id": "A", "recovery_rate": 0.3, "weight": 0.25},
+        ...             {"issuer_id": "B", "credit_curve_id": hazard.id, "recovery_rate": 0.4, "weight": 0.75},
+        ...         ],
+        ...     },
+        ...     hazard.id,
+        ...     base_corr.id,
         ... )
+        >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.get_issuer_recovery("A"), data.get_issuer_recovery("B")
         (0.3, 0.4)
         """
@@ -617,7 +623,7 @@ class CreditIndexData:
 
     def get_issuer_weight(self, issuer_id: str) -> float:
         """
-        Notional weight of one issuer, falling back to equal weighting.
+        Notional weight of one named issuer.
 
         Parameters
         ----------
@@ -627,28 +633,36 @@ class CreditIndexData:
         Returns
         -------
         float
-            The issuer's weight as a decimal fraction, or
-            ``1 / num_constituents`` when none was supplied for ``issuer_id``.
+            The issuer's fraction of original notional.
 
         Raises
         ------
         KeyError
-            If the pool has no named roster or the issuer is absent.
+            If the issuer is absent from a named roster.
+        ValueError
+            If the pool is homogeneous.
 
         Examples
         --------
         >>> from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData, HazardCurve
         >>> hazard = HazardCurve.flat("CDX-IG", "2025-01-01", 0.01, 0.4, "act_365f")
         >>> base_corr = BaseCorrelationCurve("CDX-IG-BC", [(3.0, 0.25), (10.0, 0.55)])
-        >>> data = CreditIndexData(
-        ...     2,
-        ...     0.4,
-        ...     hazard,
-        ...     base_corr,
-        ...     issuer_curves={"A": HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"), "B": hazard},
-        ...     issuer_recovery_rates={"A": 0.3},
-        ...     issuer_weights={"A": 0.25, "B": 0.75},
+        >>> from finstack_quant.core.market_data import CreditIndexState, MarketContext
+        >>> market = MarketContext().insert(hazard).insert(base_corr)
+        >>> market = market.insert(HazardCurve.flat("A", "2025-01-01", 0.02, 0.3, "act_365f"))
+        >>> state = CreditIndexState(
+        ...     "CDX",
+        ...     {
+        ...         "mode": "named",
+        ...         "members": [
+        ...             {"issuer_id": "A", "credit_curve_id": "A", "recovery_rate": 0.3, "weight": 0.25},
+        ...             {"issuer_id": "B", "credit_curve_id": hazard.id, "recovery_rate": 0.4, "weight": 0.75},
+        ...         ],
+        ...     },
+        ...     hazard.id,
+        ...     base_corr.id,
         ... )
+        >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.get_issuer_weight("A"), data.get_issuer_weight("B")
         (0.25, 0.75)
         """
@@ -669,8 +683,10 @@ class CreditIndexState:
     Examples
     --------
     >>> from finstack_quant.core.market_data import CreditIndexState
-    >>> index = CreditIndexState("CDX-IG", 125, 0.40, "CDX-HAZ", "CDX-BASE-CORR")
-    >>> (index.id, index.num_constituents, index.base_correlation_curve_id)
+    >>> index = CreditIndexState(
+    ...     "CDX-IG", {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4}, "CDX-HAZ", "CDX-BASE-CORR"
+    ... )
+    >>> (index.id, index.composition["num_constituents"], index.base_correlation_curve_id)
     ('CDX-IG', 125, 'CDX-BASE-CORR')
 
     """
@@ -678,26 +694,23 @@ class CreditIndexState:
     def __init__(
         self,
         id: str,
-        num_constituents: int,
-        recovery_rate: float,
+        composition: CreditCompositionState,
         index_credit_curve_id: str,
         base_correlation_curve_id: str,
     ) -> None:
         """
-        Describe a homogeneous credit index by its curve identifiers.
-
-        Every constituent uses the index hazard curve and the index recovery,
-        with weight ``1 / num_constituents``.
+        Describe an anonymous or named credit index by its curve identifiers.
 
         Parameters
         ----------
         id : str
             Identifier the index is stored under in a market, for example
             ``"CDX-INDEX-DATA"``; tranche instruments name it.
-        num_constituents : int
-            Number of names in the index (``125`` for CDX IG), at least one.
-        recovery_rate : float
-            Index recovery assumption as a decimal fraction in ``[0, 1]``.
+        composition : CreditCompositionState
+            Homogeneous mode specifies a positive count and cash recovery.
+            Named mode supplies one entry per issuer with its hazard ID and
+            explicit recovery and weight. Fractions lie in [0, 1]. Weights
+            sum to one within 2**-52. Restoration checks all financial inputs.
         index_credit_curve_id : str
             Identifier of the index hazard curve.
         base_correlation_curve_id : str
@@ -706,17 +719,20 @@ class CreditIndexState:
         Raises
         ------
         TypeError
-            If ``num_constituents`` is not an integer or ``recovery_rate`` is not
-            a real number.
+            If an identifier is not a string.
         ValueError
-            If ``num_constituents`` is outside ``0..=65535``. Range checks on the
-            recovery and the curve references run when a calibration envelope or
-            market restores the index.
+            If the composition has an unknown mode, missing or unexpected fields,
+            or incompatible wire values.
 
         Examples
         --------
         >>> from finstack_quant.core.market_data import CreditIndexState
-        >>> CreditIndexState("CDX-IG", 125, 0.40, "CDX-HAZ", "CDX-BASE-CORR").recovery_rate
+        >>> CreditIndexState(
+        ...     "CDX-IG",
+        ...     {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
+        ...     "CDX-HAZ",
+        ...     "CDX-BASE-CORR",
+        ... ).composition["recovery_rate"]
         0.4
         """
         ...
@@ -736,30 +752,19 @@ class CreditIndexState:
         ...
 
     @property
-    def num_constituents(self) -> int:
+    def composition(self) -> CreditCompositionState:
         """
-        Number of names in the index.
-
-        This property does not raise.
+        Declared pool composition and future cash inputs.
 
         Returns
         -------
-        int
-            Number of names in the index.
-        """
-        ...
+        CreditCompositionState
+            The homogeneous count and recovery or a complete list of named exposures.
 
-    @property
-    def recovery_rate(self) -> float:
-        """
-        Index recovery assumption as a decimal fraction.
-
-        This property does not raise.
-
-        Returns
-        -------
-        float
-            Index recovery assumption as a decimal fraction.
+        Raises
+        ------
+        ValueError
+            If the composition cannot be represented as a wire value.
         """
         ...
 
@@ -830,7 +835,12 @@ class CreditIndexState:
         Examples
         --------
         >>> from finstack_quant.core.market_data import CreditIndexState
-        >>> index = CreditIndexState("CDX-IG", 125, 0.40, "CDX-HAZ", "CDX-BASE-CORR")
+        >>> index = CreditIndexState(
+        ...     "CDX-IG",
+        ...     {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
+        ...     "CDX-HAZ",
+        ...     "CDX-BASE-CORR",
+        ... )
         >>> CreditIndexState.from_json(index.to_json()).index_credit_curve_id
         'CDX-HAZ'
         """

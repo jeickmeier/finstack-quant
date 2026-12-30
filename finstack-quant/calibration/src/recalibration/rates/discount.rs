@@ -320,7 +320,8 @@ fn validate_discount_source(
 
     let cfg = replay_config(calibration)?;
     let unbumped = solve_discount_curve(&quotes, &params, context, &cfg)?;
-    verify_replayed_bindings(calibration, required_discount_rate_calibration(&unbumped)?)?;
+    let reconstructed = required_discount_rate_calibration(&unbumped)?;
+    verify_replayed_bindings(calibration, reconstructed)?;
     for &time in curve.knots().iter().chain(unbumped.knots()) {
         verify_source_factor(
             curve.id(),
@@ -330,6 +331,13 @@ fn validate_discount_source(
             cfg.discount_curve.validation_tolerance,
         )?;
     }
+    crate::targets::curve_record::verify(
+        curve,
+        &original_execution(calibration)?.outcome,
+        &original_execution(reconstructed)?.outcome.dependencies,
+        cfg.discount_curve.validation_tolerance,
+        "discount",
+    )?;
     let bindings = original_execution(calibration)?.bindings.clone();
     Ok(ValidatedDiscountSource {
         quotes,
@@ -345,7 +353,10 @@ pub(super) fn verify_replayed_bindings(
     reconstructed: &RateCalibrationRecipe,
 ) -> finstack_quant_core::Result<()> {
     if source.role != reconstructed.role
-        || original_execution(source)?.step_params != original_execution(reconstructed)?.step_params
+        || !crate::targets::curve_record::same_payload(
+            &original_execution(source)?.step_params,
+            &original_execution(reconstructed)?.step_params,
+        )
         || source.method != reconstructed.method
         || source.currency != reconstructed.currency
         || source.curve_day_count != reconstructed.curve_day_count
@@ -371,6 +382,11 @@ pub(super) fn replay_config(
         ))
     })?;
     config.validate()?;
+    crate::targets::curve_record::require_complete(
+        &original_execution(recipe)?.calibration_config,
+        &config,
+        "rate calibration configuration",
+    )?;
     // A diagnostic solve may report a failed fit. A shocked market must be publishable.
     config.fail_on_bad_fit = true;
     Ok(config)

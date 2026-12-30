@@ -52,6 +52,13 @@ const discount = () =>
   );
 const inflation = () =>
   new core.InflationCurve({
+    series: {
+      series_id: 'US-CPI-U',
+      reference_base: 'fixture=100',
+      seasonally_adjusted: false,
+      currency: 'USD',
+      selection: 'first',
+    },
     id: 'US-CPI',
     baseDate: '2025-01-02',
     knots: [0.0, 300.0, 5.0, 331.2],
@@ -137,7 +144,13 @@ const index = () =>
       { reference_month: '2024-11-01', value: 315.493, available_on: '2024-12-11' },
       { reference_month: '2024-12-01', value: 315.605, available_on: '2025-01-15' },
     ],
-    'USD',
+    {
+      series_id: 'US-CPI-U',
+      reference_base: 'fixture=100',
+      seasonally_adjusted: false,
+      currency: 'USD',
+      selection: 'first',
+    },
     '2025-01-15'
   );
 
@@ -145,12 +158,26 @@ test('inflation sources enforce explicit clocks and fixing knowledge cutoffs', (
   assert.throws(
     () =>
       new core.InflationCurve({
+        series: {
+          series_id: 'US-CPI-U',
+          reference_base: 'fixture=100',
+          seasonally_adjusted: false,
+          currency: 'USD',
+          selection: 'first',
+        },
         id: 'CPI',
         baseDate: '2025-01-01',
         knots: [0, 300, 1, 306],
       })
   );
   const curve = new core.InflationCurve({
+    series: {
+      series_id: 'US-CPI-U',
+      reference_base: 'fixture=100',
+      seasonally_adjusted: false,
+      currency: 'USD',
+      selection: 'first',
+    },
     id: 'CPI',
     baseDate: '2025-01-01',
     knots: [0, 300, 1, 306],
@@ -243,7 +270,6 @@ const SERIES = [100.0, 101.5, 99.75, 102.25, 103.0];
 const money = (amount, code) => new core.Money(amount, new core.Currency(code));
 
 const CASES = {
-  tolerance_config_new: () => [core.toleranceConfigNew(), core.toleranceConfigNew(1e-8)],
   rating_level_try_new: () => core.ratingLevelTryNew('AAA', 95, 90),
   scorecard_scale_try_new: () =>
     core.scorecardScaleTryNew(
@@ -329,7 +355,7 @@ const CASES = {
         .build().dates
     ),
   // --- math -----------------------------------------------------------------------
-  symmetric_eigen: () => Array.from(core.symmetricEigen([2.0, 0.0, 0.0, 5.0], 2)[0]),
+  symmetric_eigen: () => Array.from(core.symmetricEigen([2.0, 0.0, 0.0, 5.0], 2, 1e-15, 1000)[0]),
   ledoit_wolf_shrinkage: () => {
     const [covariance, shrinkage] = core.ledoitWolfShrinkage(
       [1.0, 1.0, -1.0, -1.0, 2.0, -2.0, -2.0, 2.0],
@@ -365,10 +391,10 @@ const CASES = {
   // --- config, rating scales, types, money ------------------------------------------
   finstack_config: () => JSON.parse(config().toJson()),
   finstack_config_scales: () => [
-    config().outputScale('JPY'),
-    config().outputScale('USD'),
-    config().ingestScale('USD') ?? null,
-    config().roundingMode.toString(),
+    config().getOutputScale('JPY'),
+    config().getOutputScale('USD'),
+    config().getIngestScale('USD') ?? null,
+    config().getRoundingMode().toString(),
     config().extensionKeys(),
   ],
   rating_registry: () => ({
@@ -715,7 +741,10 @@ test('unknown names carry the Rust error kind', () => {
   assert.equal(core.studentTInvCdf(1.0, 5.0), Infinity);
   assert.throws(() => core.standardNormalInvCdf(-0.1), kind('validation'));
   assert.throws(() => core.choleskyDecomposition([1.0, 0.5, 0.4, 1.0], 2), kind('validation'));
-  assert.throws(() => core.symmetricEigen([1.0, 0.5, 0.4, 1.0], 2), kind('validation'));
+  assert.throws(
+    () => core.symmetricEigen([1.0, 0.5, 0.4, 1.0], 2, 1e-15, 1000),
+    kind('validation')
+  );
   assert.throws(() => core.thirdWednesday(13, 2025), kind('validation'));
   assert.throws(() => core.thirdWednesday(3, 1e9), kind('validation'));
 });
@@ -847,11 +876,15 @@ test('CreditIndexData issuer accessors require a named pool member', () => {
   context.insert(baseCorrelation());
   context.insertCreditIndex('CDX', new core.CreditIndexData(2, 0.4, hazard, baseCorrelation()));
   const state = JSON.parse(context.toJson());
-  Object.assign(state.credit_indices[0], {
-    issuer_credit_curve_ids: { A: 'A-HZD', B: 'CDX-IG-HZD' },
-    issuer_recovery_rates: { A: 0.3 },
-    issuer_weights: { A: 0.9, B: 0.1 },
-  });
+  state.credit_indices[0].composition = {
+    mode: 'named',
+    members: [
+      { issuer_id: 'A', credit_curve_id: 'A-HZD', recovery_rate: 0.3, weight: 0.9 },
+      { issuer_id: 'B', credit_curve_id: 'CDX-IG-HZD', recovery_rate: 0.4, weight: 0.1 },
+    ],
+  };
+  context.insertCreditIndexState(state.credit_indices[0]);
+  assert.equal(context.getCreditIndex('CDX').recoveryRate, undefined);
   const loaded = core.MarketContext.fromJson(JSON.stringify(state)).getCreditIndex('CDX');
   assert.deepEqual(loaded.issuerIds(), ['A', 'B']);
   assert.equal(loaded.getIssuerCurve('A').id, 'A-HZD');
@@ -898,7 +931,18 @@ test('MarketContext inserts change the context in place and share curve data', (
     () => context.insertPrice('MISMATCH', exactMoney, 'USD'),
     kind('validation', /currency argument/)
   );
-  const snapshot = new core.InflationIndex('US-CPI', [], 'USD', '2025-01-01');
+  const snapshot = new core.InflationIndex(
+    'US-CPI',
+    [],
+    {
+      series_id: 'US-CPI-U',
+      reference_base: 'fixture=100',
+      seasonally_adjusted: false,
+      currency: 'USD',
+      selection: 'first',
+    },
+    '2025-01-01'
+  );
   assert.equal(snapshot.knowledgeDate, '2025-01-01');
   assert.equal(snapshot.dateRange(), null);
 });
@@ -937,10 +981,10 @@ test('FinstackConfig derives scale policies and merges native JSON patches', () 
   const configured = output.withIngestScale('JPY', 3);
   const key = 'core.example.v1';
   try {
-    assert.equal(source.outputScale('JPY'), 0);
-    assert.equal(output.ingestScale('JPY'), undefined);
-    assert.equal(configured.ingestScale('JPY'), 3);
-    assert.equal(configured.outputScale('JPY'), 2);
+    assert.equal(source.getOutputScale('JPY'), 0);
+    assert.equal(output.getIngestScale('JPY'), undefined);
+    assert.equal(configured.getIngestScale('JPY'), 3);
+    assert.equal(configured.getOutputScale('JPY'), 2);
     configured.setExtension(key, { opts: { keep: 1, drop: 2 }, list: [1] });
     configured.patchExtension(key, { opts: { drop: null, add: 'null' }, list: [2] });
     assert.deepEqual(configured.getExtension(key), { opts: { keep: 1, add: 'null' }, list: [2] });
@@ -991,15 +1035,13 @@ test('dated price curves preserve signed knots and year fractions', () => {
 });
 
 test('FinstackConfig extensions hold JSON values, not JSON text', () => {
-  const cfg = new core.FinstackConfig(null, { generic_epsilon: 1e-9 });
-  assert.deepEqual(cfg.tolerances, { generic_epsilon: 1e-9 });
+  const cfg = new core.FinstackConfig('bankers');
   cfg.setExtension('core.example.v1', '{"not":"parsed"}');
   assert.equal(cfg.getExtension('core.example.v1'), '{"not":"parsed"}');
   assert.equal(cfg.getExtension('core.other.v1'), undefined);
   assert.equal(cfg.removeExtension('core.example.v1'), true);
   assert.equal(cfg.removeExtension('core.example.v1'), false);
   assert.throws(() => cfg.setExtension('bad key', 1), kind('validation'));
-  assert.throws(() => new core.FinstackConfig(null, { generic_epsilon: -1 }), kind('validation'));
   const scaled = cfg.withIngestScale('USD', 8);
   assert.deepEqual(scaled.ingestScaleOverrides(), { USD: 8 });
   scaled.free();
@@ -1022,12 +1064,13 @@ test('market restoration retains the published CPI series and reference base', (
     series_id: 'BLS:CUUR0000SA0',
     reference_base: '1982-84=100',
     seasonally_adjusted: false,
+    currency: 'USD',
+    selection: 'first',
   };
   const state = JSON.parse(new core.MarketContext().toJson());
   state.inflation_indices = [
     {
       id: 'US-CPI',
-      currency: 'USD',
       knowledge_date: '2025-02-12',
       series,
       observations: [{ reference_month: '2025-01-01', available_on: '2025-02-12', value: 105 }],
@@ -1055,6 +1098,7 @@ test('hazard market restoration rejects a 10Y risk quote attached to the 5Y sour
     pillar_time: 5,
   };
   state.curves[0].hazard_calibration = {
+    execution: 'benchmark',
     hazard_params: { curve_id: 'ACME-HZD' },
     calibration_config: {},
     calibration_inputs: [input],
@@ -1123,7 +1167,16 @@ test('dated hazard and inflation curves preserve distinct origins and quote unit
   const pillar = '2025-01-01';
   const hazard = core.HazardCurve.fromDates('ABC', origin, [[pillar, 0.02]], 'act_365f', 0.4);
   const inflation = core.InflationCurve.fromDates(
-    'CPI',
+    [
+      'CPI',
+      {
+        series_id: 'US-CPI-U',
+        reference_base: 'fixture=100',
+        seasonally_adjusted: false,
+        currency: 'USD',
+        selection: 'first',
+      },
+    ],
     origin,
     [
       [origin, 300],
@@ -1163,7 +1216,7 @@ test('same-day fixing publication is date-specific and survives a market round t
 
 test('symmetricEigen rejects non-finite output and preserves representable eigenpairs', () => {
   assert.throws(
-    () => core.symmetricEigen([1e308, 9e307, 9e307, 1e308], 2),
+    () => core.symmetricEigen([1e308, 9e307, 9e307, 1e308], 2, 1e-15, 1000),
     kind('computation', /non-finite eigenvalue/)
   );
   // Equal diagonals and a symmetric off-diagonal give the sum and
@@ -1173,7 +1226,7 @@ test('symmetricEigen rejects non-finite output and preserves representable eigen
     [[1, 0.9, 0.9, 1], 0.1, 1.9, 1e-14],
     [[1e307, 9e306, 9e306, 1e307], 1e306, 1.9e307, 1e293],
   ]) {
-    const [values, vectors] = core.symmetricEigen(matrix, 2);
+    const [values, vectors] = core.symmetricEigen(matrix, 2, 1e-15, 1000);
     assert.equal(values.length, 2);
     for (const expected of [small, large]) {
       assert.ok(values.some((value) => Math.abs(value - expected) < tolerance));

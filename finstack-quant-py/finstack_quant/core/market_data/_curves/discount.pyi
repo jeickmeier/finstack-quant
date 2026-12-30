@@ -147,13 +147,14 @@ class DiscountCurve:
         Returns
         -------
         DiscountCurve
-            Curve with ``df(t) == exp(-continuous_rate * t)``.
+            Log-linear curve through one at time zero and the rounded one-year factor, with extended tails.
 
         Raises
         ------
         ValueError
-            If the rate is non-finite, its one-year factor overflows or
-            underflows, or ``day_count`` is invalid or requires a calendar.
+            If the rate is non-finite or the day count is invalid or requires a calendar.
+        RuntimeError
+            If the one-year factor overflows or underflows to zero.
         TypeError
             If ``continuous_rate`` is a Python or NumPy boolean or another
             non-real value.
@@ -213,6 +214,8 @@ class DiscountCurve:
         ValueError
             If ``points`` is empty, a pillar is non-finite, a label is
             unknown, or construction fails.
+        RuntimeError
+            If a required factor cannot be represented in binary64.
 
         Examples
         --------
@@ -344,8 +347,8 @@ class DiscountCurve:
         Parameters
         ----------
         t : float, datetime.date or str
-            Non-negative year fraction from ``base_date``, or a date on or
-            after ``base_date`` converted with the curve day count.
+            Signed year fraction or date mapped on the curve clock. Times
+            before the first pillar use the curve's tail policy.
 
         Returns
         -------
@@ -355,8 +358,8 @@ class DiscountCurve:
         Raises
         ------
         ValueError
-            If ``t < 0``, a date precedes ``base_date`` or is not a valid ISO
-            date, or an ``"error"`` tail rejects out-of-range queries.
+            If the time is non-finite, a date is invalid, the tail policy rejects
+            the query, or the factor is outside its positive finite domain.
         TypeError
             If ``t`` is neither a number nor date-like.
         """
@@ -388,6 +391,8 @@ class DiscountCurve:
         ValueError
             If ``t <= 0``, ``t`` is a date on or before ``base_date``, or
             ``compounding`` is not a recognised label.
+        RuntimeError
+            If the inverted rate is outside the representable quote range.
         """
         ...
 
@@ -425,8 +430,7 @@ class DiscountCurve:
         t1 : float
             Start year fraction.
         t2 : float
-            End year fraction; must exceed ``t1`` by at least the curve's
-            minimum forward tenor.
+            End year fraction strictly greater than ``t1`` on the source clock.
 
         Returns
         -------
@@ -438,7 +442,8 @@ class DiscountCurve:
         TypeError
             Boolean values, including NumPy booleans, are invalid for real numeric inputs.
         ValueError
-            If the interval is empty, reversed or non-finite.
+            If the interval is empty, reversed or non-finite, the tail policy
+            rejects an endpoint, or the rate falls outside binary64 range.
         """
         ...
 
@@ -747,7 +752,13 @@ class DiscountCurve:
     @property
     def rate_calibration(self) -> Optional[dict[str, Any]]:
         """
-        Calibration recipe stamped on this curve by the calibration engine.
+        Historical construction record or explicitly transcribed benchmark list.
+
+        ``execution`` is ``"benchmark"`` for transcribed observations or contains
+        ``fit`` for a recorded solve. A fit binds the original output, dependency
+        states and signed per-unit-notional PV residuals to the producer version.
+        History survives transformations. Replay requalifies the source and its
+        dependencies before applying a quote shock.
 
         The dict is the serde form of the Rust ``RateCalibrationRecipe``, the
         same object found under ``"rate_calibration"`` in :meth:`to_json`:

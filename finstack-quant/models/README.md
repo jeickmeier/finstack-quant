@@ -82,7 +82,7 @@ in the engine loop and configured with `McEngineConfig::antithetic`.
 | `process::cheyette_rough` | `CheyetteRoughVolParams`, `CheyetteRoughVolProcess` |
 
 Correlation helpers `apply_correlation`, `cholesky_decomposition`, and
-`cholesky_correlation` live in `finstack_quant_core::math::linalg` and are
+`cholesky_psd` live in `finstack_quant_core::math::linalg` and are
 imported from core directly. A process declares
 its factor correlation via
 `StochasticProcess::factor_correlation`; the engine Cholesky-factors it and

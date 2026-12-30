@@ -228,6 +228,9 @@ queries outside TARGET2 coverage and unknown identifiers fail), rejected
 specifications and restored `Schedule` shapes. A rejected specification is
 checked twice: deserialization must reject it, and the same values built
 directly must fail at execution with the expected error.
+The [Python](../../python/test_core.py) and [WASM](../../wasm/core.test.mjs)
+suites share the 11 restoration cases with Rust. Two grids must round-trip
+unchanged and nine malformed schedules must fail validation.
 
 ## `fx_forward_quantlib.json` — 3 cases
 

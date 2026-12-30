@@ -558,8 +558,10 @@ test('credit-index snapshots require complete issuer coverage', () => {
       )
     )
   );
-  f.market.credit_indices[0].num_constituents = 2;
-  f.market.credit_indices[0].issuer_credit_curve_ids = { A: 'HZ' };
+  f.market.credit_indices[0].composition = {
+    mode: 'named',
+    members: [{ issuer_id: 'A', credit_curve_id: 'HZ', recovery_rate: 0.4, weight: 0.5 }],
+  };
   assert.throws(
     () =>
       valuations.instruments.priceInstrument(
@@ -569,7 +571,7 @@ test('credit-index snapshots require complete issuer coverage', () => {
         'hazard_rate',
         []
       ),
-    /complete coverage|num_constituents/
+    /weights must sum/
   );
 });
 

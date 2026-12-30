@@ -39,16 +39,12 @@ are **Accepted on 2026-11-07**. [07 — Matrix factorization](matrix-factorizati
 [25 — Contracts, validation and diagnostics](contracts-and-diagnostics.md#accepted-decision-bounded-contract-loading-validation-and-diagnostics),
 and [26 — Schema publication and compact views](schema-publication.md#accepted-decision-canonical-schemas-compact-views-and-bounded-publication)
 are **Accepted on 2026-11-08**. **All 26 core-numerics records are accepted;
-none remain Draft or Proposed.** Implementation status is **Observed**
-within each listed path scope. Production validation remains **Evidence
-inspected/located, not executed**: no numerical suites or builds ran. Independent
-documentation/reference examples are reported separately in the owning record.
-Formula fixtures, dependency comparisons, roundtrips, self-consistency checks and
-statistical sanity tests are distinguished. Shared numerical functions do not
-select a product model or establish market fitness. The algorithm inventory
-below is more granular than the file ledger: files can own several independent
-choices, and one coherent choice can span several files. Inventory rows retain
-observed source behavior; accepted contracts do not imply runtime reconciliation.
+none remain Draft or Proposed.**
+
+The [register](../FOLLOW_UPS.md#core-numerics) has no open core numerical
+items. The inventory below records the original audit snapshot. Formula references, dependency
+comparisons, round trips and statistical tests provide different evidence.
+Product owners determine model selection and financial accuracy requirements.
 
 Accepted record 01 requires explicit compounding and exact integer frequency,
 fallible nonnegative-time conversions, unidentified zero-time inverse errors and
@@ -56,8 +52,7 @@ explicit known-rate limiting conversion. It selects stable direct quote conversi
 checked target domains/ranges, instantaneous spread semantics and strict periodic
 z-spread identities without frequency repair or implicit host continuous defaults.
 Its formula/precision limitations and actual consumer reconciliation remain
-separate from product-owned quote/clock/spread conventions. The package is
-accepted; runtime/host reconciliation and independent qualification remain pending.
+separate from product-owned quote/clock/spread conventions.
 
 Accepted record 02 retains Linear/LogLinear/the specified PCHIP recipe behind one
 validated immutable public interpolator, removes raw/helper bypasses and numeric
@@ -65,8 +60,7 @@ spacing/default/positivity-policy assumptions, and selects explicit Flat/Extend/
 boundaries, exact stored-knot identities, derivative sides and fallible queries.
 Its strict canonical state/restore and actual MVA/ECL/curve/host reconciliation
 preserve explicit owner-supported constants and separately owned forward/financial
-economics. The complete package is accepted; runtime and independent
-numerical/consumer qualification remain pending.
+economics.
 
 Accepted record 03 retains the fixed natural log-discount spline and unsmoothed
 Hagan-West regional method with its optional positivity collar omitted. It selects
@@ -74,17 +68,14 @@ scaled natural solving without an absolute pivot cutoff, exact regional/axis rul
 without a fixed epsilon, actual one-sided derivatives and source-anchored Flat/Extend/
 Error tails. Positive DFs do not certify nonnegative/continuous forwards. Accepted record 02
 state/error contracts apply; financial origin/clock/curve/calibration and vendor
-qualification remain separately owned. The complete package is accepted;
-runtime/host/consumer and independent numerical qualification remain pending.
+qualification remain separately owned.
 
 Accepted record 04 covers every fixed/adaptive/scalar/pair/Gaussian/grid API,
 retaining explicit rules/orders while making callbacks/results fallible and
 adding explicit adaptive evaluation budgets. It selects oriented finite integrals,
 validated zero-width identities, conserving component-wise absolute estimator
 budgets, stable checked sampling/weighted sums and strict reusable grids. Estimated
-accuracy remains distinct from true error and product qualification. The complete
-package is accepted; table provenance, runtime/caller reconciliation and
-independent numerical/financial qualification remain pending.
+accuracy remains distinct from true error and product qualification.
 
 Accepted record 05 retains one safeguarded Brent kernel with canonical fallible
 callbacks, immutable explicit controls and separately explicit bounded-search
@@ -92,8 +83,7 @@ inputs. It selects full finite admission before callbacks, immediate invalid-sam
 failure, deterministic bounded expansion, stable bracket/proposal arithmetic,
 truthful work diagnostics and exact-computed-zero/coordinate-width termination.
 Financial domains/continuity/root selection and residual acceptance stay with
-callers; accepted record 017 remains unchanged. The complete package is accepted;
-runtime/host/caller reconciliation and independent qualification remain pending.
+callers; accepted record 017 remains unchanged.
 
 Accepted record 06 selects one augmented column-pivoted QR LM step using the
 existing nalgebra dependency, with the existing norm-defined damping metric and
@@ -102,8 +92,7 @@ tolerances and attempt budget, canonical fallible fixed-shape residual/Jacobian
 callbacks, explicitly selected checked three-point finite differences, stable norms
 and checked scaling/resources. Inspectable residual-target, small-step, damping-limit
 and budget outcomes remain separate from caller acceptance, with actual attempts,
-accepted steps and matching diagnostics. The complete package is accepted;
-runtime/caller/host reconciliation and independent qualification remain pending.
+accepted steps and matching diagnostics.
 
 Accepted record 07 selects exact symmetric full-matrix admission, ordinary
 positive-pivot SPD factorization/nonzero-diagonal solves without arbitrary
@@ -112,9 +101,7 @@ PsdFactor with restored units and original variable/innovation order. It require
 strict separate correlation structure, checked factor application/arithmetic,
 bounded explicitly controlled sorted-pair eigen solving, truthful errors and
 coordinated existing host/caller reconciliation. Approximate PSD admission is
-not exact PSD/rank/reconstruction or financial-risk certification. The complete
-package is accepted; runtime/host/consumer and independent numerical
-qualification remain pending. Repair and shrinkage stay with records 08 and 11.
+not exact PSD/rank/reconstruction or financial-risk certification. Repair and shrinkage stay with records 08 and 11.
 
 Accepted record 08 selects one explicit unweighted Frobenius Higham/Dykstra
 projection for finite square inputs, with stable symmetric/unit-diagonal
@@ -124,8 +111,7 @@ structure/PSD admission. It removes the approximate-factor early return and
 extra final PSD/rescaling/floor, returning only the admitted stopped iterate.
 Finite feasibility may require extra budget after stopping metrics pass; finite
 results are not nearest-objective/PSD certificates. Existing hosts/callers and
-financial repair permission/provenance require reconciliation. The complete
-package is accepted and production qualification remains pending.
+financial repair permission/provenance require reconciliation.
 
 Accepted record 09 selects checked source-order Kahan/Neumaier sums and canonical
 Result/Option statistical availability without zero/NaN duplicate families. It
@@ -134,8 +120,7 @@ exact-count admission, requested-quantity evaluation, strict normalized Pearson
 and identified control beta, checked R7/sorted/mutable quantiles and explicit
 finite-only filters. Student-t mean uncertainty has explicit alpha and direct
 scaled SE/half-width, with reporting/inference and Monte Carlo policies separated.
-The complete package is accepted; runtime/host/caller and independent
-numerical/statistical qualification remain pending. Record 10 retains price/log
+Record 10 retains price/log
 return and realized-variance decisions; record 12 retains distribution primitives.
 
 Accepted record 10 selects checked positive-price log returns and five explicit
@@ -145,16 +130,14 @@ YangZhang (minima one/two bars), while standalone close levels cover N-1 interva
 It specifies practical GK/YZ variants, nonnegative range algebra, estimator-specific
 zeros, Result/Option availability and stable complete-result annualization without
 negative floors. Canonical host/caller/schema and product-window/default boundaries
-remain explicit. The complete package is accepted; production numerical,
-host and financial qualification remain pending.
+remain explicit.
 
 Accepted record 11 fixes centered population-normalized Ledoit–Wolf shrinkage
 toward mu*I, the complete Frobenius intensity and genuine tie/cap conventions.
 It requires private shifted/scaled centering, mixed-unit moment preservation,
 scaled norm/complement evaluation, complete checked output and typed errors,
-without a ridge, repair or conditioning guarantee. Existing host pairs and credit
-annualization/correlation/error/provenance need coordinated reconciliation;
-statistical model suitability stays with owners. The complete package is accepted;
+without a ridge, repair or conditioning guarantee.
+Statistical model suitability stays with owners. The complete package is accepted;
 exact-rational examples are independent reference evidence, not
 production numerical or financial qualification.
 
@@ -206,8 +189,7 @@ effective duplicates, preserves scaled feasibility/cell/query information,
 selects genuine conditional availability and latent half-open sampling, and
 reconciles short canonical get_*/sample names and existing nullable host shapes.
 Rounded bounds/cells and numerical gates are not exact reconstruction or
-multivariate/financial certificates. The complete package is accepted;
-runtime/host and independent qualification remain pending.
+multivariate/financial certificates.
 
 Accepted record17 selects one explicit PCG seed/stream mapping and53-bit uniform
 grid, checked reflected Box–Muller and fallible general normals with explicit
@@ -225,10 +207,7 @@ and an honestly named prefix hash permutation. It selects checked whole-point
 fills, hard period exhaustion, atomic generator-state commits and removal of the
 incompatible scalar model adapter. Prefix bijection preserves applicable dyadic
 net properties but does not establish canonical Owen randomization or uncertainty.
-Recorded table/golden provenance and bounded arithmetic references are now linked;
-runtime/caller and independent statistical/financial qualification remain open.
-The complete package is accepted; runtime/caller reconciliation and independent
-qualification remain pending.
+Recorded table/golden provenance and bounded arithmetic references are now linked.
 
 Accepted record 19 selects unit-normalized stationary fBM increments, typed
 Hurst values and checked scalar/matrix results on explicit nonnegative forward
@@ -237,8 +216,7 @@ Brownian/self and stable touching identities, and selects one bounded scaled/
 compensated general profile with an explicit cancellation-refusal gate. Exact
 mirroring and positive diagonal do not certify rounded PSD; no repair is added.
 Actual fBM caller/factor/Schur-error chains, embedded Hurst schema and separate
-model clocks/normalization/defaults remain explicit. The complete package is
-accepted; runtime and independent qualification remain pending.
+model clocks/normalization/defaults remain explicit.
 
 Accepted record 20 selects one immutable zero-origin knot invariant, actual
 adjacent dts, a pinned explicit-count uniform profile and validated zero-step
@@ -248,8 +226,7 @@ Canonical uniform-layout recognition does not certify equal rounded dts or a
 uniform-only model. Generic date/exercise snapping helpers are removed; actual
 model/product clocks, timing displacement, event multiplicity and numerical
 eligibility stay with owners. Core remains Rust-only with existing model wire
-shapes. The complete package is accepted; runtime/caller/host reconciliation and
-independent numerical/financial qualification remain pending.
+shapes.
 
 Accepted record 21 retains right-continuous nonnegative step coefficients and
 validated immutable state, with checked short get_value/get_times/get_values and
@@ -258,9 +235,7 @@ kappa analytic variance kernel with a stable maximum-weight endpoint identity,
 deferred component scales and a two-pass compensated positive total. Genuine
 zero and final range failures are explicit. Reconcile actual OU/Hull–White/tree/
 stepper/host failure chains without NaN-to-zero substitution, while preserving
-model/wire shape and separate clocks/calibration/parameter/price ownership. The
-complete package is accepted; runtime and independent numerical/financial
-qualification remain pending.
+model/wire shape and separate clocks/calibration/parameter/price ownership.
 
 Accepted record 22 retains a bounded immutable eager scalar DAG, with complete
 static arities/controls, explicit row count and strict exact column admission.
@@ -270,8 +245,7 @@ Eager unselected numeric errors still fail the call. It selects exact binary-inp
 decimal quantization through bounded existing rational primitives, checked clamp,
 atomic resource-aware results and complete composite/shared-helper reconciliation.
 Narrow statements round/clamp admission is explicit; other language, host/shared-
-AST and financial rounding policies remain owner boundaries. The complete package
-is accepted; runtime and independent qualification remain pending.
+AST and financial rounding policies remain owner boundaries.
 
 Accepted record 23 inherits accepted monetary rounding and selects coherent
 optional-mode configuration/version-2 snapshots, retiring shared Money/generic
@@ -281,8 +255,7 @@ embedded registries to fixed builders/load-only caches, and removes the obsolete
 generic override path. Applied rounding and execution metadata become optional
 producer facts; fresh stamps no longer imply policy use or serial execution,
 and request overlays are removed. Existing hosts/wire/registry/cash/attribution/
-pricing consumers require coordinated reconciliation. The complete package is
-accepted; runtime and independent qualification remain pending.
+pricing consumers require coordinated reconciliation.
 
 Accepted record 24 retains finite bounded wire domains and makes annotated
 count read/write ranges symmetric, Decimal input exact, date strings strict and
@@ -293,8 +266,7 @@ pseudo-struct rejection, a fixed 96-container writer ceiling and single-pass
 c2 SHA-256 identity. Existing generic ingress must reject lost integer/duplicate
 information before Value; actual host signed-zero/numeric-kind and composite
 cache payload consumers require reconciliation. No JCS/economic-equivalence,
-authentication or replay certification is implied. The complete package is
-accepted; runtime and independent writer/host/financial qualification are pending.
+authentication or replay certification is implied.
 
 Accepted record 25 selects one lossless bounded loading path followed by owner
 validation, full-input depth/cardinality enforcement, exact scoped-v1 markers
@@ -304,8 +276,7 @@ rules; validates registry/table state and preserves nullable/nonfinite/exact-i64
 exports. It selects deterministic bounded hints/causes, finite fixed-cap traces,
 qualified ordered execution and fail-closed poisoned locks. Actual loaders,
 calibration reports, Arrow/host exports, trace/lock consumers and schemas require
-coordinated reconciliation. The complete package is accepted; runtime and
-independent numerical/financial/state/host qualification remain pending.
+coordinated reconciliation.
 
 Accepted record 26 retains original local schema graphs in one closed offline
 corpus, with explicit2020-12 Deserialize settings and independent schema/runtime
@@ -315,9 +286,7 @@ and makes deterministic publication ownership/staging/index-last limits explicit
 The lossy llm profile becomes a labeled compact description-only view; original
 canonical validation uses bounded accepted025 reports without lifted-branch
 heuristics. Actual domain registries, generators, hosts, declarations/parity and
-approved artifacts require coordinated reconciliation. The complete package is
-accepted, completing this area's methodology review; runtime and independent
-schema/host/filesystem/financial qualification remain pending.
+approved artifacts require coordinated reconciliation.
 
 ## Algorithm inventory
 
@@ -373,11 +342,10 @@ schema/host/filesystem/financial qualification remain pending.
 | LLM schema projection | Budgeted handles, description compaction, enum/tuple/required-shape transforms | Explicit profile, 16 KiB/240 defaults | [26](schema-publication.md) | `schema/llm.rs`; projection cases |
 | Schema diagnostic expansion | Tag-aware/fewest-error union branch explanation, max depth four | Optional jsonschema-validate feature | [26](schema-publication.md) | `schema/diagnostics.rs`; union/reference failure cases |
 
-## Evidence boundaries and follow-up tracking
+## Evidence boundaries
 
 The records separate observed numerical mechanisms from intended financial use.
-Adoption questions, implementation reconciliation and missing evidence are maintained
-in the [core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).
+Each detailed record links the current implementation or regression cases.
 
 The coverage ledger is a bounded source audit, not a correctness certification,
 performance study, new financial-policy adoption, or an audit of every downstream

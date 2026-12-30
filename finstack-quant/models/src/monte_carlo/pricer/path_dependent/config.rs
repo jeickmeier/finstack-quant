@@ -222,7 +222,7 @@ impl PathDependentPricerConfig {
         self.check_sobol_dimension(steps, 1)?;
         McEngineConfig::check_grid_storage(steps, required_times.len())?;
         let grid = TimeGrid::uniform_with_required_times(time_to_maturity, steps, required_times)?;
-        self.check_sobol_dimension(grid.num_steps(), 1)?;
+        self.check_sobol_dimension(grid.get_num_steps(), 1)?;
         Ok(grid)
     }
 

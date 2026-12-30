@@ -5,7 +5,7 @@ use super::pricer::{
     StudentTScaleRules,
 };
 use finstack_quant_core::math::integration::gauss_legendre_adaptive_components;
-use finstack_quant_core::math::special_functions::{norm_cdf_unchecked, norm_pdf_unchecked};
+use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_models::correlation::{
@@ -130,7 +130,7 @@ fn check_marginal(
         })?;
         let mut sum = NeumaierAccumulator::new();
         for &(w, weight) in rule {
-            sum.add(weight * norm_cdf_unchecked(-threshold.abs() * w.sqrt()))?;
+            sum.add(weight * norm_cdf(-threshold.abs() * w.sqrt())?)?;
         }
         let recovered = sum.get_total()?;
         if (recovered - tail).abs() > INTEGRATION_TOLERANCE {
@@ -195,7 +195,7 @@ fn integrate_scale(
             let estimate = gauss_legendre_adaptive_components(
                 |z| {
                     let (loss, recovery) = payoff(&[z, w])?;
-                    let density = norm_pdf_unchecked(z);
+                    let density = norm_pdf(z)?;
                     Ok([loss * density, recovery * density]
                         .map(|value| if value.is_subnormal() { 0.0 } else { value }))
                 },

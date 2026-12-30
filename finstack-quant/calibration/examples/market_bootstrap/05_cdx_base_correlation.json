@@ -352,13 +352,13 @@
     {
       "kind": "credit_index",
       "id": "CDX-NA-IG-46",
-      "num_constituents": 125,
-      "recovery_rate": 0.4,
       "index_credit_curve_id": "CDX-NA-IG-46",
       "base_correlation_curve_id": "CDX-NA-IG-46_CORR",
-      "issuer_credit_curve_ids": null,
-      "issuer_recovery_rates": null,
-      "issuer_weights": null
+      "composition": {
+        "mode": "homogeneous",
+        "num_constituents": 125,
+        "recovery_rate": 0.4
+      }
     }
   ],
   "prior_market": [

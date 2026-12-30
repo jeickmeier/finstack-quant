@@ -44,9 +44,10 @@
 use std::fmt;
 
 use crate::currency::Currency;
-use crate::dates::{Date, DayCount};
+use crate::dates::{Date, DayCount, DayCountContext};
 use crate::error::InputError;
 use crate::market_data::context::MarketContext;
+use crate::market_data::traits::Discounting;
 use crate::math::interp::exact_f64_eq;
 use crate::money::Money;
 use crate::money::fx::{FxConversionPolicy, FxQuery};
@@ -201,6 +202,54 @@ impl<Row> DiffMeasurement<Row> {
     }
 }
 
+/// Compare foreign minus domestic continuous zero rates on one dated interval.
+///
+/// Each selected provider maps both dates on its own clock. The reporting
+/// convention annualizes their log-factor difference once. The caller chooses
+/// the economic roles, currencies and funding basis. The resulting rate
+/// difference includes ordinary interest-rate differentials and is distinct
+/// from a quoted cross-currency swap spread.
+///
+/// # Arguments
+///
+/// * `domestic` - Discounting provider for the subtracted rate.
+/// * `foreign` - Discounting provider for the rate measured against domestic.
+/// * `anchor` - Common start date for both forward discount factors.
+/// * `maturity` - Common end date, strictly after the anchor.
+/// * `day_count` - Reporting convention for the shared annualization interval.
+/// * `context` - Calendar or coupon information required by the reporting convention.
+/// * `scale` - Annual decimal rates or basis points, applied once.
+///
+/// # Errors
+///
+/// Propagates clock and factor admission failures and rejects nonpositive
+/// reporting intervals and unrepresentable rate differences.
+pub fn dated_zero_rate_difference(
+    domestic: &dyn Discounting,
+    foreign: &dyn Discounting,
+    anchor: Date,
+    maturity: Date,
+    day_count: DayCount,
+    context: DayCountContext<'_>,
+    scale: RateDiffScale,
+) -> Result<f64> {
+    if maturity <= anchor {
+        return Err(Error::Validation(
+            "zero rate maturity must follow anchor".into(),
+        ));
+    }
+    day_count.validate_context(context)?;
+    let alpha = day_count.year_fraction(anchor, maturity, context)?;
+    zero_rate_difference(ZeroRateDiffParams {
+        d0_anchor: domestic.df_on_date(anchor)?,
+        d0_maturity: domestic.df_on_date(maturity)?,
+        d1_anchor: foreign.df_on_date(anchor)?,
+        d1_maturity: foreign.df_on_date(maturity)?,
+        alpha,
+        scale,
+    })
+}
+
 /// Inputs for [`zero_rate_difference`] over two snapshots' factor endpoints `[V, T]`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ZeroRateDiffParams {
@@ -233,7 +282,8 @@ pub struct ZeroRateDiffParams {
 ///
 /// # Errors
 /// Returns [`Error::Validation`] if `alpha` is non-finite or non-positive, any factor is
-/// non-finite or non-positive, or the scaled output overflows `f64`.
+/// non-finite or non-positive. Returns [`Error::Computation`] if the scaled
+/// output overflows or loses a nonzero difference to underflow.
 pub fn zero_rate_difference(params: ZeroRateDiffParams) -> Result<f64> {
     if !params.alpha.is_finite() || params.alpha <= 0.0 {
         return Err(Error::Validation(format!(
@@ -260,9 +310,11 @@ pub fn zero_rate_difference(params: ZeroRateDiffParams) -> Result<f64> {
         params.d0_anchor,
         params.d1_maturity,
     );
-    let out = (ln_cross / params.alpha) * params.scale.scale_factor();
+    // Four admitted binary64 factors bound |ln_cross| below 3000. Applying
+    // the scale first is safe and keeps subnormal bp differences representable.
+    let out = (ln_cross * params.scale.scale_factor()) / params.alpha;
     if !out.is_finite() || (!exact_f64_eq(ln_cross, 0.0) && exact_f64_eq(out, 0.0)) {
-        return Err(Error::Validation(format!(
+        return Err(Error::Computation(format!(
             "zero rate difference overflowed or underflowed f64: ln_cross={ln_cross}, alpha={}",
             params.alpha
         )));
@@ -326,6 +378,7 @@ pub struct HazardDiffRow {
     /// Source curve identifier in `market_t1`.
     pub source_t1: CurveId,
     /// Shared original unconditioned source base date.
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub source_base_date: Date,
     /// Shared source day-count convention.
     pub day_count: DayCount,
@@ -452,10 +505,12 @@ pub struct FxQuoteDiffMeasurement {
     /// Quote ("to") currency.
     pub quote: Currency,
     /// Query date in the earlier snapshot `market_t0`.
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub date_t0: Date,
     /// Required provider selection policy in `market_t0`.
     pub policy_t0: FxConversionPolicy,
     /// Query date in the later snapshot `market_t1`.
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub date_t1: Date,
     /// Required provider selection policy in `market_t1`.
     pub policy_t1: FxConversionPolicy,
@@ -711,6 +766,82 @@ mod tests {
     }
 
     #[test]
+    fn dated_comparison_reanchors_both_provider_clocks_and_orders_legs() {
+        use crate::market_data::term_structures::DiscountCurve;
+        let domestic =
+            DiscountCurve::flat("USD", date!(2024 - 10 - 01), 0.02, DayCount::Act365F).unwrap();
+        let foreign =
+            DiscountCurve::flat("EUR", date!(2025 - 01 - 02), 0.03, DayCount::Act360).unwrap();
+        let maturity = date!(2026 - 01 - 02);
+        // ACT/365F annualization: 3% ACT/360 less 2% ACT/365F, 104 1/6 bp.
+        for anchor in [date!(2025 - 01 - 02), date!(2025 - 04 - 02)] {
+            let spread = dated_zero_rate_difference(
+                &domestic,
+                &foreign,
+                anchor,
+                maturity,
+                DayCount::Act365F,
+                DayCountContext::default(),
+                RateDiffScale::BasisPoints,
+            )
+            .unwrap();
+            assert!((spread - 104.16666666666667).abs() < 1e-10);
+            let reverse = dated_zero_rate_difference(
+                &foreign,
+                &domestic,
+                anchor,
+                maturity,
+                DayCount::Act365F,
+                DayCountContext::default(),
+                RateDiffScale::Decimal,
+            )
+            .unwrap();
+            assert!((reverse + 0.010416666666666666).abs() < 1e-14);
+        }
+        for (anchor, clock) in [
+            (maturity, DayCount::Act365F),
+            (date!(2025 - 04 - 02), DayCount::Bus252),
+        ] {
+            assert!(
+                dated_zero_rate_difference(
+                    &domestic,
+                    &domestic,
+                    anchor,
+                    maturity,
+                    clock,
+                    DayCountContext::default(),
+                    RateDiffScale::Decimal
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn zero_rate_difference_preserves_cancellation_and_subnormal_bp() {
+        // Decimal(100 digits) on the exact binary64 operands. The product
+        // (1+2^-52)(1-2^-52) rounds to one before taking its logarithm.
+        let params = ZeroRateDiffParams {
+            d0_anchor: 1.,
+            d0_maturity: 1.0000000000000002,
+            d1_anchor: 0.9999999999999998,
+            d1_maturity: 1.,
+            alpha: 1.,
+            scale: RateDiffScale::BasisPoints,
+        };
+        assert!((zero_rate_difference(params).unwrap() + 4.930380657631324e-28).abs() < 1e-42);
+        let tiny = zero_rate_difference(ZeroRateDiffParams {
+            d0_maturity: 1.,
+            d1_anchor: 1.,
+            d1_maturity: 0.9999999999999999,
+            alpha: 1e308,
+            ..params
+        })
+        .unwrap();
+        assert_eq!(tiny.to_bits(), 0x8c7);
+    }
+
+    #[test]
     fn zero_rate_difference_validates_before_equal_shortcut() {
         assert!(
             zero_rate_difference(ZeroRateDiffParams {
@@ -856,6 +987,11 @@ mod tests {
             .expect("insert market curve");
         let q = HazardDiffQuery::new("ACME", &[1.0, 5.0], HazardDiffScale::IntensityBp);
         let res = measure_hazard_intensity_diff(&q, &m0, &m1).expect("hazard diff");
+        assert_eq!(res.len(), 2);
+        assert_eq!(res.rows()[0].source_base_date, base);
+        assert_eq!(res.rows()[0].time_years, 1.);
+        assert_eq!(res.rows()[1].time_years, 5.);
+        assert_eq!(res.rows()[1].scale, HazardDiffScale::IntensityBp);
         assert!((res.rows()[0].diff - 20.0).abs() < 1e-12);
         assert!((res.rows()[1].diff - 20.0).abs() < 1e-12);
 

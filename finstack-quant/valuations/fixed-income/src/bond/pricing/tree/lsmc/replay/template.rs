@@ -6,7 +6,6 @@ use super::super::state::*;
 use crate::bond::pricing::return_floor::realized_distributions;
 use crate::bond::{Bond, CashflowSpec};
 use finstack_quant_core::cashflow::CFKind;
-use finstack_quant_core::dates::calendar_by_id_strict;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{Error, Result};
@@ -81,12 +80,19 @@ impl ReplayTemplate {
             .collect::<Result<Vec<_>>>()?;
         let discount = market.get_discount(&bond.discount_curve_id)?;
         let grid_day_count = DayCount::Act365F;
-        let final_redemption_date = schedule
-            .get_flows()
-            .iter()
-            .filter(|flow| is_par_redemption(flow))
-            .map(|flow| flow.get_date())
-            .max();
+        // Only a generated par redemption depends on the live path balance.
+        // Authored cash (including premium or discount) and principal movements
+        // replay independently on their own dates, even if one row pays at par.
+        let final_redemption_date = if bond.custom_cashflows.is_some() {
+            None
+        } else {
+            schedule
+                .get_flows()
+                .iter()
+                .filter(|flow| is_par_redemption(flow))
+                .map(|flow| flow.get_date())
+                .max()
+        };
         let inputs = TemplateInputs {
             tree,
             bond,
@@ -552,36 +558,24 @@ impl ReplayTemplate {
                     amount: flow.get_amount().amount().max(0.0),
                 });
             }
-            if let Some(accrual) = flow
-                .get_accrual()
-                .as_ref()
-                .filter(|_| {
-                    matches!(
-                        flow.get_kind(),
-                        CFKind::Fixed | CFKind::Floating | CFKind::Pik
-                    )
-                })
-                .filter(|accrual| flow.get_date() >= as_of || accrual.get_end() >= as_of)
-            {
+            if flow.get_kind().is_coupon() || flow.get_kind() == CFKind::Pik {
+                let Some(accrual) = flow.get_accrual() else {
+                    if bond.has_exercise_rights() && flow.get_date() >= as_of {
+                        return Err(Error::Validation(format!(
+                            "Bond '{}' exercise needs contractual accrual for {:?} on {}",
+                            bond.id.as_str(),
+                            flow.get_kind(),
+                            flow.get_date()
+                        )));
+                    }
+                    continue;
+                };
+                if flow.get_date() < as_of && accrual.get_end() < as_of {
+                    continue;
+                }
                 static_accruals.push(AccrualClaim {
-                    start: accrual.get_start(),
-                    end: accrual.get_end(),
+                    accrual: accrual.clone(),
                     payment: flow.get_date(),
-                    day_count: accrual.get_day_count(),
-                    day_count_context: DayCountContext {
-                        calendar: Some(calendar_by_id_strict(
-                            accrual
-                                .get_context()
-                                .get_calendar_id()
-                                .unwrap_or(&bond.cashflow_spec.schedule().calendar_id),
-                        )?),
-                        frequency: Some(bond.cashflow_spec.schedule().frequency),
-                        bus_basis: None,
-                        coupon_period: accrual.get_context().get_coupon_period(),
-                        end_is_termination_date: accrual
-                            .get_context()
-                            .get_end_is_termination_date(),
-                    },
                     // A PIK claim is its explicit capitalization, not its cash
                     // amount (record CORE-CONVENTIONS-015 #1, #4).
                     amount: if flow.get_kind() == CFKind::Pik {

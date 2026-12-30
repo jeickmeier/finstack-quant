@@ -776,7 +776,7 @@ impl Likelihood {
                 info[j * d + i] = correlation;
             }
         }
-        if !cholesky_pivoted(&info, d).is_ok_and(|c| c.rank == d) {
+        if !cholesky_pivoted(&info, d, 0.0).is_ok_and(|c| c.rank == d) {
             return Err(unresolved());
         }
         Ok(())

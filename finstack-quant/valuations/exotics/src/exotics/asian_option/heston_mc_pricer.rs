@@ -10,6 +10,7 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::monte_carlo::payoff::asian::Asian;
+use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::heston_market::{
@@ -80,13 +81,16 @@ impl AsianOptionHestonMcPricer {
 
         // Insert each fixing time exactly and retain repeated observations at
         // shared diffusion times.
-        let base_num_steps = ((t * self.steps_per_year).round() as usize).max(self.min_steps);
         let fixing_grid = crate::exotics::asian_option::pricer::map_fixings_to_steps(
             &inst.fixing_dates,
             inst.day_count,
             as_of,
             t,
-            base_num_steps,
+            &PathDependentPricerConfig {
+                steps_per_year: self.steps_per_year,
+                min_steps: self.min_steps,
+                ..Default::default()
+            },
         )?;
         let time_grid = fixing_grid.time_grid;
         let fixing_steps = fixing_grid.fixing_steps;
@@ -100,7 +104,7 @@ impl AsianOptionHestonMcPricer {
             .filter(|&&date| date > as_of)
             .zip(&fixing_steps)
             .map(|(&date, &step)| {
-                let time = time_grid.times()[step];
+                let time = time_grid.get_time(step)?;
                 Ok((-disc_curve.df_between_dates(as_of, date)?.ln() - r * time).exp())
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
@@ -123,7 +127,7 @@ impl AsianOptionHestonMcPricer {
             |grid| {
                 let dates = finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
                     grid, as_of, inst.expiry,
-                    fixing_steps.iter().map(|&step| grid.times()[step])
+                    fixing_steps.iter().map(|&step| grid.get_time(step)).collect::<finstack_quant_core::Result<Vec<_>>>()?.into_iter()
                         .zip(inst.fixing_dates.iter().copied().filter(|&d| d > as_of)),
                 );
                 Ok(Asian::with_history(

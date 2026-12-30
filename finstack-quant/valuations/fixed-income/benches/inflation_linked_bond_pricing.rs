@@ -85,6 +85,7 @@ fn tips_benchmark(id: &str, maturity: Date) -> InflationLinkedBond {
         .stub(StubKind::None)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .inflation_index_id(CurveId::new("US-CPI-U"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .instrument_pricing_overrides(
             InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0),
         )

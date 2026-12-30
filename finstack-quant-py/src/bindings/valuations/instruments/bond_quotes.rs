@@ -35,7 +35,9 @@ crate::bindings::macros::serde_repr!(PyBondQuoteSet, "BondQuoteSet");
 
 impl PyBondQuoteSet {
     pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-        crate::bindings::core::table::PyArrowTable::from_envelope(&self.inner.to_table())
+        crate::bindings::core::table::PyArrowTable::from_envelope(
+            &self.inner.to_table().map_err(crate::errors::core_to_py)?,
+        )
     }
 }
 

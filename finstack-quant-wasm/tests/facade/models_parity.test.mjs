@@ -53,7 +53,7 @@ const { correlation, credit, monteCarlo } = models;
 test('joint probabilities are exposed by the validated Bernoulli distribution', () => {
   assert.equal('jointProbabilities' in correlation, false);
   const pair = new correlation.CorrelatedBernoulli(0.5, 0.5, 0);
-  assert.deepEqual(Array.from(pair.jointProbabilities()), [0.25, 0.25, 0.25, 0.25]);
+  assert.deepEqual(Array.from(pair.getJoint()), [0.25, 0.25, 0.25, 0.25]);
 });
 
 test('Heston paths derive opening variance from the variance dynamics', () => {

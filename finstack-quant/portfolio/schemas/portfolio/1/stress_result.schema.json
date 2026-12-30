@@ -367,11 +367,11 @@
           {
             "absolute_risk": 0.000375,
             "factor_id": "USD-RATES",
-            "marginal_risk": 0.01875,
+            "marginal_risk": 0.018750000000000003,
             "relative_risk": 0.625
           },
           {
-            "absolute_risk": 0.00015,
+            "absolute_risk": 0.00015000000000000001,
             "factor_id": "IG-CREDIT",
             "marginal_risk": 0.0075,
             "relative_risk": 0.25
@@ -380,8 +380,8 @@
         "measure": "variance",
         "position_factor_contributions": [],
         "position_residual_contributions": [],
-        "residual_risk": 0.000075,
-        "total_risk": 0.0006
+        "residual_risk": 0.00007500000000000001,
+        "total_risk": 0.0006000000000000001
       },
       "total_pnl": -12000.0
     }

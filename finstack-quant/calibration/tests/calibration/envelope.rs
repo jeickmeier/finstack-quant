@@ -124,19 +124,21 @@ fn invalid_fx_spot_is_rejected_before_execution() {
 fn request_strict_loader_aggregates_bounded_semantic_diagnostics() {
     let envelope = semantically_invalid_envelope();
     let bytes = serde_json::to_vec(&envelope).expect("serialize invalid request");
-    let (_loaded, report) = CalibrationEnvelope::from_slice_strict(
+    let Err(ContractError::Report(report)) = CalibrationEnvelope::from_slice_strict(
         &bytes,
         &LoadLimits::default().with_max_diagnostics(1),
-    )
-    .expect("bounded strict loading returns semantic diagnostics");
-    assert!(report.truncated);
-    assert_eq!(report.diagnostics.len(), 1);
+    ) else {
+        panic!("strict loading must not release a semantically invalid request")
+    };
+    assert!(report.has_errors());
+    assert!(report.truncated());
+    assert_eq!(report.get_diagnostics().len(), 1);
     assert_eq!(
-        report.diagnostics[0].code,
+        report.get_diagnostics()[0].code,
         "calibration/undefined-quote-set"
     );
     assert_eq!(
-        report.diagnostics[0].pointer.as_deref(),
+        report.get_diagnostics()[0].pointer.as_deref(),
         Some("/plan/steps/0/quote_set")
     );
 }
@@ -385,7 +387,7 @@ fn calibration_schema_accepts_only_the_exact_v1_marker() {
         CalibrationEnvelope::from_slice_strict(current.as_bytes(), &LoadLimits::default())
             .expect("current schema is supported");
     assert_eq!(parsed.schema, CalibrationSchema::Calibration);
-    assert!(report.diagnostics.is_empty());
+    assert!(report.get_diagnostics().is_empty());
 
     for rejected in [
         "finstack_quant.calibration/0",
@@ -486,7 +488,7 @@ fn calibration_result_strict_loader_enforces_current_missing_zero_future_and_mal
                     CalibrationResultEnvelope::from_slice_strict(&bytes, &LoadLimits::default())
                         .expect("current calibration result schema should load");
                 assert_eq!(loaded.schema, CalibrationSchema::Calibration);
-                assert!(report.diagnostics.is_empty());
+                assert!(report.get_diagnostics().is_empty());
             }
             Some(expected_code) => {
                 let error =
@@ -495,7 +497,7 @@ fn calibration_result_strict_loader_enforces_current_missing_zero_future_and_mal
                 let ContractError::Report(report) = error else {
                     unreachable!("{name} must return a structured report");
                 };
-                assert_eq!(report.diagnostics[0].code, expected_code, "{name}");
+                assert_eq!(report.get_diagnostics()[0].code, expected_code, "{name}");
             }
         }
     }
@@ -545,7 +547,7 @@ fn calibration_result_strict_loader_validates_nested_final_market() {
             unreachable!("{name} nested version must return diagnostics");
         };
         let diagnostic = report
-            .diagnostics
+            .get_diagnostics()
             .iter()
             .find(|diagnostic| diagnostic.code == expected_code)
             .expect("nested version report should contain the expected diagnostic code");
@@ -559,13 +561,9 @@ fn calibration_result_strict_loader_validates_nested_final_market() {
     let mut restore_failure = base;
     restore_failure["result"]["final_market"]["credit_indices"] = serde_json::json!([{
         "id": "CDX-IG",
-        "num_constituents": 125,
-        "recovery_rate": 0.4,
+        "composition":{"mode":"homogeneous","num_constituents":125,"recovery_rate":0.4},
         "index_credit_curve_id": "MISSING",
-        "base_correlation_curve_id": "MISSING-BC",
-        "issuer_credit_curve_ids": null,
-        "issuer_recovery_rates": null,
-        "issuer_weights": null
+        "base_correlation_curve_id": "MISSING-BC"
     }]);
     let bytes = serde_json::to_vec(&restore_failure).expect("restore case serializes");
     let error = CalibrationResultEnvelope::from_slice_strict(&bytes, &LoadLimits::default())
@@ -574,7 +572,7 @@ fn calibration_result_strict_loader_validates_nested_final_market() {
         unreachable!("restore failure must return diagnostics");
     };
     let diagnostic = report
-        .diagnostics
+        .get_diagnostics()
         .iter()
         .find(|diagnostic| diagnostic.code == "market-context/missing-credit-index-reference")
         .expect("restore diagnostic");
@@ -598,16 +596,14 @@ fn calibration_result_nested_market_depth_is_bounded() {
             .with_max_diagnostics(1),
     )
     .expect_err("nested final market depth must be enforced");
-    let ContractError::Report(report) = error else {
-        unreachable!("nested depth must return bounded structured diagnostics");
-    };
-    assert_eq!(report.diagnostics.len(), 1);
-    let depth = report
-        .diagnostics
-        .iter()
-        .find(|diagnostic| diagnostic.code == "contract/depth-limit")
-        .expect("nested depth diagnostic");
-    assert_eq!(depth.pointer.as_deref(), Some("/result/final_market"));
+    assert!(matches!(
+        error,
+        ContractError::LimitExceeded {
+            what: "JSON depth",
+            limit: 16,
+            ..
+        }
+    ));
 }
 
 #[test]

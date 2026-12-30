@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/check_suite_spec.schema.json",
-      "bytes": 50985,
+      "bytes": 51340,
       "kind": "input",
       "path": "schemas/statements/1/check_suite_spec.schema.json",
       "summary": "Serializable check suite: built-in checks, formula checks and filtering configuration.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
-      "bytes": 508381,
+      "bytes": 510778,
       "kind": "input",
       "path": "schemas/statements/1/financial_model_spec.schema.json",
       "summary": "Statement model graph: periods, nodes and the Value > Forecast > Formula precedence.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/mapping_diff.schema.json",
-      "bytes": 12920,
+      "bytes": 13282,
       "kind": "output",
       "path": "schemas/statements/1/mapping_diff.schema.json",
       "summary": "How a newly reported table differs from a saved mapping: new and gone rows, columns and sections.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/model_edit.schema.json",
-      "bytes": 59585,
+      "bytes": 59839,
       "kind": "input",
       "path": "schemas/statements/1/model_edit.schema.json",
       "summary": "One named change to a financial model, applied atomically with the others in its batch.",
@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/monte_carlo_results.schema.json",
-      "bytes": 55949,
+      "bytes": 56203,
       "kind": "output",
       "path": "schemas/statements/1/monte_carlo_results.schema.json",
       "summary": "Percentile summaries of a Monte Carlo statement-model evaluation.",
@@ -155,7 +155,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/row_decision.schema.json",
-      "bytes": 3931,
+      "bytes": 4039,
       "kind": "input",
       "path": "schemas/statements/1/row_decision.schema.json",
       "summary": "An analyst's decision for every reported row with one label: its item, sign, scale, kind, unit, total or reason to ignore it.",
@@ -173,7 +173,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/source_mapping.schema.json",
-      "bytes": 34609,
+      "bytes": 34971,
       "kind": "input",
       "path": "schemas/statements/1/source_mapping.schema.json",
       "summary": "How one borrower's reported layout maps onto a taxonomy: column periods, row targets, scale and sign.",
@@ -191,7 +191,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
-      "bytes": 150111,
+      "bytes": 150374,
       "kind": "output",
       "path": "schemas/statements/1/statement_result.schema.json",
       "summary": "Evaluated node values per period, with policy stamps.",

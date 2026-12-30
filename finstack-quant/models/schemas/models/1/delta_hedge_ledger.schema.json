@@ -1,8 +1,8 @@
 {
   "$defs": {
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DeltaHedgeRow": {
@@ -89,29 +89,29 @@
       "quantity": -1.0,
       "rows": [
         {
-          "cash": -49.9551713655,
+          "cash": -49.955171365497854,
           "cumulative_pnl": 0.0,
           "date": "2025-01-15",
-          "delta": 0.592749098207,
+          "delta": 0.5927490982069539,
           "dividends": 0.0,
           "gamma_theta_pnl": 0.0,
           "interest": 0.0,
-          "option_value": 9.3197384552,
+          "option_value": 9.31973845519753,
           "pnl": 0.0,
-          "shares": 0.592749098207,
+          "shares": 0.5927490982069539,
           "spot": 100.0
         },
         {
-          "cash": -50.9052377218,
-          "cumulative_pnl": 0.00817482865919,
+          "cash": -50.905237721787934,
+          "cumulative_pnl": 0.008174828659189504,
           "date": "2025-01-16",
-          "delta": 0.60216426146,
-          "dividends": 0.00163208998273,
-          "gamma_theta_pnl": 0.00810372893242,
-          "interest": -0.00547453932773,
-          "option_value": 9.6040957263,
-          "pnl": 0.00817482865919,
-          "shares": 0.60216426146,
+          "delta": 0.6021642614601388,
+          "dividends": 0.0016320899827342156,
+          "gamma_theta_pnl": 0.008103728932417295,
+          "interest": -0.005474539327725792,
+          "option_value": 9.604095726296826,
+          "pnl": 0.008174828659189504,
+          "shares": 0.6021642614601388,
           "spot": 100.5
         }
       ]

@@ -54,7 +54,7 @@ fn builder_accepts_non_monotonic_quotes_with_explicit_shape_diagnostics() {
         .knots([(3.0, 0.50), (7.0, 0.40), (10.0, 0.60)])
         .build()
         .unwrap();
-    let report = curve.validate_shape();
+    let report = curve.get_shape_report();
     assert!(!report.is_monotonic);
     assert_eq!(report.violations.len(), 1);
     assert!((report.max_violation_magnitude - 0.10).abs() < 1e-14);
@@ -88,7 +88,7 @@ fn bucket_bump_applies_exact_changes_or_fails() {
     assert_eq!(bumped.correlations()[1], 1.0);
     assert_eq!(bumped.correlations()[2], 0.60);
     assert!(
-        !bumped.validate_shape().is_monotonic,
+        !bumped.get_shape_report().is_monotonic,
         "single-bucket stress can intentionally break monotonicity"
     );
 }
@@ -194,9 +194,10 @@ fn shape_report_makes_no_arbitrage_certification() {
         .knots([(3.0, 0.01), (7.0, 0.99)])
         .build()
         .unwrap();
-    let report = curve.validate_shape();
+    let report = curve.get_shape_report();
     assert!(report.is_monotonic);
-    assert_eq!(report.warnings.len(), 2);
+    assert!(!report.has_zero);
+    assert!(!report.has_one);
     let wire = serde_json::to_value(report).unwrap();
     assert_eq!(wire["is_monotonic"], true);
     assert!(wire.get("is_arbitrage_free").is_none());
@@ -236,4 +237,24 @@ fn multiplication_distinguishes_zero_shocks_from_underflow() {
     assert!(tiny.apply_bump(BumpSpec::multiplier(0.5)).is_err());
     let zeroed = tiny.apply_bump(BumpSpec::multiplier(0.0)).unwrap();
     assert_eq!(zeroed.correlations(), &[0.0, 0.0]);
+}
+
+#[test]
+fn shape_reports_one_ulp_drop_and_true_endpoints() {
+    let curve = BaseCorrelationCurve::builder("ENDPOINTS")
+        .knots([
+            (0.0, 0.0),
+            (3.0, 0.5),
+            (7.0, 0.49999999999999994),
+            (100.0, 1.0),
+        ])
+        .build()
+        .unwrap();
+    let report = curve.get_shape_report();
+    assert!(report.has_zero && report.has_one);
+    assert!(!report.is_monotonic);
+    assert_eq!(report.violations.len(), 1);
+    assert_eq!(report.violations[0].k1, 3.0);
+    assert_eq!(report.violations[0].k2, 7.0);
+    assert_eq!(report.max_violation_magnitude, 5.551115123125783e-17);
 }

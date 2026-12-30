@@ -52,8 +52,8 @@ def get(selector: str, profile: str = "canonical") -> str:
     profile : str
         Use "canonical" (default) for validation with the shared registry.
         Use "bundled" for a standalone validator that needs all referenced
-        definitions in one document. Use "llm" for a simplified projection
-        for structured generation. Validate generated data with validate().
+        definitions in one document. Use "compact" for a labelled view
+        with shortened descriptions. Validate generated data with validate().
 
     Returns
     -------
@@ -93,10 +93,9 @@ def validate(selector: str, payload: str) -> str:
     Returns
     -------
     str
-        JSON text encoding a list of failures. Each "pointer" locates the
-        offending value by JSON Pointer (the empty string denotes the root)
-        and "message" explains the violation. An empty list means the document
-        matches the schema. Checks such as design rank run at estimation time.
+        JSON validation report with has_errors, truncated, max_diagnostics
+        and diagnostics. Each diagnostic includes its original JSON Pointer,
+        code, phase, severity and message. A union may fail at the union itself.
 
     Raises
     ------
@@ -105,13 +104,17 @@ def validate(selector: str, payload: str) -> str:
     KeyError
         If the selector is unknown.
     ValueError
-        If the payload is invalid JSON or the schema cannot be built.
+        If the selector is blank or ambiguous, or a registry entry fails validation.
+    ContractValidationError
+        If the JSON is malformed, contains duplicate keys or exceeds the loading limits.
+    RuntimeError
+        If the registry cannot be rendered or compiled.
 
     Examples
     --------
     >>> import json
     >>> from finstack_quant.econ import schema
-    >>> bool(json.loads(schema.validate("linear_spec.schema.json", "{}")))
+    >>> json.loads(schema.validate("linear_spec.schema.json", "{}"))["has_errors"]
     True
     """
     ...

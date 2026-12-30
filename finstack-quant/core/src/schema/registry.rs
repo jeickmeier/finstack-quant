@@ -1,12 +1,12 @@
-//! Schema artifact registry and rendering: [`SchemaArtifact`], [`generated_schema`]
-//! and the shared common-definition table.
+//! Rust-owned schema artifact registry and rendering.
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use super::externalize::*;
+use super::generator::validate_relative_path;
 use crate::{Error, Result};
+use std::{collections::BTreeSet, path::Path};
 
 /// JSON Schema dialect used by generated Finstack contracts.
 pub const JSON_SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
@@ -16,62 +16,6 @@ pub const JSON_SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/sch
 pub trait SerdeSchema: Serialize + DeserializeOwned + JsonSchema {}
 
 impl<T> SerdeSchema for T where T: Serialize + DeserializeOwned + JsonSchema {}
-
-/// Typed common definitions eligible for assertion-checked externalization.
-pub const COMMON_SCHEMA_DEFINITIONS: &[ExternalSchemaDefinition] = &[
-    ExternalSchemaDefinition::new::<crate::types::Attributes>(
-        "Attributes",
-        "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::dates::BusinessDayConvention>(
-        "BusinessDayConvention",
-        "https://finstack_quant.dev/schemas/common/1/business_day_convention.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::currency::Currency>(
-        "Currency",
-        "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::wire::DateWire>(
-        "Date",
-        "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::wire::DateWire>(
-        "DateWire",
-        "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::dates::DayCount>(
-        "DayCount",
-        "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::wire::DecimalWire>(
-        "Decimal",
-        "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::wire::DecimalWire>(
-        "DecimalWire",
-        "https://finstack_quant.dev/schemas/common/1/decimal.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::contract::Diagnostic>(
-        "Diagnostic",
-        "https://finstack_quant.dev/schemas/common/1/diagnostic.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::types::InstrumentId>(
-        "Id",
-        "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::money::Money>(
-        "Money",
-        "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::dates::Tenor>(
-        "Tenor",
-        "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
-    ),
-    ExternalSchemaDefinition::new::<crate::contract::ValidationReport>(
-        "ValidationReport",
-        "https://finstack_quant.dev/schemas/common/1/validation_report.schema.json",
-    ),
-];
 
 /// Build a generated schema with stable canonical metadata.
 ///
@@ -98,11 +42,25 @@ pub(super) fn generated_schema<T: Serialize + JsonSchema>(
     title: &str,
     description: &str,
 ) -> Result<Value> {
-    let generated = serde_json::to_value(schemars::schema_for!(T))
+    let mut settings = schemars::generate::SchemaSettings::draft2020_12().for_deserialize();
+    // Avoid replacing a conflicting owner-authored dialect before checking it.
+    settings.meta_schema = None;
+    let generated = serde_json::to_value(settings.into_generator().into_root_schema_for::<T>())
         .map_err(|error| Error::Internal(format!("serialize generated {title} schema: {error}")))?;
     let generated = generated.as_object().ok_or_else(|| {
         Error::Internal(format!("generated {title} schema must be a JSON object"))
     })?;
+    if generated
+        .get("$schema")
+        .is_some_and(|v| v != JSON_SCHEMA_DIALECT)
+        || generated
+            .get("$id")
+            .is_some_and(|v| v != &format!("{schema_base}{filename}"))
+    {
+        return Err(Error::Validation(format!(
+            "conflicting schema dialect or ID on {title}"
+        )));
+    }
     let mut output = Map::new();
     output.insert(
         "$id".to_string(),
@@ -122,7 +80,9 @@ pub(super) fn generated_schema<T: Serialize + JsonSchema>(
             output.insert(key.clone(), value.clone());
         }
     }
-    Ok(Value::Object(output))
+    let schema = Value::Object(output);
+    super::compact::check_source(&schema)?;
+    Ok(schema)
 }
 
 /// Direction of travel for a generated contract.
@@ -173,7 +133,6 @@ pub struct SchemaArtifact {
     generator: fn(&SchemaArtifact) -> Result<Value>,
     type_name: fn() -> std::borrow::Cow<'static, str>,
     examples: fn() -> Result<Vec<Value>>,
-    packager: fn(&mut Value) -> Result<()>,
 }
 
 impl SchemaArtifact {
@@ -194,7 +153,7 @@ impl SchemaArtifact {
     ) -> Self {
         Self {
             kind: SchemaKind::Component,
-            generator: generate_artifact::<T>,
+            generator: generate_bidirectional::<T>,
             ..Self::output::<T>(relative_path, id, title, description)
         }
     }
@@ -224,7 +183,6 @@ impl SchemaArtifact {
             generator: generate_output::<T>,
             type_name: <T as JsonSchema>::schema_name,
             examples: empty_examples,
-            packager: no_op_packager,
         }
     }
 
@@ -280,18 +238,6 @@ impl SchemaArtifact {
         self
     }
 
-    /// Attach a deterministic packaging pass that preserves validation assertions.
-    ///
-    /// # Arguments
-    ///
-    /// * `packager` - Function that may externalize equivalent `$defs`
-    ///   references and prune definitions made unreachable by that rewrite.
-    #[must_use]
-    pub const fn with_packager(mut self, packager: fn(&mut Value) -> Result<()>) -> Self {
-        self.packager = packager;
-        self
-    }
-
     /// Return the Rust type name of the root contract type.
     ///
     /// This is the `schemars` schema name of `T`: the same name the type
@@ -305,17 +251,50 @@ impl SchemaArtifact {
 
     /// Render this artifact exactly as the checked-in file is written.
     ///
-    /// This is the single rendering path: registry metadata, the packager, the
-    /// single-branch-union collapse, examples and key sorting all apply. Tests,
-    /// bindings and tools must call this rather than `generated_schema`, which
-    /// produces only the raw derived document and will drift from the artifact.
+    /// Preserve the owner’s local definitions, references, assertions and examples.
     ///
     /// # Errors
     ///
     /// Returns [`Error::Internal`] if the schema or its examples cannot be
     /// built.
     pub fn generate(&self) -> Result<Value> {
+        let document = self.capture()?;
+        let validator = super::ValidatorCache::new([]).build_validator(&document)?;
+        super::validator::check_examples(&document, &validator)?;
+        Ok(document)
+    }
+
+    pub(super) fn capture(&self) -> Result<Value> {
+        self.validate_metadata()?;
         (self.generator)(self)
+    }
+
+    pub(super) fn validate_metadata(&self) -> Result<()> {
+        validate_relative_path(Path::new(self.relative_path), "schema path")?;
+        let uri = jsonschema::Uri::parse(self.id)
+            .map_err(|e| Error::Validation(format!("invalid schema ID: {e}")))?;
+        let path = uri.path().as_str();
+        let parts: Vec<_> = path.split('/').collect();
+        if self.title.trim().is_empty()
+            || self.description.trim().is_empty()
+            || self.index_summary().trim().is_empty()
+            || !self.relative_path.starts_with("schemas/")
+            || !self.relative_path.ends_with(".schema.json")
+            || uri.fragment().is_some()
+            || uri.query().is_some()
+            || uri.authority().is_none()
+            || !path.starts_with("/schemas/")
+            || !parts
+                .get(3)
+                .is_some_and(|v| v.parse::<u32>().is_ok_and(|n| n > 0 && n.to_string() == *v))
+            || parts.last().copied() != self.relative_path.rsplit('/').next()
+        {
+            return Err(Error::Validation(format!(
+                "invalid schema metadata for {}",
+                self.id
+            )));
+        }
+        validate_relative_path(Path::new(&path[1..]), "schema ID path")
     }
 }
 
@@ -333,55 +312,27 @@ pub(super) fn empty_examples() -> Result<Vec<Value>> {
 ///
 /// * `value` - Contract value to publish. Every float in it must be finite:
 ///   serde renders NaN and infinities as `null`, which no numeric schema
-///   accepts. Floats are published to twelve significant digits so the
-///   example is identical on every target.
+///   accepts. No example is rounded for publication.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Internal`] naming the Rust type if serialization fails.
 pub fn example<T: serde::Serialize>(value: &T) -> Result<Vec<Value>> {
-    let mut payload = serde_json::to_value(value).map_err(|error| {
-        Error::Internal(format!(
-            "serialize {} schema example: {error}",
-            std::any::type_name::<T>()
-        ))
-    })?;
-    stabilize_floats(&mut payload);
-    Ok(vec![payload])
+    Ok(vec![example_value(value)?])
 }
 
-/// Significant decimal digits kept in a published example float.
+/// Capture one schema example without turning a nonfinite float into null.
 ///
-/// Twelve is well inside `f64` precision, so authored inputs such as `0.0425`
-/// are unchanged, and far above the last-place differences between platform
-/// math libraries.
-const EXAMPLE_SIGNIFICANT_DIGITS: usize = 12;
-
-/// Round every float in an example to [`EXAMPLE_SIGNIFICANT_DIGITS`].
+/// # Arguments
 ///
-/// Examples computed by running an analytic go through `exp`, `ln` and `powf`,
-/// which differ in the last place between native targets and `wasm32`. The
-/// checked-in artifact and the schema each host serves must be byte-identical,
-/// so that noise is rounded away. Negative zero is published as zero.
-fn stabilize_floats(value: &mut Value) {
-    match value {
-        Value::Number(number) if number.is_f64() => {
-            let Some(raw) = number.as_f64() else { return };
-            let rounded = if matches!(raw.classify(), std::num::FpCategory::Zero) {
-                0.0
-            } else {
-                format!("{raw:.*e}", EXAMPLE_SIGNIFICANT_DIGITS - 1)
-                    .parse()
-                    .unwrap_or(raw)
-            };
-            if let Some(stable) = serde_json::Number::from_f64(rounded) {
-                *number = stable;
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(stabilize_floats),
-        Value::Object(fields) => fields.values_mut().for_each(stabilize_floats),
-        _ => {}
-    }
+/// * `value` - Serializable owner value or reference, preserving explicit wire sentinels.
+pub fn example_value<T: serde::Serialize>(value: T) -> Result<Value> {
+    serde_json::from_slice(&crate::canonical::to_canonical_bytes(&value)?).map_err(|e| {
+        Error::Internal(format!(
+            "serialize {} example: {e}",
+            std::any::type_name::<T>()
+        ))
+    })
 }
 
 /// Publish a literal JSON payload as an example after a serde round trip.
@@ -412,62 +363,19 @@ pub fn example_from_json<T: serde::Serialize + serde::de::DeserializeOwned>(
     example(&value)
 }
 
-pub(super) fn no_op_packager(_: &mut Value) -> Result<()> {
-    Ok(())
-}
-
-/// Keywords that annotate a schema without constraining any instance.
-///
-/// A node carrying only these plus `oneOf` contributes no assertion of its own,
-/// which is what makes collapsing its single branch safe.
-pub(super) const ANNOTATION_KEYWORDS: &[&str] = &[
-    "$comment",
-    "default",
-    "deprecated",
-    "description",
-    "examples",
-    "readOnly",
-    "title",
-    "writeOnly",
-];
-
-/// Replace every single-branch `oneOf` with the branch itself.
-///
-/// schemars emits a one-variant enum as `{"oneOf": [branch]}`. That is
-/// logically identical to `branch`, but it is not equivalent in *diagnostics*:
-/// a validator reports a failing `oneOf` at the union node, so an error inside
-/// the branch surfaces as "no branch matched" against the whole subtree instead
-/// of pointing at the offending field. Seventy single-instrument schemas wrap
-/// their payload this way, which is why a bond missing `maturity` reports at
-/// `/instrument` with the entire instance attached.
-///
-/// The rewrite only fires when the wrapper carries no assertion of its own -
-/// every sibling key must be in [`ANNOTATION_KEYWORDS`] - so the collapsed node
-/// asserts exactly what the branch asserted. Sibling annotations win over the
-/// branch's, keeping the field-level documentation that the wrapper carries.
-pub(super) fn collapse_single_branch_unions(value: &mut Value) {
-    for_each_object_mut(value, &mut |object| {
-        let collapsible = object
-            .get("oneOf")
-            .and_then(Value::as_array)
-            .is_some_and(|branches| branches.len() == 1 && branches[0].is_object())
-            && object
-                .keys()
-                .all(|key| key == "oneOf" || ANNOTATION_KEYWORDS.contains(&key.as_str()));
-        if !collapsible {
-            return;
+fn generate_bidirectional<T: SerdeSchema>(artifact: &SchemaArtifact) -> Result<Value> {
+    let schema = generate_artifact::<T>(artifact)?;
+    if let Some(examples) = schema.get("examples").and_then(Value::as_array) {
+        for example in examples {
+            serde_json::from_value::<T>(example.clone()).map_err(|e| {
+                Error::Validation(format!(
+                    "{} example failed typed admission: {e}",
+                    artifact.id
+                ))
+            })?;
         }
-
-        let Some(Value::Array(mut branches)) = object.remove("oneOf") else {
-            return;
-        };
-        let Some(Value::Object(branch)) = branches.pop() else {
-            return;
-        };
-        for (key, nested) in branch {
-            object.entry(key).or_insert(nested);
-        }
-    });
+    }
+    Ok(schema)
 }
 
 // The public kind is metadata. Reassigning it cannot supply the missing
@@ -498,8 +406,6 @@ pub(super) fn generate_artifact<T: Serialize + JsonSchema>(
         artifact.title,
         artifact.description,
     )?;
-    (artifact.packager)(&mut schema)?;
-    collapse_single_branch_unions(&mut schema);
     let examples = (artifact.examples)()?;
     if !examples.is_empty() {
         schema
@@ -526,17 +432,35 @@ pub fn find_schema_artifact<'a>(
     artifacts: impl IntoIterator<Item = &'a SchemaArtifact>,
     selector: &str,
 ) -> Result<&'a SchemaArtifact> {
-    let anchored = format!("/{selector}");
-    artifacts
-        .into_iter()
-        .find(|artifact| {
-            artifact.id == selector
-                || artifact.relative_path == selector
-                || artifact.relative_path.ends_with(&anchored)
+    if selector.trim().is_empty() {
+        return Err(Error::Validation(
+            "schema selector must not be blank".into(),
+        ));
+    }
+    let mut ids = BTreeSet::new();
+    let mut paths = BTreeSet::new();
+    let mut selected = None;
+    for artifact in artifacts {
+        artifact.validate_metadata()?;
+        if !ids.insert(artifact.id) || !paths.insert(artifact.relative_path) {
+            return Err(Error::Validation(format!(
+                "duplicate schema identity: {}",
+                artifact.id
+            )));
+        }
+        if (artifact.id == selector
+            || artifact.relative_path == selector
+            || artifact.relative_path.rsplit('/').next() == Some(selector))
+            && selected.replace(artifact).is_some()
+        {
+            return Err(Error::Validation(format!(
+                "ambiguous schema selector {selector:?}"
+            )));
+        }
+    }
+    selected.ok_or_else(|| {
+        Error::Input(crate::InputError::NotFound {
+            id: format!("schema {selector:?} (call index() for published artifacts)"),
         })
-        .ok_or_else(|| {
-            Error::Input(crate::InputError::NotFound {
-                id: format!("schema {selector:?} (call index() for published artifacts)"),
-            })
-        })
+    })
 }

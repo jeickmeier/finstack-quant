@@ -142,7 +142,7 @@ pub fn price_heston(
         2,
         0,
     )?;
-    let num_steps = time_grid.num_steps();
+    let num_steps = time_grid.get_num_steps();
     let rng = PhiloxRng::new(seed);
     let process = HestonProcess::new(HestonProcessParams {
         r: contract.rate,

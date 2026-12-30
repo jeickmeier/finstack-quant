@@ -679,7 +679,7 @@ pub fn dcf_shock_report_to_table(
     report: JsValue,
 ) -> Result<JsValue, JsValue> {
     let report: fa::DcfShockReport = from_js_json(&report, "report")?;
-    crate::utils::to_js_table_numeric(&report.to_table())
+    crate::utils::to_js_table_numeric(&report.to_table().map_err(to_js_err)?)
 }
 
 /// Reprice a rectangular grid of DCF assumptions on the same statement run.

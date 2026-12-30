@@ -5,11 +5,11 @@
   "description": "AR(1) parameters with equilibrium and shock half-life for stable fits.",
   "examples": [
     {
-      "equilibrium": 17.1501324099,
-      "half_life": 1.29559880408,
-      "intercept": 7.10584064821,
+      "equilibrium": 17.15013240985944,
+      "half_life": 1.2955988040772441,
+      "intercept": 7.105840648210669,
       "n_obs": 31,
-      "phi": 0.585668467252
+      "phi": 0.5856684672518568
     }
   ],
   "properties": {

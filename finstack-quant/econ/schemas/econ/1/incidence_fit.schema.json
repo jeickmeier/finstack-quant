@@ -69,13 +69,13 @@
     {
       "adjustments": [],
       "allocative": 0.0,
-      "central_curvature": 3.55753837847e-11,
+      "central_curvature": 3.5575383784680614e-11,
       "central_hessian": null,
-      "central_linear": 0.0953101798043,
+      "central_linear": 0.09531017980427106,
       "cost_domar": [
         1.0
       ],
-      "curvature": 0.0,
+      "curvature": -0.0,
       "curves": [
         {
           "exact": 0.0,
@@ -84,22 +84,22 @@
           "scale": 0.0
         },
         {
-          "exact": 0.0476550899022,
-          "linear": 0.0476550899022,
-          "quadratic": 0.0476550899022,
+          "exact": 0.04765508990216251,
+          "linear": 0.04765508990216247,
+          "quadratic": 0.04765508990216247,
           "scale": 0.5
         },
         {
-          "exact": 0.0953101798043,
-          "linear": 0.0953101798043,
-          "quadratic": 0.0953101798043,
+          "exact": 0.09531017980432493,
+          "linear": 0.09531017980432493,
+          "quadratic": 0.09531017980432493,
           "scale": 1.0
         }
       ],
       "efficient_output": 100.0,
-      "exact": 0.0953101798043,
+      "exact": 0.09531017980432493,
       "factor_effects": [
-        0.0
+        -0.0
       ],
       "factor_incidence": [
         0.0
@@ -112,20 +112,20 @@
       ],
       "full_hessian": null,
       "goods_incidence": [
-        -0.0953101798043
+        -0.09531017980432493
       ],
       "gradient": null,
       "harberger": 0.0,
-      "hulten": 0.0953101798043,
-      "linear": 0.0953101798043,
+      "hulten": 0.09531017980432493,
+      "linear": 0.09531017980432493,
       "markup_effects": [
-        0.0
+        -0.0
       ],
       "observed_output": 100.0,
-      "observed_wedge_curvature": 0.0,
+      "observed_wedge_curvature": -0.0,
       "output_gap": 0.0,
       "price_jacobian": null,
-      "quadratic": 0.0953101798043,
+      "quadratic": 0.09531017980432493,
       "removal_linear": 0.0,
       "revenue_domar": [
         1.0
@@ -140,7 +140,7 @@
         0.0
       ],
       "technology": [
-        0.0953101798043
+        0.09531017980432493
       ],
       "wage_jacobian": null
     }

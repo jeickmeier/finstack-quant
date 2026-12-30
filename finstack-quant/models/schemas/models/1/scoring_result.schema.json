@@ -26,7 +26,7 @@
   "description": "Result from any academic scoring model.",
   "examples": [
     {
-      "implied_pd": 0.00607598949702,
+      "implied_pd": 0.006075989497021209,
       "model": "Zmijewski Probit (1984)",
       "score": -2.5077,
       "zone": "safe"

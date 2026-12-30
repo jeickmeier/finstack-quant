@@ -7,10 +7,10 @@
     {
       "as_of": 5,
       "coefficients": [
-        1.34897950042
+        1.348979500421058
       ],
       "cutpoints": [
-        0.674489750203
+        0.6744897502029378
       ],
       "defaults": 0,
       "grades": [
@@ -18,7 +18,7 @@
         "B"
       ],
       "iterations": 5,
-      "log_likelihood": -4.49868115695,
+      "log_likelihood": -4.498681156950467,
       "names": [],
       "ridge": 0.0,
       "training_rows": [

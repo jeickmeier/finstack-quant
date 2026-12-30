@@ -15,10 +15,10 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
-use finstack_quant_core::math::{Compounding, z_spread_discount_factor};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
@@ -284,7 +284,7 @@ pub fn calculate_tranche_z_spread(
     let objective = |z: f64| -> Result<f64> {
         let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
         for &(t, df, amount) in &cached_flows {
-            pv.add(amount * z_spread_discount_factor(df, t, z, compounding)?)?;
+            pv.add(amount * compounding.spread_discount_factor(df, t, z)?)?;
         }
         Ok(pv.get_total()? / target_pv.amount() - 1.0)
     };
@@ -309,8 +309,8 @@ fn spread_change(
     spread: f64,
     compounding: Compounding,
 ) -> Result<f64> {
-    let base = z_spread_discount_factor(df, t, spread, compounding)?;
-    let wider = z_spread_discount_factor(df, t, spread + ONE_BASIS_POINT, compounding)?;
+    let base = compounding.spread_discount_factor(df, t, spread)?;
+    let wider = compounding.spread_discount_factor(df, t, spread + ONE_BASIS_POINT)?;
     Ok(amount * (wider - base))
 }
 
@@ -380,7 +380,7 @@ pub(crate) fn calculate_tranche_spread_convexity(
     let mut down = finstack_quant_core::math::summation::NeumaierAccumulator::new();
     for (t, df, amount) in discounted_flows(cashflows, discount_curve, as_of)? {
         let value = |spread| -> Result<f64> {
-            Ok(amount * z_spread_discount_factor(df, t, spread, compounding)?)
+            Ok(amount * compounding.spread_discount_factor(df, t, spread)?)
         };
         base.add(value(z_spread)?)?;
         up.add(value(z_spread + ONE_BASIS_POINT)?)?;

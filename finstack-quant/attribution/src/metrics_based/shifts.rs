@@ -709,8 +709,23 @@ fn measure_inflation_curve_tenor_shifts_bp(
     }
     let c0 = market_t0.get_inflation_curve(curve_id)?;
     let c1 = market_t1.get_inflation_curve(curve_id)?;
+    // These are rolling-horizon tenors from each snapshot's own base.
+    // They must use the same growth clock and the same economic CPI basis.
+    if c0.get_series() != c1.get_series()
+        || c0.day_count() != c1.day_count()
+        || c0.calendar_id() != c1.calendar_id()
+    {
+        return Err(Error::Validation(format!(
+            "incompatible inflation series or source clocks for '{curve_id}'"
+        )));
+    }
     let mut shifts = Vec::with_capacity(tenors.len());
-    for &t in tenors {
+    for (index, &t) in tenors.iter().enumerate() {
+        if !t.is_finite() || t <= 0.0 || (index > 0 && t <= tenors[index - 1]) {
+            return Err(Error::Validation(
+                "inflation tenors must be positive, finite and strictly increasing".into(),
+            ));
+        }
         let i0_a = c0.base_cpi();
         let i0_m = c0.cpi(t)?;
         let i1_a = c1.base_cpi();

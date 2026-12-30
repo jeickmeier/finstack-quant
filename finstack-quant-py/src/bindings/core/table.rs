@@ -385,10 +385,11 @@ impl PyLabeledSeries {
     /// must be `Float64`, `NullableFloat64`, or `NullableInt64` (its name becomes
     /// `name`).
     pub(crate) fn from_envelope(table: &TableEnvelope) -> PyResult<Self> {
-        let [index_col, value_col] = table.columns.as_slice() else {
+        table.validate().map_err(core_to_py)?;
+        let [index_col, value_col] = table.get_columns() else {
             return Err(value_error(format!(
                 "expected a 2-column series table, got {} columns",
-                table.columns.len()
+                table.get_columns().len()
             )));
         };
         let TableColumnData::String(labels) = &index_col.data else {

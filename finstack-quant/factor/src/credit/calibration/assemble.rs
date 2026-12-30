@@ -99,29 +99,25 @@ pub(super) fn repair_correlation_if_needed(
     rho_raw: Vec<f64>,
     k: usize,
     repair: CorrelationRepairConfig,
-    label: &str,
 ) -> Result<(Vec<f64>, bool, Option<f64>)> {
-    if validate_correlation_matrix(&rho_raw, k).is_ok() {
-        return Ok((rho_raw, false, None));
+    let opts = NearestCorrelationOpts::new(
+        repair.tol,
+        repair.max_iter,
+        f64::EPSILON,
+        1000,
+        1e-10,
+        repair.max_distance,
+    )?;
+    match validate_correlation_matrix(&rho_raw, k, 1e-10) {
+        Ok(()) => return Ok((rho_raw, false, None)),
+        Err(finstack_quant_core::math::linalg::CorrelationError::NotPositiveSemiDefinite {
+            ..
+        }) => {}
+        Err(e) => return Err(e.into()),
     }
-    let repaired = nearest_correlation(
-        &rho_raw,
-        k,
-        NearestCorrelationOpts {
-            max_iter: repair.max_iter,
-            tol: repair.tol,
-        },
-    )
-    .map_err(|e| validation_err(format!("{label}: nearest_correlation failed: {e}")))?;
-
+    let repaired = nearest_correlation(&rho_raw, k, opts)?;
     let diffs: Vec<f64> = repaired.iter().zip(&rho_raw).map(|(a, b)| a - b).collect();
     let dist = scaled_norm(&diffs)?;
-    if dist > repair.max_distance {
-        return Err(validation_err(format!(
-            "{label}: PSD correlation repair distance {dist:.6} exceeds max_distance {}",
-            repair.max_distance
-        )));
-    }
     Ok((repaired, true, Some(dist)))
 }
 
@@ -173,7 +169,7 @@ fn sample_or_repaired_covariance(
             ))
         })?;
 
-        let (rho_pos, applied, dist) = repair_correlation_if_needed(rho_raw, k, repair, label)?;
+        let (rho_pos, applied, dist) = repair_correlation_if_needed(rho_raw, k, repair)?;
         repair_applied = applied;
         repair_distance = dist;
 

@@ -1,7 +1,7 @@
 //! Non-evicting quotes owned independently by a matrix or its provider.
 use super::provider::{FxProviderSnapshot, directional_rate, validate_stored_quote};
 use super::{CurrencyPair, FxConversionPolicy, FxQuery};
-use crate::{FxHashMap, currency::Currency, dates::Date, recover_lock};
+use crate::{FxHashMap, currency::Currency, dates::Date};
 use std::sync::{
     Mutex, RwLock, RwLockReadGuard,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -17,7 +17,23 @@ pub(super) struct QuoteStore {
     writer: Mutex<()>,
 }
 
+fn poisoned() -> crate::Error {
+    crate::Error::Internal("FX quote store lock poisoned".into())
+}
+
 impl QuoteStore {
+    // An interrupted first write may poison a map before publishing its
+    // presence flag. Do not interpret such a map as an empty quote source.
+    fn check_health(&self) -> crate::Result<()> {
+        if self.writer.is_poisoned()
+            || self.quotes.is_poisoned()
+            || self.pinned_quotes.is_poisoned()
+        {
+            return Err(poisoned());
+        }
+        Ok(())
+    }
+
     pub(super) fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
@@ -35,13 +51,14 @@ impl QuoteStore {
         present: &AtomicBool,
         batch: impl IntoIterator<Item = (K, f64)>,
     ) -> crate::Result<()> {
-        let _writer = recover_lock(self.writer.lock());
+        self.check_health()?;
+        let _writer = self.writer.lock().map_err(|_| poisoned())?;
         if self.revision() == u64::MAX {
             return Err(crate::Error::Validation(
                 "FX quote revision exhausted; create a new quote store".into(),
             ));
         }
-        let mut quotes = recover_lock(map.write());
+        let mut quotes = map.write().map_err(|_| poisoned())?;
         quotes.extend(batch);
         present.store(!quotes.is_empty(), Ordering::Release);
         self.revision.fetch_add(1, Ordering::AcqRel);
@@ -84,15 +101,20 @@ impl QuoteStore {
         self.publish(&self.pinned_quotes, &self.has_pinned, batch)
     }
 
-    pub(super) fn global_only(&self) -> Option<RwLockReadGuard<'_, FxHashMap<CurrencyPair, f64>>> {
+    pub(super) fn global_only(
+        &self,
+    ) -> crate::Result<Option<RwLockReadGuard<'_, FxHashMap<CurrencyPair, f64>>>> {
+        self.check_health()?;
         (!self.has_pinned.load(Ordering::Acquire) && self.has_quotes.load(Ordering::Acquire))
-            .then(|| recover_lock(self.quotes.read()))
+            .then(|| self.quotes.read().map_err(|_| poisoned()))
+            .transpose()
     }
 
-    pub(super) fn snapshot(&self) -> FxProviderSnapshot {
-        let global = recover_lock(self.quotes.read());
-        let pinned = recover_lock(self.pinned_quotes.read());
-        FxProviderSnapshot {
+    pub(super) fn snapshot(&self) -> crate::Result<FxProviderSnapshot> {
+        self.check_health()?;
+        let global = self.quotes.read().map_err(|_| poisoned())?;
+        let pinned = self.pinned_quotes.read().map_err(|_| poisoned())?;
+        Ok(FxProviderSnapshot {
             quotes: global
                 .iter()
                 .map(|(pair, &rate)| (pair.base, pair.quote, rate))
@@ -101,12 +123,13 @@ impl QuoteStore {
                 .iter()
                 .map(|(key, &rate)| (key.from, key.to, key.on, key.policy, rate))
                 .collect(),
-        }
+        })
     }
 
     /// Check authoritative quotes (exact date/policy pin, then
     /// pair-global quote), skipping empty stores lock-free.
     pub(super) fn rate(&self, query: FxQuery) -> crate::Result<Option<f64>> {
+        self.check_health()?;
         let FxQuery {
             from,
             to,
@@ -114,7 +137,7 @@ impl QuoteStore {
             policy,
         } = query;
         if self.has_pinned.load(Ordering::Acquire) {
-            let pinned = recover_lock(self.pinned_quotes.read());
+            let pinned = self.pinned_quotes.read().map_err(|_| poisoned())?;
             if let Some(rate) = directional_rate(
                 |a, b| pinned.get(&FxQuery::new(a, b, on, policy)).copied(),
                 from,
@@ -124,7 +147,7 @@ impl QuoteStore {
             }
         }
         if self.has_quotes.load(Ordering::Acquire) {
-            let quotes = recover_lock(self.quotes.read());
+            let quotes = self.quotes.read().map_err(|_| poisoned())?;
             if let Some(rate) = directional_rate(
                 |a, b| quotes.get(&CurrencyPair { base: a, quote: b }).copied(),
                 from,
@@ -155,4 +178,36 @@ fn validate_pinned_batch(
         }
     }
     Ok(batch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::catch_unwind;
+
+    #[test]
+    fn interrupted_first_write_does_not_look_like_an_empty_store() {
+        let store = QuoteStore::default();
+        let _ = catch_unwind(|| {
+            let _guard = store.pinned_quotes.write().unwrap();
+            panic!("interrupted pinned publication");
+        });
+        let query = FxQuery::new(
+            Currency::USD,
+            Currency::EUR,
+            Date::from_ordinal_date(2025, 1).unwrap(),
+            FxConversionPolicy::CashflowDate,
+        );
+        assert_eq!(
+            store.rate(query).unwrap_err().kind(),
+            crate::ErrorKind::Computation
+        );
+        assert!(matches!(store.snapshot(), Err(crate::Error::Internal(_))));
+        assert!(store.global_only().is_err());
+        assert!(
+            store
+                .set_quotes(&[(Currency::USD, Currency::EUR, 1.0)])
+                .is_err()
+        );
+    }
 }

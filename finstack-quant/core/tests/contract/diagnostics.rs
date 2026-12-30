@@ -82,106 +82,156 @@ fn parse_error_diagnostic_preserves_location_and_pointer() {
 #[test]
 fn validation_report_detects_errors_and_bounds_diagnostics() {
     let limits = LoadLimits::default().with_max_diagnostics(2);
-    let mut report = ValidationReport::default();
+    let mut report = ValidationReport::new(&limits);
 
-    report.push_bounded(&limits, diagnostic("warning/one", Severity::Warning));
+    report.push(diagnostic("warning/one", Severity::Warning));
     assert!(!report.has_errors());
-    assert!(!report.truncated);
+    assert!(!report.truncated());
 
-    report.push_bounded(&limits, diagnostic("error/two", Severity::Error));
+    report.push(diagnostic("error/two", Severity::Error));
     assert!(report.has_errors());
-    assert!(!report.truncated);
+    assert!(!report.truncated());
 
-    report.push_bounded(&limits, diagnostic("error/three", Severity::Error));
-    assert_eq!(report.diagnostics.len(), 2);
-    assert!(report.truncated);
+    report.push(diagnostic("error/three", Severity::Error));
+    assert_eq!(report.get_diagnostics().len(), 2);
+    assert!(report.truncated());
     assert_eq!(
-        ContractError::Report(Box::new(report)).to_string(),
-        "validation failed with 1 error(s): position is invalid"
+        report.into_error().to_string(),
+        "validation failed with 1 retained error(s) (additional diagnostics omitted): position is invalid"
     );
 }
 
 #[test]
-fn warning_filled_limit_retains_error_across_json_roundtrip() {
+fn warning_filled_limit_preserves_order_and_fatal_state() {
     let limits = LoadLimits::default().with_max_diagnostics(1);
-    let mut report = ValidationReport::default();
+    let mut report = ValidationReport::new(&limits);
 
-    report.push_bounded(&limits, diagnostic("warning/one", Severity::Warning));
-    report.push_bounded(&limits, diagnostic("error/two", Severity::Error));
+    report.push(diagnostic("warning/one", Severity::Warning));
+    report.push(diagnostic("error/two", Severity::Error));
 
-    assert_eq!(report.diagnostics.len(), 1);
-    assert_eq!(report.diagnostics[0].severity, Severity::Error);
-    assert!(report.truncated);
+    assert_eq!(report.get_diagnostics().len(), 1);
+    assert_eq!(report.get_diagnostics()[0].severity, Severity::Warning);
+    assert!(report.truncated());
     let restored = json_roundtrip(&report);
     assert!(restored.has_errors());
     assert_eq!(
-        ContractError::Report(Box::new(restored)).to_string(),
-        "validation failed with 1 error(s): position is invalid"
+        restored.into_error().to_string(),
+        "validation failed with 0 retained error(s) (additional diagnostics omitted)"
     );
 }
 
 #[test]
 fn zero_diagnostic_limit_fails_closed_across_json_roundtrip() {
     let limits = LoadLimits::default().with_max_diagnostics(0);
-    let mut report = ValidationReport::default();
+    let mut report = ValidationReport::new(&limits);
 
-    report.push_bounded(&limits, diagnostic("error/one", Severity::Error));
+    report.push(diagnostic("error/one", Severity::Error));
 
-    assert!(report.diagnostics.is_empty());
-    assert!(report.truncated);
+    assert!(report.get_diagnostics().is_empty());
+    assert!(report.truncated());
     assert_eq!(
         serde_json::to_value(&report).unwrap(),
-        json!({"diagnostics": [], "truncated": true})
+        json!({"max_diagnostics": 0, "has_errors": true, "diagnostics": [], "truncated": true})
     );
     let restored = json_roundtrip(&report);
     assert!(restored.has_errors());
     assert_eq!(
-        ContractError::Report(Box::new(restored)).to_string(),
-        "validation failed with 1 error(s)"
+        restored.into_error().to_string(),
+        "validation failed with 0 retained error(s) (additional diagnostics omitted)"
     );
 }
 
 #[test]
-fn zero_diagnostic_limit_warning_only_report_also_fails_closed() {
+fn zero_diagnostic_limit_warning_only_report_is_nonfatal() {
     let limits = LoadLimits::default().with_max_diagnostics(0);
-    let mut report = ValidationReport::default();
+    let mut report = ValidationReport::new(&limits);
 
-    report.push_bounded(&limits, diagnostic("warning/one", Severity::Warning));
+    report.push(diagnostic("warning/one", Severity::Warning));
 
     let restored = json_roundtrip(&report);
-    assert!(restored.diagnostics.is_empty());
-    assert!(restored.truncated);
-    assert!(restored.has_errors());
+    assert!(restored.get_diagnostics().is_empty());
+    assert!(restored.truncated());
+    assert!(!restored.has_errors());
     assert_eq!(
-        ContractError::Report(Box::new(restored)).to_string(),
-        "validation failed with 1 error(s)"
+        restored.summary(),
+        "validation passed (additional diagnostics omitted)"
     );
 }
 
 #[test]
 fn positive_limit_warning_only_report_remains_non_fatal() {
     let limits = LoadLimits::default().with_max_diagnostics(1);
-    let mut report = ValidationReport::default();
+    let mut report = ValidationReport::new(&limits);
 
-    report.push_bounded(&limits, diagnostic("warning/one", Severity::Warning));
-    report.push_bounded(&limits, diagnostic("warning/two", Severity::Warning));
+    report.push(diagnostic("warning/one", Severity::Warning));
+    report.push(diagnostic("warning/two", Severity::Warning));
 
     let restored = json_roundtrip(&report);
-    assert_eq!(restored.diagnostics.len(), 1);
-    assert!(restored.truncated);
+    assert_eq!(restored.get_diagnostics().len(), 1);
+    assert!(restored.truncated());
     assert!(!restored.has_errors());
 }
 
 #[test]
 fn report_contract_error_counts_only_error_diagnostics() {
     let limits = LoadLimits::default().with_max_diagnostics(3);
-    let mut report = ValidationReport::default();
-    report.push_bounded(&limits, diagnostic("warning/one", Severity::Warning));
-    report.push_bounded(&limits, diagnostic("error/one", Severity::Error));
-    report.push_bounded(&limits, diagnostic("error/two", Severity::Error));
+    let mut report = ValidationReport::new(&limits);
+    report.push(diagnostic("warning/one", Severity::Warning));
+    report.push(diagnostic("error/one", Severity::Error));
+    report.push(diagnostic("error/two", Severity::Error));
 
     assert_eq!(
-        ContractError::Report(Box::new(report)).to_string(),
+        report.into_error().to_string(),
         "validation failed with 2 error(s): position is invalid"
     );
+}
+
+#[test]
+fn restore_checks_cap_status_pointer_and_version() {
+    let limits = LoadLimits::default().with_max_diagnostics(1);
+    let oversized =
+        br#"{"max_diagnostics":2,"has_errors":false,"truncated":false,"diagnostics":[]}"#;
+    assert!(matches!(
+        ValidationReport::from_slice(oversized, &limits),
+        Err(ContractError::LimitExceeded {
+            what: "diagnostics",
+            ..
+        })
+    ));
+    for invalid in [
+        json!({"max_diagnostics": 1, "has_errors": true, "truncated": false, "diagnostics": []}),
+        json!({"max_diagnostics": 0, "has_errors": true, "truncated": true, "diagnostics": [diagnostic("a", Severity::Error)]}),
+        json!({"max_diagnostics": 1, "has_errors": false, "truncated": true, "diagnostics": [diagnostic("b", Severity::Error)]}),
+        json!({"max_diagnostics": 1, "has_errors": false, "truncated": false, "diagnostics": [], "extra": true}),
+        json!({"truncated": true, "diagnostics": []}),
+    ] {
+        assert!(serde_json::from_value::<ValidationReport>(invalid).is_err());
+    }
+    for invalid in ["#/", "/a~", "/a~3", "name"] {
+        let mut raw = serde_json::to_value(diagnostic("test", Severity::Error)).unwrap();
+        raw["pointer"] = json!(invalid);
+        assert!(serde_json::from_value::<Diagnostic>(raw).is_err());
+    }
+    let mut raw = serde_json::to_value(diagnostic("test", Severity::Error)).unwrap();
+    raw["expected_version"] = json!(0);
+    assert!(serde_json::from_value::<Diagnostic>(raw).is_err());
+}
+
+#[test]
+fn merge_preserves_omitted_errors_and_escapes_nested_keys() {
+    let mut outer = ValidationReport::default();
+    let mut inner = ValidationReport::new(&LoadLimits::default().with_max_diagnostics(0));
+    inner.push(diagnostic("lost", Severity::Error));
+    outer.merge(inner, &["a"]);
+    assert!(outer.truncated());
+    assert!(outer.has_errors());
+    assert!(outer.get_diagnostics().is_empty());
+    let mut second = ValidationReport::default();
+    second.push(diagnostic("kept", Severity::Warning));
+    outer.merge(second, &["a/b~", ""]);
+    assert_eq!(
+        outer.get_diagnostics()[0].pointer.as_deref(),
+        Some("/a~1b~0//positions/0")
+    );
+    assert!(json_roundtrip(&outer).has_errors());
 }

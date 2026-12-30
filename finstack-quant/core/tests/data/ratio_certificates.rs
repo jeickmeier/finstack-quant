@@ -170,7 +170,7 @@ pub(super) fn check_certificates() {
     let fixture = include_str!("ratio_certificates_v1.json");
     assert_eq!(
         finstack_quant_core::canonical::content_hash(&fixture).unwrap(),
-        "sha256:eeee1ac8866ae0e8e5f4783fd0f12849ba505c4e65e9bf9383195294883466f1"
+        "sha256:cacebead9bc7fd46863e2a0921055d700e070525f060b7ee290a1f2b1cb6a85e"
     );
     let cases: Vec<Case> = serde_json::from_str(fixture).unwrap();
     assert_eq!(cases.len(), 36);

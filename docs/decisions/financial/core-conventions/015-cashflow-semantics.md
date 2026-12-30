@@ -2,7 +2,7 @@
 
 - Decision status: **Accepted — complete cash/balance/accrual package, 2026-11-07; accrual-endpoint clarification, 2026-11-08; derivative settlement classification, 2026-11-14**.
 - Implementation status: **Reconciled 2026-11-11 (G5); row, kind, balance and long-stub qualification 2026-12-28 (see below).** `CFKind` gains `Floating` and `ProtectionPayment` with literal predicates; amount is signed settlement cash, PIK and default write-downs carry zero cash, and every principal-like row states a paired `principal_delta`/`principal_date` (zero included) that no consumer infers from cash or kind; non-principal rows carry neither. Accrual metadata is one complete `DayCountContextState` slice with literal factors. `CashFlow` and `CashFlowAccrual` have private fields, one validated constructor each (`CashFlow::new(CashFlowParams)`, `CashFlowAccrual::new`), atomic validated updates (`with_accrual`, `with_principal`), and validated deserialization; Python and WASM construct and update through them. Cash-only views (ladders, dated flows, portfolio events, margin conversion) filter to cash-settlement kinds, and exports carry `principal_date`. Not reconciled (owner input, CASHFLOWS-001/013): the accrued-interest engine's period-bound reference fallback and accrual-config frequency, the statements residual's synthesized accrual for rows without metadata, and the LSMC calendar fill (#8); the inflation-linked bond states its indexed redemption cash as the principal delta, and LSMC keeps a premium redemption static.
-- Validation status: **Evidence inspected; independent classification/arithmetic examples passed; production qualification pending**. Documentation links/status/counts, complete 27-kind table coverage, signed cash/principal and zero-accrual examples passed. Linked Rust/host tests were located or inspected, not run; this does not certify the current implementation.
+- Validation status at the November review: **Evidence inspected; independent classification/arithmetic examples passed**. Documentation links/status/counts, complete 27-kind table coverage, signed cash/principal and zero-accrual examples passed. Linked Rust/host tests were located or inspected, not run; this does not certify the current implementation.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 The `DerivativeSettlement` addition requires runtime, exhaustive
@@ -42,17 +42,17 @@ Qualified against the accepted tables, QuantLib 1.44.1 and hand-derived balances
 - **Balance roll-forward (#4, #5, #6).** The schedule has funding cash −98, PIK +5, an amortization paid 3 July but effective 30 June, a −60 write-down and recovery cash 30. `CashFlowSchedule::outstanding_by_date` gives the hand-derived path 100, 105, 85, 25. The path is the same with opening 0 and delta +100 or with opening 100 and delta 0. Cash never enters it. [Test](../../../../finstack-quant/cashflows/tests/cashflows/principal_credit_regressions.rs)
 - **Long ICMA stubs (#7).** Five cases are checked to 1e-15 against QuantLib `ActualActual(ISMA)` with explicit reference periods: regular, long first, long last, three-period quarterly and annual across a leap day. A long coupon needs its nominal reference dates (`CashFlowAccrual::from_nominal_dates`), and the single-reference form is rejected. [Fixture](../../../../goldens/data/core/icma_stub_quantlib.json) · [Generator](../../../../goldens/data/core/generate_cashflow_quantlib.py) · [Test](../../../../goldens/rust/tests/core/cashflow.rs)
 
-Existing literal-input tests cover nonfinite, zero, negative and unknown rates and accrual factors, and the reset-date rules. They are not re-derived here. Some items remain:
+Existing literal-input tests cover nonfinite, zero, negative and unknown rates and accrual factors, and the reset-date rules. They are not re-derived here.
 
-- The cash-versus-event export views and same-date event ordering belong to their owners.
-- The #8 accrual fallbacks and the inflation-linked and LSMC principal rows need owner input (CASHFLOWS-001/013).
-- Product-level qualification is still to do.
+The [statement](../../../../finstack-quant/statements/tests/integration/period_flows.rs),
+[exercise](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/tests.rs)
+and [indexed redemption](../../../../finstack-quant/valuations/fixed-income/src/inflation_linked_bond/tests.rs)
+cases cover incomplete coupon metadata, long nominal periods, premium cash and
+the separate retirement of real principal.
 
 ## Accepted decision: cash settlement, principal effects and accrual metadata
 
-Accepted on **2026-11-07** after whole-record review. Runtime implementation
-and independent production/host qualification remain pending;
-observed source behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 Accrual-slice endpoint wording was clarified on **2026-11-08** with the
 [accepted CASHFLOWS-001 package](../cashflows/01-schedule-periods.md#accepted-decision-contractual-periods-calendars-and-day-count-context):
@@ -302,12 +302,12 @@ The current optional principal-event fields exist, but their fallback/admission 
 
 ## Evidence
 
-[Principal replay](../../../../finstack-quant/cashflows/src/builder/schedule.rs),
-[accrual consumers](../../../../finstack-quant/cashflows/src/accrual.rs),
+[Principal replay](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/cashflows/src/builder/schedule.rs),
+[accrual consumers](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/cashflows/src/accrual.rs),
 [floating/PIK emission](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs),
 [CDS-index protection rows](../../../../finstack-quant/valuations/credit/src/cds_index/pricer.rs),
 [CDS-tranche protection rows](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/engine.rs),
-[margin-call conversion](../../../../finstack-quant/margin/src/types/repo_cashflows.rs)
+[margin-call conversion](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/margin/src/types/repo_cashflows.rs)
 and [full event export](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs)
 show material producer/consumer reconciliation points. Current replay infers
 principal changes from kind/amount when delta is absent; some actual protection
@@ -327,7 +327,7 @@ distinguishes noncash capital changes from cash flows and requires their separat
 reporting. It is background for keeping cash and balance effects distinct, not an
 external definition of this internal kind table or adoption of an accounting regime.
 The exact zero-cash, explicit-delta/date and primitive admission choices are library
-decisions accepted here; their implementation and independent qualification remain pending.
+decisions. The December checks above cover the row contract.
 
 [Owning implementation and inline tests](../../../../finstack-quant/core/src/cashflow/primitives.rs): `cfkind_is_interest_like_classifies_coupon_flows_only`, `cfkind_is_principal_like_classifies_balance_changing_flows`, `cashflow_validation_works`, and optional-rate serialization tests. These assert semantic categories and metadata checks; they do not validate a projected financial schedule. [Core cashflow exports](../../../../finstack-quant/core/src/cashflow/mod.rs) add no selection logic. No external standard defines this exact internal classification table.
 
@@ -341,8 +341,3 @@ of its 27 kinds exactly once, with explicit coupon/principal/repayment/cash grou
 These checks qualify the stated examples, not production row validation, event
 replay, accrual or instrument prices. No runtime source/tests/fixtures were changed
 and no production Rust/host test or build pass was run.
-
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

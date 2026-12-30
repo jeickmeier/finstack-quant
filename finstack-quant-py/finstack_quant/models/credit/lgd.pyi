@@ -178,7 +178,7 @@ class BetaRecovery:
         Parameters
         ----------
         p : float
-            Probability in ``(0, 1)``.
+            Cumulative probability in ``[0, 1]``. The endpoints return zero and one.
 
         Returns
         -------
@@ -188,7 +188,9 @@ class BetaRecovery:
         Raises
         ------
         ValueError
-            If ``p`` is non-finite or outside ``(0, 1)``.
+            If ``p`` is non-finite or outside ``[0, 1]``.
+        RuntimeError
+            If an interior quantile cannot satisfy the 1e-8 log-tail residual limit.
         """
         ...
 
@@ -211,7 +213,8 @@ class BetaRecovery:
         Raises
         ------
         RuntimeError
-            If sampling exhausts the proposal budget or cannot resolve a draw.
+            If the result allocation fails, sampling exhausts the proposal budget,
+            or a draw cannot be resolved. No partial vector is returned.
         """
         ...
     @staticmethod
@@ -1014,6 +1017,8 @@ class WorkoutLgd(_FactoryOnly):
         ------
         ValueError
             If ``ead`` is non-finite or non-positive.
+        RuntimeError
+            If the workout discount factor cannot be represented.
         """
         ...
 

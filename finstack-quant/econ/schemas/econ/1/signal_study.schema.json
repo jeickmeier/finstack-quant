@@ -318,14 +318,14 @@
                 2
               ],
               "eligible": 4,
-              "ic": 0.8,
+              "ic": 0.7999999999999999,
               "matched": 4,
               "period": 1,
               "quantiles": [
                 0.0,
                 0.04
               ],
-              "rank_ic": 0.8,
+              "rank_ic": 0.7999999999999998,
               "spread": 0.04,
               "unavailable": null
             },
@@ -335,14 +335,14 @@
                 2
               ],
               "eligible": 4,
-              "ic": 0.836660026534,
+              "ic": 0.8366600265340755,
               "matched": 4,
               "period": 2,
               "quantiles": [
                 0.0,
                 0.02
               ],
-              "rank_ic": 0.8,
+              "rank_ic": 0.7999999999999998,
               "spread": 0.02,
               "unavailable": null
             },
@@ -352,15 +352,15 @@
                 2
               ],
               "eligible": 4,
-              "ic": 0.377964473009,
+              "ic": 0.3779644730092272,
               "matched": 4,
               "period": 3,
               "quantiles": [
                 0.02,
                 0.035
               ],
-              "rank_ic": 0.4,
-              "spread": 0.015,
+              "rank_ic": 0.3999999999999999,
+              "spread": 0.015000000000000003,
               "unavailable": null
             }
           ],
@@ -368,15 +368,15 @@
           "ic": {
             "bandwidth": 0,
             "disjoint_windows": 3,
-            "information_ratio": 2.63447687323,
+            "information_ratio": 2.634476873229309,
             "kernel": "bartlett",
             "lower": null,
-            "mean": 0.671541499848,
+            "mean": 0.6715414998477676,
             "n_dates": 3,
             "p_value": null,
             "reference_df": null,
             "statistic": null,
-            "std_dev": 0.254905065469,
+            "std_dev": 0.2549050654692597,
             "std_error": null,
             "unavailable": "Fewer than 16 disjoint holding windows",
             "upper": null
@@ -385,15 +385,15 @@
             {
               "bandwidth": 0,
               "disjoint_windows": 3,
-              "information_ratio": 0.57735026919,
+              "information_ratio": 0.5773502691896257,
               "kernel": "bartlett",
               "lower": null,
-              "mean": 0.00666666666667,
+              "mean": 0.006666666666666667,
               "n_dates": 3,
               "p_value": null,
               "reference_df": null,
               "statistic": null,
-              "std_dev": 0.0115470053838,
+              "std_dev": 0.011547005383792516,
               "std_error": null,
               "unavailable": "Fewer than 16 disjoint holding windows",
               "upper": null
@@ -401,15 +401,15 @@
             {
               "bandwidth": 0,
               "disjoint_windows": 3,
-              "information_ratio": 3.0424349223,
+              "information_ratio": 3.0424349222966556,
               "kernel": "bartlett",
               "lower": null,
-              "mean": 0.0316666666667,
+              "mean": 0.03166666666666667,
               "n_dates": 3,
               "p_value": null,
               "reference_df": null,
               "statistic": null,
-              "std_dev": 0.0104083299973,
+              "std_dev": 0.010408329997330665,
               "std_error": null,
               "unavailable": "Fewer than 16 disjoint holding windows",
               "upper": null
@@ -418,15 +418,15 @@
           "rank_ic": {
             "bandwidth": 0,
             "disjoint_windows": 3,
-            "information_ratio": 2.88675134595,
+            "information_ratio": 2.8867513459481287,
             "kernel": "bartlett",
             "lower": null,
-            "mean": 0.666666666667,
+            "mean": 0.6666666666666665,
             "n_dates": 3,
             "p_value": null,
             "reference_df": null,
             "statistic": null,
-            "std_dev": 0.230940107676,
+            "std_dev": 0.23094010767585027,
             "std_error": null,
             "unavailable": "Fewer than 16 disjoint holding windows",
             "upper": null
@@ -434,7 +434,7 @@
           "spread": {
             "bandwidth": 0,
             "disjoint_windows": 3,
-            "information_ratio": 1.88982236505,
+            "information_ratio": 1.8898223650461363,
             "kernel": "bartlett",
             "lower": null,
             "mean": 0.025,
@@ -442,7 +442,7 @@
             "p_value": null,
             "reference_df": null,
             "statistic": null,
-            "std_dev": 0.0132287565553,
+            "std_dev": 0.013228756555322952,
             "std_error": null,
             "unavailable": "Fewer than 16 disjoint holding windows",
             "upper": null

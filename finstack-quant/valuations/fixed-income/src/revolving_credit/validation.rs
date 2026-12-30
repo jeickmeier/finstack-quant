@@ -113,7 +113,7 @@ impl RevolvingCredit {
         self.pricing_model_override()?;
 
         // Commitment amount must be positive
-        validation::validate_money_gt(self.commitment, 0.0, "RevolvingCredit commitment")?;
+        validation::validate_money_gt(self.commitment, 0.into(), "RevolvingCredit commitment")?;
 
         // Currency consistency must precede magnitude comparisons so
         // cross-currency inputs report a currency mismatch instead of a
@@ -278,7 +278,7 @@ impl RevolvingCredit {
             self.commitment.currency(),
             "RevolvingCredit lc.sublimit currency",
         )?;
-        validation::validate_money_gt(lc.sublimit, 0.0, "RevolvingCredit lc.sublimit")?;
+        validation::validate_money_gt(lc.sublimit, 0.into(), "RevolvingCredit lc.sublimit")?;
         validation::validate_money_currency(
             lc.outstanding,
             self.commitment.currency(),
@@ -355,7 +355,11 @@ impl RevolvingCredit {
                 self.commitment.currency(),
                 "RevolvingCredit lc.events amount currency",
             )?;
-            validation::validate_money_gt(event.amount, 0.0, "RevolvingCredit lc.events amount")?;
+            validation::validate_money_gt(
+                event.amount,
+                0.into(),
+                "RevolvingCredit lc.events amount",
+            )?;
             outstanding += if event.is_issue {
                 event.amount.amount_decimal()
             } else {
@@ -535,7 +539,7 @@ impl RevolvingCredit {
                     }
                     validation::validate_money_gt(
                         event.amount,
-                        0.0,
+                        0.into(),
                         "RevolvingCredit draw/repay amount",
                     )?;
                     validation::validate_money_currency(

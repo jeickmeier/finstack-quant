@@ -253,10 +253,10 @@
       "fit": {
         "as_of": 5,
         "coefficients": [
-          1.34897950039
+          1.3489795003921634
         ],
         "cutpoints": [
-          0.674489750196
+          0.6744897501960817
         ],
         "defaults": 0,
         "grades": [
@@ -264,7 +264,7 @@
           "B"
         ],
         "iterations": 6,
-        "log_likelihood": -4.49868115695,
+        "log_likelihood": -4.498681156950466,
         "names": [],
         "ridge": 0.0,
         "training_rows": [

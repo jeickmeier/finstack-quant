@@ -243,7 +243,7 @@ impl EquityComparison {
         for _ in 0..paths {
             let (mut live_cash, mut live_pik) = (!cash_breached, !pik_breached);
             let mut growth = NeumaierAccumulator::new();
-            for &dt in grid.dts() {
+            for &dt in grid.get_dts() {
                 // Keep drawing even after both actions hit. Every following
                 // path starts at a fixed position in the decision stream.
                 let shock = if p.asset_vol == 0.0 {

@@ -60,7 +60,7 @@ fn market_with_recovery(
     )?;
     let bumped_index = original_index
         .to_builder()
-        .recovery_rate(new_recovery)
+        .homogeneous(original_index.num_constituents(), new_recovery)
         .index_credit_curve(Arc::clone(&recalibrated))
         .build()?;
     market.insert_mut(recalibrated)?;
@@ -77,8 +77,9 @@ struct IssuerCurve {
 fn issuer_curves(index: &CreditIndexData, tranche: &CdsTranche) -> BTreeMap<CurveId, IssuerCurve> {
     let exited = tranche.exited_issuers();
     let mut groups: BTreeMap<CurveId, IssuerCurve> = BTreeMap::new();
-    for (issuer, curve) in index.issuer_credit_curves().into_iter().flatten() {
-        if exited.contains(issuer.as_str()) {
+    for (issuer, member) in index.members().into_iter().flatten() {
+        let curve = &member.curve;
+        if member.weight == 0.0 || exited.contains(issuer.as_str()) {
             continue;
         }
         groups
@@ -121,8 +122,10 @@ fn market_with_issuer_shift(
     let terms = RecoveryReplayTerms::on_discount_curve(tranche.discount_curve_id.clone());
     let label = format!("CDS tranche '{}' Recovery01", tranche.id);
     let mut market = context.curves.as_ref().clone();
-    let mut curves = index.issuer_credit_curves().cloned().unwrap_or_default();
-    let mut recoveries = index.issuer_recovery_rates().cloned().unwrap_or_default();
+    let mut members = index
+        .members()
+        .cloned()
+        .ok_or_else(|| Error::Validation("expected named credit pool".into()))?;
     for group in groups {
         require_hazard_replay(group.curve.as_ref(), &label)?;
         let recalibrated = rebootstrap_hazard_at_recovery(
@@ -134,16 +137,15 @@ fn market_with_issuer_shift(
             &label,
         )?;
         for issuer in &group.issuers {
-            recoveries.insert(issuer.clone(), index.get_issuer_recovery(issuer)? + shift);
-            curves.insert(issuer.clone(), Arc::clone(&recalibrated));
+            let member = members
+                .get_mut(issuer)
+                .ok_or_else(|| Error::Validation(format!("missing member {issuer}")))?;
+            member.recovery_rate += shift;
+            member.curve = Arc::clone(&recalibrated);
         }
         market.insert_mut(recalibrated)?;
     }
-    let bumped_index = index
-        .to_builder()
-        .issuer_curves(curves)
-        .issuer_recovery_rates(recoveries)
-        .build()?;
+    let bumped_index = index.to_builder().named(members).build()?;
     market.insert_credit_index(&tranche.credit_index_id, bumped_index)
 }
 
@@ -179,8 +181,7 @@ impl MetricCalculator for Recovery01Calculator {
         let original_index =
             crate::cds_tranche::CdsTranchePricer::for_tranche(&tranche, &context.curves)?
                 .resolve_index(&tranche, &context.curves)?;
-        if !original_index.has_issuer_curves() {
-            let base_recovery = original_index.recovery_rate();
+        if let Some(base_recovery) = original_index.recovery_rate() {
             return recovery01_fd(base_recovery, context.base_value.amount(), |recovery| {
                 let bumped =
                     market_with_recovery(context, &tranche, original_index.as_ref(), recovery)?;
@@ -219,10 +220,8 @@ mod tests {
     use finstack_quant_core::market_data::term_structures::{BaseCorrelationCurve, HazardCurve};
     use std::sync::Arc;
 
-    fn sample_index(
-        with_per_issuer_recovery: bool,
-        with_per_issuer_weight: bool,
-    ) -> CreditIndexData {
+    #[test]
+    fn member_recovery_change_preserves_weights_and_other_members() {
         let base = time::macros::date!(2024 - 01 - 01);
         let hz = Arc::new(
             HazardCurve::builder("HZ-IDX")
@@ -240,115 +239,39 @@ mod tests {
                 .expect("base correlation"),
         );
 
-        let mut issuer_curves = finstack_quant_core::FxHashMap::default();
-        for i in 0..3 {
-            let id = format!("ISS-{i}");
-            issuer_curves.insert(id, Arc::clone(&hz));
-        }
-
-        let mut builder = CreditIndexData::builder()
-            .num_constituents(3)
-            .recovery_rate(0.40)
+        use finstack_quant_core::market_data::term_structures::CreditMember;
+        let index = CreditIndexData::builder()
             .index_credit_curve(Arc::clone(&hz))
-            .base_correlation_curve(Arc::clone(&bc))
-            .issuer_curves(issuer_curves);
-
-        if with_per_issuer_recovery {
-            let mut rates = finstack_quant_core::FxHashMap::default();
-            rates.insert("ISS-0".to_string(), 0.10);
-            rates.insert("ISS-1".to_string(), 0.50);
-            rates.insert("ISS-2".to_string(), 0.70);
-            builder = builder.issuer_recovery_rates(rates);
-        }
-
-        if with_per_issuer_weight {
-            let mut weights = finstack_quant_core::FxHashMap::default();
-            weights.insert("ISS-0".to_string(), 0.50);
-            weights.insert("ISS-1".to_string(), 0.30);
-            weights.insert("ISS-2".to_string(), 0.20);
-            builder = builder.issuer_weights(weights);
-        }
-
-        builder.build().expect("credit index")
-    }
-
-    #[test]
-    fn recovery_rebuild_preserves_per_issuer_recovery_rates() {
-        let original = sample_index(true, false);
-        let bumped = original
-            .to_builder()
-            .recovery_rate(0.41)
+            .base_correlation_curve(bc)
+            .named([
+                (
+                    "A".into(),
+                    CreditMember {
+                        curve: Arc::clone(&hz),
+                        weight: 0.3,
+                        recovery_rate: 0.1,
+                    },
+                ),
+                (
+                    "B".into(),
+                    CreditMember {
+                        curve: Arc::clone(&hz),
+                        weight: 0.7,
+                        recovery_rate: 0.5,
+                    },
+                ),
+            ])
             .build()
-            .expect("rebuild");
-
-        assert!((bumped.recovery_rate() - 0.41).abs() < 1e-12);
-
-        // Per-issuer recovery overrides survive intact (this is the regression).
-        assert!(
-            bumped.issuer_recovery_rates().is_some(),
-            "issuer_recovery_rates dropped"
-        );
-        let rates = bumped.issuer_recovery_rates().expect("rates present");
-        assert!((rates.get("ISS-0").copied().expect("issuer input") - 0.10).abs() < 1e-12);
-        assert!((rates.get("ISS-1").copied().expect("issuer input") - 0.50).abs() < 1e-12);
-        assert!((rates.get("ISS-2").copied().expect("issuer input") - 0.70).abs() < 1e-12);
-    }
-
-    #[test]
-    fn recovery_rebuild_preserves_per_issuer_weights() {
-        let original = sample_index(false, true);
-        let bumped = original
-            .to_builder()
-            .recovery_rate(0.39)
-            .build()
-            .expect("rebuild");
-
-        assert!((bumped.recovery_rate() - 0.39).abs() < 1e-12);
-
-        // Per-issuer weights survive intact (the second leg of the regression).
-        assert!(bumped.issuer_weights().is_some(), "issuer_weights dropped");
-        let weights = bumped.issuer_weights().expect("weights present");
-        assert!((weights.get("ISS-0").copied().expect("issuer input") - 0.50).abs() < 1e-12);
-        assert!((weights.get("ISS-1").copied().expect("issuer input") - 0.30).abs() < 1e-12);
-        assert!((weights.get("ISS-2").copied().expect("issuer input") - 0.20).abs() < 1e-12);
-    }
-
-    #[test]
-    fn recovery_rebuild_preserves_all_three_overrides_together() {
-        let original = sample_index(true, true);
-        let bumped = original
-            .to_builder()
-            .recovery_rate(0.42)
-            .build()
-            .expect("rebuild");
-
-        assert!((bumped.recovery_rate() - 0.42).abs() < 1e-12);
-        assert!(
-            bumped.issuer_credit_curves().is_some(),
-            "issuer_curves dropped"
-        );
-        assert!(
-            bumped.issuer_recovery_rates().is_some(),
-            "issuer_recovery_rates dropped"
-        );
-        assert!(bumped.issuer_weights().is_some(), "issuer_weights dropped");
-        assert_eq!(bumped.num_constituents(), original.num_constituents());
-    }
-
-    #[test]
-    fn recovery_rebuild_handles_homogeneous_index() {
-        // Homogeneous (no per-issuer recovery/weight overrides) — must not
-        // panic and must propagate the bumped recovery without inventing fields.
-        let original = sample_index(false, false);
-        let bumped = original
-            .to_builder()
-            .recovery_rate(0.45)
-            .build()
-            .expect("rebuild");
-
-        assert!((bumped.recovery_rate() - 0.45).abs() < 1e-12);
-        assert!(bumped.issuer_credit_curves().is_some());
-        assert!(bumped.issuer_recovery_rates().is_none());
-        assert!(bumped.issuer_weights().is_none());
+            .unwrap();
+        let mut members = index.members().unwrap().clone();
+        members.get_mut("A").unwrap().recovery_rate = 0.11;
+        let bumped = index.to_builder().named(members).build().unwrap();
+        assert_eq!(bumped.get_issuer_weight("A").unwrap(), 0.3);
+        assert_eq!(bumped.get_issuer_weight("B").unwrap(), 0.7);
+        assert_eq!(bumped.get_issuer_recovery("A").unwrap(), 0.11);
+        assert_eq!(bumped.get_issuer_recovery("B").unwrap(), 0.5);
+        assert_eq!(index.get_issuer_recovery("A").unwrap(), 0.1);
+        assert!(Arc::ptr_eq(bumped.get_issuer_curve("A").unwrap(), &hz));
+        assert_eq!(bumped.recovery_rate(), None);
     }
 }

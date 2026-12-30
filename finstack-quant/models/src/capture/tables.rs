@@ -944,8 +944,8 @@ mod tests {
         let points = paths.points_table()?;
         let simulation = paths.simulation_table()?;
         for table in [&points, &simulation, &paths.outcomes_table()?] {
-            assert_eq!(table.metadata["as_of"], "2026-01-01");
-            assert_eq!(table.metadata["basis"], "per unit");
+            assert_eq!(table.get_metadata()["as_of"], "2026-01-01");
+            assert_eq!(table.get_metadata()["basis"], "per unit");
         }
         assert_eq!(
             data(&points, "date"),
@@ -1180,9 +1180,9 @@ mod tests {
         tree.validate()?;
         let nodes = tree.nodes_table()?;
         assert_eq!(data(&nodes, "step"), &Data::Int64(vec![2, 3]));
-        assert_eq!(nodes.metadata["root_value"], 0.91);
-        assert_eq!(nodes.metadata["settlement_discount_factor"], 0.99);
-        assert_eq!(nodes.metadata["pre_settlement_pv"], 0.02);
+        assert_eq!(nodes.get_metadata()["root_value"], 0.91);
+        assert_eq!(nodes.get_metadata()["settlement_discount_factor"], 0.99);
+        assert_eq!(nodes.get_metadata()["pre_settlement_pv"], 0.02);
         assert_eq!(
             data(&nodes, "cash_discount_factor"),
             &Data::NullableFloat64(vec![Some(0.95), None])

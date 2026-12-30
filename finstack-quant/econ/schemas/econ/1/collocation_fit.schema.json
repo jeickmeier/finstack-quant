@@ -98,7 +98,7 @@
   "examples": [
     {
       "accurate": true,
-      "bellman_error": 8.32667268469e-16,
+      "bellman_error": 8.326672684688674e-16,
       "bounds": [
         [
           -2.0,
@@ -111,11 +111,11 @@
       "history": [
         {
           "added": null,
-          "bellman_error": 8.32667268469e-16,
+          "bellman_error": 8.326672684688674e-16,
           "euler_error": 0.0,
           "iterations": 1,
           "nodes": 3,
-          "residual": 8.881784197e-16
+          "residual": 8.881784197001252e-16
         }
       ],
       "impulse": null,
@@ -133,7 +133,7 @@
       "policy_coefficients": [
         0.0,
         1.0,
-        0.0
+        -0.0
       ],
       "powers": [
         [
@@ -150,11 +150,11 @@
         0.25
       ],
       "probe_values": [
-        0.357142857143
+        0.3571428571428587
       ],
       "quadrature_nodes": 5,
-      "quadrature_variance": 1.0,
-      "residual": 8.881784197e-16,
+      "quadrature_variance": 1.0000000000000002,
+      "residual": 8.881784197001252e-16,
       "shocks": [
         "innovation"
       ],
@@ -162,9 +162,9 @@
         "capital"
       ],
       "value_coefficients": [
-        2.35714285714,
+        2.357142857142859,
         0.0,
-        2.28571428571
+        2.285714285714286
       ]
     }
   ],

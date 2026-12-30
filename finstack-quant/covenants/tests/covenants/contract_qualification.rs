@@ -1129,11 +1129,11 @@ fn rounded_scalar_report_roundtrips_and_exports_tables() {
     let json = rep.to_json().unwrap();
     let rt = CovenantReport::from_json(&json).unwrap();
     assert_eq!(&rt, rep);
-    assert_eq!(rep.to_table().unwrap().row_count, 1);
+    assert_eq!(rep.to_table().unwrap().get_row_count(), 1);
     assert_eq!(
         reports_table(reports.iter().map(|(k, v)| (k.as_str(), v)))
             .unwrap()
-            .row_count,
+            .get_row_count(),
         1
     );
     let mut tampered = rep.clone();
@@ -1145,7 +1145,12 @@ fn rounded_scalar_report_roundtrips_and_exports_tables() {
         is_actual: None,
         reports,
     }];
-    assert_eq!(DatedCovenantReports::to_table(&dated).unwrap().row_count, 1);
+    assert_eq!(
+        DatedCovenantReports::to_table(&dated)
+            .unwrap()
+            .get_row_count(),
+        1
+    );
 }
 
 #[test]

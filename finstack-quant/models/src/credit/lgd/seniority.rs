@@ -219,7 +219,7 @@ impl BetaRecovery {
     ///
     /// # Errors
     ///
-    /// Propagates sampling errors (see [`BetaRecovery::sample`]).
+    /// Returns a computation error if the result allocation fails or a draw cannot be resolved.
     ///
     /// # Arguments
     ///
@@ -227,9 +227,14 @@ impl BetaRecovery {
     /// * `seed` - Initial PCG64 seed used to reproduce the vector.
     pub fn sample_seeded(&self, n_samples: usize, seed: u64) -> Result<Vec<f64>> {
         let mut rng = Pcg64Rng::new(seed, 0);
-        let mut out = vec![0.0_f64; n_samples];
-        for value in &mut out {
-            *value = self.sample(&mut rng)?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(n_samples).map_err(|error| {
+            finstack_quant_core::Error::Computation(format!(
+                "Cannot allocate {n_samples} recovery draws: {error}"
+            ))
+        })?;
+        for _ in 0..n_samples {
+            out.push(self.sample(&mut rng)?);
         }
         Ok(out)
     }
@@ -240,12 +245,9 @@ impl BetaRecovery {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if the Beta distribution cannot be
-    /// constructed from the precomputed shape parameters. This is
-    /// near-unreachable (the parameters are validated positive and finite by
-    /// [`BetaRecovery::new`]); it previously fell back silently to the mean,
-    /// which would corrupt quantile-based tail measures undetected
-    /// ().
+    /// Returns a validation error for an invalid probability. Interior
+    /// probabilities must yield a strictly interior recovery whose smaller
+    /// log-tail residual is at most 1e-8 or a computation error is returned.
     ///
     /// # Arguments
     ///
@@ -430,6 +432,17 @@ mod tests {
     }
 
     #[test]
+    fn beta_recovery_seeded_failure_returns_no_partial_vector() -> Result<()> {
+        // The first draw has the cancelling augmentation pair verified
+        // in core's beta_failure_preserves_the_actual_rng_position.
+        let model = BetaRecovery::new(0.5425347572686392, 0.49818750930106787)?;
+        let failure = model.sample_seeded(4, 42).expect_err("unresolved ratio");
+        assert_eq!(failure.kind(), finstack_quant_core::ErrorKind::Computation);
+        assert!(model.sample_seeded(usize::MAX, 42).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn beta_recovery_sampling_in_range() {
         let br = BetaRecovery::new(0.52, 0.25).expect("valid params");
         let mut rng = Pcg64Rng::new(42, 0);
@@ -459,7 +472,24 @@ mod tests {
     }
 
     #[test]
-    fn beta_recovery_quantile_roundtrip() {
+    fn beta_recovery_quantile_matches_integrated_density() -> Result<()> {
+        // Mean .4 and deviation .2 imply Beta(2,3). Offline 100-digit
+        // Decimal bisection of F(x) = 6x² - 8x³ + 3x⁴.
+        let recovery = BetaRecovery::new(0.4, 0.2)?;
+        for (p, expected) in [
+            (0.0001, 0.004093652990366431),
+            (0.1, 0.14255931671003072),
+            (0.9, 0.6795394162781817),
+            (0.9999, 0.9705412504285347),
+        ] {
+            let actual = recovery.quantile(p)?;
+            assert!((actual - expected).abs() <= 1e-12, "p={p}, q={actual}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn beta_recovery_quantile_ordering() {
         let br = BetaRecovery::new(0.45, 0.20).expect("valid params");
         // quantile(0.5) should be near the median
         let median = br.quantile(0.5).expect("quantile");

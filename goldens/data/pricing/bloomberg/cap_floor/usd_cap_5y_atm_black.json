@@ -575,6 +575,7 @@
           "interp_style": "log_linear",
           "extrapolation": "extend",
           "rate_calibration": {
+            "execution": "benchmark",
             "currency": "USD",
             "method": "bootstrap",
             "curve_day_count": "act_365f",
@@ -1045,6 +1046,7 @@
           "interp_style": "log_linear",
           "extrapolation": "extend",
           "rate_calibration": {
+            "execution": "benchmark",
             "currency": "USD",
             "method": "bootstrap",
             "curve_day_count": "act_365f",

@@ -22,6 +22,43 @@ fn test_schedule(flows: Vec<CashFlow>, notional: f64, issue_date: Date) -> CashF
 }
 
 #[test]
+fn record_015_residual_coupon_cannot_borrow_issue_and_payment_dates() {
+    let issue = time::macros::date!(2025 - 01 - 01);
+    let period = Period::new(
+        PeriodId::quarter(2025, 1).unwrap(),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .unwrap();
+    let coupon = CashFlowParams::new(
+        time::macros::date!(2025 - 07 - 01),
+        None,
+        Money::from((50_000_i64, Currency::USD)),
+        CFKind::Fixed,
+        0.5,
+        None,
+    )
+    .build()
+    .unwrap();
+    let schedule = test_schedule(vec![coupon], 1_000_000.0, issue);
+    let error = calculate_period_flows(
+        &Bond::example().unwrap(),
+        &period,
+        Money::from((1_000_000_i64, Currency::USD)),
+        &MarketContext::new(),
+        issue,
+        Some(SuppliedSchedule::holder(&schedule)),
+    )
+    .expect_err("cash is known but its contractual earning period is absent");
+    assert!(
+        error
+            .to_string()
+            .contains("requires its contractual accrual period"),
+        "{error}"
+    );
+}
+
+#[test]
 fn negative_debt_coupon_is_booked_as_issuer_income() {
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let period = Period::new(

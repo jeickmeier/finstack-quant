@@ -383,8 +383,7 @@ mod tests {
             .build()
             .expect("correlation curve");
         let index = CreditIndexData::builder()
-            .num_constituents(4)
-            .recovery_rate(0.4)
+            .homogeneous(4, 0.4)
             .index_credit_curve(Arc::new(hazard.clone()))
             .base_correlation_curve(Arc::new(correlation.clone()))
             .build()

@@ -126,3 +126,68 @@ fn native_nullable_float_values_distinguish_nonfinite_numbers_and_null() {
     assert_eq!(values.get(2).as_f64(), Some(f64::NEG_INFINITY));
     assert!(values.get(3).is_null());
 }
+
+#[wasm_bindgen_test::wasm_bindgen_test]
+fn native_table_preserves_safe_integer_edges_and_rejects_lossy_exports() {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    use js_sys::{Array, Reflect};
+
+    let table = TableEnvelope::new(
+        vec![TableColumn::new(
+            "count",
+            TableColumnData::NullableInt64(vec![
+                Some(-9_007_199_254_740_991),
+                None,
+                Some(9_007_199_254_740_991),
+            ]),
+        )],
+        Default::default(),
+    )
+    .unwrap();
+    let js = super::to_js_table_numeric(&table).unwrap();
+    let columns = Array::from(&Reflect::get(&js, &"columns".into()).unwrap());
+    let data = Reflect::get(&columns.get(0), &"data".into()).unwrap();
+    let values = Array::from(&Reflect::get(&data, &"values".into()).unwrap());
+    assert_eq!(values.get(0).as_f64(), Some(-9_007_199_254_740_991.0));
+    assert!(values.get(1).is_null());
+    assert_eq!(values.get(2).as_f64(), Some(9_007_199_254_740_991.0));
+    for data in [
+        TableColumnData::Int64(vec![9_007_199_254_740_992]),
+        TableColumnData::Int64(vec![i64::MIN]),
+        TableColumnData::NullableInt64(vec![None, Some(i64::MAX)]),
+    ] {
+        let table =
+            TableEnvelope::new(vec![TableColumn::new("count", data)], Default::default()).unwrap();
+        assert!(super::to_js_table_numeric(&table).is_err());
+    }
+}
+
+#[wasm_bindgen_test::wasm_bindgen_test]
+fn native_table_round_trip_uses_declared_float_columns_only() {
+    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+    let table = TableEnvelope::new(
+        vec![
+            TableColumn::new(
+                "label",
+                TableColumnData::String(vec!["nan".into(), "inf".into(), "-inf".into()]),
+            ),
+            TableColumn::new(
+                "value",
+                TableColumnData::NullableFloat64(vec![Some(f64::NAN), None, Some(-0.0)]),
+            ),
+        ],
+        Default::default(),
+    )
+    .unwrap();
+    let value = super::to_js_table_numeric(&table).unwrap();
+    let restored = super::input::js_table(value.clone(), "table").unwrap();
+    assert_eq!(restored.column("label"), table.column("label"));
+    assert!(matches!(&restored.get_columns()[1].data,
+        TableColumnData::NullableFloat64(cells)
+            if cells[0].is_some_and(f64::is_nan)
+            && cells[1].is_none()
+            && cells[2].is_some_and(f64::is_sign_negative)
+    ));
+    js_sys::Reflect::set(&value, &"extra".into(), &wasm_bindgen::JsValue::TRUE).unwrap();
+    assert!(super::input::js_table(value, "table").is_err());
+}

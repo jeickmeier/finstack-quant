@@ -15,7 +15,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         elementary,
-        special_functions::{norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf},
+        special_functions::{norm_cdf, norm_pdf, standard_normal_inv_cdf},
         summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
 };
@@ -162,7 +162,7 @@ pub(super) fn check_history<'a>(
 
 // Reflect right-tail endpoints before differencing to avoid subtracting
 // two CDF values both rounded to one.
-fn interval(cuts: &[f64], grade: usize, eta: f64) -> (f64, f64, f64) {
+fn interval(cuts: &[f64], grade: usize, eta: f64) -> Result<(f64, f64, f64)> {
     let lo = if grade == 0 {
         f64::NEG_INFINITY
     } else {
@@ -174,11 +174,11 @@ fn interval(cuts: &[f64], grade: usize, eta: f64) -> (f64, f64, f64) {
         cuts[grade] - eta
     };
     let probability = if lo > 0.0 {
-        norm_cdf_unchecked(-lo) - norm_cdf_unchecked(-hi)
+        norm_cdf(-lo)? - norm_cdf(-hi)?
     } else {
-        norm_cdf_unchecked(hi) - norm_cdf_unchecked(lo)
+        norm_cdf(hi)? - norm_cdf(lo)?
     };
-    (lo, hi, probability)
+    Ok((lo, hi, probability))
 }
 
 fn cutpoints(params: &[f64]) -> Vec<f64> {
@@ -205,13 +205,10 @@ fn require_overlap(x: &[f64], y: &[usize], beta: &[f64], cuts: &[f64]) -> Result
     let width = beta.len() + cuts.len();
     let mut scores = Vec::with_capacity(y.len() * width * 2);
     for (row, &grade) in x.chunks_exact(beta.len()).zip(y) {
-        let (lo, hi, p) = interval(cuts, grade, index(row, beta)?);
+        let (lo, hi, p) = interval(cuts, grade, index(row, beta)?)?;
         for (boundary, weight) in [
-            (grade.checked_sub(1), -norm_pdf_unchecked(lo) / p),
-            (
-                (grade < cuts.len()).then_some(grade),
-                norm_pdf_unchecked(hi) / p,
-            ),
+            (grade.checked_sub(1), -norm_pdf(lo)? / p),
+            ((grade < cuts.len()).then_some(grade), norm_pdf(hi)? / p),
         ] {
             if let Some(j) = boundary {
                 scores.extend(row.iter().map(|v| -weight * v));
@@ -348,7 +345,7 @@ pub fn migration(spec: &MigrationSpec) -> Result<MigrationFit> {
         let mut sum = NeumaierAccumulator::new();
         for (row, &grade) in x.chunks_exact(p).zip(&y) {
             let eta = index(row, slopes)?;
-            let probability = interval(cuts, grade, eta).2;
+            let probability = interval(cuts, grade, eta)?.2;
             if probability <= 0. || !probability.is_finite() {
                 // Reject trial cutpoints that collapse a grade's probability.
                 return Ok(f64::NEG_INFINITY);
@@ -398,8 +395,8 @@ pub fn migration(spec: &MigrationSpec) -> Result<MigrationFit> {
     for ((&i, &grade), row) in fit.training_rows.iter().zip(&y).zip(x.chunks_exact(p)) {
         let source = &spec.rows[i];
         let eta = fit.score(source.start, &source.x)?;
-        let scaled = interval(&cuts, grade, index(row, beta)?).2;
-        let reported = interval(&fit.cutpoints, grade, eta).2;
+        let scaled = interval(&cuts, grade, index(row, beta)?)?.2;
+        let reported = interval(&fit.cutpoints, grade, eta)?.2;
         if (scaled - reported).abs() > f64::EPSILON.sqrt() * scaled {
             return Err(Error::Validation(
                 "original-unit migration scores lose precision, center the predictors".into(),
@@ -556,7 +553,7 @@ pub fn predict_migration(spec: &PredictMigrationSpec) -> Result<PredictMigration
         for start in 0..k {
             let eta = fit.score(start, row)?;
             for end in 0..k {
-                step[(start, end)] = (1. - hazard) * interval(&fit.cutpoints, end, eta).2;
+                step[(start, end)] = (1. - hazard) * interval(&fit.cutpoints, end, eta)?.2;
             }
             step[(start, k)] = hazard;
         }

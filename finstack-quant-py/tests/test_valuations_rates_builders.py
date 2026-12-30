@@ -894,6 +894,9 @@ def test_deposit_builder_retains_exact_rate_and_matches_wire_pricing() -> None:
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2025-01-15", 0.05, day_count="act_365f"))
     direct = price_instrument(deposit, market, "2025-01-15", metrics=["dv01"])
     wire = price_instrument(json.loads(deposit.to_json()), market, "2025-01-15", metrics=["dv01"])
+    # 60-digit Decimal reference. The holder owns only the April cash,
+    # 90 days of ACT/360 interest discounted continuously on ACT/365F.
+    assert direct.value.amount == pytest.approx(1_000_217.2561213186, abs=1e-8, rel=0)
     assert direct.value == wire.value
     assert direct.metrics == wire.metrics
 

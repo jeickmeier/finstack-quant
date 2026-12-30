@@ -78,7 +78,8 @@ def test_get_accepts_path_id_and_filename(namespace: ModuleType) -> None:
     by_id = namespace.get(row["$id"])
 
     assert by_id == by_path
-    assert row["bytes"] == len(by_id.encode("utf-8")) + 1  # Final newline on disk
+    assert row["bytes"] == len(by_id.encode("utf-8"))
+    assert by_id.endswith("\n")
     assert namespace.get(row["path"].rsplit("/", 1)[-1]) == by_path
     assert json.loads(by_path)["$id"] == row["$id"]
 
@@ -88,30 +89,20 @@ def test_get_rejects_an_unknown_selector() -> None:
         valuations_schema.get("no_such_instrument.schema.json")
 
 
-def test_validate_names_the_field_a_near_miss_is_missing() -> None:
-    # Single-instrument schemas used to wrap their payload in a one-branch
-    # `oneOf`, which made a validator report against the whole subtree. This is
-    # the diagnostic the repair loop depends on.
+def test_validate_preserves_union_context() -> None:
     payload = json.loads(valuations_schema.get("bond.schema.json"))["examples"][0]
     del payload["instrument"]["spec"]["maturity"]
-
-    failures = json.loads(valuations_schema.validate("bond.schema.json", json.dumps(payload)))
-
-    assert len(failures) == 1
-    assert failures[0]["pointer"] == "/instrument/spec"
-    assert "maturity" in failures[0]["message"]
+    report = json.loads(valuations_schema.validate("bond.schema.json", json.dumps(payload)))
+    assert report["has_errors"]
+    assert not report["truncated"]
+    assert report["diagnostics"][0]["pointer"] == "/instrument"
 
 
-def test_validate_resolves_cross_document_references() -> None:
-    # Published schemas `$ref` each other by absolute `$id` on a host that does
-    # not resolve; validation only works because the whole corpus is registered
-    # in process.
+def test_validate_resolves_local_references() -> None:
     schema = json.loads(valuations_schema.get("bond.schema.json"))
-    external = [value for value in json.dumps(schema).split('"') if value.startswith("https://finstack_quant.dev/")]
-    assert external, "bond references shared definitions by absolute id"
-
-    example = json.loads(valuations_schema.get("bond.schema.json"))["examples"][0]
-    assert json.loads(valuations_schema.validate("bond.schema.json", json.dumps(example))) == []
+    assert "Money" in schema["$defs"]
+    example = schema["examples"][0]
+    assert not json.loads(valuations_schema.validate("bond.schema.json", json.dumps(example)))["has_errors"]
 
 
 def test_portfolio_spec_schema_checks_what_the_loader_reads() -> None:
@@ -121,9 +112,9 @@ def test_portfolio_spec_schema_checks_what_the_loader_reads() -> None:
     example = json.loads(portfolio_schema.get(name))["examples"][0]
     text = json.dumps(example)
 
-    assert json.loads(portfolio_schema.validate(name, text)) == []
+    assert not json.loads(portfolio_schema.validate(name, text))["has_errors"]
     book = Portfolio.from_json(text)
-    assert json.loads(portfolio_schema.validate(name, book.to_json())) == []
+    assert not json.loads(portfolio_schema.validate(name, book.to_json()))["has_errors"]
 
     # One pass lists every mistake with its place; the loader stops at the first.
     wrong = json.loads(text)
@@ -131,12 +122,12 @@ def test_portfolio_spec_schema_checks_what_the_loader_reads() -> None:
     del wrong["base_currency"]
     wrong["positions"][0]["unit"] = "contracts"
     wrong["positions"][0]["instrument_spec"]["spec"]["day_count"] = "ACT/360"
-    failures = json.loads(portfolio_schema.validate(name, json.dumps(wrong)))
+    failures = json.loads(portfolio_schema.validate(name, json.dumps(wrong)))["diagnostics"]
 
     assert {failure["pointer"] for failure in failures} == {
         "",
         "/positions/0/unit",
-        "/positions/0/instrument_spec/spec/day_count",
+        "/positions/0/instrument_spec",
     }
     root_messages = " ".join(failure["message"] for failure in failures if failure["pointer"] == "")
     assert "valuation_date" in root_messages
@@ -152,7 +143,7 @@ def test_instrument_catalogue_is_cheap_to_list() -> None:
     # the schema it describes; the index as a whole grows only by one such row
     # per registered artifact.
     rows = json.loads(valuations_schema.index())["artifacts"]
-    umbrella = valuations_schema.get("instruments/1/instrument.schema.json")
+    umbrella = valuations_schema.get("instrument.schema.json")
 
     for row in rows:
         assert len(json.dumps(row)) <= 512, row["path"]
@@ -168,49 +159,20 @@ def test_every_registry_crate_publishes_the_same_surface() -> None:
 
 
 @pytest.mark.parametrize("namespace", NAMESPACES)
-def test_llm_profile_is_self_contained(namespace: ModuleType) -> None:
-    # Published schemas reference an unresolvable host. The projection exists so
-    # a caller can hand one document to a model without anything being fetched.
+def test_compact_preserves_examples_and_identity(namespace: ModuleType) -> None:
     for row in json.loads(namespace.index())["artifacts"]:
-        projected = namespace.get(row["path"], profile="llm")
-        assert '"$ref": "https://' not in projected, row["path"]
+        view = json.loads(namespace.get(row["path"], profile="compact"))
+        canonical = json.loads(namespace.get(row["path"]))
+        assert view["x-finstack-view"] == "compact-v1"
+        assert view["x-finstack-canonical-id"] == row["$id"]
+        assert view["examples"] == canonical["examples"]
+        assert view.get("required") == canonical.get("required")
 
 
-def test_llm_profile_flattens_unit_enums() -> None:
-    projected = json.loads(valuations_schema.get("money.schema.json", profile="llm"))
-    currency = projected["$defs"]["Currency"]
-
-    assert "oneOf" not in currency, "a 161-branch union is not something to decode against"
-    assert len(currency["enum"]) > 100
-    assert "USD" in currency["enum"]
-
-
-def test_llm_profile_strips_rust_prose_but_keeps_the_values() -> None:
-    # A contract whose canonical artifact carries rustdoc verbatim; that is the
-    # cost being cut.
-    verbose = valuations_schema.get("rate_index_conventions.schema.json")
-    assert "```" in verbose
-    assert "# Examples" in verbose
-    trimmed = valuations_schema.get("rate_index_conventions.schema.json", profile="llm")
-    assert "```" not in trimmed, "code fences do not help a payload author"
-    assert "# Examples" not in trimmed
-
-    # `day_count` is inlined into every instrument, so its variant docs are kept
-    # to the definition and citation at source and carry no Rust examples.
-    canonical = valuations_schema.get("day_count.schema.json")
-    projected = valuations_schema.get("day_count.schema.json", profile="llm")
-    assert "```" not in canonical
-    assert "```" not in projected
-
-    # ISDA grounding and every accepted spelling must survive the trim.
-    assert "ISDA" in projected, "domain references are the part worth keeping"
-    accepted = json.loads(projected)["enum"]
-    assert set(accepted) >= {"act_360", "act_365f", "30_360", "act_act", "bus_252"}
-
-    # Each spelling keeps its own citation, so the caller can tell `act_360`
-    # from `act_365f` by the section each implements rather than by guessing.
-    assert "4.16(d)" in projected, "per-variant section numbers survive"
-    assert len(projected) < len(canonical), f"{len(canonical)} -> {len(projected)}"
+def test_compact_preserves_currency_union() -> None:
+    view = json.loads(valuations_schema.get("money.schema.json", profile="compact"))
+    branches = view["$defs"]["Currency"]["oneOf"]
+    assert any(branch.get("const") == "USD" for branch in branches)
 
 
 def test_get_rejects_an_unknown_profile() -> None:
@@ -221,9 +183,10 @@ def test_get_rejects_an_unknown_profile() -> None:
 @pytest.mark.parametrize("namespace", NAMESPACES)
 @pytest.mark.parametrize("selector", ["", "json", ".schema.json"])
 def test_registry_rejects_partial_selectors(namespace: ModuleType, selector: str) -> None:
-    with pytest.raises(KeyError):
+    exception = KeyError if selector else ValueError
+    with pytest.raises(exception):
         namespace.get(selector)
-    with pytest.raises(KeyError):
+    with pytest.raises(exception):
         namespace.validate(selector, "{}")
 
 
@@ -233,6 +196,6 @@ def test_published_calibration_quote_examples(family: str) -> None:
     examples = json.loads(calibration_schema.get(selector))["examples"]
     assert examples
     for example in examples:
-        assert json.loads(calibration_schema.validate(selector, json.dumps(example))) == []
+        assert not json.loads(calibration_schema.validate(selector, json.dumps(example)))["has_errors"]
         if family == "cds_tranche":
             assert example["upfront_fraction"] == 0.0425

@@ -1143,8 +1143,8 @@
       ]
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DecimalWire": {
@@ -1475,7 +1475,7 @@
           "amount": "1080",
           "currency": "USD"
         },
-        "funded_irr": 0.285346096817,
+        "funded_irr": 0.28534609681709033,
         "funded_moic": 2.125,
         "net_debt": {
           "amount": "400",
@@ -1485,7 +1485,7 @@
           "amount": "0",
           "currency": "USD"
         },
-        "sized_irr": 0.285346096817,
+        "sized_irr": 0.28534609681709033,
         "sized_moic": 2.125,
         "sponsor_proceeds": {
           "amount": "680",
@@ -1524,13 +1524,13 @@
         }
       },
       "run": {
-        "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
-        "model_content_hash": "sha256:a5250298d62095f413cc174e0e2df9e25f4b7bcb8203e9bea90f047ff68eafe1",
+        "market_content_hash": "sha256:8a50775ceae7e79741a8fbfe6939193101569ef7e110a00ec4fdf439319193a6",
+        "model_content_hash": "sha256:d6b3da3f4fb7a4aac92ef62fb6d0b17d925f94e464d3c72970be48e87985f248",
         "model_id": "dated-buyout",
         "observation_cutoff": {
           "through": "2025-12-31"
         },
-        "run_id": "sha256:fda7cd7b7c13695269dbe95ba62b7882f8ca824bb22be3f2e919f88dc0296f97",
+        "run_id": "sha256:31c4bf70da8b784f44a30b74f0399e67daddaed4cab78bf76b9ad784a6f35ce3",
         "source_snapshot": "actuals-2025-12-31",
         "valuation_date": "2025-12-31"
       }

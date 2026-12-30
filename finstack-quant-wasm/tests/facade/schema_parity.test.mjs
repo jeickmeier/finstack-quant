@@ -56,6 +56,13 @@ for (const [path, expected] of Object.entries(parity.registries)) {
       (error) => error.kind === 'validation'
     );
     assert.throws(
+      () => schema.validate(selector, '{"a/b~": 1, "a/b~": 2}'),
+      (error) =>
+        error.kind === 'validation' &&
+        error.report.has_errors &&
+        error.report.diagnostics[0].pointer === '/a~1b~0'
+    );
+    assert.throws(
       () => schema.get(42),
       (error) => error instanceof TypeError && error.kind === 'invalid_type'
     );
@@ -68,8 +75,11 @@ for (const [path, expected] of Object.entries(parity.registries)) {
 
 test('a schema example validates against its own schema', () => {
   const { bond } = cases();
-  assert.deepEqual(facade.valuations.schema.validate('bond.schema.json', bond.examples[0]), []);
-  assert.deepEqual(facade.schema.validate('bond.schema.json', bond.examples[0]), []);
+  assert.deepEqual(
+    facade.valuations.schema.validate('bond.schema.json', bond.examples[0]).has_errors,
+    false
+  );
+  assert.deepEqual(facade.schema.validate('bond.schema.json', bond.examples[0]).has_errors, false);
 });
 
 test('schema.domains lists the domains of the workspace index', () => {
@@ -92,10 +102,10 @@ test('schema.domains lists the domains of the workspace index', () => {
 
   const selector = 'almgren_chriss_model.schema.json';
   const params = { gamma: 0, eta: 1e-5, delta: 1 };
-  assert.deepEqual(facade.schema.validate(selector, params), []);
+  assert.deepEqual(facade.schema.validate(selector, params).has_errors, false);
   const failures = facade.schema.validate(selector, { ...params, delta: 0 });
-  assert.equal(failures.length, 1);
-  assert.equal(failures[0].pointer, '/delta');
+  assert.equal(failures.diagnostics.length, 1);
+  assert.equal(failures.diagnostics[0].pointer, '/delta');
 });
 
 test('the cashflow schema registry resolves every indexed URI', () => {
@@ -107,11 +117,11 @@ test('the cashflow schema registry resolves every indexed URI', () => {
   }
 });
 
-test('instrument schema validation accepts the published example and reports field-level failures', () => {
+test('instrument schema validation accepts the published example and reports root union failures', () => {
   const { schema } = facade.valuations;
   const { json, envelope, typed } = parity.instrument;
-  assert.deepEqual(envelope, []);
-  assert.deepEqual(typed, []);
+  assert.equal(envelope.has_errors, false);
+  assert.equal(typed.has_errors, false);
   assert.deepEqual(cases().actual.instrument.envelope, envelope);
   assert.deepEqual(schema.validate('bond.schema.json', JSON.parse(json)), typed);
 
@@ -119,9 +129,9 @@ test('instrument schema validation accepts the published example and reports fie
   delete broken.instrument.spec.maturity;
   for (const selector of ['instrument.schema.json', 'bond.schema.json']) {
     const failures = schema.validate(selector, broken);
-    assert.equal(failures.length, 1);
-    assert.equal(failures[0].pointer, '/instrument/spec');
-    assert.match(failures[0].message, /maturity/);
+    assert.equal(failures.diagnostics.length, 1);
+    assert.equal(failures.diagnostics[0].pointer, '/instrument');
+    assert.equal(failures.diagnostics[0].code, 'schema/invalid');
   }
 });
 
@@ -131,7 +141,7 @@ for (const family of ['rate', 'cds', 'cds_tranche', 'inflation', 'vol', 'xccy'])
     const { examples } = facade.calibration.schema.get(selector);
     assert.ok(examples.length > 0);
     for (const example of examples) {
-      assert.deepEqual(facade.calibration.schema.validate(selector, example), []);
+      assert.deepEqual(facade.calibration.schema.validate(selector, example).has_errors, false);
       if (family === 'cds_tranche') assert.equal(example.upfront_fraction, 0.0425);
     }
   });

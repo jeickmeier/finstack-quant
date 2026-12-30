@@ -45,7 +45,7 @@ const MISSING_INSTRUMENTS: &str = "scenario contains instrument-scoped operation
 /// * `model` - Optional statement forecast model consumed and returned after model shocks.
 /// * `instruments` - Optional inventory consumed and returned in input order. Instrument
 ///   shocks require an inventory. An empty inventory remains distinct from an absent one.
-/// * `config` - Numerical and rounding policy stamped into the report. `None` uses
+/// * `config` - Caller configuration for scenario workflows. `None` uses
 ///   [`FinstackConfig::default`].
 ///
 /// # Errors
@@ -80,7 +80,7 @@ pub fn apply_scenario(
 /// Deterministic scenario applicator.
 ///
 /// Owns the active [`FinstackConfig`]
-/// (stamped into reports) and the quote-recalibration provider used by
+/// and the quote-recalibration provider used by
 /// solve-to-par ParCDS shocks and hazard time-roll replay. Every constructor
 /// attaches a fresh [`CachedRecalibrationProvider`]; callers sharing one cache
 /// across an immutable batch replace it with
@@ -88,8 +88,7 @@ pub fn apply_scenario(
 /// All other mutable inputs come from [`ExecutionContext`].
 #[derive(Clone)]
 pub struct ScenarioEngine {
-    /// Active configuration; its rounding mode is stamped into
-    /// [`ApplicationReport::meta`].
+    /// Caller configuration forwarded to pricing workflows.
     config: finstack_quant_core::config::FinstackConfig,
     /// Provider reused across calls belonging to one immutable batch.
     recalibration_provider: Arc<dyn RecalibrationProvider>,
@@ -113,15 +112,13 @@ impl std::fmt::Debug for ScenarioEngine {
 impl ScenarioEngine {
     /// Create a scenario engine carrying the caller's active configuration.
     ///
-    /// The configuration's rounding mode is stamped into
-    /// [`ApplicationReport::meta`]. A fresh [`CachedRecalibrationProvider`]
+    /// A fresh [`CachedRecalibrationProvider`]
     /// is attached, so solve-to-par ParCDS shocks and hazard time-roll replay
     /// work without further wiring.
     ///
     /// # Arguments
     ///
-    /// * `config` - Active library configuration whose rounding mode is
-    ///   recorded in every application report.
+    /// * `config` - Requested library controls for pricing.
     #[must_use]
     pub fn with_config(config: finstack_quant_core::config::FinstackConfig) -> Self {
         Self {
@@ -332,7 +329,7 @@ impl ScenarioEngine {
                         changes,
                         applied_shocks: Vec::new(),
                         warnings,
-                        meta: Some(finstack_quant_core::config::results_meta(&self.config)),
+                        meta: Some(finstack_quant_core::config::results_meta()),
                         time_roll: Some(roll_report),
                     });
                 }
@@ -450,7 +447,7 @@ impl ScenarioEngine {
             changes,
             applied_shocks,
             warnings,
-            meta: Some(finstack_quant_core::config::results_meta(&self.config)),
+            meta: Some(finstack_quant_core::config::results_meta()),
             time_roll,
         })
     }

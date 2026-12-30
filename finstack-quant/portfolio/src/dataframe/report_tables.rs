@@ -425,15 +425,16 @@ impl PortfolioAttribution {
     /// Returns an error if a position's attribution has inconsistent currencies
     /// or its repricing count exceeds the signed 64-bit table column range.
     pub fn to_position_table(&self) -> Result<TableEnvelope> {
-        let mut table = PnlAttribution::compare(self.by_position.values())?;
-        table.columns.insert(
+        let (mut columns, metadata) =
+            PnlAttribution::compare(self.by_position.values())?.into_parts();
+        columns.insert(
             0,
             text_column(
                 "position_id",
                 self.by_position.keys().map(ToString::to_string),
             ),
         );
-        Ok(table)
+        TableEnvelope::new(columns, metadata)
     }
 }
 
@@ -471,7 +472,7 @@ impl MaterializationReport {
                 TableColumn::try_nullable_i64("dependencies", [self.dependencies])?,
                 TableColumn::try_nullable_i64("cache_hits", [self.cache_hits])?,
                 TableColumn::try_nullable_i64("input_bytes", [self.input_bytes])?,
-                boolean_column("truncated", [self.report.truncated]),
+                boolean_column("truncated", [self.report.truncated()]),
                 boolean_column("timing_available", [self.timing_available]),
                 TableColumn::try_nullable_i64("phase_parse_nanos", [phases.parse])?,
                 TableColumn::try_nullable_i64(

@@ -217,16 +217,16 @@
       "fit": {
         "bandwidth": 5.0,
         "bias_bandwidth": 5.0,
-        "bias_corrected": 5.0,
+        "bias_corrected": 4.999999999999993,
         "cutoff": 0.0,
         "distinct_left": 5,
         "distinct_right": 5,
-        "estimate": 5.0,
+        "estimate": 4.999999999999996,
         "level": 0.95,
-        "lower": 5.0,
+        "lower": 4.999999999999989,
         "n_left": 5,
         "n_right": 5,
-        "outcome_jump": 5.0,
+        "outcome_jump": 4.999999999999996,
         "pilot_distinct_left": 5,
         "pilot_distinct_right": 5,
         "pilot_n_left": 5,
@@ -243,8 +243,8 @@
           8,
           9
         ],
-        "robust_lower": 5.0,
-        "robust_std_error": 3.41009872888e-15,
+        "robust_lower": 4.999999999999986,
+        "robust_std_error": 3.410098728884429e-15,
         "robust_upper": 5.0,
         "rows": [
           0,
@@ -258,10 +258,10 @@
           8,
           9
         ],
-        "std_error": 3.34249324131e-15,
+        "std_error": 3.3424932413059346e-15,
         "treatment_jump": null,
         "treatment_std_error": null,
-        "upper": 5.0,
+        "upper": 5.000000000000002,
         "weak_treatment": false
       },
       "kernel": "uniform"

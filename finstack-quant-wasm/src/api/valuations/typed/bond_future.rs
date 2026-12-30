@@ -165,7 +165,7 @@ pub fn bond_future_basis_table(
     basis: JsValue,
 ) -> Result<JsValue, JsValue> {
     let basis: BondFutureBasis = crate::utils::input::from_js_json(&basis, "basis")?;
-    crate::utils::to_js_table_numeric(&basis.to_table())
+    crate::utils::to_js_table_numeric(&basis.to_table().map_err(to_js_err)?)
 }
 
 /// CME conversion factor of a U.S. Treasury security for one delivery month (mirrors Rust `ust_conversion_factor`).

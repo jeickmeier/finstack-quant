@@ -192,7 +192,7 @@ pub struct PnlBucketShare {
     /// The bucket's P&L as attributed, in the `total_pnl` currency.
     pub amount: Money,
     /// Signed share of total P&L in percentage points (`25.0` = 25%); `None`
-    /// when `total_pnl` is effectively zero and the share is undefined.
+    /// when `total_pnl` is exactly zero and the share is undefined.
     pub pct_of_total: Option<f64>,
 }
 
@@ -230,12 +230,12 @@ pub struct AttributionMeta {
     pub tolerance_pct: f64,
 
     /// Residual as a percentage of total P&L (`25.0` = 25%). `None` when
-    /// total P&L is effectively zero under the rounding context, so the
+    /// total P&L is exactly zero, so the
     /// share is undefined (the absolute residual still applies), or when the
     /// residual could not be computed.
     pub residual_pct: Option<f64>,
 
-    /// Rounding context used for calculations.
+    /// Requested presentation controls. These do not certify applied rounding.
     pub rounding: RoundingContext,
 
     /// FX policy metadata (if FX conversions were applied).

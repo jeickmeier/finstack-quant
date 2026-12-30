@@ -7,7 +7,7 @@ use super::black::{
 use super::calculation::{OptionModel, price_at};
 use super::forward::{validate_bachelier, validate_black_shifted, validate_black76};
 use finstack_quant_core::math::solver::BrentSolver;
-use finstack_quant_core::math::special_functions::{norm_cdf_unchecked, norm_pdf_unchecked};
+use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
 use finstack_quant_core::validation::{validate_f64_non_negative, validate_f64_positive};
 use finstack_quant_core::{Error, InputError, Result};
 
@@ -196,7 +196,7 @@ impl Law {
             Self::Normal { distance, .. } if sd.is_normal() => {
                 let z = distance / sd;
                 if z < 4.0 {
-                    let q = norm_pdf_unchecked(z) - z * norm_cdf_unchecked(-z);
+                    let q = norm_pdf(z)? - z * norm_cdf(-z)?;
                     let p = otm / sd;
                     if p.is_normal() && q.is_normal() && q > 0.0 {
                         return Ok((q - p) / (q + p));
@@ -213,8 +213,7 @@ impl Law {
                 // sees the supplied gap. Evaluate the same bounded residual
                 // via the two complementary Gaussian tails in units of scale.
                 let z = distance / sd;
-                let gap = leg_ratio * norm_cdf_unchecked(z - 0.5 * sd)
-                    + norm_cdf_unchecked(-z - 0.5 * sd);
+                let gap = leg_ratio * norm_cdf(z - 0.5 * sd)? + norm_cdf(-z - 0.5 * sd)?;
                 let target_gap = cap_gap / scale;
                 if target_gap == 0.0 {
                     return Err(Error::Internal("unresolved Black cap gap".into()));
@@ -228,8 +227,7 @@ impl Law {
                 ..
             } if (0.01..=8.0).contains(&sd) && distance <= 1.0 && distance < 4.0 * sd => {
                 let z = distance / sd;
-                let q = leg_ratio * norm_cdf_unchecked(0.5 * sd - z)
-                    - norm_cdf_unchecked(-0.5 * sd - z);
+                let q = leg_ratio * norm_cdf(0.5 * sd - z)? - norm_cdf(-0.5 * sd - z)?;
                 let p = otm / scale;
                 if p.is_normal() && q > 0.0 {
                     return Ok((q - p) / (q + p));

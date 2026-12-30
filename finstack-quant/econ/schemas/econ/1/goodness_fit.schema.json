@@ -87,7 +87,7 @@
       ],
       "seed": 5,
       "simulations": 19,
-      "statistic": 0.264664716763,
+      "statistic": 0.2646647167633873,
       "test": "kolmogorov_smirnov"
     }
   ],

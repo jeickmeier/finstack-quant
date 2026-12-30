@@ -1,32 +1,6 @@
 //! Linear algebra error types, tolerances, and matrix shape/symmetry validators.
 
-use crate::error::InputError;
 use thiserror::Error;
-
-/// Relative singular threshold for Cholesky decomposition and substitution.
-///
-/// The generic unpivoted factorization compares factor pivots with this fraction
-/// of the square root of the largest input diagonal magnitude. Substitution uses
-/// the largest factor diagonal magnitude. Both criteria are invariant to a
-/// uniform rescaling of the system. The correlation-specific path
-/// (`cholesky_correlation`) uses the relative pivot tolerance instead.
-pub(super) const SINGULAR_THRESHOLD: f64 = 1e-10;
-
-/// Default tolerance for diagonal elements in correlation matrices.
-///
-/// A correlation matrix has a diagonal of exactly 1 by construction, so any
-/// deviation is either floating-point noise from forming `rho = cov / (sd_i *
-/// sd_j)` — which is `O(eps * kappa)`, in practice below 1e-12 — or a genuine
-/// defect in the input. A diagonal of, say, 1.000001 signals a mis-normalized
-/// covariance matrix rather than rounding, so the tolerance is set at
-/// noise scale to reject it instead of passing it through to Cholesky.
-pub(super) const DIAGONAL_TOLERANCE: f64 = 1e-10;
-
-/// Default tolerance for symmetry checks in correlation matrices.
-///
-/// Symmetry, like the unit diagonal, holds exactly by construction; asymmetry
-/// above noise scale indicates a transposition or indexing bug in the caller.
-pub(super) const SYMMETRY_TOLERANCE: f64 = 1e-10;
 
 /// Number of entries in an `n × n` row-major matrix, or `None` when `n * n`
 /// overflows `usize` (from `n = 65536` on 32-bit targets such as wasm32).
@@ -37,6 +11,7 @@ pub(super) const SYMMETRY_TOLERANCE: f64 = 1e-10;
 #[inline]
 pub(super) fn square_len(n: usize) -> Option<usize> {
     n.checked_mul(n)
+        .filter(|&len| len <= isize::MAX as usize / size_of::<f64>())
 }
 
 /// Reject a buffer that is not an `n × n` matrix of finite entries.
@@ -62,11 +37,9 @@ pub(super) fn check_square_finite(
     Ok(())
 }
 
-/// Reject an `n × n` matrix whose off-diagonal entries violate symmetry beyond
-/// `SYMMETRY_TOLERANCE * max_abs_entry`.
+/// Reject any unequal mirrored entries of a finite matrix.
 pub(super) fn check_symmetric(matrix: &[f64], n: usize) -> std::result::Result<(), CholeskyError> {
-    let scale = matrix.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
-    let tolerance = SYMMETRY_TOLERANCE * scale;
+    let tolerance = 0.0;
     for row in 0..n {
         for col in (row + 1)..n {
             let diff = (matrix[row * n + col] - matrix[col * n + row]).abs();
@@ -143,50 +116,55 @@ pub enum CorrelationError {
         /// Out-of-bounds value.
         value: f64,
     },
-    /// Iterative algorithm exhausted its iteration budget before converging.
-    #[error("Did not converge within {max_iter} iterations (tolerance {tol})")]
+    /// Iterative projection exhausted the entire outer budget.
+    #[error(
+        "Did not converge within {max_iter} iterations (tolerance {tol}, last relative changes {residuals:?})"
+    )]
     DidNotConverge {
-        /// Iteration budget that was exhausted.
+        /// Completed iterations.
         max_iter: usize,
-        /// Frobenius-norm convergence tolerance that was not reached.
+        /// Requested relative stopping tolerance.
         tol: f64,
+        /// Last dx, dy and dxy, absent where the denominator vanished or ratio overflowed.
+        residuals: [Option<f64>; 3],
     },
-    /// Symmetric eigendecomposition failed during a correlation operation.
-    #[error("Symmetric eigendecomposition failed")]
-    EigenDecompositionFailed,
-    /// Solver options for nearest-correlation projection are invalid.
-    #[error("Invalid nearest-correlation options: max_iter={max_iter}, tol={tol}")]
+    /// Failure of a required numerical operation.
+    #[error("Correlation computation failed: {reason}")]
+    Computation {
+        /// Stage and original failure message.
+        reason: String,
+    },
+    /// Invalid solver controls.
+    #[error("Invalid nearest-correlation options: {reason}")]
     InvalidOptions {
-        /// Requested iteration budget (must be positive).
-        max_iter: usize,
-        /// Requested Frobenius-norm tolerance (must be finite and positive).
-        tol: f64,
+        /// Domain constraint that was violated.
+        reason: String,
+    },
+    /// Repair exceeded the caller's full Frobenius distance budget.
+    #[error("Correlation repair distance {distance:?} exceeds max_distance {max_distance}")]
+    DistanceExceeded {
+        /// Displacement from the original input, absent if beyond binary64 range.
+        distance: Option<f64>,
+        /// Maximum allowed absolute Frobenius distance.
+        max_distance: f64,
     },
 }
 
 impl From<CorrelationError> for crate::Error {
-    /// Fold a correlation failure into the core taxonomy: iterative failures
-    /// become `InputError::SolverConvergenceFailed`, and everything else becomes
-    /// a validation error with the full message.
     fn from(error: CorrelationError) -> Self {
         match error {
-            CorrelationError::DidNotConverge { max_iter, tol } => {
-                crate::Error::Input(InputError::SolverConvergenceFailed {
-                    iterations: max_iter,
-                    residual: tol,
-                    last_x: f64::NAN,
-                    reason: error.to_string(),
-                })
+            CorrelationError::DidNotConverge { .. } | CorrelationError::Computation { .. } => {
+                crate::Error::Internal(error.to_string())
             }
-            CorrelationError::EigenDecompositionFailed => {
-                crate::Error::Input(InputError::SolverConvergenceFailed {
-                    iterations: 0,
-                    residual: f64::NAN,
-                    last_x: f64::NAN,
-                    reason: error.to_string(),
-                })
+            CorrelationError::InvalidSize { .. }
+            | CorrelationError::DiagonalNotOne { .. }
+            | CorrelationError::NotSymmetric { .. }
+            | CorrelationError::NotPositiveSemiDefinite { .. }
+            | CorrelationError::OutOfBounds { .. }
+            | CorrelationError::InvalidOptions { .. }
+            | CorrelationError::DistanceExceeded { .. } => {
+                crate::Error::Validation(error.to_string())
             }
-            other => crate::Error::Validation(other.to_string()),
         }
     }
 }
@@ -200,6 +178,15 @@ pub enum CholeskyError {
     #[error("Symmetric eigendecomposition failed: {reason}")]
     EigenDecompositionFailed {
         /// Numerical failure, including the affected output coordinate when known.
+        reason: String,
+    },
+    /// Invalid deflation or work budget.
+    #[error("Eigen epsilon must be finite in (0, 1) and max_iterations must be positive")]
+    InvalidEigenOptions,
+    /// An intermediate or output could not be represented.
+    #[error("Matrix computation failed: {reason}")]
+    Computation {
+        /// Operation or coordinate that failed.
         reason: String,
     },
     /// The caller supplied an invalid tolerance for pivoted factorization.
@@ -279,11 +266,13 @@ impl CholeskyError {
     #[must_use]
     pub const fn kind(&self) -> crate::ErrorKind {
         match self {
-            Self::InvalidPivotTolerance { .. }
+            Self::InvalidEigenOptions
+            | Self::InvalidPivotTolerance { .. }
             | Self::DimensionMismatch { .. }
             | Self::NonFiniteInput { .. }
             | Self::NotSymmetric { .. } => crate::ErrorKind::Validation,
-            Self::EigenDecompositionFailed { .. }
+            Self::Computation { .. }
+            | Self::EigenDecompositionFailed { .. }
             | Self::NotPositiveDefinite { .. }
             | Self::Singular { .. }
             | Self::NonFiniteOutput { .. } => crate::ErrorKind::Computation,
@@ -296,17 +285,32 @@ impl From<CholeskyError> for crate::Error {
     /// preserving [`crate::ErrorKind::Computation`] for numerical failures
     /// and [`crate::ErrorKind::Validation`] for input-contract violations.
     fn from(error: CholeskyError) -> Self {
-        match error {
-            CholeskyError::InvalidPivotTolerance { .. }
-            | CholeskyError::DimensionMismatch { .. }
-            | CholeskyError::NonFiniteInput { .. }
-            | CholeskyError::NotSymmetric { .. } => crate::Error::Validation(error.to_string()),
-            CholeskyError::EigenDecompositionFailed { .. }
-            | CholeskyError::NotPositiveDefinite { .. }
-            | CholeskyError::Singular { .. }
-            | CholeskyError::NonFiniteOutput { .. } => crate::Error::Internal(error.to_string()),
+        if error.kind() == crate::ErrorKind::Validation {
+            crate::Error::Validation(error.to_string())
+        } else {
+            crate::Error::Internal(error.to_string())
         }
     }
 }
 
-// ─── Pivoted correlation Cholesky ─────────────────────────────────────────────
+/// Allocate a square working buffer once size has been checked against input length.
+pub(super) fn zeros(len: usize) -> Result<Vec<f64>, CholeskyError> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(len)
+        .map_err(|err| CholeskyError::Computation {
+            reason: err.to_string(),
+        })?;
+    values.resize(len, 0.0);
+    Ok(values)
+}
+
+pub(super) fn checked_scale(value: f64, scaled: f64) -> Result<f64, CholeskyError> {
+    if !scaled.is_finite() || (scaled == 0.0 && value != 0.0) {
+        Err(CholeskyError::Computation {
+            reason: format!("cannot scale {value} to {scaled}"),
+        })
+    } else {
+        Ok(scaled)
+    }
+}

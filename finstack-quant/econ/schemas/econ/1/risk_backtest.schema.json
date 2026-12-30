@@ -71,27 +71,27 @@
       "breaches": 3,
       "conditional_coverage": {
         "df": 2,
-        "p_value": 0.0084466431881,
-        "statistic": 9.54797234477,
+        "p_value": 0.008446643188098568,
+        "statistic": 9.54797234477277,
         "unavailable": null
       },
-      "expected_breaches": 0.4,
+      "expected_breaches": 0.40000000000000036,
       "independence": {
         "df": 1,
-        "p_value": 0.199550990994,
-        "statistic": 1.6456575701,
+        "p_value": 0.1995509909936605,
+        "statistic": 1.6456575701010363,
         "unavailable": null
       },
       "joint_calibration": {
         "df": 2,
-        "p_value": 0.288619213844,
-        "statistic": 2.48529411765,
+        "p_value": 0.28861921384367883,
+        "statistic": 2.4852941176470584,
         "unavailable": null
       },
       "kupiec": {
         "df": 1,
-        "p_value": 0.00493715767154,
-        "statistic": 7.90231477467,
+        "p_value": 0.004937157671535001,
+        "statistic": 7.902314774671734,
         "unavailable": null
       },
       "mean_breach_actual": -0.05,

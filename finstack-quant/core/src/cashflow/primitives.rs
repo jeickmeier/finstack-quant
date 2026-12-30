@@ -429,7 +429,9 @@ pub struct CashFlowAccrual {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CashFlowAccrualWire {
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     start: Date,
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     end: Date,
     day_count: DayCount,
     #[serde(default)]
@@ -445,7 +447,7 @@ struct CashFlowAccrualWire {
 fn supplied_nominal_dates<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Vec<Date>>, D::Error> {
-    <Vec<Date> as serde::Deserialize>::deserialize(deserializer).map(Some)
+    crate::wire::DateWire::deserialize_dates(deserializer).map(Some)
 }
 
 impl TryFrom<CashFlowAccrualWire> for CashFlowAccrual {
@@ -836,6 +838,7 @@ pub struct SettlementSource {
     pub authority: crate::market_data::scalars::SeriesAuthority,
     /// Information cutoff for the observation set.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub cutoff: Date,
 }
 
@@ -889,10 +892,12 @@ struct CashFlowWire {
     settlement_source: Option<Box<SettlementSource>>,
     /// Payment date (or payment date for principal/fee, or reset date for `CFKind::Floating`).
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     date: Date,
     /// Optional index reset date (for floating coupons).
     #[serde(default)]
     #[schemars(with = "Option<crate::wire::DateWire>")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_optional")]
     reset_date: Option<Date>,
     /// Monetary amount including its currency.
     amount: Money,
@@ -926,6 +931,7 @@ struct CashFlowWire {
     /// are dated at it (record CORE-CONVENTIONS-015 #6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<crate::wire::DateWire>")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_optional")]
     principal_date: Option<Date>,
 }
 

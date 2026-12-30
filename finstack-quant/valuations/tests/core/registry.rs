@@ -199,11 +199,17 @@ impl Pricer for RichBondPricer {
             ))
             .with_explanation(finstack_quant_core::explain::ExplanationTrace::new(
                 "rich-pricer",
-            ));
-        result.meta.fx_policy_applied = Some("pricer-fx-policy".to_string());
-        result.meta.parallel = true;
-        result.meta.timestamp = Some(time::OffsetDateTime::UNIX_EPOCH);
-        result.meta.version = Some("model-version".to_string());
+                1000,
+            )?);
+        result
+            .meta
+            .set_fx_policy_applied("pricer-fx-policy".into())
+            .expect("valid policy");
+        result.meta.set_parallel(true).expect("known parallel");
+        result
+            .meta
+            .set_timestamp(time::OffsetDateTime::UNIX_EPOCH)
+            .expect("timestamp");
         Ok(result)
     }
 }
@@ -223,9 +229,8 @@ fn metric_attachment_preserves_the_model_result_envelope() {
         .register(RichBondPricer)
         .expect("unique test pricer registration");
     let mut cfg = FinstackConfig::default();
-    cfg.rounding
-        .output_scale
-        .set_scale(Currency::USD, 4)
+    cfg = cfg
+        .with_output_scale(Currency::USD, 4)
         .expect("valid decimal scale");
 
     let result = registry
@@ -252,19 +257,22 @@ fn metric_attachment_preserves_the_model_result_envelope() {
         result
             .explanation
             .as_ref()
-            .map(|trace| trace.trace_type.as_str()),
+            .map(|trace| trace.get_trace_type()),
         Some("rich-pricer")
     );
     assert_eq!(
-        result.meta.fx_policy_applied.as_deref(),
+        result.meta.get_fx_policy_applied(),
         Some("pricer-fx-policy")
     );
     assert_eq!(
-        result.meta.timestamp,
+        result.meta.get_timestamp(),
         Some(time::OffsetDateTime::UNIX_EPOCH)
     );
-    assert_eq!(result.meta.version.as_deref(), Some("model-version"));
-    assert_eq!(result.meta.rounding.output_scale(Currency::USD), 4);
+    assert_eq!(result.meta.get_version(), Some(env!("CARGO_PKG_VERSION")));
+    assert!(
+        result.meta.get_rounding_applied().is_none(),
+        "requested rounding alone does not establish application"
+    );
     check_discounting(&result);
     // The extra model measure is one 30/360 day of 4% annual interest.
     assert!((result.get_measures()["accrued"] - 0.11111111111111).abs() < 1e-12);
@@ -399,7 +407,7 @@ fn instrument_can_compose_custom_pricer_and_metric_registries() {
 }
 
 #[test]
-fn non_discounting_risk_only_metrics_preserve_config_metadata() {
+fn non_discounting_risk_only_does_not_stamp_unapplied_rounding() {
     use finstack_quant_core::config::FinstackConfig;
     use finstack_quant_core::currency::Currency;
     use time::macros::date;
@@ -419,9 +427,8 @@ fn non_discounting_risk_only_metrics_preserve_config_metadata() {
     let registry = STANDARD.pricers();
 
     let mut cfg = FinstackConfig::default();
-    cfg.rounding
-        .output_scale
-        .set_scale(Currency::USD, 4)
+    cfg = cfg
+        .with_output_scale(Currency::USD, 4)
         .expect("valid decimal scale");
 
     let result = registry
@@ -435,10 +442,9 @@ fn non_discounting_risk_only_metrics_preserve_config_metadata() {
         )
         .expect("hazard-rate pricing with config should succeed");
 
-    assert_eq!(
-        result.meta.rounding.output_scale(Currency::USD),
-        4,
-        "risk-only split path should preserve caller config metadata",
+    assert!(
+        result.meta.get_rounding_applied().is_none(),
+        "requested rounding alone does not establish application"
     );
 }
 
@@ -527,7 +533,7 @@ fn composite_reuses_leaf_results_only_within_one_request() {
 }
 
 #[test]
-fn fx_policy_propagates_from_curve_to_non_fx_instrument_result() {
+fn curve_policy_does_not_establish_applied_fx_for_non_fx_results() {
     use finstack_quant_core::dates::Date;
     use finstack_quant_core::market_data::context::MarketContext;
     use time::macros::date;
@@ -552,9 +558,9 @@ fn fx_policy_propagates_from_curve_to_non_fx_instrument_result() {
         .expect("registry price should succeed");
 
     assert_eq!(
-        result.meta.fx_policy_applied.as_deref(),
-        Some("xccy_basis::USD/EUR"),
-        "discount-curve fx_policy must propagate onto ResultsMeta"
+        result.meta.get_fx_policy_applied(),
+        None,
+        "a discount curve stamp is not evidence of an FX conversion"
     );
 }
 
@@ -587,12 +593,12 @@ fn fx_policy_pricer_stamp_takes_precedence_over_curve_stamp() {
         .expect("registry pricing should succeed");
 
     assert_eq!(
-        result.meta.fx_policy_applied.as_deref(),
+        result.meta.get_fx_policy_applied(),
         Some("pricer-fx-policy"),
-        "explicit pricer stamp must outrank curve-walking fallback"
+        "explicit pricer stamp must survive registry dispatch"
     );
     assert!(
-        result.meta.parallel,
+        result.meta.get_parallel() == Some(true),
         "pricer execution metadata must survive stamping"
     );
 }

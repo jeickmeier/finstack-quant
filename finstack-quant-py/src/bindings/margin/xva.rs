@@ -220,7 +220,7 @@ impl PyExposureProfile {
         let frame = frame.call_method1("set_index", ("times",))?;
         frame
             .getattr("attrs")?
-            .set_item("finstack_exposure", serde_to_py(py, &table.metadata)?)?;
+            .set_item("finstack_exposure", serde_to_py(py, table.get_metadata())?)?;
         Ok(frame)
     }
 }

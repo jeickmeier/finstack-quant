@@ -364,8 +364,7 @@ pub(super) fn validate_simm_correlations_psd(p: &SimmParams) -> Result<()> {
     }
     finstack_quant_core::math::linalg::validate_correlation_matrix(
         &p.commodity_inter_bucket_correlations,
-        n,
-    )
+        n, 1e-10)
     .map_err(|_| {
         Error::Validation(format!(
             "SIMM registry {:?}: commodity_inter_bucket_correlations is not a valid {n}x{n} correlation matrix (failed diagonal / range / symmetry / PSD check)",
@@ -412,7 +411,7 @@ where
             matrix[j * n + i] = rho;
         }
     }
-    finstack_quant_core::math::linalg::validate_correlation_matrix(&matrix, n).map_err(|_| {
+    finstack_quant_core::math::linalg::validate_correlation_matrix(&matrix, n, 1e-10).map_err(|_| {
         Error::Validation(format!(
             "SIMM registry {version:?}: {matrix_name} is not a valid correlation matrix (failed diagonal / range / symmetry / PSD check — see finstack_quant_core::math::linalg::validate_correlation_matrix)"
         ))

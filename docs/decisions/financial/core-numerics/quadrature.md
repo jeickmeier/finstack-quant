@@ -1,8 +1,8 @@
 # CORE-NUMERICS-04: Fixed and adaptive numerical integration
 
 - Decision status: **Accepted — complete quadrature package, 2026-11-07**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Evidence inspected; exact-rational examples, bounded Gaussian-table comparisons and semantic reviews passed; production qualification pending**. Simpson values/proxies, missed-feature and subnormal-budget examples passed; nine source tables/87 node-weight pairs passed symmetry/positivity/moment and NumPy 2.5.1 comparisons. Linked Rust/host tests were located or inspected, not run; these checks do not certify accepted callback/work-limit contracts or true error bounds.
+- Implementation status: **Reviewed 2026-12-30**. The fixed Gaussian rules use independently evaluated roots and weights. Tests check moments, zero-width intervals and early callback failures. [Implementation and checks](../../../../finstack-quant/core/tests/math/integration.rs).
+- Validation status at the November audit: **Evidence inspected; exact-rational examples, bounded Gaussian-table comparisons and semantic reviews passed**. Simpson values/proxies, missed-feature and subnormal-budget examples passed; nine source tables/87 node-weight pairs passed symmetry/positivity/moment and NumPy 2.5.1 comparisons. Linked Rust/host tests were located or inspected, not run; these checks do not certify accepted callback/work-limit contracts or true error bounds.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -16,9 +16,7 @@ pricing acceptance or a domain-wide error certificate.
 
 ## Accepted decision: checked quadrature, budgets and measures
 
-Accepted on **2026-11-07** after whole-record review. Runtime, caller/host
-reconciliation and independent numerical/table qualification remain pending;
-observed source behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Retain explicit fixed families and supported Gaussian orders.** Keep
    composite Simpson; scalar and paired adaptive Simpson; Gauss-Legendre order
@@ -253,7 +251,7 @@ The supported families are explicit alternatives. Higher-order/dynamic Gaussian 
 
 ## Evidence
 
-- [Implementation and tables](../../../../finstack-quant/core/src/math/integration.rs)
+- [Implementation and tables](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/math/integration.rs)
   includes adaptive_simpson_pair as well as scalar rules; the original record
   omitted that paired API. Fixed Simpson/Legendre can currently return nonfinite
   successful values; Hermite normalizes after a raw weighted sum. Midpoint/count/
@@ -268,7 +266,7 @@ The supported families are explicit alternatives. Higher-order/dynamic Gaussian 
   returning; this is a fallibility reconciliation need, not a demonstrated wrong PV.
   [Forward-curve period averaging](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/curve.rs)
   consumes Simpson and the accepted fallible interpolation contract.
-  [Heston strip batching](../../../../finstack-quant/models/src/closed_form/heston/strip_pricer.rs)
+  [Heston strip batching](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/closed_form/heston/strip_pricer.rs)
   uses reusable Legendre grids; retain that legitimate batch interface.
 - Existing [parity contract](../../../../finstack-quant-py/parity_contract.toml)
   keeps numerical integration Rust-only. Actual model/credit/curve consumers need
@@ -306,9 +304,4 @@ found no material issue.
 
 Production Rust/host/model tests were located or inspected, not executed. Original
 table provenance, numerical extremes, accepted callback/work-limit behavior and financial
-caller qualification remain pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).
+caller qualification were outside the November review.

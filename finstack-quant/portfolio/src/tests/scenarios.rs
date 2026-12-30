@@ -64,10 +64,8 @@ fn test_apply_scenario_basic() {
     };
 
     let mut config = FinstackConfig::default();
-    config
-        .rounding
-        .output_scale
-        .set_scale(Currency::USD, 4)
+    config = config
+        .with_output_scale(Currency::USD, 4)
         .expect("valid decimal scale");
     let result = apply_scenario(&portfolio, &scenario, &market, &config, None);
     assert!(result.is_ok());
@@ -85,9 +83,9 @@ fn test_apply_scenario_basic() {
             .report
             .meta
             .as_ref()
-            .map(|meta| meta.rounding.output_scale(Currency::USD)),
-        Some(4),
-        "scenario provenance must use the caller's active configuration"
+            .map(|meta| meta.get_rounding_applied()),
+        Some(None),
+        "scenario requests do not establish applied rounding"
     );
 }
 

@@ -402,15 +402,17 @@ impl CapitalStructureSummary {
     /// `undrawn_capacity`, and `utilization`. Reporting amounts are in
     /// [`currency`](Self::currency). The columns remain when there are no
     /// tranches.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let rows = &self.tranches;
         let nullable = |f: fn(&CapitalStructureTranche) -> Option<f64>| {
             TableColumnData::NullableFloat64(rows.iter().map(f).collect())
         };
-        TableEnvelope {
-            row_count: rows.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "id",
                     TableColumnData::String(rows.iter().map(|t| t.id.clone()).collect()),
@@ -503,8 +505,8 @@ impl CapitalStructureSummary {
                 ),
                 TableColumn::new("utilization", nullable(|t| t.utilization)),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

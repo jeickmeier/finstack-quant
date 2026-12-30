@@ -6,7 +6,8 @@
 //! under `models.correlation`.
 
 use crate::utils::input::{
-    from_js_json, js_f64, js_opt_f64, js_opt_uint, js_string, js_uint, opt_from_js_json,
+    from_js_json, has_exact_fields, invalid_type, is_plain_object, js_f64, js_object_prop,
+    js_string, js_uint, opt_from_js_json,
 };
 use crate::utils::to_js_err;
 use finstack_quant_core::math::linalg;
@@ -70,26 +71,22 @@ checked_inputs! {
     fn portfolio_loss_config(input: PortfolioLossConfig => "generated.models.PortfolioLossConfig | string") -> "generated.models.PortfolioLossConfig" as portfolioLossConfig;
 }
 
-/// Fréchet-Hoeffding correlation bounds for two Bernoulli marginals.
-///
-/// Returns `[rho_min, rho_max]`.
-/// @param p1 - First marginal default probability from 0 through 1.
-/// @param p2 - Second marginal default probability from 0 through 1.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if either marginal probability is non-finite
-/// or outside `[0, 1]`.
-/// @returns `[rho_min, rho_max]` Fréchet-Hoeffding bounds for the two Bernoulli marginals.
-#[wasm_bindgen(js_name = correlationBounds)]
+/// Rounded Fréchet-Hoeffding correlation bounds for two Bernoulli marginals.
+/// A rounded endpoint can lie outside the exact feasible interval.
+/// @param p1 - First marginal probability from 0 through 1.
+/// @param p2 - Second marginal probability from 0 through 1.
+/// @returns A Float64Array containing lower and upper bounds, or null if either marginal is deterministic.
+/// @throws FinstackError for nonfinite or out-of-range probabilities or a numerical failure. Throws TypeError for non-numeric inputs.
+#[wasm_bindgen(js_name = correlationBounds, unchecked_return_type = "Float64Array | null")]
 pub fn correlation_bounds(
     #[wasm_bindgen(unchecked_param_type = "number")] p1: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] p2: JsValue,
-) -> Result<Box<[f64]>, JsValue> {
-    let p1 = js_f64(&p1, "p1")?;
-    let p2 = js_f64(&p2, "p2")?;
-    let (lo, hi) = probability::correlation_bounds(p1, p2).map_err(to_js_err)?;
-    Ok(Box::new([lo, hi]))
+) -> Result<JsValue, JsValue> {
+    let bounds = probability::correlation_bounds(js_f64(&p1, "p1")?, js_f64(&p2, "p2")?)
+        .map_err(to_js_err)?;
+    Ok(bounds.map_or(JsValue::NULL, |(lo, hi)| {
+        js_sys::Float64Array::from([lo, hi].as_slice()).into()
+    }))
 }
 
 /// Validate a flat row-major correlation matrix.
@@ -108,55 +105,67 @@ pub fn correlation_bounds(
 /// positive semidefinite.
 /// @param matrix - Correlation coefficients as `n * n` flat row-major entries or `n` rows of `n`; unit diagonal, off-diagonals in `[-1, 1]`.
 /// @param n - Finite non-negative integer square-matrix dimension no greater than `4294967295`; `matrix` must contain exactly `n * n` entries, and an empty matrix uses zero.
+/// @param pivotTolerance - Finite PSD pivot cutoff in [0,1), relative to the unit diagonal.
 #[wasm_bindgen(js_name = validateCorrelationMatrix)]
 pub fn validate_correlation_matrix(
     #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericArray[]")] matrix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] n: JsValue,
+    #[wasm_bindgen(js_name = "pivotTolerance", unchecked_param_type = "number")]
+    pivot_tolerance: JsValue,
 ) -> Result<(), JsValue> {
     let n: usize = js_uint(&n, "n")?;
-    let matrix: &[f64] = &crate::utils::input::js_square_matrix(&matrix, n, "matrix")?;
-    linalg::validate_correlation_matrix(matrix, n).map_err(to_js_err)
+    let matrix = crate::utils::input::js_square_matrix(&matrix, n, "matrix")?;
+    linalg::validate_correlation_matrix(&matrix, n, js_f64(&pivot_tolerance, "pivotTolerance")?)
+        .map_err(to_js_err)
 }
 
-/// Nearest correlation matrix (Higham 2002).
-///
-/// Given a flat row-major `n*n` matrix that is approximately a correlation
-/// matrix but fails Cholesky by a small margin, returns the nearest valid
-/// correlation matrix (symmetric, unit diagonal, PSD) in Frobenius norm.
-/// Gross input violations raise rather than being silently reshaped.
-///
-/// # Errors
-///
-/// Throws a `TypeError` if `n` or `maxIter` is non-finite, fractional,
-/// negative, or exceeds the WebAssembly `usize` range; a `validation` error
-/// if `n * n` overflows, the flat length is not `n * n` or the input has a
-/// gross diagonal or symmetry violation; and a `computation` error if the
-/// projection does not converge within `maxIter` iterations at `tol`.
-/// @param matrix - Near-correlation matrix to project onto the correlation set, as `n * n` flat row-major entries or `n` rows of `n`.
-/// @param n - Non-negative integer square-matrix dimension; `matrix` must contain exactly `n * n` entries, and an empty matrix uses zero.
-/// @param maxIter - Optional non-negative integer limit on Higham projection iterations; omitted uses Rust `NearestCorrelationOpts::default()` (200).
-/// @param tol - Optional positive convergence tolerance for the projection; omitted uses Rust `NearestCorrelationOpts::default()` (`1e-10`).
-/// @returns Nearest valid correlation matrix as `n` rows of `n` entries.
+/// Explicit Higham projection of a finite square matrix onto the correlation set.
+/// @param matrix - Dimensionless entries as a flat row-major buffer or nested rows. Both halves and all diagonal changes count toward distance.
+/// @param n - Nonnegative integer row and column count, zero for the empty matrix.
+/// @param options - Required relative stopping tolerance and eigenEpsilon in (0,1), positive integer maxIterations and eigenMaxIterations, pivotTolerance in [0,1) and finite nonnegative absolute Frobenius maxDistance.
+/// @returns The admitted unit-diagonal iterate as nested rows. A positive pivot tolerance can admit small negative directions.
+/// @throws TypeError for malformed controls or dimension. Validation errors cover domain and displacement refusals. Computation errors cover numerical failure and exhaustion.
 #[wasm_bindgen(js_name = nearestCorrelation, unchecked_return_type = "number[][]")]
 pub fn nearest_correlation(
     #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericArray[]")] matrix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] n: JsValue,
-    #[wasm_bindgen(js_name = "maxIter", unchecked_optional_param_type = "number")] max_iter: Option<
-        JsValue,
-    >,
-    #[wasm_bindgen(unchecked_optional_param_type = "number")] tol: Option<JsValue>,
+    #[wasm_bindgen(
+        unchecked_param_type = "{ tolerance: number; maxIterations: number; eigenEpsilon: number; eigenMaxIterations: number; pivotTolerance: number; maxDistance: number }"
+    )]
+    options: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let tol = js_opt_f64(tol.as_ref(), "tol")?;
     let n: usize = js_uint(&n, "n")?;
     let matrix = crate::utils::input::js_square_matrix(&matrix, n, "matrix")?;
-    let max_iter: Option<usize> = js_opt_uint(max_iter.as_ref(), "maxIter")?;
-    // Single source of truth for the defaults: the Rust
-    // `NearestCorrelationOpts::default()` (max_iter = 200, tol = 1e-10).
-    let defaults = linalg::NearestCorrelationOpts::default();
-    let opts = linalg::NearestCorrelationOpts {
-        max_iter: max_iter.unwrap_or(defaults.max_iter),
-        tol: tol.unwrap_or(defaults.tol),
-    };
+    if !is_plain_object(&options) {
+        return Err(invalid_type(
+            "options",
+            "expected a projection controls object",
+        ));
+    }
+    let fields = [
+        "tolerance",
+        "maxIterations",
+        "eigenEpsilon",
+        "eigenMaxIterations",
+        "pivotTolerance",
+        "maxDistance",
+    ];
+    if !has_exact_fields(&options, &fields)? {
+        return Err(invalid_type(
+            "options",
+            "expected exactly six canonical projection controls",
+        ));
+    }
+    let field = |key: &str| js_object_prop(options.unchecked_ref(), key);
+    let opts = linalg::NearestCorrelationOpts::new(
+        js_f64(&field("tolerance")?, "tolerance")?,
+        js_uint(&field("maxIterations")?, "maxIterations")?,
+        js_f64(&field("eigenEpsilon")?, "eigenEpsilon")?,
+        js_uint(&field("eigenMaxIterations")?, "eigenMaxIterations")?,
+        js_f64(&field("pivotTolerance")?, "pivotTolerance")?,
+        js_f64(&field("maxDistance")?, "maxDistance")?,
+    )
+    .map_err(to_js_err)?;
     let flat = linalg::nearest_correlation(&matrix, n, opts).map_err(to_js_err)?;
     crate::utils::to_js_value(&linalg::unflatten_square(&flat, n).map_err(to_js_err)?)
 }
@@ -263,17 +272,15 @@ impl JsPortfolioLossResult {
     }
 }
 
-/// Two correlated Bernoulli default indicators with exact joint probabilities.
-///
-/// The requested correlation must satisfy the Fréchet-Hoeffding bounds of the
-/// two marginals; `correlation` reports the value actually achieved.
+/// Two Bernoulli events with a validated joint law.
+/// The Pearson coefficient is undefined for a deterministic marginal.
 ///
 /// @example
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
 /// const pair = new models.correlation.CorrelatedBernoulli(0.1, 0.2, 0.3);
-/// console.log(pair.jointP11, pair.jointProbabilities(), pair.sampleFromUniform(0.5));
+/// console.log(pair.getP11(), pair.getJoint(), pair.sample(0.5));
 /// pair.free();
 /// ```
 #[wasm_bindgen(js_name = CorrelatedBernoulli)]
@@ -281,87 +288,125 @@ pub struct JsCorrelatedBernoulli {
     pub(crate) inner: CorrelatedBernoulli,
 }
 
-wasm_getters!(JsCorrelatedBernoulli, CorrelatedBernoulli |s| {
-    /// First marginal probability.
-    p1 -> f64 = s.inner.p1();
-    /// Second marginal probability.
-    p2 -> f64 = s.inner.p2();
-    /// Feasible correlation supplied at construction.
-    correlation -> f64 = s.inner.correlation();
-    /// Probability that both variables equal one.
-    joint_p11 as jointP11 -> f64 = s.inner.joint_p11();
-    /// Probability that the first is one and the second zero.
-    joint_p10 as jointP10 -> f64 = s.inner.joint_p10();
-    /// Probability that the first is zero and the second one.
-    joint_p01 as jointP01 -> f64 = s.inner.joint_p01();
-    /// Probability that both variables equal zero.
-    joint_p00 as jointP00 -> f64 = s.inner.joint_p00();
-});
-
 #[wasm_bindgen(js_class = CorrelatedBernoulli)]
 impl JsCorrelatedBernoulli {
-    /// Joint distribution of two Bernoulli variables with a target correlation.
+    /// Construct a two-event law without projecting infeasible correlations.
     /// @param p1 - First marginal probability from 0 through 1.
     /// @param p2 - Second marginal probability from 0 through 1.
-    /// @param correlation - Finite correlation within the attainable Fréchet-Hoeffding range for these marginals.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if a probability is outside `[0, 1]` or the
-    /// correlation is non-finite or outside `[-1, 1]`.
+    /// @param correlation - Feasible Pearson coefficient for two interior marginals. Pass null exactly when a marginal is zero or one.
+    /// @throws FinstackError for invalid marginals, missing or infeasible correlation or numerical failure. Throws TypeError for omitted or non-numeric arguments other than explicit null correlation.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "number")] p1: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] p2: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] correlation: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | null")] correlation: JsValue,
     ) -> Result<JsCorrelatedBernoulli, JsValue> {
         CorrelatedBernoulli::new(
             js_f64(&p1, "p1")?,
             js_f64(&p2, "p2")?,
-            js_f64(&correlation, "correlation")?,
+            if correlation.is_null() {
+                None
+            } else {
+                Some(js_f64(&correlation, "correlation")?)
+            },
         )
         .map(|inner| Self { inner })
         .map_err(to_js_err)
     }
 
-    /// The four joint probabilities.
-    /// @returns `[p11, p10, p01, p00]`, summing to one.
-    #[wasm_bindgen(js_name = jointProbabilities)]
-    pub fn joint_probabilities(&self) -> Box<[f64]> {
-        let (p11, p10, p01, p00) = self.inner.joint_probabilities();
+    /// Read the admitted Pearson coefficient.
+    /// @returns The supplied coefficient or null if either marginal is deterministic.
+    #[wasm_bindgen(js_name = getCorrelation, unchecked_return_type = "number | null")]
+    pub fn get_correlation(&self) -> JsValue {
+        self.inner
+            .get_correlation()
+            .map_or(JsValue::NULL, JsValue::from_f64)
+    }
+
+    /// Read the probability of the first event.
+    /// @returns The probability of the first event in [0, 1].
+    #[wasm_bindgen(js_name = getP1)]
+    pub fn get_p1(&self) -> f64 {
+        self.inner.get_p1()
+    }
+
+    /// Read the probability of the second event.
+    /// @returns The probability of the second event in [0, 1].
+    #[wasm_bindgen(js_name = getP2)]
+    pub fn get_p2(&self) -> f64 {
+        self.inner.get_p2()
+    }
+
+    /// Read the probability of both events.
+    /// @returns The probability of both events in [0, 1].
+    #[wasm_bindgen(js_name = getP11)]
+    pub fn get_p11(&self) -> f64 {
+        self.inner.get_p11()
+    }
+
+    /// Read the probability of only the first event.
+    /// @returns The probability of only the first event in [0, 1].
+    #[wasm_bindgen(js_name = getP10)]
+    pub fn get_p10(&self) -> f64 {
+        self.inner.get_p10()
+    }
+
+    /// Read the probability of only the second event.
+    /// @returns The probability of only the second event in [0, 1].
+    #[wasm_bindgen(js_name = getP01)]
+    pub fn get_p01(&self) -> f64 {
+        self.inner.get_p01()
+    }
+
+    /// Read the probability of neither event.
+    /// @returns The probability of neither event in [0, 1].
+    #[wasm_bindgen(js_name = getP00)]
+    pub fn get_p00(&self) -> f64 {
+        self.inner.get_p00()
+    }
+
+    /// Read the four individually rounded joint probabilities.
+    /// @returns A Float64Array of masses in order 11, 10, 01, 00.
+    #[wasm_bindgen(js_name = getJoint)]
+    pub fn get_joint(&self) -> Box<[f64]> {
+        let (p11, p10, p01, p00) = self.inner.get_joint();
         Box::new([p11, p10, p01, p00])
     }
 
-    /// Probability that the second variable is one given the first is one.
-    /// @returns The conditional probability `P(X2 = 1 | X1 = 1)`.
-    #[wasm_bindgen(js_name = conditionalP2GivenX1)]
-    pub fn conditional_p2_given_x1(&self) -> f64 {
-        self.inner.conditional_p2_given_x1()
+    /// Read the conditional probability of event 2 given event 1.
+    /// @returns The conditional probability or null if event 1 has zero probability.
+    /// @throws FinstackError if the probability cannot be represented.
+    #[wasm_bindgen(js_name = getP2GivenX1, unchecked_return_type = "number | null")]
+    pub fn get_p2_given_x1(&self) -> Result<JsValue, JsValue> {
+        Ok(self
+            .inner
+            .get_p2_given_x1()
+            .map_err(to_js_err)?
+            .map_or(JsValue::NULL, JsValue::from_f64))
     }
 
-    /// Probability that the first variable is one given the second is one.
-    /// @returns The conditional probability `P(X1 = 1 | X2 = 1)`.
-    #[wasm_bindgen(js_name = conditionalP1GivenX2)]
-    pub fn conditional_p1_given_x2(&self) -> f64 {
-        self.inner.conditional_p1_given_x2()
+    /// Read the conditional probability of event 1 given event 2.
+    /// @returns The conditional probability or null if event 2 has zero probability.
+    /// @throws FinstackError if the probability cannot be represented.
+    #[wasm_bindgen(js_name = getP1GivenX2, unchecked_return_type = "number | null")]
+    pub fn get_p1_given_x2(&self) -> Result<JsValue, JsValue> {
+        Ok(self
+            .inner
+            .get_p1_given_x2()
+            .map_err(to_js_err)?
+            .map_or(JsValue::NULL, JsValue::from_f64))
     }
 
-    /// Map one uniform draw to a joint outcome.
-    /// @param u - Uniform draw from 0 through 1.
-    /// @returns A `Uint8Array` `[x1, x2]` with each entry 0 or 1.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if `u` is non-finite or outside `[0, 1]`.
-    #[wasm_bindgen(js_name = sampleFromUniform)]
-    pub fn sample_from_uniform(
+    /// Map one uniform variate to an outcome in order 11, 10, 01, 00.
+    /// @param u - Finite draw in [0, 1). Supply independent uniforms for independent draws.
+    /// @returns A Uint8Array containing the first and second indicators. Equality selects the next nonempty interval.
+    /// @throws FinstackError if the draw is nonfinite or outside [0, 1). Throws TypeError for non-numeric inputs.
+    #[wasm_bindgen(js_name = sample)]
+    pub fn sample(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] u: JsValue,
     ) -> Result<Box<[u8]>, JsValue> {
-        let (x1, x2) = self
-            .inner
-            .sample_from_uniform(js_f64(&u, "u")?)
-            .map_err(to_js_err)?;
+        let (x1, x2) = self.inner.sample(js_f64(&u, "u")?).map_err(to_js_err)?;
         Ok(Box::new([x1, x2]))
     }
 }
@@ -377,11 +422,11 @@ pub fn max_portfolio_loss_paths() -> usize {
 /// Pivoted Cholesky factor of a symmetric covariance or correlation matrix.
 /// @param matrix - Symmetric matrix in the variables’ covariance units, as `n * n` flat row-major entries or `n` rows of `n`.
 /// @param n - Nonnegative square-matrix dimension. An empty matrix has dimension zero.
-/// @param pivotTolerance - Finite relative cutoff in [0, 1), scaled by the largest diagonal. Zero attempts every positive pivot and accepts a roundoff-sized residual if further factorization fails.
+/// @param pivotTolerance - Finite relative cutoff in [0, 1), scaled by the largest diagonal. Zero attempts every positive pivot and requires an exactly zero stopped residual.
 /// @returns The factor `F` as `n` rows of `n` entries in original variable order. Use a full matrix product to apply it. Its product with its transpose reconstructs the input to the accuracy of the chosen cutoff and floating-point arithmetic.
 /// @throws A validation error for invalid dimensions, tolerance, symmetry, or nonfinite input, or a computation error if the numerical factorization fails.
-#[wasm_bindgen(js_name = choleskyCorrelation, unchecked_return_type = "number[][]")]
-pub fn cholesky_correlation(
+#[wasm_bindgen(js_name = choleskyPsd, unchecked_return_type = "number[][]")]
+pub fn cholesky_psd(
     #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericArray[]")] matrix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] n: JsValue,
     #[wasm_bindgen(js_name = "pivotTolerance", unchecked_param_type = "number")]
@@ -390,11 +435,10 @@ pub fn cholesky_correlation(
     let n: usize = js_uint(&n, "n")?;
     let matrix = crate::utils::input::js_square_matrix(&matrix, n, "matrix")?;
     let pivot_tolerance = js_f64(&pivot_tolerance, "pivotTolerance")?;
-    let factor =
-        finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n, pivot_tolerance)
-            .map_err(|e| to_js_err(corr::Error::from(e)))?;
+    let factor = finstack_quant_core::math::linalg::cholesky_psd(&matrix, n, pivot_tolerance)
+        .map_err(|e| to_js_err(corr::Error::from(e)))?;
     crate::utils::to_js_value(
-        &finstack_quant_core::math::linalg::unflatten_square(factor.factor_matrix(), n)
+        &finstack_quant_core::math::linalg::unflatten_square(factor.get_factor(), n)
             .map_err(to_js_err)?,
     )
 }

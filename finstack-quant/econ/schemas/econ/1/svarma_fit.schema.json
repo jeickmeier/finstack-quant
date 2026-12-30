@@ -199,7 +199,7 @@
             ]
           ],
           "iterations": 0,
-          "log_likelihood": -6.53160546494,
+          "log_likelihood": -6.531605464936932,
           "ma": [
             [
               [
@@ -207,7 +207,7 @@
               ]
             ]
           ],
-          "objective": 1.08860091082,
+          "objective": 1.088600910822822,
           "regime": "fundamental",
           "shocks": [
             [
@@ -262,7 +262,7 @@
             ]
           ],
           "iterations": 0,
-          "log_likelihood": -6.65539456142,
+          "log_likelihood": -6.6553945614208025,
           "ma": [
             [
               [
@@ -270,7 +270,7 @@
               ]
             ]
           ],
-          "objective": 1.1092324269,
+          "objective": 1.109232426903467,
           "regime": "non_fundamental",
           "shocks": [
             [
@@ -289,7 +289,7 @@
               -1.0
             ],
             [
-              0.0
+              -0.0
             ]
           ],
           "unstable": 1

@@ -697,8 +697,8 @@ impl JsMertonModel {
     /// @param numPaths - Number of paths to simulate; a safe non-negative integer.
     /// @param numSteps - Number of time steps per path; at least 1.
     /// @param horizon - Simulation horizon in years; positive and finite.
-    /// @param seed - Seed for reproducible draws, as a safe integer or a decimal string; the Rust generator (PCG64) gives equal paths for equal seeds in every host.
-    /// @param antithetic - When `true`, use antithetic variates for variance reduction.
+    /// @param seed - Unsigned 64-bit PCG64 seed as a safe integer or decimal string. Replay requires the same model, arguments, generator and numerical build.
+    /// @param antithetic - When `true`, pair successive paths and share their jump marks. An unpaired path draws only its own marks.
     /// @returns The simulated paths. Zero intensity or identically zero log marks reproduce seeded GBM paths.
     ///
     /// # Errors
@@ -706,6 +706,7 @@ impl JsMertonModel {
     /// Throws a `TypeError` if a count is not a safe integer, and a
     /// `validation` error if `numSteps` is zero, `horizon` is not positive and
     /// finite, time knots coincide, storage exceeds 512,000,000 bytes, or log drift or positive path values are unrepresentable.
+    /// An unresolved Poisson jump count throws a `computation` error.
     #[wasm_bindgen(js_name = simulatePaths)]
     pub fn simulate_paths(
         &self,

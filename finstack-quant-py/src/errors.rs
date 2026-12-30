@@ -297,39 +297,45 @@ pub fn portfolio_to_py(e: finstack_quant_portfolio::Error) -> PyErr {
 ///
 /// Every [`finstack_quant_core::contract::ContractError`] variant maps without
 /// message inspection. The ``report`` attribute defaults to ``None`` on the
-/// exception class. Report failures replace it with a list of diagnostics.
+/// exception class. Report failures carry the full bounded report, including omitted-error status.
 pub fn contract_to_py(
     py: Python<'_>,
     error: finstack_quant_core::contract::ContractError,
 ) -> PyErr {
     use finstack_quant_core::contract::ContractError;
 
-    match error {
+    let code = error.code();
+    let exception = match error {
         ContractError::UnsupportedVersion { .. } => {
-            UnsupportedContractVersionError::new_err(error.to_string())
+            UnsupportedContractVersionError::new_err(format_chain(&error))
         }
         ContractError::MissingVersion { .. } => {
-            MissingContractVersionError::new_err(error.to_string())
+            MissingContractVersionError::new_err(format_chain(&error))
         }
         ContractError::MalformedSchema { .. } => {
-            MalformedContractSchemaError::new_err(error.to_string())
+            MalformedContractSchemaError::new_err(format_chain(&error))
         }
         ContractError::LimitExceeded { .. } => {
-            ContractLimitExceededError::new_err(error.to_string())
+            ContractLimitExceededError::new_err(format_chain(&error))
         }
         ContractError::Report(report) => contract_report_to_py(py, &report),
         ContractError::Core(core) => core_to_py(core),
-        other => ContractValidationError::new_err(other.to_string()),
+        other => kind_to_py(other.kind(), format_chain(&other)),
+    };
+    if let Some(code) = code
+        && let Err(err) = exception.value(py).setattr("code", code)
+    {
+        return err;
     }
+    exception
 }
 
 /// Convert a portfolio materialization failure without parsing its message.
 pub fn materialization_to_py(py: Python<'_>, error: finstack_quant_portfolio::Error) -> PyErr {
     match error {
-        finstack_quant_portfolio::Error::MaterializationFailed(report) => contract_to_py(
-            py,
-            finstack_quant_core::contract::ContractError::Report(report),
-        ),
+        finstack_quant_portfolio::Error::MaterializationFailed(report) => {
+            contract_to_py(py, report.into_error())
+        }
         error @ finstack_quant_portfolio::Error::ContractLimitExceeded { .. } => {
             ContractLimitExceededError::new_err(error.to_string())
         }
@@ -343,7 +349,7 @@ fn contract_report_to_py(
     report: &finstack_quant_core::contract::ValidationReport,
 ) -> PyErr {
     let error = ContractValidationError::new_err(report.summary());
-    match diagnostics_to_py(py, report) {
+    match crate::bindings::json_bridge::serde_to_py(py, report) {
         Ok(diagnostics) => {
             if let Err(setattr_error) = error.value(py).setattr("report", diagnostics) {
                 return runtime_error(format!(
@@ -364,7 +370,7 @@ pub(crate) fn diagnostics_to_py(
     py: Python<'_>,
     report: &finstack_quant_core::contract::ValidationReport,
 ) -> PyResult<Py<PyAny>> {
-    crate::bindings::json_bridge::serde_to_py(py, &report.diagnostics).map(Bound::unbind)
+    crate::bindings::json_bridge::serde_to_py(py, &report.get_diagnostics()).map(Bound::unbind)
 }
 
 /// Convert a `finstack_quant_statements::Error` into a Python exception by its

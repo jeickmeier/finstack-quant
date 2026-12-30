@@ -615,8 +615,8 @@ pub fn rate_quote_dv01_series(
 ) -> finstack_quant_core::Result<Vec<(String, f64)>> {
     let execution = recipe
         .execution
-        .as_ref()
-        .filter(|execution| execution.accepted && !execution.bindings.is_empty())
+        .fit()
+        .filter(|execution| execution.outcome.accepted && !execution.bindings.is_empty())
         .ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(
                 "bucketed DV01 requires an accepted quote replay for {curve_id}"

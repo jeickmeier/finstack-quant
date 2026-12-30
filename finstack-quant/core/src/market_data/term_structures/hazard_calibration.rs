@@ -1,8 +1,19 @@
 //! Serializable, lossless hazard-curve calibration replay data.
 
+use super::CalibrationOutcome;
 use crate::dates::Date;
 use serde::Deserialize;
 use std::cmp::Ordering;
+
+/// Provenance of a hazard curve's CDS bindings.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum HazardCalibrationOrigin {
+    /// Transcribed quotes, with no claim that the source was calibrated to them.
+    Benchmark,
+    /// Historical fit evidence, requalified on every distinct source request.
+    Fit(Box<CalibrationOutcome>),
+}
 
 /// One atomic quote binding retained for hazard calibration replay.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -12,6 +23,7 @@ pub struct HazardCalibrationInput {
     pub quote: serde_json::Value,
     /// Contractual pillar date resolved from the quote and CDS conventions.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub pillar_date: Date,
     /// Frozen year-fraction pillar time used by the original solve.
     pub pillar_time: f64,
@@ -29,6 +41,8 @@ pub struct HazardCalibrationInput {
 #[derive(schemars::JsonSchema)]
 #[schemars(!try_from, deny_unknown_fields)]
 pub struct HazardCalibrationRecipe {
+    /// Origin of the stored quotes and any recorded fit evidence.
+    execution: HazardCalibrationOrigin,
     /// Exact serialized `HazardCurveParams` used for the original solve.
     hazard_params: serde_json::Value,
     /// Original par-spread, conventional quoted-spread or upfront inputs.
@@ -42,6 +56,7 @@ pub struct HazardCalibrationRecipe {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawHazardCalibrationRecipe {
+    execution: HazardCalibrationOrigin,
     hazard_params: serde_json::Value,
     calibration_inputs: Vec<HazardCalibrationInput>,
     spread_risk_inputs: Vec<HazardCalibrationInput>,
@@ -53,6 +68,7 @@ impl TryFrom<RawHazardCalibrationRecipe> for HazardCalibrationRecipe {
 
     fn try_from(raw: RawHazardCalibrationRecipe) -> crate::Result<Self> {
         Self::new(
+            raw.execution,
             raw.hazard_params,
             raw.calibration_inputs,
             raw.spread_risk_inputs,
@@ -66,6 +82,7 @@ impl HazardCalibrationRecipe {
     ///
     /// # Arguments
     ///
+    /// * `execution` - Original fit outcome or explicitly transcribed observations.
     /// * `hazard_params` - Exact serialized hazard-curve calibration parameters.
     /// * `calibration_inputs` - Original par-spread, conventional quoted-spread or upfront quote bindings.
     /// * `spread_risk_inputs` - Par-spread quote bindings used for spread shocks.
@@ -76,26 +93,33 @@ impl HazardCalibrationRecipe {
     /// Returns a validation error when replay inputs are empty, malformed,
     /// unordered, or inconsistent across calibration and spread-risk views.
     pub fn new(
+        execution: HazardCalibrationOrigin,
         hazard_params: serde_json::Value,
         calibration_inputs: Vec<HazardCalibrationInput>,
         spread_risk_inputs: Vec<HazardCalibrationInput>,
         calibration_config: serde_json::Value,
     ) -> crate::Result<Self> {
-        let mut recipe = Self {
+        let recipe = Self {
+            execution,
             hazard_params,
             calibration_inputs,
             spread_risk_inputs,
             calibration_config,
         };
-        recipe.sort_inputs();
         recipe.validate()?;
         Ok(recipe)
     }
 
-    /// Exact serialized `HazardCurveParams` used for the original solve.
+    /// Exact serialized hazard-curve parameters used for the original solve.
     #[inline]
     pub fn hazard_params(&self) -> &serde_json::Value {
         &self.hazard_params
+    }
+
+    /// Original fit status and output binding, independent of the current evaluator.
+    #[must_use]
+    pub fn execution(&self) -> &HazardCalibrationOrigin {
+        &self.execution
     }
 
     /// Original par-spread, conventional quoted-spread or upfront inputs.
@@ -161,21 +185,16 @@ impl HazardCalibrationRecipe {
                 }
             }
         }
+        if !self.hazard_params.is_object() || !self.calibration_config.is_object() {
+            return Err(crate::Error::Validation(
+                "hazard replay requires parameter and policy objects".into(),
+            ));
+        }
+        if let HazardCalibrationOrigin::Fit(outcome) = &self.execution {
+            outcome.validate(seen.into_iter())?;
+        }
         Ok(())
     }
-
-    fn sort_inputs(&mut self) {
-        self.calibration_inputs.sort_by(compare_inputs);
-        self.spread_risk_inputs.sort_by(compare_inputs);
-    }
-}
-
-fn compare_inputs(left: &HazardCalibrationInput, right: &HazardCalibrationInput) -> Ordering {
-    left.pillar_time
-        .total_cmp(&right.pillar_time)
-        .then_with(|| left.pillar_date.cmp(&right.pillar_date))
-        .then_with(|| quote_id(&left.quote).cmp(quote_id(&right.quote)))
-        .then_with(|| left.quote.to_string().cmp(&right.quote.to_string()))
 }
 
 fn validate_inputs(
@@ -189,13 +208,13 @@ fn validate_inputs(
         )));
     }
     for (index, input) in inputs.iter().enumerate() {
-        if !input.pillar_time.is_finite() || input.pillar_time < 0.0 {
+        if !input.pillar_time.is_finite() || input.pillar_time <= 0.0 {
             return Err(crate::Error::Validation(format!(
-                "hazard {input_kind} replay pillar time at index {index} must be finite and nonnegative"
+                "hazard {input_kind} replay pillar time at index {index} must be finite and positive"
             )));
         }
         let id = quote_id(&input.quote);
-        if id.is_empty() {
+        if id.trim().is_empty() {
             return Err(crate::Error::Validation(format!(
                 "hazard {input_kind} replay quote at index {index} must have a nonempty ID"
             )));
@@ -220,7 +239,8 @@ fn validate_inputs(
         }
     }
     for pair in inputs.windows(2) {
-        if pair[1].pillar_time <= pair[0].pillar_time {
+        if pair[1].pillar_time <= pair[0].pillar_time || pair[1].pillar_date <= pair[0].pillar_date
+        {
             return Err(crate::Error::Validation(format!(
                 "hazard {input_kind} replay pillar times must be strictly increasing"
             )));
@@ -238,7 +258,7 @@ fn quote_id(quote: &serde_json::Value) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{HazardCalibrationInput, HazardCalibrationRecipe};
+    use super::{HazardCalibrationInput, HazardCalibrationOrigin, HazardCalibrationRecipe};
 
     fn input(id: &str, pillar_date: &str, pillar_time: f64) -> HazardCalibrationInput {
         HazardCalibrationInput {
@@ -254,6 +274,7 @@ mod tests {
         let mut longer = input("ACME", "2035-03-20", 10.0);
         let recipe = |risk| {
             HazardCalibrationRecipe::new(
+                HazardCalibrationOrigin::Benchmark,
                 serde_json::json!({"curve_id":"ACME-HZD"}),
                 vec![source.clone()],
                 vec![risk],
@@ -280,36 +301,42 @@ mod tests {
     }
 
     #[test]
-    fn hazard_calibration_recipe_new_canonicalizes_unsorted_inputs_and_serde() {
+    fn hazard_calibration_recipe_rejects_reordering() {
         let one_year = input("CDS-1Y", "2026-03-20", 1.0);
         let five_year = input("CDS-5Y", "2030-03-20", 5.0);
-        let recipe = HazardCalibrationRecipe::new(
-            serde_json::json!({"curve_id": "ACME-HZD"}),
+        for mut inputs in [
+            vec![one_year.clone(), five_year.clone()],
             vec![five_year.clone(), one_year.clone()],
-            vec![five_year, one_year],
-            serde_json::json!({"fail_on_bad_fit": true}),
-        )
-        .expect("unsorted market inputs must canonicalize");
-
-        let ids = |inputs: &[HazardCalibrationInput]| {
-            inputs
-                .iter()
-                .map(|input| input.quote["id"].as_str().expect("quote ID").to_string())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(ids(&recipe.calibration_inputs), ["CDS-1Y", "CDS-5Y"]);
-        assert_eq!(ids(&recipe.spread_risk_inputs), ["CDS-1Y", "CDS-5Y"]);
-
-        let first = serde_json::to_string(&recipe).expect("serialize canonical recipe");
-        let round_trip: HazardCalibrationRecipe =
-            serde_json::from_str(&first).expect("deserialize canonical recipe");
-        let second = serde_json::to_string(&round_trip).expect("reserialize canonical recipe");
-        assert_eq!(first, second, "canonical recipe serde must be stable");
+        ] {
+            let original = inputs.clone();
+            inputs.reverse();
+            assert!(
+                HazardCalibrationRecipe::new(
+                    HazardCalibrationOrigin::Benchmark,
+                    serde_json::json!({"curve_id": "ACME-HZD"}),
+                    original,
+                    inputs,
+                    serde_json::json!({"fail_on_bad_fit": true}),
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            HazardCalibrationRecipe::new(
+                HazardCalibrationOrigin::Benchmark,
+                serde_json::json!({"curve_id": "ACME-HZD"}),
+                vec![five_year.clone(), one_year.clone()],
+                vec![five_year, one_year],
+                serde_json::json!({"fail_on_bad_fit": true}),
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn hazard_calibration_recipe_accepts_strictly_ordered_atomic_inputs() {
         let recipe: HazardCalibrationRecipe = serde_json::from_value(serde_json::json!({
+            "execution": "benchmark",
             "hazard_params": {"curve_id": "ACME-HZD"},
             "calibration_inputs": [
                 {
@@ -360,6 +387,7 @@ mod tests {
     #[test]
     fn hazard_calibration_recipe_rejects_obsolete_quote_array() {
         let obsolete = serde_json::json!({
+            "execution": "benchmark",
             "hazard_params": {"curve_id": "ACME-HZD"},
             "cds_quotes": [{"id": "CDS-5Y", "type": "cds_par_spread"}],
             "calibration_config": {"fail_on_bad_fit": true}
@@ -374,6 +402,7 @@ mod tests {
     #[test]
     fn hazard_calibration_recipe_rejects_mismatched_quote_ids() {
         let malformed = serde_json::json!({
+            "execution": "benchmark",
             "hazard_params": {"curve_id": "ACME-HZD"},
             "calibration_inputs": [{
                 "quote": {
@@ -420,11 +449,12 @@ mod tests {
         for (source, is_upfront) in [(quoted, false), (upfront, true)] {
             let recipe = |risk: &HazardCalibrationInput| {
                 serde_json::from_value::<HazardCalibrationRecipe>(serde_json::json!({
-                    "hazard_params": {"curve_id": "ACME-HZD"},
-                    "calibration_inputs": [source],
-                    "spread_risk_inputs": [risk],
-                    "calibration_config": {"fail_on_bad_fit": true}
-                }))
+                        "execution": "benchmark",
+                "hazard_params": {"curve_id": "ACME-HZD"},
+                        "calibration_inputs": [source],
+                        "spread_risk_inputs": [risk],
+                        "calibration_config": {"fail_on_bad_fit": true}
+                    }))
             };
             let valid = recipe(&par).expect("fixed coupon source and par risk");
             assert_eq!(valid.calibration_inputs()[0], source);

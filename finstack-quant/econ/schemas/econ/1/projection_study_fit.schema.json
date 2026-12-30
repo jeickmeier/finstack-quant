@@ -250,12 +250,12 @@
     {
       "covariance": [
         [
-          0.740740740741,
-          0.416666666667
+          0.7407407407407413,
+          0.41666666666666674
         ],
         [
-          0.416666666667,
-          0.643518518519
+          0.41666666666666674,
+          0.6435185185185183
         ]
       ],
       "hansen_df": null,
@@ -272,15 +272,15 @@
           "covariance_offset": 0,
           "dates": 6,
           "effects": [
-            2.33333333333
+            2.333333333333334
           ],
           "first_stage_wald": null,
           "horizon": 0,
           "instruments": [],
           "pointwise": [
             {
-              "lower": 0.646464917491,
-              "upper": 4.02020174918
+              "lower": 0.64646491749112,
+              "upper": 4.0202017491755475
             }
           ],
           "probabilities": [],
@@ -293,7 +293,7 @@
             5
           ],
           "std_errors": [
-            0.860662965824
+            0.8606629658238707
           ],
           "unavailable": null,
           "weak_instrument": false
@@ -304,15 +304,15 @@
           "covariance_offset": 1,
           "dates": 5,
           "effects": [
-            -1.83333333333
+            -1.8333333333333333
           ],
           "first_stage_wald": null,
           "horizon": 1,
           "instruments": [],
           "pointwise": [
             {
-              "lower": -3.40560871928,
-              "upper": -0.26105794739
+              "lower": -3.4056087192765774,
+              "upper": -0.261057947390089
             }
           ],
           "probabilities": [],
@@ -324,7 +324,7 @@
             4
           ],
           "std_errors": [
-            0.8021960599
+            0.8021960598996472
           ],
           "unavailable": null,
           "weak_instrument": false

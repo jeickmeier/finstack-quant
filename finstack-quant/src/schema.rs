@@ -4,15 +4,7 @@
 //! all of them at once, which is what a cross-document reference resolver, a
 //! whole-corpus index, and a validator that can follow `$ref` need.
 //!
-//! # Validation errors are written for a caller who got it wrong
-//!
-//! A raw JSON Schema `oneOf` failure names the union, not the field: every
-//! tagged payload in this workspace is a `oneOf`, so a single mistyped enum
-//! value reports "is not valid under any of the schemas listed in the 'oneOf'
-//! keyword" against the whole subtree. [`validate`] instead picks the branch
-//! the payload most nearly matches and reports *that* branch's failures, at the
-//! pointer of the offending field. Unit-enum unions collapse further, into one
-//! message enumerating the accepted spellings.
+//! The compiled root provides all diagnostics in their original evaluation context.
 //!
 //! # Examples
 //! ```
@@ -20,11 +12,11 @@
 //!
 //! let artifact = finstack_quant::schema::find("bond.schema.json").expect("bond");
 //! let failures = finstack_quant::schema::validate(artifact, &json!({})).expect("validate");
-//! assert!(!failures.is_empty());
+//! assert!(failures.has_errors());
 //! ```
 
-use finstack_quant_core::schema::diagnostics::Failure;
-use finstack_quant_core::schema::{SchemaArtifact, ValidatorCache, reachable_resource_ids};
+use finstack_quant_core::contract::ValidationReport;
+use finstack_quant_core::schema::{SchemaArtifact, ValidatorCache};
 use finstack_quant_core::{Error, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -148,7 +140,7 @@ pub fn domains() -> Vec<&'static str> {
 }
 
 /// Process-wide lazy cache of rendered schemas, compiled `$ref` resources, and
-/// trimmed per-`$id` validators across all registered domains.
+/// per-`$id` validators across all registered domains.
 fn validator_cache() -> &'static ValidatorCache {
     static CACHE: OnceLock<ValidatorCache> = OnceLock::new();
     CACHE.get_or_init(|| ValidatorCache::new(artifacts()))
@@ -281,16 +273,13 @@ pub fn index_for_domain(domain: &str) -> Result<Value> {
         .clone()
 }
 
-/// Render a published schema in canonical, bundled or LLM projection form.
+/// Render a canonical schema, self-contained bundle or labelled compact view.
 ///
 /// # Arguments
 ///
 /// * `artifact` - Published schema selected from a domain or workspace registry.
-/// * `profile` - `"canonical"` for the validation contract, which names shared
-///   contracts by absolute `$id`; `"bundled"` for the same contract with every
-///   referenced document inlined under `$defs`, for a validator that holds no
-///   other document; or `"llm"` for a self-contained projection intended for
-///   structured-output generation, which is not a validator.
+/// * `profile` - "canonical" preserves the registered graph, "bundled" inlines
+///   external dependencies, "compact" shortens descriptions for authoring.
 ///
 /// # Errors
 ///
@@ -298,25 +287,21 @@ pub fn index_for_domain(domain: &str) -> Result<Value> {
 /// corpus rendering or projection. A partial corpus is never substituted.
 pub fn render_profile(artifact: &SchemaArtifact, profile: &str) -> Result<Value> {
     let cache = validator_cache();
-    let canonical = match cache.document(artifact.id)? {
-        Some(doc) => doc.clone(),
-        None => artifact.generate()?,
+    let canonical = || {
+        cache.document(artifact.id)?.ok_or_else(|| {
+            Error::Input(finstack_quant_core::InputError::NotFound {
+                id: artifact.id.into(),
+            })
+        })
     };
     match profile {
-        "canonical" => Ok(canonical),
-        "bundled" => finstack_quant_core::schema::bundle(&canonical, &|id: &str| {
+        "canonical" => canonical().cloned(),
+        "bundled" => finstack_quant_core::schema::bundle(canonical()?, &|id: &str| {
             cache.document(id).ok().flatten().cloned()
         }),
-        "llm" => {
-            let _ = reachable_resource_ids(&canonical, |id| cache.document(id))?;
-            finstack_quant_core::schema::project_llm(
-                &canonical,
-                &|id: &str| cache.document(id).ok().flatten().cloned(),
-                &finstack_quant_core::schema::LlmProfile::default(),
-            )
-        }
+        "compact" => finstack_quant_core::schema::compact_schema(canonical()?),
         other => Err(Error::Validation(format!(
-            "unknown schema profile {other:?}; expected canonical, bundled or llm"
+            "unknown schema profile {other:?}; expected canonical, bundled or compact"
         ))),
     }
 }
@@ -325,8 +310,7 @@ pub fn render_profile(artifact: &SchemaArtifact, profile: &str) -> Result<Value>
 ///
 /// Validators are compiled lazily on first use per artifact `$id` with only the
 /// corpus resources transitively reachable via `$ref`, and cached for the
-/// process lifetime. Union failures are drilled into rather than reported at
-/// the union: see the module documentation for why that matters.
+/// process lifetime. Reports retain bounded original errors from the root validator.
 ///
 /// # Arguments
 ///
@@ -343,13 +327,13 @@ pub fn render_profile(artifact: &SchemaArtifact, profile: &str) -> Result<Value>
 ///
 /// let artifact = finstack_quant::schema::find("bond.schema.json").expect("bond");
 /// let mut payload = artifact.generate().expect("schema")["examples"][0].clone();
-/// assert!(finstack_quant::schema::validate(artifact, &payload).expect("ok").is_empty());
+/// assert!(!finstack_quant::schema::validate(artifact, &payload).expect("ok").has_errors());
 ///
 /// payload["instrument"]["spec"]["cashflow_spec"]["fixed"]["day_count"] = json!("ACT/365");
 /// let failures = finstack_quant::schema::validate(artifact, &payload).expect("ok");
-/// assert_eq!(failures[0].pointer, "/instrument/spec/cashflow_spec/fixed/day_count");
+/// assert!(failures.has_errors());
 /// ```
-pub fn validate(artifact: &SchemaArtifact, payload: &Value) -> Result<Vec<Failure>> {
+pub fn validate(artifact: &SchemaArtifact, payload: &Value) -> Result<ValidationReport> {
     validator_cache().validate_artifact(artifact, payload)
 }
 
@@ -374,59 +358,20 @@ mod tests {
 
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn wrong_enum_spelling_names_the_field_and_lists_accepted_values() {
-        let mut payload = bond_example();
-        payload["instrument"]["spec"]["cashflow_spec"]["fixed"]["day_count"] = json!("ACT/365");
-
-        let failures = validate(bond(), &payload).expect("validate");
-
-        assert_eq!(failures.len(), 1, "one mistake reports once: {failures:?}");
-        assert_eq!(
-            failures[0].pointer,
-            "/instrument/spec/cashflow_spec/fixed/day_count"
-        );
-        assert!(
-            failures[0].message.contains("act_365f"),
-            "message must enumerate accepted spellings: {}",
-            failures[0].message
-        );
-        assert!(
-            !failures[0].message.contains("oneOf"),
-            "must not surface the raw union failure: {}",
-            failures[0].message
-        );
-    }
-
-    #[test]
-    #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn decimal_as_json_number_points_at_the_decimal_field() {
-        let mut payload = bond_example();
-        payload["instrument"]["spec"]["cashflow_spec"]["fixed"]["rate"] = json!(0.0425);
-
-        let failures = validate(bond(), &payload).expect("validate");
-
-        assert!(
-            failures
-                .iter()
-                .any(|failure| failure.pointer == "/instrument/spec/cashflow_spec/fixed/rate"),
-            "must point at the offending decimal, got {failures:?}"
-        );
-    }
-
-    #[test]
-    #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn unknown_property_still_names_the_property() {
+    fn invalid_instrument_fields_fail_in_the_original_union() {
+        for (key, value) in [("day_count", json!("ACT/365")), ("rate", json!(0.0425))] {
+            let mut payload = bond_example();
+            payload["instrument"]["spec"]["cashflow_spec"]["fixed"][key] = value;
+            let report = validate(bond(), &payload).expect("validate");
+            assert!(report.has_errors());
+            assert_eq!(
+                report.get_diagnostics()[0].pointer.as_deref(),
+                Some("/instrument")
+            );
+        }
         let mut payload = bond_example();
         payload["instrument"]["spec"]["notionall"] = json!(1);
-
-        let failures = validate(bond(), &payload).expect("validate");
-
-        assert!(
-            failures
-                .iter()
-                .any(|failure| failure.message.contains("notionall")),
-            "typo must be named, got {failures:?}"
-        );
+        assert!(validate(bond(), &payload).unwrap().has_errors());
     }
 
     #[test]
@@ -547,26 +492,14 @@ mod tests {
     }
 
     #[test]
-    fn cached_validator_is_reused_and_trimmed_to_reachable_refs() {
+    fn cached_validator_is_reused_and_preserves_local_definitions() {
         let artifact = bond();
         let cache = validator_cache();
         let bond_doc = cache
             .document(artifact.id)
             .expect("bond document")
             .expect("bond in cache");
-        let reachable =
-            reachable_resource_ids(bond_doc, |id| cache.document(id)).expect("reachable");
-        assert!(
-            reachable.contains("https://finstack_quant.dev/schemas/common/1/money.schema.json"),
-            "bond must reach money schema: {reachable:?}"
-        );
-        assert!(
-            reachable.len() < artifacts().len() / 2,
-            "single-instrument validator should trim corpus resources ({} vs {})",
-            reachable.len(),
-            artifacts().len()
-        );
-
+        assert!(bond_doc["$defs"]["Money"].is_object());
         let first = cache
             .validator(artifact.id)
             .expect("compile")
@@ -581,16 +514,17 @@ mod tests {
         );
 
         let valid = bond_example();
-        assert_eq!(validate(artifact, &valid).expect("validate"), Vec::new());
-        assert_eq!(validate(artifact, &valid).expect("validate"), Vec::new());
+        assert!(!validate(artifact, &valid).expect("validate").has_errors());
+        assert!(!validate(artifact, &valid).expect("validate").has_errors());
 
         let mut bad_date = valid;
         bad_date["instrument"]["spec"]["maturity"] = json!("01/15/2034");
         let failures = validate(artifact, &bad_date).expect("validate");
         assert!(
             failures
+                .get_diagnostics()
                 .iter()
-                .any(|failure| failure.pointer == "/instrument/spec/maturity"),
+                .any(|failure| failure.pointer.as_deref() == Some("/instrument")),
             "cached validator must assert format: date, got {failures:?}"
         );
     }
@@ -616,14 +550,14 @@ mod tests {
         let envelope_artifact = find("instrument.schema.json").expect("instrument envelope");
         let valid = bond_example();
         assert!(
-            validate(envelope_artifact, &valid)
+            !validate(envelope_artifact, &valid)
                 .expect("valid envelope")
-                .is_empty()
+                .has_errors()
         );
         assert!(
-            validate(bond_artifact, &valid)
+            !validate(bond_artifact, &valid)
                 .expect("valid typed")
-                .is_empty()
+                .has_errors()
         );
 
         let mut bad_date = valid;
@@ -631,8 +565,9 @@ mod tests {
         let envelope_failures = validate(envelope_artifact, &bad_date).expect("envelope report");
         assert!(
             envelope_failures
+                .get_diagnostics()
                 .iter()
-                .any(|failure| failure.pointer == "/instrument/spec/maturity"),
+                .any(|failure| failure.pointer.as_deref() == Some("/instrument")),
             "unexpected envelope report: {envelope_failures:?}"
         );
         assert_eq!(
@@ -650,9 +585,9 @@ mod tests {
             .and_then(|examples| examples.first())
             .expect("credit downside example");
         assert!(
-            validate(artifact, example)
+            !validate(artifact, example)
                 .expect("canonical validation")
-                .is_empty()
+                .has_errors()
         );
 
         let bundled = render_profile(artifact, "bundled").expect("bundled schema");
@@ -681,7 +616,7 @@ mod tests {
                 _ => {}
             }
         }
-        let mut inlined = 0;
+
         for artifact in artifacts() {
             let canonical = render_profile(artifact, "canonical").expect("canonical");
             let bundled = render_profile(artifact, "bundled").expect("bundled");
@@ -693,9 +628,7 @@ mod tests {
             external_refs(&canonical, &mut before);
             if before.is_empty() {
                 assert_eq!(bundled, canonical, "{}", artifact.id);
-                continue;
             }
-            inlined += 1;
             // No corpus resource is registered: the bundle must stand alone.
             let validator = jsonschema::options()
                 .should_validate_formats(true)
@@ -708,26 +641,22 @@ mod tests {
             for example in &examples {
                 assert!(validator.is_valid(example), "{} example", artifact.id);
                 assert!(
-                    validate(artifact, example)
+                    !validate(artifact, example)
                         .expect("canonical verdict")
-                        .is_empty(),
+                        .has_errors(),
                     "{} example",
                     artifact.id
                 );
             }
         }
-        assert!(
-            inlined > 100,
-            "only {inlined} artifacts had references to inline"
-        );
     }
 
     #[test]
     fn unknown_profile_names_the_accepted_ones() {
         let artifact = find("bond.schema.json").expect("bond artifact");
-        let error = render_profile(artifact, "compact").expect_err("unknown profile");
+        let error = render_profile(artifact, "llm").expect_err("unknown profile");
         assert!(
-            error.to_string().contains("canonical, bundled or llm"),
+            error.to_string().contains("canonical, bundled or compact"),
             "{error}"
         );
     }

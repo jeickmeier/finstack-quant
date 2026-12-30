@@ -229,6 +229,8 @@ class Compounding:
         ValueError
             If an input is not finite, ``t`` is negative, or the rate is below
             the lowest this convention allows.
+        RuntimeError
+            If a required intermediate or the positive factor is outside binary64 range.
 
         Examples
         --------
@@ -259,8 +261,9 @@ class Compounding:
         TypeError
             If ``df`` or ``t`` is not a real number.
         ValueError
-            If ``df`` or ``t`` is not finite and positive, or the rate cannot be
-            represented.
+            If ``df`` or ``t`` is not finite and positive.
+        RuntimeError
+            If the rate cannot be represented within the convention's domain.
 
         Examples
         --------
@@ -295,7 +298,9 @@ class Compounding:
             If an argument has the wrong type.
         ValueError
             If the label is unknown, an input is not finite, ``t`` is negative,
-            or the rate is outside either convention's domain.
+            or the source rate is outside its convention's domain.
+        RuntimeError
+            If the converted rate cannot be represented in the target convention.
 
         Examples
         --------

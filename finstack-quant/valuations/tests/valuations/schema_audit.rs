@@ -123,7 +123,6 @@ mod schema_roundtrip {
 mod generated_schema_contract {
     #![allow(clippy::expect_used)]
 
-    use finstack_quant_core::schema::reachable_resource_ids;
     use serde_json::Value;
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
@@ -131,10 +130,11 @@ mod generated_schema_contract {
     const JSON_SCHEMA_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
     const SCHEMA_ID_HOST: &str = "https://finstack_quant.dev/";
     const DECIMAL_PATTERN: &str = r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$";
+    /// Proleptic calendar years include 0000 and negative years, excluding -0000.
+    const DATE_PATTERN: &str = r"^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$";
     /// Pattern of a 64-bit random seed (`finstack_quant_core::wire::SeedWire`).
     const SEED_PATTERN: &str = r"^(?:0|[1-9][0-9]{0,19})$";
     const COMMON_SCHEMA_HOST: &str = "https://finstack_quant.dev/schemas/common/1/";
-    const CASHFLOW_SCHEMA_HOST: &str = "https://finstack_quant.dev/schemas/cashflow/1/";
     const COMMON_SCHEMA_FILES: &[(&str, &str)] = &[
         ("Attributes", "attributes.schema.json"),
         (
@@ -217,22 +217,25 @@ mod generated_schema_contract {
         resources
     }
 
-    fn schema_validator(schema: &Value, resources: &SchemaResources) -> jsonschema::Validator {
-        let reachable = reachable_resource_ids(schema, |id| {
-            Ok(resources.get(id).map(|(_, resource)| resource.contents()))
-        })
-        .expect("resolve external schema references");
-        let registry = jsonschema::Registry::new()
-            .extend(reachable.iter().map(|id| {
-                let (_, resource) = resources
-                    .get(id)
-                    .unwrap_or_else(|| panic!("{} references missing {id}", schema["$id"]));
-                (id.as_str(), resource.clone())
-            }))
+    fn offline_registry(resources: &SchemaResources) -> jsonschema::Registry<'_> {
+        jsonschema::Registry::new()
+            .extend(
+                resources
+                    .iter()
+                    .map(|(id, (_, resource))| (id.as_str(), resource)),
+            )
             .and_then(jsonschema::RegistryBuilder::prepare)
-            .unwrap_or_else(|err| panic!("register resources for {}: {err}", schema["$id"]));
+            .expect("register schema resources")
+    }
+
+    fn schema_validator(
+        schema: &Value,
+        registry: &jsonschema::Registry<'_>,
+    ) -> jsonschema::Validator {
         jsonschema::options()
-            .with_registry(&registry)
+            .with_draft(jsonschema::Draft::Draft202012)
+            .should_validate_formats(true)
+            .with_registry(registry)
             .build(schema)
             .unwrap_or_else(|err| panic!("compile {}: {err}", schema["$id"]))
     }
@@ -284,9 +287,6 @@ mod generated_schema_contract {
 
     /// Tagged variants of an instrument payload.
     ///
-    /// The umbrella union keeps its `oneOf`; a single-instrument schema has one
-    /// variant, whose wrapper the emitter collapses, so the definition *is* the
-    /// variant.
     fn instrument_variants(schema: &Value) -> &[Value] {
         let instrument = resolve_local_ref(schema, &schema["properties"]["instrument"]);
         instrument["oneOf"]
@@ -372,49 +372,25 @@ mod generated_schema_contract {
     }
 
     #[test]
-    fn generated_schemas_use_common_refs_for_moved_defs() {
+    fn generated_schemas_keep_derived_local_definitions() {
         let mut schema_files = Vec::new();
         collect_schema_files(&instrument_schema_root(), &mut schema_files);
         schema_files.extend(generated_standalone_schema_paths());
-        let mut schemas_with_common_refs = 0usize;
-
+        let mut money = false;
         for path in schema_files {
             let schema = read_schema(&path);
             let mut refs = BTreeSet::new();
             collect_refs(&schema, &mut refs);
-            let common_refs: Vec<_> = refs
-                .iter()
-                .filter(|reference| reference.starts_with(COMMON_SCHEMA_HOST))
-                .collect();
-            if !common_refs.is_empty() {
-                schemas_with_common_refs += 1;
-            }
-
-            if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
-                for (def_name, _) in COMMON_SCHEMA_FILES {
-                    assert!(
-                        !defs.contains_key(*def_name),
-                        "{} retains moved common $defs entry {def_name}",
-                        path.display()
-                    );
-                }
-                let reachable = reachable_local_defs(&schema);
-                let all_defs: BTreeSet<_> = defs.keys().cloned().collect();
-                let unreachable: Vec<_> = all_defs.difference(&reachable).cloned().collect();
-
-                assert!(
-                    unreachable.is_empty(),
-                    "{} has unreachable $defs: {}",
-                    path.display(),
-                    unreachable.join(", ")
-                );
-            }
+            assert!(
+                !refs
+                    .iter()
+                    .any(|reference| reference.starts_with(COMMON_SCHEMA_HOST)),
+                "{}",
+                path.display()
+            );
+            money |= schema.pointer("/$defs/Money").is_some();
         }
-
-        assert!(
-            schemas_with_common_refs > 0,
-            "no generated schema references the common schema library"
-        );
+        assert!(money);
     }
 
     fn is_date_like_property(name: &str) -> bool {
@@ -438,23 +414,33 @@ mod generated_schema_contract {
         }
     }
 
-    fn collect_noncanonical_decimal_patterns(value: &Value, path: &str, out: &mut Vec<String>) {
+    fn collect_noncanonical_patterns(value: &Value, path: &str, out: &mut Vec<String>) {
         match value {
             Value::Object(map) => {
-                if let Some(pattern) = map.get("pattern").and_then(Value::as_str)
-                    && ((pattern != DECIMAL_PATTERN && pattern != SEED_PATTERN)
-                        || !schema_accepts_string(value))
-                {
-                    out.push(format!("{path} pattern={pattern:?}"));
+                let expected = match path {
+                    "/$defs/DateWire" => Some(DATE_PATTERN),
+                    "/$defs/SeedWire" => Some(SEED_PATTERN),
+                    "/$defs/DecimalWire" => Some(DECIMAL_PATTERN),
+                    "" if value["$id"] == common_schema_uri("date.schema.json") => {
+                        Some(DATE_PATTERN)
+                    }
+                    "" if value["$id"] == common_schema_uri("decimal.schema.json") => {
+                        Some(DECIMAL_PATTERN)
+                    }
+                    _ => None,
+                };
+                let pattern = map.get("pattern").and_then(Value::as_str);
+                if pattern != expected || (expected.is_some() && !schema_accepts_string(value)) {
+                    out.push(format!("{path} pattern={pattern:?}, expected {expected:?}"));
                 }
 
                 for (key, child) in map {
-                    collect_noncanonical_decimal_patterns(child, &format!("{path}/{key}"), out);
+                    collect_noncanonical_patterns(child, &format!("{path}/{key}"), out);
                 }
             }
             Value::Array(items) => {
                 for (idx, child) in items.iter().enumerate() {
-                    collect_noncanonical_decimal_patterns(child, &format!("{path}/{idx}"), out);
+                    collect_noncanonical_patterns(child, &format!("{path}/{idx}"), out);
                 }
             }
             _ => {}
@@ -471,11 +457,11 @@ mod generated_schema_contract {
         for path in schema_files {
             let schema = read_schema(&path);
             let mut noncanonical = Vec::new();
-            collect_noncanonical_decimal_patterns(&schema, "", &mut noncanonical);
+            collect_noncanonical_patterns(&schema, "", &mut noncanonical);
 
             assert!(
                 noncanonical.is_empty(),
-                "{} has non-canonical decimal string patterns: {}",
+                "{} has non-canonical wire patterns: {}",
                 path.display(),
                 noncanonical.join(", ")
             );
@@ -550,89 +536,13 @@ mod generated_schema_contract {
         }
     }
 
-    fn json_pointer_unescape(segment: &str) -> String {
-        segment.replace("~1", "/").replace("~0", "~")
-    }
-
-    fn collect_local_def_refs(value: &Value, out: &mut BTreeSet<String>) {
-        match value {
-            Value::Object(map) => {
-                if let Some(reference) = map.get("$ref").and_then(Value::as_str)
-                    && let Some(rest) = reference.strip_prefix("#/$defs/")
-                    && let Some(segment) = rest.split('/').next()
-                {
-                    out.insert(json_pointer_unescape(segment));
-                }
-                for child in map.values() {
-                    collect_local_def_refs(child, out);
-                }
-            }
-            Value::Array(items) => {
-                for child in items {
-                    collect_local_def_refs(child, out);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn reachable_local_defs(schema: &Value) -> BTreeSet<String> {
-        let Some(defs) = schema.get("$defs").and_then(Value::as_object) else {
-            return BTreeSet::new();
-        };
-
-        let mut root = schema.clone();
-        if let Some(root_obj) = root.as_object_mut() {
-            root_obj.remove("$defs");
-        }
-
-        let mut discovered = BTreeSet::new();
-        collect_local_def_refs(&root, &mut discovered);
-
-        let mut reachable = BTreeSet::new();
-        while let Some(next) = discovered.iter().next().cloned() {
-            discovered.remove(&next);
-            if !reachable.insert(next.clone()) {
-                continue;
-            }
-            if let Some(definition) = defs.get(&next) {
-                collect_local_def_refs(definition, &mut discovered);
-            }
-        }
-
-        reachable
-    }
-
     #[test]
     fn generated_instrument_schemas_are_typed() {
         let mut schema_files = Vec::new();
         collect_schema_files(&instrument_schema_root(), &mut schema_files);
-        let mut schemas_with_cashflow_refs = 0usize;
-
         for path in schema_files {
             let schema = read_schema(&path);
-            let mut refs = BTreeSet::new();
-            collect_refs(&schema, &mut refs);
-            if refs
-                .iter()
-                .any(|reference| reference.starts_with(CASHFLOW_SCHEMA_HOST))
-            {
-                schemas_with_cashflow_refs += 1;
-            }
-
-            if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
-                for (def_name, _) in CASHFLOW_SCHEMA_FILES {
-                    assert!(
-                        !defs.contains_key(*def_name),
-                        "{} retains moved cashflow $defs entry {def_name}",
-                        path.display()
-                    );
-                }
-            }
-
             let marker = resolve_local_ref(&schema, &schema["properties"]["schema"]);
-            // A one-variant marker enum has its `oneOf` wrapper collapsed, so
-            // the `const` sits on the definition itself.
             let marker_matches = marker["const"] == "finstack_quant.instrument/1"
                 || marker["oneOf"].as_array().is_some_and(|variants| {
                     variants
@@ -668,11 +578,6 @@ mod generated_schema_contract {
                 );
             }
         }
-
-        assert!(
-            schemas_with_cashflow_refs > 0,
-            "no generated instrument schema references standalone cashflow schemas"
-        );
     }
 
     #[test]
@@ -726,7 +631,7 @@ mod generated_schema_contract {
     #[test]
     fn instrument_contract_rejects_malformed_specs_and_fields() {
         let schema = read_schema(&instrument_schema_root().join("instrument.schema.json"));
-        let validator = schema_validator(&schema, &external_schema_resources());
+        let validator = schema_validator(&schema, &offline_registry(&external_schema_resources()));
 
         let invalid = serde_json::json!({
             "schema": "finstack_quant.instrument/1",
@@ -805,13 +710,14 @@ mod generated_schema_contract {
     fn generated_instrument_schema_examples_validate() {
         let root = instrument_schema_root();
         let resources = external_schema_resources();
+        let registry = offline_registry(&resources);
         let mut validated = 0;
         for (path, resource) in resources
             .values()
             .filter(|(path, _)| path.starts_with(&root))
         {
             let schema = resource.contents();
-            let validator = schema_validator(schema, &resources);
+            let validator = schema_validator(schema, &registry);
             let examples = schema["examples"]
                 .as_array()
                 .filter(|examples| !examples.is_empty())

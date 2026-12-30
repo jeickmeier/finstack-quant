@@ -149,22 +149,27 @@ pub use base_correlation::{
     BaseCorrelationCurve, BaseCorrelationCurveBuilder, CorrelationShapeReport,
     CorrelationShapeViolation,
 };
-pub(super) use credit_index::deserialize_issuer_map;
-pub use credit_index::{CreditIndexData, CreditIndexDataBuilder, TrancheCorrelationBinding};
+pub(super) use credit_index::Composition;
+pub use credit_index::{
+    CreditIndexData, CreditIndexDataBuilder, CreditMember, TrancheCorrelationBinding,
+};
 pub use discount_curve::builder::DiscountCurveBuilder;
 pub use discount_curve::curve::DiscountCurve;
 pub use forward_curve::builder::ForwardCurveBuilder;
 pub use forward_curve::curve::ForwardCurve;
 pub use forward_variance::ForwardVarianceCurve;
-pub use hazard_calibration::{HazardCalibrationInput, HazardCalibrationRecipe};
+pub use hazard_calibration::{
+    HazardCalibrationInput, HazardCalibrationOrigin, HazardCalibrationRecipe,
+};
 pub use hazard_curve::builder::HazardCurveBuilder;
 pub use hazard_curve::curve::{HazardCurve, Seniority};
 pub use inflation::{InflationCurve, InflationCurveBuilder};
 pub use parametric_curve::{NelsonSiegelModel, NsVariant, ParametricCurve, ParametricCurveBuilder};
 pub use price_curve::{PriceCurve, PriceCurveBuilder, PriceCurveConventions, PriceCurveKind};
 pub use rate_calibration::{
-    OvernightProjection, RateCalibrationCurveRole, RateCalibrationExecution,
+    CalibrationOutcome, OvernightProjection, RateCalibrationCurveRole, RateCalibrationExecution,
     RateCalibrationFutureContractId, RateCalibrationMethod, RateCalibrationOisCompounding,
-    RateCalibrationPillar, RateCalibrationQuote, RateCalibrationRecipe, RateQuoteBinding,
+    RateCalibrationOrigin, RateCalibrationPillar, RateCalibrationQuote, RateCalibrationRecipe,
+    RateQuoteBinding,
 };
 pub use short_rate_quotes::{ShortRatePeriod, ShortRateQuotes, TermBasisQuotes};

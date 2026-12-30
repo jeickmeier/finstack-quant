@@ -72,12 +72,6 @@ def _reported(measures: dict[str, float], name: str = "USD-notes") -> ValuationR
             "measures": measures,
             "meta": {
                 "numeric_mode": "f64",
-                "rounding": {
-                    "ingest_scale_by_currency": {},
-                    "output_scale_by_currency": {},
-                    "tolerances": {"generic_epsilon": 1e-10},
-                    "version": 1,
-                },
             },
         })
     )

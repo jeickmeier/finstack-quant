@@ -62,7 +62,7 @@ fn parse_sentinel_inverts_serialize() {
         let text = encoded["value"].as_str().expect("sentinel string");
         assert_eq!(non_finite_f64::parse_sentinel(text), Some(value));
     }
-    assert!(non_finite_f64::parse_sentinel(" NaN ").is_some_and(f64::is_nan));
+    assert!(non_finite_f64::parse_sentinel("nan").is_some_and(f64::is_nan));
     assert_eq!(non_finite_f64::parse_sentinel("huge"), None);
 }
 
@@ -75,22 +75,40 @@ fn non_finite_sentinel_parser_rejects_retired_names() {
         "-infinity",
         " Infinity ",
         " INF INITY ",
+        " NaN ",
+        " INF ",
+        " -INF ",
+        "NaN",
     ] {
         assert_eq!(non_finite_f64::parse_sentinel(text), None);
         assert!(serde_json::from_value::<NonFiniteHolder>(json!({"value": text})).is_err());
     }
-    assert_eq!(non_finite_f64::parse_sentinel(" INF "), Some(f64::INFINITY));
-    assert_eq!(
-        non_finite_f64::parse_sentinel(" -INF "),
-        Some(f64::NEG_INFINITY)
-    );
 }
 
 #[test]
-fn date_schema_has_date_format() {
+fn date_schema_and_runtime_require_canonical_calendar_strings() {
     let schema = serde_json::to_value(schemars::schema_for!(DateWire)).expect("schema");
     assert_eq!(schema["type"], "string");
-    assert_eq!(schema["format"], "date");
+    assert!(schema.get("format").is_none());
+    assert!(schema["pattern"].is_string());
+    for text in ["0000-02-29", "-0001-01-01", "-9999-01-01", "9999-12-31"] {
+        let wire = serde_json::from_value::<DateWire>(json!(text)).unwrap();
+        assert_eq!(serde_json::to_value(wire).unwrap(), json!(text));
+    }
+    for value in [
+        json!([2024, 1]),
+        json!(20240101),
+        json!(" 2024-01-01"),
+        json!("-0000-01-01"),
+        json!("+2024-01-01"),
+        json!("2023-02-29"),
+    ] {
+        assert!(serde_json::from_value::<DateWire>(value).is_err());
+    }
+    let event = json!({"reference_month":[2024,1],"value":100.0,"available_on":"2024-02-01"});
+    assert!(
+        serde_json::from_value::<crate::market_data::scalars::InflationObservation>(event).is_err()
+    );
 }
 
 #[test]
@@ -596,7 +614,25 @@ fn parse_json_prefixes_errors_with_context() {
     else {
         panic!("malformed json must fail");
     };
-    assert!(message.starts_with("Invalid basis JSON: EOF"), "{message}");
+    assert!(
+        message.starts_with("Invalid basis JSON: JSON parse error") && message.contains("EOF"),
+        "{message}"
+    );
+}
+
+#[test]
+fn typed_wire_checks_original_tokens_before_json_value_materialization() {
+    for bad in [
+        r#"{"a":1,"\u0061":2}"#,
+        "18446744073709551616",
+        "-9223372036854775809",
+    ] {
+        assert!(parse_json::<serde_json::Value>(bad, "wire").is_err());
+    }
+    assert_eq!(
+        parse_json::<serde_json::Value>("18446744073709551615", "wire").unwrap(),
+        json!(u64::MAX)
+    );
 }
 
 #[test]
@@ -715,4 +751,47 @@ fn seed_schema_is_a_digit_string_and_keeps_an_optional_seed_optional() {
     assert_eq!(seed["type"], "string");
     assert_eq!(seed["pattern"], "^(?:0|[1-9][0-9]{0,19})$");
     assert!(seed.get("format").is_none());
+}
+
+#[test]
+fn non_finite_numeric_tokens_and_direct_finite_arm_bypasses_fail() {
+    for invalid in [json!({"nan": null}), json!({"inf": null}), json!(" NAN ")] {
+        assert!(serde_json::from_value::<FiniteOrNanWire>(invalid.clone()).is_err());
+        assert!(serde_json::from_value::<NonFiniteF64Wire>(invalid).is_err());
+    }
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(serde_json::to_value(NonFiniteF64Wire::Finite(value)).is_err());
+        assert!(serde_json::to_value(FiniteOrNanWire::Finite(value)).is_err());
+        let raw = serde::de::value::F64Deserializer::<serde::de::value::Error>::new(value);
+        assert!(non_finite_f64::deserialize(raw).is_err());
+        assert!(<FiniteOrNanWire as serde::Deserialize>::deserialize(raw).is_err());
+        assert!(<NonFiniteF64Wire as serde::Deserialize>::deserialize(raw).is_err());
+    }
+}
+
+#[test]
+fn counts_have_symmetric_integer_token_limits() {
+    #[derive(serde::Deserialize, Serialize)]
+    struct Counts {
+        #[serde(with = "count")]
+        n: usize,
+        #[serde(with = "counts")]
+        items: Vec<usize>,
+        #[serde(with = "signed_count")]
+        days: i64,
+    }
+    let accepted = r#"{"n":4294967295,"items":[0,4294967295],"days":-2147483648}"#;
+    let result: Counts = serde_json::from_str(accepted).unwrap();
+    assert_eq!(serde_json::to_string(&result).unwrap(), accepted);
+    for rejected in [
+        r#"{"n":4294967296,"items":[],"days":1}"#,
+        r#"{"n":3.0,"items":[],"days":1}"#,
+        r#"{"n":3,"items":[4294967296],"days":1}"#,
+        r#"{"n":3,"items":[3e0],"days":1}"#,
+        r#"{"n":3,"items":[],"days":2147483648}"#,
+        r#"{"n":3,"items":[],"days":-2147483649}"#,
+        r#"{"n":3,"items":[],"days":1.0}"#,
+    ] {
+        assert!(serde_json::from_str::<Counts>(rejected).is_err());
+    }
 }

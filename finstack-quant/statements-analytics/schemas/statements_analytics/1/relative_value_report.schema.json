@@ -698,16 +698,16 @@
       ],
       "composite": {
         "company_id": "SUBJ",
-        "composite_score": 10.5535057453,
-        "confidence": 0.996014714899,
+        "composite_score": 10.553505745319104,
+        "confidence": 0.9960147148988352,
         "dimensions": [
           {
             "label": "spread vs leverage",
             "percentile": 0.75,
-            "r_squared": 0.996014714899,
-            "regression_residual": 58.7142857143,
+            "r_squared": 0.9960147148988352,
+            "regression_residual": 58.714285714285666,
             "weight": 1.0,
-            "z_score": 0.851028158781
+            "z_score": 0.851028158781263
           }
         ],
         "peer_count": 4
@@ -727,20 +727,20 @@
             "min": 250.0,
             "q1": 272.5,
             "q3": 352.5,
-            "std_dev": 88.128693776
+            "std_dev": 88.12869377601524
           },
           "percentile": 0.75,
           "points": [
             {
               "company_id": "SUBJ",
-              "fitted_y": 341.285714286,
+              "fitted_y": 341.2857142857143,
               "is_subject": true,
               "x": 4.2,
               "y": 400.0
             },
             {
               "company_id": "A",
-              "fitted_y": 243.571428571,
+              "fitted_y": 243.57142857142856,
               "is_subject": false,
               "x": 3.0,
               "y": 250.0
@@ -754,28 +754,28 @@
             },
             {
               "company_id": "C",
-              "fitted_y": 447.142857143,
+              "fitted_y": 447.14285714285717,
               "is_subject": false,
               "x": 5.5,
               "y": 450.0
             },
             {
               "company_id": "D",
-              "fitted_y": 284.285714286,
+              "fitted_y": 284.2857142857143,
               "is_subject": false,
               "x": 3.5,
               "y": 280.0
             }
           ],
           "regression": {
-            "fitted_value": 341.285714286,
-            "intercept": -0.714285714286,
+            "fitted_value": 341.28571428571433,
+            "intercept": -0.7142857142857224,
             "n": 4,
-            "r_squared": 0.996014714899,
-            "residual": 58.7142857143,
-            "slope": 81.4285714286
+            "r_squared": 0.9960147148988352,
+            "residual": 58.714285714285666,
+            "slope": 81.42857142857143
           },
-          "signal": 10.5535057453,
+          "signal": 10.553505745319104,
           "subject_x": 4.2,
           "subject_y": 400.0,
           "weight": 1.0,
@@ -785,7 +785,7 @@
           "y": {
             "named": "oas_bp"
           },
-          "z_score": 0.851028158781
+          "z_score": 0.851028158781263
         }
       ],
       "excluded_count": 1,
@@ -801,11 +801,11 @@
             "min": 6.5,
             "q1": 7.625,
             "q3": 8.625,
-            "std_dev": 1.08012344973
+            "std_dev": 1.0801234497346435
           },
           "percentile": 0.25,
           "subject_value": 7.8,
-          "z_score": -0.185164019955
+          "z_score": -0.18516401995451043
         }
       ],
       "peer_count": 4,

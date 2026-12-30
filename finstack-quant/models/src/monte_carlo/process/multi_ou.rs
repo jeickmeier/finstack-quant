@@ -96,7 +96,7 @@ impl MultiOuParams {
             ));
         }
         if let Some(ref corr) = self.correlation {
-            validate_correlation_matrix(corr, n)?;
+            validate_correlation_matrix(corr, n, 1e-10)?;
         }
         Ok(())
     }

@@ -247,11 +247,7 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
     }
     let book = builder.build().unwrap();
     let mut config = FinstackConfig::default();
-    config
-        .rounding
-        .output_scale
-        .set_scale(Currency::USD, 4)
-        .unwrap();
+    config = config.with_output_scale(Currency::USD, 4).unwrap();
     let market = market_with_usd();
     let mut options = PortfolioValuationOptions {
         strict_risk: false,
@@ -310,7 +306,10 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
             );
             assert_eq!(row.inapplicable_metrics, [MetricId::Ytm]);
             let result = row.valuation_result.as_ref().unwrap();
-            assert_eq!(result.meta.rounding.output_scale(Currency::USD), 4);
+            assert!(
+                result.meta.get_rounding_applied().is_none(),
+                "requested rounding alone does not establish application"
+            );
             assert_eq!(result.value.amount(), 777.0);
             assert!(result.provenance.is_some());
             assert!(result.get_measures().is_empty());

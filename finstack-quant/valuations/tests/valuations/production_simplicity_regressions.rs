@@ -94,17 +94,21 @@ fn tranche_table_retains_empty_schema_sums_duplicates_and_rejects_currency_loss(
         total_writedown: zero,
     };
     let table = cashflows.to_table().unwrap();
-    assert_eq!(table.row_count, 0);
-    assert_eq!(table.columns.len(), 7);
-    assert!(matches!(&table.columns[0].data, TableColumnData::String(values) if values.is_empty()));
+    assert_eq!(table.get_row_count(), 0);
+    assert_eq!(table.get_columns().len(), 7);
+    assert!(
+        matches!(&table.get_columns()[0].data, TableColumnData::String(values) if values.is_empty())
+    );
     let date = date!(2025 - 01 - 02);
     cashflows.interest_flows = vec![
         (date, Money::from((2_i64, Currency::USD))),
         (date, Money::from((3_i64, Currency::USD))),
     ];
     let table = cashflows.to_table().unwrap();
-    assert_eq!(table.row_count, 1);
-    assert!(matches!(&table.columns[2].data, TableColumnData::Float64(values) if values == &[5.0]));
+    assert_eq!(table.get_row_count(), 1);
+    assert!(
+        matches!(&table.get_columns()[2].data, TableColumnData::Float64(values) if values == &[5.0])
+    );
     cashflows
         .principal_flows
         .push((date, Money::from((1_i64, Currency::EUR))));

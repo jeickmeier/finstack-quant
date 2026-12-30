@@ -12,7 +12,7 @@ import { domainSchema } from '../domainSchema.js';
  * const paths = analytics.schema.index().artifacts.map((row) => row.path);
  * const document = analytics.schema.get("correlation_result.schema.json");
  * const failures = analytics.schema.validate("correlation_result.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * console.log(paths.length, document.title, failures.diagnostics[0]?.message);
  * ```
  */
 export const schema = domainSchema('analytics');

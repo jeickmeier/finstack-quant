@@ -2,7 +2,7 @@
 //!
 //! Shared internal kernel for [`super::chi_squared_quantile`] (fixed shape,
 //! varying argument via [`ShapeCache`]) and
-//! [`crate::math::random::poisson_inverse_cdf`] (fixed argument, varying integer
+//! [`crate::math::random::poisson_quantile`] (fixed argument, varying integer
 //! shape via [`gamma_log_tail_direct`]).
 
 use crate::math::elementary::{exp, expm1, log, log1p};

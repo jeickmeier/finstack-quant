@@ -285,8 +285,8 @@ fn prepared_carry_stops_at_the_stored_endpoint() {
     disc.step_at(
         StepInterval {
             index: 1,
-            t: grid.time(1),
-            dt: grid.dt(1),
+            t: grid.get_time(1).unwrap(),
+            dt: grid.get_dt(1).unwrap(),
         },
         &process,
         &mut spot,
@@ -319,8 +319,8 @@ fn exact_gbm_prepared_step_at_matches_inline_bit_for_bit() {
     let mut x_prepared = vec![100.0];
     let mut work = vec![];
     for (index, &shock) in shocks.iter().enumerate() {
-        let t = grid.time(index);
-        let dt = grid.dt(index);
+        let t = grid.get_time(index).unwrap();
+        let dt = grid.get_dt(index).unwrap();
         inline
             .step(&process, t, dt, &mut x_inline, &[shock], &mut work)
             .expect("inline step");
@@ -381,8 +381,8 @@ fn exact_gbm_process_swap_reschedule_and_empty_grid_invalidate_cache() {
     ));
     let iv0 = StepInterval {
         index: 0,
-        t: grid.time(0),
-        dt: grid.dt(0),
+        t: grid.get_time(0).unwrap(),
+        dt: grid.get_dt(0).unwrap(),
     };
     let mut work = vec![];
     for swapped in [&other, &rescheduled] {
@@ -491,12 +491,12 @@ fn test_exact_multi_gbm_prepared_step_at_and_fallback() {
     let mut x_prep = [100.0, 50.0, 0.0];
     let mut x_dir = x_prep;
     let mut work_dir = vec![0.0; direct.work_size(&process)];
-    for i in 0..grid.num_steps() {
+    for i in 0..grid.get_num_steps() {
         let z = [0.3, -0.7, 1.1];
         let iv = StepInterval {
             index: i,
-            t: grid.time(i),
-            dt: grid.dt(i),
+            t: grid.get_time(i).unwrap(),
+            dt: grid.get_dt(i).unwrap(),
         };
         prepared
             .step_at(iv, &process, &mut x_prep, &z, &mut [])
@@ -565,8 +565,8 @@ fn test_exact_multi_gbm_process_swap_cross_type_and_empty_grid_invalidate_cache(
     assert_eq!(prepared.work_size(&other_process), 15);
     let iv0 = StepInterval {
         index: 0,
-        t: grid.time(0),
-        dt: grid.dt(0),
+        t: grid.get_time(0).unwrap(),
+        dt: grid.get_dt(0).unwrap(),
     };
     let mut x_swap = [100.0, 50.0, 75.0];
     let mut x_swap_ref = x_swap;

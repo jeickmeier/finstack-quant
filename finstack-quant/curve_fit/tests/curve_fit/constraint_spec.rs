@@ -110,7 +110,7 @@ fn load(value: &Value) -> Result<ModelSpec, ContractError> {
 fn first_code(error: &ContractError) -> &str {
     match error {
         ContractError::Report(report) => report
-            .diagnostics
+            .get_diagnostics()
             .first()
             .map(|diagnostic| diagnostic.code.as_str())
             .expect("a report holds a diagnostic"),

@@ -1,8 +1,8 @@
 # CORE-CONVENTIONS-012: Decimal monetary arithmetic, explicit boundary rounding and currency scales
 
 - Decision status: **Accepted — complete monetary/currency package, 2026-11-07**.
-- Implementation status: **Partly reconciled 2026-11-08**: items 1 (zero normalization in `Money::from_decimal`), 2 (the exact text grammar in `parse_decimal`, with the final value tested after the exponent) and 3 (exact `DecimalWire` restore and canonical normalized fixed-point output, exact Python `int`) landed. Item 4 landed 2026-11-09: `f64_to_decimal` (every `Money::new` and float adapter) admits exactly the shortest round-trip text and rejects any value outside the Decimal domain. By owner decision, pricer model outputs enter `Money` through the one named adapter `Money::from_model_value` (`f64_to_decimal_model_value`), which rounds the same text half-even to Decimal's 28-digit scale, so a sub-`1e-28` value becomes zero; it is not an input path. Items 6, 7, the ratio half of 5, and 11 landed 2026-11-09 (B3): Money sums and differences are exact when representable and otherwise round once, half-even, only below the currency's minor unit, erroring if a minor-unit digit would be lost (owner decision D7, amending #6's strict exact-or-error, which broke sums of full-precision bounded products); `checked_mul`/`checked_div` take a Decimal scalar, use the dependency's qualified greatest-scale half-even rounding and reject nonzero underflow, with `checked_mul_f64`/`checked_div_f64` as the named float adapters; `ratio` divides correctly rounded binary64 views without a Decimal quotient; `convert_at_rate` takes a strictly positive Decimal rate, requires exactly one for the same currency and validates before shortcuts, with `convert_at_rate_f64` as the float adapter. The `amount()` view (#5) now converts through `decimal_to_f64_nearest`, which parses the exact Decimal text with the standard library's correctly rounded parser (`rust_decimal::as_f64` was about one ulp off on 10% of values). Items 8–10 landed 2026-11-10 (B4): `Money::round(scale, mode)` takes an explicit scale `0..=28` and mode with no default and no invalid-precision identity, and normalizes a rounded zero; `AwayFromZero`/`away_from_zero` is renamed `MidpointAwayFromZero`/`midpoint_away_from_zero` without an alias; `RoundingMode` has no default and the policy and stamped `RoundingContext` mode is optional (absent on the wire when unselected); `ingest_scale` returns only a configured override, so an absent override means no ingest rounding, and an override without a mode errors; `from_decimal_with_config` returns `Result` and float admission precedes configured rounding; formatting precision is capped at 28, the nearest-even display default is a declared presentation default, and a displayed zero has no sign; Python `Money.__round__` is removed in favour of `round(scale, mode)` (O10), with a WASM `round` twin. Item 12 landed 2026-11-10 (B5): the generator emits position discriminants (no `#[repr(u16)]` numeric cast) and a code/numeric/minor-unit metadata table, `numeric()` reads that table, numeric lookup (`TryFrom<u16>`) succeeds only for a unique supported match and otherwise errors naming the code or the sharing alphabetic codes, the generator accepts shared numeric codes across distinct alphabetic codes, and `Currency` orders by alphabetic code (O10), so currency-keyed maps, SIMM sensitivity output and Python hashing follow the code. Item 14's generator rule (unique alphabetic identities, shared numerics allowed) also landed; the XCG/ZWG data rows and source pinning are H6 [data]. Items 13, the data part of 14 and 15 remained. Scoped to `decimal.rs`, `currency.rs`, generated currency metadata and `money/{types,rounding}.rs`. Item 14 (XCG/ZWG) landed 2026-11-13 (status H6): XCG (532, 2) and ZWG (924, 2) join the maintained selection beside historical ANG and ZWL; `iso_4217.provenance.json` pins SIX List One (Pblshd 2026-09-17), List Three (Pblshd 2026-01-01) and amendments 176/177 with retrieval date and SHA-256, and records the selection exclusions (funds, metals, units, test codes, SVC). Exact admission, bounded arithmetic, the `amount()` view, ratios, rounding, conversion, equality and the currency catalogue against the pinned SIX lists were independently qualified 2026-12-28 (see [Independent qualification](#independent-qualification-2026-12-28)); host JS number paths and financial callers remain.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent exact/rational/rounding/float-reference/currency checks passed; production Rust/host tests, backend accuracy and full ISO-source qualification were not executed for this review.
+- Implementation status: **Implementation history from 2026-11-08**: items 1 (zero normalization in `Money::from_decimal`), 2 (the exact text grammar in `parse_decimal`, with the final value tested after the exponent) and 3 (exact `DecimalWire` restore and canonical normalized fixed-point output, exact Python `int`) landed. Item 4 landed 2026-11-09: `f64_to_decimal` (every `Money::new` and float adapter) admits exactly the shortest round-trip text and rejects any value outside the Decimal domain. By owner decision, pricer model outputs enter `Money` through the one named adapter `Money::from_model_value` (`f64_to_decimal_model_value`), which rounds the same text half-even to Decimal's 28-digit scale, so a sub-`1e-28` value becomes zero; it is not an input path. Items 6, 7, the ratio half of 5, and 11 landed 2026-11-09 (B3): Money sums and differences are exact when representable and otherwise round once, half-even, only below the currency's minor unit, erroring if a minor-unit digit would be lost (owner decision D7, amending #6's strict exact-or-error, which broke sums of full-precision bounded products); `checked_mul`/`checked_div` take a Decimal scalar, use the dependency's qualified greatest-scale half-even rounding and reject nonzero underflow, with `checked_mul_f64`/`checked_div_f64` as the named float adapters; `ratio` divides correctly rounded binary64 views without a Decimal quotient; `convert_at_rate` takes a strictly positive Decimal rate, requires exactly one for the same currency and validates before shortcuts, with `convert_at_rate_f64` as the float adapter. The `amount()` view (#5) now converts through `decimal_to_f64_nearest`, which parses the exact Decimal text with the standard library's correctly rounded parser (`rust_decimal::as_f64` was about one ulp off on 10% of values). Items 8–10 landed 2026-11-10 (B4): `Money::round(scale, mode)` takes an explicit scale `0..=28` and mode with no default and no invalid-precision identity, and normalizes a rounded zero; `AwayFromZero`/`away_from_zero` is renamed `MidpointAwayFromZero`/`midpoint_away_from_zero` without an alias; `RoundingMode` has no default and the policy and stamped `RoundingContext` mode is optional (absent on the wire when unselected); `ingest_scale` returns only a configured override, so an absent override means no ingest rounding, and an override without a mode errors; `from_decimal_with_config` returns `Result` and float admission precedes configured rounding; formatting precision is capped at 28, the nearest-even display default is a declared presentation default, and a displayed zero has no sign; Python `Money.__round__` is removed in favour of `round(scale, mode)` (O10), with a WASM `round` twin. Item 12 landed 2026-11-10 (B5): the generator emits position discriminants (no `#[repr(u16)]` numeric cast) and a code/numeric/minor-unit metadata table, `numeric()` reads that table, numeric lookup (`TryFrom<u16>`) succeeds only for a unique supported match and otherwise errors naming the code or the sharing alphabetic codes, the generator accepts shared numeric codes across distinct alphabetic codes, and `Currency` orders by alphabetic code (O10), so currency-keyed maps, SIMM sensitivity output and Python hashing follow the code. Item 14's generator rule (unique alphabetic identities, shared numerics allowed) also landed; the XCG/ZWG data rows and source pinning are H6 [data]. Scoped to `decimal.rs`, `currency.rs`, generated currency metadata and `money/{types,rounding}.rs`. Item 14 (XCG/ZWG) landed 2026-11-13 (status H6): XCG (532, 2) and ZWG (924, 2) join the maintained selection beside historical ANG and ZWL; `iso_4217.provenance.json` pins SIX List One (Pblshd 2026-09-17), List Three (Pblshd 2026-01-01) and amendments 176/177 with retrieval date and SHA-256, and records the selection exclusions (funds, metals, units, test codes, SVC). Exact admission, bounded arithmetic, the `amount()` view, ratios, rounding, conversion, equality and the currency catalogue against the pinned SIX lists were independently qualified 2026-12-28 (see [Independent qualification](#independent-qualification-2026-12-28)); the host checks below cover input and restoration boundaries.
+- Validation status at the November review: **Evidence inspected/located**. Documentation and independent exact/rational/rounding/float-reference/currency checks passed; production Rust/host tests, backend accuracy and full ISO-source qualification were not executed for this review.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -13,10 +13,9 @@
 
 ## Accepted decision: monetary precision, rounding and currency identity
 
-Accepted on **2026-11-07** after whole-record review. Runtime/data reconciliation
-and independent qualification remain pending. The stronger arithmetic/conversion
-guarantees below are required targets awaiting implementation and qualification;
-they are not inferred from a successful dependency `checked_*` call. The observed
+Accepted on **2026-11-07** after whole-record review. The stronger arithmetic/conversion
+guarantees below are contractual requirements.
+They are not inferred from a successful dependency `checked_*` call. The observed
 source behavior remains separately recorded below.
 
 1. **Keep one bounded Decimal amount plus an explicit currency.** Retain
@@ -245,9 +244,8 @@ source behavior remains separately recorded below.
     per-operation targets against independent exact-integer/rational and
     rounding references before describing them as enforced. Keep contract-
     specific budgets/stages with their existing owners; add no arbitrary-
-    precision Money type or parallel rounding/currency registry. Runtime,
-    currency-data refresh and independent production qualification remain
-    with the [existing follow-ups](../FOLLOW_UPS.md#core-conventions).
+    precision Money type or parallel rounding/currency registry. The [December qualification](#independent-qualification-2026-12-28)
+    records the arithmetic checks and the editions of the currency data.
 
 ## Boundary examples for the accepted package
 
@@ -337,15 +335,28 @@ and [currency.rs](../../../../goldens/rust/tests/core/currency.rs).
     for the shared 532, and names an unsupported code (0, 999);
   - alphabetic parsing ignores ASCII case and rejects padded or unknown text.
 
-Remaining:
+## Host validation, 2026-12-30
 
-- Host paths are not covered by these fixtures: Python `int` and
-  JSON/pickle restoration, JavaScript number/text admission, a missing
-  rounding mode and a negative scale (which Rust's `u32` cannot express).
-- List Three gives no minor units, so the historical identities' two-place
-  scale is not checked against SIX.
-- Selection scope choices (such as omitting SVC) stay with the owner;
-  financial callers' contract rounding stages are not covered.
+Direct checks at `0b383b31a6` against the [money fixture](../../../../goldens/data/core/money_decimal.json)
+passed for Python integers at 9007199254740993 and both signed Decimal limits.
+All 11 admitted decimal values retained their exact wire amount and currency
+through Python JSON and pickle restoration. The built WASM facade passed all
+25 decimal-text and 10 binary64 admission cases, including invalid inputs.
+The [Python](../../../../finstack-quant-py/tests/test_core_values_ergonomics.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/core_namespace.test.mjs)
+rounding tests cover negative scales and missing modes.
+
+### Historical precision
+
+The [October 2021 List One snapshot](https://pypi.org/project/iso4217/1.8.20211001/)
+in the published wheel contains all six historical codes as current entries.
+The SHA-256 of `iso4217/table.xml` is
+`6e9f2e4cc475611688d9c24ba3491db7dc43e2735a58af8b76585e590dbaab2d`.
+The [currency regression](../../../../finstack-quant/core/src/currency.rs)
+checks the two decimal places and numeric identities for ANG (532), BGN (975),
+CUC (931), HRK (191), SLL (694) and ZWL (932). The current List Three only
+establishes historical identity. Currency precision governs presentation.
+The producing contract chooses whether and when to round cash.
 
 ## Observed algorithm and selection
 
@@ -391,8 +402,3 @@ and SIX amendments 176/177. Independent exact-integer/rational, rounding,
 binary64-reference and maintained-catalogue checks passed. Those references do
 not establish that the current Rust backend meets the accepted numerical targets;
 no runtime changes, production tests or maintained currency-data refresh were performed.
-
-## Follow-up tracking
-
-Implementation/data reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

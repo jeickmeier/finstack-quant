@@ -85,7 +85,11 @@ pub(super) fn merton_report_request() -> Result<Vec<Value>> {
 }
 
 pub(super) fn merton_report() -> Result<Vec<Value>> {
-    example(&crate::credit::merton_report(&report_request()?)?)
+    use crate::credit::MertonReport;
+    // Keep the published value exact across hosts with different math libraries.
+    let value = serde_json::from_str::<MertonReport>(include_str!("published/merton_report.json"))
+        .map_err(|e| finstack_quant_core::Error::Internal(format!("merton_report example: {e}")))?;
+    example(&value)
 }
 
 pub(super) fn simulated_paths() -> Result<Vec<Value>> {

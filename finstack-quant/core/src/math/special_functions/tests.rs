@@ -668,3 +668,26 @@ fn log_beta_quantile_matches_high_precision_binomial_tails() {
         assert!(log_beta_quantile(log_p, a, b).is_err());
     }
 }
+
+#[test]
+fn scaled_normal_density_uses_the_requested_output_range() -> crate::Result<()> {
+    // CORE-NUMERICS-12. Offline 100-digit Decimal evaluations of the
+    // normal density at z=2, scale=MAX and z=40, scale=2^-1000.
+    let wide = norm_pdf_with_params(f64::MAX, -f64::MAX, f64::MAX)?;
+    assert!((wide - 3.0033472046008e-310).abs() <= 1e-322);
+    let narrow = norm_pdf_with_params(3.7330544740128755e-300, 0., 9.332636185032189e-302)?;
+    assert!((narrow - 1.5679066684128503e-47).abs() <= 5e-60);
+    assert_eq!(
+        norm_pdf_with_params(0., 0., f64::from_bits(1))
+            .unwrap_err()
+            .kind(),
+        crate::ErrorKind::Computation
+    );
+    assert_eq!(
+        norm_pdf_with_params(f64::INFINITY, 0., 0.)
+            .unwrap_err()
+            .kind(),
+        crate::ErrorKind::Validation
+    );
+    Ok(())
+}

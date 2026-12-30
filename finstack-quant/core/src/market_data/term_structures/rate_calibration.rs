@@ -101,7 +101,11 @@ pub enum RateCalibrationPillar {
     /// Relative tenor resolved from the calibration base date.
     Tenor(Tenor),
     /// Absolute calendar date.
-    Date(#[schemars(with = "crate::wire::DateWire")] Date),
+    Date(
+        #[schemars(with = "crate::wire::DateWire")]
+        #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
+        Date,
+    ),
 }
 
 /// Lossless rate quote representation used by calibration replay.
@@ -134,6 +138,7 @@ pub enum RateCalibrationQuote {
         contract: RateCalibrationFutureContractId,
         /// Futures expiry date.
         #[schemars(with = "crate::wire::DateWire")]
+        #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
         expiry: Date,
         /// Quoted futures price.
         price: f64,
@@ -170,9 +175,75 @@ pub struct RateQuoteBinding {
     pub quote_id: String,
     /// Contractual maturity resolved using the instrument conventions.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub pillar_date: Date,
     /// Curve-clock year fraction at the resolved maturity.
     pub pillar_time: f64,
+}
+
+/// The outcome of one calibration, independent of any later transformations.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CalibrationOutcome {
+    /// Implementation and release that produced this record.
+    pub producer: String,
+    /// Original evaluator, excluding the recipe itself and post-fit FX policy.
+    pub output: serde_json::Value,
+    /// Required external evaluators keyed by curve ID, excluding their recipe sidecars.
+    pub dependencies: std::collections::BTreeMap<String, serde_json::Value>,
+    /// Signed quote residuals in present value per unit of notional.
+    pub residuals_per_unit: std::collections::BTreeMap<String, f64>,
+    /// Whether the original fit passed its recorded acceptance policy.
+    pub accepted: bool,
+}
+
+impl CalibrationOutcome {
+    pub(super) fn validate<'a>(&self, ids: impl Iterator<Item = &'a str>) -> crate::Result<()> {
+        let ids: std::collections::BTreeSet<_> = ids.collect();
+        if self.producer.trim().is_empty()
+            || self
+                .output
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .is_none_or(|id| id.trim().is_empty())
+            || self
+                .dependencies
+                .iter()
+                .any(|(id, value)| id.trim().is_empty() || value["id"] != *id)
+            || ids.is_empty()
+            || self.residuals_per_unit.len() != ids.len()
+            || self
+                .residuals_per_unit
+                .iter()
+                .any(|(id, residual)| !ids.contains(id.as_str()) || !residual.is_finite())
+        {
+            return Err(crate::Error::Validation(
+                "invalid calibration output, dependency or quote residual binding".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Provenance of the benchmark list attached to a rate curve.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum RateCalibrationOrigin {
+    /// Transcribed observations with no executed solve. Ineligible for automatic replay.
+    Benchmark,
+    /// A historical calibration requiring source qualification before replay.
+    Fit(Box<RateCalibrationExecution>),
+}
+
+impl RateCalibrationOrigin {
+    /// Return recorded execution data only for a fitted source.
+    #[must_use]
+    pub fn fit(&self) -> Option<&RateCalibrationExecution> {
+        match self {
+            Self::Benchmark => None,
+            Self::Fit(fit) => Some(fit),
+        }
+    }
 }
 
 /// Executed evaluator, resolved instruments and original outcome of a rate calibration.
@@ -185,8 +256,8 @@ pub struct RateCalibrationExecution {
     pub step_params: serde_json::Value,
     /// Solver controls and residual acceptance thresholds used by the evaluator.
     pub calibration_config: serde_json::Value,
-    /// Whether the original fit passed its recorded acceptance policy.
-    pub accepted: bool,
+    /// Bound source state, external dependencies and original residual report.
+    pub outcome: CalibrationOutcome,
 }
 
 /// Benchmark conventions and quotes associated with a rate curve.
@@ -194,8 +265,7 @@ pub struct RateCalibrationExecution {
 #[serde(deny_unknown_fields)]
 pub struct RateCalibrationRecipe {
     /// Original execution evidence. A transcribed benchmark list has no qualified replay.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub execution: Option<RateCalibrationExecution>,
+    pub execution: RateCalibrationOrigin,
     /// Currency of the calibrated curve.
     pub currency: Currency,
     /// Numerical calibration method.
@@ -210,6 +280,36 @@ pub struct RateCalibrationRecipe {
     pub quotes: Vec<RateCalibrationQuote>,
 }
 
+impl RateCalibrationRecipe {
+    /// Only a recorded solve has historical provenance. Transcribed
+    /// benchmark lists describe the original, untransformed market.
+    pub(super) fn history(&self) -> Option<Self> {
+        self.execution.fit().map(|_| self.clone())
+    }
+
+    pub(crate) fn validate(&self) -> crate::Result<()> {
+        let Some(fit) = self.execution.fit() else {
+            return Ok(());
+        };
+        let mut ids = std::collections::BTreeSet::new();
+        if !fit.step_params.is_object()
+            || !fit.calibration_config.is_object()
+            || fit.bindings.len() != self.quotes.len()
+            || fit.bindings.iter().any(|binding| {
+                binding.quote_id.trim().is_empty()
+                    || !ids.insert(binding.quote_id.as_str())
+                    || !binding.pillar_time.is_finite()
+                    || binding.pillar_time <= 0.0
+            })
+        {
+            return Err(crate::Error::Validation(
+                "invalid rate quote, solver or instrument bindings".into(),
+            ));
+        }
+        fit.outcome.validate(ids.into_iter())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,6 +317,7 @@ mod tests {
     #[test]
     fn mixed_rate_quotes_round_trip_pillars_and_swap_spread() {
         let json = serde_json::json!({
+            "execution": "benchmark",
             "currency": "USD",
             "method": "bootstrap",
             "curve_day_count": "act_365f",
@@ -296,6 +397,7 @@ mod tests {
     #[test]
     fn global_solve_requires_explicit_jacobian_policy() {
         let json = serde_json::json!({
+            "execution": "benchmark",
             "currency": "USD",
             "method": { "global_solve": {} },
             "curve_day_count": "act_365f",

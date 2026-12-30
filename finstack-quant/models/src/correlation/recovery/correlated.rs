@@ -6,7 +6,7 @@
 use super::{Result, validate_correlated_inputs, validate_finite_recovery_input};
 use finstack_quant_core::math::{
     integration::adaptive_simpson,
-    special_functions::{logistic, norm_cdf_unchecked, norm_pdf_unchecked},
+    special_functions::{logistic, norm_cdf, norm_pdf},
 };
 
 /// Hard limit on integrand evaluations per recovery expectation.
@@ -153,7 +153,7 @@ impl CorrelatedRecovery {
                     let shift = deviation * x;
                     Ok(
                         (shift.exp() * sigmoid(c - shift) + (-shift).exp() * sigmoid(c + shift))
-                            * norm_pdf_unchecked(x),
+                            * norm_pdf(x)?,
                     )
                 },
                 0.0,
@@ -182,9 +182,7 @@ impl CorrelatedRecovery {
                     |x| {
                         let tail = (-x).exp();
                         let density = tail / (1.0 + tail).powi(2);
-                        Ok(density
-                            * (norm_cdf_unchecked(a + x / deviation)
-                                + norm_cdf_unchecked(a - x / deviation)))
+                        Ok(density * (norm_cdf(a + x / deviation)? + norm_cdf(a - x / deviation)?))
                     },
                     0.0,
                     36.0,

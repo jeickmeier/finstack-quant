@@ -199,8 +199,11 @@ impl RelativeValueResult {
     /// Export per-dimension scores in their report order.
     ///
     /// Absent regression statistics and nonfinite values are null.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let numeric = |name, field: fn(&DimensionScore) -> Option<f64>| {
             TableColumn::new(
                 name,
@@ -212,9 +215,8 @@ impl RelativeValueResult {
                 ),
             )
         };
-        TableEnvelope {
-            row_count: self.dimensions.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "label",
                     TableColumnData::NullableString(
@@ -230,8 +232,8 @@ impl RelativeValueResult {
                 numeric("r_squared", |dim| dim.r_squared),
                 numeric("weight", |dim| Some(dim.weight)),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

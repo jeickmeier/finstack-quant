@@ -18,6 +18,14 @@ from finstack_quant.core.market_data import (
 )
 from finstack_quant.core.money import Money
 
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 
 def test_schedule_notebook_preview_limits_the_displayed_periods() -> None:
     schedule = (
@@ -73,6 +81,7 @@ def cpi_curve() -> InflationCurve:
         "CPI",
         "2025-01-01",
         [(0.0, 300.0), (1.0, 306.0), (2.0, 312.0)],
+        series=_USD_SERIES,
         day_count="act_365f",
         interp="log_linear",
         extrapolation="error",
@@ -92,6 +101,7 @@ def test_invalid_base_cpi_is_rejected(base_cpi: float) -> None:
             "CPI",
             "2025-01-01",
             [(0.0, base_cpi), (1.0, 306.0)],
+            series=_USD_SERIES,
             day_count="act_365f",
             interp="log_linear",
             extrapolation="error",
@@ -188,7 +198,13 @@ def test_curve_constructors_accept_daycount_objects_and_normalized_names(day_cou
         hz = HazardCurve("H", "2025-01-01", [(1.0, 0.02)], recovery_rate=0.4, day_count=dc)
         assert hz.day_count == DayCount.ACT_360
         cpi = InflationCurve(
-            "CPI", "2025-01-01", [(0.0, 300.0), (1.0, 306.0)], day_count=dc, interp="log_linear", extrapolation="error"
+            "CPI",
+            "2025-01-01",
+            [(0.0, 300.0), (1.0, 306.0)],
+            series=_USD_SERIES,
+            day_count=dc,
+            interp="log_linear",
+            extrapolation="error",
         )
         assert cpi.day_count == DayCount.ACT_360
         price = PriceCurve(
@@ -265,7 +281,7 @@ def test_market_context_len_and_bool_count_fx_collateral_and_dividends() -> None
 
 # CORE-008: CreditIndexData issuer-level inputs and accessors.
 def test_credit_index_data_issuer_curves_recoveries_and_weights() -> None:
-    from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData
+    from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData, CreditIndexState
 
     index_curve = HazardCurve.flat("CDX-IG", "2025-01-01", 0.01, 0.4, "act_365f")
     issuer_a = HazardCurve.flat("A-HZD", "2025-01-01", 0.02, 0.3, "act_365f")
@@ -276,18 +292,25 @@ def test_credit_index_data_issuer_curves_recoveries_and_weights() -> None:
     assert homogeneous.issuer_ids() == []
     assert homogeneous.num_constituents == 2
     assert homogeneous.recovery_rate == 0.4
-    with pytest.raises(KeyError, match="A"):
+    with pytest.raises(ValueError, match="homogeneous"):
         homogeneous.get_issuer_curve("A")
 
-    data = CreditIndexData(
-        2,
-        0.4,
-        index_curve,
-        base_corr,
-        issuer_curves={"A": issuer_a, "B": index_curve},
-        issuer_recovery_rates={"A": 0.3},
-        issuer_weights={"A": 0.9, "B": 0.1},
+    state = CreditIndexState(
+        "CDX-IG",
+        {
+            "mode": "named",
+            "members": [
+                {"issuer_id": "A", "credit_curve_id": "A-HZD", "recovery_rate": 0.3, "weight": 0.9},
+                {"issuer_id": "B", "credit_curve_id": "CDX-IG", "recovery_rate": 0.4, "weight": 0.1},
+            ],
+        },
+        index_curve.id,
+        base_corr.id,
     )
+    ctx = MarketContext().insert(index_curve).insert(issuer_a).insert(base_corr)
+    data = ctx.insert_credit_index_state(state).get_credit_index("CDX-IG")
+    assert data.recovery_rate is None
+    assert data.num_constituents == 2
     assert data.has_issuer_curves()
     assert data.issuer_ids() == ["A", "B"]
     assert data.get_issuer_curve("A").id == "A-HZD"
@@ -297,16 +320,12 @@ def test_credit_index_data_issuer_curves_recoveries_and_weights() -> None:
     assert (data.get_issuer_recovery("A"), data.get_issuer_recovery("B")) == (0.3, 0.4)
     assert (data.get_issuer_weight("A"), data.get_issuer_weight("B")) == (0.9, 0.1)
 
-    ctx = MarketContext().insert(index_curve).insert(issuer_a).insert(base_corr)
-    ctx = ctx.insert_credit_index("CDX-IG", data)
     stored = json.loads(ctx.to_json())["credit_indices"][0]
-    assert stored["issuer_credit_curve_ids"] == {"A": "A-HZD", "B": "CDX-IG"}
+    assert stored["composition"] == state.composition
+    stored["composition"]["members"][1]["issuer_id"] = "A"
+    with pytest.raises(ValueError, match="duplicate issuer"):
+        ctx.insert_credit_index_state(CreditIndexState.from_json(json.dumps(stored)))
     assert ctx.get_credit_index("CDX-IG").issuer_ids() == ["A", "B"]
-
-    with pytest.raises(ValueError, match="complete coverage requires exactly num_constituents=3"):
-        CreditIndexData(3, 0.4, index_curve, base_corr, issuer_curves={"A": issuer_a})
-    with pytest.raises(ValueError, match="issuer_weights requires issuer_credit_curves"):
-        CreditIndexData(2, 0.4, index_curve, base_corr, issuer_weights={"A": 1.0})
 
 
 def test_slice9_curve_contract_regressions() -> None:

@@ -53,6 +53,9 @@ py_builder_setters!(PyInflationSwapBuilder("InflationSwapBuilder", module = "fin
     fixed_rate(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::money::decimal_from_py(value)?;
     } => |b| b.fixed_rate(value);
+    inflation_series(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::json_bridge::py_to_serde(value.py(), value, "inflation_series")?;
+    } => |b| b.inflation_series(value);
     inflation_index_id(value: &str) {
         let value = value.into();
     } => |b| b.inflation_index_id(value);
@@ -84,6 +87,7 @@ py_builder_setters!(PyInflationSwapBuilder("InflationSwapBuilder", module = "fin
 });
 
 py_py_getters!(PyInflationSwap("InflationSwap", module = "finstack_quant.valuations.instruments._inflation_swap") |s, py, 'py| {
+    inflation_series -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.inflation_series);
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
     fixed_rate -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.fixed_rate);

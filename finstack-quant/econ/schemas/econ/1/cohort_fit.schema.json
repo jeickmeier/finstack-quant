@@ -189,14 +189,14 @@
           2.0
         ],
         "benefits": 0.0,
-        "capital": 0.666666666667,
-        "clearing_error": -1.11022302463e-16,
+        "capital": 0.6666666666666667,
+        "clearing_error": -1.1102230246251565e-16,
         "consumption": [
           2.0,
-          6.0
+          5.999999999999999
         ],
         "contributions": 0.0,
-        "gross_return": 3.0,
+        "gross_return": 2.9999999999999996,
         "income": [
           3.0,
           0.0
@@ -205,7 +205,7 @@
         "resource_error": 0.0,
         "resources": [
           3.0,
-          6.0
+          5.999999999999999
         ],
         "saving": [
           1.0,
@@ -223,14 +223,14 @@
             2.0
           ],
           "benefits": 0.0,
-          "capital": 0.666666666667,
-          "clearing_error": -1.11022302463e-16,
+          "capital": 0.6666666666666667,
+          "clearing_error": -1.1102230246251565e-16,
           "consumption": [
             2.0,
-            6.0
+            5.999999999999999
           ],
           "contributions": 0.0,
-          "gross_return": 3.0,
+          "gross_return": 2.9999999999999996,
           "income": [
             3.0,
             0.0
@@ -239,7 +239,7 @@
           "resource_error": 0.0,
           "resources": [
             3.0,
-            6.0
+            5.999999999999999
           ],
           "saving": [
             1.0,
@@ -250,8 +250,8 @@
         }
       ],
       "population": [
-        0.666666666667,
-        0.333333333333
+        0.6666666666666666,
+        0.3333333333333333
       ],
       "terminal": {
         "assets": [
@@ -259,14 +259,14 @@
           2.0
         ],
         "benefits": 0.0,
-        "capital": 0.666666666667,
-        "clearing_error": -1.11022302463e-16,
+        "capital": 0.6666666666666667,
+        "clearing_error": -1.1102230246251565e-16,
         "consumption": [
           2.0,
-          6.0
+          5.999999999999999
         ],
         "contributions": 0.0,
-        "gross_return": 3.0,
+        "gross_return": 2.9999999999999996,
         "income": [
           3.0,
           0.0
@@ -275,7 +275,7 @@
         "resource_error": 0.0,
         "resources": [
           3.0,
-          6.0
+          5.999999999999999
         ],
         "saving": [
           1.0,

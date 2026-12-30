@@ -253,12 +253,17 @@ class TestRoundTrips:
         original = CorrelatedBernoulli(0.05, 0.03, 0.3)
         restored = pickle.loads(pickle.dumps(original))  # noqa: S301
         assert type(restored) is CorrelatedBernoulli
-        assert (restored.p1, restored.p2, restored.correlation) == (
-            original.p1,
-            original.p2,
-            original.correlation,
+        assert (restored.get_p1(), restored.get_p2(), restored.get_correlation()) == (
+            original.get_p1(),
+            original.get_p2(),
+            original.get_correlation(),
         )
-        assert restored.joint_probabilities() == original.joint_probabilities()
+        assert restored.get_joint() == original.get_joint()
+
+        deterministic = CorrelatedBernoulli(0.0, 0.5, None)
+        restored = pickle.loads(pickle.dumps(deterministic))  # noqa: S301
+        assert restored.get_correlation() is None
+        assert restored.get_p2_given_x1() is None
 
     def test_latent_factor_spec_round_trips_and_rejects_unknown_fields(self) -> None:
         """Rebuild the tagged spec through its strict Rust decoder."""

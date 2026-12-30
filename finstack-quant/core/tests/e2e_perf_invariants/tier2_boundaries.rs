@@ -138,6 +138,15 @@ fn mk_inf(
     ex: ExtrapolationPolicy,
 ) -> finstack_quant_core::Result<InflationCurve> {
     InflationCurve::builder(id)
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base)
         .day_count(DayCount::Act365F)
         .knots(ks.iter().copied())
@@ -230,13 +239,22 @@ fn rv_ohlc(
     ann: f64,
     prev: Option<f64>,
 ) -> finstack_quant_core::Result<Option<f64>> {
-    realized_variance_ohlc(o, h, l, c, Some(m), Some(ann), prev)
+    realized_variance_ohlc(OhlcParams {
+        open: o,
+        high: h,
+        low: l,
+        close: c,
+        method: m,
+        annualization_factor: ann,
+        previous_close: prev,
+    })
 }
 fn nc_opts(max_iter: usize, tol: f64) -> NearestCorrelationOpts {
-    NearestCorrelationOpts { max_iter, tol }
+    NearestCorrelationOpts::new(tol, max_iter, f64::EPSILON, 1000, 1e-10, 10.0)
+        .expect("valid controls")
 }
-fn push_diag(rep: &mut ValidationReport, lim: &LoadLimits, code: &'static str, sev: Severity) {
-    rep.push_bounded(lim, Diagnostic::new(code, LoadPhase::Semantic, sev, code));
+fn push_diag(rep: &mut ValidationReport, code: &'static str, sev: Severity) {
+    rep.push(Diagnostic::new(code, LoadPhase::Semantic, sev, code));
 }
 fn mk_hier_fixture() -> finstack_quant_core::Result<MarketDataHierarchy> {
     HierarchyJson::default()
@@ -778,9 +796,7 @@ fn fa3_t2_money_overflow_underflow_mismatch_and_config_errors() -> Res {
     for bad in [0.0, -1.0, f64::NAN] {
         err_in!(eur.convert_at_rate_f64(USD, bad), InvalidFxRate { .. });
     }
-    let mut cfg = FinstackConfig::default();
-    cfg.rounding.ingest_scale.set_scale(USD, 2)?;
-    is_val(Money::new_with_config(1.234, USD, &cfg));
+    is_val(FinstackConfig::default().with_ingest_scale(USD, 2));
     Ok(())
 }
 
@@ -1254,10 +1270,10 @@ fn fa6_t2_binomial_pmf_and_special_functions_edge_domains() -> Res {
     is_val(standard_normal_inv_cdf(-0.1));
     is_val(chi_squared_quantile(0.5, 1e9));
     is_val(chi_squared_quantile(0.5, 0.0));
-    assert!(poisson_inverse_cdf(0.0, 0.5)? == 0 && poisson_inverse_cdf(10.0, 0.0)? == 0);
-    assert!(poisson_inverse_cdf(10.0, 1.0_f64.next_down())? == 45);
-    is_val(poisson_inverse_cdf(10.0, 1.0));
-    is_val(poisson_inverse_cdf(-1.0, 0.5));
+    assert!(poisson_quantile(0.0, 0.5)? == 0 && poisson_quantile(10.0, 0.0)? == 0);
+    assert!(poisson_quantile(10.0, 1.0_f64.next_down())? == 45);
+    is_val(poisson_quantile(10.0, 1.0));
+    is_val(poisson_quantile(-1.0, 0.5));
     let mut r1 = Pcg64Rng::new(9, 2);
     let mut r2 = r1.clone();
     is_val(sample_beta(&mut r1, 0.0, 2.0));
@@ -1271,15 +1287,25 @@ fn fa6_t2_linalg_error_variants_and_empty_matrices() -> Res {
     use CorrelationError as Re;
     assert!(
         cholesky_decomposition(&[], 0)?.is_empty()
-            && cholesky_correlation(&[], 0, 1e-12)?
-                .factor_matrix()
-                .is_empty()
+            && cholesky_psd(&[], 0, 1e-12)?.get_factor().is_empty()
     );
     assert!(
-        factor_correlation_matrix(&[], 0).is_ok() && validate_correlation_matrix(&[], 0).is_ok()
+        factor_correlation_matrix(&[], 0, 1e-10).is_ok()
+            && validate_correlation_matrix(&[], 0, 1e-10).is_ok()
     );
-    assert!(validate_covariance_matrix(&[], 0).is_ok() && symmetric_eigen(&[], 0)?.0.is_empty());
-    assert!(nearest_correlation(&[], 0, NearestCorrelationOpts::default())?.is_empty());
+    assert!(
+        validate_covariance_matrix(&[], 0).is_ok()
+            && symmetric_eigen(&[], 0, f64::EPSILON, 1000)?.0.is_empty()
+    );
+    assert!(
+        nearest_correlation(
+            &[],
+            0,
+            NearestCorrelationOpts::new(1e-12, 200, f64::EPSILON, 1000, 1e-10, 10.0)
+                .expect("valid controls")
+        )?
+        .is_empty()
+    );
     cholesky_solve(&[], &[], &mut [])?;
 
     assert!(matches!(
@@ -1303,14 +1329,14 @@ fn fa6_t2_linalg_error_variants_and_empty_matrices() -> Res {
         Err(Ce::Singular { .. })
     ));
     assert!(matches!(
-        cholesky_correlation(&[1.0], 1, -0.1),
+        cholesky_psd(&[1.0], 1, -0.1),
         Err(Ce::InvalidPivotTolerance { .. })
     ));
     assert!(matches!(
-        cholesky_correlation(&[1.0, 1.5, 1.5, 1.0], 2, 1e-12),
+        cholesky_psd(&[1.0, 1.5, 1.5, 1.0], 2, 1e-12),
         Err(Ce::NotPositiveDefinite { .. })
     ));
-    let f = cholesky_correlation(&[1.0, 0.0, 0.0, 1.0], 2, 0.0)?;
+    let f = cholesky_psd(&[1.0, 0.0, 0.0, 1.0], 2, 0.0)?;
     let mut out = [9.0, 8.0];
     assert!(matches!(
         f.apply(&[f64::NAN, 1.0], &mut out),
@@ -1318,19 +1344,16 @@ fn fa6_t2_linalg_error_variants_and_empty_matrices() -> Res {
     ));
     assert!(out == [9.0, 8.0]);
 
-    let opts = NearestCorrelationOpts::default();
+    let opts = NearestCorrelationOpts::new(1e-12, 200, f64::EPSILON, 1000, 1e-10, 10.0)
+        .expect("valid controls");
     assert!(matches!(
-        nearest_correlation(&[1.0], 1, nc_opts(0, 1e-8)),
+        NearestCorrelationOpts::new(1e-8, 0, f64::EPSILON, 1000, 1e-10, 10.0),
         Err(Re::InvalidOptions { .. })
     ));
-    assert!(matches!(
-        nearest_correlation(&[0.5], 1, opts),
-        Err(Re::DiagonalNotOne { .. })
-    ));
-    assert!(matches!(
-        nearest_correlation(&[1.0, 0.3, 0.0, 1.0], 2, opts),
-        Err(Re::NotSymmetric { .. })
-    ));
+    assert_eq!(nearest_correlation(&[0.5], 1, opts)?, [1.0]);
+    let sym = nearest_correlation(&[1.0, 0.3, 0.0, 1.0], 2, opts)?;
+    assert!((sym[1] - 0.15).abs() < 1e-15);
+    assert_eq!(sym[1], sym[2]);
     assert!(matches!(
         nearest_correlation(&[1.0, f64::NAN, f64::NAN, 1.0], 2, opts),
         Err(Re::OutOfBounds { .. })
@@ -1398,33 +1421,39 @@ fn fa6_t2_interpolators_compounding_piecewise_rounding_quadrature_errors() -> Re
         TooFewPoints,
     };
     assert!(matches!(
-        Interpolator::<LinearStrategy>::new(bx(&[0.0]), bx(&[1.0]), Flat),
+        Interpolator::new(InterpStyle::Linear, bx(&[0.0]), bx(&[1.0]), Flat),
         Err(Error::Input(TooFewPoints))
     ));
     assert!(matches!(
-        Interpolator::<LinearStrategy>::new(bx(&[0.0, 1.0, 1.0]), bx(&[1.0, 2.0, 3.0]), Flat),
+        Interpolator::new(
+            InterpStyle::Linear,
+            bx(&[0.0, 1.0, 1.0]),
+            bx(&[1.0, 2.0, 3.0]),
+            Flat
+        ),
         Err(Error::Input(NonMonotonicKnots))
     ));
     assert!(matches!(
-        Interpolator::<LinearStrategy>::new(bx(&[0.0, 1.0]), bx(&[1.0]), Flat),
+        Interpolator::new(InterpStyle::Linear, bx(&[0.0, 1.0]), bx(&[1.0]), Flat),
         Err(Error::Input(DimensionMismatch))
     ));
     for v in [0.0, -0.1] {
         let (k, y) = (bx(&[0.0, 1.0]), bx(&[1.0, v]));
         assert!(matches!(
-            Interpolator::<LogLinearStrategy>::new(k.clone(), y.clone(), Flat),
+            Interpolator::new(InterpStyle::LogLinear, k.clone(), y.clone(), Flat),
             Err(Error::Input(NonPositiveValue))
         ));
         assert!(matches!(
-            Interpolator::<MonotoneConvexStrategy>::new(k.clone(), y.clone(), Flat),
+            Interpolator::new(InterpStyle::MonotoneConvex, k.clone(), y.clone(), Flat),
             Err(Error::Input(NonPositiveValue))
         ));
         assert!(matches!(
-            Interpolator::<PiecewiseQuadraticForwardStrategy>::new(k, y, Flat),
+            Interpolator::new(InterpStyle::PiecewiseQuadraticForward, k, y, Flat),
             Err(Error::Input(NonPositiveValue))
         ));
     }
-    let st = Interpolator::<LinearStrategy>::new(
+    let st = Interpolator::new(
+        InterpStyle::Linear,
         bx(&[1.0, 2.0]),
         bx(&[10.0, 20.0]),
         ExtrapolationPolicy::Error,
@@ -1441,12 +1470,7 @@ fn fa6_t2_interpolators_compounding_piecewise_rounding_quadrature_errors() -> Re
     is_val(Compounding::Simple.df_from_rate(-1.0, 1.0));
     is_val(Compounding::Continuous.rate_from_df(0.0, 1.0));
     is_val(Compounding::Continuous.rate_from_df(0.95, 0.0));
-    is_val(z_spread_discount_factor(
-        0.99,
-        0.0,
-        0.01,
-        Compounding::Continuous,
-    ));
+    is_val(z_spread_discount_factor(0.99, 0.0, 0.01, NonZeroU32::MIN));
     assert!(Compounding::from_str("annual").is_err());
     assert!(
         Compounding::from_str("periodic(1)")?
@@ -1712,7 +1736,7 @@ fn fa7_t2_hierarchy_and_context_state_contract_validation_failures() -> Res {
     no_h.as_object_mut().expect("o").remove("hierarchy");
     assert_state_err(&no_h);
     let mut dang = valid;
-    dang["credit_indices"] = json!([{"id":"CDX","num_constituents":125,"recovery_rate":0.4,"index_credit_curve_id":"M1","base_correlation_curve_id":"M2"}]);
+    dang["credit_indices"] = json!([{"id":"CDX","composition":{"mode":"homogeneous","num_constituents":125,"recovery_rate":0.4},"index_credit_curve_id":"M1","base_correlation_curve_id":"M2"}]);
     assert_state_err(&dang);
     Ok(())
 }
@@ -1856,29 +1880,23 @@ fn fa8_t2_contract_limits_descriptor_and_config_scale_rejections() -> Res {
     match parse_json_value(br#"{"a/b":{"c~d":1,"c~d":2}}"#, &def).unwrap_err() {
         ContractError::Report(rep) => {
             assert!(
-                rep.diagnostics[0].code == "contract/parse-error"
-                    && rep.diagnostics[0].phase == LoadPhase::Parse
+                rep.get_diagnostics()[0].code == "contract/parse-error"
+                    && rep.get_diagnostics()[0].phase == LoadPhase::Parse
             );
-            assert!(rep.diagnostics[0].pointer.as_deref() == Some("/a~1b/c~0d"));
+            assert!(rep.get_diagnostics()[0].pointer.as_deref() == Some("/a~1b/c~0d"));
         }
         other => panic!("expected Report, got {other:?}"),
     }
     assert!(parse_json_value(br#"{} {}"#, &def).is_err());
 
-    let mut rep = ValidationReport::default();
-    let l2 = def.with_max_diagnostics(2);
-    push_diag(&mut rep, &l2, "w1", Severity::Warning);
-    push_diag(&mut rep, &l2, "w2", Severity::Warning);
-    push_diag(&mut rep, &l2, "e1", Severity::Error);
-    assert!(rep.truncated && rep.has_errors() && rep.diagnostics.len() == 2);
-    let mut r0 = ValidationReport::default();
-    push_diag(
-        &mut r0,
-        &def.with_max_diagnostics(0),
-        "w",
-        Severity::Warning,
-    );
-    assert!(r0.truncated && r0.diagnostics.is_empty() && r0.has_errors());
+    let mut rep = ValidationReport::new(&def.with_max_diagnostics(2));
+    push_diag(&mut rep, "w1", Severity::Warning);
+    push_diag(&mut rep, "w2", Severity::Warning);
+    push_diag(&mut rep, "e1", Severity::Error);
+    assert!(rep.truncated() && rep.has_errors() && rep.get_diagnostics().len() == 2);
+    let mut r0 = ValidationReport::new(&def.with_max_diagnostics(0));
+    push_diag(&mut r0, "w", Severity::Warning);
+    assert!(r0.truncated() && r0.get_diagnostics().is_empty() && !r0.has_errors());
 
     let desc = ContractDescriptor::new("finstack_quant.test");
     assert!(matches!(

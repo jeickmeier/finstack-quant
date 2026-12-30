@@ -17,7 +17,7 @@ use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_meth
 use crate::errors::{core_to_py, type_error};
 
 use super::curves::{
-    PyBaseCorrelationCurve, PyCreditIndexData, PyDiscountCurve, PyForwardCurve,
+    PyBaseCorrelationCurve, PyCreditIndexData, PyCreditIndexState, PyDiscountCurve, PyForwardCurve,
     PyFxDeltaVolSurface, PyHazardCurve, PyInflationCurve, PyPriceCurve, PyVolCube, PyVolSurface,
 };
 use super::fx::{PyFxMatrix, PyFxRateResult, extract_fx_policy};
@@ -205,6 +205,18 @@ impl PyMarketContext {
     ) -> PyResult<PyRefMut<'py, Self>> {
         let scalar = extract_market_scalar(value, currency)?;
         slf.inner.insert_price_mut(id, scalar);
+        Ok(slf)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.insert_credit_index_state")]
+    #[pyo3(text_signature = "($self, state)")]
+    fn insert_credit_index_state<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        state: &PyCreditIndexState,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        slf.inner
+            .insert_credit_index_state(&state.inner)
+            .map_err(core_to_py)?;
         Ok(slf)
     }
 

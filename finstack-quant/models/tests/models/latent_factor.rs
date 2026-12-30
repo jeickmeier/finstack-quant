@@ -1,5 +1,5 @@
 use finstack_quant_core::math::linalg::{
-    CholeskyError, CorrelationError, cholesky_correlation, validate_correlation_matrix,
+    CholeskyError, CorrelationError, cholesky_psd, validate_correlation_matrix,
 };
 use finstack_quant_models::correlation::{
     Error, LatentFactorKind, LatentFactorSpec, LatentMultiFactor, LatentSingleFactor,
@@ -179,27 +179,27 @@ fn test_volatilities() {
 #[test]
 fn test_validate_identity_matrix() {
     let identity = vec![1.0, 0.0, 0.0, 1.0];
-    assert!(validate_correlation_matrix(&identity, 2).is_ok());
+    assert!(validate_correlation_matrix(&identity, 2, 1e-10).is_ok());
 }
 
 #[test]
 fn test_validate_valid_correlation_matrix() {
     // Valid 3x3 correlation matrix
     let corr = vec![1.0, 0.5, 0.3, 0.5, 1.0, 0.4, 0.3, 0.4, 1.0];
-    assert!(validate_correlation_matrix(&corr, 3).is_ok());
+    assert!(validate_correlation_matrix(&corr, 3, 1e-10).is_ok());
 }
 
 #[test]
 fn test_validate_invalid_size() {
     let corr = vec![1.0, 0.5, 0.5, 1.0];
-    let result = validate_correlation_matrix(&corr, 3);
+    let result = validate_correlation_matrix(&corr, 3, 1e-10);
     assert!(matches!(result, Err(CorrelationError::InvalidSize { .. })));
 }
 
 #[test]
 fn test_validate_diagonal_not_one() {
     let corr = vec![0.9, 0.5, 0.5, 1.0];
-    let result = validate_correlation_matrix(&corr, 2);
+    let result = validate_correlation_matrix(&corr, 2, 1e-10);
     assert!(matches!(
         result,
         Err(CorrelationError::DiagonalNotOne { index: 0, .. })
@@ -209,15 +209,15 @@ fn test_validate_diagonal_not_one() {
 #[test]
 fn test_validate_not_symmetric() {
     let corr = vec![1.0, 0.5, 0.3, 1.0]; // Off-diagonals don't match
-    let result = validate_correlation_matrix(&corr, 2);
+    let result = validate_correlation_matrix(&corr, 2, 1e-10);
     assert!(matches!(result, Err(CorrelationError::NotSymmetric { .. })));
 }
 
 #[test]
 fn test_validate_not_psd_reports_cholesky_failure_row() {
     let corr = vec![1.0, 0.9, 0.9, 0.9, 1.0, -0.5, 0.9, -0.5, 1.0];
-    let result = validate_correlation_matrix(&corr, 3);
-    let cholesky_result = cholesky_correlation(&corr, 3, 0.0);
+    let result = validate_correlation_matrix(&corr, 3, 1e-10);
+    let cholesky_result = cholesky_psd(&corr, 3, 0.0);
 
     match (result, cholesky_result) {
         (
@@ -233,7 +233,7 @@ fn test_validate_not_psd_reports_cholesky_failure_row() {
 #[test]
 fn test_validate_out_of_bounds() {
     let corr = vec![1.0, 1.5, 1.5, 1.0];
-    let result = validate_correlation_matrix(&corr, 2);
+    let result = validate_correlation_matrix(&corr, 2, 1e-10);
     assert!(matches!(result, Err(CorrelationError::OutOfBounds { .. })));
 }
 
@@ -241,7 +241,7 @@ fn test_validate_out_of_bounds() {
 
 #[test]
 fn test_cholesky_dimension_mismatch_preserves_expected_and_actual() {
-    let err = cholesky_correlation(&[1.0, 0.0, 0.0], 2, 0.0)
+    let err = cholesky_psd(&[1.0, 0.0, 0.0], 2, 0.0)
         .expect_err("non-square flattened input should be rejected");
 
     assert!(matches!(
@@ -255,7 +255,7 @@ fn test_cholesky_dimension_mismatch_preserves_expected_and_actual() {
 
 #[test]
 fn test_cholesky_indefinite_matrix_preserves_failure_row_and_diagonal() {
-    let err = cholesky_correlation(&[1.0, 0.9, 0.0, 0.9, 1.0, 0.9, 0.0, 0.9, 1.0], 3, 0.0)
+    let err = cholesky_psd(&[1.0, 0.9, 0.0, 0.9, 1.0, 0.9, 0.0, 0.9, 1.0], 3, 0.0)
         .expect_err("indefinite matrix should be rejected");
 
     match err {
@@ -272,7 +272,7 @@ fn test_cholesky_indefinite_matrix_preserves_failure_row_and_diagonal() {
 
 #[test]
 fn test_cholesky_non_finite_input_preserves_location_and_value() {
-    let err = cholesky_correlation(&[1.0, 0.0, f64::INFINITY, 1.0], 2, 0.0)
+    let err = cholesky_psd(&[1.0, 0.0, f64::INFINITY, 1.0], 2, 0.0)
         .expect_err("non-finite matrix entry should be rejected");
 
     assert!(matches!(
@@ -288,8 +288,8 @@ fn test_cholesky_non_finite_input_preserves_location_and_value() {
 #[test]
 fn test_cholesky_identity() {
     let identity = vec![1.0, 0.0, 0.0, 1.0];
-    let f = cholesky_correlation(&identity, 2, 0.0).expect("identity matrix should decompose");
-    let l = f.factor_matrix();
+    let f = cholesky_psd(&identity, 2, 0.0).expect("identity matrix should decompose");
+    let l = f.get_factor();
 
     // Identity is its own Cholesky factor
     assert!((l[0] - 1.0).abs() < 1e-10);
@@ -302,11 +302,11 @@ fn test_cholesky_identity() {
 fn test_cholesky_2x2() {
     // [[1, 0.6], [0.6, 1]]
     let corr = vec![1.0, 0.6, 0.6, 1.0];
-    let f = cholesky_correlation(&corr, 2, 0.0).expect("2x2 correlation matrix should decompose");
+    let f = cholesky_psd(&corr, 2, 0.0).expect("2x2 correlation matrix should decompose");
 
     // Exact 3-4-5 triangle, with variable 0 winning the diagonal tie.
-    assert_eq!(f.factor_matrix().len(), 4);
-    for (&factor, expected) in f.factor_matrix().iter().zip([1.0, 0.0, 0.6, 0.8]) {
+    assert_eq!(f.get_factor().len(), 4);
+    for (&factor, expected) in f.get_factor().iter().zip([1.0, 0.0, 0.6, 0.8]) {
         assert!((factor - expected).abs() < 1e-12);
     }
 }
@@ -314,8 +314,8 @@ fn test_cholesky_2x2() {
 #[test]
 fn test_cholesky_pivoted_factor_in_original_order() {
     let corr = vec![1.0, 0.5, 0.3, 0.5, 1.0, 0.4, 0.3, 0.4, 1.0];
-    let f = cholesky_correlation(&corr, 3, 0.0).expect("3x3 correlation matrix should decompose");
-    let l = f.factor_matrix();
+    let f = cholesky_psd(&corr, 3, 0.0).expect("3x3 correlation matrix should decompose");
+    let l = f.get_factor();
 
     // Independent NumPy Cholesky on pivot order [0,2,1], then restore
     // original row and column order. Entry (1,2) must be nonzero.
@@ -374,7 +374,7 @@ fn test_multi_factor_valid_matrix() {
         .expect("valid 2x2 correlation matrix should create model");
 
     assert_eq!(LatentFactorKind::Multi(model.clone()).num_factors(), 2);
-    assert!(model.cholesky_factor().factor_matrix().len() == 4);
+    assert!(model.cholesky_factor().get_factor().len() == 4);
 }
 
 #[test]
@@ -450,7 +450,7 @@ fn test_generate_correlated_factors() {
     let model =
         LatentMultiFactor::new(2, vols, corr).expect("correlated model should create successfully");
 
-    let factors = model.cholesky_factor().factor_matrix();
+    let factors = model.cholesky_factor().get_factor();
     assert_eq!(factors.len(), 4);
     for (&actual, expected) in factors.iter().zip([1.0, 0.0, 0.6, 0.8]) {
         assert!((actual - expected).abs() < 1e-12);
@@ -514,7 +514,7 @@ fn test_diagonal_factor_contribution_multi_factor_uses_cholesky_diagonal() {
     let model = LatentMultiFactor::new(2, vec![0.2, 0.3], corr)
         .expect("correlated model should create successfully");
 
-    assert!((model.cholesky_factor().factor_matrix()[3] - 0.8).abs() < 1e-12);
+    assert!((model.cholesky_factor().get_factor()[3] - 0.8).abs() < 1e-12);
     let factor = LatentFactorKind::Multi(model).diagonal_factor_contribution(1, 2.0);
     let expected = 0.48;
     assert!((factor - expected).abs() < 1e-10);

@@ -2,7 +2,7 @@
 //!
 use finstack_quant_core::math::stats::mean_var;
 use finstack_quant_core::math::stats::{
-    RealizedVarMethod, log_returns, realized_variance, realized_variance_ohlc,
+    OhlcParams, RealizedVarMethod, log_returns, realized_variance, realized_variance_ohlc,
 };
 use finstack_quant_core::math::stats::{correlation, covariance, mean, variance};
 
@@ -45,7 +45,7 @@ fn log_returns_and_realized_variance_close_to_close() {
         assert!((actual - expected).abs() < 1e-14);
     }
 
-    let rv = realized_variance(&prices, Some(252.0))
+    let rv = realized_variance(&prices, 252.0)
         .expect("valid prices")
         .expect("observed return");
     assert!(rv.is_finite() && rv >= 0.0);
@@ -59,8 +59,8 @@ fn log_returns_and_realized_variance_close_to_close() {
 #[test]
 fn realized_variance_close_to_close_rejects_invalid_prices() {
     for prices in [[100.0, 0.0], [100.0, -5.0], [100.0, f64::NAN]] {
-        let err = realized_variance(&prices, Some(252.0))
-            .expect_err("invalid close prices should be rejected");
+        let err =
+            realized_variance(&prices, 252.0).expect_err("invalid close prices should be rejected");
         assert!(
             err.to_string()
                 .contains("prices must be finite and positive"),
@@ -71,7 +71,7 @@ fn realized_variance_close_to_close_rejects_invalid_prices() {
 
 #[test]
 fn realized_variance_close_to_close_single_price_is_unavailable() {
-    let result = realized_variance(&[100.0], Some(252.0)).expect("valid singleton");
+    let result = realized_variance(&[100.0], 252.0).expect("valid singleton");
     assert_eq!(result, None);
 }
 
@@ -98,15 +98,15 @@ fn realized_variance_ohlc_estimators_behave() {
             0.08791847191143085,
         ),
     ] {
-        let value = realized_variance_ohlc(
-            &open,
-            &high,
-            &low,
-            &close,
-            Some(method),
-            Some(252.0),
-            anchor,
-        )
+        let value = realized_variance_ohlc(OhlcParams {
+            open: &open,
+            high: &high,
+            low: &low,
+            close: &close,
+            method,
+            annualization_factor: 252.0,
+            previous_close: anchor,
+        })
         .expect("realized_variance_ohlc should succeed for valid OHLC input")
         .expect("sufficient target bars");
         assert!((value - expected).abs() < 1e-12);
@@ -115,15 +115,15 @@ fn realized_variance_ohlc_estimators_behave() {
 
 #[test]
 fn realized_variance_ohlc_rejects_mismatched_lengths() {
-    let err = realized_variance_ohlc(
-        &[100.0, 101.0],
-        &[102.0],
-        &[99.0, 100.0],
-        &[101.0, 102.0],
-        Some(RealizedVarMethod::Parkinson),
-        Some(252.0),
-        None,
-    )
+    let err = realized_variance_ohlc(OhlcParams {
+        open: &[100.0, 101.0],
+        high: &[102.0],
+        low: &[99.0, 100.0],
+        close: &[101.0, 102.0],
+        method: RealizedVarMethod::Parkinson,
+        annualization_factor: 252.0,
+        previous_close: None,
+    })
     .expect_err("mismatched OHLC vectors should be rejected");
 
     assert!(

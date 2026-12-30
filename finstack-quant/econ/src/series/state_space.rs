@@ -449,10 +449,7 @@ pub(crate) fn project_covariance(
     // Normalize before factoring, preserving small independent coordinates.
     // Test cancellation on ZL in standard deviation units, not on ZPZ'.
     let pivot = covariance_pivot(covariance)?;
-    let rank = pivot.pivots[..pivot.rank]
-        .iter()
-        .take_while(|&&v| v > k as f64 * f64::EPSILON)
-        .count();
+    let rank = pivot.rank;
     let mut root = DMatrix::zeros(k, rank);
     for (i, &index) in pivot.order.iter().enumerate() {
         for j in 0..rank {
@@ -597,7 +594,10 @@ fn covariance_pivot(covariance: &DMatrix<f64>) -> Result<PivotedCholesky> {
         .into_iter()
         .map(Option::unwrap_or_default)
         .collect::<Vec<_>>();
-    cholesky_pivoted(&correlation, n)
+    // On the correlation scale the rank resolution is n ε. Enforce it
+    // during elimination, including the entire residual block, so tiny
+    // signed rounding errors in deterministic coordinates do not enter a solve.
+    cholesky_pivoted(&correlation, n, n as f64 * f64::EPSILON)
         .map_err(|err| Error::Computation(format!("Kalman factorization failed: {err}")))
 }
 
@@ -616,13 +616,8 @@ pub(crate) fn gain(
         .diagonal()
         .map(|v| if v > 0.0 { v.sqrt() } else { 1.0 });
     let pivot = covariance_pivot(covariance)?;
-    // E.g. standardizing two exact copies with variance two can leave
-    // an apparent second pivot of one ulp after the square roots.
     let tolerance = n as f64 * f64::EPSILON;
-    let r = pivot.pivots[..pivot.rank]
-        .iter()
-        .take_while(|&&value| value > tolerance)
-        .count();
+    let r = pivot.rank;
     if innovation.is_some() && r < n {
         return Err(Error::Validation(
             "Kalman innovation covariance is singular".into(),

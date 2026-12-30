@@ -78,8 +78,11 @@ impl BondFutureBasis {
     /// `conversion_factor`, `invoice_price`, `gross_basis`, `carry` and
     /// `net_basis` (float), `implied_repo` (nullable float, decimal) and
     /// `is_ctd` (bool).
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names or row counts are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
         let rows = &self.rows;
         let float = |name: &str, value: fn(&BondFutureBasisRow) -> f64| {
             TableColumn::new(
@@ -87,9 +90,8 @@ impl BondFutureBasis {
                 TableColumnData::Float64(rows.iter().map(value).collect()),
             )
         };
-        TableEnvelope {
-            row_count: rows.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "bond_id",
                     TableColumnData::String(rows.iter().map(|r| r.bond_id.clone()).collect()),
@@ -110,8 +112,8 @@ impl BondFutureBasis {
                     TableColumnData::Boolean(rows.iter().map(|r| r.is_ctd).collect()),
                 ),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

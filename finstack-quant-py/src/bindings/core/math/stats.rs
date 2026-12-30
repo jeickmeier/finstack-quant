@@ -4,8 +4,9 @@ use crate::bindings::dataframe_utils::extract_f64_vec;
 use crate::bindings::dataframe_utils::{optional_real, real};
 use crate::bindings::extract::parse_label;
 use finstack_quant_core::math::stats::{self, RealizedVarMethod};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::{PyDict, PyList, PyModule};
 
 use crate::errors::core_to_py;
 
@@ -200,12 +201,11 @@ fn log_returns(py: Python<'_>, prices: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> 
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "realized_variance")]
 #[pyfunction]
-#[pyo3(signature = (prices, annualization_factor=None))]
-#[pyo3(text_signature = "(prices, annualization_factor=None)")]
+#[pyo3(text_signature = "(prices, annualization_factor)")]
 fn realized_variance(
     py: Python<'_>,
     prices: &Bound<'_, PyAny>,
-    #[pyo3(from_py_with = optional_real)] annualization_factor: Option<f64>,
+    #[pyo3(from_py_with = real)] annualization_factor: f64,
 ) -> PyResult<Option<f64>> {
     let prices = extract_series(prices)?;
     py.detach(|| stats::realized_variance(&prices, annualization_factor))
@@ -214,39 +214,40 @@ fn realized_variance(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "realized_variance_ohlc")]
 #[pyfunction]
-#[pyo3(signature = (open, high, low, close, method=None, annualization_factor=None, previous_close=None))]
-#[pyo3(
-    text_signature = "(open, high, low, close, method=None, annualization_factor=None, previous_close=None)"
-)]
-fn realized_variance_ohlc(
-    open: &Bound<'_, PyAny>,
-    high: &Bound<'_, PyAny>,
-    low: &Bound<'_, PyAny>,
-    close: &Bound<'_, PyAny>,
-    method: Option<&str>,
-    #[pyo3(from_py_with = optional_real)] annualization_factor: Option<f64>,
-    #[pyo3(from_py_with = optional_real)] previous_close: Option<f64>,
-) -> PyResult<Option<f64>> {
-    let py = open.py();
-    let open = extract_series(open)?;
-    let high = extract_series(high)?;
-    let low = extract_series(low)?;
-    let close = extract_series(close)?;
-    let method = method
-        .map(|method| parse_label::<RealizedVarMethod>(method, "method"))
-        .transpose()?;
-    py.detach(|| {
-        stats::realized_variance_ohlc(
-            &open,
-            &high,
-            &low,
-            &close,
-            method,
-            annualization_factor,
-            previous_close,
-        )
-    })
-    .map_err(core_to_py)
+#[pyo3(text_signature = "(params)")]
+fn realized_variance_ohlc(params: &Bound<'_, PyDict>) -> PyResult<Option<f64>> {
+    let field = |name: &str| {
+        params
+            .get_item(name)?
+            .ok_or_else(|| PyValueError::new_err(format!("missing OHLC field: {name}")))
+    };
+    if params.len() != 7 {
+        return Err(PyValueError::new_err(
+            "expected exactly open, high, low, close, method, annualization_factor and previous_close",
+        ));
+    }
+    let method =
+        parse_label::<RealizedVarMethod>(&field("method")?.extract::<String>()?, "method")?;
+    let annualization_factor = real(&field("annualization_factor")?)?;
+    let previous_close = optional_real(&field("previous_close")?)?;
+    let open = extract_series(&field("open")?)?;
+    let high = extract_series(&field("high")?)?;
+    let low = extract_series(&field("low")?)?;
+    let close = extract_series(&field("close")?)?;
+    params
+        .py()
+        .detach(|| {
+            stats::realized_variance_ohlc(stats::OhlcParams {
+                open: &open,
+                high: &high,
+                low: &low,
+                close: &close,
+                method,
+                annualization_factor,
+                previous_close,
+            })
+        })
+        .map_err(core_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.stats", "expected_shortfall")]

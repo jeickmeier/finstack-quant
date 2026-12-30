@@ -483,7 +483,7 @@ impl StochasticProcess for LmmProcess {
         // Require exact nodes: accepting a near-knot start while selecting
         // loadings at the unadjusted time would use the previous volatility
         // regime for the entire following interval.
-        let horizon = time_grid.t_max();
+        let horizon = time_grid.get_t_max();
         for &knot in self
             .params
             .vol_times
@@ -493,7 +493,7 @@ impl StochasticProcess for LmmProcess {
             if knot > 0.0
                 && knot < horizon
                 && time_grid
-                    .times()
+                    .get_times()
                     .binary_search_by(|time| time.total_cmp(&knot))
                     .is_err()
             {

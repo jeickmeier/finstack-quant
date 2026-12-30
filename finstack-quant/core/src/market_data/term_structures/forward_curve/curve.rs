@@ -279,7 +279,7 @@ impl ForwardCurve {
         self.core.interp.extrapolation()
     }
 
-    /// Exact typed recipe used to bootstrap this curve, when available.
+    /// Original rate observations and construction evidence. Presence does not certify current fit.
     #[inline]
     #[must_use]
     pub fn rate_calibration(

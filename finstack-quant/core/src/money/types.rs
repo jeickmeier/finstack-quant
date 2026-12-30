@@ -429,9 +429,8 @@ impl Money {
     /// let kept = Money::from_decimal_with_config(exact, Currency::USD, &cfg).expect("exact");
     /// assert_eq!(kept.amount_decimal(), exact);
     ///
-    /// cfg.rounding.ingest_scale.set_scale(Currency::USD, 2).expect("valid scale");
-    /// assert!(Money::from_decimal_with_config(exact, Currency::USD, &cfg).is_err());
-    /// cfg.rounding.mode = Some(RoundingMode::Ceil);
+    /// assert!(cfg.with_ingest_scale(Currency::USD,2).is_err());
+    /// cfg=cfg.with_rounding_mode(Some(RoundingMode::Ceil)).expect("mode").with_ingest_scale(Currency::USD,2).expect("scale");
     /// let rounded = Money::from_decimal_with_config(exact, Currency::USD, &cfg).expect("rounded");
     /// assert_eq!(rounded.amount_decimal(), Decimal::new(1, 2));
     /// ```

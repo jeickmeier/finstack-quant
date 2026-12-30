@@ -22,6 +22,7 @@ fn d(year: i32, month: Month, day: u8) -> Date {
 
 fn sample_inflation_curve(base_date: Date) -> InflationCurve {
     InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(base_date)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -60,7 +61,7 @@ fn flat_historical_index() -> InflationIndex {
                 ..*observation
             })
             .collect(),
-        Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         knowledge_date,
     )
     .expect("inflation index should build")
@@ -76,6 +77,7 @@ fn sample_swap(start_date: Date, maturity: Date) -> InflationSwap {
         .maturity(maturity)
         .fixed_rate(Decimal::ZERO)
         .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -98,6 +100,7 @@ fn inflation_theta_collects_settlement_cash_and_adjusted_final_payment() {
         .expect("insert market curve")
         .insert(
             InflationCurve::builder("US-CPI")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
@@ -235,6 +238,7 @@ fn yoy_swap_prices_with_curve_only_market() {
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .frequency(Tenor::annual())
         .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -281,7 +285,7 @@ fn matured_but_unpaid_swap_retains_value_until_adjusted_payment_date() {
                         available_on: maturity,
                     },
                 ],
-                Currency::USD,
+                finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
                 as_of,
             )
             .expect("inflation index should build"),
@@ -311,6 +315,7 @@ fn zero_coupon_swap_cashflow_provider_emits_two_maturity_flows() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -367,6 +372,7 @@ fn yoy_npv_raw_discounts_relative_to_as_of_on_rebased_curve() {
         .expect("discount curve should build");
     // Flat CPI so the inflation leg is exactly zero.
     let infl = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(curve_base)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -389,6 +395,7 @@ fn yoy_npv_raw_discounts_relative_to_as_of_on_rebased_curve() {
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .frequency(Tenor::annual())
         .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
         .side(PayReceive::Receive)
@@ -419,6 +426,7 @@ fn yoy_cpi_value_ignores_fixings_after_as_of() {
 
     let disc = sample_discount_curve(as_of);
     let infl = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(as_of)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -443,7 +451,7 @@ fn yoy_cpi_value_ignores_fixings_after_as_of() {
                 value: 500.0,
                 available_on: maturity,
             }],
-            Currency::USD,
+            finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
             as_of,
         )
         .is_err()
@@ -463,6 +471,7 @@ fn yoy_cpi_value_ignores_fixings_after_as_of() {
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .frequency(Tenor::annual())
         .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -503,6 +512,7 @@ fn yoy_swap_cashflow_provider_emits_two_flows_per_period() {
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .frequency(Tenor::annual())
         .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -581,6 +591,7 @@ fn yoy_swap_registers_par_rate_and_convexity_and_rejects_degenerate_par_rate() {
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .frequency(Tenor::annual())
         .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)

@@ -40,10 +40,12 @@ def _example(name: str) -> Any:
 def test_shared_wire_contracts_and_type_errors(operation: str, schema: str) -> None:
     run = getattr(econ, operation)
     spec = _example(schema)
-    assert json.loads(econ.schema.validate(f"{schema}_spec.schema.json", json.dumps(spec, allow_nan=False))) == []
+    assert not json.loads(econ.schema.validate(f"{schema}_spec.schema.json", json.dumps(spec, allow_nan=False)))[
+        "has_errors"
+    ]
     fit = run(spec)
     document = fit.to_json() if isinstance(fit, econ.ExhibitFit | econ.ReportFit) else json.dumps(fit, allow_nan=False)
-    assert json.loads(econ.schema.validate(f"{schema}_fit.schema.json", document)) == []
+    assert not json.loads(econ.schema.validate(f"{schema}_fit.schema.json", document))["has_errors"]
     with pytest.raises(ValueError, match="unknown_setting"):
         run({"unknown_setting": True})
     with pytest.raises(TypeError):

@@ -375,7 +375,10 @@ fn schema_and_strict_instrument_envelopes_are_required() {
         Portfolio::from_materialization(&bytes, &cache, &LoadLimits::default())
             .expect_err("schema rejected"),
     );
-    assert_eq!(report.diagnostics[0].code, "contract/structure-invalid");
+    assert_eq!(
+        report.get_diagnostics()[0].code,
+        "contract/structure-invalid"
+    );
 
     let mut value = serde_json::to_value(envelope(1, 1)).expect("serialize fixture");
     value["instruments"][0]["envelope"] = value["instruments"][0]["envelope"]["instrument"].take();
@@ -385,7 +388,10 @@ fn schema_and_strict_instrument_envelopes_are_required() {
         Portfolio::from_materialization(&bytes, &cache, &LoadLimits::default())
             .expect_err("bare instrument rejected"),
     );
-    assert_eq!(report.diagnostics[0].code, "contract/structure-invalid");
+    assert_eq!(
+        report.get_diagnostics()[0].code,
+        "contract/structure-invalid"
+    );
 }
 
 #[test]
@@ -405,17 +411,17 @@ fn duplicate_and_missing_references_aggregate_with_bounded_diagnostics() {
         )
         .expect_err("invalid references"),
     );
-    assert_eq!(report.diagnostics.len(), 3);
-    assert!(report.truncated);
-    assert!(report.diagnostics.iter().any(|diagnostic| {
+    assert_eq!(report.get_diagnostics().len(), 3);
+    assert!(report.truncated());
+    assert!(report.get_diagnostics().iter().any(|diagnostic| {
         diagnostic.code == "portfolio/duplicate-position-id"
             && diagnostic.message.contains("indices 0 and 1")
     }));
-    assert!(report.diagnostics.iter().any(|diagnostic| {
+    assert!(report.get_diagnostics().iter().any(|diagnostic| {
         diagnostic.code == "portfolio/duplicate-artifact-id"
             && diagnostic.message.contains("indices 0 and 1")
     }));
-    assert!(report.diagnostics.iter().any(|diagnostic| {
+    assert!(report.get_diagnostics().iter().any(|diagnostic| {
         diagnostic.code == "portfolio/missing-artifact"
             && diagnostic.message.contains("position-")
             && diagnostic.message.contains("missing-")
@@ -447,7 +453,7 @@ fn distinct_artifact_ids_with_identical_content_share_one_decode_and_warn() {
     assert_eq!(report.cache_hits, 1);
     let warning = report
         .report
-        .diagnostics
+        .get_diagnostics()
         .iter()
         .find(|diagnostic| diagnostic.code == "portfolio/duplicate-artifact-content")
         .expect("duplicate content warning");
@@ -474,7 +480,7 @@ fn duplicate_artifact_id_remains_a_fatal_error() {
             .expect_err("duplicate artifact IDs must remain fatal"),
     );
     let duplicate = report
-        .diagnostics
+        .get_diagnostics()
         .iter()
         .find(|diagnostic| diagnostic.code == "portfolio/duplicate-artifact-id")
         .expect("duplicate ID diagnostic");
@@ -508,8 +514,8 @@ fn mixed_semantic_failures_aggregate_across_categories() {
     )
     .expect_err("mixed invalid bundle");
     let report = report_from_error(error);
-    assert_eq!(report.diagnostics.len(), 5);
-    assert!(!report.truncated);
+    assert_eq!(report.get_diagnostics().len(), 5);
+    assert!(!report.truncated());
     for code in [
         "portfolio/duplicate-artifact-id",
         "portfolio/duplicate-position-id",
@@ -518,11 +524,11 @@ fn mixed_semantic_failures_aggregate_across_categories() {
     ] {
         assert!(
             report
-                .diagnostics
+                .get_diagnostics()
                 .iter()
                 .any(|diagnostic| diagnostic.code == code),
             "missing cross-category diagnostic {code}: {:?}",
-            report.diagnostics
+            report.get_diagnostics()
         );
     }
 }
@@ -538,7 +544,7 @@ fn claimed_content_hash_is_verified() {
     );
     assert!(
         report
-            .diagnostics
+            .get_diagnostics()
             .iter()
             .any(|diagnostic| diagnostic.code == "portfolio/content-hash-mismatch")
     );
@@ -556,7 +562,7 @@ fn producer_dependency_claim_is_cross_checked() {
     );
     assert!(
         report
-            .diagnostics
+            .get_diagnostics()
             .iter()
             .any(|diagnostic| diagnostic.code == "portfolio/dependencies-mismatch")
     );
@@ -813,7 +819,10 @@ fn typed_artifact_rejects_unknown_instrument_fields_before_decode() {
         Portfolio::from_materialization(&bytes, &cache, &LoadLimits::default())
             .expect_err("invalid instrument specs"),
     );
-    assert_eq!(report.diagnostics[0].code, "contract/structure-invalid");
+    assert_eq!(
+        report.get_diagnostics()[0].code,
+        "contract/structure-invalid"
+    );
     assert_eq!(cache.decode_count(), 0);
 }
 
@@ -853,7 +862,7 @@ fn book_depth_is_bounded_before_runtime_materialization() {
     );
     assert!(
         report
-            .diagnostics
+            .get_diagnostics()
             .iter()
             .any(|issue| issue.code == "portfolio/book-depth-limit")
     );

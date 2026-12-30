@@ -1,8 +1,8 @@
 # CORE-MARKET-19: Explicit credit-pool composition and authoritative constituent inputs
 
 - Decision status: **Accepted — complete credit-pool composition/source package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted composition, lookup, weight/recovery and consumer/state reconciliation is unimplemented.
-- Validation status: **Primary/source evidence and independent source/composition, financial-consumer and context/host reviews inspected; standalone rational/high-precision/binary64 examples executed 2026-11-08; production qualification pending.** Existing tests were inspected or located, not executed. Examples do not certify portfolio loss, calibration, pricing, risk or arbitrage freedom.
+- Implementation status: **Reviewed 2026-12-30**. A pool is homogeneous or a collection of named members. Named composition derives its count and keeps each hazard source together with its recovery and weight. [Implementation and checks](../../../../finstack-quant/core/src/market_data/term_structures/credit_index.rs).
+- Validation status at the November audit: **Primary/source evidence and independent source/composition, financial-consumer and context/host reviews inspected; standalone rational/high-precision/binary64 examples executed 2026-11-08.** Existing tests were inspected or located, not executed. Examples do not certify portfolio loss, calibration, pricing, risk or arbitrage freedom.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -48,8 +48,7 @@ can be inferred from map presence or the word index.
 ## Accepted decision: explicit credit-pool composition and exact issuer contracts
 
 Accepted on **2026-11-08** after independent source/composition, financial-
-consumer and context/host reviews. Runtime/caller/host reconciliation and
-independent financial qualification remain pending.
+consumer and context/host reviews.
 
 1. **Require an explicit composition mode.** Retain one immutable validated
    `CreditIndexData` with a required Homogeneous or Named composition. Keep the
@@ -331,8 +330,3 @@ silently deleting a composite. Explicit joint removal is an owned validated
 operation; same-ID type resolution alone remains insufficient financial fit
 qualification. Accepted record 20 does not reopen this record's accepted
 composition contract or adopt broader pricing/risk/aging methods.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification remain pending and are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

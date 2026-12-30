@@ -12,55 +12,7 @@ use crate::sculpting::{
     sculpt_debt,
 };
 use crate::traits::ScheduleBuildOpts;
-use finstack_quant_core::Result;
 use finstack_quant_core::{dates::Date, money::Money};
-use serde_json::Value;
-
-/// Typed cashflow definitions eligible for assertion-checked externalization.
-pub const CASHFLOW_SCHEMA_DEFINITIONS: &[finstack_quant_core::schema::ExternalSchemaDefinition] = &[
-    finstack_quant_core::schema::ExternalSchemaDefinition::new::<crate::builder::DefaultModelSpec>(
-        "DefaultModelSpec",
-        "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json",
-    ),
-    finstack_quant_core::schema::ExternalSchemaDefinition::new::<crate::builder::FeeSpec>(
-        "FeeSpec",
-        "https://finstack_quant.dev/schemas/cashflow/1/fee_specs.schema.json",
-    ),
-    finstack_quant_core::schema::ExternalSchemaDefinition::new::<crate::builder::FixedCouponSpec>(
-        "FixedCouponSpec",
-        "https://finstack_quant.dev/schemas/cashflow/1/coupon_specs.schema.json",
-    ),
-    finstack_quant_core::schema::ExternalSchemaDefinition::new::<crate::builder::PrepaymentModelSpec>(
-        "PrepaymentModelSpec",
-        "https://finstack_quant.dev/schemas/cashflow/1/prepayment_model_spec.schema.json",
-    ),
-    finstack_quant_core::schema::ExternalSchemaDefinition::new::<crate::builder::RecoveryModelSpec>(
-        "RecoveryModelSpec",
-        "https://finstack_quant.dev/schemas/cashflow/1/recovery_model_spec.schema.json",
-    ),
-    finstack_quant_core::schema::ExternalSchemaDefinition::new::<crate::builder::ScheduleParams>(
-        "ScheduleParams",
-        "https://finstack_quant.dev/schemas/cashflow/1/schedule_params.schema.json",
-    ),
-];
-
-/// Package a derived cashflow schema using canonical shared definitions.
-///
-/// This pass changes only reference placement: shared definitions are
-/// replaced by their equivalent published `$id`, then newly unreachable local
-/// definitions are removed.
-///
-/// # Arguments
-///
-/// * `schema` - Complete schema generated from a cashflow serde type.
-fn package_cashflow_schema(schema: &mut Value) -> Result<()> {
-    finstack_quant_core::schema::externalize_schema_definitions(
-        schema,
-        finstack_quant_core::schema::COMMON_SCHEMA_DEFINITIONS,
-    )
-}
-
-/// Canonical `FixedCouponSpec`: a 4.25% semi-annual coupon.
 fn coupon_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     serialize_example(&example_fixed_coupon()?, "fixed coupon spec")
 }
@@ -315,10 +267,9 @@ fn serialize_example<T: serde::Serialize>(
     value: &T,
     label: &str,
 ) -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let value = serde_json::to_value(value).map_err(|error| {
+    finstack_quant_core::schema::example(value).map_err(|error| {
         finstack_quant_core::Error::Internal(format!("serialize example {label}: {error}"))
-    })?;
-    Ok(vec![value])
+    })
 }
 
 /// The crate's complete schema registry, sorted by artifact path.
@@ -334,7 +285,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Input,
         "Schedule-driven accrued-interest configuration."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary(
         "Optional ex-coupon rule for linear quotation of the original cash coupon.",
     )
@@ -346,7 +296,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Cashflow amortization specification."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("How principal is repaid over the schedule.")
     .with_examples(amortization_examples),
     finstack_quant_core::schema_artifact!(
@@ -356,7 +305,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Output,
         "Canonical cashflow schedule."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary(
         "Ordered classified cashflows with their notional, day count and schedule metadata.",
     )
@@ -368,7 +316,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Input,
         "Cashflow schedule build specification."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary(
         "Notional, dates, coupon program, fees and principal events that build a schedule.",
     )
@@ -380,7 +327,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Fixed coupon specification."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("Coupon rate, frequency, day count and stub handling for one leg.")
     .with_examples(coupon_examples),
     finstack_quant_core::schema_artifact!(
@@ -390,7 +336,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Cashflow default-model specification."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("CDR curve, cumulative-loss or timing assumption driving defaults.")
     .with_examples(default_model_examples),
     finstack_quant_core::schema_artifact!(
@@ -400,7 +345,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Cashflow fee specification."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("Recurring or one-off fees attached to a schedule.")
     .with_examples(fee_examples),
     finstack_quant_core::schema_artifact!(
@@ -410,7 +354,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Floating coupon specification."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("Index, spread, caps and floors, reset rules and schedule for one floating leg.")
     .with_examples(floating_coupon_examples),
     finstack_quant_core::schema_artifact!(
@@ -420,7 +363,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Output,
         "Currency-preserving cashflow totals by reporting period."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("Per-period, per-currency cashflow totals keyed by period code.")
     .with_examples(period_aggregation_examples),
     finstack_quant_core::schema_artifact!(
@@ -430,7 +372,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Cashflow prepayment-model specification."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("CPR, PSA or custom vector driving voluntary prepayments.")
     .with_examples(prepayment_examples),
     finstack_quant_core::schema_artifact!(
@@ -440,7 +381,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Cashflow recovery-model specification."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("Recovery rate and lag applied to defaulted balances.")
     .with_examples(recovery_model_examples),
     finstack_quant_core::schema_artifact!(
@@ -450,7 +390,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Input,
         "Schedule-level inputs for building a schedule from existing flows."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary(
         "Notional hint and metadata stamped on a schedule built from dated or classified flows.",
     )
@@ -462,7 +401,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Cashflow schedule construction parameters."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("Frequency, day count, calendar, roll rules and stub for a payment schedule.")
     .with_examples(schedule_params_examples),
     finstack_quant_core::schema_artifact!(
@@ -472,7 +410,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Output,
         "DSCR-sculpted debt sizing result, amortization schedule, and coverage diagnostics."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary(
         "Sized principal, binding constraint, replayable amortization, materialized CashFlowSchedule, and per-period DSCR diagnostics.",
     )
@@ -484,7 +421,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Input,
         "DSCR / target-coverage debt sculpting request."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary(
         "CFADS forecast, target DSCR profile, coupon/schedule terms, and sizing constraints for debt sculpting.",
     )
@@ -496,7 +432,6 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Step-up fixed coupon specification."
     )
-    .with_packager(package_cashflow_schema)
     .with_summary("Initial coupon rate, dated rate steps and schedule for one step-up leg.")
     .with_examples(step_up_coupon_examples),
 ];

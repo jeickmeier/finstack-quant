@@ -7,7 +7,7 @@
 //! model built so far.
 
 use super::handles::JsRegistry;
-use crate::utils::input::{from_js_json, js_f64, js_opt_string, js_string, json_text};
+use crate::utils::input::{from_js_json, js_json_value, js_opt_string, js_string, json_text};
 use crate::utils::wire::js_wire;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::dates::{Date, PeriodId};
@@ -38,22 +38,7 @@ fn consumed() -> JsValue {
 /// Any JSON value: a string is stored as a string, other primitives as
 /// themselves, and arrays or plain objects through the strict JSON walker.
 pub(super) fn meta_value(value: &JsValue) -> Result<serde_json::Value, JsValue> {
-    if let Some(text) = value.as_string() {
-        return Ok(serde_json::Value::String(text));
-    }
-    if value.is_null() || value.is_undefined() {
-        return Ok(serde_json::Value::Null);
-    }
-    if let Some(flag) = value.as_bool() {
-        return Ok(serde_json::Value::Bool(flag));
-    }
-    if value.as_f64().is_some() {
-        let number = js_f64(value, "value")?;
-        return serde_json::Number::from_f64(number)
-            .map(serde_json::Value::Number)
-            .ok_or_else(|| invalid("value: a meta number must be finite"));
-    }
-    from_js_json(value, "value")
+    js_json_value(value, "value")
 }
 
 /// Fluent builder for `FinancialModelSpec`.
@@ -521,7 +506,7 @@ impl JsModelBuilder {
     ///
     /// @param key - Metadata key; `"currency"` is read by the evaluator and the DCF to infer the reporting currency.
     /// @param value - Any JSON value (string, number, boolean, array, plain object or `null`), stored as given: a string is not parsed as JSON. For `key = "currency"` pass a three-letter code such as `"USD"`.
-    /// @throws Error with kind `invalid_type` if `value` is not JSON-representable, and kind `validation` if a number is not finite or the builder was consumed.
+    /// @throws Error with kind `invalid_type` if `value` is non-finite or otherwise not JSON-representable, and kind `validation` if the builder was consumed.
     #[wasm_bindgen(js_name = withMeta)]
     pub fn with_meta(
         &mut self,

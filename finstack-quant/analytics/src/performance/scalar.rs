@@ -785,32 +785,6 @@ impl Performance {
                     .with_role(TableColumnRole::Measure),
             );
         }
-        let mut table = TableEnvelope::new(columns, Default::default())?;
-        table
-            .metadata
-            .insert("kind".into(), "analytics_summary".into());
-        table
-            .metadata
-            .insert("risk_free_rate".into(), risk_free_rate.into());
-        table.metadata.insert("mar".into(), mar.into());
-        table
-            .metadata
-            .insert("omega_threshold".into(), omega_threshold.into());
-        table
-            .metadata
-            .insert("confidence".into(), confidence.into());
-        table.metadata.insert(
-            "frequency".into(),
-            self.frequency.map(|f| f.to_string()).into(),
-        );
-        table.metadata.insert(
-            "benchmark".into(),
-            self.ticker_names[benchmark].clone().into(),
-        );
-        table
-            .metadata
-            .insert("cagr_day_count".into(), "act_365f".into());
-        table.metadata.insert("units".into(), summary_units());
         let rows = (0..self.ticker_names.len()).map(|i| {
             let own = self.active_span_for_ticker(i);
             let pair = self.active_two_ticker_span(i, benchmark);
@@ -828,7 +802,26 @@ impl Performance {
                 "paired_holding_start": (!pair.is_empty()).then(|| self.price_dates[pair.start].to_string())
             })
         }).collect::<Vec<_>>();
-        table.metadata.insert("rows".into(), rows.into());
+        let metadata = [
+            ("kind".into(), "analytics_summary".into()),
+            ("risk_free_rate".into(), risk_free_rate.into()),
+            ("mar".into(), mar.into()),
+            ("omega_threshold".into(), omega_threshold.into()),
+            ("confidence".into(), confidence.into()),
+            (
+                "frequency".into(),
+                self.frequency.map(|f| f.to_string()).into(),
+            ),
+            (
+                "benchmark".into(),
+                self.ticker_names[benchmark].clone().into(),
+            ),
+            ("cagr_day_count".into(), "act_365f".into()),
+            ("units".into(), summary_units()),
+            ("rows".into(), rows.into()),
+        ]
+        .into();
+        let table = TableEnvelope::new(columns, metadata)?;
         validate_summary(&table)?;
         Ok(table)
     }
@@ -854,10 +847,10 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
     use serde_json::Value;
     let bad = || Error::Validation("malformed canonical analytics summary".into());
     table.validate()?;
-    if table.columns.len() != SUMMARY_METRICS.len() + 1 || table.row_count == 0 {
+    if table.get_columns().len() != SUMMARY_METRICS.len() + 1 || table.get_row_count() == 0 {
         return Err(bad());
     }
-    let ticker_column = &table.columns[0];
+    let ticker_column = &table.get_columns()[0];
     let TableColumnData::String(tickers) = &ticker_column.data else {
         return Err(bad());
     };
@@ -868,7 +861,7 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
         return Err(bad());
     }
     let mut metrics = Vec::with_capacity(SUMMARY_METRICS.len());
-    for (column, (name, needs, range)) in table.columns[1..].iter().zip(SUMMARY_METRICS) {
+    for (column, (name, needs, range)) in table.get_columns()[1..].iter().zip(SUMMARY_METRICS) {
         if column.name != name || column.role != Some(TableColumnRole::Measure) {
             return Err(bad());
         }
@@ -877,7 +870,7 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
         };
         metrics.push((needs, range, values));
     }
-    let metadata = &table.metadata;
+    let metadata = table.get_metadata();
     const KEYS: [&str; 10] = [
         "kind",
         "risk_free_rate",
@@ -1068,18 +1061,22 @@ mod tests {
     fn summary_retains_inputs_provenance_and_lossless_undefined_cells() {
         let mut perf = perf();
         let table = perf.summary(0.02, -0.01, 0.005, 0.95).unwrap();
-        assert_eq!(table.metadata["mar"], -0.01);
-        assert_eq!(table.metadata["omega_threshold"], 0.005);
-        assert_eq!(table.metadata["rows"][0]["own_sample_count"], 7);
-        assert_eq!(table.metadata["rows"][0]["paired_sample_count"], 7);
-        assert_eq!(table.metadata["rows"][0]["holding_start"], "2025-01-01");
-        let mut invalid = table;
-        invalid.metadata.get_mut("rows").unwrap()[0]["paired_sample_count"] = 8.into();
+        assert_eq!(table.get_metadata()["mar"], -0.01);
+        assert_eq!(table.get_metadata()["omega_threshold"], 0.005);
+        assert_eq!(table.get_metadata()["rows"][0]["own_sample_count"], 7);
+        assert_eq!(table.get_metadata()["rows"][0]["paired_sample_count"], 7);
+        assert_eq!(
+            table.get_metadata()["rows"][0]["holding_start"],
+            "2025-01-01"
+        );
+        let (columns, mut metadata) = table.into_parts();
+        metadata.get_mut("rows").unwrap()[0]["paired_sample_count"] = 8.into();
+        let invalid = TableEnvelope::new(columns, metadata).unwrap();
         assert!(validate_summary(&invalid).is_err());
         let later = finstack_quant_core::dates::parse_iso_date("2027-01-01").unwrap();
         perf.reset_date_range(later, later).unwrap();
         let empty = perf.summary(0.02, 0.0, 0.0, 0.95).unwrap();
-        assert_eq!(empty.row_count, 1);
+        assert_eq!(empty.get_row_count(), 1);
         let wire = serde_json::to_string(&empty).unwrap();
         assert!(wire.contains("\"nan\""));
         let restored: TableEnvelope = serde_json::from_str(&wire).unwrap();
@@ -1153,7 +1150,7 @@ mod tests {
                 .collect(),
         ];
         for (idx, exp_col) in expected.iter().enumerate() {
-            let TableColumnData::Float64(actual) = &table.columns[idx + 1].data else {
+            let TableColumnData::Float64(actual) = &table.get_columns()[idx + 1].data else {
                 panic!("expected Float64 column");
             };
             for (t, (&a, &b)) in actual.iter().zip(exp_col).enumerate() {

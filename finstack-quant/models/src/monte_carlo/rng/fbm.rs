@@ -145,7 +145,7 @@ impl CholeskyFbm {
 
         let cov = fbm_increment_covariance_matrix(times, h)?;
         let chol = nalgebra::linalg::Cholesky::new(cov).ok_or_else(|| {
-            Error::Internal(
+            Error::Computation(
                 "Cholesky decomposition failed: increment covariance matrix is not \
                  positive-definite"
                     .to_string(),
@@ -278,7 +278,7 @@ impl WindowedConditionalFbm {
         let near_times = &times[..=b];
         let near_cov = fbm_increment_covariance_matrix(near_times, h)?;
         let near_chol = nalgebra::linalg::Cholesky::new(near_cov).ok_or_else(|| {
-            Error::Internal(
+            Error::Computation(
                 "Near-field Cholesky decomposition failed: covariance not positive-definite"
                     .to_string(),
             )
@@ -313,7 +313,7 @@ impl WindowedConditionalFbm {
 
             // Solve prev_cov * w = cov_vec for the conditional mean weights.
             let prev_chol = nalgebra::linalg::Cholesky::new(prev_cov).ok_or_else(|| {
-                Error::Internal(format!(
+                Error::Computation(format!(
                     "Cholesky decomposition failed for conditional block at step {i}"
                 ))
             })?;
@@ -326,7 +326,7 @@ impl WindowedConditionalFbm {
             let explained: f64 = cov_vec.iter().zip(w.iter()).map(|(c, wi)| c * wi).sum();
             let raw_cond_var = var_i - explained;
             if !raw_cond_var.is_finite() || raw_cond_var <= 0.0 {
-                return Err(Error::Internal(format!(
+                return Err(Error::Computation(format!(
                     "unresolved conditional fBM innovation at step {i}: variance {var_i}, explained {explained}"
                 )));
             }
@@ -423,7 +423,7 @@ mod tests {
     fn uniform_grid(t_end: f64, n: usize) -> Vec<f64> {
         finstack_quant_core::math::time_grid::TimeGrid::uniform(t_end, n)
             .unwrap()
-            .times()
+            .get_times()
             .to_vec()
     }
 
@@ -475,14 +475,14 @@ mod tests {
         let times = [0.0, 1.0, 1e8 + 1.0, 1e8 + 2.0];
         assert!(matches!(
             CholeskyFbm::new(&times, 0.75),
-            Err(Error::Internal(_))
+            Err(Error::Computation(_))
         ));
         let config = WindowedConditionalFbmConfig {
             near_field_size: Some(2),
         };
         assert!(matches!(
             WindowedConditionalFbm::new(&times, 0.75, config),
-            Err(Error::Internal(_))
+            Err(Error::Computation(_))
         ));
     }
 

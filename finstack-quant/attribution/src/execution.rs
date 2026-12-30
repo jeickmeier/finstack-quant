@@ -282,7 +282,7 @@ impl AttributionOptions {
             attribution.meta.num_repricings += rounding_probe.successful_valuations();
         }
 
-        let results_meta = finstack_quant_core::config::results_meta(&config);
+        let results_meta = finstack_quant_core::config::results_meta();
 
         Ok(AttributionResult {
             attribution,
@@ -462,18 +462,12 @@ mod tests {
             Some(Currency::EUR)
         );
         assert_eq!(
-            finstack_config
-                .rounding
-                .output_scale
-                .get_overrides()
-                .get(&Currency::EUR),
+            finstack_config.output_scale_overrides().get(&Currency::EUR),
             Some(&6)
         );
         assert!(
             !finstack_config
-                .rounding
-                .output_scale
-                .get_overrides()
+                .output_scale_overrides()
                 .contains_key(&Currency::USD)
         );
         assert_eq!(probe.successful_valuations(), 1);

@@ -1,0 +1,64 @@
+{
+  "as_of": "2025-01-15",
+  "clean_price_pct": 108.0,
+  "dirty_price": {
+    "amount": "1080277.7777777778",
+    "currency": "USD"
+  },
+  "instrument_id": "CALLABLE-USD-10Y",
+  "quote_date": "2025-01-17",
+  "rows": [
+    {
+      "date": "2027-01-15",
+      "i_spread": -0.012498975204449553,
+      "is_worst": true,
+      "kind": "call",
+      "make_whole": false,
+      "redemption_amount": {
+        "amount": "1030000",
+        "currency": "USD"
+      },
+      "redemption_price_pct": 103.0,
+      "yield_rate": 0.02348631941428084
+    },
+    {
+      "date": "2029-01-15",
+      "i_spread": -0.0050846435314741145,
+      "is_worst": false,
+      "kind": "call",
+      "make_whole": false,
+      "redemption_amount": {
+        "amount": "1010000",
+        "currency": "USD"
+      },
+      "redemption_price_pct": 101.0,
+      "yield_rate": 0.03092419806477767
+    },
+    {
+      "date": "2031-01-15",
+      "i_spread": -0.0009182683647125447,
+      "is_worst": false,
+      "kind": "call",
+      "make_whole": false,
+      "redemption_amount": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "redemption_price_pct": 100.0,
+      "yield_rate": 0.03508310879300141
+    },
+    {
+      "date": "2034-01-16",
+      "i_spread": 0.003345859607590547,
+      "is_worst": false,
+      "kind": "maturity",
+      "make_whole": false,
+      "redemption_amount": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "redemption_price_pct": 100.0,
+      "yield_rate": 0.03935219008560645
+    }
+  ]
+}

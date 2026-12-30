@@ -33,7 +33,9 @@ def index() -> str:
     Raises
     ------
     ValueError
-        If an artifact cannot be rendered.
+        If registry metadata or a published example is invalid.
+    RuntimeError
+        If the registry cannot be rendered or compiled.
 
     Examples
     --------
@@ -54,13 +56,10 @@ def get(selector: str, profile: str = "canonical") -> str:
         A ``path`` or ``$id`` from :func:`index`, or just the trailing
         filename.
     profile : str, optional
-        ``"canonical"`` (default) returns the published contract, which is what
-        :func:`validate` checks against. ``"bundled"`` returns the same contract
-        with every referenced document inlined under ``$defs``, for a
-        validator that holds no other document. ``"llm"`` returns the projection:
-        self-contained, unit enums flattened, Rust prose stripped, and shaped
-        for structured-output subsets. The projection is deliberately **not** a
-        validator.
+        "canonical" (default) returns the published validation schema.
+        "bundled" inlines referenced documents for standalone use.
+        "compact" preserves assertions and limits descriptions to 240 Unicode
+        characters. Use canonical for validation and complete conventions.
 
     Returns
     -------
@@ -72,7 +71,10 @@ def get(selector: str, profile: str = "canonical") -> str:
     KeyError
         If no artifact matches ``selector``.
     ValueError
-        If ``profile`` is unknown, or the artifact cannot be rendered.
+        If the selector is blank or ambiguous, the profile is unknown,
+        or a registry entry fails validation.
+    RuntimeError
+        If the registry cannot be rendered or compiled.
 
     Examples
     --------
@@ -98,22 +100,26 @@ def validate(selector: str, payload: str) -> str:
     Returns
     -------
     str
-        Pretty-printed JSON array of failures, each with ``pointer`` (a JSON
-        Pointer into the payload) and ``message``. An empty array means the
-        payload validates.
+        JSON validation report with has_errors, truncated, max_diagnostics
+        and diagnostics. Each diagnostic includes its original JSON Pointer,
+        code, phase, severity and message. A union may fail at the union itself.
 
     Raises
     ------
     KeyError
         If no artifact matches ``selector``.
     ValueError
-        If ``payload`` is not valid JSON, or the schema cannot be built.
+        If the selector is blank or ambiguous, or a registry entry fails validation.
+    ContractValidationError
+        If the JSON is malformed, contains duplicate keys or exceeds the loading limits.
+    RuntimeError
+        If the registry cannot be rendered or compiled.
 
     Examples
     --------
     >>> import json
     >>> from finstack_quant.models.factor import schema
-    >>> json.loads(schema.validate("factor_model_config.schema.json", "{}")) != []
+    >>> json.loads(schema.validate("factor_model_config.schema.json", "{}"))["has_errors"]
     True
 
     """

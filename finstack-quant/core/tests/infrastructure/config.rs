@@ -1,7 +1,7 @@
 //! Tests for the surrounding crate component and its documented behavior.
 //!
 use finstack_quant_core::config::{
-    CurrencyScalePolicy, FinstackConfig, RoundingContext, RoundingMode, ToleranceConfig, ZeroKind,
+    CurrencyScalePolicy, FinstackConfig, RoundingContext, RoundingMode,
 };
 use finstack_quant_core::currency::Currency;
 use serde_json::json;
@@ -33,7 +33,8 @@ fn currency_scale_rejects_invalid_config_and_context_json() {
             assert!(error.to_string().contains("0..=28"));
         }
         for field in ["ingest_scale_by_currency", "output_scale_by_currency"] {
-            let mut value = serde_json::to_value(RoundingContext::default()).expect("context JSON");
+            let mut value = serde_json::to_value(RoundingContext::from(&FinstackConfig::default()))
+                .expect("context JSON");
             value[field]["USD"] = json!(scale);
             let error = serde_json::from_value::<RoundingContext>(value)
                 .expect_err("unsupported snapshot decimal scale");
@@ -43,37 +44,61 @@ fn currency_scale_rejects_invalid_config_and_context_json() {
 }
 
 #[test]
-fn currency_scale_boundaries_roundtrip_and_keep_money_epsilon_finite_positive() {
-    let mut cfg = FinstackConfig::default();
-    // Half and whole units at the two endpoint decimal scales.
-    for (scale, epsilon, unit) in [(0, 0.5, 1.0), (28, 5e-29, 1e-28)] {
-        cfg.rounding
-            .ingest_scale
-            .set_scale(Currency::USD, scale)
-            .unwrap();
-        cfg.rounding
-            .output_scale
-            .set_scale(Currency::USD, scale)
-            .unwrap();
-        let encoded = serde_json::to_value(&cfg).expect("config JSON");
-        assert_eq!(
-            encoded["rounding"]["output_scale"]["overrides"]["USD"],
-            scale
-        );
-        let decoded: FinstackConfig = serde_json::from_value(encoded).expect("valid config");
-        assert_eq!(decoded.ingest_scale(Currency::USD), Some(scale));
-        let context = RoundingContext::from(&decoded);
-        let restored: RoundingContext =
-            serde_json::from_value(serde_json::to_value(&context).expect("context JSON"))
-                .expect("valid context");
-        assert_eq!(restored, context);
-        let usd_zero = finstack_quant_core::config::ZeroKind::Money(Currency::USD);
-        assert!(!restored.is_effectively_zero(1.0, usd_zero));
-        assert!(restored.is_effectively_zero(epsilon, usd_zero));
-        assert!(!restored.is_effectively_zero(unit, usd_zero));
+fn rounding_snapshots_roundtrip_each_explicit_mode_and_boundary_scale() {
+    for mode in [
+        RoundingMode::Bankers,
+        RoundingMode::MidpointAwayFromZero,
+        RoundingMode::Floor,
+        RoundingMode::Ceil,
+        RoundingMode::TowardZero,
+    ] {
+        for scale in [0, 2, 28] {
+            let cfg = FinstackConfig::default()
+                .with_rounding_mode(Some(mode))
+                .unwrap()
+                .with_ingest_scale(Currency::USD, scale)
+                .unwrap()
+                .with_output_scale(Currency::USD, scale)
+                .unwrap();
+            assert!(cfg.with_rounding_mode(None).is_err());
+            assert_eq!(cfg.get_rounding_mode(), Some(mode));
+            let encoded = serde_json::to_value(&cfg).expect("config JSON");
+            assert_eq!(
+                encoded["rounding"]["output_scale"]["overrides"]["USD"],
+                scale
+            );
+            let decoded: FinstackConfig = serde_json::from_value(encoded).expect("valid config");
+            assert_eq!(decoded.get_ingest_scale(Currency::USD), Some(scale));
+            let context = RoundingContext::from(&decoded);
+            let restored: RoundingContext =
+                serde_json::from_value(serde_json::to_value(&context).expect("context JSON"))
+                    .expect("valid context");
+            assert_eq!(restored, context);
+            assert_eq!(restored.get_ingest_scale(Currency::USD), Some(scale));
+            assert_eq!(restored.get_output_scale(Currency::USD), scale);
+            assert_eq!(restored.get_rounding_mode(), Some(mode));
+        }
     }
 }
 
+#[test]
+fn reject_duplicate_keys_and_inconsistent_snapshots() {
+    for json in [
+        r#"{"rounding":{"ingest_scale":{"overrides":{"USD":2}},"output_scale":{"overrides":{}}}}"#,
+        r#"{"rounding":{"ingest_scale":{"overrides":{}},"output_scale":{"overrides":{"USD":1,"USD":2}}}}"#,
+        r#"{"rounding":{"ingest_scale":{"overrides":{}},"output_scale":{"overrides":{}}},"extensions":{"a.b.v0":1,"a.b.v0":2}}"#,
+    ] {
+        assert!(serde_json::from_str::<FinstackConfig>(json).is_err());
+    }
+    for json in [
+        r#"{"version":1,"ingest_scale_by_currency":{},"output_scale_by_currency":{}}"#,
+        r#"{"version":2,"ingest_scale_by_currency":{"USD":2},"output_scale_by_currency":{}}"#,
+        r#"{"version":2,"ingest_scale_by_currency":{},"output_scale_by_currency":{"USD":2,"USD":3}}"#,
+        r#"{"version":2,"ingest_scale_by_currency":{},"output_scale_by_currency":{},"tolerances":{}}"#,
+    ] {
+        assert!(serde_json::from_str::<RoundingContext>(json).is_err());
+    }
+}
 #[test]
 fn currency_scale_schema_bounds_policy_and_snapshot_values() {
     let policy = serde_json::to_value(schemars::schema_for!(CurrencyScalePolicy)).unwrap();
@@ -91,7 +116,9 @@ fn currency_scale_schema_bounds_policy_and_snapshot_values() {
 #[test]
 fn config_extensions_roundtrip() {
     let mut cfg = FinstackConfig::default();
-    cfg.rounding.mode = Some(RoundingMode::MidpointAwayFromZero);
+    cfg = cfg
+        .with_rounding_mode(Some(RoundingMode::MidpointAwayFromZero))
+        .expect("valid mode");
     cfg.extensions
         .insert("custom.section.v1", json!({ "alpha": 1, "beta": true }))
         .expect("valid extension key");
@@ -100,7 +127,7 @@ fn config_extensions_roundtrip() {
     let decoded: FinstackConfig = serde_json::from_str(&encoded).expect("deserialize");
 
     assert_eq!(
-        decoded.rounding.mode,
+        decoded.get_rounding_mode(),
         Some(RoundingMode::MidpointAwayFromZero)
     );
     let section = decoded
@@ -122,69 +149,9 @@ fn config_extensions_serde_roundtrip() {
     }"#;
 
     let cfg: FinstackConfig = serde_json::from_str(json).expect("deserialize");
-    assert_eq!(cfg.rounding.mode, Some(RoundingMode::Bankers));
+    assert_eq!(cfg.get_rounding_mode(), Some(RoundingMode::Bankers));
     assert!(cfg.extensions.is_empty());
-    // Tolerances should use defaults
-    assert_eq!(cfg.tolerances.generic_epsilon, 1e-10);
 }
-
-#[test]
-fn tolerance_config_defaults() {
-    let cfg = FinstackConfig::default();
-    assert_eq!(cfg.tolerances.generic_epsilon, 1e-10);
-}
-
-#[test]
-fn tolerance_config_custom_values() {
-    let mut cfg = FinstackConfig::default();
-    cfg.tolerances.generic_epsilon = 1e-8;
-    assert_eq!(cfg.tolerances.generic_epsilon, 1e-8);
-}
-
-#[test]
-fn tolerance_config_roundtrip_serialization() {
-    let original = ToleranceConfig {
-        generic_epsilon: 1e-8,
-    };
-
-    let json = serde_json::to_string(&original).expect("serialize");
-    let deserialized: ToleranceConfig = serde_json::from_str(&json).expect("deserialize");
-    assert_eq!(deserialized.generic_epsilon, original.generic_epsilon);
-}
-
-#[test]
-fn finstack_config_with_tolerances_roundtrip() {
-    let mut cfg = FinstackConfig::default();
-    cfg.tolerances.generic_epsilon = 1e-9;
-
-    let json = serde_json::to_string(&cfg).expect("serialize");
-    let decoded: FinstackConfig = serde_json::from_str(&json).expect("deserialize");
-    assert_eq!(decoded.tolerances.generic_epsilon, 1e-9);
-}
-
-#[test]
-fn rounding_context_uses_configured_tolerances() {
-    let mut cfg = FinstackConfig::default();
-    cfg.tolerances.generic_epsilon = 1e-8;
-
-    let ctx = RoundingContext::from(&cfg);
-
-    // Test generic zero check with custom tolerance
-    assert!(ctx.is_effectively_zero(5e-9, ZeroKind::Generic)); // Below 1e-8
-    assert!(!ctx.is_effectively_zero(5e-7, ZeroKind::Generic)); // Above 1e-8
-
-    // Money epsilon is unaffected (derived from currency scale)
-    assert!(ctx.is_effectively_zero(0.004, ZeroKind::Money(Currency::USD))); // Below 0.005
-    assert!(!ctx.is_effectively_zero(0.006, ZeroKind::Money(Currency::USD))); // Above 0.005
-}
-
-#[test]
-fn tolerance_config_empty_deserialize_uses_defaults() {
-    let tol: ToleranceConfig = serde_json::from_str("{}").expect("deserialize");
-
-    assert_eq!(tol.generic_epsilon, 1e-10); // default
-}
-
 /// A misspelled top-level config key must not silently select defaults.
 #[test]
 fn finstack_config_rejects_unknown_top_level_field() {
@@ -230,8 +197,8 @@ fn tolerance_config_rejects_unknown_field() {
         "tolerances": {"generic_epsilon": 1e-10, "generic_epsilonn": 1e-9}
     }"#;
     let error = serde_json::from_str::<FinstackConfig>(json)
-        .expect_err("a misspelled tolerance key must be rejected");
-    assert!(error.to_string().contains("generic_epsilonn"));
+        .expect_err("the retired tolerance field must be rejected");
+    assert!(error.to_string().contains("tolerances"));
 }
 
 #[test]
@@ -272,8 +239,8 @@ fn rounding_mode_is_optional_and_never_defaulted() {
     // Record 012 #8/#9: no default mode, an absent mode stays absent on the
     // wire, and no implicit ingest scale exists.
     let cfg = FinstackConfig::default();
-    assert_eq!(cfg.rounding.mode, None);
-    assert_eq!(cfg.ingest_scale(Currency::USD), None);
+    assert_eq!(cfg.get_rounding_mode(), None);
+    assert_eq!(cfg.get_ingest_scale(Currency::USD), None);
     assert_eq!(
         cfg.ingest_rounding(Currency::USD).expect("no override"),
         None
@@ -288,17 +255,6 @@ fn rounding_mode_is_optional_and_never_defaulted() {
     .expect("mode may be absent");
     assert_eq!(decoded, cfg);
 
-    let mut incomplete = FinstackConfig::default();
-    incomplete
-        .rounding
-        .ingest_scale
-        .set_scale(Currency::USD, 2)
-        .expect("valid decimal scale");
-    assert!(incomplete.ingest_rounding(Currency::USD).is_err());
-    assert_eq!(
-        incomplete
-            .ingest_rounding(Currency::EUR)
-            .expect("no override"),
-        None
-    );
+    assert!(cfg.with_ingest_scale(Currency::USD, 2).is_err());
+    assert_eq!(cfg.get_ingest_scale(Currency::USD), None);
 }

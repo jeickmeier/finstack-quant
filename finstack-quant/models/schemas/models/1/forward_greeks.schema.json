@@ -5,9 +5,9 @@
   "description": "Undiscounted forward Greeks of a European option on a forward.",
   "examples": [
     {
-      "delta": 0.59785310559,
-      "gamma": 0.0187806058565,
-      "vega": 39.8486895062
+      "delta": 0.5978531055902269,
+      "gamma": 0.01878060585645253,
+      "vega": 39.84868950622098
     }
   ],
   "properties": {

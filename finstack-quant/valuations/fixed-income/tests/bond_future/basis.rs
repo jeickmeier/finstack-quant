@@ -232,11 +232,11 @@ fn quoted_basket_ranks_by_implied_repo() {
         close(result.get_measures()[id], expected, 1e-10);
     }
 
-    let table = basis.to_table();
-    assert_eq!(table.row_count, 2);
+    let table = basis.to_table().expect("valid table");
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(
         table
-            .columns
+            .get_columns()
             .iter()
             .map(|column| column.name.as_str())
             .collect::<Vec<_>>(),

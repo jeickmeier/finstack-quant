@@ -267,10 +267,10 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     assert!(!config.antithetic && config.sobol.is_none());
     let (fixing_grid, drift, multipliers) =
         gbm_schedule(&bs, &params.projected_fixings).expect("actual pricing grid");
-    assert_eq!(fixing_grid.time_grid.num_steps(), case.exact_steps);
+    assert_eq!(fixing_grid.time_grid.get_num_steps(), case.exact_steps);
     let grid_bits: Vec<_> = fixing_grid
         .time_grid
-        .times()
+        .get_times()
         .iter()
         .map(|t| t.to_bits())
         .collect();

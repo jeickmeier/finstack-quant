@@ -114,14 +114,15 @@ class ForwardCurve:
         Returns
         -------
         ForwardCurve
-            Log-linear curve with ``df(t) == exp(-continuous_rate * t)``,
+            Log-linear curve through one at time zero and the rounded one-year factor, with
             ``"extend"`` tails and no :attr:`index_tenor`.
 
         Raises
         ------
         ValueError
-            If the rate is non-finite, its one-year factor overflows or
-            underflows, or ``day_count`` is unknown or requires a calendar.
+            If the rate is non-finite or the day count is invalid or requires a calendar.
+        RuntimeError
+            If the one-year factor overflows or underflows to zero.
         TypeError
             If ``continuous_rate`` is a Python or NumPy boolean or another
             non-real value.
@@ -232,6 +233,8 @@ class ForwardCurve:
         ValueError
             If ``points`` is empty, unsorted or non-finite, a label is
             unknown, or projection-factor construction fails.
+        RuntimeError
+            If a required factor cannot be represented in binary64.
 
         Examples
         --------
@@ -812,7 +815,13 @@ class ForwardCurve:
     @property
     def rate_calibration(self) -> Optional[dict[str, Any]]:
         """
-        Calibration recipe stamped on this curve by the calibration engine.
+        Historical construction record or explicitly transcribed benchmark list.
+
+        ``execution`` is ``"benchmark"`` for transcribed observations or contains
+        ``fit`` for a recorded solve. A fit binds the original output, dependency
+        states and signed per-unit-notional PV residuals to the producer version.
+        History survives transformations. Replay requalifies the source and its
+        dependencies before applying a quote shock.
 
         The dict is the serde form of the Rust ``RateCalibrationRecipe``, the
         same object found under ``"rate_calibration"`` in :meth:`to_json`:

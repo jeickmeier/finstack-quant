@@ -383,7 +383,7 @@ fn mc_diagnostic(
         "configured_physical_paths": config.mc.simulated_path_count(),
         "physical_count_source": "derived from configured streams and antithetic multiplicity; not published by this pricer",
         "base_steps": case.base_steps,
-        "grid": grid_record(grid.times(), &exercise_times, &exercise_indices),
+        "grid": grid_record(grid.get_times(), &exercise_times, &exercise_indices),
         "joint_transition_hash": content_hash(&joint).expect("joint moment hash"),
         "joint_transition_bits": joint,
         "initial_short_rate": fitted.get_initial_rate().expect("initial short rate"),

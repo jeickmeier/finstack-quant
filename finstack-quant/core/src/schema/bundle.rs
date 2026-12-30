@@ -2,17 +2,13 @@
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::externalize::{for_each_object, for_each_object_mut};
-use super::llm::{collect_external_refs, definition_name_for, rewrite_refs};
+use super::compact::{for_each_object, for_each_object_mut};
 use crate::{Error, Result};
 
 /// Inline every cross-document reference of a canonical schema into `$defs`.
 ///
-/// A canonical artifact names shared contracts by absolute `$id`, so a
-/// validator needs the whole corpus beside it. The bundle carries those
-/// documents as local definitions instead and accepts exactly the payloads the
-/// canonical artifact accepts: nothing is trimmed, flattened or tightened,
-/// unlike [`project_llm`](super::project_llm).
+/// The bundled view is for single-document consumers of the registered
+/// corpus. It retains all constraints on the supported local references.
 ///
 /// Each referenced document becomes one definition named after its file stem
 /// in `PascalCase`, its own `$defs` are hoisted beside it, and its `$id`,
@@ -196,6 +192,54 @@ fn rename_local_refs(body: &mut Value, renames: &BTreeMap<String, String>) {
         if let Some(fresh) = renames.get(key) {
             let separator = if tail.is_empty() { "" } else { "/" };
             let local = format!("#/$defs/{fresh}{separator}{tail}");
+            object.insert("$ref".to_string(), Value::String(local));
+        }
+    });
+}
+
+fn definition_name_for(id: &str) -> String {
+    let stem = id
+        .rsplit('/')
+        .next()
+        .unwrap_or(id)
+        .trim_end_matches(".schema.json");
+    let mut name = String::new();
+    let mut capitalize = true;
+    for character in stem.chars() {
+        if character == '_' || character == '-' || character == '.' {
+            capitalize = true;
+        } else if capitalize {
+            name.extend(character.to_uppercase());
+            capitalize = false;
+        } else {
+            name.push(character);
+        }
+    }
+    if name.is_empty() {
+        "External".to_string()
+    } else {
+        name
+    }
+}
+
+/// Collect every absolute `$ref` target in a document.
+fn collect_external_refs(node: &Value, found: &mut BTreeSet<String>) {
+    for_each_object(node, &mut |object| {
+        if let Some(Value::String(target)) = object.get("$ref")
+            && !target.starts_with('#')
+        {
+            found.insert(target.clone());
+        }
+    });
+}
+
+/// Rewrite absolute `$ref`s to local ones, given the id-to-name mapping.
+fn rewrite_refs(node: &mut Value, names: &BTreeMap<String, String>) {
+    for_each_object_mut(node, &mut |object| {
+        if let Some(Value::String(target)) = object.get("$ref")
+            && let Some(name) = names.get(target)
+        {
+            let local = format!("#/$defs/{name}");
             object.insert("$ref".to_string(), Value::String(local));
         }
     });

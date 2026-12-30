@@ -818,11 +818,13 @@ impl Explanation {
     /// Export ordered formula components, numeric values and signed operations.
     ///
     /// A nonfinite component value or an unspecified operation is null.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
-        TableEnvelope {
-            row_count: self.breakdown.len(),
-            columns: vec![
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "component",
                     TableColumnData::NullableString(
@@ -851,8 +853,8 @@ impl Explanation {
                     ),
                 ),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

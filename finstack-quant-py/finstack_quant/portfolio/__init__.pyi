@@ -341,8 +341,10 @@ class ContractValidationError(FinstackError):
     """
     Persisted contract validation failure with structured diagnostics.
 
-    ``report`` is a list of diagnostics with stable ``code`` and optional
-    RFC 6901 ``pointer`` entries. It is ``None`` for failures without diagnostics.
+    ``code`` identifies the contract failure mode when supplied by the loader.
+    ``report`` is a dictionary containing ``has_errors``, ``max_diagnostics``,
+    ``truncated`` and an ordered ``diagnostics`` list with stable codes and optional
+    RFC 6901 pointers. It is ``None`` when no report is available.
 
     Examples
     --------
@@ -351,7 +353,8 @@ class ContractValidationError(FinstackError):
     True
     """
 
-    report: list[dict[str, Any]] | None
+    code: str | None
+    report: dict[str, Any] | None
 
 class UnsupportedContractVersionError(ContractValidationError):
     """

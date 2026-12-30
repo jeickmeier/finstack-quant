@@ -838,10 +838,11 @@ test('Deposit builds and reprices with an exact contractual rate', () => {
   assert.equal(deposit.fixedRate, '0.050500123456789123');
   const serialized = deposit.toJson();
   assert.equal(Deposit.fromJson(serialized).fixedRate, deposit.fixedRate);
-  assert.deepEqual(
-    deposit.price(market.toJson(), '2025-01-15'),
-    priceInstrument(serialized, market.toJson(), '2025-01-15')
-  );
+  const holder = deposit.price(market.toJson(), '2025-01-15');
+  // 60-digit Decimal reference for 90 ACT/360 days of interest with
+  // continuous ACT/365F discounting and the same-day exchange excluded.
+  assert.ok(Math.abs(Number(holder.value.amount) - 1_000_217.2561213186) < 1e-8);
+  assert.deepEqual(holder, priceInstrument(serialized, market.toJson(), '2025-01-15'));
   const moved = deposit.toBuilder().maturity('2025-07-15').build();
   assert.equal(moved.maturity, '2025-07-15');
   assert.equal(deposit.maturity, '2025-04-15');

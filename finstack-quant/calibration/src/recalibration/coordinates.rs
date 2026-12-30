@@ -12,7 +12,7 @@ fn rate_coordinates(
     let Some(recipe) = recipe else {
         return Ok(None);
     };
-    let execution = recipe.execution.as_ref().ok_or_else(|| {
+    let execution = recipe.execution.fit().ok_or_else(|| {
         finstack_quant_core::Error::Validation(format!(
             "rate curve '{curve_id}' carries a transcribed quote list without executed quote coordinates"
         ))

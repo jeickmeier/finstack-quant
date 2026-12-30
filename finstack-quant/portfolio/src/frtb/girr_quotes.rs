@@ -476,7 +476,7 @@ fn validate_quote_coverage(
     targets: &[&GirrQuoteTarget],
     recipe: &RateCalibrationRecipe,
 ) -> Result<()> {
-    let Some(execution) = recipe.execution.as_ref() else {
+    let Some(execution) = recipe.execution.fit() else {
         return Ok(());
     };
     for binding in &execution.bindings {
@@ -507,8 +507,8 @@ fn validate_quote_vertex(target: &GirrQuoteTarget, recipe: &RateCalibrationRecip
     }
     let execution = recipe
         .execution
-        .as_ref()
-        .filter(|execution| execution.accepted)
+        .fit()
+        .filter(|execution| execution.outcome.accepted)
         .ok_or_else(invalid)?;
     let position = execution
         .bindings
@@ -621,7 +621,7 @@ mod tests {
             .rate_calibration()
             .expect("recipe")
             .execution
-            .as_ref()
+            .fit()
             .expect("execution");
         let targets = execution
             .bindings
@@ -700,7 +700,7 @@ mod tests {
             .rate_calibration()
             .expect("recipe")
             .execution
-            .as_ref()
+            .fit()
             .expect("execution")
             .bindings
             .iter()
@@ -819,7 +819,7 @@ mod tests {
             .rate_calibration()
             .expect("recipe")
             .execution
-            .as_ref()
+            .fit()
             .expect("execution");
         let mut targets = execution
             .bindings
@@ -996,7 +996,7 @@ mod tests {
                 .rate_calibration()
                 .expect("recipe")
                 .execution
-                .as_ref()
+                .fit()
                 .expect("execution")
                 .bindings
                 .iter()

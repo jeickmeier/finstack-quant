@@ -143,7 +143,7 @@ impl PiecewiseConstantCurve {
         if value.is_finite() && value > 0.0 {
             Ok(value)
         } else {
-            Err(Error::Internal(
+            Err(Error::Computation(
                 "positive weighted piecewise integral exceeds numerical range".into(),
             ))
         }
@@ -208,7 +208,7 @@ impl PiecewiseConstantCurve {
             return Ok(None);
         }
         if !largest.is_finite() {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "logarithm of weighted piecewise integral exceeds numerical range".into(),
             ));
         }
@@ -309,6 +309,47 @@ mod boundary_tests {
         )?;
         assert_eq!(tiny.integrate(0.0, 1.0, 0.0, 1.0)?.to_bits(), 1);
         assert!(c.integrate(-f64::MAX, 1.0, 0.0, 1.0).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn signed_damping_and_range_limits() -> Result<()> {
+        let curve = PiecewiseConstantCurve::new(vec![0.0, 1.0], vec![1.0, 2.0])?;
+        // Two one-unit panels. The integrals for kappa ±1/2 simplify
+        // to 4-3/e-1/e² and e²+3e-4 (100-digit Decimal references).
+        assert!((curve.integrate(0.5, 2., 0., 2.)? - 2.76102639324906).abs() < 2e-15);
+        assert!((curve.integrate(-0.5, 2., 0., 2.)? - 11.543901584307786).abs() < 1e-14);
+        // (2^600)^2 * 2^-700 and its reciprocal. Neither intermediate
+        // square fits in binary64, while the exact integrals are 2^±500.
+        for (sigma, length, reference) in [
+            (
+                4.149515568880993e180,
+                1.90109156629516e-211,
+                3.273390607896142e150,
+            ),
+            (
+                2.409919865102884e-181,
+                5.260135901548374e210,
+                3.054936363499605e-151,
+            ),
+        ] {
+            let constant = PiecewiseConstantCurve::constant(sigma)?;
+            assert_eq!(constant.integrate(0., length, 0., length)?, reference);
+            assert!(matches!(
+                constant.integrate(0., 1., 0., 1.),
+                Err(Error::Computation(_))
+            ));
+        }
+        let zero = PiecewiseConstantCurve::constant(0.)?;
+        assert_eq!(zero.integrate(-f64::MAX, 1., 0., 1.)?, 0.);
+        assert!(matches!(
+            zero.integrate(f64::NAN, 1., 1., 1.),
+            Err(Error::Validation(_))
+        ));
+        assert!(matches!(
+            zero.integrate(0., 0., 1., 1.),
+            Err(Error::Validation(_))
+        ));
         Ok(())
     }
 }

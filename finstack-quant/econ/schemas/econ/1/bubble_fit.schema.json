@@ -159,9 +159,9 @@
         }
       ],
       "first": 2001,
-      "gsadf": 26.9055229408,
+      "gsadf": 26.905522940842776,
       "gsadf_test": {
-        "critical": 5.90489793126,
+        "critical": 5.904897931262165,
         "exceedances": 0,
         "p_value": 0.025,
         "reject": true
@@ -174,16 +174,16 @@
       "null": "unit_root",
       "path": [
         {
-          "adf": -2.14204775392,
+          "adf": -2.142047753916897,
           "adf_test": {
-            "critical": 0.13086179975,
+            "critical": 0.1308617997498863,
             "exceedances": 36,
             "p_value": 0.925,
             "reject": false
           },
-          "bsadf": -2.14204775392,
+          "bsadf": -2.142047753916897,
           "bsadf_test": {
-            "critical": 0.13086179975,
+            "critical": 0.1308617997498863,
             "exceedances": 36,
             "p_value": 0.925,
             "reject": false
@@ -193,16 +193,16 @@
           "start": 2001
         },
         {
-          "adf": -1.42651647982,
+          "adf": -1.426516479818156,
           "adf_test": {
-            "critical": 0.074431010174,
+            "critical": 0.07443101017395795,
             "exceedances": 20,
             "p_value": 0.525,
             "reject": false
           },
-          "bsadf": -1.25540596192,
+          "bsadf": -1.2554059619245157,
           "bsadf_test": {
-            "critical": 0.314557293254,
+            "critical": 0.3145572932541547,
             "exceedances": 16,
             "p_value": 0.425,
             "reject": false
@@ -212,16 +212,16 @@
           "start": 2002
         },
         {
-          "adf": -0.276324019208,
+          "adf": -0.27632401920773053,
           "adf_test": {
-            "critical": 0.738368815756,
+            "critical": 0.7383688157555962,
             "exceedances": 4,
             "p_value": 0.125,
             "reject": false
           },
-          "bsadf": -0.188885890724,
+          "bsadf": -0.18888589072394207,
           "bsadf_test": {
-            "critical": 2.41317082592,
+            "critical": 2.413170825919886,
             "exceedances": 6,
             "p_value": 0.175,
             "reject": false
@@ -231,16 +231,16 @@
           "start": 2002
         },
         {
-          "adf": 1.22428649342,
+          "adf": 1.2242864934169926,
           "adf_test": {
-            "critical": 0.941710862064,
+            "critical": 0.941710862064362,
             "exceedances": 1,
             "p_value": 0.05,
             "reject": true
           },
-          "bsadf": 1.5790507296,
+          "bsadf": 1.5790507295956335,
           "bsadf_test": {
-            "critical": 1.4665370775,
+            "critical": 1.4665370774983013,
             "exceedances": 0,
             "p_value": 0.025,
             "reject": true
@@ -250,16 +250,16 @@
           "start": 2004
         },
         {
-          "adf": 3.26708164619,
+          "adf": 3.2670816461908267,
           "adf_test": {
-            "critical": 1.92157136389,
+            "critical": 1.9215713638879015,
             "exceedances": 1,
             "p_value": 0.05,
             "reject": true
           },
-          "bsadf": 3.74802323089,
+          "bsadf": 3.74802323089392,
           "bsadf_test": {
-            "critical": 3.56054443135,
+            "critical": 3.5605444313481436,
             "exceedances": 1,
             "p_value": 0.05,
             "reject": true
@@ -269,16 +269,16 @@
           "start": 2004
         },
         {
-          "adf": 6.40464733174,
+          "adf": 6.4046473317365065,
           "adf_test": {
-            "critical": 4.66411440312,
+            "critical": 4.664114403115558,
             "exceedances": 0,
             "p_value": 0.025,
             "reject": true
           },
-          "bsadf": 7.21689187329,
+          "bsadf": 7.216891873286999,
           "bsadf_test": {
-            "critical": 5.90489793126,
+            "critical": 5.904897931262165,
             "exceedances": 0,
             "p_value": 0.025,
             "reject": true
@@ -288,16 +288,16 @@
           "start": 2004
         },
         {
-          "adf": 11.9918442536,
+          "adf": 11.991844253614545,
           "adf_test": {
-            "critical": 4.98014096217,
+            "critical": 4.980140962167714,
             "exceedances": 1,
             "p_value": 0.05,
             "reject": true
           },
-          "bsadf": 26.9055229408,
+          "bsadf": 26.905522940842776,
           "bsadf_test": {
-            "critical": 5.7363575508,
+            "critical": 5.7363575507960025,
             "exceedances": 0,
             "p_value": 0.025,
             "reject": true
@@ -309,7 +309,7 @@
       ],
       "regression": "constant",
       "replications": 39,
-      "sadf": 11.9918442536,
+      "sadf": 11.991844253614545,
       "sadf_episodes": [
         {
           "end": 2013,
@@ -317,7 +317,7 @@
         }
       ],
       "sadf_test": {
-        "critical": 4.98014096217,
+        "critical": 4.980140962167714,
         "exceedances": 1,
         "p_value": 0.05,
         "reject": true

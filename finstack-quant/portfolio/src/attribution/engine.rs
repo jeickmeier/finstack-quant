@@ -12,7 +12,7 @@ use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, PnlAttribution, PnlBucket, PnlBucketShare,
     default_attribution_metrics, translate_to_target_currency,
 };
-use finstack_quant_core::config::{FinstackConfig, RoundingContext, ZeroKind};
+use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -787,21 +787,15 @@ impl PortfolioAttribution {
         ]
     }
 
-    /// Whether `total_pnl` is effectively zero under the default
-    /// [`RoundingContext`] (half a unit of the base currency's output scale),
-    /// so no bucket has a defined share of it. [`Self::explain`] and
-    /// [`Self::pct_of_total_by_bucket`] share this rule.
-    fn total_is_effectively_zero(&self) -> bool {
-        RoundingContext::default().is_effectively_zero(
-            self.total_pnl.amount(),
-            ZeroKind::Money(self.total_pnl.currency()),
-        )
+    /// Only exact monetary zero precludes a proportional allocation.
+    fn total_is_zero(&self) -> bool {
+        self.total_pnl.amount_decimal().is_zero()
     }
 
     /// Generate explanation tree for portfolio attribution.
     ///
     /// Each bucket line shows its amount and its share of `total_pnl`; the
-    /// share prints as `0.0%` when `total_pnl` is effectively zero under the
+    /// share prints as `0.0%` when `total_pnl` is exactly zero under the
     /// same rule as [`Self::pct_of_total_by_bucket`], which returns `None`
     /// shares there.
     pub fn explain(&self) -> String {
@@ -832,9 +826,7 @@ impl PortfolioAttribution {
     ///
     /// Twelve [`PnlBucketShare`] records whose `field` is this struct's wire
     /// field name; `pct_of_total` is `None` on every record when `total_pnl`
-    /// is effectively zero under the default [`RoundingContext`] (half a unit
-    /// of the base currency's output scale), because a share of zero is
-    /// undefined.
+    /// is exactly zero.
     ///
     /// # Examples
     ///
@@ -870,29 +862,28 @@ impl PortfolioAttribution {
     /// ```
     #[must_use]
     pub fn pct_of_total_by_bucket(&self) -> Vec<PnlBucketShare> {
-        let total = self.total_pnl.amount();
-        let total_is_zero = self.total_is_effectively_zero();
         self.buckets()
             .into_iter()
             .map(|(field, amount)| PnlBucketShare {
                 field,
                 amount,
-                pct_of_total: (!total_is_zero).then(|| amount.amount() / total * 100.0),
+                pct_of_total: self.pct_of_total(amount.amount()),
             })
             .collect()
     }
 
     /// Signed share of `total_pnl` represented by `amount`, in percentage points (`amount / total_pnl * 100`).
     ///
-    /// Returns `None` when `total_pnl` is effectively zero under the default
-    /// [`RoundingContext`] because a percentage share of zero is undefined.
+    /// Returns `None` for an exact zero total or an unrepresentable ratio.
     ///
     /// # Arguments
     ///
     /// * `amount` - Signed P&L amount in the base currency of [`Self::total_pnl`].
     #[must_use]
     pub fn pct_of_total(&self, amount: f64) -> Option<f64> {
-        (!self.total_is_effectively_zero()).then(|| amount / self.total_pnl.amount() * 100.0)
+        (!self.total_is_zero())
+            .then(|| amount / self.total_pnl.amount() * 100.0)
+            .filter(|pct| pct.is_finite())
     }
 
     /// Share of `total_pnl` accounted for by the sum of all twelve buckets, in percentage points.
@@ -900,11 +891,11 @@ impl PortfolioAttribution {
     /// Sums the same eleven factor buckets and `residual` reconciled by
     /// [`Self::reconciliation_check`] in exact checked [`Money`] arithmetic,
     /// returning `None` when [`Self::result_invalid`] is set, `total_pnl` is
-    /// effectively zero, any bucket currency disagrees with `total_pnl`, or
+    /// exactly zero, any bucket currency disagrees with `total_pnl`, or
     /// the bucket sum overflows `Decimal`.
     #[must_use]
     pub fn explained_pct_of_total(&self) -> Option<f64> {
-        if self.result_invalid || self.total_is_effectively_zero() {
+        if self.result_invalid || self.total_is_zero() {
             return None;
         }
         let explained = self.sum_buckets()?;

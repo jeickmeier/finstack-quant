@@ -1047,7 +1047,11 @@ mod tests {
     fn empty_frtb_table_keeps_schema() {
         let sens = FrtbSensitivities::new(Currency::USD);
         let table = sens.to_table().expect("table");
-        let names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
+        let names: Vec<&str> = table
+            .get_columns()
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
         assert_eq!(
             names,
             [

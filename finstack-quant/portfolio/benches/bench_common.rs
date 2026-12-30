@@ -266,14 +266,22 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
         .build()
         .unwrap();
     let credit_index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(hazard_for_index))
         .base_correlation_curve(Arc::new(base_corr_for_index))
         .build()
         .unwrap();
 
     let inflation = InflationCurve::builder("USD-CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base)
         .day_count(DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
@@ -296,7 +304,13 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
                 available_on: base,
             })
             .collect(),
-        Currency::USD,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ),
         base,
     )
     .unwrap()
@@ -1125,6 +1139,15 @@ fn institutional_portfolio(
             .stub(StubKind::None)
             .discount_curve_id("USD-OIS".into())
             .inflation_index_id("USD-CPI".into())
+            .inflation_series(
+                finstack_quant_core::market_data::scalars::InflationSeries::new(
+                    "US-CPI-U",
+                    "fixture=100",
+                    false,
+                    finstack_quant_core::currency::Currency::USD,
+                    "first",
+                ),
+            )
             .build()
             .expect("valid benchmark TIPS");
         ilb.floor_vol_surface_id = Some("USD-CPI-FLOOR-VOL".into());
@@ -1153,6 +1176,15 @@ fn institutional_portfolio(
             .maturity(maturity_5y())
             .fixed_rate(rust_decimal::Decimal::try_from(0.02).expect("valid literal"))
             .inflation_index_id("USD-CPI".into())
+            .inflation_series(
+                finstack_quant_core::market_data::scalars::InflationSeries::new(
+                    "US-CPI-U",
+                    "fixture=100",
+                    false,
+                    finstack_quant_core::currency::Currency::USD,
+                    "first",
+                ),
+            )
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Step)
             .discount_curve_id("USD-OIS".into())

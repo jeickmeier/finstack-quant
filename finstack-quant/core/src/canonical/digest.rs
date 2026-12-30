@@ -8,7 +8,7 @@ use crate::InputError;
 use super::value_serializer::CanonicalValueError;
 
 /// Canonicalization algorithm version mixed into content-hash preimages.
-pub const CANONICAL_VERSION: &str = "c1";
+pub const CANONICAL_VERSION: &str = "c2";
 
 const HASH_DOMAIN: &[u8] = b"finstack-canon/";
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
@@ -26,7 +26,9 @@ const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 /// # Errors
 ///
 /// Returns [`crate::Error::Input`] when a serialized `f32` or `f64` is not
-/// finite, or [`crate::Error::Internal`] when the value's serde implementation
+/// finite, [`crate::Error::Validation`] for unsupported keys, duplicates,
+/// out-of-range integers and excessive nesting, or [`crate::Error::Computation`]
+/// when the value's serde implementation
 /// cannot produce JSON.
 pub fn to_canonical_bytes<T: Serialize>(value: &T) -> crate::Result<Vec<u8>> {
     super::value_serializer::to_canonical_bytes(value).map_err(canonical_value_error)
@@ -71,8 +73,9 @@ fn canonical_value_error(error: CanonicalValueError) -> crate::Error {
         CanonicalValueError::NonFinite(kind) => {
             crate::Error::from(InputError::NonFiniteValue { kind })
         }
+        CanonicalValueError::Invalid(message) => crate::Error::Validation(message.into()),
         CanonicalValueError::Custom(message) => {
-            crate::Error::Internal(format!("canonical JSON serialization failed: {message}"))
+            crate::Error::Computation(format!("canonical JSON serialization failed: {message}"))
         }
     }
 }
@@ -94,20 +97,10 @@ mod tests {
     fn root_and_nested_empty_objects_and_first_field_objects() {
         let empty = serde_json::json!({});
         assert_eq!(to_canonical_bytes(&empty).unwrap(), b"{}");
-        let expected_empty_hash = {
-            let mut h = Sha256::new();
-            h.update(HASH_DOMAIN);
-            h.update(CANONICAL_VERSION.as_bytes());
-            h.update(b"\0{}");
-            let d = h.finalize();
-            let mut s = String::from("sha256:");
-            for b in d {
-                s.push(HEX_DIGITS[usize::from(b >> 4)] as char);
-                s.push(HEX_DIGITS[usize::from(b & 0x0f)] as char);
-            }
-            s
-        };
-        assert_eq!(content_hash(&empty).unwrap(), expected_empty_hash);
+        assert_eq!(
+            content_hash(&empty).unwrap(),
+            "sha256:a05c57c8e121630c1a0d3b770329aa83aa2d3badc58b682e196dfdda769d6550"
+        );
 
         let nested_empty = serde_json::json!({"b": [], "a": {}});
         assert_eq!(
@@ -138,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn unescaped_key_sort_duplicate_last_wins_variants_and_raw_value() {
+    fn unescaped_key_sort_duplicates_variants_and_raw_value() {
         // '"' (0x22) < 'Z' (0x5A) unescaped, whereas escaped '\"' ('\' = 0x5C) > 'Z'.
         let mut map = serde_json::Map::new();
         map.insert("Z".to_string(), serde_json::json!(1));
@@ -146,7 +139,7 @@ mod tests {
         let val = serde_json::Value::Object(map);
         assert_eq!(to_canonical_bytes(&val).unwrap(), br#"{"\"":2,"Z":1}"#);
 
-        // Duplicate map keys use last-wins semantics.
+        // Duplicate map keys are ambiguous.
         struct DupMap;
         impl Serialize for DupMap {
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -158,18 +151,17 @@ mod tests {
                 m.end()
             }
         }
-        assert_eq!(to_canonical_bytes(&DupMap).unwrap(), br#"{"a":3,"b":2}"#);
-        assert_eq!(
-            content_hash(&DupMap).unwrap(),
-            content_hash(&serde_json::json!({"a": 3, "b": 2})).unwrap()
-        );
+        assert!(matches!(
+            content_hash(&DupMap),
+            Err(crate::Error::Validation(_))
+        ));
 
         // f32 widening matches f64::from(0.1_f32).
         #[derive(Serialize)]
         struct F32Wrap {
             x: f32,
         }
-        let expected_f32 = format!(r#"{{"x":{}}}"#, f64::from(0.1_f32));
+        let expected_f32 = r#"{"x":0.10000000149011612}"#;
         assert_eq!(
             to_canonical_bytes(&F32Wrap { x: 0.1_f32 }).unwrap(),
             expected_f32.as_bytes()
@@ -203,23 +195,10 @@ mod tests {
         let raw_root =
             serde_json::value::RawValue::from_string(r#"{"b":[3,2,1],"a":"value"}"#.to_string())
                 .unwrap();
-        assert_eq!(
-            content_hash(&raw_root).unwrap(),
-            "sha256:74915f5f41757ee0504d9b559beabd604bc9a4f92c87a0cbc2119db46fed727d"
-        );
-        #[derive(Serialize)]
-        struct WithRaw<'a> {
-            z: &'a serde_json::value::RawValue,
-            a: i32,
-        }
-        let with_raw = WithRaw {
-            z: raw_root.as_ref(),
-            a: 5,
-        };
-        assert_eq!(
-            to_canonical_bytes(&with_raw).unwrap(),
-            br#"{"a":5,"z":{"a":"value","b":[3,2,1]}}"#
-        );
+        assert!(matches!(
+            content_hash(&raw_root),
+            Err(crate::Error::Validation(_))
+        ));
 
         // i128 / u128 boundary checks.
         assert_eq!(

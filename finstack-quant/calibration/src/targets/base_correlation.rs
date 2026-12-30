@@ -285,7 +285,7 @@ impl BootstrapTarget for BaseCorrelationTarget {
 
     fn build_curve_final(&self, knots: &[(f64, f64)]) -> Result<Self::Curve> {
         let curve = self.build_curve_for_solver(knots)?;
-        let validation = curve.validate_shape();
+        let validation = curve.get_shape_report();
         if !validation.is_monotonic {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Base correlation curve violates the calibration monotonicity policy: {:?}",

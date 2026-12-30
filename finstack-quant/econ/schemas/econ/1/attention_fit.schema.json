@@ -101,22 +101,22 @@
           "a",
           "b"
         ],
-        "expected_value": 0.823959216501,
-        "information": 0.130812035941,
+        "expected_value": 0.8239592165010823,
+        "information": 0.1308120359411369,
         "iterations": 1,
         "optimality_gap": 0.0,
         "price": 1.0,
         "probabilities": [
           [
             0.75,
-            0.25
+            0.24999999999999994
           ],
           [
-            0.25,
+            0.24999999999999994,
             0.75
           ]
         ],
-        "residual": 5.55111512313e-17,
+        "residual": 5.551115123125783e-17,
         "unconditional": [
           0.5,
           0.5

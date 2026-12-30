@@ -89,7 +89,7 @@ fn bench_discount_and_forward_steps(c: &mut Criterion) {
         currency: Currency::USD,
         base_date,
         method: CalibrationMethod::Bootstrap,
-        interpolation: Default::default(),
+        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
         overnight_projection: Some(
             finstack_quant_core::market_data::term_structures::OvernightProjection {
@@ -125,7 +125,7 @@ fn bench_discount_and_forward_steps(c: &mut Criterion) {
         base_date,
         index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
         discount_curve_id: "USD-OIS".into(),
-        interpolation: Default::default(),
+        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
         conventions: Default::default(),
     });
@@ -275,7 +275,7 @@ fn bench_residual_normalization(c: &mut Criterion) {
                 currency: Currency::USD,
                 base_date,
                 method: method.clone(),
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
                 overnight_projection: None,
                 pricing_forward_id: None,

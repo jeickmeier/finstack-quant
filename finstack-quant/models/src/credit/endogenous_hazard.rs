@@ -10,7 +10,7 @@
 //!
 //! Positive parametric intensities outside the representable range are errors.
 
-use finstack_quant_core::math::{interp::LinearStrategy, scale_mul_exp, stable_positive_log_ratio};
+use finstack_quant_core::math::{interp::Interpolator, scale_mul_exp, stable_positive_log_ratio};
 use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
@@ -340,7 +340,7 @@ fn tabular_interpolate(xs: &[f64], ys: &[f64], x: f64) -> Result<f64> {
     }
     let upper = xs.partition_point(|point| *point <= x);
     let lower = upper - 1;
-    LinearStrategy::interpolate_segment((xs[lower], ys[lower]), (xs[upper], ys[upper]), x)
+    Interpolator::linear_segment((xs[lower], ys[lower]), (xs[upper], ys[upper]), x)
 }
 
 #[cfg(test)]

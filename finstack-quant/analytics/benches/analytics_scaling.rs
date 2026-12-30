@@ -159,11 +159,12 @@ fn scaling_correlation_matrix(c: &mut Criterion) {
 
 fn scaling_nearest_correlation(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_nearest_correlation");
-    let opts = NearestCorrelationOpts::default();
+    let opts = NearestCorrelationOpts::new(1e-12, 200, f64::EPSILON, 1000, 1e-10, 10.0)
+        .expect("valid controls");
     for n in [20_usize, 40, 60, 80] {
         let input = near_correlation_needs_repair(n);
         assert!(
-            validate_correlation_matrix(&input, n).is_err(),
+            validate_correlation_matrix(&input, n, 1e-10).is_err(),
             "needs_repair fixture must fail Cholesky so Higham iterates"
         );
         group.throughput(Throughput::Elements((n * n) as u64));

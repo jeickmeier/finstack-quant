@@ -147,8 +147,11 @@ impl ConvertibleSpotLadder {
     /// `bond_floor` (float); money columns are in [`currency`](Self::currency).
     /// `pnl` (float), `hedge_pnl` and `hedged_pnl` (nullable float).
     /// The columns remain when there are no rows.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names or row counts are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
         let rows = &self.rows;
         let float = |f: fn(&ConvertibleSpotRow) -> f64| {
             TableColumnData::Float64(rows.iter().map(f).collect())
@@ -156,9 +159,8 @@ impl ConvertibleSpotLadder {
         let nullable = |f: fn(&ConvertibleSpotRow) -> Option<f64>| {
             TableColumnData::NullableFloat64(rows.iter().map(f).collect())
         };
-        TableEnvelope {
-            row_count: rows.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new("spot", float(|r| r.spot)),
                 TableColumn::new(
                     "is_market_spot",
@@ -183,8 +185,8 @@ impl ConvertibleSpotLadder {
                 TableColumn::new("hedge_pnl", nullable(|r| r.hedge_pnl)),
                 TableColumn::new("hedged_pnl", nullable(|r| r.hedged_pnl)),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 
     /// Row-by-row change from `base` to this ladder, as a [`TableEnvelope`].
@@ -231,9 +233,8 @@ impl ConvertibleSpotLadder {
         let change = |f: fn(&ConvertibleSpotRow) -> f64| {
             TableColumnData::Float64(pairs.iter().map(|(a, b)| f(a) - f(b)).collect())
         };
-        Ok(TableEnvelope {
-            row_count: pairs.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "spot",
                     TableColumnData::Float64(pairs.iter().map(|(a, _)| a.spot).collect()),
@@ -251,8 +252,8 @@ impl ConvertibleSpotLadder {
                 TableColumn::new("bond_floor_change", change(|r| r.bond_floor)),
                 TableColumn::new("conversion_value_change", change(|r| r.conversion_value)),
             ],
-            metadata: Default::default(),
-        })
+            Default::default(),
+        )
     }
 }
 
@@ -718,9 +719,9 @@ mod tests {
         let after =
             convertible_spot_ladder(&bond, &higher_vol, AS_OF, Some(&spots), None).expect("after");
         let table = after.change_from(&before).expect("change");
-        assert_eq!(table.row_count, 3);
+        assert_eq!(table.get_row_count(), 3);
         let column = |name: &str| match &table
-            .columns
+            .get_columns()
             .iter()
             .find(|c| c.name == name)
             .expect(name)

@@ -16,9 +16,14 @@
       ]
     },
     "RowUnit": {
-      "const": "scalar",
       "description": "Unit of one row, where it differs from the mapping's.",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "scalar",
+          "description": "A plain number, not money.",
+          "type": "string"
+        }
+      ]
     },
     "TotalChild": {
       "anyOf": [

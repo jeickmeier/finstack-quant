@@ -39,7 +39,11 @@ fn usd(amount: f64) -> Money {
 }
 
 fn names(table: &TableEnvelope) -> Vec<&str> {
-    table.columns.iter().map(|c| c.name.as_str()).collect()
+    table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect()
 }
 
 fn data<'a>(table: &'a TableEnvelope, name: &str) -> &'a TableColumnData {
@@ -88,7 +92,7 @@ fn margin_call_table_exports_engine_calls_in_order() {
     assert_eq!(calls.len(), 2);
 
     let table = MarginCall::to_table(&calls).expect("table");
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(
         names(&table),
         [
@@ -132,7 +136,7 @@ fn margin_call_table_exports_engine_calls_in_order() {
     assert_eq!(*data(&table, "currency"), strs(&["USD", "USD"]));
 
     let empty = MarginCall::to_table(&[]).expect("empty");
-    assert_eq!(empty.row_count, 0);
+    assert_eq!(empty.get_row_count(), 0);
     assert_eq!(names(&empty), names(&table));
 }
 
@@ -144,7 +148,7 @@ fn vm_result_table_reports_engine_call_as_one_typed_row() {
         .expect("vm");
     let table = result.to_table().expect("table");
 
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(
         names(&table),
         [
@@ -227,7 +231,7 @@ fn im_result_tables_export_summary_and_breakdown() {
 
     let breakdown = result.to_breakdown_table().expect("breakdown");
     assert_eq!(names(&breakdown), ["risk_class", "amount", "currency"]);
-    assert_eq!(breakdown.row_count, result.breakdown.len());
+    assert_eq!(breakdown.get_row_count(), result.breakdown.len());
     assert_eq!(
         *data(&breakdown, "risk_class"),
         TableColumnData::String(result.breakdown.keys().cloned().collect())
@@ -240,7 +244,7 @@ fn im_result_tables_export_summary_and_breakdown() {
     let mut bare = result;
     bare.breakdown.clear();
     let empty = bare.to_breakdown_table().expect("empty breakdown");
-    assert_eq!(empty.row_count, 0);
+    assert_eq!(empty.get_row_count(), 0);
     assert_eq!(names(&empty), ["risk_class", "amount", "currency"]);
 }
 
@@ -258,7 +262,7 @@ fn frtb_tables_export_totals_components_and_scenarios() {
         names(&summary),
         ["total", "drc", "rrao", "binding_scenario"]
     );
-    assert_eq!(summary.row_count, 1);
+    assert_eq!(summary.get_row_count(), 1);
     // Single factors, MAR21 5Y weighted delta 27,500 plus equity curvature 70.
     // Preserve the exact binary64 wire values. The nearest binary64 to 1.1
     // is slightly above 1.1, so its product with 25,000 rounds one ulp up.
@@ -269,7 +273,7 @@ fn frtb_tables_export_totals_components_and_scenarios() {
 
     let breakdown = result.to_breakdown_table().expect("breakdown");
     assert_eq!(names(&breakdown), ["component", "risk_class", "charge"]);
-    assert_eq!(breakdown.row_count, 2);
+    assert_eq!(breakdown.get_row_count(), 2);
     let TableColumnData::String(components) = data(&breakdown, "component") else {
         panic!("component column type");
     };
@@ -280,7 +284,7 @@ fn frtb_tables_export_totals_components_and_scenarios() {
         panic!("charge column type");
     };
     let row = |component: &str, class: &str| {
-        (0..breakdown.row_count)
+        (0..breakdown.get_row_count())
             .find(|&i| components[i] == component && classes[i] == class)
             .map(|i| charges[i])
     };
@@ -297,7 +301,7 @@ fn frtb_tables_export_totals_components_and_scenarios() {
 
     let scenarios = result.to_scenario_table().expect("scenarios");
     assert_eq!(names(&scenarios), ["scenario", "charge", "binding"]);
-    assert_eq!(scenarios.row_count, 3);
+    assert_eq!(scenarios.get_row_count(), 3);
     assert_eq!(
         *data(&scenarios, "scenario"),
         strs(&["low", "medium", "high"])
@@ -334,7 +338,7 @@ fn sa_ccr_trade_and_ead_tables_export_regulatory_vocabulary() {
     let as_of = date_of(2025, time::Month::January, 1);
     let trade = power_trade(as_of);
     let table = trade.to_table().expect("trade table");
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(
         names(&table),
         [
@@ -464,7 +468,7 @@ fn csa_table_exports_vm_terms_and_nulls_missing_im() {
     let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
     let im = csa.im_params.clone().expect("regulatory CSA has IM");
     let table = csa.to_table().expect("table");
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(
         names(&table),
         [
@@ -563,7 +567,7 @@ fn two_class_schedule() -> EligibleCollateralSchedule {
 fn collateral_schedule_and_breach_tables_follow_agreement_order() {
     let schedule = two_class_schedule();
     let table = schedule.to_table().expect("schedule table");
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(
         names(&table),
         [
@@ -622,8 +626,8 @@ fn collateral_schedule_and_breach_tables_follow_agreement_order() {
     assert!((excess[0] - 0.1).abs() < 1e-12);
 
     let none = ConcentrationBreach::to_table(&[]).expect("no breaches");
-    assert_eq!(none.row_count, 0);
-    assert_eq!(none.columns.len(), 4);
+    assert_eq!(none.get_row_count(), 0);
+    assert_eq!(none.get_columns().len(), 4);
 }
 
 fn xva_result() -> XvaResult {
@@ -683,7 +687,7 @@ fn xva_tables_null_missing_adjustments_and_align_profiles() {
 
     let profiles = result.to_profiles_table().expect("profiles");
     assert_eq!(names(&profiles), ["times", "epe", "ene", "effective_epe"]);
-    assert_eq!(profiles.row_count, 2);
+    assert_eq!(profiles.get_row_count(), 2);
     assert_eq!(*data(&profiles, "times"), f64s(&[0.5, 1.0]));
     assert_eq!(*data(&profiles, "epe"), f64s(&[10.0, 20.0]));
     assert_eq!(*data(&profiles, "ene"), f64s(&[4.0, 6.0]));
@@ -872,24 +876,27 @@ fn exposure_profile_round_trips_rows_into_table_with_metadata() {
     assert_eq!(*data(&table, "ene"), f64s(&[0.0, 500.0]));
     assert_eq!(
         table
-            .metadata
+            .get_metadata()
             .keys()
             .map(String::as_str)
             .collect::<Vec<_>>(),
         ["as_of", "currency", "basis", "diagnostics"]
     );
-    assert_eq!(table.metadata["as_of"], serde_json::json!("2025-01-10"));
-    assert_eq!(table.metadata["currency"], serde_json::json!("USD"));
     assert_eq!(
-        table.metadata["basis"]["kind"],
+        table.get_metadata()["as_of"],
+        serde_json::json!("2025-01-10")
+    );
+    assert_eq!(table.get_metadata()["currency"], serde_json::json!("USD"));
+    assert_eq!(
+        table.get_metadata()["basis"]["kind"],
         serde_json::json!("external")
     );
     assert_eq!(
-        table.metadata["basis"]["source_id"],
+        table.get_metadata()["basis"]["source_id"],
         serde_json::json!("desk-run")
     );
     assert_eq!(
-        table.metadata["diagnostics"]["total_time_points"],
+        table.get_metadata()["diagnostics"]["total_time_points"],
         serde_json::json!(2)
     );
 
@@ -926,7 +933,7 @@ fn im_profile_table_derives_act365_times_from_dates() {
     profile.validate().expect("valid profile");
     let table = profile.to_table().expect("table");
     assert_eq!(names(&table), ["times", "date", "im"]);
-    assert_eq!(table.row_count, 3);
+    assert_eq!(table.get_row_count(), 3);
     assert_eq!(
         *data(&table, "times"),
         f64s(&[0.0, 0.4986301369863014, 1.0])
@@ -952,7 +959,7 @@ fn im_collateral_table_exports_one_account_row() {
         .apply_im_terms(usd(60_000_000.0), usd(2_000_000.0))
         .expect("IM terms");
     let table = result.to_table().expect("table");
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(
         names(&table),
         [
@@ -998,7 +1005,7 @@ fn mva_result_table_exports_interval_factors_with_civil_dates() {
     let result = compute_mva(&im, &spread, &discount, None).expect("mva");
     let table = result.to_table().expect("mva table");
 
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(
         names(&table),
         [

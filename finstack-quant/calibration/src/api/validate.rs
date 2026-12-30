@@ -189,10 +189,9 @@ pub fn validate(envelope: &CalibrationEnvelope) -> CalibrationValidationReport {
 pub(crate) fn append_contract_diagnostics(
     report: &mut ContractValidationReport,
     errors: impl IntoIterator<Item = EnvelopeError>,
-    limits: &LoadLimits,
 ) {
     for error in errors {
-        report.push_bounded(limits, contract_diagnostic(&error));
+        report.push(contract_diagnostic(&error));
     }
 }
 
@@ -416,8 +415,12 @@ fn build_nodes(
         for index_id in index_ids {
             if let Some(index) = credit_indices.get(index_id.as_str()) {
                 io.reads.push(index.index_credit_curve_id.clone());
-                if let Some(issuer_curves) = &index.issuer_credit_curve_ids {
-                    io.reads.extend(issuer_curves.values().cloned());
+                if let finstack_quant_core::market_data::context::CreditCompositionState::Named {
+                    members,
+                } = &index.composition
+                {
+                    io.reads
+                        .extend(members.iter().map(|m| m.credit_curve_id.clone()));
                 }
             }
         }

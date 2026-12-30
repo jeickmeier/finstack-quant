@@ -62,8 +62,8 @@ use finstack_quant_core::{
     dates::Date,
     market_data::surfaces::VolSurface,
     math::{
-        integration::adaptive_simpson, special_functions::norm_cdf_unchecked,
-        stable_positive_log_ratio, summation::NeumaierAccumulator,
+        integration::adaptive_simpson, special_functions::norm_cdf, stable_positive_log_ratio,
+        summation::NeumaierAccumulator,
     },
 };
 
@@ -367,7 +367,7 @@ fn flat_wing_variance(
     let side = -log_moneyness.signum();
     let probability = |u: f64| {
         let sd = total_sd * u;
-        norm_cdf_unchecked(side * (log_moneyness / sd + 0.5 * sd))
+        norm_cdf(side * (log_moneyness / sd + 0.5 * sd))
     };
     // The put-wing probability rises with `u`. The call-wing one peaks where
     // `sd² = 2ℓ`; a node there keeps a narrow peak from being missed.
@@ -376,12 +376,12 @@ fn flat_wing_variance(
     } else {
         1.0
     };
-    if probability(peak) <= WING_TOLERANCE {
+    if probability(peak)? <= WING_TOLERANCE {
         return Ok(0.0);
     }
     let integrand = |u: f64| {
         let weighted = if u > 0.0 {
-            2.0 * u * probability(u)
+            2.0 * u * probability(u)?
         } else {
             0.0
         };

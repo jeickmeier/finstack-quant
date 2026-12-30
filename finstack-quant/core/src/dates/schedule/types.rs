@@ -270,13 +270,16 @@ impl serde::Serialize for Schedule {
 struct ScheduleWire {
     /// Unadjusted accrual grid (period start plus each period end).
     #[schemars(with = "Vec<crate::wire::DateWire>")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_dates")]
     dates: Vec<Date>,
     /// Payment date for each accrual period (one per period end).
     #[schemars(with = "Vec<crate::wire::DateWire>")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_dates")]
     payment_dates: Vec<Date>,
     /// Fixing date for each accrual period, or empty when no fixing lag is
     /// configured.
     #[schemars(with = "Vec<crate::wire::DateWire>")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_dates")]
     fixing_dates: Vec<Date>,
 }
 

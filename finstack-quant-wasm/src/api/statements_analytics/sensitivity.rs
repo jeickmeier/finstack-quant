@@ -166,7 +166,7 @@ pub fn evaluate_scenario_set(
 /// call Rust `ScenarioResults::to_comparison_table`. The baseline is the
 /// scenario named `"base"` when present, or the first scenario otherwise.
 /// The fractional change is `(scenario - baseline) / baseline` and is null if
-/// either value is unavailable or the baseline is effectively zero.
+/// either value is unavailable or the baseline is exactly zero.
 /// @param scenarioResultsJson - The scenario map returned by `evaluateScenarioSet` (object or JSON).
 /// @param metrics - Node identifiers to include, in row order within each period.
 /// @returns `TableEnvelope` with `period` and `metric` columns, one value column per scenario and the `_frac` change columns.

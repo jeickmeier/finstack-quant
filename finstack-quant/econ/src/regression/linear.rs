@@ -262,7 +262,7 @@ pub struct LinearFit {
 /// };
 /// let fit = linear(&[-2., -1., 0., 1., 2.], &[0., 0., 2., 3., 5.], &spec)?;
 /// assert_eq!(fit.names, ["intercept", "orders"]);
-/// assert_eq!(coefficient_table(&fit)?.row_count, 2);
+/// assert_eq!(coefficient_table(&fit)?.get_row_count(), 2);
 /// let forecast = predict(&fit, &[2.], &spec.names)?;
 /// // The fixed OLS control has intercept 2 and slope 1.3.
 /// assert!((forecast.mean[0] - 4.6).abs() < 1e-12);

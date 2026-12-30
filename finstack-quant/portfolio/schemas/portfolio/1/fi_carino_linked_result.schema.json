@@ -811,8 +811,8 @@
       ]
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DecimalWire": {
@@ -1317,80 +1317,80 @@
   "description": "Multi-period Carino-linked Campisi attribution.",
   "examples": [
     {
-      "active_return_compounded": 0.00142004352,
-      "benchmark_return_compounded": 0.017555466,
+      "active_return_compounded": 0.001420043520000001,
+      "benchmark_return_compounded": 0.017555466000000002,
       "linked_active_carry": 0.0,
-      "linked_active_spread": 0.0000723297698861,
-      "linked_active_treasury": 0.00104945566065,
-      "linked_allocation": 0.000298258089461,
-      "linked_residual": -9.33812572539e-20,
+      "linked_active_spread": 0.00007232976988606974,
+      "linked_active_treasury": 0.001049455660653069,
+      "linked_allocation": 0.0002982580894608624,
+      "linked_residual": -9.338125725387297e-20,
       "linked_sectors": [
         {
           "active_carry": 0.0,
-          "active_spread": 0.0000723297698861,
-          "active_treasury": 0.000726546226606,
-          "allocation": 0.00014912904473,
-          "residual": -3.66738642272e-19,
+          "active_spread": 0.00007232976988606974,
+          "active_treasury": 0.0007265462266059705,
+          "allocation": 0.0001491290447304312,
+          "residual": -3.667386422715447e-19,
           "sector": "Industrials",
-          "total_active": 0.000948005041222
+          "total_active": 0.0009480050412224711
         },
         {
           "active_carry": 0.0,
           "active_spread": 0.0,
-          "active_treasury": 0.000322909434047,
-          "allocation": 0.00014912904473,
-          "residual": 2.73357385018e-19,
+          "active_treasury": 0.00032290943404709847,
+          "allocation": 0.0001491290447304312,
+          "residual": 2.7335738501767172e-19,
           "sector": "Financials",
-          "total_active": 0.000472038478778
+          "total_active": 0.00047203847877753
         }
       ],
       "periods": [
         {
-          "active_return": 0.00104,
+          "active_return": 0.0010400000000000003,
           "benchmark_components": {
-            "carry": 0.00438356164384,
-            "residual": -0.000383561643836,
-            "spread": 0.0012,
+            "carry": 0.004383561643835616,
+            "residual": -0.0003835616438356212,
+            "spread": 0.001200000000000001,
             "total": 0.0097,
-            "treasury": 0.0045
+            "treasury": 0.004500000000000004
           },
           "benchmark_return": 0.0097,
           "portfolio_components": {
-            "carry": 0.00438356164384,
-            "residual": -0.000383561643836,
-            "spread": 0.00162,
-            "total": 0.01074,
-            "treasury": 0.00512
+            "carry": 0.004383561643835616,
+            "residual": -0.0003835616438356216,
+            "spread": 0.0016200000000000012,
+            "total": 0.010740000000000001,
+            "treasury": 0.005120000000000005
           },
-          "portfolio_return": 0.01074,
+          "portfolio_return": 0.010740000000000001,
           "sectors": [
             {
               "active_carry": 0.0,
-              "active_spread": 0.00018,
-              "active_treasury": 0.00036,
+              "active_spread": 0.00018000000000000007,
+              "active_treasury": 0.00036000000000000013,
               "allocation": 0.00017,
               "benchmark_comparator": 0.0114,
               "benchmark_return": 0.0114,
               "benchmark_weight": 0.5,
               "portfolio_return": 0.0123,
               "portfolio_weight": 0.6,
-              "residual": -3.0475622026e-19,
+              "residual": -3.047562202596052e-19,
               "sector": "Industrials",
-              "total_active": 0.00071
+              "total_active": 0.0007099999999999999
             },
             {
               "active_carry": 0.0,
               "active_spread": 0.0,
-              "active_treasury": 0.00016,
+              "active_treasury": 0.00016000000000000028,
               "allocation": 0.00017,
               "benchmark_comparator": 0.008,
               "benchmark_return": 0.008,
               "benchmark_weight": 0.5,
-              "portfolio_return": 0.0084,
+              "portfolio_return": 0.008400000000000001,
               "portfolio_weight": 0.4,
-              "residual": 1.35447209004e-19,
+              "residual": 1.3544720900426897e-19,
               "sector": "Financials",
-              "total_active": 0.00033
+              "total_active": 0.00033000000000000043
             }
           ],
           "source": {
@@ -1409,7 +1409,7 @@
                 "spread": {
                   "closing": {
                     "basis": "USD-OIS:Z:ACT365:MATURITY",
-                    "rate": 0.0105
+                    "rate": 0.010499999999999999
                   },
                   "duration": 4.8,
                   "opening": {
@@ -1506,7 +1506,7 @@
                     "basis": "USD-OIS:Z:ACT365:MATURITY",
                     "rate": 0.0115
                   },
-                  "duration": 5.4,
+                  "duration": 5.3999999999999995,
                   "opening": {
                     "basis": "USD-OIS:Z:ACT365:MATURITY",
                     "rate": 0.012
@@ -1551,7 +1551,7 @@
                   },
                   "sensitivity_basis": "USD-OIS:Z:ACT365:MATURITY"
                 },
-                "total_return": 0.0084,
+                "total_return": 0.008400000000000001,
                 "treasury": {
                   "closing": {
                     "basis": "UST:5Y:PAR",
@@ -1569,57 +1569,57 @@
             ]
           },
           "total_active_carry": 0.0,
-          "total_active_spread": 0.00018,
-          "total_active_treasury": 0.00052,
+          "total_active_spread": 0.00018000000000000007,
+          "total_active_treasury": 0.0005200000000000004,
           "total_allocation": 0.00034,
-          "total_residual": -1.69309011255e-19
+          "total_residual": -1.6930901125533621e-19
         },
         {
-          "active_return": 0.000368,
+          "active_return": 0.0003680000000000006,
           "benchmark_components": {
-            "carry": 0.00383561643836,
-            "residual": 0.000164383561644,
-            "spread": -0.00072,
-            "total": 0.00778,
-            "treasury": 0.0045
+            "carry": 0.0038356164383561643,
+            "residual": 0.00016438356164383185,
+            "spread": -0.0007199999999999998,
+            "total": 0.0077800000000000005,
+            "treasury": 0.004500000000000004
           },
-          "benchmark_return": 0.00778,
+          "benchmark_return": 0.0077800000000000005,
           "portfolio_components": {
-            "carry": 0.00383561643836,
-            "residual": 0.000164383561644,
-            "spread": -0.000972,
+            "carry": 0.0038356164383561643,
+            "residual": 0.00016438356164383185,
+            "spread": -0.0009719999999999997,
             "total": 0.008148,
-            "treasury": 0.00512
+            "treasury": 0.005120000000000005
           },
           "portfolio_return": 0.008148,
           "sectors": [
             {
               "active_carry": 0.0,
-              "active_spread": -0.000108,
-              "active_treasury": 0.00036,
-              "allocation": -0.000022,
-              "benchmark_comparator": 0.00756,
-              "benchmark_return": 0.00756,
+              "active_spread": -0.0001079999999999999,
+              "active_treasury": 0.00036000000000000013,
+              "allocation": -0.000021999999999999972,
+              "benchmark_comparator": 0.007560000000000001,
+              "benchmark_return": 0.007560000000000001,
               "benchmark_weight": 0.5,
-              "portfolio_return": 0.00798,
+              "portfolio_return": 0.007980000000000001,
               "portfolio_weight": 0.6,
-              "residual": -5.89528426076e-20,
+              "residual": -5.895284260759561e-20,
               "sector": "Industrials",
-              "total_active": 0.00023
+              "total_active": 0.00023000000000000017
             },
             {
               "active_carry": 0.0,
               "active_spread": 0.0,
-              "active_treasury": 0.00016,
-              "allocation": -0.000022,
+              "active_treasury": 0.00016000000000000028,
+              "allocation": -0.000021999999999999972,
               "benchmark_comparator": 0.008,
               "benchmark_return": 0.008,
               "benchmark_weight": 0.5,
-              "portfolio_return": 0.0084,
+              "portfolio_return": 0.008400000000000001,
               "portfolio_weight": 0.4,
-              "residual": 1.35447209004e-19,
+              "residual": 1.3544720900426897e-19,
               "sector": "Financials",
-              "total_active": 0.000138
+              "total_active": 0.00013800000000000045
             }
           ],
           "source": {
@@ -1647,7 +1647,7 @@
                   },
                   "sensitivity_basis": "USD-OIS:Z:ACT365:MATURITY"
                 },
-                "total_return": 0.00756,
+                "total_return": 0.007560000000000001,
                 "treasury": {
                   "closing": {
                     "basis": "UST:5Y:PAR",
@@ -1735,14 +1735,14 @@
                     "basis": "USD-OIS:Z:ACT365:MATURITY",
                     "rate": 0.0123
                   },
-                  "duration": 5.4,
+                  "duration": 5.3999999999999995,
                   "opening": {
                     "basis": "USD-OIS:Z:ACT365:MATURITY",
                     "rate": 0.012
                   },
                   "sensitivity_basis": "USD-OIS:Z:ACT365:MATURITY"
                 },
-                "total_return": 0.00798,
+                "total_return": 0.007980000000000001,
                 "treasury": {
                   "closing": {
                     "basis": "UST:5Y:PAR",
@@ -1780,7 +1780,7 @@
                   },
                   "sensitivity_basis": "USD-OIS:Z:ACT365:MATURITY"
                 },
-                "total_return": 0.0084,
+                "total_return": 0.008400000000000001,
                 "treasury": {
                   "closing": {
                     "basis": "UST:5Y:PAR",
@@ -1798,13 +1798,13 @@
             ]
           },
           "total_active_carry": 0.0,
-          "total_active_spread": -0.000108,
-          "total_active_treasury": 0.00052,
-          "total_allocation": -0.000044,
-          "total_residual": 7.64943663967e-20
+          "total_active_spread": -0.0001079999999999999,
+          "total_active_treasury": 0.0005200000000000004,
+          "total_allocation": -0.000043999999999999945,
+          "total_residual": 7.649436639667336e-20
         }
       ],
-      "portfolio_return_compounded": 0.01897550952
+      "portfolio_return_compounded": 0.018975509520000003
     }
   ],
   "properties": {

@@ -45,10 +45,13 @@ pub(crate) fn to_js_table_numeric(
     use finstack_quant_core::table::TableColumnData;
 
     table.validate().map_err(to_js_err)?;
+    // The JSON-compatible serializer checks i64 and usize against the
+    // JavaScript safe-integer range before converting. Never cast table
+    // cells to f64 or enable BigInt for this native boundary.
     let js = to_js_value(table)?;
     let columns = js_sys::Reflect::get(&js, &JsValue::from_str("columns"))?;
     let columns = js_sys::Array::from(&columns);
-    for (index, column) in table.columns.iter().enumerate() {
+    for (index, column) in table.get_columns().iter().enumerate() {
         // The wire adapter already emits native numbers and null for ordinary
         // cells. Only columns containing a string sentinel need replacement.
         let host_values = match &column.data {
@@ -62,7 +65,10 @@ pub(crate) fn to_js_table_numeric(
             }
             _ => continue,
         };
-        let host_column = columns.get(index as u32);
+        let host_column = columns.get(
+            u32::try_from(index)
+                .map_err(|_| to_js_err("table index exceeds the JS array limit"))?,
+        );
         let data = js_sys::Reflect::get(&host_column, &JsValue::from_str("data"))?;
         js_sys::Reflect::set(&data, &JsValue::from_str("values"), &host_values)?;
     }

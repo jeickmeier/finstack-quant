@@ -5,19 +5,19 @@
   "description": "Every price, yield and spread quote of a bond, solved from any one of them.",
   "examples": [
     {
-      "asw_market": 0.00826176204715,
-      "asw_par": 0.00648458998161,
+      "asw_market": 0.008261762047145139,
+      "asw_par": 0.006484589981605358,
       "clean_price_currency": 985000.0,
       "clean_price_pct": 98.5,
-      "dirty_price_currency": 985116.758242,
+      "dirty_price_currency": 985116.7582417582,
       "discount_margin": null,
-      "i_spread": 0.00835849129798,
-      "japanese_simple_yield": 0.0446692167841,
-      "moosmuller_ytm": 0.0443737390984,
-      "oas": 0.00832977967677,
-      "ytm": 0.0443739013164,
-      "ytw": 0.0443739013164,
-      "z_spread": 0.00832977967677
+      "i_spread": 0.008358491297975466,
+      "japanese_simple_yield": 0.044669216784072145,
+      "moosmuller_ytm": 0.04437373909838954,
+      "oas": 0.008329779676769223,
+      "ytm": 0.04437390131637011,
+      "ytw": 0.04437390131637011,
+      "z_spread": 0.008329779676769122
     }
   ],
   "properties": {

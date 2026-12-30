@@ -1,8 +1,8 @@
 # CORE-CONVENTIONS-010: Published TBA settlement dates and explicit class selection
 
 - Decision status: **Accepted — complete published-settlement package, 2026-11-07**.
-- Implementation status: **Partly reconciled 2026-11-08**: items 1, 2, 4, 6, 7, 10 (fixed-date tests) and 11 landed, and TBA/dollar-roll require an explicit class (12, per owner resolution O2); item 8 (data pin) landed 2026-12-28 with `data/sifma_settlements.provenance.json`; item 9's canonical Date-domain admission in the generator remains. Scoped to SIFMA functions in `dates/imm.rs` and `generated/sifma_settlements_generated.rs`.
-- Validation status: **Independently qualified 2026-12-28** for source-row extraction, per-class gaps, equality, month-end bypass, date extremes and frozen-edition replay: 192 published Settlement cells of the pinned SIFMA workbook (108 maintained, 84 unmaintained) and 565 strict-next and lookup cases. Generator Date-domain admission and product consumers remain open. See [independent qualification](#independent-qualification-2026-12-28).
+- Implementation status: **Core reconciled 2026-12-30**. The [reference-data generator](../../../../finstack-quant/core/build/generate_reference_data.py) now enforces the same inclusive year bounds as [settlement lookup](../../../../finstack-quant/core/src/dates/imm.rs). TBA and dollar-roll callers select the settlement class explicitly.
+- Validation status: **Generator checked 2026-12-30**. All 28 [reference-data tests](../../../../scripts/tests/test_generate_core_reference_data.py) passed and the checked-in tables matched regenerated output. The [independent qualification](#independent-qualification-2026-12-28) covers 192 published Settlement cells (108 maintained and 84 unmaintained) and 565 strict-next and lookup cases.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -11,9 +11,7 @@ The observed API separates exact maintained SIFMA dates from a business-day-inde
 
 ## Accepted decision: published settlement dates, classes and coverage
 
-Accepted on **2026-11-07** after whole-record review. This complete SIFMA
-settlement package requires runtime/data reconciliation and independent
-qualification. Inherit the accepted
+Accepted on **2026-11-07** after whole-record review. Inherit the accepted
 [004 frozen-data/error boundary](004-holiday-engine.md#accepted-decision-holiday-engine-and-data-boundaries),
 [005 SIFMA trading-calendar purpose](005-jurisdiction-calendars.md#accepted-decision-jurisdiction-calendar-purposes-and-coverage),
 [007 date arithmetic](007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions)
@@ -154,10 +152,8 @@ The observed implementation remains separate below.
     published regular TBA date, explicit contract settlement and a projected
     scenario date. Do not adopt a pricing, notification, allocation, funding
     or nonstandard-settlement rule merely because the date lookup succeeds.
-    Independent publication extraction, required-gap/equality/month-end/date-
-    limit cases and host failures remain with the
-    [existing follow-ups](../FOLLOW_UPS.md#core-conventions). Runtime, data
-    refresh and independent production qualification remain open.
+    The qualification section below describes the scope of the publication,
+    date-boundary and host checks.
 
 ## Boundary examples for the accepted package
 
@@ -199,7 +195,7 @@ Exact local data coverage is finite and includes unmaintained class cells in 202
 
 [Lookup/classification/estimate](../../../../finstack-quant/core/src/dates/imm.rs), [generated table](../../../../finstack-quant/core/src/generated/sifma_settlements_generated.rs), [maintained CSV](../../../../finstack-quant/core/data/sifma_settlements.csv). Inline tests `sifma_published_cells_are_returned_unchanged`, `sifma_missing_cells_are_not_found_errors`, `sifma_next_is_strict_and_class_specific`, `sifma_next_errors_on_required_gaps_without_skipping`, `sifma_next_at_date_max_errors_without_lookup` and `sifma_class_a_2025_uses_published_dates` are fixed-date stored-value and algorithm examples with no wall-clock dependence. The generator consistency check passed; Rust tests and external publication refresh were not run. [SIFMA TBA Good Delivery](../../../REFERENCES.md#sifma-tba-good-delivery) is the canonical reference entry.
 
-The [reference-data generator](../../../../finstack-quant/core/build/generate_reference_data.py) validates CSV shape, unique keys and calendar month/day values, but does not establish the imported source edition, class-coverage record or canonical Date year range. The separate [TBA resolver](../../../../finstack-quant/valuations/fixed-income/src/tba/types.rs) and the dollar roll require an explicit `settlement_class` and propagate the core lookup error for a missing published date.
+The [reference-data generator](../../../../finstack-quant/core/build/generate_reference_data.py) validates CSV shape, unique keys, the canonical Date year range and calendar month/day values. The independent replay checks the pinned source edition and class coverage. The separate [TBA resolver](../../../../finstack-quant/valuations/fixed-income/src/tba/types.rs) and the dollar roll require an explicit `settlement_class` and propagate the core lookup error for a missing published date.
 
 On 2026-11-07, spot-checks of January 2026, January 2027 and March 2027
 matched all four maintained Settlement cells to the official page. Independent
@@ -225,15 +221,10 @@ Qualified for this record:
 - **Gaps (#4, #5).** In the month before each class's coverage, a mid-month search needs the unmaintained current cell and fails, while a month-end search bypasses it and returns the first maintained settlement (2025-12-31 Class B returns 2026-01-20). A search after December 2027's settlement and a lookup of January 2028 fail, without skipping to a later row.
 - **Month-end bypass (#4).** On every maintained month's last day, including 28 February, the current cell is not consulted.
 - **Date extremes (#4, #11).** `Date::MAX` fails with a validation error without a lookup. 9999-12-30, `Date::MIN` and the transition from -0001-12-31 into year 0 fail with `NotFound` for the required month. Lookups in years 9999 and -9999 are `NotFound`; years 10000 and -10000 are rejected with a validation error before coverage.
+- **Generator admission (#9, 2026-12-30).** The generator accepts -9999-01-01, 0000-02-29 and 9999-12-31. It rejects years -10000 and 10000 before calendar lookup and rejects February 29 in year -9999. The Rust replay above independently checks the pinned Settlement rows.
 
-Remains open:
+**Limits of the December qualification**
 
-- **Generator admission (#9).** `build/generate_reference_data.py` still validates years with Python's calendar rather than the canonical -9999..9999 Date domain. The cross-check against the pinned Settlement rows runs in the Rust replay above, not in the generator.
 - **Data refresh (#10).** Whether to maintain the published 2024 cells and the 2025 Class B, C and D cells is a reviewed refresh decision for the reference-data maintainers; it would change the boundary examples above.
 - **Consumers (#12).** TBA and dollar-roll class selection and settlement are qualified by their product owners.
 - **Prior editions.** Only the current workbook is pinned; historical information-cutoff workflows need the edition available at their as-of date.
-
-## Follow-up tracking
-
-Implementation/data reconciliation and independent qualification are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

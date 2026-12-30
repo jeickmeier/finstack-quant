@@ -142,7 +142,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
             .map_err(to_pricing_error)?;
         let disc =
             finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid::new(
-                time_grid.times(),
+                time_grid.get_times(),
                 process.params().hurst.get_value(),
             )
             .map_err(to_pricing_error)?;

@@ -1,8 +1,8 @@
 # CORE-NUMERICS-26: Canonical schema publication, compact authoring views and bounded validation
 
 - Decision status: **Accepted — complete schema/publication/compact-view package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent schema/float counterexamples and read-only registry/transform/publication/diagnostic/caller reviews are reported below; they do not qualify production generation, filesystem operations or financial admission.
+- Implementation status: **Reviewed 2026-12-30**. The source graph keeps its definitions. Compact publication reduces descriptions. The bundled profile supplies the self-contained graph used by the host codec. [Implementation and checks](../../../../finstack-quant/core/src/schema).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent schema/float counterexamples and read-only registry/transform/publication/diagnostic/caller reviews are reported below; they do not qualify production generation, filesystem operations or financial admission.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -16,8 +16,6 @@ Accepted on **2026-11-08** after whole-record review. Inherit accepted
 [024's exact wire/content identity](numeric-wire-and-canonical.md#accepted-decision-strict-numeric-wire-and-canonical-content-identity),
 [025's loading/report boundaries](contracts-and-diagnostics.md#accepted-decision-bounded-contract-loading-validation-and-diagnostics)
 and [0049's error ownership](../../standards/0049-explicit-public-error-matching.md).
-Runtime, actual generator/host/schema reconciliation and independent qualification
-remain pending; observed source behavior is retained separately below.
 
 1. **Keep Rust-owned schemas with explicit dialect and contract direction.**
    Use SchemaSettings::draft2020_12().for_deserialize() explicitly for one
@@ -299,13 +297,13 @@ Publishing canonical schemas directly retains constraints but can exceed downstr
 
 ## Evidence
 
-- [Registry](../../../../finstack-quant/core/src/schema/registry.rs), [externalization](../../../../finstack-quant/core/src/schema/externalize.rs), [projection](../../../../finstack-quant/core/src/schema/llm.rs), [generator](../../../../finstack-quant/core/src/schema/generator.rs), [diagnostics](../../../../finstack-quant/core/src/schema/diagnostics.rs), [schema tests](../../../../finstack-quant/core/src/schema/tests.rs).
+- [Registry](../../../../finstack-quant/core/src/schema/registry.rs), [externalization](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/schema/externalize.rs), [projection](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/schema/llm.rs), [generator](../../../../finstack-quant/core/src/schema/generator.rs), [diagnostics](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/schema/diagnostics.rs), [schema tests](../../../../finstack-quant/core/src/schema/tests.rs).
 - `packaging_rejects_name_only_shape_substitution` covers assertion mismatch; `packaging_compares_recursive_typed_definition_graphs` covers recursive comparison; `projection_rewrites_tuples_and_drops_non_portable_keywords` covers intentional projection loss; `generator_renders_once_and_preserves_unowned_files` covers publication/drift boundaries. These are representation/transform invariants and do not prove every generated schema matches all domain constructors. JSON Schema dialect is explicitly draft 2020-12 in source; external standards conformance was not independently assessed here.
 
 Successful schema validation does not approve a financial methodology.
 
 - [Schema settings/registry/examples](../../../../finstack-quant/core/src/schema/registry.rs),
-  [current union diagnostics](../../../../finstack-quant/core/src/schema/diagnostics.rs),
+  [current union diagnostics](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/schema/diagnostics.rs),
   [umbrella corpus and hosts' authority](../../../../finstack-quant/src/schema.rs)
   and [serialized-contract policy](../../standards/0012-serialized-contracts.md)
   establish actual source/caller boundaries. All five unique with_packager
@@ -335,8 +333,3 @@ Successful schema validation does not approve a financial methodology.
   nextDown(1)→1 and nextUp(.5)→.5 under twelve-digit rounding, plus the signed-
   zero distinction. These are bounded counterexamples/reference targets, not
   full conformance, final production-example admission or filesystem evidence.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

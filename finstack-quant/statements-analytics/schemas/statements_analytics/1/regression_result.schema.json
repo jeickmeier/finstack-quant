@@ -4,12 +4,12 @@
   "description": "OLS regression result for fair-value estimation.",
   "examples": [
     {
-      "fitted_value": 341.285714286,
-      "intercept": -0.714285714286,
+      "fitted_value": 341.28571428571433,
+      "intercept": -0.7142857142857224,
       "n": 4,
-      "r_squared": 0.996014714899,
-      "residual": 58.7142857143,
-      "slope": 81.4285714286
+      "r_squared": 0.9960147148988352,
+      "residual": 58.714285714285666,
+      "slope": 81.42857142857143
     }
   ],
   "properties": {

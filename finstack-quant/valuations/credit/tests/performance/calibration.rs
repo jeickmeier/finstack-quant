@@ -67,7 +67,7 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs, target: &Valu
     assert_eq!(observed.len(), projection.periods.len());
     let index = projection.index;
     let periods = projection.periods;
-    assert!(index.issuer_credit_curves().is_none());
+    assert!(index.members().is_none());
     assert_eq!(index.num_constituents(), 125);
     assert_eq!(periods.len(), el_wd.len());
     assert!(!periods.is_empty());
@@ -147,7 +147,7 @@ fn base_correlation_pv_budget_export() {
         .expect("frozen calibrated index");
     let curve = index.base_correlation_curve();
     assert_eq!(curve.len(), 5);
-    assert!(curve.validate_shape().is_monotonic);
+    assert!(curve.get_shape_report().is_monotonic);
     assert!(
         curve
             .correlations()

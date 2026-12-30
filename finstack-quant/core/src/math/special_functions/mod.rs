@@ -59,7 +59,7 @@
 //!   - Acklam, P. J. (2000). *An algorithm for computing the inverse normal
 //!     cumulative distribution function*, refined by one Halley iteration against
 //!     `libm::erf` / `libm::erfc` (and asymptotic log-`erfcx` refinement below
-//!     `1e-290`), achieving `<= 2 ULP` across the full `f64` domain.
+//!     `1e-290`).
 
 mod beta;
 mod logistic;
@@ -73,8 +73,6 @@ pub use normal::{
     erf, erf_inv, erfc_inv, ln_gamma, log_norm_cdf, norm_cdf, norm_cdf_with_params, norm_pdf,
     norm_pdf_with_params, standard_normal_inv_cdf,
 };
-#[doc(hidden)]
-pub use normal::{norm_cdf_unchecked, norm_pdf_unchecked};
 pub use student_t::{
     student_t_cdf, student_t_inv_cdf, student_t_log_normalizer, student_t_log_pdf,
     student_t_unit_variance_abs_moment, student_t_unit_variance_log_normalizer,

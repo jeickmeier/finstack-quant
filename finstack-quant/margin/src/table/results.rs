@@ -706,16 +706,13 @@ impl ExposureProfile {
     /// Returns a validation error if profile metadata cannot be serialized or if
     /// column lengths disagree.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        let mut table = TableEnvelope::new(
-            vec![
-                numbers("times", self.times.iter().copied()),
-                dates("dates", self.dates.iter().copied()),
-                numbers("mtm_values", self.mtm_values.iter().copied()),
-                numbers("epe", self.epe.iter().copied()),
-                numbers("ene", self.ene.iter().copied()),
-            ],
-            Default::default(),
-        )?;
+        let columns = vec![
+            numbers("times", self.times.iter().copied()),
+            dates("dates", self.dates.iter().copied()),
+            numbers("mtm_values", self.mtm_values.iter().copied()),
+            numbers("epe", self.epe.iter().copied()),
+            numbers("ene", self.ene.iter().copied()),
+        ];
         let encode_meta = |label: &str, value: serde_json::Result<serde_json::Value>| {
             value.map_err(|err| {
                 Error::Validation(format!(
@@ -723,23 +720,26 @@ impl ExposureProfile {
                 ))
             })
         };
-        table.metadata.insert(
-            "as_of".into(),
-            encode_meta("as_of", serde_json::to_value(self.as_of))?,
-        );
-        table.metadata.insert(
-            "currency".into(),
-            encode_meta("currency", serde_json::to_value(self.currency))?,
-        );
-        table.metadata.insert(
-            "basis".into(),
-            encode_meta("basis", serde_json::to_value(&self.basis))?,
-        );
-        table.metadata.insert(
-            "diagnostics".into(),
-            encode_meta("diagnostics", serde_json::to_value(&self.diagnostics))?,
-        );
-        Ok(table)
+        let metadata = [
+            (
+                "as_of".into(),
+                encode_meta("as_of", serde_json::to_value(self.as_of))?,
+            ),
+            (
+                "currency".into(),
+                encode_meta("currency", serde_json::to_value(self.currency))?,
+            ),
+            (
+                "basis".into(),
+                encode_meta("basis", serde_json::to_value(&self.basis))?,
+            ),
+            (
+                "diagnostics".into(),
+                encode_meta("diagnostics", serde_json::to_value(&self.diagnostics))?,
+            ),
+        ]
+        .into();
+        TableEnvelope::new(columns, metadata)
     }
 
     /// Construct and validate an [`ExposureProfile`] from typed exposure grid rows.

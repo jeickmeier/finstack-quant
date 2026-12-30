@@ -22,9 +22,9 @@ fn check(actual: f64, expected: f64) {
 }
 
 fn check_summary(table: &TableEnvelope, expected: f64) {
-    assert_eq!(table.row_count, 3);
-    assert_eq!(table.columns[1].name, "cagr");
-    let TableColumnData::Float64(values) = &table.columns[1].data else {
+    assert_eq!(table.get_row_count(), 3);
+    assert_eq!(table.get_columns()[1].name, "cagr");
+    let TableColumnData::Float64(values) = &table.get_columns()[1].data else {
         panic!("expected floating-point CAGR")
     };
     check(values[0], expected);

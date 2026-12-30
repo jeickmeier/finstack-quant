@@ -15,6 +15,7 @@ finstack-quant-cashflows = { path = "../cashflows", version = "0.11.0" }
 finstack-quant-covenants = { path = "../covenants", version = "0.11.0" }
 finstack-quant-valuations = { path = "../valuations", version = "0.11.0" }
 serde = { workspace = true }
+sha2 = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = "0.1"
 indexmap = { workspace = true, features = ["serde"] }

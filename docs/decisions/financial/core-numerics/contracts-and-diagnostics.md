@@ -1,8 +1,8 @@
 # CORE-NUMERICS-25: Bounded contract loading, validation and deterministic diagnostics
 
 - Decision status: **Accepted — complete contract/validation/diagnostic package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded reference examples and read-only loader/state/table/trace/error/caller reviews are reported below; these do not certify production admission, scheduling or financial correctness.
+- Implementation status: **Reviewed 2026-12-30**. Fatal status survives omission at cap zero. Restored reports validate flags, locations and limits. Rust owns contract error categories and codes. Cause rendering stops at 64 links or 16 KiB. [Implementation and checks](../../../../finstack-quant/core/src/contract/diagnostics.rs).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent bounded reference examples and read-only loader/state/table/trace/error/caller reviews are reported below; these do not certify production admission, scheduling or financial correctness.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -17,8 +17,6 @@ Accepted on **2026-11-08** after whole-record review. Inherit accepted
 [024's strict wire/lossless ingress](numeric-wire-and-canonical.md#accepted-decision-strict-numeric-wire-and-canonical-content-identity),
 [0025's evidence boundaries](../../project/0025-auditable-results-and-replay.md)
 and [0049's explicit error classification](../../standards/0049-explicit-public-error-matching.md).
-Runtime, existing caller/host/schema reconciliation and independent qualification
-remain pending. The observed source behavior is recorded separately below.
 
 1. **Use one coherent strict loading path through owner validation.** Validate
    controls; gate the complete encoded input; apply accepted024 lossless JSON
@@ -171,8 +169,9 @@ remain pending. The observed source behavior is recorded separately below.
     availability and must not hide calculation errors in a table. Arrow retains
     validity separately from present NaN; disclose any pandas convenience view
     that collapses that distinction. Keep full i64/optional-i64 columns exact;
-    native WASM exports use BigInt for all present Int64 values, while UInt32 and
-    checked row counts use Number. JSON text keeps exact integer tokens; ordinary
+    under the [2026-12-11 owner amendment](numeric-wire-and-canonical.md#accepted-decision-strict-numeric-wire-and-canonical-content-identity),
+    native WASM uses safe integer Numbers and rejects unsafe Int64 values and
+    BigInt. UInt32 and checked row counts use Number. JSON text keeps exact integer tokens; ordinary
     JS JSON.parse is not a lossless large-integer path. Reconcile declared-column
     sentinel revival and native-to-wire conversion, preserving null, signed zero
     and accepted024 finite numeric arms. No host arithmetic or widened core domain.
@@ -284,7 +283,7 @@ remain pending. The observed source behavior is recorded separately below.
 | Recovery1 | Valid generic fraction; operation-specific positive-LGD rules remain with the owner. |
 | Registry ID ` USD ` / table label ` USD ` | Reject surrounding-whitespace registry ID / preserve literal nonblank table label. |
 | Nullable float None / Some(NaN) / Some(+infinity) | null / "nan" / "inf", without missing/undefined collapse. |
-| Full-i64 table value exported natively to WASM | Exact BigInt, not rounded Number or a narrower shared integer domain. |
+| Full-i64 table value exported natively to WASM | A safe integer Number or an error outside that range. JSON text retains the exact integer. |
 | Several equally distant hints with permuted source iteration | Same deduplicated top3; never change the exact requested ID. |
 | Restored trace truncated=false then omitted entry | Truncated becomes true and stays true, including after merge. |
 | Native later callback completes after earlier logical failure | Lowest-index error still returned; no side-effect rollback claim. |
@@ -328,7 +327,7 @@ Truncated traces are not complete calculation evidence.
   [unknown-field guard](../../../../finstack-quant/core/src/serde_guard.rs),
   [trace state](../../../../finstack-quant/core/src/explain.rs) and
   [poison helper](../../../../finstack-quant/core/src/lib.rs) establish actual
-  admission/state boundaries. [Calibration nested loading](../../../../finstack-quant/calibration/src/api/schema.rs),
+  admission/state boundaries. [Calibration nested loading](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/api/schema.rs),
   [Arrow export](../../../../finstack-quant/arrow-interchange/src/lib.rs) and
   [Python errors](../../../../finstack-quant-py/src/errors.rs) identify specific
   reconciliation consumers. No production tests/builds were executed.
@@ -353,8 +352,3 @@ Truncated traces are not complete calculation evidence.
   not production parser/trace/lock/scheduler execution, performance budgets or
   financial correctness. Four read-only source/caller/reference reviews covered
   the complete reviewed package; their report-merge correction is included above.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

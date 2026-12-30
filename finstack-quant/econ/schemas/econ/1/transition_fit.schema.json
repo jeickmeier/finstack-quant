@@ -115,7 +115,7 @@
           -0.25
         ],
         [
-          -0.125
+          -0.12499999999999999
         ]
       ],
       "lower_multipliers": [
@@ -157,9 +157,9 @@
         "e"
       ],
       "terminal": [
-        -0.125
+        -0.12499999999999999
       ],
-      "terminal_distance": 0.125,
+      "terminal_distance": 0.12499999999999999,
       "terminal_error": 0.0,
       "upper_multipliers": [
         [

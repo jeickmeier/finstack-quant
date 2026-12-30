@@ -73,4 +73,4 @@ pub use log_ratio::{
     stable_log_cross_ratio, stable_positive_log_ratio, stable_second_growth_diff,
     stable_signed_log_ratio,
 };
-pub use rounding::{ZERO_TOLERANCE, clamp, round_half_away};
+pub use rounding::{clamp, round_half_away};

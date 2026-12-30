@@ -45,6 +45,14 @@ from finstack_quant.core.math import linalg, special_functions, stats
 from finstack_quant.core.money import Money
 from finstack_quant.models import volatility
 
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 PARITY = Path(__file__).parent / "data" / "core_wasm_parity.json"
 
 
@@ -73,6 +81,7 @@ def _inflation() -> InflationCurve:
         "US-CPI",
         "2025-01-02",
         [(0.0, 300.0), (5.0, 331.2)],
+        series=_USD_SERIES,
         day_count="act_365f",
         interp="log_linear",
         extrapolation="flat",
@@ -155,7 +164,7 @@ def _index() -> InflationIndex:
             InflationObservation("2024-11-01", 315.493, "2024-12-11"),
             InflationObservation("2024-12-01", 315.605, "2025-01-15"),
         ],
-        "USD",
+        _USD_SERIES,
         "2025-01-15",
     )
 
@@ -213,7 +222,7 @@ def _attributes() -> types.Attributes:
 
 
 def _eigen() -> list[float]:
-    values, _vectors = linalg.symmetric_eigen([[2.0, 0.0], [0.0, 5.0]])
+    values, _vectors = linalg.symmetric_eigen([[2.0, 0.0], [0.0, 5.0]], 1e-15, 1000)
     return sorted(values)
 
 
@@ -240,10 +249,6 @@ SERIES = [100.0, 101.5, 99.75, 102.25, 103.0]
 
 CASES: dict[str, Callable[[], Any]] = {
     # Validated data-class construction also has a callable WASM counterpart.
-    "tolerance_config_new": lambda: [
-        json.loads(config.ToleranceConfig().to_json()),
-        json.loads(config.ToleranceConfig(1e-8).to_json()),
-    ],
     "rating_level_try_new": lambda: json.loads(rating_scales.RatingLevel("AAA", 95, 90).to_json()),
     "scorecard_scale_try_new": lambda: json.loads(
         rating_scales.ScorecardScale(
@@ -353,10 +358,10 @@ CASES: dict[str, Callable[[], Any]] = {
     # --- config, rating scales, types, money ----------------------------------------
     "finstack_config": lambda: json.loads(_config().to_json()),
     "finstack_config_scales": lambda: [
-        _config().output_scale("JPY"),
-        _config().output_scale("USD"),
-        _config().ingest_scale("USD"),
-        str(_config().rounding_mode),
+        _config().get_output_scale("JPY"),
+        _config().get_output_scale("USD"),
+        _config().get_ingest_scale("USD"),
+        str(_config().get_rounding_mode()),
         _config().extension_keys(),
     ],
     "rating_registry": lambda: {
@@ -611,15 +616,15 @@ def test_core_schemas_behind_the_wasm_types_publish_a_valid_example(selector: st
     examples = json.loads(schema.get(selector))["examples"]
     assert examples
     for example in examples:
-        assert json.loads(schema.validate(selector, json.dumps(example))) == []
+        assert not json.loads(schema.validate(selector, json.dumps(example)))["has_errors"]
 
 
 def test_period_plan_and_schedule_json_validate_against_their_schemas() -> None:
     from finstack_quant.core import schema
 
     plan = dates.build_periods("2025Q1..Q4", "2025Q2").to_json()
-    assert json.loads(schema.validate("period_plan.schema.json", plan)) == []
-    assert json.loads(schema.validate("schedule.schema.json", _schedule().to_json())) == []
+    assert not json.loads(schema.validate("period_plan.schema.json", plan))["has_errors"]
+    assert not json.loads(schema.validate("schedule.schema.json", _schedule().to_json()))["has_errors"]
     spec = json.dumps(
         dates.Schedule
         .builder("2025-01-15", "2026-01-15")
@@ -629,6 +634,6 @@ def test_period_plan_and_schedule_json_validate_against_their_schemas() -> None:
         .frequency("3M")
         .to_spec()
     )
-    assert json.loads(schema.validate("schedule_spec.schema.json", spec)) == []
+    assert not json.loads(schema.validate("schedule_spec.schema.json", spec))["has_errors"]
     scale = REGISTRY.rating_scale("moodys").to_json()
-    assert json.loads(schema.validate("scorecard_scale.schema.json", scale)) == []
+    assert not json.loads(schema.validate("scorecard_scale.schema.json", scale))["has_errors"]

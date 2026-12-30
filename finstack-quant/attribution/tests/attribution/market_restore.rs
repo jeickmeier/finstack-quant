@@ -99,6 +99,15 @@ fn forward_curve(rate: f64) -> ForwardCurve {
 
 fn inflation_curve(cpi_1y: f64) -> InflationCurve {
     InflationCurve::builder("USD-CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(AS_OF_T0)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)

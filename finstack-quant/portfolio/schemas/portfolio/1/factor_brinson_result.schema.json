@@ -71,27 +71,27 @@
   "description": "Factor-Brinson unified attribution result.",
   "examples": [
     {
-      "active_return": 0.004,
-      "allocation": 0.0028,
+      "active_return": 0.003999999999999997,
+      "allocation": 0.002799999999999999,
       "asset_contributions": [
         {
           "active_weight": 0.2,
           "asset": "AAPL",
-          "contribution": 0.0006,
-          "specific_return": 0.003
+          "contribution": 0.0005999999999999998,
+          "specific_return": 0.002999999999999999
         },
         {
           "active_weight": -0.2,
           "asset": "XOM",
-          "contribution": 0.0006,
-          "specific_return": -0.003
+          "contribution": 0.0005999999999999995,
+          "specific_return": -0.0029999999999999975
         }
       ],
       "benchmark_return": 0.02,
       "factor_contributions": [
         {
-          "active_loading": 0.08,
-          "contribution": 0.0018,
+          "active_loading": 0.07999999999999996,
+          "contribution": 0.001799999999999999,
           "factor": "market",
           "factor_return": 0.0225
         },
@@ -102,8 +102,8 @@
           "factor_return": -0.005
         }
       ],
-      "portfolio_return": 0.024,
-      "selection": 0.0012
+      "portfolio_return": 0.023999999999999997,
+      "selection": 0.0011999999999999992
     }
   ],
   "properties": {

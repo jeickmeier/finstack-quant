@@ -1229,7 +1229,7 @@ fn statistics_report_cross_sections_and_running_extremes() {
     };
     let table = summary.statistics(&[0.5]).expect("statistics");
     let floats = |name: &str| match &table
-        .columns
+        .get_columns()
         .iter()
         .find(|c| c.name == name)
         .expect(name)
@@ -1251,14 +1251,14 @@ fn statistics_report_cross_sections_and_running_extremes() {
     assert_eq!(floats("q50"), vec![1.0, 1.0, 3.0]);
     assert_eq!(
         table
-            .columns
+            .get_columns()
             .iter()
             .find(|c| c.name == "count")
             .map(|c| &c.data),
         Some(&TableColumnData::UInt32(vec![2, 2, 2]))
     );
     let Some(TableColumnData::NullableFloat64(std_dev)) = table
-        .columns
+        .get_columns()
         .iter()
         .find(|c| c.name == "std_dev")
         .map(|c| &c.data)

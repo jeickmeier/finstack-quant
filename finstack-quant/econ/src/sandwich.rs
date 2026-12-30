@@ -232,8 +232,13 @@ impl Conley {
 fn project(matrix: &mut [Vec<f64>]) -> Result<usize> {
     let k = matrix.len();
     check_work(k.saturating_pow(3), "covariance projection")?;
-    let (e, v) = symmetric_eigen(&matrix.iter().flatten().copied().collect::<Vec<_>>(), k)
-        .map_err(|_| Error::Computation("covariance eigendecomposition failed".into()))?;
+    let (e, v) = symmetric_eigen(
+        &matrix.iter().flatten().copied().collect::<Vec<_>>(),
+        k,
+        f64::EPSILON,
+        1000,
+    )
+    .map_err(|_| Error::Computation("covariance eigendecomposition failed".into()))?;
     let clipped = e.iter().filter(|&&x| x < 0.).count();
     if clipped > 0 {
         for a in 0..k {

@@ -29,7 +29,11 @@ impl ForwardCurve {
         I: IntoIterator<Item = (f64, f64)>,
     {
         self.metadata_builder(self.id.clone())
-            .rate_calibration_opt(None)
+            .rate_calibration_opt(
+                self.rate_calibration
+                    .as_ref()
+                    .and_then(|recipe| recipe.history()),
+            )
             .knots(knots)
             .build()
     }
@@ -55,7 +59,13 @@ impl ForwardCurve {
     /// beyond stored pillars. Multiplicative/factor shocks are rejected.
     pub(crate) fn bump_in_place(&mut self, spec: &BumpSpec) -> crate::Result<()> {
         if self.core.bump_in_place("ForwardCurve", spec)? {
-            self.rate_calibration = None;
+            if self
+                .rate_calibration
+                .as_ref()
+                .is_some_and(|recipe| recipe.execution.fit().is_none())
+            {
+                self.rate_calibration = None;
+            }
             self.short_rate_quotes = None;
         }
         Ok(())
@@ -111,7 +121,10 @@ impl ForwardCurve {
             id: self.id.clone(),
             core,
             index_tenor: self.index_tenor,
-            rate_calibration: None,
+            rate_calibration: self
+                .rate_calibration
+                .as_ref()
+                .and_then(|recipe| recipe.history()),
             short_rate_quotes: None,
             fx_policy: self.fx_policy.clone(),
         })

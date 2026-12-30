@@ -341,12 +341,15 @@ def test_transform_panel_dict_and_loader_share_rust_validation() -> None:
 
     ops = [{"name": "r", "family": "cross_sectional", "op": "rank"}]
     bad = {"values": [1.0, 3.0], "time_key": ["d", "d"], "operations": ops, "bogus": 1}
-    with pytest.raises(ValueError, match="unknown field `bogus`") as from_dict:
+    with pytest.raises(ValueError, match=r"^invalid panel transform spec: unknown field `bogus`") as from_dict:
         transform_panel(bad)
     with pytest.raises(ValueError, match="unknown field `bogus`") as from_json:
         transform_panel(PanelTransformSpec.from_json(json.dumps(bad)))
     # Same serde message after each route's own prefix; the JSON-text loader adds the parse position.
-    assert str(from_json.value).split(": ", 1)[1].startswith(str(from_dict.value).split(": ", 1)[1])
+    detail = str(from_dict.value).removeprefix("invalid panel transform spec: ")
+    assert str(from_json.value).startswith(
+        f"Validation error: invalid PanelTransformSpec JSON: {detail} at line 1 column "
+    )
     with pytest.raises(TypeError, match="expected PanelTransformSpec or dict"):
         transform_panel(json.dumps(bad))
     with pytest.raises(ValueError, match="missing field `values`"):

@@ -24,6 +24,7 @@ pub struct StudentTFit {
     pub index_version: u16,
     /// Literal contractual maturity of the quoted tranche.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub maturity: Date,
     /// Original pool principal fraction at which losses begin to affect the tranche.
     pub attachment: f64,
@@ -33,6 +34,7 @@ pub struct StudentTFit {
     pub discount_curve_id: CurveId,
     /// Valuation close at calibration.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub base_date: Date,
     /// Unitless Student-t degrees of freedom inferred from the quote, in `(2, 1e8]`.
     pub degrees_of_freedom: f64,

@@ -685,49 +685,51 @@ pub(crate) fn pricing_trace(
     model_key: ModelKey,
     priced: &crate::results::ValuationResult,
     explain: finstack_quant_core::explain::ExplainOpts,
-) -> finstack_quant_core::explain::ExplanationTrace {
+) -> finstack_quant_core::Result<finstack_quant_core::explain::ExplanationTrace> {
     use finstack_quant_core::explain::{ExplanationTrace, TraceEntry};
 
-    let mut trace = ExplanationTrace::new("pricing");
+    let mut trace = ExplanationTrace::new("pricing", explain.max_entries)?;
     let envelope = ensure_decomposable(instrument, model_key)
         .and_then(|()| envelope_for_priced(instrument, market, model_key, priced));
     match envelope {
         Ok(envelope) => {
-            trace.total_entries = Some(envelope.flows.len() + envelope.recovery.len());
+            let total = envelope
+                .flows
+                .len()
+                .checked_add(envelope.recovery.len())
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Internal("Pricing trace count overflow".into())
+                })?;
             for row in &envelope.flows {
-                trace.push(
-                    TraceEntry::CashflowPV {
+                trace.push(|| {
+                    TraceEntry::cashflow_pv(finstack_quant_core::explain::CashflowProjection {
                         date: row.date,
                         cashflow_amount: row.amount,
-                        cashflow_currency: row.currency.to_string(),
+                        cashflow_currency: row.currency,
                         discount_factor: row.discount_factor,
                         pv_amount: row.pv,
-                        pv_currency: envelope.currency.to_string(),
+                        pv_currency: envelope.currency,
                         curve_id: row.discount_curve_id.to_string(),
                         survival_probability: row.survival_probability,
-                    },
-                    explain.max_entries,
-                );
+                    })
+                })?;
             }
             for item in &envelope.recovery {
-                trace.push(
-                    TraceEntry::ComputationStep {
-                        name: "default_recovery_pv".into(),
-                        description:
-                            "Discounted recovery on the funded claim during the default interval"
-                                .into(),
-                        metadata: Some(serde_json::json!({
+                trace.push(|| {
+                    TraceEntry::step(
+                        "default_recovery_pv",
+                        "Discounted recovery on the funded claim during the default interval",
+                        Some(serde_json::json!({
                             "interval_end": item.date, "native_pv": item.native_pv,
                             "pv_amount": item.pv, "pv_currency": envelope.currency,
                         })),
-                    },
-                    explain.max_entries,
-                );
+                    )
+                })?;
             }
+            trace.finish_pricing(Ok(total))
         }
-        Err(error) => trace.unavailable_reason = Some(error.to_string()),
+        Err(error) => trace.finish_pricing(Err(error.to_string())),
     }
-    trace
 }
 
 /// How the cashflow exporter decomposes one instrument into dated, discounted
@@ -1231,7 +1233,7 @@ mod tests {
         let table = flows.totals_by_kind().expect("totals");
         let column = |name: &str| {
             &table
-                .columns
+                .get_columns()
                 .iter()
                 .find(|column| column.name == name)
                 .expect("column")

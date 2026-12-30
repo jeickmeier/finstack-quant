@@ -1001,8 +1001,8 @@
       ]
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DecimalWire": {
@@ -1208,13 +1208,13 @@
         }
       ],
       "run": {
-        "market_content_hash": "sha256:3b61d6d907002a1ceb52e85384017f811218f6d652aeef0034a002c03ff53aa7",
-        "model_content_hash": "sha256:6b9783fdda68afbc72cf08283b362659329e2284de3b2f2a711ac7afdfee1390",
+        "market_content_hash": "sha256:8a50775ceae7e79741a8fbfe6939193101569ef7e110a00ec4fdf439319193a6",
+        "model_content_hash": "sha256:e3d3de081cd94d095d5a71631ad9b1802675ff2d2fbb035861d11ae9392f0d40",
         "model_id": "corporate-example",
         "observation_cutoff": {
           "through": "2025-01-01"
         },
-        "run_id": "sha256:b0954e69438d94f76b49cac81fb56789680a94d8826129557a69830bde0b6cc0",
+        "run_id": "sha256:8bab83ec2316e87288ee7a5795208afd87b19d97b2fc0c6bf853c201398b30b0",
         "source_snapshot": "credit-and-equity-fixture",
         "valuation_date": "2025-01-01"
       }

@@ -952,7 +952,7 @@
               "amount": "1428.3403010351208",
               "currency": "USD"
             },
-            "level": 0.09,
+            "level": 0.09000000000000001,
             "status": "priced"
           },
           "parameter_id": "wacc"

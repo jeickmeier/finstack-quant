@@ -1,8 +1,8 @@
 # CORE-NUMERICS-03: Natural log-discount spline and Hagan–West forward interpolation
 
 - Decision status: **Accepted — complete forward-interpolation package, 2026-11-07**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Evidence inspected; independent exact-rational/80-digit references and semantic reviews passed; production qualification pending**. Natural-system/polynomial identities and 426 Hagan-West regional value/primitive checks passed, including sign/scale mirrors, joins, zero area and exact-axis examples. Linked Rust/host tests were located or inspected, not run; these references do not certify current implementation, market fitness or domain-wide accuracy.
+- Implementation status: **Reviewed 2026-12-30**. Forward interpolation evaluates deviations directly. The interpolation tests exercise derivative and interval boundaries. [Implementation and checks](../../../../finstack-quant/core/tests/math/interp.rs).
+- Validation status at the November audit: **Evidence inspected; independent exact-rational/80-digit references and semantic reviews passed**. Natural-system/polynomial identities and 426 Hagan-West regional value/primitive checks passed, including sign/scale mirrors, joins, zero area and exact-axis examples. Linked Rust/host tests were located or inspected, not run; these references do not certify current implementation, market fitness or domain-wide accuracy.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -17,9 +17,7 @@ financial curve normalization/clock/calibration remain with their actual owners.
 
 ## Accepted decision: natural log-discount and Hagan-West interpolation
 
-Accepted on **2026-11-07** after whole-record review. Runtime, caller/host
-reconciliation and independent numerical qualification remain pending;
-source-observed behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Keep two explicit fixed methods, without financial presets.** Retain
    PiecewiseQuadraticForward as the natural cubic spline in Y=-ln(D), and
@@ -246,7 +244,7 @@ The natural spline may overshoot forward rates; it has no positivity/monotonicit
 
 ## Evidence
 
-- [Owning strategy code](../../../../finstack-quant/core/src/math/interp/strategies.rs)
+- [Owning strategy code](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/math/interp/strategies.rs)
   contains the natural tridiagonal system, coefficient evaluation, Hagan-West
   node estimates, local positivity collar, fixed 1e-14 region override and exact-axis
   special case. Natural |pivot|<EPS rejection is coordinate-scale dependent.
@@ -293,8 +291,3 @@ natural/common, caller/host and regional-math reviews found no material issue.
 Production Rust/host/model tests were located or inspected, not executed.
 Numerical extremes and actual consumer behavior require separate qualification;
 these references do not establish a global floating-point or market guarantee.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

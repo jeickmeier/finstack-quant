@@ -60,7 +60,7 @@ impl PathDependentPricer {
             params.validate_allow_zero_vol()?;
         }
 
-        let steps = settings.time_grid.num_steps();
+        let steps = settings.time_grid.get_num_steps();
         self.config.check_sobol_dimension(steps, 1)?;
         if settings.fixings.iter().any(|row| row.step > steps) {
             return Err(Error::Validation(

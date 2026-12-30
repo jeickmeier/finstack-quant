@@ -128,7 +128,6 @@ pub use rustc_hash::{FxHashMap, FxHashSet};
 
 pub use error::inputs::{InputError, NonFiniteKind};
 pub use error::types::{Error, ErrorKind, Result, format_chain};
-pub(crate) use parallel::recover_lock;
 
 /// Compiles the crate `README.md` Rust samples as doctests.
 ///

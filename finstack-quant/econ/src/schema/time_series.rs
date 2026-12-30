@@ -110,7 +110,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "bubble_fit",
         Output,
         "Right-tail unit-root tests with simulated critical values and inclusive add-one p-values, the dated expanding and backward-supremum paths and pointwise critical sequences. Episodes are inclusive intervals on each path meeting duration, without conditioning on the global decision. Singular windows and excessive scans fail the request.",
-        crate::bubble_scan(&super::bubbles::bubble_scan())?
+        published
     ),
     econ_schema!(
         BubbleSpec,
@@ -278,7 +278,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "panel_causality_fit",
         Output,
         "Issuer-specific Wald statistics in increasing ID order, their mean, the finite-time standardized statistic and two-sided normal probability. The large-time statistic is available for balanced samples.",
-        crate::panel_causality(&super::panel_var::panel_causality())?
+        published
     ),
     econ_schema!(
         PanelCausalitySpec,

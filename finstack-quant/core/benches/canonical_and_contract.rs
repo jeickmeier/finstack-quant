@@ -61,16 +61,16 @@ fn build_market_state(n_curves: usize, n_prices: usize) -> MarketContextState {
     MarketContextState::try_from(&ctx).expect("state snapshot")
 }
 
-// Independent Python compact sorted JSON, schema v1 and SHA-256 in the c1 domain.
+// Independent Python compact sorted JSON, schema v1 and SHA-256 in the c2 domain.
 fn market_control(n_curves: usize) -> (usize, &'static str) {
     match n_curves {
         16 => (
             19366,
-            "sha256:26f79fc320ed394cce7a163fd3b38c18b8a6f3875d6e74afd2db04b1eb72bbd4",
+            "sha256:f56ab608ab7cc4bfd9920cfb347f312538e0eec117affcbcae42240ce2a6ba3e",
         ),
         128 => (
             153164,
-            "sha256:9036cd39442555b2d87124e22ef219abec668bd2d0ca539d3c129928191cb422",
+            "sha256:34e43b58a502cf3857f36972f1dc5464335a4d05c4f0d8e2665e4e7d0497ca25",
         ),
         _ => panic!("unknown market workload"),
     }
@@ -129,7 +129,7 @@ fn bench_canonical_content_hash(c: &mut Criterion) {
         assert!(hash[7..].bytes().all(|ch| ch.is_ascii_hexdigit()));
         assert_eq!(
             hash,
-            "sha256:e09170d9772f8778a8d09afd2a9e51a672e6707d4fae2490be0afcbc9b94de45"
+            "sha256:6b82279cc54ec64142f6959aaa80deee98ad3231a8766daf617061082ad1596d"
         );
         drop(hash);
         b.iter(|| black_box(content_hash(black_box(&clock)).expect("hash small")));

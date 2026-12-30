@@ -818,6 +818,15 @@ fn m4_inflation_zero_strike_requires_normal_quotes_without_fabricated_conversion
         .expect("insert market curve")
         .insert(
             InflationCurve::builder("US-CPI")
+                .series(
+                    finstack_quant_core::market_data::scalars::InflationSeries::new(
+                        "US-CPI-U",
+                        "fixture=100",
+                        false,
+                        finstack_quant_core::currency::Currency::USD,
+                        "first",
+                    ),
+                )
                 .base_date(as_of)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)

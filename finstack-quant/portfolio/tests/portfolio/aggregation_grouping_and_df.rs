@@ -56,14 +56,14 @@ fn dataframe_exports_have_expected_columns() {
         finstack_quant_portfolio::dataframe::aggregated_metrics_to_table(&metrics).unwrap();
 
     let pos_cols: Vec<&str> = table_pos
-        .columns
+        .get_columns()
         .iter()
         .map(|column| column.name.as_str())
         .collect();
     assert!(pos_cols.contains(&"position_id") && pos_cols.contains(&"value_base"));
     assert!(pos_cols.contains(&"fx_rate") && pos_cols.contains(&"risk_error"));
     let m_cols: Vec<&str> = table_m
-        .columns
+        .get_columns()
         .iter()
         .map(|column| column.name.as_str())
         .collect();
@@ -76,7 +76,7 @@ fn dataframe_exports_have_expected_columns() {
             && m_cols.contains(&"shock")
     );
     let ma_cols: Vec<&str> = table_ma
-        .columns
+        .get_columns()
         .iter()
         .map(|column| column.name.as_str())
         .collect();

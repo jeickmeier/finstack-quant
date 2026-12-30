@@ -414,7 +414,7 @@ documented deviations from strict crate mirroring live there:
   mirrors `finstack_quant_models::correlation` (copulas, `CreditExposure`,
   portfolio-loss simulation); the shared correlation-matrix helpers
   (`validate_correlation_matrix`, `nearest_correlation`, and
-  `cholesky_correlation`) are owned by
+  `cholesky_psd`) are owned by
   `finstack_quant_core::math::linalg` and the joint-probability helpers by
   `finstack_quant_core::math::probability`; the bindings call core directly.
   `nearest_correlation` uses the same canonical name in Rust and Python (WASM:
@@ -442,7 +442,7 @@ primary IntelliSense surface; `py.typed` marks the package as typed. Runtime
 | Money / currency | `core.money`, `core.currency` | `Money`, `Currency` |
 | Rates and ratings | `core.types` | `Rate`, `Bps`, `CreditRating` |
 | Dates | `core.dates` | `Tenor`, `DayCount`, `PeriodId`, `Schedule`, `ScheduleBuilder`, `HolidayCalendar`, `BusinessDayConvention`, `StubKind`, `adjust` |
-| Config | `core.config` | `FinstackConfig`, `RoundingMode`, `ToleranceConfig` |
+| Config | `core.config` | `FinstackConfig`, `RoundingMode` |
 | Curves / context | `core.market_data` | `DiscountCurve`, `ForwardCurve`, `HazardCurve`, `FxMatrix`, `ScalarTimeSeries`, `MarketContext` |
 | Credit models | `models.credit` | Structural-credit models, rating factor tables, and nested `scoring`, `pd`, `lgd`, `migration`, `entity_recovery`, `lme_recovery`, and `liability_management` modules |
 | Arrow interchange | `core.table` | `ArrowTable` and `LabeledSeries`. Instances come from result wrappers elsewhere — `StatementResult.to_arrow(orient=...)`, `PortfolioValuation.to_arrow()`, `Performance.to_arrow()`; consume via `.to_pandas()`, `.to_polars()`, `.to_pyarrow()`, or the `__arrow_c_stream__` PyCapsule protocol |

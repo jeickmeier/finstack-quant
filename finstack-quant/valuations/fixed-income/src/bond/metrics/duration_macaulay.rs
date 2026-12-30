@@ -1,7 +1,6 @@
 //! Bond price, yield, spread, duration, and risk metric calculations.
 //!
 use crate::bond::Bond;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 
 /// Calculates Macaulay duration for bonds.
@@ -37,9 +36,6 @@ impl MetricCalculator for MacaulayDurationCalculator {
             price,
         } = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
-        if price.abs() < ZERO_TOLERANCE {
-            return Ok(0.0);
-        }
 
         // Calculate Macaulay duration using quote_date as time origin
         let mut weighted_time = finstack_quant_core::math::summation::NeumaierAccumulator::new();
@@ -73,7 +69,7 @@ mod tests {
     use time::macros::date;
 
     #[test]
-    fn duration_mac_returns_zero_for_effectively_zero_price() {
+    fn duration_mac_preserves_risk_for_tiny_positive_price() {
         let as_of = date!(2025 - 01 - 01);
         let mut bond = Bond::fixed(
             "DUR-NEAR-ZERO",
@@ -109,12 +105,12 @@ mod tests {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("duration result");
-        assert_eq!(
+        assert!(
             *result
                 .get_measures()
                 .get("duration_mac")
-                .expect("duration_mac"),
-            0.0
+                .expect("duration_mac")
+                > 0.0
         );
     }
 }

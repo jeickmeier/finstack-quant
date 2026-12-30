@@ -81,7 +81,17 @@ export function converterSchema(schema) {
   ];
   if (assertions.some((key) => Object.hasOwn(body, key))) {
     if (!body.type) throw new Error('Unsupported assertion without an explicit type');
-    if (Object.hasOwn(body, 'const') || body.enum)
+    // Zod treats a literal as terminal. Keep the integer bounds in a
+    // separate branch so both the version and its domain are enforced.
+    if (body.type === 'integer' && Number.isSafeInteger(body.const) && !body.enum && !body.$ref) {
+      const { const: value, $defs, $id, $schema, ...domain } = body;
+      body = {
+        ...($defs ? { $defs } : {}),
+        ...($id ? { $id } : {}),
+        ...($schema ? { $schema } : {}),
+        allOf: [{ const: value }, domain],
+      };
+    } else if (Object.hasOwn(body, 'const') || body.enum)
       throw new Error('Unsupported literal with sibling assertions');
   }
   if (body.unevaluatedProperties !== undefined) {

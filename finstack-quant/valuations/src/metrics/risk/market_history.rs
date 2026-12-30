@@ -885,10 +885,10 @@ mod tests {
             )],
         );
         let table = market_history_to_table(&history)?;
-        assert_eq!(table.columns.len(), 11);
-        assert_eq!(table.columns[1].name, "type");
+        assert_eq!(table.get_columns().len(), 11);
+        assert_eq!(table.get_columns()[1].name, "type");
         assert_eq!(
-            table.columns[1].data,
+            table.get_columns()[1].data,
             TableColumnData::NullableString(vec![
                 Some("discount_rate".into()),
                 Some("equity_spot".into()),
@@ -896,9 +896,9 @@ mod tests {
                 Some("implied_vol".into()),
             ])
         );
-        assert_eq!(table.columns[5].name, "base");
+        assert_eq!(table.get_columns()[5].name, "base");
         assert_eq!(
-            table.columns[5].data,
+            table.get_columns()[5].data,
             TableColumnData::NullableString(vec![None, None, Some("EUR".into()), None])
         );
         Ok(())

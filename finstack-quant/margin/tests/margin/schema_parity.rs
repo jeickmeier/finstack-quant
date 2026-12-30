@@ -194,29 +194,22 @@ fn margin_schema_preserves_canonical_metadata_and_nested_types() {
             "#/$defs/MarginSchema"
         );
     }
-    // The marker is a one-variant enum, so the emitter collapses schemars'
-    // single-branch `oneOf` wrapper and the `const` sits on the definition.
     assert_eq!(
-        schema["$defs"]["MarginSchema"]["const"],
+        schema["$defs"]["MarginSchema"]["oneOf"][0]["const"],
         "finstack_quant.margin/1"
-    );
-    assert!(
-        schema["$defs"]["MarginSchema"].get("oneOf").is_none(),
-        "a single-branch union must not survive into a published artifact"
     );
     assert_eq!(
         schema["$defs"]["OtcMarginSpec"]["properties"]["csa"]["$ref"],
         "#/$defs/CsaSpec"
     );
     assert_eq!(
-        schema["$defs"]["VmParameters"]["properties"]["threshold"]["$ref"],
-        "https://finstack_quant.dev/schemas/common/1/money.schema.json",
-        "Money amounts reference the published common artifact"
+        schema["$defs"]["VmParameters"]["properties"]["threshold"]["$ref"], "#/$defs/Money",
+        "Money references its local definition"
     );
     for shared in ["Currency", "DateWire", "DecimalWire", "Id", "Money"] {
         assert!(
-            schema["$defs"].get(shared).is_none(),
-            "{shared} must be referenced from common/1, not duplicated locally"
+            schema["$defs"].get(shared).is_some(),
+            "{shared} must retain its local definition"
         );
     }
     assert_eq!(
@@ -248,16 +241,25 @@ fn margin_schema_preserves_canonical_metadata_and_nested_types() {
 #[test]
 fn margin_schema_applies_canonical_decimal_and_date_normalization() {
     let schema = margin_schema();
-    let date_ref = json!("https://finstack_quant.dev/schemas/common/1/date.schema.json");
+    let date_ref = json!("#/$defs/DateWire");
 
     assert_eq!(
         common_schema("money.schema.json").pointer("/$defs/DecimalWire/pattern"),
         Some(&json!(CANONICAL_DECIMAL_PATTERN))
     );
-    assert_eq!(
-        common_schema("date.schema.json").pointer("/format"),
-        Some(&json!("date"))
-    );
+    for wire in [
+        &common_schema("date.schema.json"),
+        &schema["$defs"]["DateWire"],
+    ] {
+        let date = jsonschema::options()
+            .should_validate_formats(true)
+            .build(wire)
+            .expect("canonical date schema compiles");
+        assert!(date.is_valid(&json!("-0001-01-01")));
+        assert!(date.is_valid(&json!("0000-01-01")));
+        assert!(!date.is_valid(&json!("-0000-01-01")));
+        assert!(!date.is_valid(&json!("2025-13-31")));
+    }
     assert_eq!(
         schema.pointer("/$defs/MarginCall/properties/call_date/$ref"),
         Some(&date_ref)
@@ -869,7 +871,7 @@ fn f15_partial_frtb_sensitivities_and_date_wire_schema_contracts() {
         );
     }
 
-    // VmResult and ImResult schemas reject non-ISO dates via common/1/date.schema.json.
+    // VmResult and ImResult schemas reject non-ISO dates through the local DateWire definition.
     let vm_schema = registered_schema("VmResult");
     let mut vm_bad = vm_schema["examples"][0].clone();
     vm_bad["date"] = json!("not-a-date");

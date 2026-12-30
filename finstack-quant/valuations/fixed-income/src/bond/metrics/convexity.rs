@@ -1,7 +1,6 @@
 //! Bond price, yield, spread, duration, and risk metric calculations.
 //!
 use crate::bond::Bond;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use std::borrow::Cow;
@@ -68,9 +67,6 @@ impl MetricCalculator for ConvexityCalculator {
         } = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
         let frequency = bond.cashflow_spec.frequency();
-        if price.abs() < ZERO_TOLERANCE {
-            return Ok(0.0);
-        }
 
         // Calculate convexity using quote_date as time origin. Street
         // compounding: DF = (1 + y/m)^(-c) with c = m·t, so
@@ -117,7 +113,7 @@ mod tests {
     use time::macros::date;
 
     #[test]
-    fn convexity_returns_zero_for_effectively_zero_price() {
+    fn convexity_preserves_risk_for_tiny_positive_price() {
         let as_of = date!(2025 - 01 - 01);
         let mut bond = Bond::fixed(
             "CVX-NEAR-ZERO",
@@ -153,9 +149,6 @@ mod tests {
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .expect("convexity result");
-        assert_eq!(
-            *result.get_measures().get("convexity").expect("convexity"),
-            0.0
-        );
+        assert!(*result.get_measures().get("convexity").expect("convexity") > 0.0);
     }
 }

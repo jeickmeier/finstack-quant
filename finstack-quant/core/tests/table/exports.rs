@@ -33,7 +33,11 @@ fn d(year: i32, month: Month, day: u8) -> Date {
 }
 
 fn names(table: &TableEnvelope) -> Vec<&str> {
-    table.columns.iter().map(|c| c.name.as_str()).collect()
+    table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect()
 }
 
 fn data<'a>(table: &'a TableEnvelope, name: &str) -> &'a TableColumnData {
@@ -58,9 +62,9 @@ fn dates(values: &[Date]) -> TableColumnData {
 /// Every export is a plain, metadata-free envelope whose columns share one length.
 fn assert_plain_table(table: &TableEnvelope, expected_names: &[&str], rows: usize) {
     assert_eq!(names(table), expected_names);
-    assert_eq!(table.row_count, rows);
-    assert!(table.metadata.is_empty());
-    for column in &table.columns {
+    assert_eq!(table.get_row_count(), rows);
+    assert!(table.get_metadata().is_empty());
+    for column in table.get_columns() {
         assert_eq!(column.len(), rows, "column {}", column.name);
         assert_eq!(column.role, None);
         assert!(column.metadata.is_empty());
@@ -187,7 +191,13 @@ fn scalar_series_and_inflation_index_tables_list_observations() {
                 available_on: d(2024, Month::March, 12),
             },
         ],
-        Currency::USD,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ),
         d(2024, Month::March, 15),
     )
     .expect("inflation index");
@@ -437,6 +447,15 @@ fn term_structure_tables_export_knots_and_values() {
     assert_eq!(data(&table, "hazard_rate"), &f64s(&[0.01, 0.02]));
 
     let inflation = InflationCurve::builder("US-CPI-CURVE")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base)
         .day_count(DayCount::Act365F)
         .knots([(0.0, 100.0), (1.0, 101.0)])

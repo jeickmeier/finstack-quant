@@ -186,6 +186,10 @@ static EMBEDDED_CATALOG: finstack_quant_core::embedded_registry::EmbeddedJsonReg
 > = finstack_quant_core::embedded_registry::EmbeddedJsonRegistry::new(
     EMBEDDED_LISTED_PRODUCT_CATALOG,
     "listed-product catalog",
+    |doc: ListedProductCatalogFile| {
+        doc.validate()?;
+        Ok(doc)
+    },
 );
 
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -276,7 +280,7 @@ fn parse_catalog_json(raw: &str) -> finstack_quant_core::Result<ListedProductCat
 }
 
 fn embedded_catalog() -> finstack_quant_core::Result<&'static ListedProductCatalogFile> {
-    EMBEDDED_CATALOG.load_validated(ListedProductCatalogFile::validate)
+    EMBEDDED_CATALOG.load()
 }
 
 /// Return the maintained coverage map for liquid CME, Eurex, Montréal, and SGX products.

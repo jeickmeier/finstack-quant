@@ -127,9 +127,7 @@ pub struct VarianceSwap {
     #[serde(default)]
     #[builder(default)]
     pub observation_end_of_month: bool,
-    /// Method for calculating realized variance (defaults to CloseToClose)
-    #[serde(default)]
-    #[builder(default)]
+    /// Contractual estimator for annualized realized variance.
     pub realized_var_method: RealizedVarMethod,
     /// Trading days per year used to annualise daily realized variance.
     ///
@@ -224,7 +222,7 @@ impl VarianceSwap {
                 )));
             }
         }
-        validation::validate_money_gt(self.notional, 0.0, "VarianceSwap notional")?;
+        validation::validate_money_gt(self.notional, 0.into(), "VarianceSwap notional")?;
         validation::validate_f64_non_negative(
             self.strike_variance,
             "VarianceSwap strike_variance",

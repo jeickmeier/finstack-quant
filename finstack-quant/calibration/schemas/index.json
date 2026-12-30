@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
-      "bytes": 250357,
+      "bytes": 287703,
       "kind": "input",
       "path": "schemas/calibration/1/calibration.schema.json",
       "summary": "Build a market from quotes: a calibration plan, flat market data, and any pre-built curves or surfaces.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
-      "bytes": 160419,
+      "bytes": 197116,
       "kind": "output",
       "path": "schemas/calibration/1/calibration_result.schema.json",
       "summary": "The calibrated market snapshot with the plan-level and per-step fit reports.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/step_params.schema.json",
-      "bytes": 65864,
+      "bytes": 102703,
       "kind": "component",
       "path": "schemas/calibration/1/step_params.schema.json",
       "summary": "Kind-tagged parameters of one calibration step, flattened into `CalibrationStep`.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/cds_quote.schema.json",
-      "bytes": 11641,
+      "bytes": 33263,
       "kind": "component",
       "path": "schemas/market/1/cds_quote.schema.json",
       "summary": "Single-name CDS par-spread or upfront quote.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/cds_tranche_quote.schema.json",
-      "bytes": 9141,
+      "bytes": 28911,
       "kind": "component",
       "path": "schemas/market/1/cds_tranche_quote.schema.json",
       "summary": "Index tranche upfront quote.",
@@ -92,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/cds_upfront_params.schema.json",
-      "bytes": 8579,
+      "bytes": 30201,
       "kind": "component",
       "path": "schemas/market/1/cds_upfront_params.schema.json",
       "summary": "Typed authoring inputs for a single-name CDS quote with a standard running coupon and upfront amount.",
@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/inflation_quote.schema.json",
-      "bytes": 4397,
+      "bytes": 6485,
       "kind": "component",
       "path": "schemas/market/1/inflation_quote.schema.json",
       "summary": "Zero-coupon or year-on-year inflation swap quote.",
@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/rate_quote.schema.json",
-      "bytes": 8822,
+      "bytes": 12138,
       "kind": "component",
       "path": "schemas/market/1/rate_quote.schema.json",
       "summary": "Deposit, FRA, futures or swap rate quote.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/vol_quote.schema.json",
-      "bytes": 8268,
+      "bytes": 9828,
       "kind": "component",
       "path": "schemas/market/1/vol_quote.schema.json",
       "summary": "Option, swaption or cap/floor volatility quote.",
@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/xccy_quote.schema.json",
-      "bytes": 4679,
+      "bytes": 6811,
       "kind": "component",
       "path": "schemas/market/1/xccy_quote.schema.json",
       "summary": "Cross-currency basis swap quote.",

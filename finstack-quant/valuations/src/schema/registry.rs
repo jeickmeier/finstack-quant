@@ -12,7 +12,6 @@ use crate::instruments::pricing_overrides::{
     InstrumentPricingOverrides, MetricPricingOverrides, ScenarioPricingOverrides,
 };
 use finstack_quant_core::schema::{SchemaArtifact, SchemaKind};
-use finstack_quant_valuations_core::schema::package_valuations_schema;
 use std::sync::OnceLock;
 
 /// The crate's schema registry as a shared, lazily built slice.
@@ -216,7 +215,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Tagged `{type, spec}` payload for one instrument, without the envelope marker."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_summary(
             "The instrument union embedded by portfolio positions and candidates; the same \
@@ -232,7 +230,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             "Finstack Quant Instrument",
             "Canonical v1 envelope for every supported financial instrument.",
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Input)
         .with_summary(
             "The seventy-nine-branch union of every instrument type. Prefer the per-type schema \
@@ -247,7 +244,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             "Native cashflow rows, reporting-currency PV and reconciliation status.",
             title = "Instrument Cashflow"
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::instrument_cashflow),
         finstack_quant_core::schema_artifact!(
@@ -257,7 +253,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "One row currency's calendar-year non-principal, principal and native PV ladder."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::currency_ladder),
         finstack_quant_core::schema_artifact!(
@@ -268,7 +263,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             "Canonical valuation result containing PV and typed metrics.",
             title = "Valuation Result"
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_summary("PV plus requested measures, with rounding and FX policy stamps.")
         .with_examples(valuation_result_examples),
@@ -279,7 +273,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Result of resolving a new composite holdings state."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::composite_rebalance_result),
         finstack_quant_core::schema_artifact!(
@@ -289,7 +282,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Structured-credit OAS solver configuration: paths, stochastic dimensions and seed."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::oas_config),
         finstack_quant_core::schema_artifact!(
             ScenarioGrid,
@@ -298,7 +290,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Structured-credit CPR x CDR x severity grid swept by the tranche scenario table."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::scenario_grid),
         finstack_quant_core::schema_artifact!(
             OasResult,
@@ -307,7 +298,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Structured-credit option-adjusted spread and its solver diagnostics."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::oas_result),
         finstack_quant_core::schema_artifact!(
@@ -317,7 +307,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Structured-credit scenario grid results for one tranche."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::scenario_table),
         finstack_quant_core::schema_artifact!(
@@ -327,7 +316,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Per-tranche risk and spread metrics from the tranche's own projected cashflows."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::tranche_metrics),
         finstack_quant_core::schema_artifact!(
@@ -337,7 +325,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Asset-backed facility borrowing base, availability and advance-rate test."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::borrowing_base_report),
         finstack_quant_core::schema_artifact!(
@@ -347,7 +334,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "One dated composite holdings state and its accumulated trades."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::composite_history_row),
         finstack_quant_core::schema_artifact!(
@@ -357,7 +343,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Historical-simulation portfolio VaR, expected shortfall and P&L distribution."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::var_result),
         finstack_quant_core::schema_artifact!(
@@ -367,7 +352,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Listed-product catalog coverage for one exchange product."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::listed_product_coverage),
         finstack_quant_core::schema_artifact!(
@@ -377,7 +361,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "The display unit of one scalar field of a result struct."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::metric_field_unit),
         finstack_quant_core::schema_artifact!(
@@ -387,7 +370,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "The display units of the tranche break-even CDR, discount margin and OAS results."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::tranche_solve_field_units),
         finstack_quant_core::schema_artifact!(
@@ -397,7 +379,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "The display units of a scenario table's axes and measures."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::scenario_table_field_units),
         finstack_quant_core::schema_artifact!(
@@ -407,7 +388,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "The display units of an equity tranche's invested amount, IRR, MOIC, NAV and cash-on-cash."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::equity_metrics_field_units),
         finstack_quant_core::schema_artifact!(
@@ -417,7 +397,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "The display units of a simulation's coverage, diversion, enhancement and excess-spread series."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::simulation_field_units),
         finstack_quant_core::schema_artifact!(
@@ -427,7 +406,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Canonical per-key metric interpretation for host presentation."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::metric_metadata),
         finstack_quant_core::schema_artifact!(
@@ -437,7 +415,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Equity-tranche return metrics: IRR, MOIC, NAV and cash-on-cash."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::equity_metrics),
         finstack_quant_core::schema_artifact!(
@@ -447,7 +424,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Collateral-pool statistics: WAC, spread, maturity, diversity and concentration."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::pool_stats),
         finstack_quant_core::schema_artifact!(
@@ -457,7 +433,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Every price, yield and spread quote of a bond, solved from any one of them."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::bond_quote_set),
         finstack_quant_core::schema_artifact!(
@@ -467,7 +442,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Carry, sensitivity, and signed breakeven across the requested bond horizons."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::bond_breakeven_ladder),
         finstack_quant_core::schema_artifact!(
@@ -477,7 +451,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Loss levels of a finite homogeneous credit pool and their probabilities."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::pool_loss_distribution),
         finstack_quant_core::schema_artifact!(
@@ -487,7 +460,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Yield and I-spread to every call, put and maturity exit of a bond, with the worst marked."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::bond_workout_ladder),
         finstack_quant_core::schema_artifact!(
@@ -497,7 +469,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Position values, P&L and local sensitivities on an ordered shock grid."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::risk_ladder),
         finstack_quant_core::schema_artifact!(
@@ -507,7 +478,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Basis, carry and implied repo rate of every deliverable of a bond future, with the cheapest marked."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::bond_future_basis),
         finstack_quant_core::schema_artifact!(
@@ -517,7 +487,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Collateral-pool statistics, WARF and concentration by obligor, industry and rating."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::pool_report),
         finstack_quant_core::schema_artifact!(
@@ -527,7 +496,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "The display units of the collateral-pool report fields."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::pool_report_field_units),
         finstack_quant_core::schema_artifact!(
@@ -537,7 +505,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Projected cashflows of one structured-credit tranche, by component."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::tranche_cashflows),
         finstack_quant_core::schema_artifact!(
@@ -547,7 +514,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "The one market quote a bond's quote set is solved from: a price, a yield or a spread."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::bond_quote_input),
         finstack_quant_core::schema_artifact!(
             PoolAccounts,
@@ -556,7 +522,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Account balances and performance tallies of a seasoned structured-credit pool."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::pool_accounts),
         finstack_quant_core::schema_artifact!(
             StandardDealParams,
@@ -565,7 +530,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Inputs for the standard structured-credit registry constructor."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::standard_deal_params),
         finstack_quant_core::schema_artifact!(
             StandardDealFamily,
@@ -574,7 +538,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "One deal family the standard structured-credit constructor accepts, with its registry profile and an example of its inputs."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::standard_deal_family),
         finstack_quant_core::schema_artifact!(
@@ -584,7 +547,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Tranche cashflows and deal accounting from one deterministic simulation."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::simulation_run),
         finstack_quant_core::schema_artifact!(
@@ -594,7 +556,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Deal-level accounting produced alongside the tranche cashflows."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::simulation_diagnostics),
         finstack_quant_core::schema_artifact!(
@@ -604,7 +565,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Market data an instrument needs to price: curves, spots, surfaces, FX pairs and fixings."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::market_dependencies),
         finstack_quant_core::schema_artifact!(
@@ -614,7 +574,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Tree price and Greeks of a convertible bond."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::convertible_greeks),
         finstack_quant_core::schema_artifact!(
@@ -624,7 +583,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Price, delta, parity, conversion premium, regime and bond floor of a convertible at a ladder of share prices."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::convertible_spot_ladder),
         finstack_quant_core::schema_artifact!(
@@ -634,7 +592,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Projected cashflows of an asset-backed facility and its residual."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::facility_projection),
         finstack_quant_core::schema_artifact!(
@@ -644,7 +601,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Merton Monte Carlo price of a PIK or toggle bond with path statistics."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Output)
         .with_examples(examples::merton_mc_result),
         finstack_quant_core::schema_artifact!(
@@ -654,7 +610,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Preset identity, coupon and convention of a standard CDS index series."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::cds_index_params),
         finstack_quant_core::schema_artifact!(
@@ -664,7 +619,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Trade terms (id, notional, side, dates, recovery, curves) of a standard-convention CDS or CDS index trade."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::cds_trade_params),
         finstack_quant_core::schema_artifact!(
             FloatingBondParams,
@@ -673,7 +627,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Identifier, notional, index, spread, dates, frequency, day count and curve of a floating-rate note."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::floating_bond_params),
         finstack_quant_core::schema_artifact!(
             BondSettlementConvention,
@@ -682,7 +635,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Settlement lag, ex-coupon period and ex-coupon calendar of a bond; its keys sit beside the bond's own."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::bond_settlement_convention),
         finstack_quant_core::schema_artifact!(
             CommodityUnderlyingParams,
@@ -691,7 +643,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Commodity class, symbol, unit and currency of a commodity contract; its keys sit beside the instrument's own."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::commodity_underlying_params),
         finstack_quant_core::schema_artifact!(
             CreditModelConfig,
@@ -700,7 +651,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Prepayment, default, recovery and optional stochastic, delinquency and card models of a securitized pool; its keys sit beside the instrument's own."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::credit_model_config),
         finstack_quant_core::schema_artifact!(
             FxForwardTradeDateParams,
@@ -709,7 +659,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Trade-date, tenor and spot-roll inputs of an FX forward built from its trade date."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::fx_forward_trade_date_params),
         finstack_quant_core::schema_artifact!(
             FxSwapTradeDateParams,
@@ -718,7 +667,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Trade-date, far tenor and spot-roll inputs of an FX swap built from its trade date."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::fx_swap_trade_date_params),
         finstack_quant_core::schema_artifact!(
             NdfTradeDateParams,
@@ -727,7 +675,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Trade-date, tenor, contract rate and fixing inputs of an NDF built from its trade date."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::ndf_trade_date_params),
         finstack_quant_core::schema_artifact!(
             FxOptionParams,
@@ -736,7 +683,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Pair, strike, expiry, notional, volatility surface, call/put and delta convention of a European FX option."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::fx_option_params),
         finstack_quant_core::schema_artifact!(
             EquityOptionParams,
@@ -745,7 +691,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Identifier, ticker, strike, expiry, quantity, currency, call/put and discount curve of a cash-settled European equity option."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::equity_option_params),
         finstack_quant_core::schema_artifact!(
             CapFloorParams,
@@ -754,7 +699,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Option type, notional, strike, schedule and curves of a standard cap, floor, caplet or floorlet."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::cap_floor_params),
         finstack_quant_core::schema_artifact!(
             CmsSwapScheduleParams,
@@ -763,7 +707,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Schedule, CMS terms, funding leg, notional and curves of a CMS swap built from its schedule."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::cms_swap_schedule_params),
         finstack_quant_core::schema_artifact!(
             BermudanSwaptionParams,
@@ -772,7 +715,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Option type, notional, strike, underlying swap dates, exercise schedule and curves of a co-terminal Bermudan swaption."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::bermudan_swaption_params),
         finstack_quant_core::schema_artifact!(
             ConventionSwapParams,
@@ -781,7 +723,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Identifier, notional, side, fixed rate, dates, rate index and curves of a vanilla swap built from market conventions."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::convention_swap_params),
         finstack_quant_core::schema_artifact!(
             CdsTrancheParams,
@@ -790,7 +731,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Attachment, detachment, notional and coupon of a CDS index tranche."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::cds_tranche_params),
         finstack_quant_core::schema_artifact!(
@@ -800,7 +740,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Size, default probability, recovery, correlation and copula of a finite homogeneous credit pool."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::pool_loss_params),
         finstack_quant_core::schema_artifact!(
             MarketHistory,
@@ -809,7 +748,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Historical market scenarios for historical VaR and expected shortfall."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::market_history),
         finstack_quant_core::schema_artifact!(
@@ -819,7 +757,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Input,
             "Metric-pricing override patch, market history and step-trace flag of one price call."
         )
-        .with_packager(package_valuations_schema)
         .with_examples(examples::price_extras),
         finstack_quant_core::schema_artifact!(
             RateIndexConventions,
@@ -828,7 +765,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Market conventions of one interest-rate index."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::rate_index_conventions),
         finstack_quant_core::schema_artifact!(
@@ -838,7 +774,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Market conventions of one CDS currency and documentation clause."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::cds_convention_spec),
         finstack_quant_core::schema_artifact!(
@@ -848,7 +783,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Market conventions of one swaption market."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::swaption_conventions),
         finstack_quant_core::schema_artifact!(
@@ -858,7 +792,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Market conventions of one inflation-swap market."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::inflation_swap_conventions),
         finstack_quant_core::schema_artifact!(
@@ -868,7 +801,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Market conventions of one cross-currency swap pair."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::xccy_conventions),
         finstack_quant_core::schema_artifact!(
@@ -878,7 +810,6 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
             Component,
             "Contract conventions of one interest-rate future."
         )
-        .with_packager(package_valuations_schema)
         .with_kind(SchemaKind::Component)
         .with_examples(examples::ir_future_conventions),
     ];

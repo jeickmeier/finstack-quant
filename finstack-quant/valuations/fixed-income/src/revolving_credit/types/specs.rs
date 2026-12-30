@@ -162,6 +162,7 @@ impl McConfig {
             finstack_quant_core::math::linalg::validate_correlation_matrix(
                 &corr.iter().flatten().copied().collect::<Vec<_>>(),
                 3,
+                1e-10,
             )?;
         }
 

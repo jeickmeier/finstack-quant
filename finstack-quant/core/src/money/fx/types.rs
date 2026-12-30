@@ -50,6 +50,7 @@ pub struct FxQuery {
     /// Currency being converted to.
     pub to: Currency,
     /// Date on which the provider's rate must be applicable.
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub on: Date,
     /// Required provider-selection purpose; there is no default.
     pub policy: FxConversionPolicy,
@@ -311,14 +312,29 @@ pub struct FxMatrixState {
     /// Captured date/policy-scoped provider quotes. These override captured
     /// pair-global provider quotes for their scope while remaining below
     /// explicit matrix quotes in either direction. Required even when empty.
-    #[schemars(with = "Vec<(Currency, Currency, String, FxConversionPolicy, f64)>")]
+    #[schemars(with = "Vec<(Currency, Currency, crate::wire::DateWire, FxConversionPolicy, f64)>")]
+    #[serde(deserialize_with = "deserialize_pinned_quotes")]
     pub provider_pinned_quotes: Vec<(Currency, Currency, Date, FxConversionPolicy, f64)>,
     /// Pinned, date/policy-scoped quotes as `(from, to, on, policy, rate)`.
     ///
     /// Required: a snapshot that omits it would silently re-derive those
     /// dates from the provider instead of restoring the pinned fixings.
-    #[schemars(with = "Vec<(Currency, Currency, String, FxConversionPolicy, f64)>")]
+    #[schemars(with = "Vec<(Currency, Currency, crate::wire::DateWire, FxConversionPolicy, f64)>")]
+    #[serde(deserialize_with = "deserialize_pinned_quotes")]
     pub pinned_quotes: Vec<(Currency, Currency, Date, FxConversionPolicy, f64)>,
+}
+
+type DatedQuote<D> = (Currency, Currency, D, FxConversionPolicy, f64);
+
+fn deserialize_pinned_quotes<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<DatedQuote<Date>>, D::Error> {
+    Ok(
+        Vec::<DatedQuote<crate::wire::DateWire>>::deserialize(deserializer)?
+            .into_iter()
+            .map(|(from, to, on, policy, rate)| (from, to, on.0, policy, rate))
+            .collect(),
+    )
 }
 
 impl Serialize for FxMatrixState {

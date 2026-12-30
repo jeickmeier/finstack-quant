@@ -35,7 +35,7 @@ fn adjacent_cpi_levels_retain_signed_pv_and_stub_par_rate() -> finstack_quant_co
             value: 100.0,
             available_on: as_of,
         }],
-        Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         as_of,
     )?;
     let market = MarketContext::new()
@@ -69,6 +69,7 @@ fn adjacent_cpi_levels_retain_signed_pv_and_stub_par_rate() -> finstack_quant_co
             .fixed_rate(Decimal::ZERO)
             .base_cpi(base)
             .inflation_index_id("US-CPI-U".into())
+            .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .discount_curve_id("USD-OIS".into())
             .day_count(DayCount::Act365F)
             .side(PayReceive::Pay)
@@ -84,6 +85,9 @@ fn adjacent_cpi_levels_retain_signed_pv_and_stub_par_rate() -> finstack_quant_co
         let value = swap.value(&market, as_of)?;
         assert_eq!(value.currency(), Currency::USD);
         assert!((value.amount() - expected_pv).abs() < 1.2e-16);
+        let mut revised_contract = swap;
+        revised_contract.inflation_series.selection = "revised".into();
+        assert!(revised_contract.npv_raw(&market, as_of).is_err());
     }
     Ok(())
 }
@@ -104,6 +108,7 @@ fn test_par_rate_gives_zero_pv() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.0).expect("valid decimal")) // doesn't matter for par_rate calculation
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -127,6 +132,7 @@ fn test_par_rate_gives_zero_pv() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(par_rate).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -158,6 +164,7 @@ fn test_fixed_leg_pv_scales_with_notional() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -174,6 +181,7 @@ fn test_fixed_leg_pv_scales_with_notional() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -205,6 +213,7 @@ fn test_inflation_leg_pv_scales_with_notional() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -221,6 +230,7 @@ fn test_inflation_leg_pv_scales_with_notional() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -254,6 +264,7 @@ fn test_pv_sign_convention_pay_fixed() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.01).expect("valid decimal")) // 1% real rate, below 3% inflation
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -283,6 +294,7 @@ fn test_pv_sign_convention_receive_fixed() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.03).expect("valid decimal")) // 3% real rate, above 1% inflation
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Receive)
@@ -314,6 +326,7 @@ fn test_par_rate_increases_with_inflation_expectations() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.0).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -349,6 +362,7 @@ fn test_fixed_leg_increases_with_maturity() {
             .maturity(maturity)
             .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
             .inflation_index_id("US-CPI-U".into())
+            .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .discount_curve_id("USD-OIS".into())
             .day_count(DayCount::Act365F)
             .side(PayReceive::Pay)
@@ -386,6 +400,7 @@ fn test_inflation_leg_increases_with_maturity() {
             .maturity(maturity)
             .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
             .inflation_index_id("US-CPI-U".into())
+            .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .discount_curve_id("USD-OIS".into())
             .day_count(DayCount::Act365F)
             .side(PayReceive::Pay)
@@ -423,6 +438,7 @@ fn test_par_rate_formula_consistency() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.0).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -457,6 +473,7 @@ fn test_fixed_and_inflation_pvs_and_net_value_usd() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.015).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -492,6 +509,7 @@ fn test_realistic_market_pricing() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal")) // 2% real rate
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Receive)
@@ -524,6 +542,7 @@ fn test_day_count_impact_on_fixed_leg() {
             .maturity(maturity)
             .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
             .inflation_index_id("US-CPI-U".into())
+            .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .discount_curve_id("USD-OIS".into())
             .day_count(*day_count)
             .side(PayReceive::Pay)
@@ -565,6 +584,7 @@ fn test_zero_fixed_rate() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.0).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)

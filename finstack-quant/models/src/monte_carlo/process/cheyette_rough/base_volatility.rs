@@ -1,6 +1,6 @@
 //! Deterministic diffusion amplitudes for the Cheyette rate process.
 
-use finstack_quant_core::{Error, Result, math::interp::LinearStrategy};
+use finstack_quant_core::{Error, Result, math::interp::Interpolator};
 
 /// Cheyette base volatility in decimal rate units per square-root model year.
 ///
@@ -106,7 +106,7 @@ impl BaseVolatility {
                 if right == 0 || right == nodes.len() {
                     return Ok(nodes[right.saturating_sub(1)].1);
                 }
-                LinearStrategy::interpolate_segment(nodes[right - 1], nodes[right], t)
+                Interpolator::linear_segment(nodes[right - 1], nodes[right], t)
             }
         }
     }

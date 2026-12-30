@@ -196,7 +196,7 @@ impl FactorCorrelationMatrix {
                     }
                 }
             }
-            validate_correlation_matrix(&active_flat, k).map_err(|e| {
+            validate_correlation_matrix(&active_flat, k, 1e-10).map_err(|e| {
                 finstack_quant_core::Error::Validation(format!(
                     "FactorCorrelationMatrix: active block is not positive semidefinite: {e}"
                 ))

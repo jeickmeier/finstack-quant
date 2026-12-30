@@ -12,7 +12,7 @@ import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, HazardCurve
 from finstack_quant.core.money import Money
-from finstack_quant.models.correlation import cholesky_correlation, nearest_correlation
+from finstack_quant.models.correlation import cholesky_psd, nearest_correlation
 from finstack_quant.models.monte_carlo import simulate_paths
 from finstack_quant.valuations.instruments import (
     Bond,
@@ -102,9 +102,20 @@ def test_path_statistics_report_running_lows_and_quantiles() -> None:
 
 def test_correlation_matrices_return_rows() -> None:
     # [[1, 0.6], [0.6, 1]] is already valid; its factor is [[1, 0], [0.6, 0.8]].
-    repaired = nearest_correlation([[1.0, 0.6], [0.6, 1.0]], 2)
+    repaired = nearest_correlation(
+        [[1.0, 0.6], [0.6, 1.0]],
+        2,
+        {
+            "tolerance": 1e-12,
+            "max_iterations": 200,
+            "eigen_epsilon": 1e-15,
+            "eigen_max_iterations": 1000,
+            "pivot_tolerance": 1e-10,
+            "max_distance": 0.25,
+        },
+    )
     assert repaired == [pytest.approx([1.0, 0.6]), pytest.approx([0.6, 1.0])]
-    factor = cholesky_correlation(repaired, 2, 0.0)
+    factor = cholesky_psd(repaired, 2, 0.0)
     assert factor == [pytest.approx([1.0, 0.0]), pytest.approx([0.6, 0.8])]
 
 

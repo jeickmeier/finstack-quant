@@ -45,12 +45,13 @@ pub struct BondBreakevenLadder {
 
 impl BondBreakevenLadder {
     /// Export the ordered horizon, carry, sensitivity and signed breakeven columns.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
-        TableEnvelope {
-            row_count: self.rows.len(),
-            metadata: Default::default(),
-            columns: vec![
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names or row counts are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "horizon",
                     TableColumnData::String(
@@ -79,7 +80,8 @@ impl BondBreakevenLadder {
                     TableColumnData::String(vec![self.currency.to_string(); self.rows.len()]),
                 ),
             ],
-        }
+            Default::default(),
+        )
     }
 }
 

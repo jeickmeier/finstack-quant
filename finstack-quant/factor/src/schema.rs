@@ -97,11 +97,12 @@ fn example_credit_inputs() -> finstack_quant_core::Result<CreditCalibrationInput
 
 /// Canonical `CreditCalibrationInputs`: the shared panel.
 fn credit_calibration_inputs_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let value = serde_json::to_value(example_credit_inputs()?).map_err(|error| {
-        finstack_quant_core::Error::Internal(format!(
-            "serialize credit calibration inputs example: {error}"
-        ))
-    })?;
+    let value =
+        finstack_quant_core::schema::example_value(example_credit_inputs()?).map_err(|error| {
+            finstack_quant_core::Error::Internal(format!(
+                "serialize credit calibration inputs example: {error}"
+            ))
+        })?;
     Ok(vec![value])
 }
 
@@ -180,7 +181,8 @@ fn factor_model_config_examples() -> finstack_quant_core::Result<Vec<serde_json:
         unmatched_policy: None,
     };
     let value =
-        serde_json::to_value(crate::FactorModelConfigEnvelope::new(config)).map_err(|error| {
+        finstack_quant_core::schema::example_value(crate::FactorModelConfigEnvelope::new(config))
+            .map_err(|error| {
             finstack_quant_core::Error::Internal(format!(
                 "serialize factor-model config example: {error}"
             ))
@@ -190,13 +192,14 @@ fn factor_model_config_examples() -> finstack_quant_core::Result<Vec<serde_json:
 
 /// Canonical `CreditCalibrationConfig`: the shipped defaults.
 fn credit_calibration_config_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let value =
-        serde_json::to_value(crate::credit::calibration::CreditCalibrationConfig::default())
-            .map_err(|error| {
-                finstack_quant_core::Error::Internal(format!(
-                    "serialize credit calibration config example: {error}"
-                ))
-            })?;
+    let value = finstack_quant_core::schema::example_value(
+        crate::credit::calibration::CreditCalibrationConfig::default(),
+    )
+    .map_err(|error| {
+        finstack_quant_core::Error::Internal(format!(
+            "serialize credit calibration config example: {error}"
+        ))
+    })?;
     Ok(vec![value])
 }
 

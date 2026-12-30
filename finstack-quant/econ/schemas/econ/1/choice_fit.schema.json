@@ -124,7 +124,7 @@
         1
       ],
       "coefficients": [
-        1.09861228867
+        1.0986122886681098
       ],
       "confusion": [
         [
@@ -138,7 +138,7 @@
       ],
       "covariance": [
         [
-          1.33333333333
+          1.3333333333333335
         ]
       ],
       "diagnostic": null,
@@ -162,7 +162,7 @@
         ]
       ],
       "iterations": 5,
-      "log_likelihood": -2.24934057848,
+      "log_likelihood": -2.249340578475233,
       "marginal_effects": [
         [],
         []
@@ -189,7 +189,7 @@
         ]
       ],
       "std_errors": [
-        1.15470053838
+        1.1547005383792517
       ],
       "terms": [
         "intercept"

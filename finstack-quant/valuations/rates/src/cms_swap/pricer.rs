@@ -280,7 +280,12 @@ impl CmsSwapReplicationPricer {
             // Seasoned coupon: known rate off the recorded fixing — identical
             // to the Hagan pricer's seasoned branch (convexity scale is
             // irrelevant on a known rate).
-            if fixing_date < as_of {
+            if crate::cms_common::cms_fixing_published(
+                market,
+                as_of,
+                fixing_date,
+                inst.cms_fixing_index_id.as_ref(),
+            ) {
                 let coupon_rate =
                     cms_coupon_rate(inst, market, as_of, fixing_date, payment_date, 0.0)?;
                 total_pv += coupon_rate * accrual_fraction * df_pay * inst.notional.amount();
@@ -387,11 +392,16 @@ pub(super) fn cms_coupon_rate(
         finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
     )?;
 
-    // Seasoned coupon: the CMS rate fixed in the past. Value it off the
+    // Seasoned coupon: the CMS rate has been published. Value it off the
     // recorded fixing — never re-project from the live curve, which books
     // phantom P&L. The rate is known, so there is no convexity adjustment and
     // embedded cap/floor optionality collapses to intrinsic (time_to_fixing=0).
-    if fixing_date < as_of {
+    if crate::cms_common::cms_fixing_published(
+        market,
+        as_of,
+        fixing_date,
+        inst.cms_fixing_index_id.as_ref(),
+    ) {
         let observed = crate::cms_common::historical_cms_fixing(
             market,
             inst.cms_fixing_index_id.as_ref(),

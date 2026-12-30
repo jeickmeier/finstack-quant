@@ -70,15 +70,15 @@
   "examples": [
     {
       "alarm": {
-        "adjusted_p_value": 1.11653524852e-7,
+        "adjusted_p_value": 1.1165352485217245e-7,
         "detected_on": 209,
         "estimated_period": 106,
         "observations": 10
       },
       "bic": [
-        108.693720044,
-        100.987123834,
-        43.4707192426
+        108.69372004352262,
+        100.98712383391155,
+        43.470719242587165
       ],
       "break_periods": [
         106,
@@ -97,13 +97,13 @@
       ],
       "cusum": {
         "n_obs": 18,
-        "p_value": 0.0372198908547,
-        "statistic": 1.41139163513
+        "p_value": 0.03721989085466002,
+        "statistic": 1.4113916351319982
       },
       "n_obs": 18,
       "p_value": 0.02,
       "split_period": 106,
-      "sup_f": 17.8481848185
+      "sup_f": 17.84818481848185
     }
   ],
   "properties": {

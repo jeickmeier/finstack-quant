@@ -1,8 +1,8 @@
 # CORE-MARKET-11: Monthly CPI fixings, knowledge snapshots and reference resolution
 
 - Decision status: **Accepted — complete monthly-fixing/availability package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted source/snapshot/resolver contract is unimplemented.
-- Validation status: **Primary/source evidence and independent observation, publication/seasonality and consumer reviews inspected; standalone rational/date/range examples executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Examples do not certify production indexation, historical vintages or a universal accuracy bound.
+- Implementation status: **Reviewed 2026-12-30**. Observation eligibility uses the release information and knowledge date. Consumers distinguish initial observations from revisions and projected values. [Implementation and checks](../../../../finstack-quant/core/src/market_data/scalars/inflation_index.rs).
+- Validation status at the November audit: **Primary/source evidence and independent observation, publication/seasonality and consumer reviews inspected; standalone rational/date/range examples executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Examples do not certify production indexation, historical vintages or a universal accuracy bound.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -45,8 +45,7 @@ source identities, not two lookup modes for one fixing history.
 ## Accepted decision: exact monthly fixing snapshots and explicit availability
 
 Accepted on **2026-11-08** after independent observation, publication/seasonality
-and consumer review. Runtime/caller/host reconciliation and independent
-financial qualification remain pending; observed implementation stays separate below.
+and consumer review.
 
 1. **Retain one raw monthly observation source.** Keep InflationIndex with
    exact monthly observations, separate from ScalarTimeSeries interpolation.
@@ -277,8 +276,3 @@ A general historical vintage database, automatic final/latest-value selector,
 intraday release engine and forecast seasonal model are not introduced. The
 minimum complete source is one explicitly supplied eligible fixing snapshot
 with independent release assumptions and strict actual-consumer resolution.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

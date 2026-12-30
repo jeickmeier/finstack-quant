@@ -278,9 +278,9 @@ fn table_round_trip_keeps_nulls_labels_aliases_and_units() {
     let table = prepared_table(&loaded).unwrap();
     let bytes = serde_json::to_vec(&table).unwrap();
     let t: TableEnvelope = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(t.row_count, 7);
+    assert_eq!(t.get_row_count(), 7);
     assert_eq!(
-        t.columns[0].data,
+        t.get_columns()[0].data,
         TableColumnData::String(vec![
             "a1".into(),
             "a2".into(),
@@ -292,7 +292,7 @@ fn table_round_trip_keeps_nulls_labels_aliases_and_units() {
         ])
     );
     assert_eq!(
-        t.columns[7].data,
+        t.get_columns()[7].data,
         TableColumnData::NullableString(vec![
             None,
             Some("Quarter, β".into()),
@@ -303,11 +303,11 @@ fn table_round_trip_keeps_nulls_labels_aliases_and_units() {
             None
         ])
     );
-    assert_eq!(t.columns[8].name, "price");
-    assert_eq!(t.columns[8].metadata["unit"], "EUR");
-    assert_eq!(t.columns[8].metadata["source_name"], "p");
+    assert_eq!(t.get_columns()[8].name, "price");
+    assert_eq!(t.get_columns()[8].metadata["unit"], "EUR");
+    assert_eq!(t.get_columns()[8].metadata["source_name"], "p");
     assert_eq!(
-        t.columns[8].data,
+        t.get_columns()[8].data,
         TableColumnData::NullableFloat64(vec![
             Some(10.),
             None,

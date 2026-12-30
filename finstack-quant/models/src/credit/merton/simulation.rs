@@ -1,5 +1,5 @@
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
-use finstack_quant_core::math::random::{Pcg64Rng, poisson_inverse_cdf};
+use finstack_quant_core::math::random::{Pcg64Rng, poisson_quantile};
 use finstack_quant_core::{Error, Result};
 
 use super::MertonModel;
@@ -170,9 +170,11 @@ impl MertonModel {
     ///
     /// Supports GBM and jump-diffusion dynamics. Optionally uses antithetic
     /// variates to reduce variance. The draws come from a PCG64 generator
-    /// ([`Pcg64Rng`]) seeded by `seed`, so the same model, arguments and seed
-    /// return bit-identical paths on every platform and in both language
-    /// bindings. Zero intensity or identically zero log marks consume no jump draws.
+    /// ([`Pcg64Rng`]) seeded by `seed`. Replay requires the same model,
+    /// arguments, generator and numerical build. Zero intensity or
+    /// identically zero log marks consume no jump draws.
+    /// Only paired paths share jump draws. An unpaired base path consumes
+    /// marks for its own Poisson count, including the last path of an odd batch.
     ///
     /// `CreditGrades` dynamics simulate the *asset value* as plain GBM: the
     /// CreditGrades stochastic barrier only enters the analytic
@@ -217,7 +219,8 @@ impl MertonModel {
     /// be degenerate with `dt = inf`), `horizon` is not finite and positive,
     /// `num_paths * (num_steps + 1)` overflows `usize`, or the path buffer
     /// cannot be allocated within the 512,000,000-byte workspace limit.
-    /// An unrepresentable log drift, time step or positive asset value also fails.
+    /// An unresolved Poisson quantile, unrepresentable log drift, time step
+    /// or positive asset value also fails.
     pub fn simulate_paths(
         &self,
         num_paths: usize,
@@ -366,6 +369,8 @@ impl MertonModel {
                     *z = rng.normal(0.0, 1.0)?;
                 }
 
+                // The last base path in an odd batch also has no mirror.
+                let paired = gen_antithetic && num_paths - all_paths.len() / values_per_path >= 2;
                 let mut jump_data = Vec::new();
                 jump_data
                     .try_reserve_exact(num_steps)
@@ -373,9 +378,15 @@ impl MertonModel {
                 let mut remaining_marks = mark_budget;
                 for _ in 0..num_steps {
                     let u = rng.uniform();
-                    let base_count = poisson_inverse_cdf(lambda_dt, u)?;
-                    let anti_count =
-                        poisson_inverse_cdf(lambda_dt, (1.0 - u).min(1.0 - f64::EPSILON))?;
+                    let base_count = usize::try_from(poisson_quantile(lambda_dt, u)?)
+                        .map_err(|_| storage_error())?;
+                    let anti_count = if paired {
+                        let opposite = (1.0 - u).min(1.0 - f64::EPSILON);
+                        usize::try_from(poisson_quantile(lambda_dt, opposite)?)
+                            .map_err(|_| storage_error())?
+                    } else {
+                        0
+                    };
                     let max_count = base_count.max(anti_count);
                     remaining_marks = remaining_marks
                         .checked_sub(max_count)
@@ -400,7 +411,7 @@ impl MertonModel {
                     (drift_per_step, diffusion),
                     false,
                 )?;
-                if gen_antithetic && all_paths.len() / values_per_path < num_paths {
+                if paired {
                     push_path(
                         &mut all_paths,
                         v0,
@@ -770,10 +781,17 @@ mod tests {
         );
 
         let paths_jd = m_jd.simulate_paths(100, 60, 5.0, 42, false).expect("paths");
-        // NumPy PCG64 and a direct Poisson CDF table put two jumps in
-        // path zero. Compare each terminal level with its log-space control.
+        // NumPy PCG64 and a 60-digit Decimal Poisson CDF table give 2, 1,
+        // 2 jumps for three unpaired paths and 2, 2, 1 for one pair plus
+        // one unpaired path. Log-space controls allow for per-step rounding.
         assert!((paths_gbm.get(0, 60).unwrap() - 109.411_829_901_105_22).abs() < 1e-11);
         assert!((paths_jd.get(0, 60).unwrap() - 134.193_891_960_541_32).abs() < 1e-11);
+        assert!((paths_jd.get(1, 60).unwrap() - 203.255_723_625_442_73).abs() < 1e-11);
+        assert!((paths_jd.get(2, 60).unwrap() - 69.643_439_280_400_02).abs() < 1e-11);
+        let odd = m_jd.simulate_paths(3, 60, 5.0, 42, true).unwrap();
+        assert!((odd.get(0, 60).unwrap() - 134.193_891_960_541_32).abs() < 1e-11);
+        assert!((odd.get(1, 60).unwrap() - 125.774_804_838_817_13).abs() < 1e-11);
+        assert!((odd.get(2, 60).unwrap() - 252.481_646_664_381_3).abs() < 1e-11);
         assert_ne!(paths_gbm.terminal_values(), paths_jd.terminal_values());
     }
 

@@ -28,12 +28,12 @@ use serde_json::{Map, Value};
 #[schemars(deny_unknown_fields)]
 pub struct TableEnvelope {
     /// Number of rows in the table.
-    pub row_count: usize,
+    row_count: usize,
     /// Ordered set of columns.
-    pub columns: Vec<TableColumn>,
+    columns: Vec<TableColumn>,
     /// Table-level metadata for downstream bindings and documentation.
     #[schemars(default)]
-    pub metadata: IndexMap<String, serde_json::Value>,
+    metadata: IndexMap<String, serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -144,6 +144,31 @@ impl TableEnvelope {
             ));
         }
         Ok(())
+    }
+
+    /// Number of rows shared by all validated columns.
+    #[must_use]
+    pub fn get_row_count(&self) -> usize {
+        self.row_count
+    }
+
+    /// Borrow all validated columns in producer order.
+    #[must_use]
+    pub fn get_columns(&self) -> &[TableColumn] {
+        &self.columns
+    }
+
+    /// Borrow the producer's table-level annotations.
+    #[must_use]
+    pub fn get_metadata(&self) -> &IndexMap<String, Value> {
+        &self.metadata
+    }
+
+    /// Consume the envelope to reuse its columns and annotations.
+    /// Rebuild through [Self::new] to validate any changed inputs.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<TableColumn>, IndexMap<String, Value>) {
+        (self.columns, self.metadata)
     }
 
     /// Return whether the table has no rows.
@@ -398,9 +423,17 @@ pub enum TableColumnData {
     /// Nullable boolean column. A missing flag is distinct from `false`.
     NullableBoolean(Vec<Option<bool>>),
     /// Non-null civil calendar date column, encoded as ISO dates in JSON.
-    Date(#[schemars(with = "Vec<crate::wire::DateWire>")] Vec<Date>),
+    Date(
+        #[schemars(with = "Vec<crate::wire::DateWire>")]
+        #[serde(deserialize_with = "crate::wire::DateWire::deserialize_dates")]
+        Vec<Date>,
+    ),
     /// Nullable civil calendar date column, with missing dates represented by `None`.
-    NullableDate(#[schemars(with = "Vec<Option<crate::wire::DateWire>>")] Vec<Option<Date>>),
+    NullableDate(
+        #[schemars(with = "Vec<Option<crate::wire::DateWire>>")]
+        #[serde(deserialize_with = "crate::wire::DateWire::nullable_dates")]
+        Vec<Option<Date>>,
+    ),
 }
 
 impl TableColumnData {

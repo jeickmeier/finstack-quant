@@ -28,11 +28,8 @@ pub(super) struct BalanceEvent {
 
 #[derive(Clone)]
 pub(super) struct AccrualClaim {
-    pub(super) start: Date,
-    pub(super) end: Date,
+    pub(super) accrual: finstack_quant_core::cashflow::CashFlowAccrual,
     pub(super) payment: Date,
-    pub(super) day_count: finstack_quant_core::dates::DayCount,
-    pub(super) day_count_context: DayCountContext<'static>,
     pub(super) amount: f64,
     pub(super) pik: bool,
 }

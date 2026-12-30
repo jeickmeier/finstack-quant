@@ -27,26 +27,25 @@ use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, DiscountCurve, ForwardCurve, HazardCurve,
     NelsonSiegelModel, ParametricCurve,
 };
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::distributions::binomial_pmf_all_into;
 use finstack_quant_core::math::integration::{
     GaussHermiteQuadrature, gauss_legendre_integrate_composite,
 };
-use finstack_quant_core::math::interp::{
-    ExtrapolationPolicy, InterpStyle, Interpolator, LogLinearStrategy,
-};
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle, Interpolator};
 use finstack_quant_core::math::linalg::{
-    cholesky_correlation, ledoit_wolf_shrinkage, validate_covariance_matrix,
+    cholesky_psd, ledoit_wolf_shrinkage, validate_covariance_matrix,
 };
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
 use finstack_quant_core::math::random::SobolRng;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::special_functions::{norm_cdf, standard_normal_inv_cdf};
 use finstack_quant_core::math::stats::{
-    OnlineStats, RealizedVarMethod, correlation, covariance, expected_shortfall, log_returns, mean,
-    mean_var, ols, quantile, realized_variance, realized_variance_ohlc, variance,
+    OhlcParams, OnlineStats, RealizedVarMethod, correlation, covariance, expected_shortfall,
+    log_returns, mean, mean_var, ols, quantile, realized_variance, realized_variance_ohlc,
+    variance,
 };
 use finstack_quant_core::math::summation::neumaier_sum;
-use finstack_quant_core::math::{Compounding, z_spread_discount_factor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
 use finstack_quant_core::parallel::try_map_ordered;
@@ -955,8 +954,7 @@ fn t3_fa7_fa8_market_context_condition_bump_and_canonical_digest() {
                 .expect("bc"),
         );
         let idx = CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.4)
+            .homogeneous(125, 0.4)
             .index_credit_curve(Arc::clone(&hc))
             .base_correlation_curve(Arc::clone(&bc))
             .build()
@@ -1049,7 +1047,7 @@ fn t3_fa7_fa8_market_context_condition_bump_and_canonical_digest() {
 }
 
 #[test]
-fn t3_fa6_fa5_ledoit_wolf_plus_cholesky_correlation_factor_roundtrip() {
+fn t3_fa6_fa5_ledoit_wolf_plus_cholesky_psd_factor_roundtrip() {
     let t = 40_usize;
     let n = 8_usize;
     // NumPy PCG64, seed 1234. Independent Ledoit–Wolf covariance uses a
@@ -1071,7 +1069,7 @@ fn t3_fa6_fa5_ledoit_wolf_plus_cholesky_correlation_factor_roundtrip() {
         assert_close(actual, expected, 1e-16, "shrunk covariance");
     }
     let corr = data.correlation;
-    let factor = cholesky_correlation(&corr, n, 1e-12).expect("fac");
+    let factor = cholesky_psd(&corr, n, 1e-12).expect("fac");
 
     let n_paths = 4_096_usize;
     let mut sobol = SobolRng::new(n, Some(101)).expect("s");
@@ -1106,8 +1104,13 @@ fn t3_fa6_fa6_brent_solver_plus_compounding_and_z_spread_inversion() {
         0.6440364210831414,
     ]
     .into_boxed_slice();
-    let interp = Interpolator::<LogLinearStrategy>::new(knots, dfs, ExtrapolationPolicy::Extend)
-        .expect("interp");
+    let interp = Interpolator::new(
+        InterpStyle::LogLinear,
+        knots,
+        dfs,
+        ExtrapolationPolicy::Extend,
+    )
+    .expect("interp");
 
     // Decimal log-linear factors and semiannual factors with a 125 bp spread.
     // Each inversion targets a quoted discount, independently of the direct call.
@@ -1127,14 +1130,16 @@ fn t3_fa6_fa6_brent_solver_plus_compounding_and_z_spread_inversion() {
         let quote = interp.interp(t).expect("discount");
         assert_close(quote, base, 1e-14, "base discount");
         assert_close(
-            z_spread_discount_factor(quote, t, 0.0125, Compounding::SEMI_ANNUAL).expect("factor"),
+            Compounding::SEMI_ANNUAL
+                .spread_discount_factor(quote, t, 0.0125)
+                .expect("factor"),
             target,
             1e-13,
             "spread discount",
         );
         let solved = solver
             .solve_in_bracket(
-                |z| Ok(z_spread_discount_factor(quote, t, z, Compounding::SEMI_ANNUAL)? - target),
+                |z| Ok(Compounding::SEMI_ANNUAL.spread_discount_factor(quote, t, z)? - target),
                 -0.05,
                 0.20,
             )
@@ -1256,42 +1261,40 @@ fn t3_fa5_fa5_ols_plus_realized_variance_ohlc_volatility_beta() {
     let n = 60;
     let c = &s_close[1..];
 
-    let yz = realized_variance_ohlc(
-        &o,
-        &h,
-        &l,
-        c,
-        Some(RealizedVarMethod::YangZhang),
-        Some(252.0),
-        Some(50.0),
-    )
+    let yz = realized_variance_ohlc(OhlcParams {
+        open: &o,
+        high: &h,
+        low: &l,
+        close: c,
+        method: RealizedVarMethod::YangZhang,
+        annualization_factor: 252.0,
+        previous_close: Some(50.0),
+    })
     .expect("yz")
     .expect("s");
-    let gk = realized_variance_ohlc(
-        &o,
-        &h,
-        &l,
-        c,
-        Some(RealizedVarMethod::GarmanKlass),
-        Some(252.0),
-        None,
-    )
+    let gk = realized_variance_ohlc(OhlcParams {
+        open: &o,
+        high: &h,
+        low: &l,
+        close: c,
+        method: RealizedVarMethod::GarmanKlass,
+        annualization_factor: 252.0,
+        previous_close: None,
+    })
     .expect("gk")
     .expect("s");
-    let c2c = realized_variance_ohlc(
-        &o,
-        &h,
-        &l,
-        c,
-        Some(RealizedVarMethod::CloseToClose),
-        Some(252.0),
-        Some(50.0),
-    )
+    let c2c = realized_variance_ohlc(OhlcParams {
+        open: &o,
+        high: &h,
+        low: &l,
+        close: c,
+        method: RealizedVarMethod::CloseToClose,
+        annualization_factor: 252.0,
+        previous_close: Some(50.0),
+    })
     .expect("c2c")
     .expect("s");
-    let rv_close = realized_variance(&s_close, Some(252.0))
-        .expect("rv")
-        .expect("s");
+    let rv_close = realized_variance(&s_close, 252.0).expect("rv").expect("s");
     assert_close(c2c, rv_close, 1e-13, "c2c ohlc vs realized_variance");
 
     assert_close(c2c, 0.1141091645132707, 1e-13, "close variance");

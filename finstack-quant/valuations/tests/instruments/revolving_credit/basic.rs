@@ -869,3 +869,34 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
             if message.contains("interval must strictly bracket")
     ));
 }
+
+#[test]
+fn subcent_interest_and_commitment_fee_are_cash() {
+    // 90 ACT/360 days at 4% on USD 0.40 earns USD 0.004. The remaining
+    // USD 0.60 earns a 40 bp commitment fee of USD 0.0006. With no
+    // discounting the cash due including principal is USD 0.4046.
+    let start = date!(2025 - 01 - 02);
+    let facility = RevolvingCredit::builder()
+        .id("SMALL".into())
+        .commitment(Money::from((1_i64, Currency::USD)))
+        .drawn(Money::from_decimal_str("0.40", Currency::USD).unwrap())
+        .issue_date(start)
+        .maturity(date!(2025 - 04 - 02))
+        .rate(RateSpec::Fixed { rate: 0.04 })
+        .day_count(DayCount::Act360)
+        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+        .frequency(Tenor::quarterly())
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .fees(RevolvingCreditFees::flat(40.0, 0.0, 0.0).unwrap())
+        .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
+        .discount_curve_id("USD-OIS".into())
+        .recovery_rate(0.0)
+        .build()
+        .unwrap();
+    let market = MarketContext::new()
+        .insert(build_flat_discount_curve(0.0, start, "USD-OIS"))
+        .unwrap();
+    let result = facility.value(&market, start).unwrap();
+    // Absolute USD budget for binary64 conversion and the discounted sum.
+    assert!((result.amount() - 0.4046).abs() < 1e-15);
+}

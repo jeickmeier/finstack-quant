@@ -1,154 +1,121 @@
-//! Integration tests for explainability infrastructure.
+//! Trace budgets, diagnostic admission and restoration.
 
-use finstack_quant_core::explain::{ExplainOpts, ExplanationTrace, TraceEntry};
+use finstack_quant_core::{
+    currency::Currency,
+    explain::{CashflowProjection, ExplainOpts, ExplanationTrace, TraceEntry},
+};
+use serde_json::json;
 
 #[test]
-fn test_explain_opts_default_is_disabled() {
-    let opts = ExplainOpts::default();
-    assert!(!opts.enabled);
-    assert!(opts.max_entries.is_none());
+fn published_trace_and_entry_definitions_are_not_self_references() {
+    let schema = serde_json::to_value(schemars::schema_for!(Vec<ExplanationTrace>)).unwrap();
+    let definitions = &schema["$defs"];
+    let trace = &definitions["ExplanationTrace"];
+    assert_eq!(trace["properties"]["entries"]["type"], "array");
+    assert_eq!(trace["properties"]["max_entries"]["type"], "integer");
+    let entry = &definitions["TraceEntry"];
+    assert!(entry["oneOf"].is_array() || entry["anyOf"].is_array());
 }
 
 #[test]
-fn test_explain_opts_enabled() {
-    let opts = ExplainOpts::enabled();
-    assert!(opts.enabled);
-    assert_eq!(opts.max_entries, Some(1000));
+fn explicit_portable_controls() {
+    assert!(!ExplainOpts::default().enabled);
+    assert_eq!(
+        ExplainOpts::enabled(),
+        ExplainOpts {
+            enabled: true,
+            max_entries: 1000
+        }
+    );
+    for bad in [
+        json!({"enabled":true}),
+        json!({"enabled":true,"max_entries":null}),
+        json!({"enabled":true,"max_entries":4294967296_u64}),
+        json!({"enabled":true,"max_entries":1,"unknown":true}),
+    ] {
+        assert!(serde_json::from_value::<ExplainOpts>(bad).is_err());
+    }
 }
 
 #[test]
-fn test_explanation_trace_size_cap() {
-    let mut trace = ExplanationTrace::new("calibration");
-    let opts = ExplainOpts {
-        enabled: true,
-        max_entries: Some(3),
+fn restored_false_becomes_true_on_omission_and_propagates_after_merge() {
+    let mut child: ExplanationTrace = serde_json::from_value(
+        json!({"type":"child","max_entries":0,"truncated":false,"entries":[]}),
+    )
+    .unwrap();
+    child
+        .push(|| panic!("full traces must not build optional details"))
+        .unwrap();
+    assert!(child.is_truncated());
+    let mut parent = ExplanationTrace::new("calibration", 1).unwrap();
+    parent.merge(&child).unwrap();
+    parent
+        .push(|| TraceEntry::step("first", "first step", Some(json!({"k":"v"}))))
+        .unwrap();
+    parent
+        .push(|| TraceEntry::step("second", "second step", None))
+        .unwrap();
+    let restored: ExplanationTrace =
+        serde_json::from_str(&serde_json::to_string(&parent).unwrap()).unwrap();
+    assert!(restored.is_truncated());
+    assert_eq!(restored.get_entries().len(), 1);
+    assert!(
+        matches!(restored.get_entries()[0].get_step(),Some(("first",_,Some(m))) if m["k"]=="v")
+    );
+}
+
+#[test]
+fn restoration_rejects_overflow_inconsistency_and_invalid_steps() {
+    for wire in [
+        json!({"type":" ","max_entries":0,"truncated":false,"entries":[]}),
+        json!({"type":"pricing","max_entries":0,"truncated":false,"entries":[],"total_entries":1}),
+        json!({"type":"pricing","max_entries":1,"truncated":false,"entries":[],"unknown":true}),
+        json!({"type":"pricing","max_entries":0,"truncated":true,"entries":[{"kind":"computation_step","name":"x","description":"step"}]}),
+        json!({"type":"pricing","max_entries":1,"truncated":false,"entries":[{"kind":"computation_step","name":" ","description":"step"}]}),
+    ] {
+        assert!(serde_json::from_value::<ExplanationTrace>(wire).is_err());
+    }
+}
+
+#[test]
+fn checked_payment_projection_preserves_currency_and_credit_views() {
+    let row = CashflowProjection {
+        date: time::macros::date!(2025 - 01 - 15),
+        cashflow_amount: 50000.,
+        cashflow_currency: Currency::USD,
+        discount_factor: 0.95,
+        pv_amount: 47500.,
+        pv_currency: Currency::USD,
+        curve_id: "USD_GOVT".into(),
+        survival_probability: Some(0.99),
     };
-
-    // Add more entries than the cap
-    for i in 0..10 {
-        trace.push(
-            TraceEntry::ComputationStep {
-                name: format!("step_{i}"),
-                description: "step".to_string(),
-                metadata: None,
-            },
-            opts.max_entries,
+    let entry = TraceEntry::cashflow_pv(row.clone()).unwrap();
+    let wire = serde_json::to_value(&entry).unwrap();
+    assert_eq!(wire["kind"], "cashflow_pv");
+    assert_eq!(wire["date"], "2025-01-15");
+    let restored: TraceEntry = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(restored.get_cashflow().unwrap().pv_amount, 47500.);
+    for (field, bad) in [
+        ("date", json!("2025-02-30")),
+        ("cashflow_currency", json!("invalid")),
+        ("pv_currency", json!("invalid")),
+        ("discount_factor", json!(0.)),
+        ("cashflow_amount", json!(null)),
+        ("curve_id", json!(" ")),
+        ("survival_probability", json!(1.01)),
+    ] {
+        let mut invalid = wire.clone();
+        invalid[field] = bad;
+        assert!(
+            serde_json::from_value::<TraceEntry>(invalid).is_err(),
+            "{field}"
         );
     }
-
-    // Should be capped at 3 entries
-    assert_eq!(trace.entries.len(), 3);
-    assert!(trace.is_truncated());
-}
-
-#[test]
-fn test_explanation_trace_serialization() {
-    let mut trace = ExplanationTrace::new("pricing");
-    trace.push(
-        TraceEntry::CashflowPV {
-            date: time::macros::date!(2025 - 01 - 15),
-            cashflow_amount: 50000.0,
-            cashflow_currency: "USD".to_string(),
-            discount_factor: 0.95,
-            pv_amount: 47500.0,
-            pv_currency: "USD".to_string(),
-            curve_id: "USD_GOVT".to_string(),
-            survival_probability: None,
-        },
-        None,
+    assert!(
+        TraceEntry::cashflow_pv(CashflowProjection {
+            pv_amount: f64::NAN,
+            ..row
+        })
+        .is_err()
     );
-
-    // Serialize to JSON
-    let json = serde_json::to_string_pretty(&trace).expect("Failed to serialize");
-
-    // Verify structure
-    assert!(json.contains("\"type\": \"pricing\""));
-    assert!(json.contains("\"kind\": \"cashflow_pv\""));
-    assert!(json.contains("USD_GOVT"));
-
-    // Roundtrip test
-    let deserialized: ExplanationTrace =
-        serde_json::from_str(&json).expect("Failed to deserialize");
-    assert_eq!(deserialized.trace_type, "pricing");
-    assert_eq!(deserialized.entries.len(), 1);
-}
-
-#[test]
-fn test_computation_step_extensibility() {
-    let mut trace = ExplanationTrace::new("custom");
-    trace.push(
-        TraceEntry::ComputationStep {
-            name: "Risk Calculation".to_string(),
-            description: "Computing DV01 via bump and revalue".to_string(),
-            metadata: Some(serde_json::json!({
-                "bump_size_bp": 1.0,
-                "parallel_shift": true
-            })),
-        },
-        None,
-    );
-
-    assert_eq!(trace.entries.len(), 1);
-    let json = serde_json::to_string_pretty(&trace).expect("Failed to serialize");
-    assert!(json.contains("Risk Calculation"));
-    assert!(json.contains("bump_size_bp"));
-}
-
-#[cfg(test)]
-mod property_tests {
-    use super::*;
-
-    #[test]
-    fn property_trace_entries_never_exceed_max() {
-        let max = 5;
-        let opts = ExplainOpts {
-            enabled: true,
-            max_entries: Some(max),
-        };
-        let mut trace = ExplanationTrace::new("test");
-
-        // Try to add many entries
-        for i in 0..100 {
-            trace.push(
-                TraceEntry::ComputationStep {
-                    name: format!("step_{i}"),
-                    description: "step".to_string(),
-                    metadata: None,
-                },
-                opts.max_entries,
-            );
-        }
-
-        // Should never exceed max
-        assert!(trace.entries.len() <= max);
-        assert!(trace.is_truncated());
-    }
-}
-
-#[test]
-fn regression_restored_trace_marks_every_refusal() {
-    for flag in [None, Some(false), Some(true)] {
-        for cap in [None, Some(0), Some(1)] {
-            let mut original = ExplanationTrace::new("pricing");
-            original.truncated = flag;
-            let mut trace: ExplanationTrace =
-                serde_json::from_value(serde_json::to_value(original).unwrap()).unwrap();
-            let step = TraceEntry::ComputationStep {
-                name: "step".into(),
-                description: "step".into(),
-                metadata: None,
-            };
-            trace.push(step.clone(), cap);
-            assert_eq!(
-                trace.truncated,
-                if cap == Some(0) { Some(true) } else { flag }
-            );
-            trace.push(step, cap);
-            assert_eq!(
-                trace.truncated,
-                if cap.is_some() { Some(true) } else { flag }
-            );
-            assert_eq!(trace.entries.len(), cap.unwrap_or(2));
-        }
-    }
 }

@@ -5,13 +5,13 @@
   "description": "Collateral-pool statistics: WAC, spread, maturity, diversity and concentration.",
   "examples": [
     {
-      "defaulted_balance_pct": 0.0,
+      "defaulted_balance_pct": -0.0,
       "diversity_score": null,
       "num_industries": 0,
       "num_obligors": 0,
-      "undrawn_commitment": 0.0,
+      "undrawn_commitment": -0.0,
       "wac": 0.07,
-      "weighted_avg_maturity": 10.0082191781,
+      "weighted_avg_maturity": 10.008219178082191,
       "weighted_avg_spread_bp": null
     }
   ],

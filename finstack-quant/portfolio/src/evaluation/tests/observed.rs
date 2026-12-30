@@ -87,14 +87,11 @@ impl Instrument for ObservedEquity {
         } else {
             self.metric_calls.fetch_add(1, Ordering::SeqCst);
         }
-        if options.config.as_ref().is_some_and(|config| {
-            config
-                .rounding
-                .output_scale
-                .get_overrides()
-                .get(&Currency::USD)
-                == Some(&4)
-        }) {
+        if options
+            .config
+            .as_ref()
+            .is_some_and(|config| config.output_scale_overrides().get(&Currency::USD) == Some(&4))
+        {
             self.configured_calls.fetch_add(1, Ordering::SeqCst);
         }
         self.equity

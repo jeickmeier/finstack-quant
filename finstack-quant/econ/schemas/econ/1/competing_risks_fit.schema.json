@@ -54,10 +54,10 @@
       ],
       "coefficients": [
         [
-          -0.916290731874
+          -0.916290731874155
         ],
         [
-          -0.916290731874
+          -0.916290731874155
         ]
       ],
       "counts": [
@@ -67,7 +67,7 @@
       ],
       "duration": false,
       "iterations": 0,
-      "log_likelihood": -8.95524291162,
+      "log_likelihood": -8.95524291161569,
       "maturity_age": null,
       "names": [],
       "population": "facility",

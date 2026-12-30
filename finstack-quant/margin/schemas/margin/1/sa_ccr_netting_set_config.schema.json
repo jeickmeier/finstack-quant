@@ -1,5 +1,10 @@
 {
   "$defs": {
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
     "NettingSetId": {
       "description": "Identifies a margin netting set.\n\nInstruments in the same netting set can offset each other for margin\ncalculation purposes. The netting set is typically defined by the\nCSA agreement (bilateral) or by CCP membership (cleared) — these two\nshapes are mutually exclusive, so the type encodes them as enum\nvariants rather than as a struct with two `Option<String>` fields\nthat could in principle both be set or both be unset.",
       "oneOf": [
@@ -71,7 +76,7 @@
   ],
   "properties": {
     "as_of": {
-      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "$ref": "#/$defs/DateWire",
       "description": "Valuation date used for forward-start and remaining-maturity calculations."
     },
     "collateral": {

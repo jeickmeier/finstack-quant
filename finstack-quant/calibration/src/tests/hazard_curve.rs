@@ -220,6 +220,7 @@ fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() 
     mismatched_risk[0].pillar_time = 1.25;
     let mismatched_recipe =
         finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe::new(
+            recipe.execution().clone(),
             recipe.hazard_params().clone(),
             mismatched_cal,
             mismatched_risk,
@@ -250,6 +251,7 @@ fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() 
     }
     let tampered_recipe =
         finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe::new(
+            recipe.execution().clone(),
             recipe.hazard_params().clone(),
             tampered_cal,
             tampered_risk,
@@ -301,6 +303,7 @@ fn hazard_recipe_act360_credit_act365f_discount_replays_and_rejects_tampering() 
     .expect("serialize malformed upfront risk quote");
     let upfront_error =
         finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe::new(
+            recipe.execution().clone(),
             recipe.hazard_params().clone(),
             recipe.calibration_inputs().to_vec(),
             upfront_risk,

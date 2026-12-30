@@ -174,3 +174,35 @@ fn from_discount_curve_preserves_transform_bump_and_condition() {
         );
     }
 }
+
+#[test]
+fn projection_uses_contract_accrual_with_signed_growth_and_shocks() {
+    // CORE-MARKET-02 and 03, offline rational and Decimal references.
+    // Relative growth from 1 to 80/81 over 90 days gives 5% on ACT/360.
+    // 100/99 gives -4%. The projection axis is ACT/365F in both cases.
+    let start = test_date();
+    let end = start + time::Duration::days(90);
+    for (factor, expected) in [(0.9876543209876543, 0.05), (1.0101010101010102, -0.04)] {
+        let curve = ForwardCurve::builder("USD-SOFR-3M")
+            .base_date(start)
+            .day_count(DayCount::Act365F)
+            .index_tenor(Tenor::quarterly())
+            .knots([
+                (0.0, 1.0),
+                (0.2465753424657534, factor),
+                (1.0, 0.9523809523809523),
+            ])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Error)
+            .build()
+            .unwrap();
+        let rate = curve.rate_between_dates(start, end, 0.25).unwrap();
+        assert!((rate - expected).abs() < 1e-15, "{rate}");
+        let shocked = curve.apply_bump(BumpSpec::parallel_bp(1.0)).unwrap();
+        let restored: ForwardCurve =
+            serde_json::from_str(&serde_json::to_string(&shocked).unwrap()).unwrap();
+        assert_eq!(restored.index_tenor(), Some(Tenor::quarterly()));
+        // One-year gross projection 1.05, scaled by exp(0.0001).
+        assert!((restored.rate_between(0.0, 1.0, 1.0).unwrap() - 0.050105005250175).abs() < 1e-15);
+    }
+}

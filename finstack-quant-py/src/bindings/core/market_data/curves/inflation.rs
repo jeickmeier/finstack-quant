@@ -3,14 +3,14 @@
 use crate::bindings::dataframe_utils::real;
 use std::sync::Arc;
 
+use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::market_data::term_structures::InflationCurve;
-use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use pyo3::prelude::*;
 
 use super::helpers::{
     CurveOptions, InterpolatedCurveOptions, TimePoint, extract_knots, extract_time_point,
 };
-use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
+use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
 use crate::bindings::macros::{
@@ -38,29 +38,36 @@ impl PyInflationCurve {
 
 #[pymethods]
 impl PyInflationCurve {
+    #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.get_series")]
+    fn get_series<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, self.inner.get_series())
+    }
+
     #[doc = pydoc!("finstack_quant.core.market_data._curves.inflation", "InflationCurve.from_dates")]
     #[staticmethod]
-    #[pyo3(signature = (id, base_date, points, *, day_count, interp, extrapolation, calendar_id=None))]
+    #[pyo3(
+        signature = (id, base_date, points, **options),
+        text_signature = "(id, base_date, points, *, series, day_count, interp, extrapolation, calendar_id=None)"
+    )]
     fn from_dates(
         id: &str,
         base_date: &Bound<'_, PyAny>,
         points: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
-        day_count: &Bound<'_, PyAny>,
-        interp: &str,
-        extrapolation: &str,
-        calendar_id: Option<&str>,
+        options: Option<&Bound<'_, pyo3::types::PyDict>>,
     ) -> PyResult<Self> {
+        let options = CurveOptions::new("InflationCurve.from_dates", options)?;
+        let series = options.required("series", |obj| py_to_serde(obj.py(), obj, "series"))?;
+        let source = InterpolatedCurveOptions::extract(&options)?;
+        options.finish()?;
         let points = dated_values_from_py(&points)?;
         InflationCurve::from_dates(
-            id,
+            (id, series),
             py_to_date(base_date)?,
             &points,
-            extract_day_count(day_count)?,
-            interp.parse::<InterpStyle>().map_err(core_to_py)?,
-            extrapolation
-                .parse::<ExtrapolationPolicy>()
-                .map_err(core_to_py)?,
-            calendar_id,
+            source.day_count,
+            source.interp,
+            source.extrapolation,
+            source.calendar_id.as_deref(),
         )
         .map(|curve| Self::from_inner(Arc::new(curve)))
         .map_err(core_to_py)
@@ -70,7 +77,7 @@ impl PyInflationCurve {
     #[new]
     #[pyo3(
         signature = (id, base_date, knots, **options),
-        text_signature = "(id, base_date, knots, *, day_count, interp, extrapolation, calendar_id=None)"
+        text_signature = "(id, base_date, knots, *, series, day_count, interp, extrapolation, calendar_id=None)"
     )]
     fn new(
         id: &str,
@@ -79,9 +86,11 @@ impl PyInflationCurve {
         options: Option<&Bound<'_, pyo3::types::PyDict>>,
     ) -> PyResult<Self> {
         let options = CurveOptions::new("InflationCurve", options)?;
+        let series = options.required("series", |obj| py_to_serde(obj.py(), obj, "series"))?;
         let source = InterpolatedCurveOptions::extract(&options)?;
         options.finish()?;
         InflationCurve::builder(id)
+            .series(series)
             .base_date(py_to_date(base_date)?)
             .knots(extract_knots(knots)?)
             .day_count(source.day_count)

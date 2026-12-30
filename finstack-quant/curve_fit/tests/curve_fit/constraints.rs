@@ -1531,7 +1531,7 @@ fn the_diagnostic_table_views_agree_with_the_struct() {
     };
 
     let cohorts = diagnostics.get_cohort_rows().expect("cohort rows");
-    assert_eq!(cohorts.row_count, diagnostics.cohorts.len());
+    assert_eq!(cohorts.get_row_count(), diagnostics.cohorts.len());
     assert_eq!(text(&cohorts, "cohort"), some(&RATINGS));
     assert_eq!(text(&cohorts, "status"), some(&["converged"; 3]));
     assert_eq!(text(&cohorts, "check"), vec![None; 3]);
@@ -1576,7 +1576,7 @@ fn the_diagnostic_table_views_agree_with_the_struct() {
     };
     let grid = diagnostics.get_constraint_grid_rows().expect("grid rows");
     let enforced_rows = &diagnostics.constraints[1].rows;
-    assert_eq!(grid.row_count, enforced_rows.len());
+    assert_eq!(grid.get_row_count(), enforced_rows.len());
     assert_eq!(
         number(&grid, "slack"),
         enforced_rows.iter().map(|r| r.slack).collect::<Vec<_>>()

@@ -237,7 +237,7 @@ fn metrics_based_attributes_forward_curve_basis_move() {
     // Expected: forward DV01s × +10bp; discount contributes 0.
     let expected_rates = -6_000.0;
 
-    let meta = results_meta(&FinstackConfig::default());
+    let meta = results_meta();
     let p0 = 1_000_000.0;
     let val_t0 = ValuationResult::stamped_with_meta(
         "BASIS-SWAP",

@@ -5,7 +5,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::random::{Pcg64Rng, path_stream};
 use finstack_quant_core::math::stats::{self, exact};
-use finstack_quant_core::math::{Compounding, MAX_WORKSPACE_BYTES, z_spread_discount_factor};
+use finstack_quant_core::math::{Compounding, MAX_WORKSPACE_BYTES};
 use finstack_quant_core::money::Money;
 use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType};
 use finstack_quant_models::credit::{
@@ -623,7 +623,7 @@ impl MertonMcEngine {
             config.steps_per_year,
             coupon_schedule.iter().map(|row| row.0),
         )?;
-        let total_steps = grid.num_steps();
+        let total_steps = grid.get_num_steps();
         let mut recorder = if let Some((request, currency)) = run.capture {
             request.storage_bytes(leg_count, total_steps, 3, false)?;
             let mut rec = PathRecorder::new(
@@ -659,7 +659,7 @@ impl MertonMcEngine {
         };
         let layout = recorder
             .as_ref()
-            .map(|r| MertonLayout::new(r.request(), terms, config, grid.times().len()));
+            .map(|r| MertonLayout::new(r.request(), terms, config, grid.get_times().len()));
         let first_passage = matches!(barrier_type, MertonBarrierType::FirstPassage { .. });
         let bridge_active = first_passage
             && matches!(config.barrier_crossing, BarrierCrossing::BrownianBridge)
@@ -674,7 +674,7 @@ impl MertonMcEngine {
         // The retained outcomes coexist with path PVs, common knots and
         // barriers, and at most MAX_LOGICAL_WORKERS draw buffers so the
         // budget and peak transient memory do not depend on host core count.
-        let shared = grid.times().len() * (1 + usize::from(first_passage))
+        let shared = grid.get_times().len() * (1 + usize::from(first_passage))
             + total_steps
             + 2 * dfs_ref.map_or(0, <[_]>::len);
         let per_worker = total_steps + bridge_draws + toggle_draws + nested_grid_values;
@@ -696,7 +696,7 @@ impl MertonMcEngine {
         // per path. Empty for `Terminal`, which uses the flat `debt_barrier`.
         let first_passage_barriers: Vec<f64> = match barrier_type {
             MertonBarrierType::FirstPassage { .. } => grid
-                .times()
+                .get_times()
                 .iter()
                 .map(|&t| debt_barrier * (barrier_growth_rate * t).exp())
                 .collect(),
@@ -999,8 +999,8 @@ impl MertonMcEngine {
             return Ok(leg);
         }
         for (step, &normal_draw) in normals.iter().enumerate() {
-            let t = env.grid.time(step + 1);
-            let dt = env.grid.dt(step);
+            let t = env.grid.get_time(step + 1)?;
+            let dt = env.grid.get_dt(step)?;
             let z = normal_draw * sign;
             let v_prev = v;
             let barrier_prev = if env.first_passage {
@@ -1427,7 +1427,7 @@ impl MertonMcEngine {
         let pv_at = |s: f64| -> Result<f64> {
             let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
             for &(t, df, amount) in &reference.payments {
-                pv.add(amount * z_spread_discount_factor(df, t, s, terms.quote_compounding)?)?;
+                pv.add(amount * terms.quote_compounding.spread_discount_factor(df, t, s)?)?;
             }
             pv.get_total()
         };

@@ -64,7 +64,8 @@ pub(super) fn bump_forward_curve(
     }
     let cfg = replay_config(calibration)?;
     let unbumped = rebootstrap_forward_curve(quotes.clone(), &params, source_context, &cfg)?;
-    verify_replayed_bindings(calibration, required_forward_rate_calibration(&unbumped)?)?;
+    let reconstructed = required_forward_rate_calibration(&unbumped)?;
+    verify_replayed_bindings(calibration, reconstructed)?;
     let tolerance = cfg.forward_curve.validation_tolerance;
     for &time in curve.knots().iter().chain(unbumped.knots()) {
         verify_source_factor(
@@ -75,6 +76,13 @@ pub(super) fn bump_forward_curve(
             tolerance,
         )?;
     }
+    crate::targets::curve_record::verify(
+        curve,
+        &original_execution(calibration)?.outcome,
+        &original_execution(reconstructed)?.outcome.dependencies,
+        cfg.forward_curve.validation_tolerance,
+        "forward",
+    )?;
     let quotes = shock_rate_quotes(
         curve.id(),
         quotes,

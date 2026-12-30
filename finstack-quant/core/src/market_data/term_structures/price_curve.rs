@@ -45,7 +45,7 @@ use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
 use crate::{
     dates::{Date, DayCount},
     error::InputError,
-    math::interp::Interp,
+    math::interp::Interpolator,
     types::CurveId,
 };
 
@@ -125,7 +125,7 @@ pub struct PriceCurve {
     /// Resolved business-day calendar when required by the clock.
     calendar: Option<CurveCalendar>,
     /// Underlying interpolator.
-    interp: Interp,
+    interp: Interpolator,
 }
 
 /// Raw serializable state of PriceCurve.
@@ -136,6 +136,7 @@ struct RawPriceCurve {
     pub id: String,
     /// Base date
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub base: Date,
     /// Day count convention
     pub day_count: DayCount,
@@ -740,7 +741,7 @@ impl PriceCurve {
                 "Discount-factor forward interpolation does not apply to price levels".to_string(),
             ));
         }
-        let interp = style.build_enum(knots, prices, extrapolation)?;
+        let interp = Interpolator::new(style, knots, prices, extrapolation)?;
 
         Ok(PriceCurve {
             id,

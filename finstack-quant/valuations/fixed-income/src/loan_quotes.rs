@@ -31,7 +31,6 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::growth;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_core::math::z_spread_discount_factor;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::metrics::returns::{YieldBasis, xirr_on_basis};
 
@@ -142,11 +141,9 @@ pub fn pv_with_discount_margin(
         if *date <= settlement {
             continue;
         }
-        let t = disc
-            .day_count()
-            .year_fraction(settlement, *date, DayCountContext::default())?;
+        let t = disc.time_between_dates(settlement, *date)?;
         let df = disc.df_between_dates(settlement, *date)?;
-        let df_dm = z_spread_discount_factor(df, t, dm, compounding)?;
+        let df_dm = compounding.spread_discount_factor(df, t, dm)?;
         pv.add(amount * df_dm)?;
     }
     pv.get_total()
@@ -742,6 +739,27 @@ mod tests {
     use super::*;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use time::macros::date;
+
+    #[test]
+    fn compounding_margin_keeps_nonadditive_source_time_after_roll() {
+        let settlement = date!(2025 - 01 - 30);
+        let curve = DiscountCurve::flat("USD-OIS", date!(2025 - 01 - 29), 0.0, DayCount::Thirty360)
+            .unwrap()
+            .condition(settlement)
+            .unwrap();
+        // Jan 29 source sees one day from Jan 30 to Jan 31 even though
+        // resetting the origin to Jan 30 would collapse the interval.
+        // Offline 100-digit Decimal, 1,000 paid at a 1% semiannual margin.
+        let pv = pv_with_discount_margin(
+            &[(date!(2025 - 01 - 31), 1_000.0)],
+            settlement,
+            &curve,
+            finstack_quant_core::math::Compounding::SEMI_ANNUAL,
+            0.01,
+        )
+        .unwrap();
+        assert!((pv - 999.9722918199285).abs() < 5e-13);
+    }
 
     /// A repricing failure surfaces as that error, not as a solver failure.
     #[test]

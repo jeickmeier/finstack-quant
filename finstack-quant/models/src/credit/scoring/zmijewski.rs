@@ -11,7 +11,7 @@
 //! of Financial Distress Prediction Models." *Journal of Accounting Research*,
 //! 22, 59-82. `docs/REFERENCES.md#zmijewski-1984`
 
-use finstack_quant_core::math::special_functions::norm_cdf_unchecked;
+use finstack_quant_core::math::special_functions::norm_cdf;
 
 use super::types::{ScoringResult, ScoringZone};
 use finstack_quant_core::Result;
@@ -83,7 +83,7 @@ pub fn zmijewski_score(input: &ZmijewskiInput) -> Result<ScoringResult> {
 
     // Probit transform: PD = Phi(Y)
     crate::credit::input::check_finite("probit score", y)?;
-    let implied_pd = norm_cdf_unchecked(y);
+    let implied_pd = norm_cdf(y)?;
 
     let zone = if implied_pd < 0.10 {
         ScoringZone::Safe

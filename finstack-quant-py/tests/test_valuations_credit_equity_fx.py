@@ -731,7 +731,7 @@ class TestEquityOption:
             config=config,
             metric_pricing_overrides={"theta_period": {"count": 1, "unit": "months"}},
         )
-        assert extras.config.output_scale("USD") == 0
+        assert extras.config.get_output_scale("USD") == 0
 
         theta = price_instrument(option, market, "2024-01-15", metrics=["theta"], extras=extras)["theta"]
         greeks = standard_option_greeks(option, market, "2024-01-15", extras=extras)
@@ -1035,6 +1035,9 @@ def test_plain_spec_wire_methods_preserve_bytes_errors_and_pickle(kind: str) -> 
     assert pickle.loads(pickle.dumps(value)).to_json() == wire  # noqa: S301
     with pytest.raises(ValueError, match=f"invalid {cls.__name__} JSON") as error:
         cls.from_json("{")
-    assert str(error.value) == f"invalid {cls.__name__} JSON: EOF while parsing an object at line 1 column 1"
+    assert str(error.value) == (
+        f"Validation error: invalid {cls.__name__} JSON: JSON parse error at line 1, column 1: "
+        "EOF while parsing an object at line 1 column 1"
+    )
     if kind == "call_put":
         assert wire == '{"calls":[],"puts":[]}'

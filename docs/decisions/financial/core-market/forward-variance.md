@@ -1,8 +1,8 @@
 # CORE-MARKET-17: Explicit forward-variance sources and qualified model consumption
 
 - Decision status: **Accepted — complete forward-variance source/consumer package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted admission, clock, checked-query and consumer reconciliation is unimplemented.
-- Validation status: **Primary/source evidence and independent source/numerical, model/measure and consumer/host reviews inspected; standalone rational/high-precision/normal-price examples executed 2026-11-08; production qualification pending.** Existing tests were inspected or located, not executed. Examples do not certify rough-model simulation, calibration or arbitrage freedom.
+- Implementation status: **Reviewed 2026-12-30**. Rough Bergomi checks use grid times on the original variance clock and distinguish variance from its square root. [Implementation and checks](../../../../finstack-quant/models/src/monte_carlo/discretization/tests/rough_bergomi.rs).
+- Validation status at the November audit: **Primary/source evidence and independent source/numerical, model/measure and consumer/host reviews inspected; standalone rational/high-precision/normal-price examples executed 2026-11-08.** Existing tests were inspected or located, not executed. Examples do not certify rough-model simulation, calibration or arbitrage freedom.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -44,8 +44,7 @@ breaks integrate those areas exactly.
 ## Accepted decision: nonnegative variance sources and explicit model-time semantics
 
 Accepted on **2026-11-08** after independent source/numerical, model/measure
-and consumer/host reviews. Runtime/caller/host reconciliation and independent
-financial qualification remain pending.
+and consumer/host reviews.
 
 1. **Own variance-rate meaning at the actual financial boundary.** Interpret
    xi_0(t)=E^Q[V_t|F_0] under the consuming model's declared underlying variance
@@ -259,9 +258,9 @@ and interval identities do not establish these results.
 Owning [core source and tests](../../../../finstack-quant/core/src/market_data/term_structures/forward_variance.rs),
 [rough Bergomi process](../../../../finstack-quant/models/src/monte_carlo/process/rough_bergomi.rs)
 and [stepper](../../../../finstack-quant/models/src/monte_carlo/discretization/rough_bergomi.rs),
-[Cheyette process](../../../../finstack-quant/models/src/monte_carlo/process/cheyette_rough.rs)
+[Cheyette process](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/monte_carlo/process/cheyette_rough.rs)
 and [stepper](../../../../finstack-quant/models/src/monte_carlo/discretization/cheyette_rough.rs),
-[simulation specs/dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate.rs)
+[simulation specs/dispatch](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/monte_carlo/simulate.rs)
 and [equity strip/adapter](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/rough_bergomi_mc.rs)
 were inspected. Existing source boundary/serde, model martingale/limit and proxy
 strip tests were inspected or located, not executed. Existing host owners are
@@ -280,8 +279,3 @@ source/clock/consumer boundaries are this record's architectural choices.
 Expected-variance calibration, direct variance-swap inputs, explicit sigma/variance
 conversion, alternative interpolation and dynamic conditioning retain their
 financial owners rather than becoming hidden source repairs/defaults.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification remain pending and are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

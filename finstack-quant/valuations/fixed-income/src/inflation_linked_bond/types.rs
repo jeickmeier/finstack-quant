@@ -192,6 +192,8 @@ pub struct InflationLinkedBond {
     pub discount_curve_id: CurveId,
     /// Inflation index identifier
     pub inflation_index_id: CurveId,
+    /// Contractual monthly publication, index base, seasonal basis, currency and release version.
+    pub inflation_series: finstack_quant_core::market_data::scalars::InflationSeries,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -243,6 +245,12 @@ impl InflationLinkedBond {
 
     /// Validate the linker contract, schedule, and market-data identifiers.
     pub fn validate(&self) -> Result<()> {
+        self.inflation_series.validate()?;
+        if self.inflation_series.currency != self.notional.currency() {
+            return Err(finstack_quant_core::Error::Validation(
+                "inflation series currency differs from the contract notional".into(),
+            ));
+        }
         let context = format!("Inflation-linked bond '{}'", self.id.as_str());
         if !self.notional.amount().is_finite() || self.notional.amount() <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -341,6 +349,13 @@ impl InflationLinkedBond {
             calendar_id: None,
             discount_curve_id: CurveId::new("USD-OIS"),
             inflation_index_id: CurveId::new("US-CPI"),
+            inflation_series: finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -660,11 +675,12 @@ impl InflationLinkedBond {
     ///
     /// * `nominal_bond_yield` — yield of the comparable nominal bond, quoted in
     ///   **effective-annual (annually-compounded)** convention.
-    ///   When calling from `BreakevenInflationCalculator`, this comes from
-    ///   `disc_curve.zero_rate(t, Compounding::Periodic(std::num::NonZeroU32::MIN))`.
+    /// * `as_of` — Date of both quotes, strictly before economic maturity.
     ///
-    /// This is more accurate than the simplified approximation (`nominal - real`)
-    /// at higher inflation levels where the cross-term becomes significant.
+    /// # Errors
+    ///
+    /// Rejects invalid yields, missing quotes, nonpositive remaining horizons,
+    /// fractional Street compounding frequencies and unrepresentable results.
     pub fn breakeven_inflation(
         &self,
         nominal_bond_yield: f64,
@@ -673,48 +689,40 @@ impl InflationLinkedBond {
         use finstack_quant_core::math::Compounding;
         use std::num::NonZeroU32;
 
+        let t = self.years_to_maturity(as_of)?;
+        if t <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "breakeven inflation requires a positive remaining horizon".into(),
+            ));
+        }
+        // Street yield is quoted per regular coupon period. It admits a
+        // periodic annualization only for a whole number of periods per year.
+        let periods = self
+            .frequency
+            .months()
+            .filter(|&months| 12_u32.is_multiple_of(months))
+            .and_then(|months| NonZeroU32::new(12 / months))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "breakeven inflation requires integral Street periods per year".into(),
+                )
+            })?;
+        let nominal =
+            Compounding::ANNUAL.convert_rate(nominal_bond_yield, t, &Compounding::Continuous)?;
         let clean_price = self.quoted_clean_price_pct("Breakeven inflation")?;
         let real_yield_street = self.real_yield(clean_price, as_of)?;
-
-        // Convert the Street-compounded (periodic, aligned with coupon frequency)
-        // real yield to effective-annual compounding so both legs of the Fisher
-        // identity use the same basis.
-        //
-        // Street convention: DF = (1 + y/f)^(-f*t), so
-        //   r_annual = (1 + y/f)^f − 1  (for t = 1, or equivalently via DF round-trip).
-        //
-        // We use Compounding::convert_rate which goes through the DF:
-        //   df = (1 + y/f)^(-f*t)  then  r_ann = df^(-1/t) - 1
-        //
-        // For annual frequency, Periodic(1) == Annual, so no correction is applied.
-        let t = self.years_to_maturity(as_of)?.max(1e-6); // guard against zero / expired bond
-
-        let n_f = self.frequency.payments_per_year()?.max(1.0);
-        // ILB coupon frequencies are always an integer number of periods per
-        // year (annual/semi-annual/quarterly/monthly); a non-integer here would
-        // mean an unsupported tenor whose compounding cannot be expressed as
-        // `Compounding::Periodic(n)`.
-        debug_assert!(
-            (n_f.fract()).abs() < 1e-9,
-            "non-integer coupon frequency {n_f} per year is unsupported for breakeven compounding"
-        );
-        let n_u32 = n_f.round() as u32;
-        let real_compounding = NonZeroU32::new(n_u32)
-            .map(Compounding::Periodic)
-            .unwrap_or(Compounding::Periodic(std::num::NonZeroU32::MIN));
-        let real_yield_annual = real_compounding.convert_rate(
+        let real = Compounding::Periodic(periods).convert_rate(
             real_yield_street,
             t,
-            &Compounding::Periodic(std::num::NonZeroU32::MIN),
+            &Compounding::Continuous,
         )?;
-
-        // Both yields are now effective-annual. Apply the exact Fisher identity.
-        // Guard against division by zero for extreme negative real yields.
-        let denominator = 1.0 + real_yield_annual;
-        if denominator <= 0.0 {
-            return Err(finstack_quant_core::InputError::NonPositiveValue.into());
+        let breakeven = finstack_quant_core::math::elementary::expm1(nominal - real);
+        if !breakeven.is_finite() || breakeven <= -1.0 {
+            return Err(finstack_quant_core::Error::Computation(
+                "breakeven inflation outside representable range".into(),
+            ));
         }
-        Ok((1.0 + nominal_bond_yield) / denominator - 1.0)
+        Ok(breakeven)
     }
 
     /// Calculate inflation-adjusted duration (Real Duration)

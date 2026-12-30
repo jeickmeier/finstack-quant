@@ -110,6 +110,7 @@ mod tests {
             .build()
             .expect("discount curve");
         let inflation = InflationCurve::builder("US-CPI")
+            .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -221,6 +222,7 @@ mod tests {
         );
 
         let projected_curve = InflationCurve::builder("US-CPI")
+            .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)

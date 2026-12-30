@@ -1,18 +1,18 @@
 //! Symmetric eigendecomposition, Cholesky decomposition/solve, and triangular matrix helpers.
 
 use super::errors::{
-    CholeskyError, CorrelationError, DIAGONAL_TOLERANCE, SINGULAR_THRESHOLD, SYMMETRY_TOLERANCE,
-    check_square_finite, check_symmetric, square_len, square_len_label,
+    CholeskyError, CorrelationError, check_square_finite, check_symmetric, checked_scale,
+    square_len, square_len_label, zeros,
 };
-use super::factor::{CorrelationFactor, factor_with_tolerances};
-use crate::Result;
-
-/// Fixed total QR-iteration budget for symmetric eigendecomposition.
-const MAX_EIGEN_ITERATIONS: usize = 1000;
+use super::factor::{PsdFactor, cholesky_psd};
+use crate::{
+    Result,
+    math::summation::{scaled_dot, scaled_dot_pairs},
+};
 
 /// Symmetric eigendecomposition of an `n × n` matrix stored row-major.
 ///
-/// Returns `(eigenvalues, eigenvectors)` where `eigenvectors[i * n + k]` is
+/// Returns ascending signed `(eigenvalues, eigenvectors)` where `eigenvectors[i * n + k]` is
 /// the `i`-th component of the `k`-th eigenvector — i.e. column-major in the
 /// eigenvector index, matching the convention used by
 /// [`apply_lower_triangular`] and by most linear-algebra references.
@@ -29,9 +29,8 @@ const MAX_EIGEN_ITERATIONS: usize = 1000;
 ///
 /// Returns [`CholeskyError::DimensionMismatch`] if `matrix.len() != n * n`,
 /// [`CholeskyError::NonFiniteInput`] if `matrix` contains NaN or infinity, or
-/// [`CholeskyError::NotSymmetric`] if `matrix` violates symmetry beyond
-/// relative tolerance. Returns [`CholeskyError::EigenDecompositionFailed`] if
-/// the decomposition exceeds 1,000 total QR iterations or any eigenvalue or
+/// [`CholeskyError::NotSymmetric`] if `matrix` is asymmetric. Returns [`CholeskyError::EigenDecompositionFailed`] if
+/// the decomposition exceeds the requested QR iterations or any eigenvalue or
 /// eigenvector entry is non-finite. Unrepresentable eigenvalues are errors,
 /// even when all matrix entries are finite.
 ///
@@ -42,7 +41,7 @@ const MAX_EIGEN_ITERATIONS: usize = 1000;
 ///
 /// // Diagonal matrix: eigenvalues are the diagonal entries.
 /// let m = vec![2.0, 0.0, 0.0, 5.0];
-/// let (vals, _vecs) = symmetric_eigen(&m, 2).expect("symmetric");
+/// let (vals, _vecs) = symmetric_eigen(&m, 2, f64::EPSILON, 1000).expect("symmetric");
 /// let mut sorted = vals.clone();
 /// sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
 /// assert!((sorted[0] - 2.0).abs() < 1e-12);
@@ -54,22 +53,39 @@ const MAX_EIGEN_ITERATIONS: usize = 1000;
 /// * `matrix` - Symmetric square matrix in row-major order with exactly `n * n`
 ///   entries.
 /// * `n` - Matrix dimension used to interpret the flat row-major buffer.
+/// * `epsilon` - Finite QR deflation control strictly between zero and one.
+/// * `max_iterations` - Positive QR iteration budget, including for an empty matrix.
 pub fn symmetric_eigen(
     matrix: &[f64],
     n: usize,
+    epsilon: f64,
+    max_iterations: usize,
 ) -> std::result::Result<(Vec<f64>, Vec<f64>), CholeskyError> {
+    if !(epsilon > 0.0 && epsilon < 1.0) || max_iterations == 0 {
+        return Err(CholeskyError::InvalidEigenOptions);
+    }
     check_square_finite(matrix, n)?;
     if n == 0 {
         return Ok((Vec::new(), Vec::new()));
     }
     check_symmetric(matrix, n)?;
 
-    let a = nalgebra::DMatrix::from_fn(n, n, |i, j| matrix[i * n + j]);
-    let eig = nalgebra::SymmetricEigen::try_new(a, f64::EPSILON, MAX_EIGEN_ITERATIONS).ok_or_else(
-        || CholeskyError::EigenDecompositionFailed {
-            reason: format!("did not converge within {MAX_EIGEN_ITERATIONS} QR iterations"),
-        },
-    )?;
+    // nalgebra scales by the largest absolute entry before tridiagonalization.
+    let scale = matrix.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+    if scale > 0.0 {
+        for &value in matrix {
+            checked_scale(value, value / scale)?;
+        }
+    }
+    let mut data = zeros(matrix.len())?;
+    data.copy_from_slice(matrix);
+    // The transpose is identical by exact symmetry.
+    let a = nalgebra::DMatrix::from_vec(n, n, data);
+    let eig = nalgebra::SymmetricEigen::try_new(a, epsilon, max_iterations).ok_or_else(|| {
+        CholeskyError::EigenDecompositionFailed {
+            reason: format!("did not converge within {max_iterations} QR iterations"),
+        }
+    })?;
     for (index, value) in eig.eigenvalues.iter().enumerate() {
         if !value.is_finite() {
             return Err(CholeskyError::EigenDecompositionFailed {
@@ -77,11 +93,17 @@ pub fn symmetric_eigen(
             });
         }
     }
-    let eigenvalues: Vec<f64> = (0..n).map(|i| eig.eigenvalues[i]).collect();
-    let mut eigenvectors = vec![0.0_f64; n * n];
+    let mut order: Vec<_> = (0..n).collect();
+    order.sort_by(|&i, &j| {
+        eig.eigenvalues[i]
+            .partial_cmp(&eig.eigenvalues[j])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let eigenvalues = order.iter().map(|&k| eig.eigenvalues[k]).collect();
+    let mut eigenvectors = zeros(matrix.len())?;
     for i in 0..n {
-        for k in 0..n {
-            let value = eig.eigenvectors[(i, k)];
+        for (k, &original) in order.iter().enumerate() {
+            let value = eig.eigenvectors[(i, original)];
             if !value.is_finite() {
                 return Err(CholeskyError::EigenDecompositionFailed {
                     reason: format!("non-finite eigenvector entry at [{i}, {k}]: {value}"),
@@ -168,7 +190,11 @@ pub fn flatten_square_matrix(
             matrix.len()
         )));
     }
-    let mut flat = Vec::with_capacity(n * n);
+    let size = square_len(n)
+        .ok_or_else(|| crate::Error::Validation(format!("{label} dimension overflows")))?;
+    let mut flat = Vec::new();
+    flat.try_reserve_exact(size)
+        .map_err(|e| crate::Error::Internal(e.to_string()))?;
     for (index, row) in matrix.into_iter().enumerate() {
         if row.len() != n {
             return Err(crate::Error::Validation(format!(
@@ -209,9 +235,8 @@ pub fn rows_of(matrix: &nalgebra::DMatrix<f64>) -> Vec<Vec<f64>> {
 /// Cholesky decomposition of a correlation/covariance matrix.
 ///
 /// Computes L such that Σ = L L^T, where Σ is the correlation matrix.
-/// Normalizes by the largest input diagonal magnitude before factorization,
-/// then restores the factor's units. The singularity threshold is relative
-/// to the square root of that magnitude.
+/// Scaled compensated products retain small positive pivots. Success gives
+/// no guarantee of good conditioning.
 ///
 /// # Arguments
 ///
@@ -225,9 +250,9 @@ pub fn rows_of(matrix: &nalgebra::DMatrix<f64>) -> Vec<Vec<f64>> {
 /// # Errors
 ///
 /// Returns `CholeskyError` if:
-/// - Matrix is not symmetric within relative tolerance (`NotSymmetric`)
+/// - Matrix is asymmetric (`NotSymmetric`)
 /// - Matrix is not positive semi-definite (diagonal becomes negative)
-/// - Matrix is numerically singular (division by near-zero)
+/// - Matrix is singular (a computed pivot is zero)
 /// - Matrix dimensions don't match
 ///
 /// # Example
@@ -247,82 +272,59 @@ pub fn cholesky_decomposition(
     check_square_finite(matrix, n)?;
     check_symmetric(matrix, n)?;
 
-    let matrix_scale = (0..n)
+    let largest = (0..n)
         .map(|i| matrix[i * n + i].abs())
         .fold(0.0_f64, f64::max);
-    let factor_scale = matrix_scale.sqrt();
-
-    if n > 0 && matrix_scale == 0.0 {
-        return Err(CholeskyError::Singular {
-            value: 0.0,
-            row: 0,
-            col: 0,
-            threshold: 0.0,
-        });
-    }
-
-    let scale_is_one = matrix_scale.to_bits() == 1.0_f64.to_bits();
-    let mut l = vec![0.0; matrix.len()];
+    let scale = if largest == 0.0 { 1.0 } else { largest };
+    let mut l = zeros(matrix.len())?;
     for i in 0..n {
         let (prev_rows, rest) = l.split_at_mut(i * n);
-        let row_i = &mut rest[..n];
-        let m_row = &matrix[i * n..(i + 1) * n];
-        for j in 0..i {
-            let row_j = &prev_rows[j * n..=j * n + j];
-            let mut sum = 0.0_f64;
-            for (&lik, &ljk) in row_i[..j].iter().zip(&row_j[..j]) {
-                sum += lik * ljk;
-            }
-            let scaled = if scale_is_one {
-                m_row[j]
+        let row = &mut rest[..n];
+        for j in 0..=i {
+            let previous = if j == i {
+                &row[..j]
             } else {
-                m_row[j] / matrix_scale
+                &prev_rows[j * n..j * n + j]
             };
-            row_i[j] = (scaled - sum) / row_j[j];
-        }
-        let mut diag_sum = 0.0_f64;
-        for &lik in &row_i[..i] {
-            diag_sum += lik * lik;
-        }
-        let scaled_diag = if scale_is_one {
-            m_row[i]
-        } else {
-            m_row[i] / matrix_scale
-        };
-        let diag = scaled_diag - diag_sum;
-        if diag < 0.0 {
-            return Err(CholeskyError::NotPositiveDefinite {
-                diag: diag * matrix_scale,
-                row: i,
-            });
-        }
-        let l_ii = diag.sqrt();
-        row_i[i] = l_ii;
-        if l_ii < SINGULAR_THRESHOLD {
-            return Err(CholeskyError::Singular {
-                value: l_ii * factor_scale,
-                row: i,
-                col: i,
-                threshold: SINGULAR_THRESHOLD * factor_scale,
-            });
+            let source = matrix[i * n + j];
+            let residual = scaled_dot_pairs(
+                std::iter::once((checked_scale(source, source / scale)?, 1.0))
+                    .chain((0..j).map(|k| (-row[k], previous[k]))),
+            )
+            .map_err(|err| CholeskyError::Computation {
+                reason: format!("Schur update [{i},{j}]: {err}"),
+            })?;
+            row[j] = if j != i {
+                checked_scale(residual, residual / prev_rows[j * n + j])?
+            } else if residual > 0.0 {
+                residual.sqrt()
+            } else if residual < 0.0 {
+                return Err(CholeskyError::NotPositiveDefinite {
+                    diag: checked_scale(residual, residual * scale)?,
+                    row: i,
+                });
+            } else {
+                return Err(CholeskyError::Singular {
+                    value: residual,
+                    row: i,
+                    col: i,
+                    threshold: 0.0,
+                });
+            };
         }
     }
-
-    if !scale_is_one {
-        for i in 0..n {
-            for value in &mut l[i * n..=i * n + i] {
-                *value *= factor_scale;
-            }
-        }
+    let root = scale.sqrt();
+    for value in &mut l {
+        *value = checked_scale(*value, *value * root)?;
     }
-
     Ok(l)
 }
+
 /// Apply a lower-triangular factor `L` to a vector `z`, returning `L z`.
 ///
 /// This is the Cholesky *apply* step used to turn a vector of i.i.d. standard
 /// normals into correlated normals: if `Sigma = L L^T` and `z ~ N(0, I)`, then
-/// `L z ~ N(0, Sigma)`. Use [`CorrelationFactor::apply`](super::CorrelationFactor::apply) on hot Monte Carlo
+/// `L z ~ N(0, Sigma)`. Use [`PsdFactor::apply`](super::PsdFactor::apply) on hot Monte Carlo
 /// paths where the allocation matters.
 ///
 /// `l` is the same **row-major, `n * n`, lower-triangular** flat layout that
@@ -378,7 +380,7 @@ pub fn cholesky_decomposition(
 ///
 /// # See Also
 ///
-/// - [`CorrelationFactor::apply`](super::CorrelationFactor::apply) for the pivoted, rank-aware, allocation-free factor.
+/// - [`PsdFactor::apply`](super::PsdFactor::apply) for the pivoted, rank-aware, allocation-free factor.
 pub fn apply_lower_triangular(l: &[f64], n: usize, z: &[f64]) -> Result<Vec<f64>> {
     validate_lower_factor(l, n)?;
     if z.len() != n {
@@ -453,74 +455,9 @@ pub(super) fn apply_lower_row(l: &[f64], n: usize, z: &[f64], out: &mut [f64]) -
             ));
         }
     }
-    lower_triangular_mul(l, n, z, out).map_err(|(row, value)| {
-        crate::Error::Internal(format!(
-            "lower-triangular product produced non-finite value at row {row}: {value}"
-        ))
-    })?;
-    Ok(())
-}
-
-/// `out = L z` for a row-major `n × n` lower-triangular `l`, reading only the
-/// lower half with 4-row ILP tiling (bit-identical left-to-right per row).
-pub(super) fn lower_triangular_mul(
-    l: &[f64],
-    n: usize,
-    z: &[f64],
-    out: &mut [f64],
-) -> std::result::Result<(), (usize, f64)> {
-    let mut i = 0;
-    while i + 4 <= n {
-        let r0 = &l[i * n..i * n + i + 1];
-        let r1 = &l[(i + 1) * n..(i + 1) * n + i + 2];
-        let r2 = &l[(i + 2) * n..(i + 2) * n + i + 3];
-        let r3 = &l[(i + 3) * n..(i + 3) * n + i + 4];
-        let mut s0 = 0.0_f64;
-        let mut s1 = 0.0_f64;
-        let mut s2 = 0.0_f64;
-        let mut s3 = 0.0_f64;
-        for j in 0..=i {
-            let zj = z[j];
-            s0 += r0[j] * zj;
-            s1 += r1[j] * zj;
-            s2 += r2[j] * zj;
-            s3 += r3[j] * zj;
-        }
-        let z1 = z[i + 1];
-        s1 += r1[i + 1] * z1;
-        s2 += r2[i + 1] * z1;
-        s3 += r3[i + 1] * z1;
-
-        let z2 = z[i + 2];
-        s2 += r2[i + 2] * z2;
-        s3 += r3[i + 2] * z2;
-
-        s3 += r3[i + 3] * z[i + 3];
-
-        if !(s0.is_finite() && s1.is_finite() && s2.is_finite() && s3.is_finite()) {
-            for (k, val) in [s0, s1, s2, s3].into_iter().enumerate() {
-                if !val.is_finite() {
-                    return Err((i + k, val));
-                }
-            }
-        }
-        out[i] = s0;
-        out[i + 1] = s1;
-        out[i + 2] = s2;
-        out[i + 3] = s3;
-        i += 4;
-    }
-    while i < n {
-        let row = i * n;
-        let mut sum = 0.0;
-        for (&l_j, &z_j) in l[row..=row + i].iter().zip(z[..=i].iter()) {
-            sum += l_j * z_j;
-        }
-        if !sum.is_finite() {
-            return Err((i, sum));
-        }
-        out[i] = sum;
-        i += 1;
+    for i in 0..n {
+        out[i] = scaled_dot(&l[i * n..=i * n + i], &z[..=i])
+            .map_err(|e| crate::Error::Internal(format!("lower-triangular row {i}: {e}")))?;
     }
     Ok(())
 }
@@ -543,14 +480,13 @@ pub(super) fn lower_triangular_mul(
 /// # Errors
 ///
 /// Returns an error if `chol.len() != b.len()²`, `x.len() != b.len()`, or a
-/// diagonal factor is too close to zero relative to the largest diagonal
-/// magnitude. Rejects non-finite entries in the consumed lower triangle and
+/// diagonal factor is zero. Rejects non-finite entries in the consumed lower triangle and
 /// right-hand side, or a non-finite substitution result. The unused upper
 /// triangle is ignored. On a numerical error, `x` may contain a partial result
 /// and must not be used as a solution.
 pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
-    let singular_threshold = triangular_system_threshold(chol, b, x.len())?;
-    forward_substitute(chol, b, x, singular_threshold)?;
+    check_system(chol, b, x.len())?;
+    forward_substitute(chol, b, x)?;
     backward_substitute(chol, x)
 }
 
@@ -570,8 +506,7 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
 /// # Errors
 ///
 /// Returns an error if `l.len() != b.len()²`, `y.len() != b.len()`, or a
-/// diagonal entry is too close to zero relative to the largest diagonal
-/// magnitude. Rejects non-finite entries in the consumed lower triangle and
+/// diagonal entry is zero. Rejects non-finite entries in the consumed lower triangle and
 /// right-hand side, or a non-finite substitution result. On a numerical
 /// error, `y` may contain a partial result and must not be used as a
 /// solution.
@@ -588,8 +523,8 @@ pub fn cholesky_solve(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
 /// assert_eq!(y, [1.0, 2.0]);
 /// ```
 pub fn solve_lower_triangular(l: &[f64], b: &[f64], y: &mut [f64]) -> Result<()> {
-    let singular_threshold = triangular_system_threshold(l, b, y.len())?;
-    forward_substitute(l, b, y, singular_threshold)
+    check_system(l, b, y.len())?;
+    forward_substitute(l, b, y)
 }
 
 /// Solve `Lᵀ x = b` for a lower-triangular `L` by backward substitution.
@@ -608,8 +543,7 @@ pub fn solve_lower_triangular(l: &[f64], b: &[f64], y: &mut [f64]) -> Result<()>
 /// # Errors
 ///
 /// Returns an error if `l.len() != b.len()²`, `x.len() != b.len()`, or a
-/// diagonal entry is too close to zero relative to the largest diagonal
-/// magnitude. Rejects non-finite entries in the consumed lower triangle and
+/// diagonal entry is zero. Rejects non-finite entries in the consumed lower triangle and
 /// right-hand side, or a non-finite substitution result. On a numerical
 /// error, `x` may contain a partial result and must not be used as a
 /// solution.
@@ -626,30 +560,15 @@ pub fn solve_lower_triangular(l: &[f64], b: &[f64], y: &mut [f64]) -> Result<()>
 /// assert_eq!(x, [1.0, 2.0]);
 /// ```
 pub fn solve_lower_triangular_transpose(l: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
-    let singular_threshold = triangular_system_threshold(l, b, x.len())?;
-    let n = b.len();
-    if (0..n).any(|i| l[i * n + i].abs() < singular_threshold) {
-        return Err(singular_factor());
-    }
+    check_system(l, b, x.len())?;
     x.copy_from_slice(b);
     backward_substitute(l, x)
 }
 
 /// Solve `A X = B` for several right-hand sides from the Cholesky factor of `A`.
 ///
-/// This is [`cholesky_solve`] for every column of `B` at once: the factor is
-/// checked once and each substitution step updates a whole row of `X`, so `m`
-/// right-hand sides cost `m n²` multiplications over contiguous memory. Use
-/// it when every column is needed, such as for the diagonal of `A⁻¹ B`.
-///
-/// A column of the result is not bit-for-bit the vector [`cholesky_solve`]
-/// returns for that column: a forward step here subtracts one product at a
-/// time, where the single solve subtracts their sum. The order of every
-/// operation is fixed, so equal input gives equal bits on every platform.
-///
-/// A step whose entry of the factor is zero is skipped, as the reference
-/// triangular solves do, so the factor of a matrix made of separate blocks
-/// costs its non-zero entries and not `n²`.
+/// Solves each column with the same checked, compensated substitutions
+/// as [`cholesky_solve`]. The working vectors are reused across columns.
 ///
 /// # Arguments
 ///
@@ -670,8 +589,7 @@ pub fn solve_lower_triangular_transpose(l: &[f64], b: &[f64], x: &mut [f64]) -> 
 /// # Errors
 ///
 /// Returns an error if `chol.len() != n²`, `b.len()` is not a multiple of
-/// `n`, or a diagonal factor is too close to zero relative to the largest
-/// diagonal magnitude. Rejects non-finite entries in the consumed lower
+/// `n`, or a diagonal factor is zero. Rejects non-finite entries in the consumed lower
 /// triangle and the right-hand sides, and a non-finite result.
 ///
 /// # Example
@@ -705,64 +623,23 @@ pub fn cholesky_solve_many(chol: &[f64], n: usize, b: &[f64]) -> Result<Vec<f64>
     if let Some(&value) = b.iter().find(|value| !value.is_finite()) {
         return Err(non_finite(value));
     }
-    let diagonal_scale = (0..n)
-        .map(|i| chol[i * n + i].abs())
-        .fold(0.0_f64, f64::max);
-    let singular_threshold = SINGULAR_THRESHOLD * diagonal_scale.max(f64::MIN_POSITIVE);
-    if (0..n).any(|i| chol[i * n + i].abs() < singular_threshold) {
-        return Err(singular_factor());
-    }
-
     let m = b.len() / n;
-    let mut x = b.to_vec();
-    // Forward substitution, `L Y = B`: row i of Y from the rows above it.
-    for i in 0..n {
-        let (above, rest) = x.split_at_mut(i * m);
-        let row = &mut rest[..m];
-        for (k, solved) in above.chunks_exact(m).enumerate() {
-            let l_ik = chol[i * n + k];
-            if l_ik == 0.0 {
-                continue;
-            }
-            for (out, &value) in row.iter_mut().zip(solved) {
-                *out -= l_ik * value;
-            }
+    let mut x = zeros(b.len())?;
+    let mut rhs = zeros(n)?;
+    let mut solution = zeros(n)?;
+    for column in 0..m {
+        for i in 0..n {
+            rhs[i] = b[i * m + column];
         }
-        let diagonal = chol[i * n + i];
-        for out in row.iter_mut() {
-            *out /= diagonal;
+        cholesky_solve(chol, &rhs, &mut solution)?;
+        for i in 0..n {
+            x[i * m + column] = solution[i];
         }
-    }
-    // Backward substitution, `Lᵀ X = Y`: row i of X, then its share of
-    // every row above it.
-    for i in (0..n).rev() {
-        let (above, rest) = x.split_at_mut(i * m);
-        let row = &mut rest[..m];
-        let diagonal = chol[i * n + i];
-        for out in row.iter_mut() {
-            *out /= diagonal;
-        }
-        for (k, pending) in above.chunks_exact_mut(m).enumerate() {
-            let l_ik = chol[i * n + k];
-            if l_ik == 0.0 {
-                continue;
-            }
-            for (out, &value) in pending.iter_mut().zip(&*row) {
-                *out -= l_ik * value;
-            }
-        }
-    }
-    if let Some(&value) = x.iter().find(|value| !value.is_finite()) {
-        return Err(non_finite(value));
     }
     Ok(x)
 }
 
-/// Check a lower-triangular system before any substitution and return the
-/// magnitude below which a diagonal entry of the factor is singular.
-///
-/// `solution_len` is the length of the caller's output buffer.
-fn triangular_system_threshold(chol: &[f64], b: &[f64], solution_len: usize) -> Result<f64> {
+fn check_system(chol: &[f64], b: &[f64], solution_len: usize) -> Result<()> {
     let n = b.len();
     if square_len(n) != Some(chol.len()) {
         return Err(crate::Error::Validation(format!(
@@ -784,7 +661,7 @@ fn triangular_system_threshold(chol: &[f64], b: &[f64], solution_len: usize) -> 
             .into());
         }
     }
-    let mut diagonal_scale = 0.0_f64;
+
     for i in 0..n {
         let row = &chol[i * n..=i * n + i];
         for &value in row {
@@ -795,76 +672,49 @@ fn triangular_system_threshold(chol: &[f64], b: &[f64], solution_len: usize) -> 
                 .into());
             }
         }
-        diagonal_scale = diagonal_scale.max(row[i].abs());
-    }
-    Ok(SINGULAR_THRESHOLD * diagonal_scale.max(f64::MIN_POSITIVE))
-}
-
-/// The error of a factor whose diagonal is singular.
-fn singular_factor() -> crate::Error {
-    crate::Error::Validation(
-        "Cholesky factor has a near-zero diagonal; the matrix is singular".to_string(),
-    )
-}
-
-/// Forward substitution: solve `L y = b` into `x` (contiguous row dot
-/// product). The system has passed [`triangular_system_threshold`].
-fn forward_substitute(
-    chol: &[f64],
-    b: &[f64],
-    x: &mut [f64],
-    singular_threshold: f64,
-) -> Result<()> {
-    let n = b.len();
-    for i in 0..n {
-        let row = &chol[i * n..=i * n + i];
-        let mut sum = 0.0_f64;
-        for (&l_ij, &x_j) in row[..i].iter().zip(&x[..i]) {
-            sum += l_ij * x_j;
+        if row[i] == 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "Cholesky factor has a zero diagonal at row {i}"
+            )));
         }
-        let diag = row[i];
-        if diag.abs() < singular_threshold {
-            return Err(singular_factor());
-        }
-        let yi = (b[i] - sum) / diag;
-        if !yi.is_finite() {
-            return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(yi),
-            }
-            .into());
-        }
-        x[i] = yi;
     }
     Ok(())
 }
 
-/// Backward substitution: solve `L^T x = y` in place, with `y` in `x`, using
-/// a unit-stride row-oriented axpy. The diagonal has passed the singular
-/// threshold.
+fn substitute(rhs: f64, terms: impl Iterator<Item = (f64, f64)> + Clone, diag: f64) -> Result<f64> {
+    let value = scaled_dot_pairs(std::iter::once((rhs, 1.0)).chain(terms))
+        .map_err(|e| crate::Error::Internal(format!("triangular substitution: {e}")))?;
+    Ok(checked_scale(value, value / diag)?)
+}
+
+fn forward_substitute(chol: &[f64], b: &[f64], x: &mut [f64]) -> Result<()> {
+    let n = b.len();
+    for i in 0..n {
+        x[i] = substitute(
+            b[i],
+            (0..i).map(|j| (-chol[i * n + j], x[j])),
+            chol[i * n + i],
+        )?;
+    }
+    Ok(())
+}
+
 fn backward_substitute(chol: &[f64], x: &mut [f64]) -> Result<()> {
     let n = x.len();
     for i in (0..n).rev() {
-        let row = &chol[i * n..=i * n + i];
-        let xi = x[i] / row[i];
-        if !xi.is_finite() {
-            return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(xi),
-            }
-            .into());
-        }
-        x[i] = xi;
-        for (xj, &l_ij) in x[..i].iter_mut().zip(&row[..i]) {
-            *xj -= l_ij * xi;
-        }
+        x[i] = substitute(
+            x[i],
+            (i + 1..n).map(|j| (-chol[j * n + i], x[j])),
+            chol[i * n + i],
+        )?;
     }
     Ok(())
 }
+
 /// Validate a flattened row-major correlation matrix with located diagnostics.
 ///
 /// Checks matrix size, unit diagonal, coefficient bounds, symmetry, and
-/// positive semidefiniteness in that order. The diagonal check uses `1e-10`
-/// and the symmetry check uses `1e-10`; positive
-/// semidefiniteness is tested with [`factor_correlation_matrix`].
+/// positive semidefiniteness in that order. Symmetry and unit diagonal are exact.
 ///
 /// # Arguments
 ///
@@ -873,29 +723,32 @@ fn backward_substitute(chol: &[f64], x: &mut [f64]) -> Result<()> {
 /// * `n` - Number of variables represented by each matrix dimension; `0`
 ///   accepts an empty matrix.
 ///
+/// * `pivot_tolerance` - Finite truncation threshold in `[0,1)` in unit-diagonal coordinates.
+///
 /// # Errors
 ///
 /// Returns the first [`CorrelationError`] detected.
 pub fn validate_correlation_matrix(
     matrix: &[f64],
     n: usize,
+    pivot_tolerance: f64,
 ) -> std::result::Result<(), CorrelationError> {
-    factor_correlation_matrix(matrix, n).map(|_| ())
+    factor_correlation_matrix(matrix, n, pivot_tolerance).map(|_| ())
 }
 
 /// Validate a correlation matrix and return the factor that maps independent
 /// unit-variance shocks to correlated shocks in the original variable order.
 ///
 /// Uses the same numerical admission as [`validate_correlation_matrix`].
-/// Positive pivots are retained when the residual block supports them. A
-/// numerically indefinite residual block within the relative `1e-10`
-/// admission tolerance may be discarded.
+/// A positive cutoff can discard small positive or negative residuals.
 ///
 /// # Arguments
 ///
 /// * `matrix` - Row-major correlation coefficients with a unit diagonal,
-///   symmetry within `1e-10`, and off-diagonals in `[-1, 1]`.
+///   exact symmetry, and off-diagonals in `[-1, 1]`.
 /// * `n` - Number of correlated variables. Zero accepts the empty matrix.
+///
+/// * `pivot_tolerance` - Finite truncation threshold in `[0,1)` in unit-diagonal coordinates.
 ///
 /// # Errors
 ///
@@ -904,7 +757,8 @@ pub fn validate_correlation_matrix(
 pub fn factor_correlation_matrix(
     matrix: &[f64],
     n: usize,
-) -> std::result::Result<CorrelationFactor, CorrelationError> {
+    pivot_tolerance: f64,
+) -> std::result::Result<PsdFactor, CorrelationError> {
     if square_len(n) != Some(matrix.len()) {
         return Err(CorrelationError::InvalidSize {
             expected: n,
@@ -916,7 +770,7 @@ pub fn factor_correlation_matrix(
         if !value.is_finite() {
             return Err(CorrelationError::OutOfBounds { i, j: i, value });
         }
-        if (value - 1.0).abs() > DIAGONAL_TOLERANCE {
+        if value.to_bits() != 1.0_f64.to_bits() {
             return Err(CorrelationError::DiagonalNotOne { index: i, value });
         }
     }
@@ -937,17 +791,21 @@ pub fn factor_correlation_matrix(
     for i in 0..n {
         for j in (i + 1)..n {
             let diff = (matrix[i * n + j] - matrix[j * n + i]).abs();
-            if diff > SYMMETRY_TOLERANCE {
+            if diff > 0.0 {
                 return Err(CorrelationError::NotSymmetric { i, j, diff });
             }
         }
     }
 
-    factor_with_tolerances(matrix, n, 0.0, 1e-10).map_err(|error| {
-        let row = match error {
-            CholeskyError::NotPositiveDefinite { row, .. } => row,
-            _ => 0,
-        };
-        CorrelationError::NotPositiveSemiDefinite { row }
+    cholesky_psd(matrix, n, pivot_tolerance).map_err(|error| match error {
+        CholeskyError::NotPositiveDefinite { row, .. } => {
+            CorrelationError::NotPositiveSemiDefinite { row }
+        }
+        CholeskyError::InvalidPivotTolerance { .. } => CorrelationError::InvalidOptions {
+            reason: error.to_string(),
+        },
+        _ => CorrelationError::Computation {
+            reason: error.to_string(),
+        },
     })
 }

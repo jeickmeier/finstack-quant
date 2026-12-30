@@ -338,8 +338,8 @@
           "law": "f",
           "n_obs": 8,
           "null": 0.0,
-          "p_value": 0.00465921494399,
-          "statistic": 19.2,
+          "p_value": 0.004659214943993941,
+          "statistic": 19.199999999999996,
           "unavailable": null
         },
         {
@@ -358,8 +358,8 @@
           "law": "f",
           "n_obs": 8,
           "null": 4.0,
-          "p_value": 0.00465921494399,
-          "statistic": 19.2,
+          "p_value": 0.004659214943993941,
+          "statistic": 19.199999999999996,
           "unavailable": null
         }
       ]

@@ -98,7 +98,7 @@ fn with_key(pointer: &str, key: &str, added: Value) -> Value {
 fn first_code(error: &ContractError) -> &str {
     match error {
         ContractError::Report(report) => report
-            .diagnostics
+            .get_diagnostics()
             .first()
             .map(|diagnostic| diagnostic.code.as_str())
             .expect("a report holds a diagnostic"),
@@ -431,7 +431,7 @@ fn the_table_views_agree_with_the_struct() {
 
     let rows = curve.get_curve_rows().expect("curve rows");
     let names: Vec<&str> = rows
-        .columns
+        .get_columns()
         .iter()
         .map(|column| column.name.as_str())
         .collect();
@@ -440,7 +440,7 @@ fn the_table_views_agree_with_the_struct() {
         .iter()
         .flat_map(|(label, curve)| curve.nodes.iter().map(|node| (*label, node.x, node.value)))
         .collect();
-    assert_eq!(rows.row_count, expected.len());
+    assert_eq!(rows.get_row_count(), expected.len());
     for (index, (label, x, value)) in expected.iter().enumerate() {
         assert_eq!(text_column(&rows, "cohort")[index], *label);
         assert_eq!(number_column(&rows, "x")[index], *x);
@@ -449,7 +449,7 @@ fn the_table_views_agree_with_the_struct() {
 
     let effects = curve.get_effect_rows().expect("effect rows");
     let names: Vec<&str> = effects
-        .columns
+        .get_columns()
         .iter()
         .map(|column| column.name.as_str())
         .collect();
@@ -469,7 +469,7 @@ fn the_table_views_agree_with_the_struct() {
         .collect();
     // Two published cohorts with three levels each.
     assert_eq!(expected.len(), 6);
-    assert_eq!(effects.row_count, expected.len());
+    assert_eq!(effects.get_row_count(), expected.len());
     for (index, (label, term, level, value)) in expected.iter().enumerate() {
         assert_eq!(text_column(&effects, "cohort")[index], *label);
         assert_eq!(text_column(&effects, "term")[index], *term);

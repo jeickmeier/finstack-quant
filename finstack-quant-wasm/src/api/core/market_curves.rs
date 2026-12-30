@@ -35,6 +35,7 @@ use wasm_bindgen::prelude::*;
 /// await init();
 /// const curve = new core.InflationCurve({
 ///   id: "US-CPI",
+///   series: { series_id: "US-CPI-U", reference_base: "1982-84=100", seasonally_adjusted: false, currency: "USD", selection: "first" },
 ///   baseDate: "2025-01-02",
 ///   knots: [0.0, 300.0, 5.0, 331.2],
 ///   dayCount: "act_365f",
@@ -53,6 +54,7 @@ pub struct JsInflationCurve {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct InflationCurveOptions {
+    series: finstack_quant_core::market_data::scalars::InflationSeries,
     id: String,
     base_date: String,
     knots: Vec<f64>,
@@ -69,6 +71,7 @@ impl JsInflationCurve {
 
     fn build(options: InflationCurveOptions) -> Result<JsInflationCurve, JsValue> {
         RustInflationCurve::builder(options.id)
+            .series(options.series)
             .base_date(parse_iso_date(&options.base_date)?)
             .day_count(options.day_count.parse::<DayCount>().map_err(to_js_err)?)
             .calendar_id_opt(options.calendar_id)
@@ -109,8 +112,16 @@ wasm_getters!(JsInflationCurve, InflationCurve |s| {
 
 #[wasm_bindgen(js_class = InflationCurve)]
 impl JsInflationCurve {
+    /// Read the exact publication identity and fixing selection.
+    /// @returns Publisher series identifier, index scale, seasonal basis, currency and release version.
+    /// @throws FinstackError if the publication identity cannot be serialized.
+    #[wasm_bindgen(js_name = getSeries, unchecked_return_type = "InflationSeries")]
+    pub fn get_series(&self) -> Result<JsValue, JsValue> {
+        crate::utils::to_js_value(self.inner.get_series())
+    }
+
     /// Construct an inflation curve from dated projected CPI levels.
-    /// @param id - Market source identifier.
+    /// @param source - Market source identifier paired with publisher series, scale, currency, seasonal basis and vintage.
     /// @param baseDate - ISO-8601 date defining zero curve time.
     /// @param points - ISO date and quote pairs. Strictly increasing observation dates with the first observation on the base date. Finite positive unlagged CPI levels in index points.
     /// @param dayCount - Date-to-year-fraction convention such as act_365f.
@@ -121,7 +132,8 @@ impl JsInflationCurve {
     /// @throws TypeError for mistyped fields or FinstackError for invalid curves or clock conventions.
     #[wasm_bindgen(js_name = fromDates)]
     pub fn from_dates(
-        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "readonly [string, InflationSeries]")]
+        source: JsValue,
         #[wasm_bindgen(js_name = "baseDate", unchecked_param_type = "string")] base_date: JsValue,
         #[wasm_bindgen(unchecked_param_type = "readonly (readonly [string, number])[] | string")]
         points: JsValue,
@@ -137,7 +149,7 @@ impl JsInflationCurve {
             .map(|id| js_string(id, "calendarId"))
             .transpose()?;
         RustInflationCurve::from_dates(
-            js_string(&id, "id")?,
+            from_js_json::<(String, _)>(&source, "source")?,
             js_date(&base_date, "baseDate")?,
             &points,
             js_parse::<DayCount>(&day_count, "dayCount")?,
@@ -157,7 +169,7 @@ impl JsInflationCurve {
     /// unknown, missing or mistyped key, an odd-length `knots`, a malformed
     /// date, an unknown day-count/interpolation/extrapolation name, or CPI
     /// levels the curve builder rejects.
-    /// @param options - InflationCurveOptions object (or its JSON text) with `id`, `baseDate`, `knots` (flat pairs beginning `[0, I0]` with at least one positive-time pillar), `dayCount`, `interp`, `extrapolation`, and `calendarId` for Bus/252. Unknown keys are rejected; no contractual lag is applied.
+    /// @param options - InflationCurveOptions object (or its JSON text) with `id`, `series` specifying publication identity and vintage, `baseDate`, `knots` (flat pairs beginning `[0, I0]` with at least one positive-time pillar), `dayCount`, `interp`, `extrapolation`, and `calendarId` for Bus/252. Unknown keys are rejected; no contractual lag is applied.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "InflationCurveOptions | string")] options: JsValue,
@@ -529,10 +541,9 @@ json_round_trip!(JsBaseCorrelationCurve, BaseCorrelationCurve, arc);
 /// Market data of one credit index: constituent count, recovery, the index
 /// hazard curve and its base-correlation curve.
 ///
-/// The constructor builds homogeneous data. Issuer-level curves, recoveries
-/// and weights (heterogeneous tranche pricing) arrive through
-/// `MarketContext.fromJson` (`issuer_credit_curve_ids`, `issuer_recovery_rates`,
-/// `issuer_weights`) and are read with the `getIssuer*` accessors.
+/// The constructor builds homogeneous data. For a named pool, insert a
+/// CreditIndexState with a named composition using MarketContext.insertCreditIndexState.
+/// Each member supplies its own hazard curve ID, recovery and weight.
 ///
 /// @example
 /// ```typescript
@@ -557,8 +568,8 @@ impl JsCreditIndexData {
 wasm_getters!(JsCreditIndexData, CreditIndexData |s| {
     /// Number of names in the index.
     num_constituents as numConstituents -> u16 = s.inner.num_constituents();
-    /// Index-level recovery rate on default, as a decimal.
-    recovery_rate as recoveryRate -> f64 = s.inner.recovery_rate();
+    /// Common recovery as a decimal for anonymous pools, undefined for named pools.
+    recovery_rate as recoveryRate -> Option<f64> = s.inner.recovery_rate();
     /// Hazard curve of the index as a whole, as a `HazardCurve`.
     index_credit_curve as indexCreditCurve -> JsHazardCurve = JsHazardCurve {
         inner: Arc::clone(s.inner.index_credit_curve()),
@@ -595,8 +606,10 @@ impl JsCreditIndexData {
         base_correlation_curve: &JsBaseCorrelationCurve,
     ) -> Result<JsCreditIndexData, JsValue> {
         RustCreditIndexData::builder()
-            .num_constituents(js_uint(&num_constituents, "numConstituents")?)
-            .recovery_rate(js_f64(&recovery_rate, "recoveryRate")?)
+            .homogeneous(
+                js_uint(&num_constituents, "numConstituents")?,
+                js_f64(&recovery_rate, "recoveryRate")?,
+            )
             .index_credit_curve(Arc::clone(&index_credit_curve.inner))
             .base_correlation_curve(Arc::clone(&base_correlation_curve.inner))
             .build()
@@ -607,7 +620,7 @@ impl JsCreditIndexData {
     /// Hazard curve of one issuer (Rust `CreditIndexData::get_issuer_curve`).
     ///
     /// @returns The hazard curve of the named pool member.
-    /// @throws `TypeError` if `issuerId` is not a string. A lookup error is thrown when the named roster does not contain the issuer.
+    /// @throws `TypeError` if `issuerId` is not a string. A homogeneous pool raises a validation error. Unknown named issuers raise a lookup error.
     /// @param issuerId - Issuer identifier as stored in the index data (ticker, CUSIP, ...).
     #[wasm_bindgen(js_name = getIssuerCurve)]
     pub fn get_issuer_curve(
@@ -638,9 +651,8 @@ impl JsCreditIndexData {
 
     /// Recovery rate of one issuer (Rust `CreditIndexData::get_issuer_recovery`).
     ///
-    /// @returns The issuer's recovery as a decimal, or `recoveryRate` when
-    /// none was supplied for `issuerId`.
-    /// @throws `TypeError` if `issuerId` is not a string. A lookup error is thrown when the named roster does not contain the issuer.
+    /// @returns The named member's explicit decimal cash recovery.
+    /// @throws `TypeError` if `issuerId` is not a string. A homogeneous pool raises a validation error. Unknown named issuers raise a lookup error.
     /// @param issuerId - Issuer identifier as stored in the index data.
     #[wasm_bindgen(js_name = getIssuerRecovery)]
     pub fn get_issuer_recovery(
@@ -655,9 +667,8 @@ impl JsCreditIndexData {
 
     /// Notional weight of one issuer (Rust `CreditIndexData::get_issuer_weight`).
     ///
-    /// @returns The issuer's weight as a decimal fraction, or
-    /// `1 / numConstituents` when none was supplied for `issuerId`.
-    /// @throws `TypeError` if `issuerId` is not a string. A lookup error is thrown when the named roster does not contain the issuer.
+    /// @returns The member's explicit fraction of original notional.
+    /// @throws `TypeError` if `issuerId` is not a string. A homogeneous pool raises a validation error. Unknown named issuers raise a lookup error.
     /// @param issuerId - Issuer identifier as stored in the index data.
     #[wasm_bindgen(js_name = getIssuerWeight)]
     pub fn get_issuer_weight(

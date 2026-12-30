@@ -97,8 +97,8 @@ impl ReportSpec {
 ///     },
 ///     options: None, scope: None,
 /// })?;
-/// assert_eq!(result.to_table()?.row_count, 2);
-/// assert_eq!(result.to_prediction_table()?.row_count, 1);
+/// assert_eq!(result.to_table()?.get_row_count(), 2);
+/// assert_eq!(result.to_prediction_table()?.get_row_count(), 1);
 /// assert_eq!(result.predictions[0].step, 1);
 /// # Ok(())
 /// # }

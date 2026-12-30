@@ -129,10 +129,16 @@ fn check_identification(spec: &DynamicRegressionSpec, rows: usize, free: &[usize
                 .into(),
         ));
     }
-    for (i, v) in gram.iter_mut().enumerate() {
-        *v = *v / scale[i / k] / scale[i % k];
+    // Normalize each pair once. Dividing in opposite orders can break
+    // symmetry even though both entries represent the same inner product.
+    for i in 0..k {
+        for j in 0..=i {
+            let v = gram[i * k + j] / scale[i] / scale[j];
+            gram[i * k + j] = v;
+            gram[j * k + i] = v;
+        }
     }
-    if !cholesky_pivoted(&gram, k).is_ok_and(|c| c.rank == k) {
+    if !cholesky_pivoted(&gram, k, 0.0).is_ok_and(|c| c.rank == k) {
         return Err(Error::Validation(
             "Training observations cannot distinguish the dynamic regression variance components"
                 .into(),
@@ -485,6 +491,18 @@ pub fn dynamic_regression(spec: &DynamicRegressionSpec) -> Result<DynamicRegress
 mod tests {
     use super::*;
     use crate::schema::series::fitted_regression_example;
+
+    #[test]
+    fn measurement_and_random_walk_variances_are_distinct_for_six_equal_loadings() {
+        // Measurement noise affects only the diagonal. The random walk also
+        // affects off-diagonal covariances. The two orders of normalizing
+        // their Gram cross term by sqrt(6) and sqrt(55) differ by one ulp.
+        let mut spec = fitted_regression_example();
+        spec.train_rows = Some(6);
+        spec.x = vec![1.0; 6];
+        spec.y = vec![Some(0.0); 6];
+        check_identification(&spec, 6, &[0]).expect("distinct variance components");
+    }
 
     #[test]
     fn check_identification_distinguishes_zero_scale_from_overflow() {

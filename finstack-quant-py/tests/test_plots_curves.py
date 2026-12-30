@@ -19,6 +19,14 @@ from finstack_quant.curve_fit import fit
 from finstack_quant.features import transform_panel
 from tests.test_curve_fit_fit import by_rating
 
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 
 @pytest.fixture
 def ax() -> Axes:
@@ -67,6 +75,7 @@ def test_cpi_growth_and_index_points_use_different_units(ax: Axes) -> None:
         "CPI",
         "2025-01-01",
         [(0.0, 300.0), (1.0, 306.0), (3.0, 330.0)],
+        series=_USD_SERIES,
         day_count="act_365f",
         interp="log_linear",
         extrapolation="extend",

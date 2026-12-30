@@ -1,8 +1,8 @@
 # CORE-NUMERICS-02: Linear, log-linear and monotone Hermite interpolation
 
 - Decision status: **Accepted — complete value-interpolation package, 2026-11-07**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Evidence inspected; independent exact-rational/100-digit references and semantic reviews passed; production qualification pending**. PCHIP formulas/endpoint/C1 identities, sampled shapes, log-linear values and expression-level extreme/spacing counterexamples were checked independently. Linked Rust/host tests were located or inspected, not run; these references do not certify current implementation or a domain-wide bound.
+- Implementation status: **Reviewed 2026-12-30**. A single checked interpolator stores style and extrapolation. PCHIP tests cover tiny and large slopes, knot behavior and extrapolation. [Implementation and checks](../../../../finstack-quant/core/tests/math/interp.rs).
+- Validation status at the November audit: **Evidence inspected; independent exact-rational/100-digit references and semantic reviews passed**. PCHIP formulas/endpoint/C1 identities, sampled shapes, log-linear values and expression-level extreme/spacing counterexamples were checked independently. Linked Rust/host tests were located or inspected, not run; these references do not certify current implementation or a domain-wide bound.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -17,9 +17,7 @@ are described separately below, not silently adopted by this scope statement.
 
 ## Accepted decision: validated scalar interpolation and boundary semantics
 
-Accepted on **2026-11-07** after whole-record review. Runtime, caller/host
-reconciliation and independent numerical qualification remain pending;
-source-observed behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Keep numeric interpolation separate from curve economics.** Retain Linear,
    LogLinear and CubicHermite, with CubicHermite precisely the PCHIP recipe below,
@@ -236,10 +234,10 @@ Linear and log-linear trade smoothness for simplicity; Hermite offers C1 shape p
 
 ## Evidence
 
-- [Generic state/construction/restoration](../../../../finstack-quant/core/src/math/interp/generic.rs),
+- [Generic state/construction/restoration](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/math/interp/generic.rs),
   [dispatch/policy](../../../../finstack-quant/core/src/math/interp/types.rs),
-  [strategies](../../../../finstack-quant/core/src/math/interp/strategies.rs),
-  [utilities](../../../../finstack-quant/core/src/math/interp/utils.rs) and
+  [strategies](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/math/interp/strategies.rs),
+  [utilities](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/math/interp/utils.rs) and
   [public raw trait](../../../../finstack-quant/core/src/math/interp/traits.rs)
   locate defaults, coordinate-dependent spacing, raw-array/cache pairing and
   NaN/helper fallbacks. Current Linear exact-knot arithmetic still forms the
@@ -283,9 +281,4 @@ reviews found no material inconsistency.
 
 Production Rust/host/model tests were inspected or located, not executed. The
 accepted package selects formulas, identities, error/state contracts and ownership only;
-production numerical and consumer qualification remain pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).
+production numerical and consumer qualification were outside the November review.

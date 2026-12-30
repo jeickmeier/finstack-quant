@@ -190,4 +190,4 @@ def test_surface_input_layout_preserves_clock_displacements_and_axes() -> None:
 
 def test_correlation_validator_rejects_zero_pivot_indefinite_residual() -> None:
     with pytest.raises(ValueError, match="positive"):
-        validate_correlation_matrix([1.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, -1.0, 1.0], 3)
+        validate_correlation_matrix([1.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, -1.0, 1.0], 3, 1e-10)

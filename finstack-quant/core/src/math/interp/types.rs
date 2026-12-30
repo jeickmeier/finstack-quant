@@ -1,13 +1,4 @@
-//! Interpolation types and style enumeration.
-//!
-//! Defines the `InterpStyle` enum for selecting interpolation methods and
-//! the internal `Interp` enum for static dispatch in hot paths.
-
-use super::generic::Interpolator;
-use super::strategies::{
-    CubicHermiteStrategy, LinearStrategy, LogLinearStrategy, MonotoneConvexStrategy,
-    PiecewiseQuadraticForwardStrategy,
-};
+//! Interpolation styles and extrapolation policies.
 
 /// Extrapolation policy for evaluation outside the knot range.
 ///
@@ -49,23 +40,14 @@ pub enum ExtrapolationPolicy {
     Error,
 }
 
-/// Enum of supported interpolation styles. The default is `Linear`.
+/// Enum of supported interpolation styles.
 #[derive(
-    Copy,
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum InterpStyle {
     /// Linear interpolation in values.
-    #[default]
     Linear,
     /// Log‐linear interpolation of positive values.
     LogLinear,
@@ -106,136 +88,9 @@ impl std::str::FromStr for InterpStyle {
     }
 }
 
-/// Crate-private enum enabling static dispatch for interpolation in hot loops.
-///
-/// Storing this enum (instead of a boxed trait object) allows the compiler to
-/// inline calls to `interp` for each concrete variant.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Interp {
-    Linear(Interpolator<LinearStrategy>),
-    LogLinear(Interpolator<LogLinearStrategy>),
-    MonotoneConvex(Interpolator<MonotoneConvexStrategy>),
-    CubicHermite(Interpolator<CubicHermiteStrategy>),
-    PiecewiseQuadraticForward(Interpolator<PiecewiseQuadraticForwardStrategy>),
-}
-
-impl Interp {
-    #[inline]
-    pub(crate) fn interp(&self, x: f64) -> crate::Result<f64> {
-        match self {
-            Interp::Linear(i) => i.interp(x),
-            Interp::LogLinear(i) => i.interp(x),
-            Interp::MonotoneConvex(i) => i.interp(x),
-            Interp::CubicHermite(i) => i.interp(x),
-            Interp::PiecewiseQuadraticForward(i) => i.interp(x),
-        }
-    }
-
-    #[inline]
-    pub(crate) fn interp_prime(&self, x: f64) -> crate::Result<f64> {
-        match self {
-            Interp::Linear(i) => i.interp_prime(x),
-            Interp::LogLinear(i) => i.interp_prime(x),
-            Interp::MonotoneConvex(i) => i.interp_prime(x),
-            Interp::CubicHermite(i) => i.interp_prime(x),
-            Interp::PiecewiseQuadraticForward(i) => i.interp_prime(x),
-        }
-    }
-
-    /// Get the interpolation style of this Interp
-    pub(crate) fn style(&self) -> InterpStyle {
-        match self {
-            Interp::Linear(_) => InterpStyle::Linear,
-            Interp::LogLinear(_) => InterpStyle::LogLinear,
-            Interp::MonotoneConvex(_) => InterpStyle::MonotoneConvex,
-            Interp::CubicHermite(_) => InterpStyle::CubicHermite,
-            Interp::PiecewiseQuadraticForward(_) => InterpStyle::PiecewiseQuadraticForward,
-        }
-    }
-
-    /// Get the extrapolation policy of this Interp
-    pub(crate) fn extrapolation(&self) -> ExtrapolationPolicy {
-        match self {
-            Interp::Linear(i) => i.extrapolation(),
-            Interp::LogLinear(i) => i.extrapolation(),
-            Interp::MonotoneConvex(i) => i.extrapolation(),
-            Interp::CubicHermite(i) => i.extrapolation(),
-            Interp::PiecewiseQuadraticForward(i) => i.extrapolation(),
-        }
-    }
-
-    #[inline]
-    pub(crate) fn knots(&self) -> &[f64] {
-        match self {
-            Interp::Linear(i) => i.knots(),
-            Interp::LogLinear(i) => i.knots(),
-            Interp::MonotoneConvex(i) => i.knots(),
-            Interp::CubicHermite(i) => i.knots(),
-            Interp::PiecewiseQuadraticForward(i) => i.knots(),
-        }
-    }
-
-    #[inline]
-    pub(crate) fn values(&self) -> &[f64] {
-        match self {
-            Interp::Linear(i) => i.values(),
-            Interp::LogLinear(i) => i.values(),
-            Interp::MonotoneConvex(i) => i.values(),
-            Interp::CubicHermite(i) => i.values(),
-            Interp::PiecewiseQuadraticForward(i) => i.values(),
-        }
-    }
-}
-
-impl InterpStyle {
-    /// Build an enum-backed interpolator enabling static dispatch.
-    ///
-    /// # Arguments
-    /// * `knots` – strictly ascending finite knot coordinates.
-    /// * `values` – corresponding finite values (positive for `LogLinear`,
-    ///   `MonotoneConvex`, and `PiecewiseQuadraticForward`).
-    /// * `extrapolation` – extrapolation policy applied outside the knot domain.
-    #[inline]
-    pub(crate) fn build_enum(
-        self,
-        knots: Box<[f64]>,
-        values: Box<[f64]>,
-        extrapolation: ExtrapolationPolicy,
-    ) -> crate::Result<Interp> {
-        let interp = match self {
-            InterpStyle::Linear => Interp::Linear(Interpolator::<LinearStrategy>::new(
-                knots,
-                values,
-                extrapolation,
-            )?),
-            InterpStyle::LogLinear => Interp::LogLinear(Interpolator::<LogLinearStrategy>::new(
-                knots,
-                values,
-                extrapolation,
-            )?),
-            InterpStyle::MonotoneConvex => Interp::MonotoneConvex(Interpolator::<
-                MonotoneConvexStrategy,
-            >::new(
-                knots, values, extrapolation
-            )?),
-            InterpStyle::CubicHermite => Interp::CubicHermite(
-                Interpolator::<CubicHermiteStrategy>::new(knots, values, extrapolation)?,
-            ),
-            InterpStyle::PiecewiseQuadraticForward => Interp::PiecewiseQuadraticForward(
-                Interpolator::<PiecewiseQuadraticForwardStrategy>::new(
-                    knots,
-                    values,
-                    extrapolation,
-                )?,
-            ),
-        };
-        Ok(interp)
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::Interpolator;
     use super::*;
 
     fn standard_knots() -> Box<[f64]> {
@@ -247,8 +102,9 @@ mod tests {
     }
 
     #[test]
-    fn build_enum_log_linear() {
-        let result = InterpStyle::LogLinear.build_enum(
+    fn build_log_linear() {
+        let result = Interpolator::new(
+            InterpStyle::LogLinear,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Extend,
@@ -257,8 +113,9 @@ mod tests {
     }
 
     #[test]
-    fn build_enum_cubic_hermite() {
-        let result = InterpStyle::CubicHermite.build_enum(
+    fn build_cubic_hermite() {
+        let result = Interpolator::new(
+            InterpStyle::CubicHermite,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Extend,
@@ -268,14 +125,16 @@ mod tests {
 
     #[test]
     fn signed_linear_and_cubic_accept_negative_values() {
-        let linear = InterpStyle::Linear.build_enum(
+        let linear = Interpolator::new(
+            InterpStyle::Linear,
             vec![0.0, 1.0, 2.0].into_boxed_slice(),
             vec![-0.5, -0.2, 0.1].into_boxed_slice(),
             ExtrapolationPolicy::Flat,
         );
         assert!(linear.is_ok());
 
-        let cubic = InterpStyle::CubicHermite.build_enum(
+        let cubic = Interpolator::new(
+            InterpStyle::CubicHermite,
             vec![0.0, 1.0, 2.0, 3.0].into_boxed_slice(),
             vec![-1.0, -0.5, 0.0, 0.5].into_boxed_slice(),
             ExtrapolationPolicy::Extend,
@@ -293,9 +152,13 @@ mod tests {
             InterpStyle::PiecewiseQuadraticForward,
         ] {
             assert!(
-                style
-                    .build_enum(knots.clone(), values.clone(), ExtrapolationPolicy::Flat)
-                    .is_err(),
+                Interpolator::new(
+                    style,
+                    knots.clone(),
+                    values.clone(),
+                    ExtrapolationPolicy::Flat
+                )
+                .is_err(),
                 "{style} must reject negative values"
             );
         }
@@ -312,23 +175,35 @@ mod tests {
         ];
 
         for style in styles {
-            let interp = style
-                .build_enum(standard_knots(), standard_dfs(), ExtrapolationPolicy::Flat)
-                .expect("should build in test");
+            let interp = Interpolator::new(
+                style,
+                standard_knots(),
+                standard_dfs(),
+                ExtrapolationPolicy::Flat,
+            )
+            .expect("should build in test");
             assert_eq!(interp.interp(0.0).expect("knot hit"), 1.0, "{style}");
         }
     }
 
     #[test]
     fn style_method_returns_correct_type() {
-        let linear = InterpStyle::Linear
-            .build_enum(standard_knots(), standard_dfs(), ExtrapolationPolicy::Flat)
-            .expect("should build in test");
+        let linear = Interpolator::new(
+            InterpStyle::Linear,
+            standard_knots(),
+            standard_dfs(),
+            ExtrapolationPolicy::Flat,
+        )
+        .expect("should build in test");
         assert_eq!(linear.style(), InterpStyle::Linear);
 
-        let log_linear = InterpStyle::LogLinear
-            .build_enum(standard_knots(), standard_dfs(), ExtrapolationPolicy::Flat)
-            .expect("should build in test");
+        let log_linear = Interpolator::new(
+            InterpStyle::LogLinear,
+            standard_knots(),
+            standard_dfs(),
+            ExtrapolationPolicy::Flat,
+        )
+        .expect("should build in test");
         assert_eq!(log_linear.style(), InterpStyle::LogLinear);
     }
 

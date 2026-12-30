@@ -88,6 +88,38 @@ super::for_each_context_curve!(define_curve_state);
 
 // Credit Index State (for serialization of CreditIndexData)
 
+/// Complete future cash inputs and hazard reference for one identified exposure.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreditMemberState {
+    /// Exact issuer identifier, independent of the hazard ID.
+    pub issuer_id: String,
+    /// ID of a hazard curve in the same market.
+    pub credit_curve_id: String,
+    /// Future cash recovery fraction.
+    pub recovery_rate: f64,
+    /// Fraction of original pool notional.
+    pub weight: f64,
+}
+
+/// Required credit pool composition. Named entries remain a list until duplicate checks.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CreditCompositionState {
+    /// Anonymous equally weighted names with a common hazard and recovery.
+    Homogeneous {
+        /// Positive original pool size.
+        num_constituents: u16,
+        /// Future cash recovery fraction.
+        recovery_rate: f64,
+    },
+    /// Exact identified exposures.
+    Named {
+        /// One complete entry per issuer, including zero-weight names.
+        members: Vec<CreditMemberState>,
+    },
+}
+
 /// Serializable state for credit index data.
 ///
 /// Instead of serializing `Arc<Curve>` directly, we store curve IDs that
@@ -97,10 +129,8 @@ super::for_each_context_curve!(define_curve_state);
 pub struct CreditIndexState {
     /// Unique identifier for this credit index
     pub id: String,
-    /// Number of constituents
-    pub num_constituents: u16,
-    /// Recovery rate
-    pub recovery_rate: f64,
+    /// Explicit anonymous or named exposure inputs.
+    pub composition: CreditCompositionState,
     /// ID of the index hazard curve (must exist in context curves)
     pub index_credit_curve_id: String,
     /// ID of the base correlation curve (must exist in context curves)
@@ -108,24 +138,6 @@ pub struct CreditIndexState {
     /// Exact dated correlation sources for calibrated tranches of this index.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub correlation_bindings: Vec<crate::market_data::term_structures::TrancheCorrelationBinding>,
-    /// Optional map of issuer ID → hazard curve ID
-    #[serde(
-        default,
-        deserialize_with = "crate::market_data::term_structures::deserialize_issuer_map"
-    )]
-    pub issuer_credit_curve_ids: Option<std::collections::BTreeMap<String, String>>,
-    /// Optional map of issuer ID → recovery rate
-    #[serde(
-        default,
-        deserialize_with = "crate::market_data::term_structures::deserialize_issuer_map"
-    )]
-    pub issuer_recovery_rates: Option<std::collections::BTreeMap<String, f64>>,
-    /// Optional map of issuer ID → weight
-    #[serde(
-        default,
-        deserialize_with = "crate::market_data::term_structures::deserialize_issuer_map"
-    )]
-    pub issuer_weights: Option<std::collections::BTreeMap<String, f64>>,
 }
 
 // Market Context State (complete snapshot)
@@ -171,6 +183,7 @@ pub struct MarketContextState {
     /// Exact benchmark IDs whose scheduled publication was available on the recorded date.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     #[schemars(with = "std::collections::BTreeMap<String, crate::wire::DateWire>")]
+    #[serde(deserialize_with = "crate::wire::DateWire::date_map")]
     pub published_fixings: std::collections::BTreeMap<String, crate::dates::Date>,
     /// Required schema version. Only version `1` is accepted.
     pub schema_version: SchemaVersion,
@@ -217,15 +230,13 @@ pub struct MarketContextState {
 
 fn duplicate_id_diagnostics<'a>(
     report: &mut ValidationReport,
-    limits: &LoadLimits,
     field: &str,
     ids: impl IntoIterator<Item = &'a str>,
 ) {
     let mut seen = FxHashSet::default();
     for (index, id) in ids.into_iter().enumerate() {
         if !seen.insert(id) {
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "market-context/duplicate-id",
                     LoadPhase::Semantic,
@@ -243,11 +254,10 @@ fn validate_restore_references(
     state: &MarketContextState,
     limits: &LoadLimits,
 ) -> ValidationReport {
-    let mut report = ValidationReport::default();
+    let mut report = ValidationReport::new(limits);
     if state.curves.len() > 1 {
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "curves",
             state.curves.iter().map(|entry| entry.id().as_str()),
         );
@@ -255,7 +265,6 @@ fn validate_restore_references(
     if state.surfaces.len() > 1 {
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "surfaces",
             state.surfaces.iter().map(|entry| entry.id().as_str()),
         );
@@ -263,7 +272,6 @@ fn validate_restore_references(
     if state.series.len() > 1 {
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "series",
             state.series.iter().map(|entry| entry.id().as_str()),
         );
@@ -271,7 +279,6 @@ fn validate_restore_references(
     if state.inflation_indices.len() > 1 {
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "inflation_indices",
             state.inflation_indices.iter().map(|entry| entry.id()),
         );
@@ -279,7 +286,6 @@ fn validate_restore_references(
     if state.dividends.len() > 1 {
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "dividends",
             state.dividends.iter().map(|entry| entry.get_id().as_str()),
         );
@@ -287,7 +293,6 @@ fn validate_restore_references(
     if state.credit_indices.len() > 1 {
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "credit_indices",
             state.credit_indices.iter().map(|entry| entry.id.as_str()),
         );
@@ -295,7 +300,6 @@ fn validate_restore_references(
     if state.fx_delta_vol_surfaces.len() > 1 {
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "fx_delta_vol_surfaces",
             state
                 .fx_delta_vol_surfaces
@@ -306,7 +310,6 @@ fn validate_restore_references(
     if state.vol_cubes.len() > 1 {
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "vol_cubes",
             state.vol_cubes.iter().map(|entry| entry.id().as_str()),
         );
@@ -319,7 +322,6 @@ fn validate_restore_references(
             .collect();
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "cap_floor_hw1f_models",
             model_keys.iter().map(String::as_str),
         );
@@ -327,7 +329,6 @@ fn validate_restore_references(
     if state.student_t_fits.len() > 1 {
         duplicate_id_diagnostics(
             &mut report,
-            limits,
             "student_t_fits",
             state.student_t_fits.iter().map(|fit| fit.id.as_str()),
         );
@@ -357,9 +358,7 @@ fn validate_restore_references(
                                        suffix: &str,
                                        present: bool| {
                 if !present {
-                    report.push_bounded(
-                        limits,
-                        Diagnostic::new(
+                    report.push(Diagnostic::new(
                             "market-context/missing-credit-index-reference",
                             LoadPhase::Semantic,
                             Severity::Error,
@@ -393,23 +392,19 @@ fn validate_restore_references(
                     base_correlation_ids.contains(binding.curve_id.as_str()),
                 );
             }
-            if let Some(issuer_ids) = &credit_index.issuer_credit_curve_ids {
-                for (issuer, curve_id) in issuer_ids {
+            if let CreditCompositionState::Named { members } = &credit_index.composition {
+                for (i, member) in members.iter().enumerate() {
                     check_reference(
-                        curve_id,
+                        &member.credit_curve_id,
                         "issuer hazard",
-                        &format!("issuer_credit_curve_ids/{}", escape_json_pointer(issuer)),
-                        hazard_ids.contains(curve_id.as_str()),
+                        &format!("composition/members/{i}/credit_curve_id"),
+                        hazard_ids.contains(member.credit_curve_id.as_str()),
                     );
                 }
             }
         }
     }
     report
-}
-
-fn escape_json_pointer(segment: &str) -> String {
-    segment.replace('~', "~0").replace('/', "~1")
 }
 
 /// Values of `map` in ascending key order, each mapped through `f`.
@@ -482,31 +477,33 @@ impl TryFrom<&MarketContext> for MarketContextState {
             sorted_by_id(ctx.inflation_indices.as_ref(), |_, idx| (**idx).clone());
 
         let credit_indices = sorted_by_id(ctx.credit_indices.as_ref(), |id, data| {
-            let issuer_ids: Option<std::collections::BTreeMap<String, String>> =
-                data.issuer_credit_curves.as_ref().map(|map| {
-                    map.iter()
-                        .map(|(issuer, curve)| (issuer.clone(), curve.id().to_string()))
-                        .collect()
-                });
-            let issuer_recovery_rates: Option<std::collections::BTreeMap<String, f64>> = data
-                .issuer_recovery_rates
-                .as_ref()
-                .map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect());
-            let issuer_weights: Option<std::collections::BTreeMap<String, f64>> = data
-                .issuer_weights
-                .as_ref()
-                .map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect());
-
+            use crate::market_data::term_structures::Composition;
+            let composition = match &data.composition {
+                Composition::Homogeneous {
+                    num_constituents,
+                    recovery_rate,
+                } => CreditCompositionState::Homogeneous {
+                    num_constituents: *num_constituents,
+                    recovery_rate: *recovery_rate,
+                },
+                Composition::Named(members) => CreditCompositionState::Named {
+                    members: members
+                        .iter()
+                        .map(|(id, m)| CreditMemberState {
+                            issuer_id: id.clone(),
+                            credit_curve_id: m.curve.id().to_string(),
+                            recovery_rate: m.recovery_rate,
+                            weight: m.weight,
+                        })
+                        .collect(),
+                },
+            };
             CreditIndexState {
                 id: id.to_string(),
-                num_constituents: data.num_constituents,
-                recovery_rate: data.recovery_rate,
+                composition,
                 index_credit_curve_id: data.index_credit_curve.id().to_string(),
                 correlation_bindings: data.correlation_bindings.clone(),
                 base_correlation_curve_id: data.base_correlation_curve.id().to_string(),
-                issuer_credit_curve_ids: issuer_ids,
-                issuer_recovery_rates,
-                issuer_weights,
             }
         });
 
@@ -545,7 +542,7 @@ fn restore_market_context(
 ) -> Result<(MarketContext, ValidationReport), ContractError> {
     let report = validate_restore_references(&state, limits);
     if report.has_errors() {
-        return Err(ContractError::Report(Box::new(report)));
+        return Err(report.into_error());
     }
     let mut ctx = MarketContext::new();
 

@@ -70,6 +70,7 @@ impl InflationLinkedBond {
         finstack_quant_valuations_core::instruments::pricing::inflation::resolve_reference_inflation(
             market,
             self.inflation_index_id.as_str(),
+            &self.inflation_series,
             date,
             index.knowledge_date(),
             self.lag,

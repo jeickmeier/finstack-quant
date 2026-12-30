@@ -78,7 +78,7 @@ fn envelope_v2_roundtrips() {
                 currency,
                 base_date,
                 method: CalibrationMethod::Bootstrap,
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Extend,
                 overnight_projection: None,
                 pricing_forward_id: None,
@@ -114,7 +114,7 @@ fn step_params_v2_roundtrip_for_all_variants() {
         currency,
         base_date,
         method: CalibrationMethod::Bootstrap,
-        interpolation: Default::default(),
+        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         extrapolation: ExtrapolationPolicy::Extend,
         overnight_projection: None,
         pricing_forward_id: None,
@@ -128,7 +128,7 @@ fn step_params_v2_roundtrip_for_all_variants() {
         base_date,
         index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
         discount_curve_id: "USD-OIS".into(),
-        interpolation: Default::default(),
+        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         extrapolation: ExtrapolationPolicy::Extend,
         conventions: Default::default(),
     });
@@ -165,7 +165,7 @@ fn step_params_v2_roundtrip_for_all_variants() {
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Flat,
         notional: 1.0,
         method: CalibrationMethod::Bootstrap,
-        interpolation: Default::default(),
+        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
     });
     let _ = roundtrip_json(&inflation);
 

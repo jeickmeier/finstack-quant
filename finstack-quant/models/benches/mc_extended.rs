@@ -475,7 +475,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
     group.throughput(Throughput::Elements(5_000));
     group.bench_function("autocallable_12q", |b| {
         let grid = TimeGrid::uniform(3.0, 36).expect("3Y grid");
-        let obs_dates: Vec<f64> = (1..=12).map(|q| grid.times()[q * 3]).collect();
+        let obs_dates: Vec<f64> = (1..=12).map(|q| grid.get_times()[q * 3]).collect();
         // Quarterly payment ratios, 5% continuous discount to year three.
         let payment_df_ratios = vec![
             1.147_401_705_972_072_3,
@@ -599,7 +599,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
     group.throughput(Throughput::Elements(5_000));
     group.bench_function("cliquet_12m", |b| {
         let grid = TimeGrid::uniform(1.0, 48).expect("1Y 48-step grid");
-        let reset_dates: Vec<f64> = (1..=12).map(|m| grid.times()[m * 4]).collect();
+        let reset_dates: Vec<f64> = (1..=12).map(|m| grid.get_times()[m * 4]).collect();
         let payoff = CliquetCallPayoff::new(CliquetCallParams {
             reset_dates,
             local_cap: 0.05,
@@ -705,7 +705,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
     group.throughput(Throughput::Elements(2_000));
     group.bench_function("range_accrual_252", |b| {
         let grid = TimeGrid::uniform(1.0, 252).expect("1Y 252-step grid");
-        let obs_dates = grid.times()[1..].to_vec();
+        let obs_dates = grid.get_times()[1..].to_vec();
         let payoff = RangeAccrualPayoff::new(obs_dates, 85.0, 115.0, 0.08, 100.0)
             .expect("valid range accrual");
         let engine = McEngine::new(McEngineConfig {

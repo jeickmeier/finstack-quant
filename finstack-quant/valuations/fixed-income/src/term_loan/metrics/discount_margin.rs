@@ -18,7 +18,7 @@
 //! - Each flow is then re-discounted with the DM added to the
 //!   periodically-compounded zero rate derived from the loan's discount
 //!   curve — the same mechanics as the bond Z-spread/DM path (see
-//!   `z_spread_discount_factor` and the FRN `price_from_dm`). This keeps the
+//!   `Compounding::spread_discount_factor` and the FRN `price_from_dm`). This keeps the
 //!   term-loan DM methodologically identical to the FRN DM.
 //! - Because this is a **curve DM** (a spread over the loan's *discount*
 //!   curve), any basis between the discount curve and the projection index

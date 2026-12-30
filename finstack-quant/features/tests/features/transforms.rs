@@ -976,11 +976,11 @@ fn typed_transform_panel_json_preserves_operation_order() {
     assert_eq!(result.get_column("rank").expect("rank")[2], Some(1.0));
 
     let table = result.to_table().expect("panel table");
-    assert_eq!(table.row_count, 4);
-    assert_eq!(table.columns[0].name, "rank");
-    assert_eq!(table.columns[1].name, "ret1");
+    assert_eq!(table.get_row_count(), 4);
+    assert_eq!(table.get_columns()[0].name, "rank");
+    assert_eq!(table.get_columns()[1].name, "ret1");
     assert!(matches!(
-        &table.columns[1].data,
+        &table.get_columns()[1].data,
         TableColumnData::NullableFloat64(values) if values[0].is_none()
     ));
 
@@ -992,8 +992,8 @@ fn typed_transform_panel_json_preserves_operation_order() {
         .expect("empty panel")
         .to_table()
         .expect("empty panel table");
-    assert_eq!(empty.row_count, 0);
-    assert!(empty.columns.is_empty());
+    assert_eq!(empty.get_row_count(), 0);
+    assert!(empty.get_columns().is_empty());
 }
 
 #[test]

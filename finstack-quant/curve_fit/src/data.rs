@@ -113,7 +113,7 @@ impl<'a> Frame<'a> {
         }
         let (x_name, x_values) = x_column.ok_or_else(no_spline)?;
 
-        let rows = table.row_count;
+        let rows = table.get_row_count();
         let mut frame = Self {
             cohort: Vec::with_capacity(rows),
             x: Vec::with_capacity(rows),

@@ -516,7 +516,7 @@ class PnlAttribution(_FactoryOnly):
         -------
         float or None
             Residual as a percentage of total P&L (``25.0`` = 25%), or
-            ``None`` when total P&L is effectively zero (the share is
+            ``None`` when total P&L is exactly zero (the share is
             undefined; judge the absolute ``residual``) or the residual could
             not be computed.
 
@@ -597,12 +597,12 @@ class PnlAttribution(_FactoryOnly):
     @property
     def rounding(self) -> dict[str, Any]:
         """
-        Rounding context in force for the attribution run.
+        Rounding controls requested for this attribution run.
 
         Returns
         -------
         dict[str, Any]
-            Serde-shaped rounding-context payload (policy stamp).
+            Version 2 request snapshot. It does not assert applied rounding.
 
         Notes
         -----
@@ -795,7 +795,7 @@ class PnlAttribution(_FactoryOnly):
         Share of total P&L, in percent, that an amount represents.
 
         Computes ``amount / total_pnl * 100`` in Rust; the zero test on
-        ``total_pnl`` uses the run's rounding context, as ``residual_pct``
+        ``total_pnl`` uses exact monetary zero, as ``residual_pct``
         does. Attribution reports use it for each factor's share of total.
 
         Parameters
@@ -809,7 +809,7 @@ class PnlAttribution(_FactoryOnly):
         -------
         float or None
             Signed percentage points (``25.0`` = 25% of total P&L), or
-            ``None`` when ``total_pnl`` is effectively zero and the share is
+            ``None`` when ``total_pnl`` is exactly zero and the share is
             undefined.
 
         Notes
@@ -832,7 +832,7 @@ class PnlAttribution(_FactoryOnly):
             One record per bucket: ``field`` (the attribute's wire name),
             ``amount`` (``{"amount": str, "currency": str}`` in the ``total_pnl``
             currency) and ``pct_of_total`` (signed percentage points, or ``None``
-            when ``total_pnl`` is effectively zero).
+            when ``total_pnl`` is exactly zero).
 
         Notes
         -----

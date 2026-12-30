@@ -286,7 +286,7 @@ impl Weight {
     fn new(matrix: &[Vec<f64>], inverse: bool) -> Result<Self> {
         let q = matrix.len();
         let flat: Vec<_> = matrix.iter().flatten().copied().collect();
-        let (values, vectors) = symmetric_eigen(&flat, q)
+        let (values, vectors) = symmetric_eigen(&flat, q, f64::EPSILON, 1000)
             .map_err(|e| Error::Validation(format!("invalid moment weight: {e}")))?;
         let largest = values.iter().copied().fold(0., f64::max);
         let smallest = values.iter().copied().fold(f64::INFINITY, f64::min);

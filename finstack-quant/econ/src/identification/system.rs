@@ -265,7 +265,7 @@ pub(super) fn maximize(m: &Model, target: usize, zero: bool) -> Result<(Mat, f64
     let restricted = space.transpose() * objective * &space;
     check_finite(restricted.iter())?;
     let n = restricted.nrows();
-    let (eigen, vectors) = symmetric_eigen(&flat(&restricted), n)
+    let (eigen, vectors) = symmetric_eigen(&flat(&restricted), n, f64::EPSILON, 1000)
         .map_err(|_| invalid("maximum-share eigenproblem is unresolved"))?;
     let mut order: Vec<_> = (0..n).collect();
     order.sort_by(|&a, &b| eigen[b].total_cmp(&eigen[a]));

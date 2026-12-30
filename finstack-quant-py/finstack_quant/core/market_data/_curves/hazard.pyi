@@ -745,7 +745,13 @@ class HazardCurve:
     @property
     def hazard_calibration(self) -> Optional[dict[str, Any]]:
         """
-        Calibration recipe stamped on this curve by the calibration engine.
+        Historical construction record or explicitly transcribed benchmark list.
+
+        ``execution`` is ``"benchmark"`` for transcribed observations or contains
+        ``fit`` for a recorded solve. A fit binds the original output, dependency
+        states and signed per-unit-notional PV residuals to the producer version.
+        History survives transformations. Replay requalifies the source and its
+        dependencies before applying a quote shock.
 
         The dict is the serde form of the Rust ``HazardCalibrationRecipe``, the
         same object found under ``"hazard_calibration"`` in :meth:`to_json`:

@@ -515,7 +515,7 @@ impl MonteCarloResults {
             .n_paths
             .checked_mul(self.forecast_periods.len())
             .ok_or_else(|| invalid("path count overflows the forecast table"))?;
-        if self.forecast_periods.is_empty() || retained_rows > table.row_count {
+        if self.forecast_periods.is_empty() || retained_rows > table.get_row_count() {
             return Err(invalid(
                 "retained table cannot cover its declared path count",
             ));
@@ -810,7 +810,7 @@ impl MonteCarloResults {
         let malformed = |what: &str| Error::eval(format!("Monte Carlo path table: {what}"));
         let column = |name: &str| {
             table
-                .columns
+                .get_columns()
                 .iter()
                 .find(|c| c.name == name)
                 .map(|c| &c.data)

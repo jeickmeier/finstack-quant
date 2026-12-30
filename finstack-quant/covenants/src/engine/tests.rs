@@ -493,7 +493,7 @@ fn covenant_type_display_id_and_bound_kind() {
 }
 
 #[test]
-fn reports_echo_explicit_config_or_omit_meta_when_absent() {
+fn reports_include_producer_facts_only_when_requested() {
     use finstack_quant_core::config::{FinstackConfig, RoundingMode, results_meta};
 
     let spec = ratio_spec(
@@ -507,13 +507,15 @@ fn reports_echo_explicit_config_or_omit_meta_when_absent() {
     let metrics =
         HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.2), ("ebitda", 10.0)]).unwrap();
     let mut config = FinstackConfig::default();
-    config.rounding.mode = Some(RoundingMode::TowardZero);
+    config = config
+        .with_rounding_mode(Some(RoundingMode::TowardZero))
+        .expect("valid mode");
 
-    let configured = CovenantEngine::new(vec![spec.clone()]).with_config(config.clone());
+    let configured = CovenantEngine::new(vec![spec.clone()]).with_config(config);
     let reports = configured
         .evaluate(&metrics, date(2024, 3, 31), CovenantScope::Maintenance)
         .unwrap();
-    assert_eq!(reports["leverage"].meta, Some(results_meta(&config)));
+    assert_eq!(reports["leverage"].meta, Some(results_meta()));
 
     let unconfigured = CovenantEngine::new(vec![spec])
         .evaluate(&metrics, date(2024, 3, 31), CovenantScope::Maintenance)
@@ -980,7 +982,7 @@ fn reports_table_future_breach_table_and_from_template_work() {
         .evaluate(&metrics, date(2024, 3, 31), CovenantScope::Maintenance)
         .unwrap();
     let table = reports_table(reports.iter().map(|(k, v)| (k.as_str(), v))).unwrap();
-    assert_eq!(table.columns[0].name, "covenant");
+    assert_eq!(table.get_columns()[0].name, "covenant");
     assert_eq!(reports.len(), 4);
 
     let breach = FutureBreach {
@@ -1001,5 +1003,5 @@ fn reports_table_future_breach_table_and_from_template_work() {
         inclusion_reasons: vec![BreachInclusionReason::BaseCaseBreach],
     };
     let breach_table = FutureBreach::to_table([&breach]).unwrap();
-    assert_eq!(breach_table.columns.len(), 12);
+    assert_eq!(breach_table.get_columns().len(), 12);
 }

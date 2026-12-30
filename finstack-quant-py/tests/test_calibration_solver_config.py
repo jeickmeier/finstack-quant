@@ -58,13 +58,17 @@ def test_calibration_config_rejects_unknown_nested_fields() -> None:
         CalibrationConfig(solver=None)
 
 
-@pytest.mark.parametrize(
-    "options", [{}, {"enabled": True}, {"enabled": True, "max_entries": 2}, {"enabled": True, "max_entries": None}]
-)
+@pytest.mark.parametrize("options", [{}, {"enabled": True}, {"enabled": True, "max_entries": 2}])
 def test_calibration_config_explanation_overrides(options: dict) -> None:
     config = json.loads(CalibrationConfig(explain=options).to_json())
     if options.get("enabled", False):
         assert config["explain"]["enabled"] is True
-        assert config["explain"].get("max_entries") == options.get("max_entries")
+        assert config["explain"]["max_entries"] == options.get("max_entries", 0)
     else:
         assert "explain" not in config
+
+
+@pytest.mark.parametrize("limit", [None, -1, 4294967296])
+def test_trace_capacity_is_a_required_portable_integer(limit: int | None) -> None:
+    with pytest.raises(ValueError, match=r"max_entries|u32|invalid type|invalid value"):
+        CalibrationConfig(explain={"enabled": True, "max_entries": limit})

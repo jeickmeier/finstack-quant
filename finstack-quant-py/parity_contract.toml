@@ -70,8 +70,8 @@ public = ["CFKind", "CashFlow", "CashFlowAccrual"]
 # Symbol-level contracts for every exposed core submodule. These are checked
 # against both runtime attributes and each module's explicit `__all__`.
 [crates.core.module_symbols.config]
-public = ["RoundingMode", "ToleranceConfig", "FinstackConfig"]
-note = "Subset scope: the Rust config module also exposes ConfigExtensions, CurrencyScalePolicy, RoundingPolicy, RoundingContext, ZeroKind, ResultsMeta and the results_meta helper. These policy-stamp types stay Rust-only; hosts see them serialized inside result envelopes rather than as constructible objects. Python FinstackConfig exposes the CurrencyScalePolicy maps through output_scale/ingest_scale (accepting Currency or str), with_output_scale/with_ingest_scale and the *_scale_overrides() dicts, plus rounding_mode/tolerances getters; RoundingMode and ToleranceConfig carry to_json/from_json/pickle (the RoundingMode label is its __str__). The FinstackConfig extension accessors (get_extension, set_extension, remove_extension, extension_keys) are host conveniences over the pub Rust FinstackConfig.extensions map (ConfigExtensions get/insert/remove/keys), bound under the same names in both hosts; there is no Rust FinstackConfig-level method of those names."
+public = ["RoundingMode", "FinstackConfig"]
+note = "Subset scope: the Rust config module also exposes ConfigExtensions, CurrencyScalePolicy, RoundingPolicy, RoundingContext, ResultsMeta and the results_meta helper. These policy-stamp types stay Rust-only; hosts see them serialized inside result envelopes rather than as constructible objects. Python FinstackConfig exposes the CurrencyScalePolicy maps through get_output_scale/get_ingest_scale (accepting Currency or str), with_output_scale/with_ingest_scale and the *_scale_overrides() dicts, plus get_rounding_mode. RoundingMode carries to_json/from_json/pickle (the RoundingMode label is its __str__). The FinstackConfig extension accessors (get_extension, set_extension, remove_extension, extension_keys) are host conveniences over the pub Rust FinstackConfig.extensions map (ConfigExtensions get/insert/remove/keys), bound under the same names in both hosts; Rust FinstackConfig validates updates."
 
 [crates.core.module_symbols.types]
 public = ["Rate", "Bps", "CreditRating", "Attributes"]
@@ -83,7 +83,7 @@ note = "Subset scope: the Rust money module's FormatOpts struct is not bound as 
 
 [crates.core.module_symbols.math]
 public = ["Compounding", "linalg", "special_functions", "stats", "summation"]
-note = "Subset scope: 11 Rust-only math submodules are deliberately unbound (distributions, fractional, integration, interp, piecewise, probability, random, solver, solver_multi, time_grid, units) — they are engine internals consumed by the domain crates, not host-facing numerics. Per-submodule subsets of the bound modules: `stats` binds mean, variance, population_variance, std_dev, mean_var, median, finite_min, finite_max, finite_count, correlation, covariance, quantile, expected_shortfall, OlsResult/ols, log_returns, realized_variance and realized_variance_ohlc (RealizedVarMethod passed as its snake_case name) — OnlineStats/OnlineCovariance stay Rust-only; `linalg` binds cholesky_decomposition, cholesky_solve, apply_lower_triangular, apply_lower_triangular_many, symmetric_eigen and ledoit_wolf_shrinkage (LedoitWolfResult returned as a (covariance, shrinkage) tuple) — CorrelationFactor, the two halves of cholesky_solve (solve_lower_triangular, solve_lower_triangular_transpose), its form for several right-hand sides (cholesky_solve_many) and the pivoted factorization for solvers (cholesky_pivoted, PivotedCholesky) stay Rust-only, and cholesky_correlation and the correlation validators are bound under models.correlation (cholesky_correlation, validate_correlation_matrix, nearest_correlation); `special_functions` binds erf, ln_gamma, log_norm_cdf, norm_cdf, norm_pdf, norm_cdf_with_params, norm_pdf_with_params, standard_normal_inv_cdf, student_t_cdf, student_t_inv_cdf; `summation` binds kahan_sum and neumaier_sum. The checked LeastSquares decomposition and f_survival and chi_squared_survival tail functions remain Rust-only helpers used by Econ."
+note = "Subset scope: 11 Rust-only math submodules are deliberately unbound (distributions, fractional, integration, interp, piecewise, probability, random, solver, solver_multi, time_grid, units) — they are engine internals consumed by the domain crates, not host-facing numerics. Per-submodule subsets of the bound modules: `stats` binds mean, variance, population_variance, std_dev, mean_var, median, finite_min, finite_max, finite_count, correlation, covariance, quantile, expected_shortfall, OlsResult/ols, log_returns, realized_variance and realized_variance_ohlc (explicit annualization and one OhlcParams dictionary/object with all seven fields, RealizedVarMethod as its snake_case name, previous_close/previousClose nullable, unavailable variance returned as None/null) — OnlineStats/OnlineCovariance stay Rust-only; `linalg` binds cholesky_decomposition, cholesky_solve, apply_lower_triangular, apply_lower_triangular_many, symmetric_eigen and ledoit_wolf_shrinkage (LedoitWolfResult returned as a (covariance, shrinkage) tuple) — PsdFactor, the two halves of cholesky_solve (solve_lower_triangular, solve_lower_triangular_transpose), its form for several right-hand sides (cholesky_solve_many) and the pivoted factorization for solvers (cholesky_pivoted, PivotedCholesky) stay Rust-only, and cholesky_psd and the correlation validators are bound under models.correlation (cholesky_psd, validate_correlation_matrix, nearest_correlation); `special_functions` binds erf, ln_gamma, log_norm_cdf, norm_cdf, norm_pdf, norm_cdf_with_params, norm_pdf_with_params, standard_normal_inv_cdf, student_t_cdf, student_t_inv_cdf; `summation` binds kahan_sum and neumaier_sum. The checked LeastSquares decomposition and f_survival and chi_squared_survival tail functions remain Rust-only helpers used by Econ."
 
 [crates.core.module_symbols.dates]
 public = [
@@ -113,7 +113,7 @@ public = [
     "FxPairConvention", "invert_fx_rate",
     "ScalarTimeSeries", "InflationIndex", "InflationObservation", "InflationExpectedRelease", "ConvertedMoney", "Discounting", "MarketContext",
 ]
-note = "Documented host flattening (both hosts): Rust market_data::{term_structures, surfaces, scalars, context} are mounted flat on core.market_data, and the five Rust money::fx names (FxConversionPolicy, FxRateResult, FxMatrix, FxPairConvention, invert_fx_rate) are bound here next to MarketContext.fx/convert_money rather than under core.money, which binds only Money. Moving them would change pickle class paths for no caller benefit. MarketContext.convert_money returns ConvertedMoney (Rust market_data::context::ConvertedMoney: amount + the applied FxRateResult, None for a same-currency input). Subset scope: Rust-only market_data extras — the dividends, fixings, bumps and diff submodules, curve/surface builders (DiscountCurveBuilder etc.), and the ParametricCurve term structure — are deliberately unbound. The hierarchy types have no host class: MarketContext.set_hierarchy and MarketContext.hierarchy take and return the MarketDataHierarchy wire value (a Python dict, a plain JavaScript object). Hosts construct curves through the bound constructors and apply bumps/diffs through the scenarios crate. Pass a null pivot to the FxMatrix constructor for an empty matrix with direct and reciprocal quotes. BaseCorrelationCurve.get_correlation maps to getCorrelation in WASM, using checked percentage detachments in [0, 100]. CreditIndexData: Python takes issuer-level curves/recoveries/weights as constructor keywords (a dict of HazardCurve handles); the WASM constructor is homogeneous because a map of borrowed handles cannot cross the wasm-bindgen boundary without consuming them, so WASM receives issuer-level data through MarketContext.fromJson (issuer_credit_curve_ids / issuer_recovery_rates / issuer_weights). Both hosts bind the five issuer accessors. Rust-only persistence integration: MarketContext::insert_credit_index_state restores one borrowed CreditIndexState after its referenced curves are loaded; both hosts reach this shared operation through existing MarketContext JSON restoration and calibration-envelope loading."
+note = "Documented host flattening (both hosts): Rust market_data::{term_structures, surfaces, scalars, context} are mounted flat on core.market_data, and the five Rust money::fx names (FxConversionPolicy, FxRateResult, FxMatrix, FxPairConvention, invert_fx_rate) are bound here next to MarketContext.fx/convert_money rather than under core.money, which binds only Money. Moving them would change pickle class paths for no caller benefit. MarketContext.convert_money returns ConvertedMoney (Rust market_data::context::ConvertedMoney: amount + the applied FxRateResult, None for a same-currency input). Subset scope: Rust-only market_data extras — the dividends, fixings, bumps and diff submodules, curve/surface builders (DiscountCurveBuilder etc.), and the ParametricCurve term structure — are deliberately unbound. The hierarchy types have no host class: MarketContext.set_hierarchy and MarketContext.hierarchy take and return the MarketDataHierarchy wire value (a Python dict, a plain JavaScript object). Hosts construct curves through the bound constructors and apply bumps/diffs through the scenarios crate. Pass a null pivot to the FxMatrix constructor for an empty matrix with direct and reciprocal quotes. BaseCorrelationCurve.get_correlation maps to getCorrelation in WASM, using checked percentage detachments in [0, 100]. CreditIndexData constructors build anonymous pools. Both hosts accept complete named rosters through MarketContext.insert_credit_index_state and the canonical context and calibration wire routes. Both bind the five issuer accessors."
 
 [crates.core.module_symbols.rating_scales]
 public = [
@@ -812,10 +812,13 @@ public = [
 # Rust names in finstack_quant_models::correlation (LatentFactorKind, not
 # LatentFactor). The matrix and joint-probability helpers are bound here
 # directly from core: `nearest_correlation`, `validate_correlation_matrix` and
-# `cholesky_correlation` from
+# `cholesky_psd` from
 # finstack_quant_core::math::linalg; `CorrelatedBernoulli`,
 # `correlation_bounds` from
-# finstack_quant_core::math::probability.
+# finstack_quant_core::math::probability. CorrelatedBernoulli requires the
+# correlation argument (None/null for deterministic marginals). get_correlation,
+# get_p2_given_x1, get_p1_given_x2 and correlation_bounds return None/null
+# when undefined. get_joint uses outcome order 11,10,01,00 and sample takes [0,1).
 # Errors: `finstack_quant_models::correlation::Error` folds into the core
 # taxonomy (`From<correlation::Error> for core::Error`); non-convergence /
 # eigendecomposition failures map to `RuntimeError`, everything else to
@@ -826,15 +829,15 @@ public = [
 # `CorrelatedRecovery`, reached through `RecoverySpec.build()`; its removed
 # location shortcut is replaced by the built model mean; sample_recovery and
 # has_idiosyncratic_dispersion map directly.
-# `NearestCorrelationOpts` is flattened into
-# `nearest_correlation(max_iter=, tol=)`. `PortfolioLossResult` deserializes
+# `nearest_correlation` takes a required six-field options object.
+# Validation and PSD factorization require a pivot tolerance. `PortfolioLossResult` deserializes
 # through `PortfolioLossResult::from_losses` in both hosts, sharing the exact
 # binary64 rank and ES boundary weight. Simulation uses separate Philox
 # roles per literal ID. Latent draw errors are validation failures, transform
 # or volatility-scaling overflows are computation failures.
 # Host input conversion: the Python matrix functions also read nested rows or
 # a 2-D NumPy array (shape-checked by the Rust `flatten_square_matrix`); WASM
-# takes the flat row-major form only.
+# accepts flat row-major data and nested rows.
 [crates.models.module_symbols.correlation]
 public = [
     "MAX_PORTFOLIO_LOSS_PATHS",
@@ -852,7 +855,7 @@ public = [
     "RecoveryModel",
     "RecoverySpec",
     "TrancheLossStatistics",
-    "cholesky_correlation",
+    "cholesky_psd",
     "correlation_bounds",
     "nearest_correlation",
     "simulate_portfolio_loss",
@@ -2671,6 +2674,8 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 "finstack_quant.core.types.Attributes.items" = "Python mapping item view over Rust Attributes::meta."
 "finstack_quant.core.types.Attributes.keys" = "Python mapping key view over Rust Attributes::meta."
 "finstack_quant.covenants.CovenantType.description" = "Python text property exposes the Rust Display rendering for CovenantType. Its WASM twin formats the same typed variant."
+"finstack_quant.portfolio.ContractValidationError.code" = "Python exception attribute carrying Rust ContractError::code when supplied by the loader."
+"finstack_quant.portfolio.ContractValidationError.report" = "Python exception attribute containing the serialized ValidationReport from Rust ContractError::Report."
 "finstack_quant.portfolio.InstrumentArtifactCache.size" = "Python and JavaScript expose the stored artifact count as a property based on Rust InstrumentArtifactCache::len."
 "finstack_quant.scenarios.HorizonResult.explain" = "Python and WASM render the result using the same Rust Display implementation for HorizonResult."
 "finstack_quant.valuations.composite.CompositeHistoryResult" = "Python row collection and tabular exits over the Rust Vec<CompositeHistoryRow> returned by history and history_from_spec. WASM returns the same rows as a plain array."
@@ -2791,8 +2796,6 @@ types = { FinstackError = "FinstackError" }
 
 [parity.modules."finstack_quant.core.config"]
 js = "core"
-types = { ToleranceConfig = "ToleranceConfig" }
-constructors = { ToleranceConfig = "core.toleranceConfigNew" }
 
 [parity.modules."finstack_quant.core.currency"]
 js = "core"

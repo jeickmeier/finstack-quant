@@ -2311,3 +2311,93 @@ fn conditioned_zero_rate_on_date_uses_source_clock_horizon() {
             .is_err()
     );
 }
+
+#[test]
+fn discount_uses_endpoint_logs_when_ratios_lose_range_or_precision() {
+    // CORE-MARKET-01, 200-digit Decimal on the exact binary64 endpoints.
+    // Permit up to two final-place roundings on these log differences.
+    for (first, second, expected, tolerance) in [
+        (f64::from_bits(1), 1e300, -1435.215599819595, 5e-13),
+        (1e300, f64::from_bits(1), 1435.215599819595, 5e-13),
+        (0.1, 0.10000000000000002, -1.3877787807814454e-16, 5e-32),
+    ] {
+        let curve = DiscountCurve::builder("ENDPOINTS")
+            .base_date(sample_base_date())
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, first), (2.0, second)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Error)
+            .build()
+            .expect("source");
+        let rate = curve.forward(1.0, 2.0).expect("finite log rate");
+        assert!((rate - expected).abs() < tolerance, "{rate}");
+        assert!(curve.df_between_times(-0.5, -0.5).is_err());
+        assert!(curve.forward(1.0, 2.1).is_err());
+    }
+}
+
+#[test]
+fn discount_forward_uses_left_derivative_and_exact_bucket_width() {
+    let curve = DiscountCurve::builder("LEFT")
+        .base_date(sample_base_date())
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 0.95), (2.0, 0.90), (3.0, 0.80)])
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .build()
+        .expect("source");
+    // Left limit 1/18 rather than the right limit 1/9 at the kink.
+    let rate = curve.instantaneous_forward(2.0).expect("interior kink");
+    assert!((rate - 0.05555555555555555).abs() < 2e-16);
+    assert_eq!(curve.instantaneous_forward(4.0).expect("flat tail"), 0.0);
+
+    // A 100% triangular rate at one picoyear gives half the shift at
+    // half a picoyear, log DF -2.5e-13 and local forward one. The left
+    // derivative doubles at the peak and changes sign on the falling side.
+    let flat = DiscountCurve::flat("NARROW", sample_base_date(), 0.0, DayCount::Act365F).unwrap();
+    let narrow = flat
+        .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            Some(0.0),
+            1e-12,
+            Some(2e-12),
+            10000.0,
+        ))
+        .unwrap();
+    assert!((narrow.df(5e-13).unwrap() - 0.99999999999975).abs() < 2e-16);
+    for (time, expected) in [(5e-13, 1.0), (1e-12, 2.0), (1.5e-12, -1.0)] {
+        let forward = narrow.instantaneous_forward(time).unwrap();
+        assert!((forward - expected).abs() < 1e-15, "{time}: {forward}");
+    }
+}
+
+#[test]
+fn discount_shock_anchor_survives_repeated_conditioning_and_restore() {
+    // CORE-MARKET-03. A 1 bp first bucket at year one, ending at year two.
+    // At source time 1.5 with a half-year anchor, the net log increments
+    // are -0.000025 (shock first) and -0.0001 (roll first).
+    let base = sample_base_date();
+    let middle = base + time::Duration::days(90);
+    let anchor = base + time::Duration::days(180);
+    let payment = base + time::Duration::days(540);
+    let curve = DiscountCurve::flat("ROLL", base, 0.0, DayCount::Act360).unwrap();
+    let shock = BumpSpec::triangular_key_rate_bucket_bp(None, 1.0, Some(2.0), 1.0);
+    let before = curve
+        .apply_bump(shock)
+        .unwrap()
+        .condition(middle)
+        .unwrap()
+        .condition(anchor)
+        .unwrap();
+    let after = curve
+        .condition(middle)
+        .unwrap()
+        .condition(anchor)
+        .unwrap()
+        .apply_bump(shock)
+        .unwrap();
+    for (view, expected) in [(before, 0.9999750003124974), (after, 0.9999000049998333)] {
+        let state = serde_json::to_string(&view).unwrap();
+        let restored: DiscountCurve = serde_json::from_str(&state).unwrap();
+        assert!((restored.df_on_date(payment).unwrap() - expected).abs() < 5e-16);
+    }
+}

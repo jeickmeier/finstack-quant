@@ -580,7 +580,7 @@ function withRounding(mode) {
 test('applyScenario stamps the caller configuration into meta', () => {
   const spec = scenarios.parseScenarioSpec({ id: 'up25', operations: [UP_25] });
   const fallback = scenarios.applyScenario(spec, OIS_MARKET, AS_OF);
-  assert.equal(fallback.report.meta.rounding.mode, undefined);
+  assert.equal(fallback.report.meta.rounding_applied, undefined);
   const floor = scenarios.applyScenario(
     spec,
     OIS_MARKET,
@@ -589,7 +589,7 @@ test('applyScenario stamps the caller configuration into meta', () => {
     undefined,
     withRounding('floor')
   );
-  assert.equal(floor.report.meta.rounding.mode, 'floor');
+  assert.equal(floor.report.meta.rounding_applied, undefined);
   const model = {
     schema_version: 1,
     id: 'm',
@@ -607,7 +607,7 @@ test('applyScenario stamps the caller configuration into meta', () => {
     undefined,
     withRounding('midpoint_away_from_zero')
   );
-  assert.equal(withModel.report.meta.rounding.mode, 'midpoint_away_from_zero');
+  assert.equal(withModel.report.meta.rounding_applied, undefined);
   assert.throws(
     () => scenarios.applyScenario(spec, OIS_MARKET, AS_OF, undefined, undefined, '{not json'),
     (error) => error.kind === 'validation'

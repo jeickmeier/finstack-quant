@@ -1059,7 +1059,7 @@
                 "count": 1,
                 "coverage": 1.0,
                 "level": 0.9,
-                "pinball": 0.3,
+                "pinball": 0.29999999999999993,
                 "ties": 0
               }
             ]
@@ -1228,7 +1228,7 @@
                   "count": 1,
                   "coverage": 1.0,
                   "level": 0.9,
-                  "pinball": 0.3,
+                  "pinball": 0.29999999999999993,
                   "ties": 0
                 }
               ],

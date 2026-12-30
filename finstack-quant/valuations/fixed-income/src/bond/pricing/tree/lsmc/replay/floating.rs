@@ -7,8 +7,8 @@ use finstack_quant_cashflows::builder::{
     observed_index_fixing,
 };
 use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::dates::calendar_by_id_strict;
-use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
@@ -276,21 +276,7 @@ impl ReplayTemplate {
                 }
                 entry.day_count = Some(accrual.get_day_count());
                 entry.nominal_dates = accrual.get_nominal_dates().to_vec();
-                entry.day_count_context = Some(DayCountContext {
-                    calendar: Some(calendar_by_id_strict(
-                        accrual
-                            .get_context()
-                            .get_calendar_id()
-                            .unwrap_or(&spec.schedule.calendar_id),
-                    )?),
-                    frequency: accrual
-                        .get_context()
-                        .get_frequency()
-                        .or(Some(spec.schedule.frequency)),
-                    bus_basis: None,
-                    coupon_period: accrual.get_context().get_coupon_period(),
-                    end_is_termination_date: accrual.get_context().get_end_is_termination_date(),
-                });
+                entry.day_count_context = Some(accrual.day_count_context()?);
                 entry.accrual = flow.get_accrual_factor();
                 entry.base_index_rate = accrual.get_projected_index_rate();
                 dynamic_flow_indices.insert(flow_index);

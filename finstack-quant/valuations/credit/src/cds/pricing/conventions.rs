@@ -5,7 +5,6 @@ use crate::constants::credit;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, HolidayCalendar};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::{Error, Result};
 use time::Duration;
 
@@ -241,7 +240,7 @@ pub(super) fn isda_standard_model_boundaries_from_disc_haz_times(
         ));
     }
     boundaries.sort_by(f64::total_cmp);
-    boundaries.dedup_by(|a, b| (*a - *b).abs() <= ZERO_TOLERANCE);
+    boundaries.dedup();
     Ok(boundaries)
 }
 

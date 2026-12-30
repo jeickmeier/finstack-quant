@@ -404,3 +404,21 @@ fn unselected_invalid_branch_still_fails_on_nonempty_input() {
     assert!(expr.eval(&ctx, &[], 0).unwrap().is_empty());
     assert!(expr.eval(&ctx, &[], 1).is_err());
 }
+
+#[test]
+fn unselected_branch_failure_is_eager_and_keeps_the_row() {
+    let ctx = SimpleContext::new(["den"]).expect("one column");
+    let expr = CompiledExpr::new(Expr::if_then_else(
+        Expr::literal(1.0),
+        Expr::literal(42.0),
+        Expr::bin_op(BinOp::Div, Expr::literal(1.0), Expr::column("den")),
+    ))
+    .expect("valid syntax");
+    let error = expr
+        .eval(&ctx, &[&[1.0, 0.0]], 2)
+        .expect_err("eager division");
+    assert!(matches!(
+        error,
+        finstack_quant_core::Error::ExpressionEvaluation { row: 1, .. }
+    ));
+}

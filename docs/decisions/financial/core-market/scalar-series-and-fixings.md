@@ -1,8 +1,8 @@
 # CORE-MARKET-12: Checked scalar data, explicit sampling and exact fixing identity
 
 - Decision status: **Accepted — complete scalar/series/fixing package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted validated owner, sampling and fixing contract is unimplemented.
-- Validation status: **Source/primary evidence and independent scalar/numerical, fixing/consumer and host/shock reviews inspected; standalone rational/date/range examples executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Examples do not certify production sampling, publication eligibility or pricing accuracy.
+- Implementation status: **Reviewed 2026-12-30**. Exact fixing lookup distinguishes missing published observations from forecasts. CMS consumers use publication information for same-day fixings. [Implementation and checks](../../../../finstack-quant/core/src/market_data/fixings.rs).
+- Validation status at the November audit: **Source/primary evidence and independent scalar/numerical, fixing/consumer and host/shock reviews inspected; standalone rational/date/range examples executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Examples do not certify production sampling, publication eligibility or pricing accuracy.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -46,8 +46,7 @@ Exact date matching is necessary but does not establish identity or publication.
 ## Accepted decision: validated values, literal sampling and qualified exact fixings
 
 Accepted on **2026-11-08** after independent scalar/numerical, fixing/consumer
-and host/shock review. Runtime/caller/host reconciliation and independent
-qualification remain pending; observed implementation stays separate below.
+and host/shock review.
 
 1. **Use one validated immutable scalar owner.** Keep MarketScalar with private
    variant storage and checked constructors for a finite signed numeric value
@@ -271,8 +270,3 @@ remaining source/product context.
 Sorting ingestion, bounded stale-data carry, typed financial percent/bp shocks
 and hypothetical fixing scenarios retain explicit owners. They are not hidden
 modes or fallbacks inside these generic value and exact-date primitives.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

@@ -184,7 +184,6 @@ fn correlation_repair_enforces_max_distance_cap() {
             tol: 1e-10,
             max_distance: 0.25,
         },
-        "TestRepair",
     )
     .expect_err("default cap 0.25 must reject large projection");
     assert!(err.to_string().contains("max_distance"));
@@ -197,18 +196,15 @@ fn correlation_repair_enforces_max_distance_cap() {
             tol: 1e-10,
             max_distance: 1.0,
         },
-        "TestRepair",
     )
     .expect("sufficiently large cap allows repair");
     assert!(applied);
     let d = dist.expect("repair distance recorded");
     // A diagonal sign change maps this to equicorrelation -0.9.
-    // The repair floors eigenvalues at ε = 1e-8, so the nearest
-    // admissible equicorrelation is (ε - 1)/2 = -0.499999995 (the
-    // 1 + 2ρ eigenvalue equals ε), at Frobenius distance
-    // √6 · 0.400000005. The tolerance covers projection convergence.
+    // The PSD boundary is -1/2. All six coefficients move by 0.4,
+    // so the full Frobenius displacement is sqrt(6) times 0.4.
     assert!(
-        (d - 0.9797959093607199).abs() < 1e-8,
+        (d - 0.9797958971132712).abs() < 1e-8,
         "unexpected repair distance {d}"
     );
     for (entry, expected) in repaired
@@ -217,7 +213,7 @@ fn correlation_repair_enforces_max_distance_cap() {
     {
         assert!((entry - expected).abs() < 1e-8);
     }
-    assert!(validate_correlation_matrix(&repaired, 3).is_ok());
+    assert!(validate_correlation_matrix(&repaired, 3, 1e-10).is_ok());
 }
 
 #[test]

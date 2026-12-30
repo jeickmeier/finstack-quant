@@ -165,7 +165,7 @@ impl MultiBrownianProcess {
             ));
         }
         if let Some(ref corr) = correlation {
-            validate_correlation_matrix(corr, n)?;
+            validate_correlation_matrix(corr, n, 1e-10)?;
         }
         Ok(Self {
             mus,

@@ -475,7 +475,7 @@ class VarianceRow(_FactoryOnly):
         Percentage variance ``abs_var / baseline`` as a decimal fraction
         (``0.1`` = +10%).
 
-        ``None`` when the baseline is effectively zero, where a ratio would be
+        ``None`` when the baseline is exactly zero, where a ratio would be
         undefined rather than zero; fall back to ``abs_var`` in that case.
 
         This property does not raise.
@@ -483,7 +483,7 @@ class VarianceRow(_FactoryOnly):
         Returns
         -------
         float | None
-            Percentage variance ``abs_var / baseline`` as a decimal fraction (``0.1`` = +10%). ``None`` when the baseline is effectively zero, where a ratio would be undefined rather than zero; fall back to ``abs_var`` in that case.
+            Percentage variance ``abs_var / baseline`` as a decimal fraction (``0.1`` = +10%). ``None`` when the baseline is exactly zero, where a ratio would be undefined rather than zero; fall back to ``abs_var`` in that case.
         """
 
     def to_json(self) -> str:
@@ -657,7 +657,7 @@ class VarianceReport(_FactoryOnly):
 
         ``baseline``, ``comparison`` and ``abs_var`` are in the metric's own
         units; ``variance_fraction`` is a decimal fraction (``0.1`` = +10%) and is
-        null where the baseline is effectively zero.
+        null where the baseline is exactly zero.
 
         Returns
         -------
@@ -824,7 +824,7 @@ class ScenarioResults(_FactoryOnly):
         Columns: ``period``, ``metric``, one value column per scenario and one
         ``{scenario}_vs_{baseline}_frac`` column per non-baseline scenario. The
         relative change is a decimal fraction (``0.1`` means +10%), with
-        null when a scenario value is unavailable or the baseline is near zero.
+        null when a scenario value is unavailable or the baseline is exactly zero.
 
         Parameters
         ----------

@@ -48,9 +48,14 @@
       "description": "A finite numeric representation or the undefined-result sentinel `\"nan\"`.\n\nUse `f64` for an unrestricted JSON number, or a validated numeric wire type\nsuch as [`super::ClosedUnitIntervalF64Wire`] to retain its range constraints.\nUnlike [`NonFiniteF64Wire`], its JSON contract excludes infinity sentinel strings."
     },
     "NanSentinel": {
-      "const": "nan",
       "description": "The undefined-result token accepted by [`FiniteOrNanWire`].",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "nan",
+          "description": "An undefined result, written as `\"nan\"`.",
+          "type": "string"
+        }
+      ]
     },
     "NonNegativeF64Wire": {
       "description": "Finite JSON number greater than or equal to zero.",
@@ -65,15 +70,15 @@
   "description": "Result of a multi-factor regression.",
   "examples": [
     {
-      "adjusted_r_squared": 0.999464122453,
-      "alpha": -0.0296225897566,
+      "adjusted_r_squared": 0.9994641224533511,
+      "alpha": -0.02962258975664835,
       "betas": [
-        1.73411001881,
-        -0.510390644521
+        1.7341100188104588,
+        -0.5103906445215
       ],
       "n_obs": 5,
-      "r_squared": 0.999732061227,
-      "residual_vol": 0.00458255560233
+      "r_squared": 0.9997320612266756,
+      "residual_vol": 0.004582555602328168
     }
   ],
   "properties": {

@@ -2,7 +2,7 @@
 
 use super::ledger::{AllocationLedger, AllocationRow, FundEvent, FundEventKind};
 use super::spec::{CatchUpMode, PeFundWaterfallSpec, PeFundWaterfallTranche, WaterfallStyle};
-use finstack_quant_core::config::{FinstackConfig, results_meta};
+use finstack_quant_core::config::results_meta;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
@@ -88,8 +88,7 @@ impl<'a> EquityWaterfallEngine<'a> {
             )?;
         }
 
-        let config = FinstackConfig::default();
-        let meta = results_meta(&config);
+        let meta = results_meta();
 
         Ok(AllocationLedger {
             rows: ledger_rows,

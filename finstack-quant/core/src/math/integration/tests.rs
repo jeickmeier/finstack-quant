@@ -191,3 +191,50 @@ fn adaptive_quadrature_fails_closed_on_midpoint_collapse_and_handles_extreme_bou
         adaptive_simpson(|_| Ok(1.0), a, b, 1.0e285, 10, 100).expect("overflow-safe midpoint");
     assert!((res - (b - a)).abs() <= 1.0e285);
 }
+
+#[test]
+fn gaussian_rules_preserve_order_symmetry_and_top_even_moments() -> crate::Result<()> {
+    fn check_pairs(points: &[f64], weights: &[f64], order: usize) {
+        assert_eq!(points.len(), order);
+        assert_eq!(weights.len(), order);
+        assert!(weights.iter().all(|w| w.is_finite() && *w > 0.0));
+        assert!(points.windows(2).all(|p| p[0] < p[1]));
+        for (&x, &mirror) in points.iter().zip(points.iter().rev()) {
+            assert_eq!(x, -mirror);
+        }
+        assert!(weights.iter().eq(weights.iter().rev()));
+    }
+
+    // Exact unit-weight integrals 2/(degree+1) at degree 2n-2.
+    for (order, degree, expected) in [
+        (2, 2, 0.6666666666666666),
+        (4, 6, 0.2857142857142857),
+        (8, 14, 0.13333333333333333),
+        (16, 30, 0.06451612903225806),
+    ] {
+        let (points, weights) = gl_nodes_weights(order)?;
+        check_pairs(points, weights, order);
+        let mass = gauss_legendre_integrate_composite(|_| Ok(1.), -1., 1., order, 1)?;
+        let moment = gauss_legendre_integrate_composite(|x| Ok(x.powi(degree)), -1., 1., order, 1)?;
+        assert!((mass - 2.).abs() < 1e-15);
+        assert!((moment - expected).abs() < 1e-15);
+    }
+
+    // Integer double factorials (2n-3)!! for the normalized normal measure.
+    // Allow 5e-14 relative error for the sqrt(2) mapping and up to 38 powers.
+    for (order, degree, expected) in [
+        (5, 8, 105.0),
+        (7, 12, 10395.0),
+        (10, 18, 34459425.0),
+        (15, 28, 213458046676875.0),
+        (20, 38, 8.200794532637892e21),
+    ] {
+        let rule = GaussHermiteQuadrature::new(order)?;
+        check_pairs(rule.get_points(), rule.get_weights(), order);
+        let mass = rule.integrate(|_| Ok(1.))?;
+        let moment = rule.integrate(|x| Ok(x.powi(degree)))?;
+        assert!((mass - 1.).abs() < 1e-15);
+        assert!((moment - expected).abs() < 5e-14 * expected);
+    }
+    Ok(())
+}

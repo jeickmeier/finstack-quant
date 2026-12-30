@@ -2,7 +2,7 @@
 
 - Decision status: **Accepted — complete discounting/NPV package, 2026-11-07**.
 - Implementation status: **Reconciled 2026-11-10 (G4); NPV, flat-factor and boundary qualification 2026-12-28 (see below).** `npv(disc, as_of, flows, include_today)` and `npv_amounts` (renamed from `npv_amounts_with_curve`) take an explicit valuation date and a required `include_today`; every row is validated first (Money currency on every row, finite scalars); past rows, zero amounts and excluded same-day rows are skipped without a source query; same-day cash is added at factor 1, and later cash uses `Discounting::df_between_dates(as_of, date)` checked finite and positive. Money products use 012's exact factor admission and exact-or-error addition in input order; scalar products reject non-finite or underflowing products and accumulate through the shared checked Neumaier sum (`checked_add`/`checked_total`), returning an unsigned zero; empty scalar input is zero and empty Money input errors. `flat_discount_factor` validates both inputs before its zero identities and rejects exponent or factor overflow and underflow to zero. The valuations `schedule_pv`/`schedule_pv_raw` helpers (both in `valuations/core/src/instruments/pricing/discounting.rs`; `schedule_pv_raw` relocated from `rates`) take `include_today` explicitly, and the private `schedule_trade_pv_raw` copy is removed (deposit trade NPV now uses `schedule_pv_raw(..., true)`).
-- Validation status: **Evidence inspected; independent arithmetic examples passed; production qualification pending**. Documentation links/status/counts and independent relative-DF, zero/same-day, cancellation, subnormal/overflow, continuous-exponential and admitted-Decimal precision examples passed. Linked Rust/host tests were located or inspected, not run; this does not certify the current implementation.
+- Validation status at the November review: **Evidence inspected; independent arithmetic examples passed**. Documentation links/status/counts and independent relative-DF, zero/same-day, cancellation, subnormal/overflow, continuous-exponential and admitted-Decimal precision examples passed. Linked Rust/host tests were located or inspected, not run; this does not certify the current implementation.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -45,17 +45,15 @@ Qualified against QuantLib 1.44.1, a 60-digit Decimal reference and exact binary
 
 Existing inline tests already cover several rows: same-day selection without curve queries, validation of every row before selection, scalar underflow, and subnormal or underflowing flat factors.
 
-Still open:
-
-- Curve normalization and calendar or coverage overrides against an independent reference.
-- Owner accuracy budgets.
-- A per-product review of same-day choices, Monte Carlo and host behavior.
+The [dated NPV cases](../../../../finstack-quant/core/tests/cashflow/discounting.rs)
+check normalization at the valuation date, calendar coverage, holidays and
+same-day row order. Product tests specify the settlement choice and the
+accuracy budget in the cash currency. The core calculation accepts that
+choice explicitly.
 
 ## Accepted decision: dated NPV selection, arithmetic and continuous discounting
 
-Accepted on **2026-11-07** after whole-record review. Runtime implementation
-and independent production/host qualification remain pending;
-observed implementation is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Keep two explicit dated-cash NPV paths.** Retain `npv` for homogeneous
    Money cash and rename `npv_amounts_with_curve` to `npv_amounts` for caller-unit
@@ -280,7 +278,7 @@ choices do not establish adoption of the stronger/different package above.
 [PE fund valuation](../../../../finstack-quant/valuations/equity/src/private_markets_fund/types.rs),
 [structured-credit valuation](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/instrument.rs),
 [asset-backed-facility valuation](../../../../finstack-quant/valuations/structured-credit/src/asset_backed_facility/pricing.rs)
-and [Monte Carlo discounting](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs)
+and [Monte Carlo discounting](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs)
 show actual product/empty-stream/flat-helper reconciliation boundaries. No direct
 host exposure of these low-level functions was located; product bindings retain
 their own public surfaces.
@@ -308,8 +306,3 @@ Money precision domains. They qualify those examples, not production source
 dispatch, unused-query behavior, accumulator checks, platform exponential accuracy
 or instrument prices. No runtime source/tests/fixtures were changed and no
 production Rust/host test or build pass was run.
-
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

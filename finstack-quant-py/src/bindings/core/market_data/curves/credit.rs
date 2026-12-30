@@ -1,7 +1,6 @@
 //! Base-correlation curve and credit index data bindings.
 
 use crate::bindings::dataframe_utils::{integer, real};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use finstack_quant_core::market_data::term_structures::{BaseCorrelationCurve, CreditIndexData};
@@ -115,35 +114,18 @@ impl PyCreditIndexData {
 impl PyCreditIndexData {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexData.__init__")]
     #[new]
-    #[pyo3(signature = (num_constituents, recovery_rate, index_credit_curve, base_correlation_curve, *, issuer_curves=None, issuer_recovery_rates=None, issuer_weights=None))]
     fn new(
         #[pyo3(from_py_with = integer)] num_constituents: u16,
         #[pyo3(from_py_with = real)] recovery_rate: f64,
         index_credit_curve: &PyHazardCurve,
         base_correlation_curve: &PyBaseCorrelationCurve,
-        issuer_curves: Option<BTreeMap<String, PyRef<'_, PyHazardCurve>>>,
-        issuer_recovery_rates: Option<BTreeMap<String, Bound<'_, PyAny>>>,
-        issuer_weights: Option<BTreeMap<String, Bound<'_, PyAny>>>,
     ) -> PyResult<Self> {
-        let mut builder = CreditIndexData::builder()
-            .num_constituents(num_constituents)
-            .recovery_rate(recovery_rate)
+        let data = CreditIndexData::builder()
+            .homogeneous(num_constituents, recovery_rate)
             .index_credit_curve(Arc::clone(&index_credit_curve.inner))
-            .base_correlation_curve(Arc::clone(&base_correlation_curve.inner));
-        if let Some(curves) = issuer_curves {
-            builder = builder.issuer_curves(
-                curves
-                    .into_iter()
-                    .map(|(issuer, curve)| (issuer, Arc::clone(&curve.inner))),
-            );
-        }
-        if let Some(rates) = issuer_recovery_rates {
-            builder = builder.issuer_recovery_rates(extract_issuer_values(rates)?);
-        }
-        if let Some(weights) = issuer_weights {
-            builder = builder.issuer_weights(extract_issuer_values(weights)?);
-        }
-        let data = builder.build().map_err(core_to_py)?;
+            .base_correlation_curve(Arc::clone(&base_correlation_curve.inner))
+            .build()
+            .map_err(core_to_py)?;
         Ok(Self {
             inner: Arc::new(data),
         })
@@ -184,7 +166,7 @@ impl PyCreditIndexData {
 
     fn __repr__(&self) -> String {
         format!(
-            "CreditIndexData(num_constituents={}, recovery_rate={}, index_credit_curve='{}', base_correlation_curve='{}')",
+            "CreditIndexData(num_constituents={}, recovery_rate={:?}, index_credit_curve='{}', base_correlation_curve='{}')",
             self.inner.num_constituents(),
             self.inner.recovery_rate(),
             self.inner.index_credit_curve().id().as_str(),
@@ -195,7 +177,7 @@ impl PyCreditIndexData {
 
 py_getters!(PyCreditIndexData("CreditIndexData", module = "finstack_quant.core.market_data._curves.credit") |s| {
     num_constituents -> u16 = s.inner.num_constituents();
-    recovery_rate -> f64 = s.inner.recovery_rate();
+    recovery_rate -> Option<f64> = s.inner.recovery_rate();
     index_credit_curve -> PyHazardCurve = PyHazardCurve::from_inner(Arc::clone(s.inner.index_credit_curve()));
     base_correlation_curve -> PyBaseCorrelationCurve = PyBaseCorrelationCurve::from_inner(Arc::clone(s.inner.base_correlation_curve()));
 });
@@ -209,15 +191,6 @@ serde_getters!(
             correlation_bindings = &s.inner.correlation_bindings();
         }
 );
-
-fn extract_issuer_values(
-    values: BTreeMap<String, Bound<'_, PyAny>>,
-) -> PyResult<BTreeMap<String, f64>> {
-    values
-        .into_iter()
-        .map(|(id, value)| Ok((id, real(&value)?)))
-        .collect()
-}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexState")]
 #[pyclass(
@@ -235,38 +208,43 @@ pub struct PyCreditIndexState {
 impl PyCreditIndexState {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexState.__init__")]
     #[new]
-    #[pyo3(
-        text_signature = "(id, num_constituents, recovery_rate, index_credit_curve_id, base_correlation_curve_id)"
-    )]
+    #[pyo3(text_signature = "(id, composition, index_credit_curve_id, base_correlation_curve_id)")]
     fn new(
         id: String,
-        #[pyo3(from_py_with = integer)] num_constituents: u16,
-        #[pyo3(from_py_with = real)] recovery_rate: f64,
+        composition: &Bound<'_, PyAny>,
         index_credit_curve_id: String,
         base_correlation_curve_id: String,
-    ) -> Self {
-        Self {
+    ) -> PyResult<Self> {
+        Ok(Self {
             inner: finstack_quant_core::market_data::context::CreditIndexState {
                 id,
-                num_constituents,
-                recovery_rate,
+                composition: crate::bindings::json_bridge::py_to_serde(
+                    composition.py(),
+                    composition,
+                    "composition",
+                )?,
                 index_credit_curve_id,
                 base_correlation_curve_id,
                 correlation_bindings: Vec::new(),
-                issuer_credit_curve_ids: None,
-                issuer_recovery_rates: None,
-                issuer_weights: None,
             },
-        }
+        })
     }
 }
+
+serde_getters!(
+    PyCreditIndexState(
+        "CreditIndexState",
+        module = "finstack_quant.core.market_data._curves.credit"
+    ) | s
+        | {
+            composition = &s.inner.composition;
+        }
+);
 
 serde_repr!(PyCreditIndexState, "CreditIndexState");
 
 py_getters!(PyCreditIndexState("CreditIndexState", module = "finstack_quant.core.market_data._curves.credit") |s| {
     id -> String = s.inner.id.clone();
-    num_constituents -> u16 = s.inner.num_constituents;
-    recovery_rate -> f64 = s.inner.recovery_rate;
     index_credit_curve_id -> String = s.inner.index_credit_curve_id.clone();
     base_correlation_curve_id -> String = s.inner.base_correlation_curve_id.clone();
 });

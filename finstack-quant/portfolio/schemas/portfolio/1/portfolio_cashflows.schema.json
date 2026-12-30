@@ -175,9 +175,14 @@
       "type": "object"
     },
     "CashflowFxPolicy": {
-      "const": "cip_forward",
       "description": "How [`PortfolioCashflows::collapse_to_base_by_date_kind`] converts\nforeign-currency flows into the reporting currency.\n\nThis is not [`finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate`]:\nthat policy names a spot-equivalent provider lookup on the payment date.\nCollapse uses spot at `as_of` for due-or-past flows and CIP forwards for\nlater dates.",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "cip_forward",
+          "description": "Spot FX at `as_of` when `payment_date <= as_of`; otherwise the CIP\nforward `F(T) = S × DF_from(T) / DF_base(T)`.",
+          "type": "string"
+        }
+      ]
     },
     "CashflowRepresentation": {
       "description": "Meaning of the emitted schedule relative to pricing and waterfall policy.",
@@ -1015,8 +1020,8 @@
       ]
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DecimalWire": {
@@ -1613,16 +1618,19 @@
   ],
   "properties": {
     "by_date": {
-      "additionalProperties": {
-        "additionalProperties": {
+      "additionalProperties": false,
+      "description": "Aggregated totals by date, currency, and `CFKind`.",
+      "patternProperties": {
+        "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$": {
           "additionalProperties": {
-            "$ref": "#/$defs/Money"
+            "additionalProperties": {
+              "$ref": "#/$defs/Money"
+            },
+            "type": "object"
           },
           "type": "object"
-        },
-        "type": "object"
+        }
       },
-      "description": "Aggregated totals by date, currency, and `CFKind`.",
       "type": "object"
     },
     "by_position": {

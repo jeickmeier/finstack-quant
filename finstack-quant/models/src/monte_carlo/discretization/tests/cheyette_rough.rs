@@ -241,9 +241,9 @@ fn prepared_step_at_is_bit_identical_and_invalidates_on_process_or_grid_change()
         let mut x_dir = [0.001, 0.0001];
         let mut w_dir = [0.0];
 
-        for i in 0..grid.num_steps() {
-            let t = grid.time(i);
-            let dt = grid.dt(i);
+        for i in 0..grid.get_num_steps() {
+            let t = grid.get_time(i).unwrap();
+            let dt = grid.get_dt(i).unwrap();
             let z = [0.2 * (i as f64 - 2.0), 0.02 * (i as f64 + 1.0), -0.5];
             prepared
                 .step_at(
@@ -269,8 +269,8 @@ fn prepared_step_at_is_bit_identical_and_invalidates_on_process_or_grid_change()
         let mut w_b_dir = [0.04];
         let interval = StepInterval {
             index: 1,
-            t: grid.time(1),
-            dt: grid.dt(1),
+            t: grid.get_time(1).unwrap(),
+            dt: grid.get_dt(1).unwrap(),
         };
         prepared
             .step_at(

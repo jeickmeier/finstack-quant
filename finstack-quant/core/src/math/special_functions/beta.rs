@@ -308,7 +308,7 @@ pub(crate) fn log_regularized_beta(
     log_complement: f64,
     log_front: f64,
 ) -> Result<f64> {
-    log_regularized_beta_bounded(a, b, log_x, log_complement, log_front, 200)
+    log_regularized_beta_bounded(a, b, log_x, log_complement, log_front, 140)
 }
 
 pub(super) fn log_regularized_beta_bounded(

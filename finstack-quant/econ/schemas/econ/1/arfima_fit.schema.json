@@ -22,9 +22,9 @@
   "description": "AR and MA coefficients by increasing lag, fractional order, mean, innovation variance, Gaussian likelihood and criteria, sample innovations and fitted levels from start, and forecasts and error variances from horizon one.",
   "examples": [
     {
-      "aic": 14.1037509082,
+      "aic": 14.10375090823028,
       "ar": [],
-      "bic": 13.8955103775,
+      "bic": 13.895510377458335,
       "d": 0.25,
       "estimated_d": false,
       "fitted": [
@@ -60,7 +60,7 @@
         -0.0281982421875
       ],
       "iterations": 0,
-      "log_likelihood": -6.05187545412,
+      "log_likelihood": -6.05187545411514,
       "ma": [],
       "mean": 0.0,
       "method": "conditional",

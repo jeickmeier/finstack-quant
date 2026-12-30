@@ -1,8 +1,8 @@
 # CORE-CONVENTIONS-001: Actual-day accrual, year partitioning and business-day bases
 
 - Decision status: **Accepted — complete actual-day package, 2026-11-07**.
-- Implementation status: **Reconciled 2026-11-09** (central `DayCount::validate_context` before equal-date zero, Bus252 count bound, integer ISDA/AFB year counts, corrected citations and prose); independent qualification remains, scoped to `dates/daycount/{mod,act_act,other}.rs` and the context contract.
-- Validation status: **Independently qualified 2026-12-28** against QuantLib 1.44.1, ISDA's 30/360 workbook and cited formulas (see [independent qualification](#independent-qualification-2026-12-28)); OneOne equal dates and AFB outside 1902–2199 remain open.
+- Implementation status: **Reconciled 2026-11-09**. The dispatcher checks context before equal-date zero, Bus/252 bounds its count and ISDA and AFB count whole years as integers.
+- Validation status: **Independently qualified 2026-12-28** against QuantLib 1.44.1, ISDA's 30/360 workbook and cited formulas. [Boundary tests](#boundary-tests-and-vendor-limits-2026-12-30) extend coverage beyond the [vendor comparisons](#independent-qualification-2026-12-28).
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -13,8 +13,7 @@
 
 Accepted on **2026-11-07** after whole-record review. This package covers the
 seven variants below and their common input/result boundary. Acceptance
-records the methodology; runtime reconciliation and independent qualification
-remain open. The observed implementation is recorded separately below.
+records the methodology. The observed implementation is recorded separately below.
 
 1. **Select the convention explicitly.** Keep the canonical enum and wire
    names, including the existing human-input case/outer-whitespace
@@ -116,9 +115,7 @@ remain open. The observed implementation is recorded separately below.
    Rust API, `DayCountContextState`, Python/WASM wrappers, canonical wire
    forms and public documentation together. Retain the existing context
    representation rather than adding a competing day-count framework or
-   compatibility aliases. Acceptance records methodology;
-   runtime implementation and independent numerical qualification remain
-   separately tracked in the [owning follow-ups](../FOLLOW_UPS.md#core-conventions).
+   compatibility aliases.
 
 ## Boundary examples for the accepted package
 
@@ -136,34 +133,18 @@ tests or regenerated vendor output. Each assumes valid applicable context.
 | Same toy calendar, `2024-03-02 → 2024-03-04` | Bus252 `0`. |
 | Equal dates with missing Bus252 calendar or invalid supplied context | Input error, rather than a zero shortcut. |
 
-## Observed algorithm and conventions
+## Implementation and controls
 
-- `Act360` and `Act365F`: actual elapsed calendar days `end - start`, divided by 360 or 365.
-- `OneOne`: 1 for every nonempty forward interval regardless of its length, including intervals shorter or longer than a year. This is a contractual period unit, not a calendar-year approximation.
-- `Nl365`: `(elapsed days - count of Feb 29 in (start,end]) / 365`; the end leap day is removed while a starting leap day is not.
-- `ActAct` (ISDA): partition `[start,end)` at January 1, divide each partial year's actual days by that year's 365/366, and add exactly 1 sequentially for each full intervening year. The sequential accumulation is part of observed floating-point behavior.
-- `ActActAfb`: step backwards by 12 months from the end, bump a step landing on February 28 in a leap year to February 29, and accept each step on/after start as one whole year. Divide the remaining actual days by 366 if February 29 lies in `[start,residual_end)`, otherwise 365.
-- `Bus252`: count calendar-business days in `[start,end)` using the supplied `HolidayCalendar`, divided by `bus_basis.unwrap_or(252)`. Built-in calendars use the year-prefix-count cache; custom calendars default to a daily scan. This is not universally 252 calendar days.
+[DayCount dispatch](../../../../finstack-quant/core/src/dates/daycount/convention.rs) rejects reversed unsigned intervals. Signed reversal negates the chronological result with the original context. Context validation precedes equal-date zero, including calendar coverage for Bus/252.
 
-`year_fraction` rejects reversed dates before dispatch, and returns zero for equal dates before validating convention-specific context. `signed_year_fraction` negates the forward calculation when reversed and clears the termination-date flag for that reversed calculation; other context fields remain unchanged. The 30/360 termination consequence is in [003](003-thirty360.md).
-
-## Selection and controls
-
-Callers choose the enum and `DayCountContext`; missing Bus/252 calendar and zero basis error. `DayCountContextState::try_new` rejects inverted/empty coupon boundaries and zero basis; `to_ctx` resolves only registered calendar IDs. Runtime contexts and public state fields can still be constructed directly. Calendar snapshots reject custom calendars without a restorable registry identifier. Parsing accepts canonical serde labels with case/outer-whitespace normalization, not retired aliases.
-
-## Limitations, failure and fallback
-
-There is no automatic substitution of one day count for another. AFB's backwards year stepping terminates if month arithmetic cannot represent an earlier date. Full-year accumulation and residual arithmetic use `f64`. Equal-date zero can bypass otherwise-required context. Public raw day-count helpers have different reversed-interval behavior; see 003. Calendar completeness is bounded by the underlying dataset, not by the successful return of Bus/252.
-
-## Alternatives and tradeoffs
-
-All named variants are supported alternatives selected explicitly. An elapsed-day fixed denominator avoids coupon metadata but is economically different from ISDA/AFB splitting. Calendar-year ISDA and end-anchored AFB can differ around February and anniversary dates. No signed-accrual policy that automatically swaps coupon metadata is implemented.
+- Act/360 and Act/365F divide elapsed calendar days by the fixed basis. OneOne assigns a single unit to any nonempty forward interval.
+- [NL/365 and Bus/252](../../../../finstack-quant/core/src/dates/daycount/other.rs) use different endpoints. NL/365 excludes February 29 in `(start,end]`. Bus/252 counts business days in `[start,end)` and rejects a count outside zero through elapsed days. The basis defaults to 252.
+- [ISDA and AFB](../../../../finstack-quant/core/src/dates/daycount/act_act.rs) count whole years as integers. ISDA adds at most two partial calendar years using ordinal days. AFB locates the earliest eligible anniversary directly in the start year or the following year, applying the February rule in item 3. If no whole year fits, it uses the original end. The residual includes its start and excludes its end. Neither calculation requires an anniversary outside the supported date range.
+- [DayCountContextState::new](../../../../finstack-quant/core/src/dates/daycount/context.rs) and deserialization reject a zero basis or a non-increasing coupon period. Runtime contexts receive the same checks. `to_ctx` resolves registered calendar identifiers. A custom calendar without a restorable identifier cannot be snapshotted.
 
 ## Evidence
 
-Owning code: [dispatch and signs](../../../../finstack-quant/core/src/dates/daycount/mod.rs), [ISDA/AFB](../../../../finstack-quant/core/src/dates/daycount/act_act.rs), [NL/365 and Bus/252](../../../../finstack-quant/core/src/dates/daycount/other.rs), [context validation](../../../../finstack-quant/core/src/dates/daycount/context.rs). Inline tests `nl365_excludes_end_leap_day_but_includes_start_leap_day` and `act_act_isda_per_year_loop_is_not_bulk_addable` cover endpoint and numerical-order choices. [Day-count tests](../../../../finstack-quant/core/tests/dates/daycount.rs) and [golden comparisons](../../../../goldens/rust/tests/core/daycount.rs) provide formula and stored-reference evidence; see [independent qualification](#independent-qualification-2026-12-28). [ISDA 2006](../../../REFERENCES.md#isda-2006-definitions) is the canonical reference entry.
-
-Accuracy across all representable centuries rests on the leap, century and date-limit cases under independent qualification.
+[Inline tests](../../../../finstack-quant/core/src/dates/daycount/tests.rs) cover validation on equal dates and the full ISDA date range. The [AFB implementation tests](../../../../finstack-quant/core/src/dates/daycount/act_act.rs) compare pairs drawn from 70 endpoints against offline QuantLib 1.43 results. [Integration tests](../../../../finstack-quant/core/tests/dates/daycount.rs) exercise the public API. See also [ISDA 2006](../../../REFERENCES.md#isda-2006-definitions).
 
 ## Independent qualification, 2026-12-28
 
@@ -173,7 +154,7 @@ The [reference runner](../../../../goldens/rust/tests/core/daycount.rs) calls `D
 - [`daycount_isda_30_360.json`](../../../../goldens/data/core/daycount_isda_30_360.json), 181 cases: the worked examples in ISDA's 2006 Definitions 30/360 workbook (`https://www.isda.org/a/mIJEE/30-360-2006ISDADefs.xls`, retrieved 2026-12-28, sha256 `31be32a68831fede202f5e1c6f3510f833edd3046d2acd325746c8d229967ee2`). [`extract_daycount_isda_30_360.py`](../../../../goldens/data/core/extract_daycount_isda_30_360.py) transcribes them and cites each sheet and row.
 - [`daycount_formula.json`](../../../../goldens/data/core/daycount_formula.json), 44 cases: exact rational values from the [cited-formula script](../../../../goldens/generators/academic/daycount_formula_reference.py). It cites ISDA 2006 §4.16, ISDA's 2022 A009 ACT/365L response, SIA (1993) with OpenGamma Strata's convention notes, and Hinnant's civil-day algorithm for the engine's `-9999-01-01`/`9999-12-31` limits, which lie outside QuantLib's range.
 
-All 312 cases pass against unchanged production code; nothing was excluded.
+All 312 cases passed against unchanged production code on 2026-12-28.
 
 Qualified for this record:
 
@@ -182,12 +163,9 @@ Qualified for this record:
 - **Business-day counts.** Nine QuantLib Bus/252 cases also check `count_business_days`. Seven use the cached `target2` calendar paired with `TARGET()`: weekends, year-end and Easter closures, a whole year, three decades, and an explicit 260 basis. Two use a custom listed-holiday calendar paired with a QuantLib `BespokeCalendar`, including a fully closed week.
 - **Malformed and restored context.** Every case replays through a restored `DayCountContextState`. Custom-calendar snapshot rejection is asserted. Zero-basis and missing-calendar errors stay in the day-count tests.
 
-Remains open:
+## Boundary tests and vendor limits, 2026-12-30
 
-- **OneOne equal dates.** QuantLib returns 1 for equal dates where the accepted contract returns zero, so only nonempty OneOne intervals are vendor-qualified.
-- **AFB beyond 1902–2199.** There is no second AFB implementation to cover the engine's wider range.
+The [public API tests](../../../../finstack-quant/core/tests/dates/daycount.rs) use fixed expectations for two cases outside the vendor comparison.
 
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).
+- **OneOne equal dates.** Both signed and unsigned APIs return zero at either date limit and on February 29 in year zero. QuantLib returns one on equal dates. Vendor agreement applies only to nonempty intervals.
+- **AFB outside 1902–2199.** Hand-counted examples cover the first and last supported days, leap centuries on both sides of year zero, year zero itself and the common century 1900. The full span from `-9999-01-01` to `9999-12-31` has 19,998 whole anniversaries and a residual of 364/365. These checks use the accepted formula. QuantLib evidence covers only its supported AFB range.

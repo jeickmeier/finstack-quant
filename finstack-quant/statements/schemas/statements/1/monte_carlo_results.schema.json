@@ -950,8 +950,8 @@
       ]
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "EvalWarning": {
@@ -1862,10 +1862,10 @@
         0.95
       ],
       "provenance": {
-        "model_content_hash": "sha256:e8ad0ed13fe5f1c0a4f647a4d7e7f2941e554492ad5b4ec7a6e0d9a155d14f3b",
+        "model_content_hash": "sha256:cc8caef4375bbea8d4b1c197c0eacd953998525d31c346c91b1d244c796bdd69",
         "model_id": "revenue-simulation",
         "observation_cutoff": "full_snapshot",
-        "run_id": "sha256:5453afee1c1b2059ae709f7fe033a9bbef784b05c8209eac9a547067e1fa3be2",
+        "run_id": "sha256:4a2a8a2abb99dbc4618b3434ed5da5d21b82ac01f68f20659fff8e60e67618ae",
         "source_snapshot": "forecast-example"
       },
       "seed": "42",

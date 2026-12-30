@@ -260,11 +260,18 @@ fn compare_paths(case: &Case, panel: &PathPanel, shocks: &[Vec<f64>]) -> Value {
         }
         let mut innovations = inputs.chunks_exact(case.params.num_factors);
         for (step, &frozen) in case.frozen.iter().enumerate() {
-            let t = grid.time(step);
+            let t = grid.get_time(step).unwrap();
             let z = innovations.next().expect("independent innovation");
             let before = state[..frozen].to_vec();
-            disc.step(&process, t, grid.dt(step), &mut state, z, &mut work)
-                .unwrap();
+            disc.step(
+                &process,
+                t,
+                grid.get_dt(step).unwrap(),
+                &mut state,
+                z,
+                &mut work,
+            )
+            .unwrap();
             let row = &path[(step + 1) * n..(step + 2) * n];
             for (i, (&actual, &direct)) in row.iter().zip(&state).enumerate() {
                 assert!(

@@ -1476,7 +1476,7 @@
      "binding_rows": 0,
      "scale": 2.230804817110288,
      "threshold": 3.000432479013337,
-     "min_pivot": 0.8224616996085359,
+     "min_pivot": 0.8125756195473136,
      "min_curve_value": 164.177549678974,
      "tabulation_error": 5.684341886080802e-14
     },
@@ -1718,7 +1718,7 @@
       "binding_rows": 0,
       "scale": 2.230804817110288,
       "threshold": 3.000432479013337,
-      "min_pivot": 0.8224616996085359,
+      "min_pivot": 0.8125756195473136,
       "min_curve_value": 164.177549678974,
       "tabulation_error": 5.684341886080802e-14
      },
@@ -3536,35 +3536,35 @@
         "low_x": 1.5,
         "slack": 7.105427357601002e-14,
         "binding": true,
-        "multiplier": 1.252742432525628
+        "multiplier": 1.252766502362826
        },
        {
         "high_x": 1.6,
         "low_x": 1.6,
         "slack": 2.842170943040401e-14,
         "binding": true,
-        "multiplier": 1.2090564587489911
+        "multiplier": 1.2089939283179734
        },
        {
         "high_x": 2.1,
         "low_x": 2.1,
         "slack": 2.842170943040401e-14,
         "binding": true,
-        "multiplier": 10.505315593529096
+        "multiplier": 10.505412447662998
        },
        {
         "high_x": 2.6,
         "low_x": 2.6,
         "slack": 2.842170943040401e-14,
         "binding": true,
-        "multiplier": 6.547377452853148
+        "multiplier": 6.547288125671395
        },
        {
         "high_x": 3.0,
         "low_x": 3.0,
         "slack": 4.263256414560601e-14,
         "binding": true,
-        "multiplier": 0.830111638687635
+        "multiplier": 0.8301425723315841
        },
        {
         "high_x": 3.1,

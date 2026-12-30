@@ -55,6 +55,14 @@ use crate::{
 };
 
 macro_rules! econ_schema {
+    ($ty:ident, $name:literal, Output, $doc:literal, published) => {
+        finstack_quant_core::schema_artifact!($ty, "econ", $name, Output, $doc).with_examples(
+            || {
+                let source = include_str!(concat!("published/", $name, ".json"));
+                super::published::example::<$ty>(source)
+            },
+        )
+    };
     ($ty:ident, $name:literal, $kind:ident, $doc:literal, $example:expr $(,)?) => {
         finstack_quant_core::schema_artifact!($ty, "econ", $name, $kind, $doc)
             .with_examples(|| finstack_quant_core::schema::example(&$example))
@@ -293,7 +301,7 @@ const BASE: &[SchemaArtifact] = &[
         "bvar_fit",
         Output,
         "Posterior estimates, predictive draws and quantiles in series units, stability counts and optional holdout scores.",
-        crate::bvar(&series::bvar_example())?
+        published
     ),
     econ_schema!(
         BvarSpec,
@@ -1015,7 +1023,7 @@ const BASE: &[SchemaArtifact] = &[
         "johansen_test",
         Output,
         "Estimated cointegrating vectors and trace and maximum-eigenvalue rank tests.",
-        finance::johansen_test()?
+        published
     ),
     econ_schema!(
         JointMetricSpec,
@@ -1173,7 +1181,7 @@ const BASE: &[SchemaArtifact] = &[
         "mixed_effects_fit",
         Output,
         "Fixed slopes, estimated variance components and shrunken issuer effects.",
-        crate::mixed_effects(&regression::mixed_effects_example())?
+        regression::mixed_fit_example()?
     ),
     econ_schema!(
         MixedEffectsSpec,
@@ -1485,7 +1493,7 @@ const BASE: &[SchemaArtifact] = &[
         "predictive_fit",
         Output,
         "IVX estimates and inference, rolling forecast errors and performance relative to the historical mean.",
-        crate::predictive(&finance::predictive_example())?
+        published
     ),
     econ_schema!(
         PredictiveSpec,
@@ -1831,7 +1839,7 @@ const BASE: &[SchemaArtifact] = &[
         "system_gmm_fit",
         Output,
         "The estimate contains common slopes in original units, issuer-robust covariance, differenced residuals, serial tests and a Hansen test for overidentified two-step fits. Also returns level residuals, instrument metadata and any projection loadings.",
-        crate::system_gmm(&super::system_gmm::system_gmm())?
+        published
     ),
     econ_schema!(
         SystemGmmSpec,

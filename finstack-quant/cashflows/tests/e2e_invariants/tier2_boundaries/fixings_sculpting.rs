@@ -701,7 +701,7 @@ fn tier2_sculpt_all_zero_cfads() {
     assert_eq!(z.average_dscr, 0.0);
     assert!(z.periods.iter().all(|p| p.actual_dscr.is_none()));
     let tbl = z.to_table().expect("zero cfads table");
-    let TableColumnData::NullableFloat64(ref dscr_col) = tbl.columns[5].data else {
+    let TableColumnData::NullableFloat64(ref dscr_col) = tbl.get_columns()[5].data else {
         panic!("actual_dscr column must be NullableFloat64");
     };
     assert!(dscr_col.iter().all(Option::is_none));

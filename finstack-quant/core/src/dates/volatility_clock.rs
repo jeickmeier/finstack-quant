@@ -68,6 +68,7 @@ impl Eq for VolatilityClock {}
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VolatilityClockFields {
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     reference_date: Date,
     day_count: DayCount,
     #[serde(default)]

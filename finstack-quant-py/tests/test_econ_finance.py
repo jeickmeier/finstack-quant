@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 def _check_wire(name: str, result: object) -> None:
     payload = result.to_json() if hasattr(result, "to_json") else json.dumps(result, allow_nan=False)
-    assert json.loads(econ.schema.validate(f"{name}.schema.json", payload)) == []
+    assert not json.loads(econ.schema.validate(f"{name}.schema.json", payload))["has_errors"]
 
 
 def test_corrected_dcc_excludes_the_holdout_from_the_dated_history() -> None:

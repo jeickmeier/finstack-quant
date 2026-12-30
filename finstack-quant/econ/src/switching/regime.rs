@@ -143,7 +143,7 @@ fn supported(x: &[f64], p: usize, smooth: &[[f64; 2]], state: usize) -> bool {
         }
     }
     gram[0] > k as f64
-        && cholesky_pivoted(&gram, k).is_ok_and(|c| {
+        && cholesky_pivoted(&gram, k, 0.0).is_ok_and(|c| {
             c.rank == k && c.pivots[k - 1] > c.pivots[0] * smooth.len() as f64 * f64::EPSILON
         })
 }

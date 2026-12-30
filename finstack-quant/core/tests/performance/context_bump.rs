@@ -80,7 +80,7 @@ fn snapshot(market: &MarketContext) -> Value {
                     "id": entry.id.as_str(),
                     "index_credit_curve": index.index_credit_curve(),
                     "base_correlation_curve": index.base_correlation_curve(),
-                    "issuer_credit_curves": index.issuer_credit_curves(),
+                    "members": index.members().into_iter().flatten().map(|(id,m)|(id,&m.curve)).collect::<Vec<_>>(),
                 })
             })
             .collect::<Vec<_>>()
@@ -697,11 +697,9 @@ fn credit_fixture() -> MarketContext {
         .build()
         .expect("correlation");
     let index = CreditIndexData::builder()
-        .num_constituents(1)
-        .recovery_rate(0.4)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(correlation.clone()))
-        .issuer_curves([("Issuer".to_string(), Arc::new(issuer.clone()))])
+        .equal_weighted([("Issuer".to_string(), Arc::new(issuer.clone()))], 0.4)
         .build()
         .expect("credit index");
     fixture(8)
@@ -739,11 +737,7 @@ fn credit_records() -> Vec<Value> {
     assert!(Arc::ptr_eq(index.index_credit_curve(), &hazard));
     assert!(Arc::ptr_eq(index.base_correlation_curve(), &correlation));
     assert!(Arc::ptr_eq(
-        index
-            .issuer_credit_curves()
-            .expect("issuers")
-            .get("Issuer")
-            .expect("issuer"),
+        index.get_issuer_curve("Issuer").unwrap(),
         &issuer
     ));
     let mut observations = Vec::new();

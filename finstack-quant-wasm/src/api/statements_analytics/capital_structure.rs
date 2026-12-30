@@ -70,7 +70,7 @@ pub fn capital_structure_summary_table(
     summary: JsValue,
 ) -> Result<JsValue, JsValue> {
     let summary: CapitalStructureSummary = from_js_json(&summary, "summary")?;
-    crate::utils::to_js_table_numeric(&summary.to_table())
+    crate::utils::to_js_table_numeric(&summary.to_table().map_err(to_js_err)?)
 }
 
 /// Run an absolute-priority (APR) EV-to-tranche recovery waterfall (mirrors Rust `recovery_waterfall`).
@@ -119,7 +119,7 @@ pub fn recovery_waterfall_cases_table(
     report: JsValue,
 ) -> Result<JsValue, JsValue> {
     let report: RecoveryWaterfallReport = from_js_json(&report, "report")?;
-    crate::utils::to_js_table_numeric(&report.cases_table())
+    crate::utils::to_js_table_numeric(&report.cases_table().map_err(to_js_err)?)
 }
 
 /// Long-format recovery waterfall table across all cases and tranches (mirrors Rust `RecoveryWaterfallReport::to_table`).
@@ -136,5 +136,5 @@ pub fn recovery_waterfall_table(
     report: JsValue,
 ) -> Result<JsValue, JsValue> {
     let report: RecoveryWaterfallReport = from_js_json(&report, "report")?;
-    crate::utils::to_js_table_numeric(&report.to_table())
+    crate::utils::to_js_table_numeric(&report.to_table().map_err(to_js_err)?)
 }

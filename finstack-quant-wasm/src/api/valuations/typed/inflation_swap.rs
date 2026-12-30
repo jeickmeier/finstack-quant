@@ -57,6 +57,10 @@ getters!(JsInflationSwap, "InflationSwap", |i| {
     /// Read the contract's inflation index id.
     /// @returns Inflation index identifier (e.g., US-CPI-U)
     inflation_index_id as inflationIndexId: "string" => text(i.inflation_index_id),
+    /// Read the contractual CPI publication identity.
+    /// @returns Series, reference base, seasonal adjustment, currency and release selection.
+    /// @throws FinstackError when the identity cannot be serialized.
+    inflation_series as inflationSeries: "InflationSeries" => json(i.inflation_series),
     /// Read the contract's discount curve id.
     /// @returns Discount curve identifier (quote currency)
     discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
@@ -138,6 +142,11 @@ setters!(JsInflationSwapBuilder, "InflationSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     inflation_index_id as inflationIndexId: "string" => id,
+    /// Select the contractual CPI publication identity.
+    /// @param value - Required series, reference base, seasonal adjustment, currency and release selection.
+    /// @returns The active builder.
+    /// @throws FinstackError when the identity cannot be converted or the builder has already been consumed.
+    inflation_series as inflationSeries: "InflationSeries" => js_wire,
     /// Set the contract's discount curve id.
     /// @param value - Discount curve identifier (quote currency)
     /// @returns The active builder.

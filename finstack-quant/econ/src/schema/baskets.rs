@@ -14,7 +14,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "basket_fit",
         Output,
         "Best feasible unit-gross grid basket with attained limits, predictability and unrestricted lower bound.",
-        crate::constrained_basket(&finance::BASKET_LEVELS, &finance::basket_spec())?
+        published
     ),
     econ_schema!(
         BasketSpec,
@@ -66,7 +66,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "sparse_fit",
         Output,
         "Continuous basket with selected subsets, search counts and fitted variance shares at every size.",
-        crate::sparse_basket(&finance::BASKET_LEVELS, &finance::sparse_spec())?
+        published
     ),
     econ_schema!(
         SparseSpec,

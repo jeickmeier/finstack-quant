@@ -132,7 +132,7 @@ pub(super) fn fast(x: &Matrix, start: &Matrix) -> Result<Rotation> {
             let d = 1. - col.norm_squared() / n as f64;
             f.column_mut(j).axpy(-d, &c.column(j), 1.);
         }
-        let (vals, vectors) = symmetric_eigen(f.tr_mul(&f).as_slice(), k)?;
+        let (vals, vectors) = symmetric_eigen(f.tr_mul(&f).as_slice(), k, f64::EPSILON, 1000)?;
         if vals.iter().any(|v| *v <= 1e-20) {
             return Err(invalid("FastICA contrast has unresolved directions"));
         }

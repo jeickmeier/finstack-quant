@@ -2,7 +2,7 @@
 
 - Decision status: **Accepted — complete ratings/scorecard package, 2026-11-07**.
 - Implementation status: **Reconciled 2026-11-12; symbol, alias, wire, band and registry qualification 2026-12-28 (see below)** (`CreditRating` on 2026-11-09: ladder, partial order, fallible notches/Moody rendering, alias tables, hosts. Registry and scorecards on 2026-11-12: embedded `rating_scales.v2.json`, `embedded_registry`, default score/scale and `UnknownScalePolicy` removed; caller-supplied registry with nonblank source and strict normalized ids; private validated levels/scales/entries; `ScorecardScale::classify` with full `[0, 100]` coverage and representative self-membership; `CreditScorecardExtension::new(config, &registry)` snapshots the selected entry and rejects unknown or repeated threshold/minimum labels; Rust, Python and WASM).
-- Validation status: **Evidence inspected; independent symbol/band examples and semantic review passed; production qualification pending**. Exact alias/rank/grade and illustrative score-boundary examples passed, and an independent calculation found 40 of 43 embedded representatives classify into another band. Linked Rust/host tests were located or inspected, not run; these checks do not certify current runtime/host behavior or agency calibration.
+- Validation status: Rust reference checks and [host error checks](#host-validation-2026-12-30) passed for the generic rating contract.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -38,16 +38,22 @@ Qualified against tables derived by hand from the published long-term symbol lis
 
 Existing inline tests cover config-extension absence and schema errors, blank ids and sources, and scorecard threshold and minimum-rating label checks in `statements-analytics`.
 
-Still open:
+## Host validation, 2026-12-30
 
-- Python and WASM host error mapping for these rows; this slice qualified the Rust surface only.
-- Atomicity of invalid updates and replacement of the scorecard snapshot. Levels, scales and entries have no setters, so no update path exists to test.
+The [Python registry tests](../../../../finstack-quant-py/tests/test_core_rating_registry.py)
+and [WASM registry tests](../../../../finstack-quant-wasm/tests/facade/core_rating_registry.test.mjs)
+passed for invalid IDs, schema, sources, scale boundaries and missing configuration.
+A direct check against [the same reference rows](../../../../goldens/data/core/rating_reference.json)
+passed in both public hosts at `0b383b31a6`. It checked all 529 notch results
+or errors, rejected human and wire spellings, Moody's rendering of D and both
+scales' classification and out-of-domain rows. Python raised `ValueError` and
+WASM reported `validation` for those invalid inputs. The levels, scales and
+entries are immutable, so there is no setter to test for partial updates.
+Agency calibration and product scorecard policies remain outside this contract.
 
 ## Accepted decision: generic ratings and explicit scorecard scales
 
-Accepted on **2026-11-07** after whole-record review. Runtime implementation
-and independent production/host qualification remain pending;
-observed source behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review. The observations below describe the original audit snapshot.
 
 1. **Retain one explicitly generic long-term quality shorthand.** Keep canonical
    labels AAA, AA+/AA/AA-, A+/A/A-, BBB+/BBB/BBB-, BB+/BB/BB-, B+/B/B-,
@@ -268,7 +274,7 @@ that accessor as a gap-imputation rule; do not infer that behavior from its name
 
 [Rating-factor containers](../../../../finstack-quant/models/src/credit/rating_factors.rs),
 [margin grade thresholds](../../../../finstack-quant/margin/src/calculators/im/haircut.rs),
-[structured-credit coverage](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/coverage.rs),
+[structured-credit coverage](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/coverage/mod.rs),
 [Python generic types](../../../../finstack-quant-py/src/bindings/core/types.rs),
 [Python registry](../../../../finstack-quant-py/src/bindings/core/rating_scales.rs),
 [WASM generic types](../../../../finstack-quant-wasm/src/api/core/types.rs)
@@ -294,10 +300,4 @@ alias acceptance/rejection, signed notch examples and illustrative full-domain
 score bands at boundaries and their adjacent binary64 values. Independent semantic
 reviews of the generic-rating and registry/consumer packages found no material
 inconsistency. These are documentation/reference checks, not execution of the
-accepted Rust API contracts. Quantitative calibration, full agency-status/vendor/regulatory
-qualification and production/host tests remain pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).
+accepted Rust API contracts. The later Rust and host checks above cover the generic contract.

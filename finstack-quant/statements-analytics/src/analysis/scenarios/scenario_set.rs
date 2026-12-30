@@ -46,7 +46,6 @@ use crate::analysis::{
 };
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use finstack_quant_statements::evaluator::{Evaluator, ObservationCutoff, StatementResult};
 use finstack_quant_statements::types::{
@@ -797,7 +796,7 @@ impl ScenarioResults {
     /// - For each non-baseline scenario, an additional Float64 column
     ///   `<scenario>_vs_<baseline>_frac` computed as:
     ///   `(scenario - baseline) / baseline`. The change is null when either
-    ///   source value is unavailable or the baseline is effectively zero.
+    ///   source value is unavailable or the baseline is exactly zero.
     ///
     /// The baseline scenario is chosen as:
     /// - `"base"` if present, otherwise
@@ -856,7 +855,7 @@ impl ScenarioResults {
     /// let results = evaluate_scenario_set(&model, &ScenarioSet { scenarios }, None, None, None)?;
     ///
     /// let table = results.to_comparison_table(&["revenue"])?;
-    /// assert!(!table.columns.is_empty());
+    /// assert!(!table.get_columns().is_empty());
     /// # Ok(())
     /// # }
     /// ```
@@ -928,17 +927,8 @@ impl ScenarioResults {
                     if let Some(results) = self.scenarios.get(*scenario_name) {
                         let value = crate::cell_value(results, metric, &period);
 
-                        // Percent change is undefined on a (near-)zero
-                        // baseline; emit a null instead of a misleading 0%
-                        // (consistent with `VarianceRow::variance_fraction` semantics).
                         let pct = match (baseline_value, value) {
-                            (Some(base), Some(v)) => {
-                                if base.abs() < ZERO_TOLERANCE {
-                                    None
-                                } else {
-                                    Some((v - base) / base)
-                                }
-                            }
+                            (Some(base), Some(v)) => super::variance::relative_change(base, v)?,
                             _ => None,
                         };
 

@@ -285,7 +285,8 @@ where
     let mut trace = config
         .explain
         .enabled
-        .then(|| ExplanationTrace::new("bootstrap"));
+        .then(|| ExplanationTrace::new("bootstrap", config.explain.max_entries))
+        .transpose()?;
 
     for (index, sq) in sorted_quotes.iter().enumerate() {
         validate_time_ordering(sq.time, last_time, sq.original_idx)?;
@@ -313,20 +314,19 @@ where
         if let Some(trace) = trace.as_mut() {
             // Residual on the curve as it stood when this knot was
             // committed; the report carries the final-curve residual.
-            trace.push(
-                TraceEntry::ComputationStep {
-                    name: "knot_solved".to_string(),
-                    description: target.residual_key(quote, index),
-                    metadata: Some(serde_json::json!({
+            trace.push(|| {
+                TraceEntry::step(
+                    "knot_solved",
+                    target.residual_key(quote, index),
+                    Some(serde_json::json!({
                         "time": time,
                         "value": solved_value,
                         "residual": residual,
                         "quote_value": target.quote_value(quote),
                         "evaluations": eval_count,
                     })),
-                },
-                config.explain.max_entries,
-            );
+                )
+            })?;
         }
 
         total_iterations += eval_count;

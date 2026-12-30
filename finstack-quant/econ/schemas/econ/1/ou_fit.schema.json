@@ -5,13 +5,13 @@
   "description": "Ornstein–Uhlenbeck parameters calibrated from equally spaced observations.",
   "examples": [
     {
-      "diffusion": 3.33632758809,
-      "equilibrium": 17.1501324099,
-      "half_life": 1.29559880408,
+      "diffusion": 3.3363275880927774,
+      "equilibrium": 17.15013240985944,
+      "half_life": 1.2955988040772441,
       "n_obs": 31,
-      "phi": 0.585668467252,
-      "speed": 0.535001405048,
-      "stationary_std": 3.22534538353,
+      "phi": 0.5856684672518568,
+      "speed": 0.5350014050480858,
+      "stationary_std": 3.2253453835270527,
       "time_step": 1.0
     }
   ],

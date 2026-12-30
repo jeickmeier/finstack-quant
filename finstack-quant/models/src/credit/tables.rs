@@ -488,9 +488,9 @@ mod tests {
     #[test]
     fn credit_tables_keep_empty_schema_and_missing_float_values() -> Result<()> {
         let empty = MasterScaleResult::table_from_rows(&[])?;
-        assert_eq!(empty.row_count, 0);
+        assert_eq!(empty.get_row_count(), 0);
         assert_eq!(
-            empty.columns,
+            empty.get_columns(),
             [
                 TableColumn::new("grade", TableColumnData::NullableString(vec![])),
                 TableColumn::new("grade_index", TableColumnData::NullableInt64(vec![])),
@@ -506,11 +506,11 @@ mod tests {
         }
         .to_table()?;
         assert_eq!(
-            mapped.columns[2].data,
+            mapped.get_columns()[2].data,
             TableColumnData::NullableFloat64(vec![None])
         );
         assert_eq!(
-            mapped.columns[3].data,
+            mapped.get_columns()[3].data,
             TableColumnData::NullableFloat64(vec![Some(0.02)])
         );
         Ok(())
@@ -520,19 +520,19 @@ mod tests {
     fn credit_tables_keep_specification_text_cells() -> Result<()> {
         let constant = DynamicRecoverySpec::constant(0.4)?.to_table()?;
         assert_eq!(
-            constant.columns[2].data,
+            constant.get_columns()[2].data,
             TableColumnData::NullableString(vec![Some("constant".into())]),
         );
         let decline = DynamicRecoverySpec::linear_decline(0.4, 100.0, 0.5, 0.1)?.to_table()?;
         assert_eq!(
-            decline.columns[2].data,
+            decline.get_columns()[2].data,
             TableColumnData::NullableString(vec![Some(
                 r#"{"linear_decline":{"floor":0.1,"sensitivity":0.5}}"#.into()
             )]),
         );
         let hazard = EndogenousHazardSpec::tabular(vec![2.0, 6.0], vec![0.01, 0.05])?.to_table()?;
         assert_eq!(
-            hazard.columns[2].data,
+            hazard.get_columns()[2].data,
             TableColumnData::NullableString(vec![Some(
                 r#"{"tabular":{"hazard_points":[0.01,0.05],"leverage_points":[2.0,6.0]}}"#.into()
             )]),

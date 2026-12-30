@@ -47,7 +47,7 @@ from finstack_quant.models.correlation._matrix import (
     correlation_bounds as correlation_bounds,
     validate_correlation_matrix as validate_correlation_matrix,
     nearest_correlation as nearest_correlation,
-    cholesky_correlation as cholesky_correlation,
+    cholesky_psd as cholesky_psd,
 )
 
 __all__ = [
@@ -66,7 +66,7 @@ __all__ = [
     "RecoveryModel",
     "RecoverySpec",
     "TrancheLossStatistics",
-    "cholesky_correlation",
+    "cholesky_psd",
     "correlation_bounds",
     "nearest_correlation",
     "simulate_portfolio_loss",

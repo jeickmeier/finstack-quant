@@ -1,8 +1,8 @@
 # CORE-NUMERICS-19: Fractional Brownian increment covariance
 
 - Decision status: **Accepted — complete fractional-covariance package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded Decimal/algebra references and read-only formula/state/caller reviews were completed on 2026-11-08; these do not certify production accuracy, rounded PSD or a financial sampler.
+- Implementation status: **Reviewed 2026-12-30**. Fractional increment cases cover touching, nested and disjoint intervals on both sides of the Brownian limit. [Implementation and checks](../../../../finstack-quant/core/src/math/fractional.rs).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent bounded Decimal/algebra references and read-only formula/state/caller reviews were completed on 2026-11-08; these do not certify production accuracy, rounded PSD or a financial sampler.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -11,9 +11,7 @@
 
 ## Accepted decision: checked fractional increment covariance
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller/schema reconciliation and independent numerical/statistical/financial
-qualification remain pending; observed behavior is retained below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Select standard unit-normalized fBM increments.** Use centered Gaussian
    fBM with `B_H(0)=0`, `Var(B_H(1))=1` and increment variance `delta^(2H)`.
@@ -249,8 +247,3 @@ Direct covariance and dense factorization in consumers support irregular grids b
 
 Covariance construction alone does not validate a sampler, empirical regime,
 financial model, rounded PSD property or production numerical error bound.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

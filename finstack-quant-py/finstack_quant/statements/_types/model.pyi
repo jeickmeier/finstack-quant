@@ -617,7 +617,7 @@ class FinancialModelSpec(_FactoryOnly):
             schema, or decodes to a model that is not runnable (an empty or
             out-of-order timeline, a reserved node id, an invalid formula or
             units, an unknown reference, a dependency cycle or an invalid
-            capital structure). ``report`` lists the diagnostics with their
+            capital structure). ``report["diagnostics"]`` lists retained findings with their
             ``code`` and the JSON ``pointer`` of the field concerned, and the
             message carries the first diagnostic's text. An input over a size
             or depth limit raises the subclass ``ContractLimitExceededError``.

@@ -637,3 +637,88 @@ fn net_convenience_yield_is_the_rate_less_the_forward_drift() {
     let act360 = DiscountCurve::flat("USD-OIS", base, 0.04, DayCount::Act360).unwrap();
     assert!(backwardated.net_convenience_yield(&act360, 1.0).is_err());
 }
+
+#[test]
+fn log_linear_shocks_rebuild_parameter_levels_before_interpolation() {
+    // CORE-MARKET-08. The independent geometric means of the new level
+    // pairs (2,5) and (1,8) are sqrt(10) and sqrt(8), respectively.
+    let curve = PriceCurve::builder("QUOTED")
+        .kind(PriceCurveKind::Price)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .base_date(Date::from_calendar_date(2025, time::Month::January, 1).unwrap())
+        .knots([(0.0, 1.0), (1.0, 4.0)])
+        .build()
+        .unwrap();
+    let shifted = curve
+        .apply_bump(BumpSpec {
+            mode: BumpMode::Additive,
+            units: BumpUnits::Fraction,
+            value: 1.0,
+            bump_type: BumpType::Parallel,
+        })
+        .unwrap();
+    let scaled = curve
+        .apply_bump(BumpSpec {
+            mode: BumpMode::Multiplicative,
+            units: BumpUnits::Percent,
+            value: 100.0,
+            bump_type: BumpType::TriangularKeyRate {
+                prev_bucket: Some(0.0),
+                target_bucket: 1.0,
+                next_bucket: Some(2.0),
+            },
+        })
+        .unwrap();
+    assert!((curve.price(0.5).unwrap() - 2.0).abs() < 1e-15);
+    assert!((shifted.price(0.5).unwrap() - 3.1622776601683795).abs() < 2e-15);
+    assert!((scaled.price(0.5).unwrap() - 2.8284271247461903).abs() < 2e-15);
+    assert!(curve.bump_parallel_pct(-100.0).is_err());
+    assert_eq!(curve.prices(), &[1.0, 4.0]);
+}
+
+#[test]
+fn sequential_relative_wings_compound_in_native_points() {
+    // A 20-point vol index receives two half-weight 10% relative shocks.
+    // Sequential application gives 22.05, compared with 22 in parallel.
+    let curve = PriceCurve::builder("VOL-POINTS")
+        .kind(PriceCurveKind::VolIndex)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .base_date(Date::from_calendar_date(2025, time::Month::January, 1).unwrap())
+        .knots([(0.0, 20.0), (0.5, 20.0), (1.0, 20.0)])
+        .build()
+        .unwrap();
+    let first = curve
+        .apply_bump(BumpSpec {
+            mode: BumpMode::Multiplicative,
+            units: BumpUnits::Percent,
+            value: 10.0,
+            bump_type: BumpType::TriangularKeyRate {
+                prev_bucket: None,
+                target_bucket: 0.0,
+                next_bucket: Some(1.0),
+            },
+        })
+        .unwrap();
+    let second = first
+        .apply_bump(BumpSpec {
+            mode: BumpMode::Multiplicative,
+            units: BumpUnits::Percent,
+            value: 10.0,
+            bump_type: BumpType::TriangularKeyRate {
+                prev_bucket: Some(0.0),
+                target_bucket: 1.0,
+                next_bucket: None,
+            },
+        })
+        .unwrap();
+    assert!((second.price(0.5).unwrap() - 22.05).abs() < 1e-14);
+    assert_eq!(
+        curve.bump_parallel_pct(10.0).unwrap().price(0.5).unwrap(),
+        22.0
+    );
+    assert_eq!(second.kind(), PriceCurveKind::VolIndex);
+}

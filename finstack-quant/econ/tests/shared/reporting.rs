@@ -88,7 +88,7 @@ fn scope_reorders_all_columns_and_recomputes_only_supported_bounds() {
     assert!(out.replication.is_some());
     assert!(out.text.contains("1.300"));
     assert!(!out.log.is_empty());
-    assert_eq!(out.to_prediction_table().unwrap().row_count, 1);
+    assert_eq!(out.to_prediction_table().unwrap().get_row_count(), 1);
     assert_eq!(
         serde_json::from_str::<finstack_quant_econ::ReportFit>(
             &serde_json::to_string(&out).unwrap()
@@ -135,7 +135,7 @@ fn exact_fit_keeps_missing_coefficient_inference_and_rejects_prediction() {
     assert!(out.log_likelihood.is_none());
     assert_eq!(out.coefficient_band, ReportBand::Unavailable);
     assert_eq!(out.coefficients[1].lower, None);
-    assert_eq!(out.to_prediction_table().unwrap().row_count, 0);
+    assert_eq!(out.to_prediction_table().unwrap().get_row_count(), 0);
     assert_eq!(
         out.to_table().unwrap().column("upper").unwrap().data,
         TableColumnData::NullableFloat64(vec![None, None])
@@ -304,7 +304,7 @@ fn two_equation_var_named_matrices_and_gaussian_prediction() {
     assert_eq!(out.residual_df, Some(5));
     assert_eq!(&out.design.as_ref().unwrap()[..5], &[1., 6., 3., 4., 1.]);
     let table = out.to_table().unwrap();
-    assert_eq!(table.row_count, 10);
+    assert_eq!(table.get_row_count(), 10);
     let TableColumnData::Float64(estimates) = &table.column("estimate").unwrap().data else {
         unreachable!("system coefficients are numeric")
     };
@@ -601,7 +601,7 @@ fn quantile_percentiles_preserve_axes_and_forbid_relabelling() {
         close(r.estimate.unwrap(), value);
     }
     assert_eq!(out.predictions.len(), 4);
-    assert_eq!(out.to_table().unwrap().row_count, 4);
+    assert_eq!(out.to_table().unwrap().get_row_count(), 4);
     assert!(out.csv.contains("percentile"));
     let mut malformed = out;
     malformed.simultaneous = true;

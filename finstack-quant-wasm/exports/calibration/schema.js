@@ -13,7 +13,7 @@ import { domainSchema } from '../domainSchema.js';
  * const file = "hull_white_swaption_quote.schema.json";
  * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
  * if (schema.get(file).title !== "Hull-White Swaption Quote") throw new Error("Wrong document");
- * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
+ * if (!schema.validate(file, {}).has_errors) throw new Error("Missing required fields accepted");
  * ```
  */
 export const schema = domainSchema('calibration');

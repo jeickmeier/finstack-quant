@@ -240,7 +240,11 @@ export const ioCases = {
       'signed inspection'
     );
     verify(Object.hasOwn(inspection, 'national'), false, 'inspection omits national accounts');
-    verify(econ.schema.validate('io_inspection.schema.json', inspection), [], 'inspection schema');
+    verify(
+      econ.schema.validate('io_inspection.schema.json', inspection).has_errors,
+      false,
+      'inspection schema'
+    );
     rejects('validation', () => econ.readIo(request));
     rejects('validation', () => econ.inspectIo({ ...request, sha256: csv.sha256 }));
     rejects('validation', () =>

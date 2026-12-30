@@ -583,4 +583,4 @@ def test_forecast_rejects_odd_antithetic_and_supports_ten_schemas() -> None:
     assert len(index["artifacts"]) == 10
     doc = json.loads(covenants.schema.get("covenant_engine.schema.json"))
     assert doc["title"] == "CovenantEngine"
-    assert json.loads(covenants.schema.validate("covenant_engine.schema.json", "{}"))
+    assert json.loads(covenants.schema.validate("covenant_engine.schema.json", "{}"))["has_errors"]

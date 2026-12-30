@@ -1,8 +1,8 @@
 # CORE-MARKET-09: Dated zero-rate differences and quoted basis boundaries
 
 - Decision status: **Accepted — complete derived-diagnostic/removal package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths identified below; the accepted source-pair diagnostic and standalone-curve removal are unimplemented.
-- Validation status: **Primary/source evidence and independent financial, clock and consumer reviews inspected; standalone rational/high-precision counterexamples executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not qualify the production query, XCCY calibration or a universal accuracy bound.
+- Implementation status: **Reviewed 2026-12-30**. The dated comparison uses ordered source legs and a common reporting clock. Tests cover different clocks, reanchoring and cancellation in the endpoint factors. [Implementation and checks](../../../../finstack-quant/core/src/market_data/diff.rs).
+- Validation status at the November audit: **Primary/source evidence and independent financial, clock and consumer reviews inspected; standalone rational/high-precision counterexamples executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not qualify the production query, XCCY calibration or a universal accuracy bound.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -47,8 +47,7 @@ search is source evidence, not a runtime reachability proof.
 ## Accepted decision: source-derived dated zero-rate differences
 
 Accepted on **2026-11-08** after independent financial, clock and consumer
-review. Runtime/caller/host reconciliation and independent production
-qualification remain pending; observed implementation stays separate below.
+review.
 
 1. **Remove the standalone interpolated source.** Retire BasisSpreadCurve,
    its builder and its market identity. Discount factors remain canonical for
@@ -217,12 +216,12 @@ certify market basis, collateral assumptions or repricing.
 
 ## Evidence and alternatives
 
-Inspected owners: [basis_spread_curve.rs](../../../../finstack-quant/core/src/market_data/term_structures/basis_spread_curve.rs),
+Inspected owners: [basis_spread_curve.rs](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/market_data/term_structures/basis_spread_curve.rs),
 [shared roll machinery](../../../../finstack-quant/core/src/market_data/term_structures/common/roll.rs),
 [context storage](../../../../finstack-quant/core/src/market_data/context/curve_storage.rs),
 [XCCY producer](../../../../finstack-quant/calibration/src/targets/xccy_basis.rs),
 [typed quotes](../../../../finstack-quant/calibration/src/quotes/xccy.rs),
-[calibration schema](../../../../finstack-quant/calibration/src/api/schema.rs),
+[calibration schema](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/api/schema.rs),
 [prior-market wire](../../../../finstack-quant/calibration/src/api/prior_market.rs),
 [attribution snapshots](../../../../finstack-quant/attribution/src/factors.rs)
 and [host parity ledger](../../../../finstack-quant-py/parity_contract.toml).
@@ -243,8 +242,3 @@ explicit original-anchor meaning and financial parameterization. None was
 located, so that alternative is not selected. Par-basis calibration, index basis
 and currency funding models retain their owners rather than becoming modes of
 this diagnostic.
-
-## Follow-up tracking
-
-Implementation reconciliation and independent qualification
-are tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

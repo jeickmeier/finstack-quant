@@ -15,7 +15,7 @@
 //! Joint probability utilities (`CorrelatedBernoulli`, `correlation_bounds`)
 //! live in [`finstack_quant_core::math::probability`];
 //! matrix helpers (`validate_correlation_matrix`, `nearest_correlation`,
-//! `cholesky_correlation`) live in [`finstack_quant_core::math::linalg`].
+//! `cholesky_psd`) live in [`finstack_quant_core::math::linalg`].
 //! [`Error`] / [`Result`] are models-owned: they wrap core matrix failures and
 //! add credit-domain variants (volatilities, recovery, Student-t df).
 //!

@@ -155,8 +155,8 @@ fn schwartz_smith_joint_moments_match_futures_for_any_step_partition() {
             for (index, row) in rows.into_iter().enumerate() {
                 let interval = StepInterval {
                     index,
-                    t: grid.time(index),
-                    dt: grid.dt(index),
+                    t: grid.get_time(index).unwrap(),
+                    dt: grid.get_dt(index).unwrap(),
                 };
                 for ((z, tol), target) in [
                     ([0.0, 0.0], 1e-13),

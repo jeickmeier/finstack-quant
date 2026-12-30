@@ -817,7 +817,7 @@
   "description": "Derived total, annualized and per-factor returns of a horizon result.",
   "examples": [
     {
-      "annualized_return": 0.157503064883,
+      "annualized_return": 0.15750306488287333,
       "currency": "USD",
       "factor_contributions": {
         "carry": 0.0125,

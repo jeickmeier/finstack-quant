@@ -653,7 +653,7 @@ SECTIONS: dict[str, Callable[[], Row]] = {
     "correlation.recovery": recovery,
     "correlation.bernoulli": bernoulli,
     "correlation.latent": latent,
-    "correlation.cholesky_correlation": lambda: (
+    "correlation.cholesky_psd": lambda: (
         "NumPy lower Cholesky factor of correlation matrix at 50%, as rows.",
         TIGHT,
         np.linalg.cholesky(np.array([[1.0, 0.5], [0.5, 1.0]])).tolist(),

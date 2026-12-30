@@ -49,12 +49,22 @@ pub struct Diagnostic {
     /// Whether the finding is fatal or recoverable.
     pub severity: Severity,
     /// JSON Pointer locating the finding in the source document, when known.
+    #[serde(
+        default,
+        deserialize_with = "read_pointer",
+        serialize_with = "write_pointer"
+    )]
     pub pointer: Option<String>,
     /// Human-readable explanation with source details such as parse line and column.
     pub message: String,
     /// Stable persisted contract identifier, when the finding is contract-specific.
     pub contract: Option<String>,
     /// Version expected by the loader, when version context is available.
+    #[serde(
+        default,
+        deserialize_with = "read_version",
+        serialize_with = "write_version"
+    )]
     pub expected_version: Option<u32>,
     /// Version found in the payload, when one was present.
     pub actual_version: Option<u32>,
@@ -66,6 +76,45 @@ pub struct Diagnostic {
     pub instrument_id: Option<String>,
     /// Portfolio-position identifier associated with the finding, when available.
     pub position_id: Option<String>,
+}
+
+fn check_pointer(value: &Option<String>) -> Result<(), &'static str> {
+    if let Some(text) = value {
+        if !text.is_empty() && !text.starts_with('/') {
+            return Err("JSON Pointer must be empty or start with '/'");
+        }
+        let mut chars = text.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '~' && !matches!(chars.next(), Some('0' | '1')) {
+                return Err("invalid JSON Pointer escape");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read_pointer<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let value = Option::<String>::deserialize(d)?;
+    check_pointer(&value).map_err(serde::de::Error::custom)?;
+    Ok(value)
+}
+
+fn write_pointer<S: serde::Serializer>(value: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
+    check_pointer(value).map_err(serde::ser::Error::custom)?;
+    value.serialize(s)
+}
+
+fn read_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    Option::<std::num::NonZeroU32>::deserialize(d).map(|v| v.map(std::num::NonZeroU32::get))
+}
+
+fn write_version<S: serde::Serializer>(value: &Option<u32>, s: S) -> Result<S::Ok, S::Error> {
+    if *value == Some(0) {
+        return Err(serde::ser::Error::custom(
+            "expected version must be positive",
+        ));
+    }
+    value.serialize(s)
 }
 
 impl Diagnostic {
@@ -223,93 +272,273 @@ impl Diagnostic {
     }
 }
 
-/// Bounded collection of diagnostics produced by a validation operation.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+/// A fixed-cap log. Severity and omission are independent of the retained entries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValidationReport {
-    /// Individual findings retained up to the configured diagnostic limit.
-    pub diagnostics: Vec<Diagnostic>,
-    /// Whether one or more additional findings were omitted due to the limit.
-    ///
-    /// A truncated report with no retained diagnostics is treated as fatal
-    /// because the wire format cannot distinguish omitted warnings from errors.
-    pub truncated: bool,
+    /// Maximum number of findings retained in encounter order.
+    #[serde(with = "crate::wire::count")]
+    #[schemars(with = "u32")]
+    max_diagnostics: usize,
+    /// True if any finding, including omitted detail, was fatal.
+    has_errors: bool,
+    /// True if any finding was omitted.
+    truncated: bool,
+    /// Retained findings in encounter order.
+    diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredReport<D = Vec<Diagnostic>> {
+    #[serde(with = "crate::wire::count")]
+    max_diagnostics: usize,
+    has_errors: bool,
+    truncated: bool,
+    diagnostics: D,
+}
+
+struct DefaultDiagnostics(Vec<Diagnostic>);
+
+impl<'de> Deserialize<'de> for DefaultDiagnostics {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Retained;
+        impl<'de> serde::de::Visitor<'de> for Retained {
+            type Value = DefaultDiagnostics;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("diagnostics within the default retention limit")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut items = Vec::new();
+                let limit = LoadLimits::default().max_diagnostics;
+                while let Some(item) = seq.next_element()? {
+                    if items.len() == limit {
+                        return Err(serde::de::Error::custom("diagnostic limit exceeded"));
+                    }
+                    items.push(item);
+                }
+                Ok(DefaultDiagnostics(items))
+            }
+        }
+        deserializer.deserialize_seq(Retained)
+    }
+}
+
+impl StoredReport {
+    fn restore(self, limit: usize) -> Result<ValidationReport, &'static str> {
+        if self.max_diagnostics > limit || self.diagnostics.len() > self.max_diagnostics {
+            return Err("validation report exceeds diagnostic limit");
+        }
+        let fatal = self
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error);
+        if fatal != self.has_errors && (fatal || !self.truncated) {
+            return Err("validation report contradicts retained severities");
+        }
+        Ok(ValidationReport {
+            max_diagnostics: self.max_diagnostics,
+            has_errors: self.has_errors,
+            truncated: self.truncated,
+            diagnostics: self.diagnostics,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for ValidationReport {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = StoredReport::<DefaultDiagnostics>::deserialize(deserializer)?;
+        StoredReport {
+            max_diagnostics: raw.max_diagnostics,
+            truncated: raw.truncated,
+            has_errors: raw.has_errors,
+            diagnostics: raw.diagnostics.0,
+        }
+        .restore(LoadLimits::default().max_diagnostics)
+        .map_err(serde::de::Error::custom)
+    }
+}
+
+impl Default for ValidationReport {
+    fn default() -> Self {
+        Self::new(&LoadLimits::default())
+    }
 }
 
 impl ValidationReport {
-    /// Return whether the report represents one or more fatal findings.
-    ///
-    /// A retained error is fatal. A truncated report with an empty diagnostic
-    /// list is also fatal by fail-closed policy because a zero-capacity report
-    /// cannot encode the severity of omitted findings.
-    #[must_use]
-    pub fn has_errors(&self) -> bool {
-        self.error_count() != 0
-    }
-
-    /// Retain a diagnostic without exceeding the configured report bound.
-    ///
-    /// Once the bound is reached, [`Self::truncated`] is set. If the incoming
-    /// finding is an error and the full report contains only warnings, one
-    /// retained warning is replaced so fatal status survives JSON round-trips.
-    /// Once an error is retained, additional findings are summarized only by
-    /// `truncated`. A limit of zero retains no findings and therefore follows
-    /// [`Self::has_errors`]'s fail-closed empty-truncated policy.
+    /// Start an empty report with a fixed retention policy.
     ///
     /// # Arguments
     ///
-    /// * `limits` - Resource policy whose `max_diagnostics` field bounds the
-    ///   retained findings.
-    /// * `d` - Structured finding to retain if capacity remains.
-    pub fn push_bounded(&mut self, limits: &LoadLimits, d: Diagnostic) {
-        if self.diagnostics.len() < limits.max_diagnostics {
-            self.diagnostics.push(d);
-            return;
-        }
-
-        self.truncated = true;
-        let has_retained_error = self
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.severity == Severity::Error);
-        if d.severity == Severity::Error
-            && !has_retained_error
-            && let Some(replace) = self.diagnostics.last_mut()
-        {
-            *replace = d;
+    /// * `limits` - Uses only the diagnostic retention count. Zero records status only.
+    #[must_use]
+    pub fn new(limits: &LoadLimits) -> Self {
+        Self {
+            max_diagnostics: limits.max_diagnostics,
+            has_errors: false,
+            truncated: false,
+            diagnostics: Vec::new(),
         }
     }
 
-    fn error_count(&self) -> usize {
-        let retained_errors = self
+    /// Restore a report without rebinding its retention cap.
+    ///
+    /// # Arguments
+    ///
+    /// * `bytes` - Complete persisted JSON report including its original cap and status.
+    /// * `limits` - Enclosing byte, nesting and diagnostic limits. The stored cap must fit.
+    pub fn from_slice(bytes: &[u8], limits: &LoadLimits) -> Result<Self, ContractError> {
+        super::check_json_collections(
+            bytes,
+            limits,
+            &[("/diagnostics", "diagnostics", limits.max_diagnostics)],
+        )?;
+        let raw: StoredReport = serde_json::from_slice(bytes).map_err(|error| {
+            let mut report = ValidationReport::new(limits);
+            report.push(Diagnostic::new(
+                "contract/structure-invalid",
+                LoadPhase::Structure,
+                Severity::Error,
+                error.to_string(),
+            ));
+            report.into_error()
+        })?;
+        if raw.max_diagnostics > limits.max_diagnostics {
+            return Err(ContractError::LimitExceeded {
+                what: "diagnostics",
+                found: raw.max_diagnostics,
+                limit: limits.max_diagnostics,
+            });
+        }
+        raw.restore(limits.max_diagnostics)
+            .map_err(|msg| crate::Error::Validation(msg.into()).into())
+    }
+
+    /// Return the immutable retention limit.
+    #[must_use]
+    pub fn get_max_diagnostics(&self) -> usize {
+        self.max_diagnostics
+    }
+
+    /// Return the retained prefix, including warnings.
+    #[must_use]
+    pub fn get_diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+
+    /// Whether any finding was omitted, including in nested reports.
+    #[must_use]
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
+
+    /// Whether any finding was fatal, even when no details are retained.
+    #[must_use]
+    pub fn has_errors(&self) -> bool {
+        self.has_errors
+    }
+
+    /// Record severity before retaining detail within the fixed limit.
+    ///
+    /// # Arguments
+    ///
+    /// * `diagnostic` - Next finding in producer encounter order.
+    pub fn push(&mut self, diagnostic: Diagnostic) {
+        self.has_errors |= diagnostic.severity == Severity::Error;
+        if self.diagnostics.len() < self.max_diagnostics {
+            self.diagnostics.push(diagnostic);
+        } else {
+            self.truncated = true;
+        }
+    }
+
+    /// Append a child report, including fatal and truncation state even if it retained nothing.
+    ///
+    /// # Arguments
+    ///
+    /// * `child` - Owned report from the nested document.
+    /// * `path` - Unescaped object keys or array indices locating the child in the parent.
+    pub fn merge(&mut self, child: Self, path: &[&str]) {
+        self.has_errors |= child.has_errors;
+        self.truncated |= child.truncated;
+        let mut prefix = String::new();
+        for key in path {
+            super::load::append_json_pointer_segment(&mut prefix, key);
+        }
+        for mut d in child.diagnostics {
+            if !path.is_empty() {
+                d.pointer = Some(format!(
+                    "{prefix}{}",
+                    d.pointer.as_deref().unwrap_or_default()
+                ));
+            }
+            self.push(d);
+        }
+    }
+
+    /// Convert a fatal report to a contract failure. Nonfatal input signals a caller bug.
+    #[must_use]
+    pub fn into_error(self) -> ContractError {
+        if self.has_errors {
+            ContractError::Report(FailedReport(Box::new(self)))
+        } else {
+            ContractError::Core(crate::Error::Internal(
+                "nonfatal report supplied as failure".into(),
+            ))
+        }
+    }
+
+    /// Summarize retained errors and explicitly indicate omitted detail.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let mut errors = self
             .diagnostics
             .iter()
-            .filter(|diagnostic| diagnostic.severity == Severity::Error)
-            .count();
-        if retained_errors == 0 && self.truncated && self.diagnostics.is_empty() {
-            1
+            .filter(|d| d.severity == Severity::Error);
+        let count = errors.clone().count();
+        let mut text = if !self.has_errors {
+            "validation passed".to_owned()
+        } else if self.truncated {
+            format!("validation failed with {count} retained error(s)")
         } else {
-            retained_errors
+            format!("validation failed with {count} error(s)")
+        };
+        if self.truncated {
+            text.push_str(" (additional diagnostics omitted)");
         }
+        if let Some(first) = errors.next() {
+            text.push_str(": ");
+            text.push_str(&first.message);
+        }
+        text
     }
 }
 
-impl ValidationReport {
-    /// One-line summary used as the message of every report-carrying error:
-    /// `validation failed with N error(s)`, counting error-severity
-    /// diagnostics only, followed by the first retained error's message so
-    /// the text alone says what went wrong.
+/// Read-only report guaranteed to carry a fatal finding.
+#[derive(Debug)]
+pub struct FailedReport(Box<ValidationReport>);
+
+impl std::ops::Deref for FailedReport {
+    type Target = ValidationReport;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl AsRef<ValidationReport> for FailedReport {
+    fn as_ref(&self) -> &ValidationReport {
+        &self.0
+    }
+}
+
+impl FailedReport {
+    /// Recover the owned report for nested merges or domain error conversion.
     #[must_use]
-    pub fn summary(&self) -> String {
-        let count = self.error_count();
-        match self
-            .diagnostics
-            .iter()
-            .find(|diagnostic| diagnostic.severity == Severity::Error)
-        {
-            Some(first) => format!("validation failed with {count} error(s): {}", first.message),
-            None => format!("validation failed with {count} error(s)"),
-        }
+    pub fn into_report(self) -> Box<ValidationReport> {
+        self.0
     }
 }
 
@@ -355,8 +584,36 @@ pub enum ContractError {
     },
     /// Structured validation produced one or more fatal findings.
     #[error("{}", .0.summary())]
-    Report(Box<ValidationReport>),
+    Report(FailedReport),
     /// A core-domain operation failed while processing the contract.
     #[error(transparent)]
     Core(#[from] crate::Error),
+}
+
+impl ContractError {
+    /// Host exception category, preserving the cause of a failed core operation.
+    #[must_use]
+    pub fn kind(&self) -> crate::ErrorKind {
+        match self {
+            Self::UnsupportedVersion { .. }
+            | Self::MissingVersion { .. }
+            | Self::MalformedSchema { .. }
+            | Self::LimitExceeded { .. }
+            | Self::Report(_) => crate::ErrorKind::Validation,
+            Self::Core(error) => error.kind(),
+        }
+    }
+
+    /// Stable contract diagnostic code. Wrapped domain failures carry no contract code.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::UnsupportedVersion { .. } => Some("unsupported_version"),
+            Self::MissingVersion { .. } => Some("missing_version"),
+            Self::MalformedSchema { .. } => Some("malformed_schema"),
+            Self::LimitExceeded { .. } => Some("limit_exceeded"),
+            Self::Report(_) => Some("report"),
+            Self::Core(_) => None,
+        }
+    }
 }

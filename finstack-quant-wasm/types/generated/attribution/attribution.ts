@@ -62,6 +62,7 @@ export type {
   BumpUnits,
   BusinessDayConvention,
   CFKind,
+  CalibrationOutcome,
   CalibrationParameter,
   CallAssumption,
   CallExercisePolicy,
@@ -158,6 +159,7 @@ export type {
   CreditCalibrationInputs,
   CreditCarryByLevel,
   CreditCarryDecomposition,
+  CreditCompositionState,
   CreditDefaultSwap,
   CreditFactorAttribution,
   CreditFactorModel,
@@ -165,6 +167,7 @@ export type {
   CreditHierarchicalConfig,
   CreditHierarchySpec,
   CreditIndexState,
+  CreditMemberState,
   CreditModelSource,
   CreditParams,
   CreditRating,
@@ -286,6 +289,7 @@ export type {
   GenericFactorSeries,
   GenericFactorSpec,
   HazardCalibrationInput,
+  HazardCalibrationOrigin,
   HazardCalibrationRecipe,
   HazardConditionSource,
   HedgeSwap,
@@ -438,6 +442,7 @@ export type {
   RateCalibrationExecution,
   RateCalibrationMethod,
   RateCalibrationOisCompounding,
+  RateCalibrationOrigin,
   RateCalibrationPillar,
   RateCalibrationQuote,
   RateCalibrationRecipe,
@@ -537,7 +542,6 @@ export type {
   ThresholdDirection,
   ThresholdToggle,
   ToggleExerciseModel,
-  ToleranceConfig,
   TouchType,
   Tranche,
   TrancheCopula,
@@ -1134,7 +1138,7 @@ export interface PnlBucketShare {
   field: PnlBucket;
   /**
    * Signed share of total P&L in percentage points (`25.0` = 25%); `None`
-   * when `total_pnl` is effectively zero and the share is undefined.
+   * when `total_pnl` is exactly zero and the share is undefined.
    */
   pct_of_total?: number | null;
 }

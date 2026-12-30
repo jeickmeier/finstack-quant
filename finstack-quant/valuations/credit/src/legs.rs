@@ -5,6 +5,13 @@ use finstack_quant_core::types::CurveId;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+/// The CDS protection contract requires a positive loss given default.
+pub(crate) fn validate_positive_lgd_recovery(recovery: f64) -> finstack_quant_core::Result<()> {
+    finstack_quant_core::validation::require_with((0.0..1.0).contains(&recovery), || {
+        format!("Recovery rate must be a finite value in [0.0, 1.0), got {recovery}")
+    })
+}
+
 /// Named contractual date regime of a CDS product.
 ///
 /// The regime owns how the premium grid, its stub and its endpoints are
@@ -132,7 +139,7 @@ impl ProtectionLegSpec {
     /// # Errors
     /// Returns an error if `recovery_rate` is non-finite or outside `[0.0, 1.0)`.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        finstack_quant_core::validation::validate_recovery_rate(self.recovery_rate)
+        crate::legs::validate_positive_lgd_recovery(self.recovery_rate)
     }
 }
 
@@ -177,7 +184,7 @@ impl CreditParams {
     /// Returns an error stating the attempted value and the required range when
     /// `recovery_rate` is not finite or lies outside `[0.0, 1.0)`.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        finstack_quant_core::validation::validate_recovery_rate(self.recovery_rate)
+        crate::legs::validate_positive_lgd_recovery(self.recovery_rate)
     }
 }
 

@@ -340,24 +340,24 @@ fn coefficient_export_preserves_labels_nulls_level_and_full_precision() {
     spec.level = 0.9;
     let mut fit = linear(&[-1., 0., 1.], &[3.; 3], &spec).unwrap();
     let table = coefficient_table(&fit).unwrap();
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(
-        table.columns[0].data,
+        table.get_columns()[0].data,
         TableColumnData::String(fit.names.clone())
     );
     assert_eq!(
-        table.columns[1].data,
+        table.get_columns()[1].data,
         TableColumnData::Float64(fit.coefficients.clone())
     );
     assert_eq!(
-        table.columns[4].data,
+        table.get_columns()[4].data,
         TableColumnData::NullableFloat64(vec![None; 2])
     );
-    for column in &table.columns[5..7] {
+    for column in &table.get_columns()[5..7] {
         assert_eq!(column.data, TableColumnData::NullableFloat64(vec![None; 2]));
     }
     assert_eq!(
-        table.columns[7].data,
+        table.get_columns()[7].data,
         TableColumnData::Float64(vec![0.9; 2])
     );
     let wire = serde_json::to_vec(&table).unwrap();

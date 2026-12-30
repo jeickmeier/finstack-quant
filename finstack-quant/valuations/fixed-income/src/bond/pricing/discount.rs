@@ -105,22 +105,10 @@ pub(crate) fn cash_factor(
     date: Date,
     oas_quote_decimal: f64,
 ) -> Result<f64> {
-    if oas_quote_decimal == 0.0 {
-        return discount.df_between_dates(as_of, date);
-    }
-    let time = discount
-        .day_count()
-        .year_fraction(as_of, date, discount.day_count_context())?;
+    let time = discount.time_between_dates(as_of, date)?;
     let curve_df = discount.df_between_dates(as_of, date)?;
-    let zero_rate = if time > 0.0 {
-        -curve_df.ln() / time
-    } else {
-        0.0
-    };
-    let oas_shift = bond
-        .oas_compounding()?
-        .continuous_spread_shift(zero_rate, oas_quote_decimal)?;
-    Ok(curve_df * (-oas_shift * time).exp())
+    bond.oas_compounding()?
+        .spread_discount_factor(curve_df, time, oas_quote_decimal)
 }
 
 #[cfg(test)]

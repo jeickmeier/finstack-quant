@@ -83,7 +83,7 @@ fn main() -> finstack_quant_core::Result<()> {
     let fit = linear(&[-2., -1., 0., 1., 2.], &[0., 0., 2., 3., 5.], &spec)?;
     let estimates = coefficient_table(&fit)?;
     let forecast = predict(&fit, &[2.], &spec.names)?;
-    assert_eq!(estimates.row_count, 2);
+    assert_eq!(estimates.get_row_count(), 2);
     assert!((forecast.mean[0] - 4.6).abs() < 1e-12);
     Ok(())
 }

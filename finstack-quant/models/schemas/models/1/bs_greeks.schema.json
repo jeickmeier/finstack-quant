@@ -5,12 +5,12 @@
   "description": "Black–Scholes/Garman–Kohlhagen Greeks (per unit, not scaled by contract size).",
   "examples": [
     {
-      "delta": 0.592749098207,
-      "gamma": 0.0191410352378,
-      "rho_q": -0.592749098207,
-      "rho_r": 0.499551713655,
-      "theta": -0.0143388076821,
-      "vega": 0.382820704757
+      "delta": 0.5927490982069539,
+      "gamma": 0.019141035237838243,
+      "rho_q": -0.5927490982069539,
+      "rho_r": 0.4995517136549785,
+      "theta": -0.014338807682138653,
+      "vega": 0.3828207047567648
     }
   ],
   "properties": {

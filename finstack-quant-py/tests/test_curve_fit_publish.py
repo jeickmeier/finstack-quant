@@ -294,11 +294,11 @@ def test_the_strict_loader_reports_contract_findings() -> None:
 
     with pytest.raises(ContractValidationError) as unsupported:
         PublishedCurve.from_json(changed(["schema"], "finstack_quant.curve_fit_published_curve/2"))
-    assert [finding["code"] for finding in unsupported.value.report] == ["contract/version-unsupported"]
+    assert [finding["code"] for finding in unsupported.value.report["diagnostics"]] == ["contract/version-unsupported"]
 
     with pytest.raises(ContractValidationError) as structure:
         PublishedCurve.from_json(changed(["cohorts", 0, "curve", "extra"], 1))
-    assert [finding["code"] for finding in structure.value.report] == ["contract/structure-invalid"]
+    assert [finding["code"] for finding in structure.value.report["diagnostics"]] == ["contract/structure-invalid"]
 
     document = json.loads(by_rating().to_json())
     nodes = document["cohorts"][0]["curve"]["nodes"]
@@ -314,7 +314,7 @@ def test_the_strict_loader_reports_contract_findings() -> None:
     for fragment, text in cases.items():
         with pytest.raises(ContractValidationError, match=fragment) as semantic:
             PublishedCurve.from_json(text)
-        assert [finding["code"] for finding in semantic.value.report] == ["contract/semantic-invalid"]
+        assert [finding["code"] for finding in semantic.value.report["diagnostics"]] == ["contract/semantic-invalid"]
 
     with pytest.raises(ContractLimitExceededError):
         PublishedCurve.from_json(json.dumps({"schema": MARKER, "padding": "x" * (65 * 1024 * 1024)}))

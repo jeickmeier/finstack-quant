@@ -225,6 +225,9 @@ impl ForwardCurveBuilder {
     /// after normalization. Also rejects invalid short-end quotes, or quotes
     /// attached to a transformed curve or alongside a generic calibration recipe.
     pub fn build(self) -> crate::Result<ForwardCurve> {
+        if let Some(recipe) = &self.rate_calibration {
+            recipe.validate()?;
+        }
         let core = FactorCore::build(
             "ForwardCurve",
             FactorBuildInput {

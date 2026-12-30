@@ -14,7 +14,7 @@ const MONTE_CARLO_DEFAULTS_CONTRACT: ContractDescriptor =
     ContractDescriptor::new("finstack_quant.models.monte_carlo_defaults");
 
 static EMBEDDED_DEFAULTS: EmbeddedJsonRegistry<ConvenienceDefaults, DefaultsFile> =
-    EmbeddedJsonRegistry::new(PRICER_DEFAULTS, "Monte Carlo defaults");
+    EmbeddedJsonRegistry::new(PRICER_DEFAULTS, "Monte Carlo defaults", defaults_from_file);
 
 /// Defaults shared by the host bindings and the Rust convenience pricers.
 #[derive(Debug, Clone, Deserialize)]
@@ -142,7 +142,7 @@ struct DefaultsFile {
 /// numeric and structural defaults fail the same validation applied to external
 /// configuration. A cached initialization error is cloned for later calls.
 pub(crate) fn embedded_defaults() -> Result<&'static ConvenienceDefaults> {
-    EMBEDDED_DEFAULTS.load(defaults_from_file)
+    EMBEDDED_DEFAULTS.load()
 }
 
 fn defaults_from_file(file: DefaultsFile) -> Result<ConvenienceDefaults> {

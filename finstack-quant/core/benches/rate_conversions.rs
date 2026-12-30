@@ -11,7 +11,7 @@
 //! discount-factor round trip. Batch output allocation remains timed.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_core::math::{Compounding, z_spread_discount_factor};
+use finstack_quant_core::math::Compounding;
 use std::hint::black_box;
 
 fn assert_rate(actual: f64, expected: f64) {
@@ -560,19 +560,16 @@ fn bench_z_spread_discount_factor(c: &mut Criterion) {
         ("simple", Compounding::Simple, 0.771365220958941),
     ] {
         group.bench_function(name, |b| {
-            let actual =
-                z_spread_discount_factor(df_base, t, z, conv).expect("z_spread_df preflight");
+            let actual = conv
+                .spread_discount_factor(df_base, t, z)
+                .expect("z_spread_df preflight");
             assert!(actual > 0.0 && actual < df_base);
             assert_rate(actual, expected);
             b.iter(|| {
                 black_box(
-                    z_spread_discount_factor(
-                        black_box(df_base),
-                        black_box(t),
-                        black_box(z),
-                        black_box(conv),
-                    )
-                    .expect("z_spread_df"),
+                    black_box(conv)
+                        .spread_discount_factor(black_box(df_base), black_box(t), black_box(z))
+                        .expect("z_spread_df"),
                 )
             });
         });

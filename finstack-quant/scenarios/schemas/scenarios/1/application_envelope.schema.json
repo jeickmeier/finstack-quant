@@ -1010,6 +1010,20 @@
         }
       ]
     },
+    "AmountOrScalar": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money",
+          "description": "Currency-aware amount"
+        },
+        {
+          "description": "Unitless scalar (ratio, percentage, count, etc.)",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Value that can be currency-aware or unitless.\n\nUsed for node values that can represent:\n- **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)\n- **Scalar**: Unitless values (e.g., ratios, percentages, counts)"
+    },
     "AntiDilutionPolicy": {
       "description": "Anti-dilution protection applied to conversion terms.",
       "oneOf": [
@@ -2662,7 +2676,7 @@
           "description": "Contractual monitoring: continuous or an explicit, strictly increasing\nset of observation dates no later than expiry. Discrete pricing does not\ninterpolate hits between those dates."
         },
         "observed_barrier_breached": {
-          "description": "Observed barrier state for expired options.\n\nHistorical barrier monitoring must be supplied explicitly for expired\noptions because terminal spot alone does not reveal whether the barrier\nwas breached intralife and then reversed.",
+          "description": "Processed monitoring history before the current spot observation.\n\nA recorded hit activates a knock-in or ends a knock-out. The latter\nassumes any at-hit rebate has settled. An unpaid at-hit receivable\nmust be tracked separately. An at-expiry rebate remains due.\nSupply history after a past discrete observation and at expiry.\nContinuous monitoring has no start date on this contract. Supply\nknown history explicitly for a seasoned continuous position.",
           "type": [
             "boolean",
             "null"
@@ -3609,6 +3623,58 @@
         }
       ]
     },
+    "BootstrapParams": {
+      "additionalProperties": false,
+      "description": "Parameters of [`ForecastSpec::Bootstrap`].",
+      "properties": {
+        "historical": {
+          "description": "At least 2 observations in the line's base units, oldest first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/ForecastBootstrapMode",
+          "description": "What to resample; defaults to growth rates."
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Random seed; the same seed reproduces the same path."
+        },
+        "start": {
+          "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "historical",
+        "mode",
+        "seed"
+      ],
+      "type": "object"
+    },
     "BorrowingBaseRules": {
       "additionalProperties": false,
       "description": "Advance rates and concentration limits that define a borrowing base.",
@@ -3632,6 +3698,37 @@
       "required": [
         "advance_rates"
       ],
+      "type": "object"
+    },
+    "BoundsParams": {
+      "additionalProperties": false,
+      "description": "Parameters of a method with only the cross-cutting bounds.",
+      "properties": {
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "start": {
+          "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "BoundsType": {
@@ -4435,6 +4532,151 @@
         }
       ]
     },
+    "CapitalFxPolicy": {
+      "description": "How capital-structure totals are converted into the reporting currency.\n\nPeriod-close conversion is the only supported policy. It must still be\nchosen explicitly before instruments of more than one currency are\nconsolidated.",
+      "oneOf": [
+        {
+          "const": "period_end",
+          "description": "Convert each period's native-currency totals at the rate of the\ninclusive period-close date.",
+          "type": "string"
+        }
+      ]
+    },
+    "CapitalStructureCovenantsSpec": {
+      "additionalProperties": false,
+      "description": "Closed-loop maintenance covenant package attached to a [`CapitalStructureSpec`](crate::types::CapitalStructureSpec).\n\nEach period is evaluated in two DAG-safe passes (pre-waterfall, waterfall,\npost-waterfall); after Pass 2 completes and all statement and `cs.*` metrics\nare final, the engine evaluates maintenance covenants at period close.\nUncured breaches past their cure deadline apply their contractual\nconsequences starting in the next period without creating\nany same-period circularity.",
+      "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/CovenantObservationBinding"
+          },
+          "description": "Explicit statement node bindings for every metric, denominator, and\nspringing condition referenced by `specs`.",
+          "type": "object"
+        },
+        "conflict_policy": {
+          "$ref": "#/$defs/ConsequenceConflictPolicy",
+          "description": "Agreement-specified policy governing competing breach consequences."
+        },
+        "consequence_targets": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "Eligible facilities (term loans and/or revolvers) that receive\ninstrument-level consequences (`RateIncrease`, `DrawStop`,\n`AccelerateMaturity`, `Default`)."
+        },
+        "enforce_consequences": {
+          "default": true,
+          "description": "Whether uncured breaches automatically enforce their consequences on\nsubsequent periods. Defaults to `true`.",
+          "type": "boolean"
+        },
+        "specs": {
+          "description": "Financial and operational covenant specifications tested each period.",
+          "items": {
+            "$ref": "#/$defs/CovenantSpec"
+          },
+          "type": "array"
+        },
+        "waivers": {
+          "description": "Optional lender waivers and threshold amendments.",
+          "items": {
+            "$ref": "#/$defs/CovenantWaiver"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "specs",
+        "bindings",
+        "consequence_targets",
+        "conflict_policy"
+      ],
+      "type": "object"
+    },
+    "CapitalStructureSpec": {
+      "additionalProperties": false,
+      "description": "Capital structure specification.",
+      "properties": {
+        "covenants": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapitalStructureCovenantsSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional closed-loop maintenance covenant package evaluated at period close"
+        },
+        "debt_instruments": {
+          "description": "Debt instruments (bonds, loans, swaps)",
+          "items": {
+            "$ref": "#/$defs/DebtInstrumentSpec"
+          },
+          "type": "array"
+        },
+        "default_rate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefaultRateSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional extra margin while a facility is in default."
+        },
+        "fx_policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapitalFxPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional FX conversion policy override.\n\nRequired to consolidate instruments of more than one currency: there\nis no default. `period_end` converts each period's native-currency\ntotals on the inclusive period-close date."
+        },
+        "meta": {
+          "additionalProperties": true,
+          "description": "Additional metadata",
+          "type": "object"
+        },
+        "pricing_grids": {
+          "description": "Margin grids that reprice loans on a metric of the borrower, read at each\nperiod close. A facility can be in one grid only.",
+          "items": {
+            "$ref": "#/$defs/PricingGridSpec"
+          },
+          "type": "array"
+        },
+        "refinancings": {
+          "description": "New debt that retires old debt on a date. The replacement is one of\n`debt_instruments` and is issued only if its refinancing goes ahead.",
+          "items": {
+            "$ref": "#/$defs/RefinancingSpec"
+          },
+          "type": "array"
+        },
+        "reporting_currency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Currency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional reporting currency override for capital structure totals"
+        },
+        "waterfall": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WaterfallSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional waterfall specification for dynamic cash flow allocation"
+        }
+      },
+      "type": "object"
+    },
     "CardPortfolioSpec": {
       "additionalProperties": false,
       "description": "Portfolio assumptions for a credit-card master trust.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_structured_credit::structured_credit::CardPortfolioSpec;\n\n// 15% monthly payment rate, 18% portfolio yield, 5% annual charge-offs.\nlet spec = CardPortfolioSpec::new(0.15, 0.18, 0.05);\nassert!(spec.validate().is_ok());\n```",
@@ -4777,6 +5019,75 @@
         "amount"
       ],
       "type": "object"
+    },
+    "CashTrapSpec": {
+      "additionalProperties": false,
+      "description": "Cash-trap trigger attached to a waterfall reserve account.",
+      "properties": {
+        "trap_fraction": {
+          "default": 1.0,
+          "description": "Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.\nDefaults to `1.0`.",
+          "format": "double",
+          "type": "number"
+        },
+        "trigger": {
+          "$ref": "#/$defs/CashTrapTrigger",
+          "description": "Trigger condition that activates cash trapping."
+        }
+      },
+      "required": [
+        "trigger"
+      ],
+      "type": "object"
+    },
+    "CashTrapTrigger": {
+      "description": "Trigger condition for an inline reserve cash trap.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Trap cash whenever `eval(cash_measure) / paid_debt_service < threshold`\n(evaluated inline against debt service already paid in this period).",
+          "properties": {
+            "cash_measure": {
+              "description": "Pre-waterfall CFADS/cash-measure node or formula in the waterfall currency.",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum DSCR required to keep distributions open (positive finite turns).",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "min_paid_dscr",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "cash_measure",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Trap cash whenever a strict Boolean pre-waterfall expression evaluates to `true`.",
+          "properties": {
+            "condition": {
+              "description": "Strict Boolean DSL expression (may not read same-period `cs.*`).",
+              "type": "string"
+            },
+            "type": {
+              "const": "expression",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "condition"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "CashflowRepresentation": {
       "description": "Meaning of the emitted schedule relative to pricing and waterfall policy.",
@@ -7662,6 +7973,27 @@
       ],
       "type": "object"
     },
+    "ComparisonRounding": {
+      "additionalProperties": false,
+      "description": "Agreement-specified rounding applied before covenant compliance comparison.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/RoundingMode",
+          "description": "Rounding mode specified by the credit agreement."
+        },
+        "scale": {
+          "description": "Decimal places to round to (`0..=28`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scale",
+        "mode"
+      ],
+      "type": "object"
+    },
     "CompositeInstrument": {
       "additionalProperties": false,
       "description": "Priceable composite instrument containing an unresolved policy and resolved state.\n\nValuation and risk use the current `spec` and `state` exactly as stored.\nCall [`Self::rebalance`] to obtain a distinct instrument with newly resolved\nquantities. Direct field edits must preserve the specification/state invariants.\n\n# Examples\n\n```\nuse finstack_quant_valuations::instruments::Instrument;\nuse finstack_quant_valuations::instruments::composite::CompositeInstrument;\n\nlet composite = CompositeInstrument::example()?;\nassert_eq!(composite.id(), \"COMPOSITE-EXAMPLE\");\nassert_eq!(composite.state.resolved_legs.len(), 2);\n# Ok::<(), finstack_quant_core::Error>(())\n```",
@@ -7876,6 +8208,35 @@
           "type": "string"
         }
       ]
+    },
+    "ConsequenceConflictPolicy": {
+      "additionalProperties": false,
+      "description": "Agreement-specified conflict resolution rules for competing breach consequences.",
+      "properties": {
+        "accelerate_maturity": {
+          "$ref": "#/$defs/MaturityConflictRule",
+          "description": "Rule for combining multiple `AccelerateMaturity` actions."
+        },
+        "cash_sweep": {
+          "$ref": "#/$defs/SweepConflictRule",
+          "description": "Rule for combining multiple `CashSweep` actions."
+        },
+        "cash_trap": {
+          "$ref": "#/$defs/SweepConflictRule",
+          "description": "Rule for combining multiple `CashTrap` actions targeting the same reserve."
+        },
+        "rate_increase": {
+          "$ref": "#/$defs/RateConflictRule",
+          "description": "Rule for combining multiple `RateIncrease` actions."
+        }
+      },
+      "required": [
+        "rate_increase",
+        "cash_sweep",
+        "cash_trap",
+        "accelerate_maturity"
+      ],
+      "type": "object"
     },
     "ConstituentReference": {
       "description": "Reference to a constituent asset in the basket",
@@ -8591,6 +8952,745 @@
           "type": "object"
         }
       ]
+    },
+    "Covenant": {
+      "additionalProperties": false,
+      "description": "Financial covenant terms with explicit scope, cadence, activation, cure, and consequences.\n\nNo operative field defaults on construction or deserialization.",
+      "properties": {
+        "comparison_rounding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComparisonRounding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional agreement-specified rounding applied prior to comparison."
+        },
+        "consequences": {
+          "description": "Ordered actions taken if the covenant is breached (may be empty `[]`).",
+          "items": {
+            "$ref": "#/$defs/CovenantConsequence"
+          },
+          "type": "array"
+        },
+        "covenant_type": {
+          "$ref": "#/$defs/CovenantType",
+          "description": "Type of covenant (leverage, coverage, monetary, custom, basket, or qualitative)."
+        },
+        "cure_period_days": {
+          "description": "Explicit cure period in calendar days, or `None` for immediate enforcement\nwith no automatic numerical recovery. `Some(0)` protects the breach date itself.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "indeterminate_policy": {
+          "$ref": "#/$defs/IndeterminatePolicy",
+          "default": "indeterminate",
+          "description": "Treatment of invalid ratio domains (defaults to `Indeterminate`)."
+        },
+        "is_active": {
+          "description": "Whether the covenant is currently active.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "Required instance label disambiguating covenants of the same type.\n\nReports, waivers, and breach history key off this exact string.",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/CovenantScope",
+          "description": "Whether the covenant is maintenance or incurrence."
+        },
+        "springing_condition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpringingCondition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional activation condition for springing covenants."
+        },
+        "test_frequency": {
+          "$ref": "#/$defs/Tenor",
+          "description": "Nominal test frequency recorded by the agreement (caller owns actual test dates)."
+        }
+      },
+      "required": [
+        "covenant_type",
+        "test_frequency",
+        "cure_period_days",
+        "consequences",
+        "is_active",
+        "scope",
+        "label"
+      ],
+      "type": "object"
+    },
+    "CovenantConsequence": {
+      "description": "Consequence of a covenant breach.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Event of default.",
+          "properties": {
+            "kind": {
+              "const": "default",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Interest rate margin increase in exact basis points.",
+          "properties": {
+            "bp_increase": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact non-negative increase in basis points (for example `\"200\"` or `\"12.5\"`)."
+            },
+            "kind": {
+              "const": "rate_increase",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bp_increase"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mandatory cash sweep of excess cash flow.",
+          "properties": {
+            "kind": {
+              "const": "cash_sweep",
+              "type": "string"
+            },
+            "sweep_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact decimal fraction of excess cash flow to sweep, in `[0, 1]`."
+            }
+          },
+          "required": [
+            "kind",
+            "sweep_fraction"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Block distributions to equity holders.",
+          "properties": {
+            "kind": {
+              "const": "block_distributions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Require additional collateral (record-only unless target supports typed collateral).",
+          "properties": {
+            "description": {
+              "description": "Non-blank description of the collateral requirement.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "require_collateral",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "description"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Accelerate loan maturity date.",
+          "properties": {
+            "kind": {
+              "const": "accelerate_maturity",
+              "type": "string"
+            },
+            "new_maturity": {
+              "$ref": "#/$defs/DateWire",
+              "description": "New accelerated maturity date; must be `>= execution_date` and earlier than current maturity."
+            }
+          },
+          "required": [
+            "kind",
+            "new_maturity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured.",
+          "properties": {
+            "kind": {
+              "const": "draw_stop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.",
+          "properties": {
+            "kind": {
+              "const": "cash_trap",
+              "type": "string"
+            },
+            "reserve_id": {
+              "description": "Optional reserve account ID in a waterfall; falls back to retained cash when omitted.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trap_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Explicit exact fraction of distributable cash to trap, in `(0, 1]`."
+            }
+          },
+          "required": [
+            "kind",
+            "trap_fraction"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CovenantObservationBinding": {
+      "additionalProperties": false,
+      "description": "Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.",
+      "properties": {
+        "node": {
+          "description": "Exact statement node identifier, with no name fallback.",
+          "type": "string"
+        },
+        "unit": {
+          "$ref": "#/$defs/CovenantStatementUnit",
+          "description": "Expected monetary or ratio units."
+        }
+      },
+      "required": [
+        "node",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "CovenantScope": {
+      "description": "Whether a covenant is tested periodically or only upon an action.",
+      "oneOf": [
+        {
+          "const": "maintenance",
+          "description": "Tested on a schedule (e.g., quarterly leverage tests).",
+          "type": "string"
+        },
+        {
+          "const": "incurrence",
+          "description": "Tested only upon specific completed actions (e.g., incurrence of debt).",
+          "type": "string"
+        }
+      ]
+    },
+    "CovenantSpec": {
+      "additionalProperties": false,
+      "description": "Covenant evaluation specification with explicit metric and denominator bindings.",
+      "properties": {
+        "covenant": {
+          "$ref": "#/$defs/Covenant",
+          "description": "Operative covenant terms."
+        },
+        "denominator_metric_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit denominator metric ID required for all built-in leverage and coverage\nratios, and optionally permitted for `Custom` covenants."
+        },
+        "metric_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact metric ID for numeric covenants; must be `None` for qualitative covenants."
+        },
+        "threshold_schedule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThresholdSchedule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Time-varying threshold schedule overriding the static threshold from each date onward."
+        }
+      },
+      "required": [
+        "covenant"
+      ],
+      "type": "object"
+    },
+    "CovenantStatementUnit": {
+      "description": "Comparable units of an elected statement observation bound to a covenant metric.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Scalar ratio in turns or decimal fraction (for example `4.2` for 4.2x\nleverage or `0.65` for 65% LTV).",
+          "properties": {
+            "kind": {
+              "const": "ratio",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Monetary amount whose denomination must match the covenant terms.",
+          "properties": {
+            "currency": {
+              "$ref": "#/$defs/Currency",
+              "description": "Expected consistent ISO reporting currency."
+            },
+            "kind": {
+              "const": "money",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "currency"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CovenantType": {
+      "description": "Type of financial, monetary, basket, custom, or qualitative covenant.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Maximum debt-to-EBITDA ratio (turns).",
+          "properties": {
+            "kind": {
+              "const": "max_debt_to_ebitda",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed ratio in turns.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum interest coverage ratio (turns).",
+          "properties": {
+            "kind": {
+              "const": "min_interest_coverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required ratio in turns.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum fixed charge coverage ratio (turns).",
+          "properties": {
+            "kind": {
+              "const": "min_fixed_charge_coverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required coverage in turns.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Maximum total leverage ratio (turns).",
+          "properties": {
+            "kind": {
+              "const": "max_total_leverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed leverage in turns.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Maximum senior leverage ratio (turns).",
+          "properties": {
+            "kind": {
+              "const": "max_senior_leverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed senior leverage in turns.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum asset coverage ratio (turns).",
+          "properties": {
+            "kind": {
+              "const": "min_asset_coverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required coverage in turns.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Negative covenant (qualitative prohibition requiring external assessment).",
+          "properties": {
+            "kind": {
+              "const": "negative",
+              "type": "string"
+            },
+            "restriction": {
+              "description": "Non-blank description of the restriction.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "restriction"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Affirmative covenant (qualitative requirement requiring external assessment).",
+          "properties": {
+            "kind": {
+              "const": "affirmative",
+              "type": "string"
+            },
+            "requirement": {
+              "description": "Non-blank description of the requirement.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "requirement"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Custom covenant with explicit test direction and typed bound.",
+          "properties": {
+            "kind": {
+              "const": "custom",
+              "type": "string"
+            },
+            "metric": {
+              "description": "Non-blank name of the custom metric.",
+              "type": "string"
+            },
+            "test": {
+              "$ref": "#/$defs/ThresholdTest",
+              "description": "Threshold test (maximum or minimum)."
+            }
+          },
+          "required": [
+            "kind",
+            "metric",
+            "test"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Basket utilization covenant (upper bound on supplied utilization).",
+          "properties": {
+            "kind": {
+              "const": "basket",
+              "type": "string"
+            },
+            "limit": {
+              "$ref": "#/$defs/CovenantValue",
+              "description": "Maximum allowed utilization (exact `Decimal`/`Money` or finite non-negative scalar)."
+            },
+            "name": {
+              "description": "Non-blank basket identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "limit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum debt service coverage ratio (turns).",
+          "properties": {
+            "kind": {
+              "const": "min_dscr",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required coverage in turns.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Maximum net debt to EBITDA ratio (turns; negative net leverage allowed with positive denominator).",
+          "properties": {
+            "kind": {
+              "const": "max_net_debt_to_ebitda",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed ratio in turns.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Maximum capital expenditure (exact `Money` or `Decimal`).",
+          "properties": {
+            "kind": {
+              "const": "max_capex",
+              "type": "string"
+            },
+            "threshold": {
+              "$ref": "#/$defs/CovenantValue",
+              "description": "Maximum allowed capex amount (`Money` or `Decimal`)."
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum liquidity (exact `Money` or `Decimal`).",
+          "properties": {
+            "kind": {
+              "const": "min_liquidity",
+              "type": "string"
+            },
+            "threshold": {
+              "$ref": "#/$defs/CovenantValue",
+              "description": "Minimum required liquidity (`Money` or `Decimal`)."
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Maximum loan-to-value ratio (decimal fraction, e.g. `0.65` for 65%).",
+          "properties": {
+            "kind": {
+              "const": "max_ltv",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed LTV ratio (decimal fraction).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum debt yield ratio (decimal fraction, e.g. `0.09` for 9%).",
+          "properties": {
+            "kind": {
+              "const": "min_debt_yield",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required debt yield (decimal fraction).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "threshold"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CovenantValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money",
+          "description": "Exact currency-tagged monetary amount."
+        },
+        {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact dimensionless decimal amount or threshold."
+        },
+        {
+          "description": "Floating-point scalar (typically a ratio in turns or a decimal fraction).",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Typed value carried by covenant thresholds, observations, and headroom.\n\nThe three wire representations are disjoint JSON tokens:\n- `Money`: JSON object `{\"amount\": \"<decimal>\", \"currency\": \"<ISO>\"}`\n- `Decimal`: JSON string `\"<decimal>\"` (exact via [`finstack_quant_core::wire::DecimalWire`])\n- `Scalar`: finite JSON number (ratios in turns, fractions, or dimensionless scalars)"
+    },
+    "CovenantWaiver": {
+      "additionalProperties": false,
+      "description": "A covenant waiver or threshold amendment granted by lenders.",
+      "properties": {
+        "amended_threshold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Amended threshold (`None` = full waiver suppressing evaluation)."
+        },
+        "covenant_id": {
+          "description": "Stable instance identifier of the waived covenant (from [`Covenant::label`]).",
+          "type": "string"
+        },
+        "description": {
+          "description": "Free-text description of the waiver terms.",
+          "type": "string"
+        },
+        "effective_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Inclusive start date of the waiver period."
+        },
+        "expiry_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inclusive end date of the waiver period (`None` = open-ended)."
+        }
+      },
+      "required": [
+        "covenant_id",
+        "effective_date",
+        "description"
+      ],
+      "type": "object"
     },
     "CoveragePlacement": {
       "description": "Where the template places a coverage test tier.",
@@ -10087,9 +11187,51 @@
         }
       ]
     },
+    "CurvePctParams": {
+      "additionalProperties": false,
+      "description": "Parameters of [`ForecastSpec::CurvePct`].",
+      "properties": {
+        "curve": {
+          "description": "Growth rate per forecast period as decimals, one per period in order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "start": {
+          "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "curve"
+      ],
+      "type": "object"
+    },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DayCount": {
@@ -10409,6 +11551,25 @@
         }
       ]
     },
+    "DebtInstrumentSpec": {
+      "additionalProperties": false,
+      "description": "Debt instrument specification.\n\nAn identifier paired with a supported financial-statement instrument.",
+      "properties": {
+        "id": {
+          "description": "Instrument identifier (key within the capital structure).",
+          "type": "string"
+        },
+        "spec": {
+          "$ref": "#/$defs/FinancialStatementInstrument",
+          "description": "Tagged instrument payload: `{\"type\": \"...\", \"spec\": {...}}`."
+        }
+      },
+      "required": [
+        "id",
+        "spec"
+      ],
+      "type": "object"
+    },
     "DecimalWire": {
       "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
@@ -10539,6 +11700,30 @@
           "type": "object"
         }
       ]
+    },
+    "DefaultRateSpec": {
+      "additionalProperties": false,
+      "description": "Extra margin while a facility is in default.\n\nA facility is in default at a period close when the waterfall leaves fees,\ninterest or principal of its own due and unpaid, or, if elected, when an\nuncured covenant breach has the `default` consequence. The margin applies to\nthe whole principal from the next day and ends the day after a close at which\nthe default is cured. On a term loan each change waits for the next interest\nperiod. It adds to a pricing grid and to a covenant's rate increase.",
+      "properties": {
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "Term loans and deterministic revolvers that charge default interest."
+        },
+        "margin_step_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Extra margin in basis points, positive (`200` is 2%)."
+        },
+        "on_covenant_default": {
+          "default": false,
+          "description": "Whether an uncured breach with the `default` consequence also charges it.\nNeeds covenants that enforce their consequences on the facility.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "facilities",
+        "margin_step_bp"
+      ],
+      "type": "object"
     },
     "DefaultedValuation": {
       "description": "How defaulted collateral enters the OC numerator until its recovery cash\narrives.",
@@ -10951,6 +12136,107 @@
       ],
       "type": "object"
     },
+    "DistributionGateSpec": {
+      "additionalProperties": false,
+      "description": "Conditional gate controlling whether residual cash may be distributed to equity.\n\nIn each period with residual cash after the payment stack, `condition` is\nevaluated as a strict Boolean expression (truthiness is never inferred).\nWhen `true`, residual cash flows to `Equity`; when `false`, distributions\nare blocked and residual cash is either swept to `trap_sweep_facilities`\n(if set) or retained on the balance sheet in `retained_cash`.",
+      "properties": {
+        "condition": {
+          "description": "Strict Boolean DSL expression (e.g., `\"lag(dscr, 1) >= 1.25\"`).\nMay not depend on a same-period `cs` component.",
+          "type": "string"
+        },
+        "trap_sweep_facilities": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FacilitySelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional facilities to sweep trapped cash into when the gate is closed.\nWhen `None`, trapped cash stays in `retained_cash`."
+        },
+        "trap_sweep_price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a loan repaid from blocked cash costs. The premium comes out of the\nblocked cash. Required when an elected term loan has a call schedule and\ninvalid without `trap_sweep_facilities`."
+        }
+      },
+      "required": [
+        "condition"
+      ],
+      "type": "object"
+    },
+    "DistributionParams": {
+      "additionalProperties": false,
+      "description": "Parameters of [`ForecastSpec::Normal`] and [`ForecastSpec::LogNormal`].",
+      "properties": {
+        "correlation": {
+          "description": "Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "correlation_with": {
+          "description": "Node whose shocks this one correlates with; Monte Carlo evaluation only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mean": {
+          "description": "Mean shock per period, as the method applies it.",
+          "format": "double",
+          "type": "number"
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Random seed; the same seed reproduces the same path."
+        },
+        "start": {
+          "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "std_dev": {
+          "description": "Standard deviation of the shock per period; non-negative.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mean",
+        "std_dev",
+        "seed"
+      ],
+      "type": "object"
+    },
     "DividendAdjustment": {
       "description": "How dividends affect conversion terms (dividend protection).\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::{\n    AntiDilutionPolicy, ConversionPolicy, ConversionSpec, DividendAdjustment,\n};\n\nlet conversion = ConversionSpec {\n    ratio: Some(25.0),\n    price: None,\n    policy: ConversionPolicy::Voluntary,\n    anti_dilution: AntiDilutionPolicy::None,\n    dividend_adjustment: DividendAdjustment::AdjustRatio,\n    dilution_events: Vec::new(),\n};\nassert!(conversion.dividend_adjustment.is_protected());\n```",
       "oneOf": [
@@ -11343,6 +12629,210 @@
         }
       },
       "type": "object"
+    },
+    "EcfStepDownSpec": {
+      "additionalProperties": false,
+      "description": "Metric-driven step-down schedule for an excess-cash-flow sweep.\n\nThe step-down metric (either an explicit pre-waterfall `metric` expression\nor the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each\nperiod and compared against `tiers` in ascending `max_threshold` order. The\nfirst tier satisfying `metric <= tier.max_threshold` supplies the effective\nsweep fraction; values strictly above the highest tier use\n[`EcfSweepSpec::sweep_fraction`].",
+      "properties": {
+        "metric": {
+          "description": "Node reference or formula (for example `\"lag(first_lien_net_leverage, 1)\"`).\nMust evaluate to a finite number and may not depend on a same-period `cs`\ncomponent. Required unless `pre_sweep_leverage` is set; must be empty\nwhen `pre_sweep_leverage` is set.",
+          "type": "string"
+        },
+        "pre_sweep_leverage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreSweepLeverageSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Built-in DAG-safe pre-sweep leverage metric evaluated inline at the\n`Sweep` rung. Mutually exclusive with `metric`."
+        },
+        "tiers": {
+          "description": "Non-empty tiers ordered strictly ascending by `max_threshold`.",
+          "items": {
+            "$ref": "#/$defs/EcfSweepTier"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "tiers"
+      ],
+      "type": "object"
+    },
+    "EcfSweepSpec": {
+      "additionalProperties": false,
+      "description": "Excess Cash Flow (ECF) sweep specification.\n\nThe agreement's formula is elected in full: a cash measure, each\ndeduction and each credit. Nothing is deducted automatically.\n\n```text\nECF     = cash_measure - Σ deductions + Σ credits\nrequest = sweep_fraction × ECF   when ECF is positive, otherwise zero\n```\n\nThe request is principal, paid from the cash the earlier priorities left, up\nto the eligible principal net of reserves. `price` elects whether a call\npremium is paid on top. It is sized, paid and applied\nto principal in the same reporting period.\n\n# References\n\n- Fixed-income and leverage context: `docs/REFERENCES.md#tuckman-serrat-fixed-income`",
+      "properties": {
+        "cash_measure": {
+          "description": "Formula or node for the agreement's cash measure before deductions\n(for example `ebitda`), in the waterfall currency. Signed and finite.\nIt may not depend on a same-period `cs` component.",
+          "type": "string"
+        },
+        "credits": {
+          "description": "Amounts added to the cash measure, each elected explicitly.",
+          "items": {
+            "$ref": "#/$defs/EcfTerm"
+          },
+          "type": "array"
+        },
+        "deductions": {
+          "description": "Amounts subtracted from the cash measure, each elected explicitly.",
+          "items": {
+            "$ref": "#/$defs/EcfTerm"
+          },
+          "type": "array"
+        },
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "The facilities the sweep may repay."
+        },
+        "payment_lag_days": {
+          "description": "Days from the close of the measured period to the date the sweep is\ndue. When set, the amount measured in a period is a dated obligation:\nit is paid in the period that contains its due date, and what cash or\neligible principal cannot pay is carried as arrears and paid first at\nthe next sweep. `0` is due at the close of the measured period. When\nomitted the sweep is paid in the period it is measured and an unpaid\namount is reported, not carried.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a repaid loan costs. Required when an elected term loan has a call\nschedule; a loan without one, and a revolver, is repaid at par either way."
+        },
+        "step_down": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EcfStepDownSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional metric-driven step-down schedule (for example 50% sweep\nstepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the\nmatching tier's fraction overrides `sweep_fraction`; values above\nevery tier keep `sweep_fraction`."
+        },
+        "sweep_fraction": {
+          "description": "Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cash_measure",
+        "sweep_fraction",
+        "facilities"
+      ],
+      "type": "object"
+    },
+    "EcfSweepTier": {
+      "additionalProperties": false,
+      "description": "One threshold rung of an excess-cash-flow step-down schedule.",
+      "properties": {
+        "max_threshold": {
+          "description": "Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x\nleverage). Tiers must be strictly ascending.",
+          "format": "double",
+          "type": "number"
+        },
+        "sweep_fraction": {
+          "description": "Fraction of positive ECF to sweep when this tier matches: a decimal\nin `[0, 1]` (`0.25` for 25%).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_threshold",
+        "sweep_fraction"
+      ],
+      "type": "object"
+    },
+    "EcfTerm": {
+      "description": "One elected deduction from, or credit to, the excess-cash-flow measure.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A model amount: a node or formula in the waterfall currency, signed\nas the model states it. It may not depend on a same-period `cs`\ncomponent.",
+          "properties": {
+            "expression": {
+              "description": "Node id or formula.",
+              "type": "string"
+            },
+            "type": {
+              "const": "input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "expression"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Cash interest actually paid by the priorities ahead of the sweep in\nthis period, including carried arrears. PIK and unpaid interest are\nnot cash and are not included.",
+          "properties": {
+            "type": {
+              "const": "paid_cash_interest",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fees actually paid by the priorities ahead of the sweep.",
+          "properties": {
+            "type": {
+              "const": "paid_fees",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Scheduled principal actually paid by the priorities ahead of the\nsweep, including carried arrears. Other prepayments are not included.",
+          "properties": {
+            "type": {
+              "const": "paid_scheduled_principal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Principal actually repaid by a `VoluntaryPrepayment` rung ranking ahead\nof the sweep in this period (dollar-for-dollar credit). A call premium\npaid with it is not included.",
+          "properties": {
+            "type": {
+              "const": "paid_voluntary_prepayment",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "EligibilityRule": {
       "additionalProperties": false,
@@ -12442,6 +13932,84 @@
         }
       ]
     },
+    "FacilitySelection": {
+      "description": "The facilities a prepayment may repay.\n\nEligibility is elected, never implied: either every eligible facility of\nthe structure (its term loans and revolvers), or the named ones.",
+      "oneOf": [
+        {
+          "const": "all_eligible",
+          "description": "Every term loan and revolver of the capital structure.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The listed instrument ids only. Each must be a term loan or revolver\nof the structure.",
+          "properties": {
+            "named": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "named"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FadeToTargetParams": {
+      "additionalProperties": false,
+      "description": "Parameters of [`ForecastSpec::FadeToTarget`].",
+      "properties": {
+        "half_life": {
+          "description": "Periods to close half the gap; required for, and legal only with, the exponential shape.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shape": {
+          "$ref": "#/$defs/ForecastFadeShape",
+          "description": "Path to the target; defaults to linear."
+        },
+        "start": {
+          "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "target": {
+          "description": "Terminal level, in the line's base units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "target",
+        "shape"
+      ],
+      "type": "object"
+    },
     "FeeStep": {
       "additionalProperties": false,
       "description": "A dated change of a revolving facility's running fees.\n\nEach delta shifts every tier of the corresponding fee, in basis points per\nannum, from `date` forward. A leverage or ratings grid the analyst has\nforecast is entered as one step per grid change.",
@@ -12658,6 +14226,192 @@
         }
       ]
     },
+    "FinancialModelSpec": {
+      "additionalProperties": false,
+      "description": "Top-level financial model specification.\n\nThis is the wire format for a complete financial statement model.\nIt can be serialized to/from JSON for storage and interchange.\n\nPeriod order in [`FinancialModelSpec::periods`] defines the evaluation timeline:\nengines iterate periods in this sequence when resolving dependencies and rolling\nwindows.",
+      "properties": {
+        "capital_structure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapitalStructureSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Capital structure specification (optional)"
+        },
+        "id": {
+          "description": "Unique model identifier",
+          "type": "string"
+        },
+        "meta": {
+          "additionalProperties": true,
+          "description": "Additional metadata",
+          "type": "object"
+        },
+        "nodes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/NodeSpec"
+          },
+          "description": "Map of node_id → NodeSpec",
+          "type": "object"
+        },
+        "periods": {
+          "$ref": "#/$defs/PeriodPlan",
+          "description": "Period plan: the ordered periods (quarters, months, etc.) with the\ncalendar context they belong to, retained once (record\nCORE-CONVENTIONS-014 #4).\n\nEvaluation follows this order end-to-end (dependency resolution and time-series\nhelpers assume a single coherent timeline)."
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion",
+          "description": "Required schema version. Only version `1` is accepted."
+        },
+        "source_snapshot": {
+          "description": "Identity of the source snapshot the explicit observations were taken\nfrom, for example `\"FY2025-10K-original\"`.\n\nRequired for an evaluation with an observation cutoff. Keep a revised\nset of observations in a model with a different snapshot identity, so\na dated evaluation can replay the information set of its day.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "periods",
+        "nodes",
+        "schema_version"
+      ],
+      "type": "object"
+    },
+    "FinancialStatementInstrument": {
+      "description": "Instruments supported by company financial statement capital structures.\n\nThis intentionally smaller union keeps the financial statement schema\nfocused on debt and its common interest-rate hedges. The payloads are\nconverted to the canonical valuations registry only when a model is\nevaluated.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Fixed- or floating-rate corporate or government bond.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/Bond"
+            },
+            "type": {
+              "const": "bond",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Convertible bond with an equity conversion feature.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/ConvertibleBond"
+            },
+            "type": {
+              "const": "convertible_bond",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Revolving credit facility.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/RevolvingCredit"
+            },
+            "type": {
+              "const": "revolving_credit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bilateral or institutional term loan.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/TermLoan"
+            },
+            "type": {
+              "const": "term_loan",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Plain-vanilla interest-rate swap used to hedge financing exposure.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/InterestRateSwap"
+            },
+            "type": {
+              "const": "interest_rate_swap",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Interest-rate cap, floor, or collar.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/CapFloor"
+            },
+            "type": {
+              "const": "cap_floor",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Option on an interest-rate swap.",
+          "properties": {
+            "spec": {
+              "$ref": "#/$defs/Swaption"
+            },
+            "type": {
+              "const": "swaption",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "spec"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "FinancingLegSpec": {
       "additionalProperties": false,
       "description": "Specification for TRS financing legs",
@@ -12689,6 +14443,29 @@
         "forward_curve_id",
         "spread_bp",
         "day_count"
+      ],
+      "type": "object"
+    },
+    "FiscalConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for fiscal year periods.\n\nAlways holds a start month in `1..=12` and a start day in `1..=31`;\ndeserialization applies the same validation as [`FiscalConfig::new`].",
+      "properties": {
+        "start_day": {
+          "format": "uint8",
+          "maximum": 31,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "start_month": {
+          "format": "uint8",
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start_month",
+        "start_day"
       ],
       "type": "object"
     },
@@ -13239,6 +15016,232 @@
       ],
       "type": "object"
     },
+    "ForecastBootstrapMode": {
+      "description": "What a bootstrap resamples from its historical series.",
+      "oneOf": [
+        {
+          "const": "growth",
+          "description": "Period-over-period growth rates, compounded; needs a positive series.",
+          "type": "string"
+        },
+        {
+          "const": "diff",
+          "description": "Additive level changes; works for a series crossing zero.",
+          "type": "string"
+        }
+      ]
+    },
+    "ForecastFadeShape": {
+      "description": "Path of a fade to target.",
+      "oneOf": [
+        {
+          "const": "linear",
+          "description": "Equal steps, reaching the target at the final period.",
+          "type": "string"
+        },
+        {
+          "const": "geometric",
+          "description": "Constant compound growth; base and target must be non-zero with the same sign.",
+          "type": "string"
+        },
+        {
+          "const": "exponential",
+          "description": "Half-life decay toward the target; requires `half_life`.",
+          "type": "string"
+        }
+      ]
+    },
+    "ForecastSpec": {
+      "description": "A forecast method with its typed parameters.\n\nSerializes as `{ \"method\": ..., \"params\": { ... } }`. `params` may be\nomitted when the method needs none.",
+      "oneOf": [
+        {
+          "description": "Carry the last value forward.",
+          "properties": {
+            "method": {
+              "const": "forward_fill",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/BoundsParams"
+            }
+          },
+          "required": [
+            "method"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Compound one growth rate per period.",
+          "properties": {
+            "method": {
+              "const": "growth_pct",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/GrowthPctParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Compound a different growth rate each period.",
+          "properties": {
+            "method": {
+              "const": "curve_pct",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/CurvePctParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Sample an additive random walk.",
+          "properties": {
+            "method": {
+              "const": "normal",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/DistributionParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Sample a multiplicative random walk for positive values.",
+          "properties": {
+            "method": {
+              "const": "log_normal",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/DistributionParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Set exact values for chosen periods, carrying forward between them.",
+          "properties": {
+            "method": {
+              "const": "override",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/OverrideParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Project from a historical series.",
+          "properties": {
+            "method": {
+              "const": "time_series",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/TimeSeriesParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Project a repeating pattern from a historical series.",
+          "properties": {
+            "method": {
+              "const": "seasonal",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/SeasonalParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Sample a mean-reverting AR(1) process.",
+          "properties": {
+            "method": {
+              "const": "mean_reverting",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/MeanRevertingParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Resample changes from a historical series.",
+          "properties": {
+            "method": {
+              "const": "bootstrap",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/BootstrapParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Glide toward a target level over the forecast horizon.",
+          "properties": {
+            "method": {
+              "const": "fade_to_target",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/FadeToTargetParams"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ForecastTiming": {
       "description": "Timing election for the dates of the explicit FCFF projection.",
       "oneOf": [
@@ -13277,6 +15280,26 @@
             "period_starts"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "ForecastTrendMethod": {
+      "description": "Trend model of a time-series forecast.",
+      "oneOf": [
+        {
+          "const": "linear",
+          "description": "Least-squares linear trend.",
+          "type": "string"
+        },
+        {
+          "const": "exponential",
+          "description": "Holt exponential smoothing; requires `alpha` and `beta`.",
+          "type": "string"
+        },
+        {
+          "const": "moving_average",
+          "description": "Moving average; requires `window`.",
+          "type": "string"
         }
       ]
     },
@@ -15050,7 +17073,7 @@
           "description": "First date on which barrier monitoring is active. When set, a live\nvaluation after this date requires `observed_barrier_breached`."
         },
         "observed_barrier_breached": {
-          "description": "Observed barrier event state for expired valuations.\n\n`Some(true)` means the barrier was touched during the option life,\n`Some(false)` means it was observed not to have touched, and `None`\nmeans the historical touch state is unavailable.\n\nThis is only required once the option has expired. Without it, a\ntouched-and-reverted path cannot be distinguished from an untouched path\nusing the terminal spot alone.",
+          "description": "Processed touch state required after monitoring starts and at expiry.\n\n`Some(true)` means the barrier was touched during the option life,\n`Some(false)` means it was observed not to have touched, and `None`\nmeans the historical touch state is unavailable.\n\nA recorded touch assumes at-hit cash has settled. Track any unpaid\nat-hit receivable separately. A one-touch paid at expiry retains\nits payout after a recorded hit.",
           "type": [
             "boolean",
             "null"
@@ -15229,8 +17252,7 @@
         },
         "realized_var_method": {
           "$ref": "#/$defs/RealizedVarMethod",
-          "default": "close_to_close",
-          "description": "Method for calculating realized variance (defaults to CloseToClose)"
+          "description": "Contractual estimator for annualized realized variance."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -15289,11 +17311,51 @@
         "observation_frequency",
         "base_calendar_id",
         "quote_calendar_id",
+        "realized_var_method",
         "side",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
         "vol_surface_id",
         "attributes"
+      ],
+      "type": "object"
+    },
+    "GrowthPctParams": {
+      "additionalProperties": false,
+      "description": "Parameters of [`ForecastSpec::GrowthPct`].",
+      "properties": {
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rate": {
+          "description": "Growth per period as a decimal: 0.03 = 3%.",
+          "format": "double",
+          "type": "number"
+        },
+        "start": {
+          "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rate"
       ],
       "type": "object"
     },
@@ -15406,6 +17468,21 @@
         "share"
       ],
       "type": "object"
+    },
+    "IndeterminatePolicy": {
+      "description": "Policy electing how invalid ratio domains are reported.",
+      "oneOf": [
+        {
+          "const": "indeterminate",
+          "description": "Report `CovenantOutcome::Indeterminate` with no modeled breach probability.",
+          "type": "string"
+        },
+        {
+          "const": "contractual_breach",
+          "description": "Record a contractual `CovenantOutcome::Breached` with `indeterminate_reason`\npreserved and no modeled breach probability.",
+          "type": "string"
+        }
+      ]
     },
     "IndexPricing": {
       "description": "Pricing mode for CDS indices.",
@@ -15543,6 +17620,10 @@
           "$ref": "#/$defs/Id",
           "description": "Inflation index/curve identifier (e.g., US-CPI-U)."
         },
+        "inflation_series": {
+          "$ref": "#/$defs/InflationSeries",
+          "description": "Contractual monthly publication, index base, seasonal basis, currency and release version."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -15622,6 +17703,7 @@
         "frequency",
         "day_count",
         "inflation_index_id",
+        "inflation_series",
         "discount_curve_id",
         "vol_surface_id",
         "attributes"
@@ -15742,6 +17824,10 @@
           "$ref": "#/$defs/Id",
           "description": "Inflation index identifier"
         },
+        "inflation_series": {
+          "$ref": "#/$defs/InflationSeries",
+          "description": "Contractual monthly publication, index base, seasonal basis, currency and release version."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -15795,7 +17881,42 @@
         "deflation_protection",
         "discount_curve_id",
         "inflation_index_id",
+        "inflation_series",
         "attributes"
+      ],
+      "type": "object"
+    },
+    "InflationSeries": {
+      "additionalProperties": false,
+      "description": "Publication identity and units of an observed or projected inflation level.",
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Currency of contracts referencing this index."
+        },
+        "reference_base": {
+          "description": "Published reference period and index scale, for example `1982-84=100`.",
+          "type": "string"
+        },
+        "seasonally_adjusted": {
+          "description": "True for seasonally adjusted levels and false for unadjusted levels.",
+          "type": "boolean"
+        },
+        "selection": {
+          "description": "Publisher release or contract-frozen vintage required for this series.",
+          "type": "string"
+        },
+        "series_id": {
+          "description": "Publisher-qualified identifier of the statistical series.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "series_id",
+        "reference_base",
+        "seasonally_adjusted",
+        "currency",
+        "selection"
       ],
       "type": "object"
     },
@@ -15850,6 +17971,10 @@
         "inflation_index_id": {
           "$ref": "#/$defs/Id",
           "description": "Inflation index identifier (e.g., US-CPI-U)"
+        },
+        "inflation_series": {
+          "$ref": "#/$defs/InflationSeries",
+          "description": "Contractual monthly publication, index base, seasonal basis, currency and release version."
         },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
@@ -15909,6 +18034,7 @@
         "maturity",
         "fixed_rate",
         "inflation_index_id",
+        "inflation_series",
         "discount_curve_id",
         "day_count",
         "side",
@@ -17484,9 +19610,14 @@
       "type": "object"
     },
     "InstrumentSchema": {
-      "const": "finstack_quant.instrument/1",
       "description": "Canonical schema marker for persisted instrument envelopes.",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "finstack_quant.instrument/1",
+          "description": "The sole supported instrument contract.",
+          "type": "string"
+        }
+      ]
     },
     "InstrumentType": {
       "description": "Strongly-typed instrument classification for pricer dispatch.\n\nEach variant represents a distinct instrument type with its own pricing\nlogic and risk characteristics. Used by the pricing registry to route\ninstruments to appropriate pricer implementations.",
@@ -18052,45 +20183,50 @@
       "type": "object"
     },
     "InterestRateProcessSpec": {
-      "additionalProperties": false,
       "description": "Interest rate process specification (for floating rates).",
-      "properties": {
-        "hull_white_1f": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Hull-White 1-factor model for short rate.\n\nModels short rate as: dr_t = κ[θ(t) - r_t]dt + σ dW_t\n\nTwo calibration modes, selected by `hw1f_sigma`:\n- `hw1f_sigma > 0` (stochastic): the pricer fits a time-dependent θ(t)\n  to the facility's discount curve and reads the initial short rate\n  from that curve; the supplied `initial`/`theta` are ignored.\n- `hw1f_sigma == 0` (deterministic parity mode): the supplied constant\n  `initial` and `theta` are used verbatim, with no curve fitting.\n\nConsequently the σ → 0 limit of the stochastic mode does **not**\nconverge to the σ = 0 branch unless the supplied `initial`/`theta`\nare themselves curve-consistent. When running a volatility ladder\ndown to zero, keep σ strictly positive for curve-fitted dynamics.",
           "properties": {
-            "hw1f_mean_reversion": {
-              "description": "Hull-White 1F mean reversion speed κ, per year.",
-              "format": "double",
-              "type": "number"
-            },
-            "hw1f_sigma": {
-              "description": "Hull-White 1F short-rate volatility σ, absolute annual decimal\n(`0.01` = 100 bp).",
-              "format": "double",
-              "type": "number"
-            },
-            "initial": {
-              "description": "Initial short rate used only when `hw1f_sigma == 0`. For a stochastic\nprocess, the pricer derives the initial rate from the facility's\ndiscount curve at the valuation anchor.",
-              "format": "double",
-              "type": "number"
-            },
-            "theta": {
-              "description": "Constant mean reversion level used only when `hw1f_sigma == 0`. For a\nstochastic process, the pricer fits a time-dependent θ(t) to the\nfacility's discount curve.",
-              "format": "double",
-              "type": "number"
+            "hull_white_1f": {
+              "properties": {
+                "hw1f_mean_reversion": {
+                  "description": "Hull-White 1F mean reversion speed κ, per year.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "hw1f_sigma": {
+                  "description": "Hull-White 1F short-rate volatility σ, absolute annual decimal\n(`0.01` = 100 bp).",
+                  "format": "double",
+                  "type": "number"
+                },
+                "initial": {
+                  "description": "Initial short rate used only when `hw1f_sigma == 0`. For a stochastic\nprocess, the pricer derives the initial rate from the facility's\ndiscount curve at the valuation anchor.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "theta": {
+                  "description": "Constant mean reversion level used only when `hw1f_sigma == 0`. For a\nstochastic process, the pricer fits a time-dependent θ(t) to the\nfacility's discount curve.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "hw1f_mean_reversion",
+                "hw1f_sigma",
+                "initial",
+                "theta"
+              ],
+              "type": "object"
             }
           },
           "required": [
-            "hw1f_mean_reversion",
-            "hw1f_sigma",
-            "initial",
-            "theta"
+            "hull_white_1f"
           ],
           "type": "object"
         }
-      },
-      "required": [
-        "hull_white_1f"
-      ],
-      "type": "object"
+      ]
     },
     "InterestRateSwap": {
       "additionalProperties": false,
@@ -19061,6 +21197,21 @@
       },
       "type": "object"
     },
+    "MaturityConflictRule": {
+      "description": "Resolution rule when multiple active episodes emit `AccelerateMaturity`.",
+      "oneOf": [
+        {
+          "const": "earliest_date",
+          "description": "Apply the earliest effective accelerated maturity date.",
+          "type": "string"
+        },
+        {
+          "const": "reject_conflict",
+          "description": "Reject conflicting active maturity accelerations before mutation.",
+          "type": "string"
+        }
+      ]
+    },
     "MaturityConstraints": {
       "additionalProperties": false,
       "description": "Maturity constraints for eligible collateral.\n\nSome CSAs restrict collateral based on remaining maturity to limit\nduration risk in the collateral portfolio.",
@@ -19137,6 +21288,77 @@
       },
       "required": [
         "credit_spread_process"
+      ],
+      "type": "object"
+    },
+    "MeanRevertingParams": {
+      "additionalProperties": false,
+      "description": "Parameters of [`ForecastSpec::MeanReverting`].",
+      "properties": {
+        "correlation": {
+          "description": "Correlation with `correlation_with`, in [-1, 1]; Monte Carlo evaluation only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "correlation_with": {
+          "description": "Node whose shocks this one correlates with; Monte Carlo evaluation only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "long_run_mean": {
+          "description": "Long-run level the process reverts to, in the line's base units.",
+          "format": "double",
+          "type": "number"
+        },
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reversion_speed": {
+          "description": "Fraction of the gap closed each period, a decimal in (0, 1].",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Random seed; the same seed reproduces the same path."
+        },
+        "start": {
+          "description": "Level at the opening of the forecast suffix, in the series' own units.\nWhen omitted, the value of the slot immediately before the suffix is\nthe base.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "std_dev": {
+          "description": "Standard deviation of the shock per period; non-negative.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "long_run_mean",
+        "reversion_speed",
+        "std_dev",
+        "seed"
       ],
       "type": "object"
     },
@@ -19518,6 +21740,21 @@
         }
       },
       "type": "object"
+    },
+    "MissingMetric": {
+      "description": "Pricing when the metric of a [`PricingGridSpec`] has no value.",
+      "oneOf": [
+        {
+          "const": "error",
+          "description": "The evaluation fails and names the grid and the period.",
+          "type": "string"
+        },
+        {
+          "const": "highest_tier",
+          "description": "The last tier applies, as agreements provide when a borrower delivers no\ncompliance certificate.",
+          "type": "string"
+        }
+      ]
     },
     "ModelConfig": {
       "additionalProperties": false,
@@ -20079,6 +22316,164 @@
         }
       ]
     },
+    "NodeSpec": {
+      "additionalProperties": false,
+      "description": "Specification for a single node (metric/line item) in the financial model.\n\nA node can be:\n- **Value**: Explicit values only\n- **Calculated**: Formula-derived only\n- **Mixed**: Value OR Forecast OR Formula (precedence: Value > Forecast > Formula)",
+      "properties": {
+        "availability_dates": {
+          "additionalProperties": {
+            "$ref": "#/$defs/DateWire"
+          },
+          "description": "Publication date of each explicit period value.\n\nAn evaluation with an observation cutoff reads an observation only\nwhen this date is on or before the cutoff, and needs a date for every\nobservation in an actual period. An explicit value in a forecast\nperiod without a date is a forecast assumption, not a published\nobservation, and is always visible.",
+          "type": "object"
+        },
+        "forecast": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForecastSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Forecast specification (for Mixed nodes)"
+        },
+        "formula_text": {
+          "description": "Formula text (for Calculated and Mixed nodes)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "meta": {
+          "additionalProperties": true,
+          "description": "Additional metadata",
+          "type": "object"
+        },
+        "name": {
+          "description": "Human-readable name (optional)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique identifier for this node"
+        },
+        "node_type": {
+          "$ref": "#/$defs/NodeType",
+          "description": "Node computation type"
+        },
+        "rollup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RollupMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How this line rolls up to a coarser reporting frequency. A rollup uses\nits own per-line method first, then this; a line with neither fails\nthe rollup. Tags never choose a method."
+        },
+        "tags": {
+          "description": "Tags for grouping/filtering",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "value_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeValueType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Value type (monetary with currency or scalar)"
+        },
+        "values": {
+          "additionalProperties": {
+            "$ref": "#/$defs/AmountOrScalar"
+          },
+          "description": "Explicit values per period (for Value and Mixed nodes)",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "where_text": {
+          "description": "Where clause for conditional evaluation (optional)",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "node_id",
+        "node_type"
+      ],
+      "type": "object"
+    },
+    "NodeType": {
+      "description": "Node computation type.\n\nDetermines how a node's value is computed:\n- **Value**: Only explicit values (actuals, assumptions)\n- **Calculated**: Only formula-derived\n- **Mixed**: Value OR Forecast OR Formula (precedence: Value > Forecast > Formula)",
+      "oneOf": [
+        {
+          "const": "value",
+          "description": "Only explicit values",
+          "type": "string"
+        },
+        {
+          "const": "calculated",
+          "description": "Only formula-derived",
+          "type": "string"
+        },
+        {
+          "const": "mixed",
+          "description": "Value OR Forecast OR Formula (precedence: Value > Forecast > Formula)",
+          "type": "string"
+        }
+      ]
+    },
+    "NodeValueType": {
+      "description": "Node value type classification.\n\nDetermines whether a node represents monetary values (with a specific currency)\nor scalar values (ratios, percentages, counts, etc.).",
+      "oneOf": [
+        {
+          "description": "Monetary value with a specific currency (e.g., revenue, costs, balance sheet items)",
+          "properties": {
+            "currency": {
+              "$ref": "#/$defs/Currency",
+              "description": "Currency of the monetary value"
+            },
+            "type": {
+              "const": "monetary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "currency"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Unitless scalar value (e.g., ratios, percentages, counts)",
+          "properties": {
+            "type": {
+              "const": "scalar",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Notional": {
       "additionalProperties": false,
       "description": "Notional amount with an optional amortisation rule.\n\nCombines initial principal with amortization behavior for complete\nnotional lifecycle management.",
@@ -20377,6 +22772,40 @@
           "type": "string"
         }
       ]
+    },
+    "OverrideParams": {
+      "additionalProperties": false,
+      "description": "Parameters of [`ForecastSpec::Override`].",
+      "properties": {
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "overrides": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Exact levels by period id, in the line's base units; other periods carry forward.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "overrides"
+      ],
+      "type": "object"
     },
     "PacCollar": {
       "additionalProperties": false,
@@ -20802,6 +23231,80 @@
         }
       ]
     },
+    "PaymentClassSpec": {
+      "additionalProperties": false,
+      "description": "A seniority class for intra-category waterfall allocation.",
+      "properties": {
+        "id": {
+          "description": "Class identifier (e.g. `\"1L\"`).",
+          "type": "string"
+        },
+        "instrument_ids": {
+          "description": "Instrument ids that belong to this class. Each instrument may appear\nin at most one class.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Seniority rank; `0` is most senior. Ranks must be unique.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "rank",
+        "instrument_ids"
+      ],
+      "type": "object"
+    },
+    "PaymentPriority": {
+      "description": "Payment priority levels in the waterfall.",
+      "oneOf": [
+        {
+          "const": "fees",
+          "description": "Fees (commitment fees, facility fees, etc.)",
+          "type": "string"
+        },
+        {
+          "const": "interest",
+          "description": "Cash interest payments",
+          "type": "string"
+        },
+        {
+          "const": "amortization",
+          "description": "Scheduled amortization",
+          "type": "string"
+        },
+        {
+          "const": "reserve",
+          "description": "Reserve account replenishment, release, and cash trapping (e.g. DSRA)",
+          "type": "string"
+        },
+        {
+          "const": "mandatory_prepayment",
+          "description": "Mandatory prepayments",
+          "type": "string"
+        },
+        {
+          "const": "voluntary_prepayment",
+          "description": "Voluntary prepayments",
+          "type": "string"
+        },
+        {
+          "const": "sweep",
+          "description": "Excess cash flow sweep",
+          "type": "string"
+        },
+        {
+          "const": "equity",
+          "description": "Equity distributions",
+          "type": "string"
+        }
+      ]
+    },
     "PaymentType": {
       "description": "Payment type classification",
       "oneOf": [
@@ -21005,6 +23508,84 @@
       ],
       "type": "object"
     },
+    "Period": {
+      "additionalProperties": false,
+      "description": "A concrete period with start/end dates and actual/forecast flag.",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Exclusive end date."
+        },
+        "id": {
+          "$ref": "#/$defs/PeriodId",
+          "description": "Identifier of this period."
+        },
+        "is_actual": {
+          "description": "True when this period is part of the \"actuals\" subset.",
+          "type": "boolean"
+        },
+        "start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Inclusive start date."
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "end",
+        "is_actual"
+      ],
+      "type": "object"
+    },
+    "PeriodCalendar": {
+      "description": "Calendar context that bounds and steps period identifiers.\n\nAn unprefixed identifier belongs to `Gregorian`, an `FY` identifier to\n`Fiscal(config)`. A [`PeriodPlan`] retains its calendar once; operations\nthat resolve or step an identifier take this context explicitly (record\nCORE-CONVENTIONS-014 #4).",
+      "oneOf": [
+        {
+          "const": "gregorian",
+          "description": "Gregorian years with ISO 8601 weeks.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fiscal years opening on the configured month and day.",
+          "properties": {
+            "fiscal": {
+              "$ref": "#/$defs/FiscalConfig"
+            }
+          },
+          "required": [
+            "fiscal"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PeriodId": {
+      "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
+      "type": "string"
+    },
+    "PeriodPlan": {
+      "additionalProperties": false,
+      "description": "Builder/plan for a contiguous sequence of periods and their actual/forecast split.\n\nPeriods are returned in ascending order and are intended to form a contiguous\nrun of model periods. Each [`Period`] uses the crate-wide `[start, end)`\ninterval convention, so the `end` of one period naturally aligns with the\n`start` of the next.",
+      "properties": {
+        "calendar": {
+          "$ref": "#/$defs/PeriodCalendar",
+          "description": "Calendar context of every period in the plan, retained once."
+        },
+        "periods": {
+          "description": "Chronologically ordered reporting periods, with optional gaps.",
+          "items": {
+            "$ref": "#/$defs/Period"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "calendar",
+        "periods"
+      ],
+      "type": "object"
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -21031,6 +23612,43 @@
       "required": [
         "times",
         "values"
+      ],
+      "type": "object"
+    },
+    "PikElectionSpec": {
+      "additionalProperties": false,
+      "description": "One loan's PIK authorization under a [`PikToggleSpec`].",
+      "properties": {
+        "instrument_id": {
+          "description": "Term loan authorized to elect PIK.",
+          "type": "string"
+        },
+        "min_coupon_periods": {
+          "default": 0,
+          "description": "Minimum number of consecutive coupon periods a PIK election lasts,\ncounting the first elected period. With `0` a request for cash before\nthe election starts withdraws it; with `1` an election, once made,\ncovers its first coupon period.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notice_days": {
+          "default": 0,
+          "description": "Days of notice an election needs: it takes effect at the first coupon\nperiod that starts at least this many days after the close of the\nperiod that observed the metric. `0` is the next coupon period.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pik_fraction": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Share of each elected coupon that capitalizes, a decimal in `(0, 1]`\n(`0.4` capitalizes 40% and pays 60% in cash; `1` is full PIK)."
+        },
+        "pik_margin_step_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Optional interest-rate margin step-up in basis points applied while the\nPIK election is active (for example `75` for +75 bp during PIK, stepped\nback down when reverting to cash). Defaults to `0`."
+        }
+      },
+      "required": [
+        "instrument_id",
+        "pik_fraction"
       ],
       "type": "object"
     },
@@ -21176,6 +23794,35 @@
       "required": [
         "date",
         "enable_pik"
+      ],
+      "type": "object"
+    },
+    "PikToggleSpec": {
+      "additionalProperties": false,
+      "description": "PIK toggle: the modeled exercise of a borrower's PIK election.\n\nIn each forecast period the liquidity metric is compared with the\nthreshold. A metric below the threshold requests PIK and a metric at or\nabove it requests the loan's base coupon terms. The request takes effect\nat the start of each listed loan's next coupon period after the period\nclose, never on a coupon already running, and is applied through the\nloan's own coupon terms: the elected share of each covered coupon is zero\ncash and capitalizes once, on the coupon date. Overdue cash interest and\nfees stay cash claims and are never capitalized by an election.\n\nActual periods are not exercised: record a historical election on the\nloan itself (`covenants.pik_toggles`).\n\nThe threshold is in the units of `liquidity_metric`.",
+      "properties": {
+        "elections": {
+          "description": "The loans authorized to elect PIK, one entry each. Must not be empty.",
+          "items": {
+            "$ref": "#/$defs/PikElectionSpec"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "liquidity_metric": {
+          "description": "Node reference or formula for the liquidity metric (for example\n`\"cash_balance\"` or `\"ebitda / interest_expense\"`). It must evaluate to\na finite number in every forecast period.",
+          "type": "string"
+        },
+        "threshold": {
+          "description": "Finite threshold in the metric's units: a metric below it requests\nPIK, a metric at or above it requests the base coupon terms.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "liquidity_metric",
+        "threshold",
+        "elections"
       ],
       "type": "object"
     },
@@ -21530,6 +24177,25 @@
       "format": "double",
       "type": "number"
     },
+    "PreSweepLeverageSpec": {
+      "additionalProperties": false,
+      "description": "Built-in DAG-safe pre-sweep leverage ratio (`pre_sweep_debt / eval(denominator)`).\n\nEvaluated inline at the `Sweep` rung from each selected facility's remaining\neconomic principal prior to the sweep divided by `denominator`, avoiding\nsame-period circularity in the statement graph.",
+      "properties": {
+        "denominator": {
+          "description": "Node reference or formula for the denominator (for example `\"ebitda\"` or\n`\"ltm_ebitda\"`), in the waterfall currency. May not depend on a\nsame-period `cs` component.",
+          "type": "string"
+        },
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "Facilities whose pre-sweep economic principal balance forms the numerator."
+        }
+      },
+      "required": [
+        "denominator",
+        "facilities"
+      ],
+      "type": "object"
+    },
     "PremiumLegSpec": {
       "additionalProperties": false,
       "description": "Specification for CDS premium legs.",
@@ -21868,6 +24534,51 @@
         }
       ]
     },
+    "PrepaymentPrice": {
+      "description": "What a prepayment costs the borrower.",
+      "oneOf": [
+        {
+          "const": "at_par",
+          "description": "Principal is repaid at 100%, whatever the loan's call schedule says, and\nalso before its first call date. Agreements usually charge no premium on\na cash-flow or asset-sale sweep.",
+          "type": "string"
+        },
+        {
+          "const": "call_schedule",
+          "description": "Each loan is repaid at its own call schedule's price on the last day of\nthe period: the provision dated on or before that day. A loan with no\nprovision in force yet cannot be called and is skipped. A soft-call\npremium is owed only on a repricing, so these prepayments pay par under\na soft call.",
+          "type": "string"
+        }
+      ]
+    },
+    "PrepaymentSpec": {
+      "additionalProperties": false,
+      "description": "A mandatory or voluntary prepayment.",
+      "properties": {
+        "amount": {
+          "description": "Formula or node for the principal requested in the period, in the\nwaterfall currency. It must be finite and non-negative: a negative\nrequest is an error, not zero. It may not depend on a same-period\n`cs` component. A call premium is paid on top of it.",
+          "type": "string"
+        },
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "The facilities the prepayment may repay."
+        },
+        "price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a repaid loan costs. Required when an elected term loan has a call\nschedule; a loan without one, and a revolver, is repaid at par either way."
+        }
+      },
+      "required": [
+        "amount",
+        "facilities"
+      ],
+      "type": "object"
+    },
     "PriceTrigger": {
       "additionalProperties": false,
       "description": "Share-price trigger of a convertible bond: the last sale price must be at\nleast `threshold_pct` of the conversion price on `required_days_above` of\n`observation_days` consecutive trading days.",
@@ -21894,6 +24605,73 @@
         "threshold_pct",
         "observation_days",
         "required_days_above"
+      ],
+      "type": "object"
+    },
+    "PricingGridSpec": {
+      "additionalProperties": false,
+      "description": "Margin and commitment fee that follow a metric of the borrower, such as its\nleverage.\n\nThe metric is read at each period close. The first tier with\n`metric <= max_threshold` applies, so a metric exactly on a threshold gets\nthat threshold's tier. The new pricing starts with the first interest period\nthat begins after the close and at least `delivery_days` after it, and holds\nuntil a later close selects another tier.\n\nA tier takes effect only on a date in the forecast. Interest of actual periods\nfollows the loan's own terms.\n\n# Examples\n\n```rust\nuse finstack_quant_statements::capital_structure::{\n    FacilitySelection, MissingMetric, PricingGridSpec, PricingTier,\n};\nuse rust_decimal::Decimal;\n\n// 50 bp less margin at 3.0x or below, nothing up to 4.0x, 50 bp more above.\nlet tier = |max_threshold, margin_bp: i64| PricingTier {\n    max_threshold,\n    margin_delta_bp: Decimal::from(margin_bp),\n    commitment_fee_delta_bp: Decimal::ZERO,\n};\nlet grid = PricingGridSpec {\n    facilities: FacilitySelection::AllEligible,\n    metric: \"leverage\".to_string(),\n    tiers: vec![tier(Some(3.0), -50), tier(Some(4.0), 0), tier(None, 50)],\n    delivery_days: 45,\n    missing_metric: MissingMetric::Error,\n};\ngrid.validate()?;\nassert_eq!(grid.tier(4.0).map(|tier| tier.margin_delta_bp), Some(Decimal::ZERO));\n# Ok::<(), finstack_quant_statements::Error>(())\n```",
+      "properties": {
+        "delivery_days": {
+          "default": 0,
+          "description": "Calendar days from the last day of the period until the borrower delivers its\ncompliance certificate. The new tier cannot start earlier.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "Term loans and deterministic revolvers the grid prices. A facility can be\nin one grid only."
+        },
+        "metric": {
+          "description": "Node or formula, in the units of the thresholds (for example `4.2` for 4.2x\nleverage). It may read this period's `cs.*` amounts. A ratio written with\n`ratio(...)` has no value for a non-positive denominator; one written with\n`/` turns negative and selects the lowest tier.",
+          "type": "string"
+        },
+        "missing_metric": {
+          "$ref": "#/$defs/MissingMetric",
+          "default": "error",
+          "description": "What to do when the metric has no value at a close."
+        },
+        "tiers": {
+          "description": "Tiers in ascending order of `max_threshold`. The last tier has no\nthreshold and takes every higher value.",
+          "items": {
+            "$ref": "#/$defs/PricingTier"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "facilities",
+        "metric",
+        "tiers"
+      ],
+      "type": "object"
+    },
+    "PricingTier": {
+      "additionalProperties": false,
+      "description": "One tier of a [`PricingGridSpec`].",
+      "properties": {
+        "commitment_fee_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "default": "0",
+          "description": "Change to a revolver's commitment fee on undrawn amounts, in basis points\nper annum. The resulting fee is floored at zero. Term loans ignore it."
+        },
+        "margin_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Change to the margin the loan states, in basis points (`-25` is 0.25% less).\nIt is measured against the loan's own margin, not the previous tier."
+        },
+        "max_threshold": {
+          "description": "Highest metric value of the tier, inclusive. `None` on the last tier only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "margin_delta_bp"
       ],
       "type": "object"
     },
@@ -22801,6 +25579,26 @@
       ],
       "type": "object"
     },
+    "RateConflictRule": {
+      "description": "Resolution rule when multiple active episodes emit `RateIncrease`.",
+      "oneOf": [
+        {
+          "const": "cumulative",
+          "description": "Sum basis-point increments across enforceable episodes.",
+          "type": "string"
+        },
+        {
+          "const": "max_rate",
+          "description": "Apply the single largest basis-point increment.",
+          "type": "string"
+        },
+        {
+          "const": "reject_conflict",
+          "description": "Reject conflicting active rate increases before mutation.",
+          "type": "string"
+        }
+      ]
+    },
     "RateOptionType": {
       "description": "Type of interest rate option",
       "oneOf": [
@@ -23208,7 +26006,7 @@
       "oneOf": [
         {
           "const": "close_to_close",
-          "description": "Standard close-to-close returns (market standard default)",
+          "description": "Uncentered second moment of close-to-close returns.",
           "type": "string"
         },
         {
@@ -23499,6 +26297,99 @@
           "type": "object"
         }
       ]
+    },
+    "RefinancingGate": {
+      "additionalProperties": false,
+      "description": "The test a borrower must pass to refinance.",
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/RefinancingLimit",
+          "description": "Limit in the units of `metric`."
+        },
+        "metric": {
+          "description": "Node or formula read at the close of the period before the refinancing. It\nmay read that period's `cs.*` amounts.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "RefinancingLimit": {
+      "description": "Limit of a [`RefinancingGate`]. A metric exactly on the limit passes.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The metric must not exceed the limit, for example leverage.",
+          "properties": {
+            "at_most": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "at_most"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The metric must reach the limit, for example interest coverage.",
+          "properties": {
+            "at_least": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "at_least"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RefinancingSpec": {
+      "additionalProperties": false,
+      "description": "New debt that retires one old debt in full, if the borrower qualifies.\n\nThe replacement is an ordinary debt instrument of the capital structure,\nwritten in full. Its issue date is the refinancing date and its principal is a\nmaximum: the engine issues only what is needed, and nothing before that date or\nwhen the refinancing does not happen.\n\nOn the retired debt's maturity the replacement pays the final principal. On an\nearlier date the retired debt ends there: its remaining principal, its call\npremium and the interest earned so far fall due. The replacement pays the\nprincipal and the premium, and the company pays the interest from its own cash.\n\n# Examples\n\n```rust\nuse finstack_quant_statements::capital_structure::{\n    RefinancingGate, RefinancingLimit, RefinancingSpec,\n};\n\n// Refinance only if leverage closed the previous period at 5.0x or below.\nlet refinancing = RefinancingSpec {\n    retires: \"TERM-LOAN-B\".to_string(),\n    replacement: \"NEW-TERM-LOAN\".to_string(),\n    gate: Some(RefinancingGate {\n        metric: \"leverage\".to_string(),\n        limit: RefinancingLimit::AtMost(5.0),\n    }),\n    new_money: None,\n};\nrefinancing.validate()?;\n# Ok::<(), finstack_quant_statements::Error>(())\n```",
+      "properties": {
+        "gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefinancingGate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Test the borrower must pass. Without one the refinancing always goes ahead."
+        },
+        "new_money": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cash to raise on top of the refinancing, in the replacement's currency. It\njoins the period's cash pool."
+        },
+        "replacement": {
+          "description": "Id of the new debt: a bond, or a term loan funded in one draw. It is in the\ncurrency of the retired debt.",
+          "type": "string"
+        },
+        "retires": {
+          "description": "Id of the debt to repay: a term loan, a bond or a deterministic revolver.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "retires",
+        "replacement"
+      ],
+      "type": "object"
     },
     "ReinvestmentAssumptions": {
       "additionalProperties": false,
@@ -23923,6 +26814,73 @@
         }
       ]
     },
+    "ReserveSpec": {
+      "additionalProperties": false,
+      "description": "Multi-period waterfall reserve account (for example a DSRA or cash-trap account).",
+      "properties": {
+        "allow_debt_service_draw": {
+          "default": true,
+          "description": "Allow drawing this reserve to cover scheduled debt service (`Fees`,\n`Interest`, `Amortization`) before shortfalls or revolver draws occur.\nDefaults to `true`.",
+          "type": "boolean"
+        },
+        "cash_trap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CashTrapSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional inline cash-trap trigger trapping excess cash into this account."
+        },
+        "id": {
+          "description": "Unique non-empty reserve account identifier (for example `\"dsra\"`).",
+          "type": "string"
+        },
+        "opening_balance": {
+          "$ref": "#/$defs/Money",
+          "description": "Opening balance carried into the first period of the model (non-negative)."
+        },
+        "release_excess": {
+          "default": true,
+          "description": "Release balance above `target` back into waterfall cash when no cash\ntrap is active. Defaults to `true`.",
+          "type": "boolean"
+        },
+        "sweep_trapped_price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a loan repaid from trapped cash costs. The premium comes out of the\ntrapped cash. Required when an elected term loan has a call schedule and\ninvalid without `sweep_trapped_to`."
+        },
+        "sweep_trapped_to": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FacilitySelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional facilities to sweep trapped cash into instead of retaining it\nin the reserve balance."
+        },
+        "target": {
+          "$ref": "#/$defs/ReserveTargetSpec",
+          "description": "Target balance rule evaluated each period at the `Reserve` rung."
+        }
+      },
+      "required": [
+        "id",
+        "opening_balance",
+        "target"
+      ],
+      "type": "object"
+    },
     "ReserveTarget": {
       "description": "Target balance of the deal reserve account, re-evaluated every period.",
       "oneOf": [
@@ -23992,6 +26950,70 @@
         }
       ]
     },
+    "ReserveTargetSpec": {
+      "description": "Target balance rule for a waterfall reserve account (such as a DSRA).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Fixed target reserve balance in the waterfall currency.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Non-negative target amount."
+            },
+            "type": {
+              "const": "fixed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Pre-waterfall node or inline formula sizing the target balance.",
+          "properties": {
+            "expression": {
+              "description": "Node id or formula evaluating to a non-negative amount in waterfall currency.",
+              "type": "string"
+            },
+            "type": {
+              "const": "expression",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "expression"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Target equal to `months` months of period scheduled debt service\n(`paid_fees + paid_cash_interest + paid_scheduled_principal`), scaled by\n`months / period_months` from debt service paid ahead of the reserve rung.",
+          "properties": {
+            "months": {
+              "description": "Number of months of scheduled debt service to hold (e.g. `6` for a 6-month DSRA).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "months_of_debt_service",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "months"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ResettingSide": {
       "description": "Identifies which leg of an XCCY swap has its notional reset under\nMtM-resetting. `Leg1` and `Leg2` refer to `XccySwap::leg1` and `XccySwap::leg2`\nrespectively.",
       "oneOf": [
@@ -24028,27 +27050,34 @@
       "type": "object"
     },
     "ResultsMeta": {
-      "description": "Metadata bundle that accompanies valuation outputs.\n\nThe metadata is intentionally small so it can be attached to reports and\ndownstream data stores for reproducibility and audit trails.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{results_meta, FinstackConfig, NUMERIC_MODE_F64};\n\nlet meta = results_meta(&FinstackConfig::default());\nassert_eq!(meta.numeric_mode, NUMERIC_MODE_F64);\nassert!(meta.timestamp.is_none()); // deterministic by default\n```",
+      "additionalProperties": false,
+      "description": "Execution facts supplied by the producer. Omitted facts are unknown.",
       "properties": {
         "fx_policy_applied": {
-          "default": null,
-          "description": "Optional FX policy applied by the computing layer (human-readable key).",
           "type": [
             "string",
             "null"
           ]
         },
         "numeric_mode": {
-          "description": "Numeric engine mode used to produce the results.\n\nAlways [`NUMERIC_MODE_F64`] today; a plain string so result\nenvelopes stay wire-compatible across host languages.",
+          "const": "f64",
           "type": "string"
         },
         "parallel": {
-          "description": "Whether the producing computation ran in parallel.\n\nSerial results omit the field entirely so existing payloads and saved\nfiles stay byte-identical.",
-          "type": "boolean"
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
-        "rounding": {
-          "$ref": "#/$defs/RoundingContext",
-          "description": "Rounding context snapshot applied to IO boundaries."
+        "rounding_applied": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoundingContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "timestamp": {
           "description": "Timestamp when result was computed (ISO 8601 format).\nUseful for audit trails and reproducibility.",
@@ -24058,7 +27087,6 @@
           ]
         },
         "version": {
-          "description": "Finstack Quant library version used to produce the result.",
           "type": [
             "string",
             "null"
@@ -24066,8 +27094,7 @@
         }
       },
       "required": [
-        "numeric_mode",
-        "rounding"
+        "numeric_mode"
       ],
       "type": "object"
     },
@@ -24125,6 +27152,34 @@
       },
       "required": [
         "kind"
+      ],
+      "type": "object"
+    },
+    "RevolverLiquiditySpec": {
+      "additionalProperties": false,
+      "description": "Dynamic revolving-credit liquidity plug for the waterfall.\n\nIn forecast periods, `auto_draw` draws listed revolvers (in order, up to\neach facility's period-close undrawn commitment) whenever pre-debt-service\ncash is below scheduled debt service plus `minimum_cash_node`. Excess cash\nabove `minimum_cash_node` automatically repays drawn balances on listed\nrevolvers ahead of other prepayments when `auto_repay` is enabled. Actual\nperiods are never modified.",
+      "properties": {
+        "auto_draw": {
+          "default": true,
+          "description": "Automatically draw available commitment to cover operating shortfalls,\nscheduled debt service, and `minimum_cash_node`. Defaults to `true`.",
+          "type": "boolean"
+        },
+        "auto_repay": {
+          "default": true,
+          "description": "Automatically repay drawn balances on `facility_ids` from excess cash\nabove `minimum_cash_node`. Defaults to `true`.",
+          "type": "boolean"
+        },
+        "facility_ids": {
+          "description": "Non-empty, unique list of revolving-credit facility IDs in draw order.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "facility_ids"
       ],
       "type": "object"
     },
@@ -24517,6 +27572,26 @@
         }
       ]
     },
+    "RollupMethod": {
+      "description": "How one node's values combine over the source periods of a target period.",
+      "oneOf": [
+        {
+          "const": "sum",
+          "description": "Sum the source periods: flows such as revenue, expenses and cash flows.\nMoney is summed exactly and scalars with a compensated sum. A source\ncell without a value leaves the target unavailable.",
+          "type": "string"
+        },
+        {
+          "const": "period_end",
+          "description": "Copy the last source period's cell with its status: balances such as\ncash, debt and equity, and trailing metrics such as last-twelve-month\nEBITDA.",
+          "type": "string"
+        },
+        {
+          "const": "formula",
+          "description": "Re-evaluate the node's formula (and `where` clause) on the rolled-up\nvalues: ratios such as margins, leverage and coverage. Time-series\nfunctions then run at the target frequency, so `lag(x, 1)` is the\nprior target period.",
+          "type": "string"
+        }
+      ]
+    },
     "RoughHestonControls": {
       "additionalProperties": false,
       "description": "Explicit error controls for a discounted rough Heston premium.",
@@ -24542,7 +27617,8 @@
       "type": "object"
     },
     "RoundingContext": {
-      "description": "Snapshot of active rounding settings used for result stamping.\n\nInstances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted\nalongside valuation results.",
+      "additionalProperties": false,
+      "description": "Immutable version 2 snapshot of declared IO controls.",
       "properties": {
         "ingest_scale_by_currency": {
           "additionalProperties": {
@@ -24573,15 +27649,8 @@
           "description": "Validated output scale snapshot by currency code, with values in `0..=28`.",
           "type": "object"
         },
-        "tolerances": {
-          "$ref": "#/$defs/ToleranceConfig",
-          "default": {
-            "generic_epsilon": 1e-10
-          },
-          "description": "Tolerance settings snapshot for floating-point comparisons."
-        },
         "version": {
-          "description": "Schema version for forward compatibility.",
+          "const": 2,
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -24615,7 +27684,7 @@
       ]
     },
     "RoundingMode": {
-      "description": "Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).\n\nThere is no default mode: every financial rounding names one explicitly.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{FinstackConfig, RoundingMode};\n\nlet mut cfg = FinstackConfig::default();\nassert_eq!(cfg.rounding.mode, None);\ncfg.rounding.mode = Some(RoundingMode::TowardZero);\nassert_eq!(cfg.rounding.mode, Some(RoundingMode::TowardZero));\n```",
+      "description": "Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).\n\nThere is no default mode: every financial rounding names one explicitly.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{FinstackConfig, RoundingMode};\n\nlet mut cfg = FinstackConfig::default();\nassert_eq!(cfg.get_rounding_mode(), None);\ncfg = cfg.with_rounding_mode(Some(RoundingMode::TowardZero)).expect(\"valid mode\");\nassert_eq!(cfg.get_rounding_mode(), Some(RoundingMode::TowardZero));\n```",
       "oneOf": [
         {
           "const": "bankers",
@@ -24949,6 +28018,82 @@
       "required": [
         "date",
         "amount"
+      ],
+      "type": "object"
+    },
+    "SchemaVersion": {
+      "description": "Numeric schema revision for contracts whose sole supported revision is v1.",
+      "format": "uint32",
+      "maximum": 1,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "SeasonalMode": {
+      "description": "Seasonal decomposition mode.",
+      "oneOf": [
+        {
+          "const": "additive",
+          "description": "Additive seasonality: Y = Trend + Seasonal + Error",
+          "type": "string"
+        },
+        {
+          "const": "multiplicative",
+          "description": "Multiplicative seasonality: Y = Trend * Seasonal * Error",
+          "type": "string"
+        }
+      ]
+    },
+    "SeasonalParams": {
+      "additionalProperties": false,
+      "description": "Parameters of [`ForecastSpec::Seasonal`].",
+      "properties": {
+        "growth": {
+          "description": "Trend growth per period as a decimal: 0.03 = 3%; defaults to none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "historical": {
+          "description": "Observations in the line's base units, oldest first; at least two full cycles.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/SeasonalMode",
+          "description": "How the seasonal pattern combines with the trend."
+        },
+        "season_length": {
+          "description": "Periods per seasonal cycle.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "historical",
+        "season_length",
+        "mode"
       ],
       "type": "object"
     },
@@ -25600,6 +28745,67 @@
       },
       "required": [
         "appraisal_reduction_pct"
+      ],
+      "type": "object"
+    },
+    "SpringingCondition": {
+      "additionalProperties": false,
+      "description": "Optional activation condition for springing covenants.",
+      "properties": {
+        "metric_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Metric that controls activation (e.g., revolver utilization)."
+        },
+        "test": {
+          "$ref": "#/$defs/ThresholdTest",
+          "description": "Inclusive threshold test applied deterministically to the metric."
+        }
+      },
+      "required": [
+        "metric_id",
+        "test"
+      ],
+      "type": "object"
+    },
+    "StatementProceedsSweepSpec": {
+      "additionalProperties": false,
+      "description": "Statement-level event-driven mandatory proceeds sweep specification.\n\nEvaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead\nof) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`\n(and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)\n(`de_minimis_threshold`, `sweep_fraction`, `reinvestment_window_days`).\nWhen `rule.reinvestment_window_days` is set, un-reinvested proceeds become\ndated obligations due `close + window_days`, paid in the period containing\ntheir due date with unpaid arrears carried forward.",
+      "properties": {
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "Eligible borrowing facilities that receive the mandatory prepayment."
+        },
+        "price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a repaid loan costs. Required when an elected term loan has a call\nschedule; a loan without one, and a revolver, is repaid at par either way."
+        },
+        "proceeds_expression": {
+          "description": "Pre-waterfall node or formula yielding non-negative net proceeds for\nthe period in the waterfall currency (zero in periods with no event).",
+          "type": "string"
+        },
+        "reinvestment_expression": {
+          "description": "Optional pre-waterfall node or formula yielding the reinvested portion\nof proceeds in the waterfall currency (`0 <= reinvested <= proceeds`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "$ref": "#/$defs/ProceedsSweepRule",
+          "description": "Contractual proceeds sweep rule (source, sweep fraction, optional\nde-minimis threshold, optional reinvestment window, optional order)."
+        }
+      },
+      "required": [
+        "rule",
+        "proceeds_expression",
+        "facilities"
       ],
       "type": "object"
     },
@@ -26838,6 +30044,21 @@
       ],
       "type": "object"
     },
+    "SweepConflictRule": {
+      "description": "Resolution rule when multiple active episodes emit `CashSweep` or `CashTrap`.",
+      "oneOf": [
+        {
+          "const": "max_fraction",
+          "description": "Apply the highest fraction among competing sweeps/traps.",
+          "type": "string"
+        },
+        {
+          "const": "reject_conflict",
+          "description": "Reject conflicting active sweeps/traps before mutation.",
+          "type": "string"
+        }
+      ]
+    },
     "TailConfidenceF64Wire": {
       "description": "Finite JSON number in the open interval `(0.5, 1)`.",
       "exclusiveMaximum": 1.0,
@@ -27390,6 +30611,64 @@
         }
       ]
     },
+    "ThresholdSchedule": {
+      "description": "Piecewise-constant threshold schedule for covenants.\n\nEntries are stored sorted by date ascending and must all share the same\n[`CovenantValue`] domain and currency. If no entry applies on a test date,\n[`ThresholdSchedule::threshold_for`] returns `None`.",
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/DateWire"
+          },
+          {
+            "$ref": "#/$defs/CovenantValue"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "ThresholdTest": {
+      "description": "Threshold test direction and typed bound.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Maximum allowed value (inclusive).",
+          "properties": {
+            "kind": {
+              "const": "maximum",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/CovenantValue"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum required value (inclusive).",
+          "properties": {
+            "kind": {
+              "const": "minimum",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/CovenantValue"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ThresholdToggle": {
       "additionalProperties": false,
       "description": "Hard threshold toggle configuration.",
@@ -27409,6 +30688,78 @@
         "state_variable",
         "threshold",
         "direction"
+      ],
+      "type": "object"
+    },
+    "TimeSeriesParams": {
+      "additionalProperties": false,
+      "description": "Parameters of [`ForecastSpec::TimeSeries`].",
+      "properties": {
+        "alpha": {
+          "description": "Level smoothing in (0, 1); required for the exponential method.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "beta": {
+          "description": "Trend smoothing in (0, 1); required for the exponential method.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "historical": {
+          "description": "At least two observations in the line's base units, oldest first,\nfrom consecutive reporting slots of the model's frequency; the last\none is the slot that ends where the forecast opens.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max": {
+          "description": "Upper bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/ForecastTrendMethod",
+          "description": "Trend model; required."
+        },
+        "min": {
+          "description": "Lower bound clamped onto generated values, in the line's base units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "phi": {
+          "description": "Trend damping in (0, 1]; legal only with the exponential method.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "window": {
+          "description": "Averaging window in periods; required for the moving-average method.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "historical",
+        "method"
       ],
       "type": "object"
     },
@@ -27455,18 +30806,6 @@
           "type": "object"
         }
       ]
-    },
-    "ToleranceConfig": {
-      "additionalProperties": false,
-      "description": "Numerical tolerance configuration for floating-point comparisons.\n\nProvides the configurable epsilon for generic floating-point zero-checks.\nThe default is chosen to balance numerical stability with practical\nprecision requirements.\n\n# Examples\n```rust\nuse finstack_quant_core::config::ToleranceConfig;\n\nlet mut tol = ToleranceConfig::default();\nassert_eq!(tol.generic_epsilon, 1e-10);\n\n// Customize for stricter comparisons\ntol.generic_epsilon = 1e-12;\n```",
-      "properties": {
-        "generic_epsilon": {
-          "$ref": "#/$defs/PositiveF64Wire",
-          "default": 1e-10,
-          "description": "Epsilon for generic floating-point comparisons (default: 1e-10).\n\nUsed for general numerical comparisons where higher tolerance is acceptable."
-        }
-      },
-      "type": "object"
     },
     "TouchType": {
       "description": "Touch type: one-touch (pays if barrier is hit) or no-touch (pays if not hit).",
@@ -27897,46 +31236,51 @@
       ]
     },
     "UtilizationProcess": {
-      "additionalProperties": false,
       "description": "Utilization process for stochastic draws/repayments.\n\nFor the 80/20 implementation, we support a single mean-reverting process.\nThis can be extended in the future to support other processes (jump-diffusion,\nregime-switching, etc.).",
-      "properties": {
-        "mean_reverting": {
+      "oneOf": [
+        {
           "additionalProperties": false,
+          "description": "Mean-reverting utilization rate process.\n\nModels utilization as reverting to a long-run level `theta` at speed\n`kappa` with volatility `sigma`. Uses Ornstein-Uhlenbeck dynamics:\ndU(t) = kappa * (theta - U(t)) * dt + sigma * dW(t)\n\nThe simulated process is a **clamped** OU: each step uses the exact OU\ntransition and is then clamped to `[0, 1]`. When `theta` is well\ninside the interval and `sigma` is moderate the clamp fires only\non rare tail excursions, but with `theta` near 0 or 1 and/or\nhigh `sigma` the clamp binds frequently and biases the simulated\nmean toward the interior. Keep the stationary standard deviation\n`sigma / sqrt(2 * kappa)` small relative to the distance from\n`theta` to the nearest boundary.",
           "properties": {
-            "kappa": {
-              "description": "Mean-reversion speed κ, per year.",
-              "format": "double",
-              "type": "number"
-            },
-            "sigma": {
-              "description": "Utilization volatility σ, annualized (absolute utilization units).",
-              "format": "double",
-              "type": "number"
-            },
-            "spread_sensitivity": {
-              "default": 0.0,
-              "description": "Sensitivity of the utilization target to the simulated credit\nspread (adverse selection), as a decimal per unit of relative\nspread change.\n\nThe target used by the OU step becomes\n`θ(t) = clamp(theta + spread_sensitivity · (s(t) / s(0) − 1), 0, 1)`\nwhere `s(t)` is the simulated spread and `s(0)` its initial level,\nso a spread that doubles raises the target by `spread_sensitivity`.\nDefaults to `0.0` (no link); the utilization/credit shock\ncorrelation in `McConfig` applies on top of it. Ignored when the\nfacility has no credit-spread process.",
-              "format": "double",
-              "type": "number"
-            },
-            "theta": {
-              "description": "Long-run utilization level θ, as a fraction in `[0, 1]`.",
-              "format": "double",
-              "type": "number"
+            "mean_reverting": {
+              "additionalProperties": false,
+              "properties": {
+                "kappa": {
+                  "description": "Mean-reversion speed κ, per year.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "sigma": {
+                  "description": "Utilization volatility σ, annualized (absolute utilization units).",
+                  "format": "double",
+                  "type": "number"
+                },
+                "spread_sensitivity": {
+                  "default": 0.0,
+                  "description": "Sensitivity of the utilization target to the simulated credit\nspread (adverse selection), as a decimal per unit of relative\nspread change.\n\nThe target used by the OU step becomes\n`θ(t) = clamp(theta + spread_sensitivity · (s(t) / s(0) − 1), 0, 1)`\nwhere `s(t)` is the simulated spread and `s(0)` its initial level,\nso a spread that doubles raises the target by `spread_sensitivity`.\nDefaults to `0.0` (no link); the utilization/credit shock\ncorrelation in `McConfig` applies on top of it. Ignored when the\nfacility has no credit-spread process.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "theta": {
+                  "description": "Long-run utilization level θ, as a fraction in `[0, 1]`.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "theta",
+                "kappa",
+                "sigma"
+              ],
+              "type": "object"
             }
           },
           "required": [
-            "theta",
-            "kappa",
-            "sigma"
+            "mean_reverting"
           ],
           "type": "object"
         }
-      },
-      "required": [
-        "mean_reverting"
-      ],
-      "type": "object"
+      ]
     },
     "ValuationDiscounts": {
       "additionalProperties": false,
@@ -28248,8 +31592,7 @@
         },
         "realized_var_method": {
           "$ref": "#/$defs/RealizedVarMethod",
-          "default": "close_to_close",
-          "description": "Method for calculating realized variance (defaults to CloseToClose)"
+          "description": "Contractual estimator for annualized realized variance."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -28305,6 +31648,7 @@
         "payment",
         "observation_frequency",
         "observation_calendar_id",
+        "realized_var_method",
         "side",
         "discount_curve_id",
         "day_count",
@@ -28879,6 +32223,127 @@
       },
       "type": "object"
     },
+    "WaterfallSpec": {
+      "additionalProperties": false,
+      "description": "Waterfall specification for dynamic cash flow allocation.\n\nDefines the priority of payments and sweep mechanics for capital structure.\n\nPayment priorities and optional sweep / PIK controls model common leveraged\nfinance behavior where scheduled debt service, excess cash flow sweeps, and\nequity leakage compete for the same cash pool.\n\n# Limitations\n\n- **Payment classes.** When `payment_classes` is empty, allocation within a\n  category is single-class pro-rata (today's behavior). When classes are\n  set, each category walks unique ranks and allocates pro-rata inside a\n  class before the next class sees remaining cash.\n- **Original issue discount (OID) accretion is not modeled.** A prepayment\n  is made at par or at the loan's call price, as [`PrepaymentPrice`] elects.",
+      "properties": {
+        "available_cash_node": {
+          "description": "Formula or node reference for the cash available to allocate.\n\nThis is the cash pool **before debt service**: cash before the fees,\ninterest, amortization and prepayments this waterfall allocates. Point\nit at a standalone cash or free-cash-flow node (`cash`,\n`cash_available`, `free_cash_flow`). It may not depend on any\nsame-period `cs` component, directly or through the formulas and masks\nof the nodes it names: every such component is an output of this\nwaterfall. A prior period read with `lag(...)` is allowed.\n\nA negative pool is a funding shortfall: it is reported and nothing is\nallocated. The cash left after the payment stack is an equity\ndistribution when `Equity` is the terminal priority and retained cash\nwhen `Equity` is absent.",
+          "type": "string"
+        },
+        "distribution_gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DistributionGateSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional boolean gate controlling whether residual cash may be\ndistributed to equity. Requires `Equity` in `priority_of_payments`."
+        },
+        "ecf_sweep": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EcfSweepSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Excess Cash Flow (ECF) sweep specification.\nThis specification and the `Sweep` payment priority must be supplied together."
+        },
+        "mandatory_prepayment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The mandatory prepayment: its amount, eligible facilities and price.\n\nSupplied together with `MandatoryPrepayment` in\n`priority_of_payments`: neither is valid without the other."
+        },
+        "minimum_cash_node": {
+          "description": "Optional minimum cash reserve held before prepayments, sweeps, and\nequity distributions: a node ID or inline formula in the waterfall\ncurrency. Must be finite and non-negative and may not depend on a\nsame-period `cs` component.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "payment_classes": {
+          "description": "Payment classes for intra-category seniority (e.g. 1L then 2L).\n\nEmpty means one implicit class: today's single-class pro-rata. When\nnon-empty, every contractual instrument must appear in exactly one\nclass, ranks and ids must be unique, and allocation walks rank order.",
+          "items": {
+            "$ref": "#/$defs/PaymentClassSpec"
+          },
+          "type": "array"
+        },
+        "pik_toggle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PikToggleSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "PIK toggle specification for switching between cash and PIK interest"
+        },
+        "priority_of_payments": {
+          "default": [
+            "fees",
+            "interest",
+            "amortization",
+            "equity"
+          ],
+          "description": "Priority order of payments (default: Fees > Interest > Amortization > Equity).\nInclude each prepayment priority explicitly alongside its sizing configuration.",
+          "items": {
+            "$ref": "#/$defs/PaymentPriority"
+          },
+          "type": "array"
+        },
+        "proceeds_sweeps": {
+          "description": "Event-driven mandatory proceeds sweeps (asset sales, debt/equity\nissuance, insurance/condemnation recoveries, extraordinary receipts)\nexecuted at [`PaymentPriority::MandatoryPrepayment`] alongside (or\ninstead of) [`mandatory_prepayment`](Self::mandatory_prepayment).",
+          "items": {
+            "$ref": "#/$defs/StatementProceedsSweepSpec"
+          },
+          "type": "array"
+        },
+        "reserves": {
+          "description": "Reserve accounts (e.g. DSRA, cash-trap accounts) funded, drawn, or\nreleased at the `Reserve` priority rung.\n\nSupplied together with `PaymentPriority::Reserve` in\n`priority_of_payments`: neither is valid without the other.",
+          "items": {
+            "$ref": "#/$defs/ReserveSpec"
+          },
+          "type": "array"
+        },
+        "revolver_liquidity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RevolverLiquiditySpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional dynamic revolving-credit liquidity plug that auto-draws to\ncover cash shortfalls / minimum-cash deficits and auto-repays drawn\nrevolvers from excess cash above `minimum_cash_node`."
+        },
+        "voluntary_prepayment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The voluntary prepayment: its amount, eligible facilities and price.\n\nSupplied together with `VoluntaryPrepayment` in\n`priority_of_payments`: neither is valid without the other."
+        }
+      },
+      "required": [
+        "available_cash_node"
+      ],
+      "type": "object"
+    },
     "WaterfallStyle": {
       "description": "Waterfall allocation style.",
       "oneOf": [
@@ -29256,6 +32721,10 @@
           "$ref": "#/$defs/Id",
           "description": "Inflation index identifier (e.g., US-CPI-U)"
         },
+        "inflation_series": {
+          "$ref": "#/$defs/InflationSeries",
+          "description": "Contractual monthly publication, index base, seasonal basis, currency and release version."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -29315,6 +32784,7 @@
         "fixed_rate",
         "frequency",
         "inflation_index_id",
+        "inflation_series",
         "discount_curve_id",
         "day_count",
         "side",
@@ -29352,16 +32822,7 @@
         },
         "expanded_operations": 1,
         "meta": {
-          "fx_policy_applied": null,
           "numeric_mode": "f64",
-          "rounding": {
-            "ingest_scale_by_currency": {},
-            "output_scale_by_currency": {},
-            "tolerances": {
-              "generic_epsilon": 1e-10
-            },
-            "version": 1
-          },
           "version": "0.11.0"
         },
         "operations_applied": 1,
@@ -29387,7 +32848,7 @@
     "model": {
       "anyOf": [
         {
-          "$ref": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json"
+          "$ref": "#/$defs/FinancialModelSpec"
         },
         {
           "type": "null"

@@ -744,8 +744,7 @@ fn create_tranche_market() -> MarketContext {
         .unwrap();
 
     let index_data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve.clone()))
         .base_correlation_curve(Arc::new(base_corr_curve))
         .build()

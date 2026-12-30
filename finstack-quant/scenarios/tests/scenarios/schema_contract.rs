@@ -3,8 +3,7 @@
 use finstack_quant_valuations::pricer::InstrumentType;
 use serde_json::{Value, json};
 
-/// Render through the registry: only that path applies the packager, the
-/// single-branch-union collapse and examples, which is what is checked in.
+/// Render the registry metadata and examples along with the derived graph.
 fn generated_schema() -> Value {
     finstack_quant_scenarios::schema::ARTIFACTS[0]
         .generate()

@@ -99,6 +99,9 @@ def test_restore_rejects_impossible_variance_terms(tag: str, kind: type[Variance
     spec.update(inputs["terms"])
     restored = kind.from_json(json.dumps(contract))
     assert restored.settlement_date == date(2026, 1, 8)
+    contract["instrument"]["spec"] = {k: v for k, v in spec.items() if k != "realized_var_method"}
+    with pytest.raises(ValueError, match="realized_var_method"):
+        kind.from_json(json.dumps(contract))
     diagnostics = {
         "null_settlement_date": "null",
         "early_settlement": "settlement date",

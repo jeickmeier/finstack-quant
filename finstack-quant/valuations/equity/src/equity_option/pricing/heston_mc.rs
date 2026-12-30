@@ -9,8 +9,8 @@ use crate::equity_option::pricing::{ModelInputs, model_error, stochastic_vol_inp
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
+use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::heston_market::{
@@ -67,8 +67,12 @@ impl EquityOptionHestonMcPricer {
         inputs: EquityOptionInputs,
     ) -> finstack_quant_core::Result<MoneyEstimate> {
         let (spot, r, q, t) = (inputs.spot, inputs.r, inputs.q, inputs.t_vol);
-        let num_steps = ((t * self.steps_per_year).round() as usize).max(10);
-        let time_grid = TimeGrid::uniform(t, num_steps)?;
+        let time_grid = PathDependentPricerConfig {
+            steps_per_year: self.steps_per_year,
+            min_steps: 10,
+            ..Default::default()
+        }
+        .build_time_grid(t, &[])?;
 
         price_heston_mc(
             market,
@@ -90,7 +94,7 @@ impl EquityOptionHestonMcPricer {
                     inst.option_type,
                     inst.strike,
                     inst.quantity,
-                    grid.num_steps(),
+                    grid.get_num_steps(),
                 ).with_observation_dates(
                     finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
                         grid, as_of, inst.expiry, [],

@@ -77,7 +77,7 @@ test('BVAR preserves quantiles and scores when long horizon means are undefined'
       draws: 2048,
       actuals: Array(6).fill(1),
     });
-    assert.deepEqual(econ.schema.validate('bvar_fit.schema.json', result), []);
+    assert.deepEqual(econ.schema.validate('bvar_fit.schema.json', result).has_errors, false);
     for (const [field, expected] of Object.entries(controls[seed])) {
       assert.equal(result[field].length, 6);
       expected.forEach((value, i) => assert.ok(Math.abs(result[field][i] - value) < 1e-10, field));

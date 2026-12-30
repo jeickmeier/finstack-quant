@@ -230,7 +230,7 @@ impl ForwardVarianceCurve {
         if left == last || crate::math::interp::exact_f64_eq(self.times[left], t) {
             return Ok(self.values[left]);
         }
-        crate::math::interp::LinearStrategy::interpolate_segment(
+        crate::math::interp::Interpolator::linear_segment(
             (self.times[left], self.values[left]),
             (self.times[right], self.values[right]),
             t,

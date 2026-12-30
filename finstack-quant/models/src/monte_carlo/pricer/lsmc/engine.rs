@@ -52,7 +52,7 @@ pub(super) fn origin_decision(
 impl<'a> ExercisePolicy<'a> {
     pub(super) fn train(pricer: &'a LsmcPricer, market: &OptionMarketParams) -> Result<Self> {
         market.validate_allow_zero_vol()?;
-        if market.time_to_expiry.to_bits() != pricer.grid.t_max().to_bits() {
+        if market.time_to_expiry.to_bits() != pricer.grid.get_t_max().to_bits() {
             return Err(Error::Validation(
                 "LSMC grid must end at time_to_expiry".into(),
             ));
@@ -79,7 +79,7 @@ impl<'a> ExercisePolicy<'a> {
         if market.volatility == 0. {
             let mut spot = market.spot;
             let mut dates = pricer.dates.iter().copied().peekable();
-            for step in 0..=pricer.grid.num_steps() {
+            for step in 0..=pricer.grid.get_num_steps() {
                 if step > 0 {
                     spot = policy.advance(spot, step - 1, 0.)?;
                 }
@@ -113,7 +113,7 @@ impl<'a> ExercisePolicy<'a> {
         if amount == 0. || from == to {
             return Ok(amount);
         }
-        let t = self.pricer.grid.times();
+        let t = self.pricer.grid.get_times();
         let exponent = -self.market.rate * (t[from] - t[to]);
         let factor = exponent.exp();
         let direct = amount * factor;
@@ -137,8 +137,8 @@ impl<'a> ExercisePolicy<'a> {
         self.scheme.step_at(
             StepInterval {
                 index,
-                t: grid.time(index),
-                dt: grid.dt(index),
+                t: grid.get_time(index)?,
+                dt: grid.get_dt(index)?,
             },
             &self.process,
             &mut x,
@@ -155,7 +155,7 @@ impl<'a> ExercisePolicy<'a> {
 
     fn paths(&self, start: u64, groups: usize) -> Result<Vec<f64>> {
         let settings = &self.pricer.settings;
-        let stride = self.pricer.grid.num_steps() + 1;
+        let stride = self.pricer.grid.get_num_steps() + 1;
         let width = stride * settings.legs();
         let mut rows = reserve(groups * width)?;
         rows.resize(groups * width, self.market.spot);
@@ -197,7 +197,7 @@ impl<'a> ExercisePolicy<'a> {
 
     fn rollback(&mut self, paths: &[f64]) -> Result<()> {
         let settings = &self.pricer.settings;
-        let expiry = self.pricer.grid.num_steps();
+        let expiry = self.pricer.grid.get_num_steps();
         let stride = expiry + 1;
         let legs = self.training_groups * settings.legs();
         let mut selected = reserve(legs)?;
@@ -232,7 +232,7 @@ impl<'a> ExercisePolicy<'a> {
             let mut rule = ExerciseBoundaryPoint::fit(
                 settings,
                 step,
-                self.pricer.grid.time(step),
+                self.pricer.grid.get_time(step)?,
                 self.market.strike,
                 groups,
                 &spots,
@@ -302,7 +302,7 @@ impl<'a> ExercisePolicy<'a> {
         } else {
             1
         };
-        request.storage_bytes(population, self.pricer.grid.num_steps(), 1, false)?;
+        request.storage_bytes(population, self.pricer.grid.get_num_steps(), 1, false)?;
         let mut recorder = PathRecorder::new(
             request,
             population,
@@ -321,7 +321,7 @@ impl<'a> ExercisePolicy<'a> {
             seed: simulated.then_some(settings.seed),
             antithetic: simulated && settings.antithetic,
             chunk_size: 1,
-            num_steps: self.pricer.grid.num_steps(),
+            num_steps: self.pricer.grid.get_num_steps(),
             use_parallel: simulated && settings.use_parallel,
         });
         Ok(recorder)
@@ -378,7 +378,7 @@ impl<'a> ExercisePolicy<'a> {
                 return Ok((rule.step, immediate));
             }
         }
-        let expiry = self.pricer.grid.num_steps();
+        let expiry = self.pricer.grid.get_num_steps();
         Ok((expiry, self.immediate(row[expiry])))
     }
 
@@ -392,7 +392,7 @@ impl<'a> ExercisePolicy<'a> {
         let Settlement { step, amount, pv } = settlement;
         let grid = &self.pricer.grid;
         let request = recorder.request();
-        let kind = if step < grid.num_steps() {
+        let kind = if step < grid.get_num_steps() {
             "exercise"
         } else {
             "settlement"
@@ -410,7 +410,7 @@ impl<'a> ExercisePolicy<'a> {
                 let payoff = (request.payoffs && self.pricer.dates.binary_search(&index).is_ok())
                     .then(|| self.immediate(spot));
                 path.point(
-                    grid.time(index),
+                    grid.get_time(index)?,
                     if request.states {
                         std::slice::from_ref(&spot)
                     } else {
@@ -421,12 +421,12 @@ impl<'a> ExercisePolicy<'a> {
             }
         }
         path.pv = pv;
-        path.termination_step = (step < grid.num_steps()).then_some(step);
+        path.termination_step = (step < grid.get_num_steps()).then_some(step);
         path.settlement = Some(amount);
         if request.events && path.events.last().is_none_or(|event| event.step != step) {
             path.events.push(PricingEvent {
                 step,
-                time: grid.time(step),
+                time: grid.get_time(step)?,
                 kind: kind.into(),
                 value: Some(amount),
                 exercise: Some(amount),
@@ -436,8 +436,8 @@ impl<'a> ExercisePolicy<'a> {
         if request.cashflows {
             path.cashflows.push(CapturedCashflow {
                 step,
-                time: grid.time(step),
-                payment_time: Some(grid.time(step)),
+                time: grid.get_time(step)?,
+                payment_time: Some(grid.get_time(step)?),
                 payment_date: None,
                 discount_factor: Some(self.discount(1., step, 0)?),
                 amount: Money::from_model_value(amount, self.pricer.settings.currency)?,
@@ -476,7 +476,7 @@ impl<'a> ExercisePolicy<'a> {
             let paths = self.paths(pricing_start, settings.num_paths)?;
             let mut values = reserve(settings.num_paths * settings.legs())?;
             for (leg, row) in paths
-                .chunks_exact(self.pricer.grid.num_steps() + 1)
+                .chunks_exact(self.pricer.grid.get_num_steps() + 1)
                 .enumerate()
             {
                 let selected = recorder.as_mut().filter(|r| r.includes(leg));

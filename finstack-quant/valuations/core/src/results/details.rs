@@ -93,30 +93,30 @@ pub struct MonteCarloValuationDetails {
     ///
     /// Zero for Monte Carlo engines that do not have a separate training
     /// stage.
-    #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
+    #[serde(with = "finstack_quant_core::wire::count")]
     #[schemars(with = "u32")]
     pub training_paths: usize,
     /// Total factor paths simulated in the policy-training stage, including
     /// antithetic partners. Zero when no policy is trained.
-    #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
+    #[serde(with = "finstack_quant_core::wire::count")]
     #[schemars(with = "u32")]
     pub training_simulated_paths: usize,
     /// Independent paths used to fit state-conditional make-whole reference
     /// values. Zero when no stochastic make-whole stage is required.
-    #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
+    #[serde(with = "finstack_quant_core::wire::count")]
     #[schemars(with = "u32")]
     pub make_whole_training_paths: usize,
     /// Total factor paths simulated for state-conditional make-whole training,
     /// including antithetic partners. Zero when that stage is absent.
-    #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
+    #[serde(with = "finstack_quant_core::wire::count")]
     #[schemars(with = "u32")]
     pub make_whole_training_simulated_paths: usize,
     /// Number of independent path estimators or Sobol replicate means.
-    #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
+    #[serde(with = "finstack_quant_core::wire::count")]
     #[schemars(with = "u32")]
     pub estimator_paths: usize,
     /// Total number of simulated paths, including antithetic partners.
-    #[serde(serialize_with = "finstack_quant_core::wire::count::serialize")]
+    #[serde(with = "finstack_quant_core::wire::count")]
     #[schemars(with = "u32")]
     pub simulated_paths: usize,
     /// Deterministic random seed used for the run.

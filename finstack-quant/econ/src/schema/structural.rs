@@ -208,7 +208,7 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         "particle_fit",
         Output,
         "Sequential likelihood, effective sample sizes and calibration weights.",
-        crate::particle_filter(&super::particles::spec())?
+        published
     ),
     econ_schema!(
         HouseholdSpec,

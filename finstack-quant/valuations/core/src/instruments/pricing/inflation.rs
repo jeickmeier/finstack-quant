@@ -3,7 +3,10 @@
 use finstack_quant_core::dates::{Date, DateExt};
 use finstack_quant_core::market_data::{
     context::MarketContext,
-    scalars::{InflationIndex, InflationLag, SeriesInterpolation},
+    scalars::{
+        InflationExpectedRelease, InflationIndex, InflationLag, InflationObservation,
+        InflationSeries, SeriesInterpolation,
+    },
 };
 
 /// Apply an inflation lag to a date.
@@ -30,9 +33,26 @@ pub fn apply_inflation_lag(date: Date, lag: InflationLag) -> finstack_quant_core
     }
 }
 
+/// Release authority for a single monthly contribution to a contractual CPI.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum InflationAnchor {
+    /// Selected published version with actual availability.
+    Observed(InflationObservation),
+    /// Unpublished month with an explicit release assumption known at the cutoff.
+    Projected(InflationExpectedRelease),
+}
+
 /// Resolved reference CPI together with the information needed to distinguish
 /// observed fixings from projections for option valuation.
 pub struct InflationReferenceValue {
+    /// Exact monthly series, reference base and vintage applying to both anchors.
+    pub series: InflationSeries,
+    /// Inclusive knowledge date of the selected snapshot.
+    pub knowledge_date: Date,
+    /// First contributing month and its release evidence.
+    pub first: InflationAnchor,
+    /// Optional second month and its positive linear weight. The first month receives the balance.
+    pub second: Option<(InflationAnchor, f64)>,
     /// Reference CPI after observation lag and monthly interpolation.
     pub value: f64,
     /// Whether every required anchor has an available historical fixing.
@@ -86,24 +106,19 @@ pub fn projected_reference_months(
     let (first, right) = reference_anchors(date, lag, interpolation)?;
     let mut projected = Vec::new();
     for month in std::iter::once(first).chain(right.map(|(month, _)| month)) {
-        if matches!(monthly_source(index, month)?, MonthlySource::Projected(_)) {
+        if matches!(monthly_source(index, month)?, InflationAnchor::Projected(_)) {
             projected.push(month);
         }
     }
     Ok(projected)
 }
 
-enum MonthlySource {
-    Observed(f64),
-    Projected(Date),
-}
-
 fn monthly_source(
     index: &InflationIndex,
     month: Date,
-) -> finstack_quant_core::Result<MonthlySource> {
+) -> finstack_quant_core::Result<InflationAnchor> {
     match index.get_observation(month) {
-        Ok(observation) => Ok(MonthlySource::Observed(observation.value)),
+        Ok(observation) => Ok(InflationAnchor::Observed(observation)),
         Err(finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
             ..
         })) => {
@@ -120,7 +135,7 @@ fn monthly_source(
                     index.knowledge_date()
                 )));
             }
-            Ok(MonthlySource::Projected(release.expected_release))
+            Ok(InflationAnchor::Projected(release))
         }
         Err(error) => Err(error),
     }
@@ -139,6 +154,7 @@ fn monthly_source(
 /// * `market` - Market context holding the inflation index history and, for
 ///   unpublished anchors, the unlagged inflation curve named `index_id`.
 /// * `index_id` - Identifier shared by the inflation index and inflation curve.
+/// * `series` - Exact contractual publication identity, scale, currency and release version.
 /// * `date` - Contractual reference date before the observation lag is applied.
 /// * `knowledge_date` - Inclusive information cutoff; must match the supplied
 ///   index snapshot. This is independent of the product's valuation date.
@@ -154,12 +170,18 @@ fn monthly_source(
 pub fn resolve_reference_inflation(
     market: &MarketContext,
     index_id: &str,
+    series: &InflationSeries,
     date: Date,
     knowledge_date: Date,
     lag: InflationLag,
     interpolation: SeriesInterpolation,
 ) -> finstack_quant_core::Result<InflationReferenceValue> {
     let index = market.get_inflation_index(index_id)?;
+    if index.get_series() != series {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "inflation index '{index_id}' series or release selection differs from the contract"
+        )));
+    }
     if index.knowledge_date() != knowledge_date {
         return Err(finstack_quant_core::Error::Validation(format!(
             "inflation index '{index_id}' snapshot cutoff {} does not match requested knowledge date {knowledge_date}",
@@ -167,26 +189,31 @@ pub fn resolve_reference_inflation(
         )));
     }
     let (first, right) = reference_anchors(date, lag, interpolation)?;
-    let resolve = |reference_month| -> finstack_quant_core::Result<(f64, Option<Date>)> {
-        match monthly_source(&index, reference_month)? {
-            MonthlySource::Observed(value) => Ok((value, None)),
-            MonthlySource::Projected(release) => {
-                let projected = market
-                    .get_inflation_curve(index_id)?
-                    .cpi_on_date(reference_month)?;
-                Ok((projected, Some(release)))
+    let resolve = |reference_month| -> finstack_quant_core::Result<(f64, InflationAnchor)> {
+        let source = monthly_source(&index, reference_month)?;
+        let level = match source {
+            InflationAnchor::Observed(observation) => observation.value,
+            InflationAnchor::Projected(_) => {
+                let curve = market.get_inflation_curve(index_id)?;
+                if curve.get_series() != series {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "inflation projection '{index_id}' series or release selection differs from the contract"
+                    )));
+                }
+                curve.cpi_on_date(reference_month)?
             }
-        }
-    };
-    let (left, left_release) = resolve(first)?;
-    let (value, right_release) = if let Some((month, weight)) = right {
-        let (right, right_release) = resolve(month)?;
-        let interpolated = if left <= right {
-            left + weight * (right - left)
-        } else {
-            right + (1.0 - weight) * (left - right)
         };
-        (interpolated, right_release)
+        Ok((level, source))
+    };
+    let (left, first) = resolve(first)?;
+    let (value, second) = if let Some((month, weight)) = right {
+        let (right, source) = resolve(month)?;
+        let interpolated = if left <= right {
+            weight.mul_add(right - left, left)
+        } else {
+            (1.0 - weight).mul_add(left - right, right)
+        };
+        (interpolated, Some((source, weight)))
     } else {
         (left, None)
     };
@@ -195,11 +222,18 @@ pub fn resolve_reference_inflation(
             "inflation index '{index_id}' reference CPI is not finite and positive"
         )));
     }
-    let publication_date = match (left_release, right_release) {
-        (Some(a), Some(b)) => Some(a.max(b)),
-        (a, b) => a.or(b),
-    };
+    let publication_date = std::iter::once(first)
+        .chain(second.map(|(source, _)| source))
+        .filter_map(|source| match source {
+            InflationAnchor::Projected(release) => Some(release.expected_release),
+            InflationAnchor::Observed(_) => None,
+        })
+        .max();
     Ok(InflationReferenceValue {
+        series: series.clone(),
+        knowledge_date,
+        first,
+        second,
         value,
         is_known: publication_date.is_none(),
         publication_date,
@@ -218,12 +252,16 @@ mod tests {
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
     use time::macros::date;
 
+    fn cpi_series() -> InflationSeries {
+        InflationSeries::new("US-CPI-U", "fixture=100", false, Currency::USD, "first")
+    }
+
     fn inflation_market(
         cutoff: Date,
         observations: Vec<InflationObservation>,
         releases: Vec<InflationExpectedRelease>,
     ) -> MarketContext {
-        let index = InflationIndex::new("CPI", observations, Currency::USD, cutoff)
+        let index = InflationIndex::new("CPI", observations, cpi_series(), cutoff)
             .unwrap()
             .with_expected_releases(releases)
             .unwrap();
@@ -231,6 +269,7 @@ mod tests {
             .insert_inflation_index(index)
             .insert(
                 InflationCurve::builder("CPI")
+                    .series(cpi_series())
                     .base_date(date!(2024 - 01 - 01))
                     .day_count(DayCount::Act365F)
                     .interp(InterpStyle::Linear)
@@ -270,6 +309,7 @@ mod tests {
         let result = resolve_reference_inflation(
             &market,
             "CPI",
+            &cpi_series(),
             date!(2024 - 04 - 15),
             cutoff,
             InflationLag::months(3),
@@ -278,11 +318,20 @@ mod tests {
         .unwrap();
         assert!((result.value - 302.8).abs() < 1e-12);
         assert!(!result.is_known);
+        assert_eq!(result.knowledge_date, cutoff);
+        assert_eq!(result.series, cpi_series());
+        assert!(
+            matches!(result.first, InflationAnchor::Observed(observation) if observation.available_on == date!(2024 - 02 - 12))
+        );
+        assert!(
+            matches!(result.second, Some((InflationAnchor::Projected(release), _)) if release.known_on == january && release.reference_month == february)
+        );
         assert_eq!(result.publication_date, Some(date!(2024 - 03 - 12)));
         assert!(
             resolve_reference_inflation(
                 &market,
                 "CPI",
+                &cpi_series(),
                 date!(2024 - 04 - 15),
                 date!(2024 - 03 - 12),
                 InflationLag::months(3),
@@ -290,6 +339,60 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn same_lookup_key_cannot_mix_publications_or_vintages() {
+        let cutoff = date!(2024 - 02 - 20);
+        let february = date!(2024 - 02 - 01);
+        for other in [
+            InflationSeries {
+                series_id: "other".into(),
+                ..cpi_series()
+            },
+            InflationSeries {
+                selection: "revised".into(),
+                ..cpi_series()
+            },
+            InflationSeries {
+                reference_base: "other=100".into(),
+                ..cpi_series()
+            },
+            InflationSeries {
+                seasonally_adjusted: true,
+                ..cpi_series()
+            },
+            InflationSeries {
+                currency: Currency::GBP,
+                ..cpi_series()
+            },
+        ] {
+            let index = InflationIndex::new("CPI", vec![], other.clone(), cutoff)
+                .unwrap()
+                .with_expected_releases(vec![InflationExpectedRelease {
+                    reference_month: february,
+                    expected_release: date!(2024 - 03 - 12),
+                    known_on: cutoff,
+                }])
+                .unwrap();
+            let market = inflation_market(cutoff, vec![], vec![]).insert_inflation_index(index);
+            // The snapshot and projection have the same lookup key. Neither
+            // choice of contract may bridge their distinct publication bases.
+            for required in [&cpi_series(), &other] {
+                let result = resolve_reference_inflation(
+                    &market,
+                    "CPI",
+                    required,
+                    february,
+                    cutoff,
+                    InflationLag::None,
+                    SeriesInterpolation::Step,
+                );
+                assert!(
+                    matches!(result, Err(finstack_quant_core::Error::Validation(message)) if message.contains("series or release selection"))
+                );
+            }
+        }
     }
 
     #[test]
@@ -308,6 +411,7 @@ mod tests {
                 resolve_reference_inflation(
                     &market,
                     "CPI",
+                    &cpi_series(),
                     date!(2024 - 02 - 01),
                     cutoff,
                     InflationLag::None,
@@ -338,6 +442,7 @@ mod tests {
             let result = resolve_reference_inflation(
                 &market,
                 "CPI",
+                &cpi_series(),
                 contract_date,
                 cutoff,
                 lag,
@@ -350,6 +455,7 @@ mod tests {
         let step = resolve_reference_inflation(
             &market,
             "CPI",
+            &cpi_series(),
             date!(2024 - 01 - 15),
             cutoff,
             InflationLag::None,
@@ -361,6 +467,7 @@ mod tests {
             resolve_reference_inflation(
                 &market,
                 "CPI",
+                &cpi_series(),
                 date!(2024 - 01 - 15),
                 cutoff,
                 InflationLag::None,
@@ -372,6 +479,7 @@ mod tests {
             resolve_reference_inflation(
                 &market,
                 "CPI",
+                &cpi_series(),
                 date!(2023 - 12 - 15),
                 cutoff,
                 InflationLag::None,
@@ -408,6 +516,7 @@ mod tests {
             let result = resolve_reference_inflation(
                 &market,
                 "CPI",
+                &cpi_series(),
                 date!(2024 - 02 - 29),
                 cutoff,
                 InflationLag::months(3),

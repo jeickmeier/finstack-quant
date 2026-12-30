@@ -10,6 +10,13 @@
       "fixed_rate": "0.02",
       "id": "INFLSWAP-USD-5Y",
       "inflation_index_id": "US-CPI",
+      "inflation_series": {
+        "currency": "USD",
+        "reference_base": "fixture=100",
+        "seasonally_adjusted": false,
+        "selection": "first",
+        "series_id": "US-CPI-U"
+      },
       "interpolation": "linear",
       "lag": {
         "months": 3

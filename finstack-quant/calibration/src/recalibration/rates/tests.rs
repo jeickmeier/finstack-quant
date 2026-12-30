@@ -625,6 +625,46 @@ fn single_ois_cache_uses_current_source_quotes() {
 }
 
 #[test]
+fn rate_replay_requires_the_original_execution_and_complete_fit_evidence() {
+    let market = single_ois_example_market(OIS_QUOTES);
+    let source = market.get_discount("USD-OIS").unwrap();
+    let state = serde_json::to_value(source.as_ref()).unwrap();
+    let mut incomplete = state.clone();
+    incomplete["rate_calibration"]
+        .as_object_mut()
+        .unwrap()
+        .remove("execution");
+    assert!(serde_json::from_value::<DiscountCurve>(incomplete).is_err());
+    let mut incomplete = state.clone();
+    incomplete["rate_calibration"]["execution"]["fit"]["outcome"]["residuals_per_unit"] =
+        serde_json::json!({});
+    assert!(serde_json::from_value::<DiscountCurve>(incomplete).is_err());
+
+    let mut stale = state.clone();
+    stale["rate_calibration"]["execution"]["fit"]["outcome"]["producer"] =
+        serde_json::json!("unrecognized");
+    let stale: DiscountCurve = serde_json::from_value(stale).unwrap();
+    assert!(bump_discount(&stale, &market, &QuoteBump::ParallelBp(0.0)).is_err());
+    let mut incomplete = state.clone();
+    incomplete["rate_calibration"]["execution"]["fit"]["calibration_config"]
+        .as_object_mut()
+        .unwrap()
+        .remove("solver");
+    let incomplete: DiscountCurve = serde_json::from_value(incomplete).unwrap();
+    assert!(bump_discount(&incomplete, &market, &QuoteBump::ParallelBp(0.0)).is_err());
+
+    let restored: DiscountCurve = serde_json::from_value(state).unwrap();
+    assert!(restored.matches_recorded_output().unwrap());
+    let moved = restored
+        .condition(restored.base_date() + Duration::days(1))
+        .unwrap();
+    assert_eq!(moved.rate_calibration(), restored.rate_calibration());
+    assert!(!moved.matches_recorded_output().unwrap());
+    assert!(bump_discount(&moved, &market, &QuoteBump::ParallelBp(0.0)).is_err());
+    assert!(bump_discount(&restored, &market, &QuoteBump::ParallelBp(0.0)).is_ok());
+}
+
+#[test]
 fn discount_cache_separates_source_curves_and_their_recipes() {
     let market = single_ois_example_market(OIS_QUOTES);
     let source = market.get_discount("USD-OIS").expect("source curve");
@@ -1190,11 +1230,17 @@ fn discount_replay_rejects_a_failed_fit_before_returning_curve() {
 fn typed_recipe_replay_restores_mixed_quote_fields() {
     let date = Date::from_calendar_date(2025, time::Month::September, 17).expect("valid date");
     let recipe = RateCalibrationRecipe {
-        execution: Some(finstack_quant_core::market_data::term_structures::RateCalibrationExecution {
+        execution: finstack_quant_core::market_data::term_structures::RateCalibrationOrigin::Fit(Box::new(finstack_quant_core::market_data::term_structures::RateCalibrationExecution {
             bindings: ["deposit", "fra", "futures", "swap"].map(|id| finstack_quant_core::market_data::term_structures::RateQuoteBinding {
                 quote_id: id.to_owned(), pillar_date: date, pillar_time: 1.0,
-            }).to_vec(), accepted: true, step_params: serde_json::json!({}), calibration_config: serde_json::json!({}),
-        }),
+            }).to_vec(), outcome: finstack_quant_core::market_data::term_structures::CalibrationOutcome {
+            producer: "quote transport".into(),
+            output: serde_json::json!({"id": "USD-OIS"}),
+            dependencies: Default::default(),
+            residuals_per_unit: Default::default(),
+            accepted: true,
+        }, step_params: serde_json::json!({}), calibration_config: serde_json::json!({}),
+        })),
         currency: Currency::USD,
         method: RateCalibrationMethod::Bootstrap,
         curve_day_count: DayCount::Act365F,

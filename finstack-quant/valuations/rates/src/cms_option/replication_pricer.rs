@@ -232,11 +232,16 @@ impl CmsReplicationPricer {
                 continue; // Period already settled
             }
 
-            // Seasoned period: the CMS rate fixed in the past, so the option
+            // Seasoned period: the CMS rate has been published, so the option
             // payoff is pure intrinsic on the *recorded* fixing (mirroring the
             // cap/floor pricer) — never on a rate re-projected from the live
             // curve, which books phantom P&L.
-            if fixing_date < as_of {
+            if crate::cms_common::cms_fixing_published(
+                curves,
+                as_of,
+                fixing_date,
+                inst.cms_fixing_index_id.as_ref(),
+            ) {
                 let observed = crate::cms_common::historical_cms_fixing(
                     curves,
                     inst.cms_fixing_index_id.as_ref(),

@@ -17,8 +17,8 @@
 //! ```
 //!
 //! where `PV_z(z) = Σ CF_i · DF(settlement, T_i) · shift(z, t_i)` and `shift`
-//! adds the spread `z` to the periodically-compounded zero rate (see
-//! [`z_spread_discount_factor`]). The anchor `z*` is solved so that `PV_z(z*)`
+//! adds the spread `z` on the explicit instrument quote basis (see
+//! [`Compounding::spread_discount_factor`]). The anchor `z*` is solved so that `PV_z(z*)`
 //! reproduces the instrument's quoted price when one is supplied. An explicit
 //! quoted spread is used directly; otherwise the anchor is `z* = 0` (the model PV), so unquoted instruments report the
 //! spread sensitivity at the current market level.
@@ -41,14 +41,13 @@
 //! same convention as every other CS01 calculator in the workspace.
 //!
 //! [canonical]: finstack_quant_valuations_core::metrics::sensitivities::cs01
-//! [`z_spread_discount_factor`]: finstack_quant_core::math::z_spread_discount_factor
+//! [`Compounding::spread_discount_factor`]: finstack_quant_core::math::Compounding::spread_discount_factor
 
-use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_core::math::z_spread_discount_factor;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -118,13 +117,12 @@ fn cache_flows(
     inputs: &ZSpreadCs01Inputs,
     disc: &finstack_quant_core::market_data::term_structures::DiscountCurve,
 ) -> finstack_quant_core::Result<Vec<CachedFlow>> {
-    let day_count = disc.day_count();
     inputs
         .flows
         .iter()
         .filter(|(d, _)| *d > inputs.settlement)
         .map(|(d, amt)| -> finstack_quant_core::Result<CachedFlow> {
-            let t = day_count.year_fraction(inputs.settlement, *d, DayCountContext::default())?;
+            let t = disc.time_between_dates(inputs.settlement, *d)?;
             let df = disc.df_between_dates(inputs.settlement, *d)?;
             Ok((t, df, amt.amount()))
         })
@@ -140,7 +138,7 @@ fn price_at_spread(
 ) -> finstack_quant_core::Result<f64> {
     let mut pv = NeumaierAccumulator::new();
     for (t, df_base, amt) in cached {
-        let df_z = z_spread_discount_factor(*df_base, *t, z, compounding)?;
+        let df_z = compounding.spread_discount_factor(*df_base, *t, z)?;
         pv.add(amt * df_z)?;
     }
     pv.get_total()
@@ -157,8 +155,8 @@ fn bucket_pv_difference(
     let mut pv = NeumaierAccumulator::new();
     for &i in bumped {
         let (t, df_base, amt) = cached[i];
-        let up = z_spread_discount_factor(df_base, t, base_z + dz, compounding)?;
-        let down = z_spread_discount_factor(df_base, t, base_z - dz, compounding)?;
+        let up = compounding.spread_discount_factor(df_base, t, base_z + dz)?;
+        let down = compounding.spread_discount_factor(df_base, t, base_z - dz)?;
         pv.add(amt * (up - down))?;
     }
     pv.get_total()
@@ -540,7 +538,7 @@ mod tests {
             DiscountCurve::flat("USD", date!(2025 - 01 - 01), 0.04, DayCount::Act365F).unwrap();
         let monthly = finstack_quant_core::math::time_grid::TimeGrid::uniform(30.0, 360)
             .expect("monthly grid");
-        let mut cached: Vec<_> = monthly.times()[1..360]
+        let mut cached: Vec<_> = monthly.get_times()[1..360]
             .iter()
             .map(|&time| (time, curve.df(time).expect("monthly factor"), 100.0))
             .collect();

@@ -2,7 +2,7 @@
 
 use super::registry::artifacts_slice;
 use finstack_quant_core::Result;
-use finstack_quant_core::schema::{diagnostics::Failure, find_schema_artifact};
+use finstack_quant_core::{contract::ValidationReport, schema::find_schema_artifact};
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -41,9 +41,9 @@ pub(super) fn validator_cache() -> &'static finstack_quant_core::schema::Validat
 /// use serde_json::json;
 ///
 /// let failures = validate("bond.schema.json", &json!({})).expect("validate");
-/// assert!(!failures.is_empty());
+/// assert!(failures.has_errors());
 /// ```
-pub fn validate(selector: &str, payload: &Value) -> Result<Vec<Failure>> {
+pub fn validate(selector: &str, payload: &Value) -> Result<ValidationReport> {
     let artifact = find_schema_artifact(artifacts_slice(), selector)?;
     validator_cache().validate_artifact(artifact, payload)
 }

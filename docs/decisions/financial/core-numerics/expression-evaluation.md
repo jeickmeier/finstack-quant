@@ -1,8 +1,8 @@
 # CORE-NUMERICS-22: Checked scalar expressions, missing values and exact decimal quantization
 
 - Decision status: **Accepted — complete scalar-expression package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Bounded rational/truth-table references, pinned dependency inspection and read-only compiler/kernel/caller reviews were completed on 2026-11-08; these do not certify production execution or financial formulas.
+- Implementation status: **Reviewed 2026-12-30**. Compilation bounds depth and visits before deduplication. The evaluator reports the failing row even in an unselected branch. Composite validation precedes cloning. Statements preserve their own missing-value rules. [Implementation and checks](../../../../finstack-quant/core/tests/expr/eval.rs).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Bounded rational/truth-table references, pinned dependency inspection and read-only compiler/kernel/caller reviews were completed on 2026-11-08; these do not certify production execution or financial formulas.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -11,9 +11,7 @@
 
 ## Accepted decision: checked scalar expressions, missing values and decimal quantization
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-consumer/host reconciliation and independent language/numerical/financial
-qualification remain pending; observed behavior is retained below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Keep one deliberately scalar language boundary.** Core CompiledExpr
    supports elementwise columns, finite numeric literals, existing operators,
@@ -300,7 +298,7 @@ The statements evaluator supplies separate period-aware behavior. Lazy condition
   [statements dispatch](../../../../finstack-quant/statements/src/evaluator/formula_dispatch.rs)
   and [separate evaluator](../../../../finstack-quant/statements/src/evaluator/formula.rs),
   [bond-future rounding](../../../../finstack-quant/valuations/fixed-income/src/bond_future/conversion_factor.rs)
-  and [waterfall rounding](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall.rs).
+  and [waterfall rounding](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall.rs).
   Existing [Python statements DSL](../../../../finstack-quant-py/src/bindings/statements/dsl.rs)
   and [WASM statements API](../../../../finstack-quant-wasm/src/api/statements/mod.rs)
   expose shared-AST compilation, not this core scalar engine. [ADR 0009](../conventions/0009-missing-and-invalid-data.md)
@@ -309,8 +307,3 @@ The statements evaluator supplies separate period-aware behavior. Lazy condition
 
 This record chooses language behavior; it does not validate a financial equation,
 all transcendental accuracy, every raw-AST ingress or current statements parity.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

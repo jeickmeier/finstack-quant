@@ -44,7 +44,8 @@
           110.0
         ],
         "annualization_factor": 252.0,
-        "method": "parkinson"
+        "method": "parkinson",
+        "previous_close": null
       },
       "expected": {
         "annualized_variance": {
@@ -80,7 +81,8 @@
           110.0
         ],
         "annualization_factor": 252.0,
-        "method": "garman_klass"
+        "method": "garman_klass",
+        "previous_close": null
       },
       "expected": {
         "annualized_variance": {
@@ -116,7 +118,8 @@
           110.0
         ],
         "annualization_factor": 252.0,
-        "method": "rogers_satchell"
+        "method": "rogers_satchell",
+        "previous_close": null
       },
       "expected": {
         "annualized_variance": {

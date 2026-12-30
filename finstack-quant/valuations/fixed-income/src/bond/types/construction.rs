@@ -51,7 +51,7 @@ pub struct FloatingBondParams {
     pub maturity: Date,
     /// Coupon payment and reset frequency, e.g. `3M`.
     pub frequency: finstack_quant_core::dates::Tenor,
-    /// Accrual day count of the floating coupons, e.g. `act360`.
+    /// Accrual day count of the floating coupons, e.g. `act_360`.
     pub day_count: DayCount,
     /// Quote compounding of the z-spread, stated independently of
     /// `frequency` (O6); the regional convention does not supply it.

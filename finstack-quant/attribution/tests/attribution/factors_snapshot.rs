@@ -46,14 +46,12 @@ fn restoring_credit_curves_preserves_complete_canonical_index_dependencies() {
             .expect("correlation"),
     );
     let index = CreditIndexData::builder()
-        .num_constituents(1)
-        .recovery_rate(0.4)
         .index_credit_curve(Arc::clone(&index_hazard))
         .base_correlation_curve(Arc::clone(&correlation))
-        .issuer_curves(BTreeMap::from([(
-            "ISSUER".to_owned(),
-            Arc::clone(&issuer_hazard),
-        )]))
+        .equal_weighted(
+            BTreeMap::from([("ISSUER".to_owned(), Arc::clone(&issuer_hazard))]),
+            0.4,
+        )
         .build()
         .expect("index");
     let current = MarketContext::new()
@@ -95,7 +93,7 @@ fn restoring_credit_curves_preserves_complete_canonical_index_dependencies() {
             .expect("restored correlation"),
     ));
     assert!(Arc::ptr_eq(
-        &index.issuer_credit_curves().expect("issuer curves")["ISSUER"],
+        index.get_issuer_curve("ISSUER").unwrap(),
         &restored.get_hazard("ISSUER-HAZ").expect("restored issuer"),
     ));
     assert!((index.index_credit_curve().sp(5.0).expect("sp") - 0.9048374180359595).abs() < 1e-14);
@@ -155,6 +153,15 @@ fn create_test_hazard_curve(id: &str, base_date: Date) -> HazardCurve {
 
 fn create_test_inflation_curve(id: &str, _base_date: Date) -> InflationCurve {
     InflationCurve::builder(id)
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(_base_date)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)

@@ -648,11 +648,11 @@ def _correlation_cases() -> dict[str, Callable[[], Any]]:
             correlation.RecoverySpec.market_correlated(0.4, 0.25, 1.0).build().has_idiosyncratic_dispersion,
         ],
         "correlation.bernoulli": lambda: [
-            list(pair().joint_probabilities()),
-            pair().conditional_p2_given_x1(),
-            pair().conditional_p1_given_x2(),
-            list(pair().sample_from_uniform(0.5)),
-            pair().correlation,
+            list(pair().get_joint()),
+            pair().get_p2_given_x1(),
+            pair().get_p1_given_x2(),
+            list(pair().sample(0.5)),
+            pair().get_correlation(),
         ],
         "correlation.latent": lambda: [
             list(correlation.LatentFactorSpec.two_factor(0.2, 0.25, -0.3).build().correlation_matrix),
@@ -671,7 +671,7 @@ def _correlation_cases() -> dict[str, Callable[[], Any]]:
             ),
             list(correlation.LatentMultiFactor.uncorrelated(2, [0.2, 0.3]).correlation_matrix),
         ],
-        "correlation.cholesky_correlation": lambda: correlation.cholesky_correlation([1.0, 0.5, 0.5, 1.0], 2, 0.0),
+        "correlation.cholesky_psd": lambda: correlation.cholesky_psd([1.0, 0.5, 0.5, 1.0], 2, 0.0),
         "correlation.simulate_portfolio_loss": lambda: [
             loss(correlation.simulate_portfolio_loss(exposures(), config())),
             loss(

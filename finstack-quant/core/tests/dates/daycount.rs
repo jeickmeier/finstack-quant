@@ -9,7 +9,7 @@
 //! ## Actual-Based Conventions
 //! - Act/Act (ISDA)
 //! - Act/Act (ISMA) - frequency-dependent
-//! - Act/365L (ICMA Rule 251; not AFB)
+//! - Act/365L (ISDA A009 coupon-end-year rule)
 //! - Act/360
 //! - Act/365
 //!
@@ -816,9 +816,85 @@ fn actact_isda_applies_gregorian_century_leap_rule() {
     assert!((non_leap_century - 0.076_712_328_767_123_29).abs() < TOL);
 }
 
+#[test]
+fn one_one_equal_dates_are_zero_across_the_supported_range() {
+    // CORE-CONVENTIONS-001 grants one unit only for a nonempty interval.
+    // QuantLib grants one unit even on an empty interval.
+    for day in [
+        make_date(-9999, 1, 1),
+        make_date(0, 2, 29),
+        make_date(9999, 12, 31),
+    ] {
+        let ctx = DayCountContext::default();
+        assert_eq!(DayCount::OneOne.year_fraction(day, day, ctx).unwrap(), 0.0);
+        assert_eq!(
+            DayCount::OneOne
+                .signed_year_fraction(day, day, ctx)
+                .unwrap(),
+            0.0
+        );
+    }
+}
+
 // ACT/ACT AFB (QuantLib ActualActual::AFB / Actual/Actual Euro)
 
 const AFB_TOL: f64 = 1e-14;
+
+#[test]
+fn act_act_afb_outside_quantlib_date_limits() {
+    // Hand-counted proleptic Gregorian examples under CORE-CONVENTIONS-001 §3.
+    // The first interval has 19,998 anniversaries and 364/365 of a common year.
+    let cases = [
+        (
+            make_date(-9999, 1, 1),
+            make_date(9999, 12, 31),
+            19_998.997_260_273_973,
+        ),
+        // One day at either limit is 1/365.
+        (
+            make_date(-9999, 1, 1),
+            make_date(-9999, 1, 2),
+            0.002_739_726_027_397_260_3,
+        ),
+        (
+            make_date(9999, 12, 30),
+            make_date(9999, 12, 31),
+            0.002_739_726_027_397_260_3,
+        ),
+        // Year zero is divisible by 400 (2/366), whereas 1900 is common (1/365).
+        (
+            make_date(0, 2, 28),
+            make_date(0, 3, 1),
+            0.005_464_480_874_316_94,
+        ),
+        (
+            make_date(1900, 2, 28),
+            make_date(1900, 3, 1),
+            0.002_739_726_027_397_260_3,
+        ),
+        // The backward anchor lands on leap day, excluded from the one-day
+        // residual. The two fractions are therefore 4 + 1/365 and 1 + 1/365.
+        (
+            make_date(-400, 2, 28),
+            make_date(-396, 2, 28),
+            4.002_739_726_027_397,
+        ),
+        (
+            make_date(2400, 2, 28),
+            make_date(2401, 2, 28),
+            1.002_739_726_027_397_4,
+        ),
+    ];
+    for (start, end, expected) in cases {
+        let actual = DayCount::ActActAfb
+            .year_fraction(start, end, DayCountContext::default())
+            .unwrap();
+        assert!(
+            (actual - expected).abs() <= AFB_TOL,
+            "AFB {start}..{end}: expected {expected}, got {actual}"
+        );
+    }
+}
 
 #[test]
 fn act_act_afb_short_leap_february() {
@@ -923,6 +999,22 @@ fn actact_isma_full_coupon_period() {
 
     // Full semi-annual period = 0.5 year fraction (6 months / 12 months)
     assert!((yf - 0.5).abs() < TOL, "Expected 0.5, got {}", yf);
+}
+
+#[test]
+fn actact_isma_short_coupon_uses_the_nominal_period() {
+    // CORE-CONVENTIONS-002 short coupon. March 15 to July 15 spans 122
+    // of the 181 nominal days. Two coupons per year give 122/362.
+    let end = make_date(2025, 7, 15);
+    let actual = icma_with_period(
+        make_date(2025, 3, 15),
+        end,
+        Tenor::semi_annual(),
+        make_date(2025, 1, 15),
+        end,
+    )
+    .unwrap();
+    assert!((actual - 0.337_016_574_585_635_4).abs() < TOL);
 }
 
 #[test]

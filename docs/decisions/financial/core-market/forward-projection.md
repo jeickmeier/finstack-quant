@@ -1,8 +1,8 @@
 # CORE-MARKET-02: Index-specific projection factors and contractual forward rates
 
 - Decision status: **Accepted — complete revised factor-based package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths identified below; the accepted representation is not implemented.
-- Validation status: **Source/reference evidence and two independent architectural challenges reviewed; standalone exact-rational expression checks executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not certify production behavior or a domain-wide accuracy bound.
+- Implementation status: **Reviewed 2026-12-30**. Forward tests distinguish the projection clock from contractual accrual, including negative rates. Cashflow replay separately exercises overnight periods. [Implementation and checks](../../../../finstack-quant/core/tests/market_data/curves/forward.rs).
+- Validation status at the November audit: **Source/reference evidence and two independent architectural challenges reviewed; standalone exact-rational expression checks executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not certify production behavior or a domain-wide accuracy bound.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -46,9 +46,7 @@ than retaining it as a second mode. The observed runtime below is unchanged.
 
 ## Accepted decision: explicit index projection factors and contractual rates
 
-Accepted on **2026-11-08** after foundational re-review. Runtime, caller and
-host reconciliation and independent production qualification remain pending.
-The observed implementation below remains separate from the accepted contract.
+Accepted on **2026-11-08** after foundational re-review.
 
 1. **Use one projection-factor representation.** Retain `ForwardCurve` as a
    positive normalized auxiliary factor function P(t), with P(0)=1. Its pillars
@@ -212,8 +210,7 @@ The observed implementation below remains separate from the accepted contract.
     valuations, scenarios, Python/WASM parameters, schema, docs and parity in
     coherent slices. Removing mean and raw-rate callers requires
     the financial substitutions below, not mechanical renaming. Do not expose
-    partially reconciled source semantics as a working replacement. Production
-    implementation and independent financial qualification remain pending.
+    partially reconciled source semantics as a working replacement.
 
 ## Rationale and rejected alternatives
 
@@ -255,7 +252,7 @@ Identifier inference uppercases/trims and matches substrings. SOFR/FedFunds/EFFR
 
 Point-rate lookup may propagate NaN from no-extrapolation or nonfinite queries. Finite negative rates are allowed subject to the selected kernel and positive projection denominators. Supported explicit grids represent contractual reset dates more faithfully than a fixed numeric tenor; a discount-factor-native projection curve or adaptive knot-split integration would be different, unimplemented choices here.
 
-Owning code: [builder](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/builder.rs), [convention inference](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/conventions.rs), [projection/average kernels](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/curve.rs), [transforms](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/transform.rs), and [wire validation](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/wire.rs). Inspected [tests](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/tests.rs) independently multiply simple accrual factors, check off-grid contractual resets, verify decimal contractual growth across Act/360 and Act/365F, distinguish all three rates on a steep curve, and verify exact triangular shock area. These are formula/invariant evidence; no convergence study for the fixed Simpson grid was located. References: [multi-curve construction](../../../REFERENCES.md#ametrano-bianchetti-2013), [Numerical Recipes](../../../REFERENCES.md#press-numerical-recipes).
+Owning code: [builder](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/builder.rs), [convention inference](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/market_data/term_structures/forward_curve/conventions.rs), [projection/average kernels](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/curve.rs), [transforms](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/transform.rs), and [wire validation](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/wire.rs). Inspected [tests](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/tests.rs) independently multiply simple accrual factors, check off-grid contractual resets, verify decimal contractual growth across Act/360 and Act/365F, distinguish all three rates on a steep curve, and verify exact triangular shock area. These are formula/invariant evidence; no convergence study for the fixed Simpson grid was located. References: [multi-curve construction](../../../REFERENCES.md#ametrano-bianchetti-2013), [Numerical Recipes](../../../REFERENCES.md#press-numerical-recipes).
 
 ## Source/reference evidence and caller boundaries
 
@@ -267,11 +264,11 @@ The following are substantive reconciliation obligations:
 | [Cashflow rate helper](../../../../finstack-quant/cashflows/src/builder/rate_helpers.rs), [coupon contract](../../../../finstack-quant/cashflows/src/builder/specs/coupon.rs) and [pipeline](../../../../finstack-quant/cashflows/src/builder/pipeline.rs) | Raw point rate at reset, coupon-accrual rescaling and numeric-tenor compatibility checks | Resolve index identity and actual index period; preserve coupon accrual, stubs, reset timing and fixing eligibility separately. |
 | [Swap forward](../../../../finstack-quant/valuations/rates/src/forward_swap_rate.rs) and [IRS pricing](../../../../finstack-quant/valuations/rates/src/irs/pricer.rs) | Factor-implied coupon growth and raw fixing-date projection coexist | Use the same observation projector for the same contractual fixing; coupon boundaries need explicit contractual justification. |
 | [Structured-credit period helper](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/period_helpers.rs) | Curve tenor/reset lag plus weekends-only date inference | Supply the resolved index effective/maturity dates and alpha; remove curve metadata and calendar inference. |
-| [Overnight valuation](../../../../finstack-quant/valuations/core/src/instruments/pricing/overnight.rs), cashflow overnight helper | Forward-source arithmetic mean versus discount-source growth | Project resolved observations on the source-owned clock; preserve actual fixing/weighting/compounding rules. |
+| [Overnight valuation](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/core/src/instruments/pricing/overnight.rs), cashflow overnight helper | Forward-source arithmetic mean versus discount-source growth | Project resolved observations on the source-owned clock; preserve actual fixing/weighting/compounding rules. |
 | [Bond asset-swap annuity](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/annuity.rs) | Tiny numeric tenor selects an overnight whole-coupon mean | Use explicit index kind and leg contract; reconcile seasoned coupons' known/projected observation split. |
-| [Revolver path generator](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs), [cashflow engine](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine.rs) and [simulation utilities](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/utils.rs) | Raw forward nodes become rate paths; raw rates center simulated/additive changes | Keep factor values out of rate paths. Define the contractual index baseline, perturbation units and distinct OIS short-rate bridge at the model owner. |
+| [Revolver path generator](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs), [cashflow engine](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine.rs) and [simulation utilities](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/fixed-income/src/revolving_credit/utils.rs) | Raw forward nodes become rate paths; raw rates center simulated/additive changes | Keep factor values out of rate paths. Define the contractual index baseline, perturbation units and distinct OIS short-rate bridge at the model owner. |
 | [Term-fixing helper](../../../../finstack-quant/valuations/core/src/instruments/pricing/term_fixings.rs), [TARN](../../../../finstack-quant/valuations/exotics/src/exotics/tarn/pricer.rs) and [Snowball](../../../../finstack-quant/valuations/exotics/src/exotics/snowball/pricer.rs) | Raw fixing-date rates supply deterministic fixings and a basis over Hull–White term forwards | Project the actual index observation; reconcile the model term-forward period/alpha at its owner. An instantaneous projection derivative is not a term fixing. |
-| [Statement curve binding](../../../../finstack-quant/scenarios/src/adapters/statements.rs), [scenario bumps](../../../../finstack-quant/scenarios/src/adapters/curves.rs) and [recalibration overlays](../../../../finstack-quant/calibration/src/recalibration/rates.rs) | Numeric tenor and raw rates drive growth conversion and basis-point overlays | Resolve explicit index periods and output convention; record03 must define the shocked rate/quote quantity rather than add bp to factor nodes. |
+| [Statement curve binding](../../../../finstack-quant/scenarios/src/adapters/statements.rs), [scenario bumps](../../../../finstack-quant/scenarios/src/adapters/curves.rs) and [recalibration overlays](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/recalibration/rates.rs) | Numeric tenor and raw rates drive growth conversion and basis-point overlays | Resolve explicit index periods and output convention; record03 must define the shocked rate/quote quantity rather than add bp to factor nodes. |
 | [Python](../../../../finstack-quant-py/src/bindings/core/market_data/curves/forward.rs), [WASM](../../../../finstack-quant-wasm/src/api/core/market_forward.rs), [discount conversion](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/curve.rs) | Defaulted rate pillars, old queries and fixed-tenor resampling | Expose the canonical factor state and checked contractual operations; remove obsolete fields and behavior together. |
 
 The existing [RateIndexConventions](../../../../finstack-quant/valuations/core/src/market/conventions/defs.rs)
@@ -330,8 +327,3 @@ correctness, empirical accuracy or market fit. Required qualification includes:
   index baselines, OIS short-rate centering and rate-path units.
 - Rust/host error and behavioral parity, complete schema/state/association round
   trips, removed old fields/queries, and matching calibration/valuation contracts.
-
-## Follow-up tracking
-
-Pending decisions, implementation reconciliation and validation work are tracked in the
-[core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

@@ -773,8 +773,28 @@ test('nodeToPricingFlows negates an outflow magnitude once and requires every pe
 test('financialModelContentHash matches the Python/Rust hash', () => {
   assert.equal(
     statements.financialModelContentHash(MODEL),
-    'sha256:ed75ab489d251a906928f22f537f7d163ad91518482c650c6cfd27dd243e95d7'
+    'sha256:5d8f9b944f73668fc8590bceef25885b8181c55c1274ca4f77b83f0f313542af'
   );
+});
+
+test('canonical model identity preserves signed zero and exact integer text', () => {
+  const hash = statements.financialModelContentHash;
+  const model = JSON.parse(MODEL);
+  assert.equal(
+    hash({ ...model, meta: { n: -0 } }),
+    'sha256:4aa1c3f8acee0bddfea697b2b4b21278c924345200a73707bce4c67c5f1239ad'
+  );
+  assert.equal(
+    hash({ ...model, meta: { n: 0 } }),
+    'sha256:7c73a673e5eff651cf6456b1d09402b0dd838d2fd77d2358a7c4b58522992926'
+  );
+  const raw = (token) => `{"meta":{"n":${token}},${MODEL.slice(1)}`;
+  assert.equal(
+    hash(raw('18446744073709551615')),
+    'sha256:508d4da7631ed84501858058e26d9481efc58b315e74f3a93b81a303e3e4d3ab'
+  );
+  assert.throws(() => hash(raw('18446744073709551616')));
+  assert.throws(() => hash(raw('1,"n":2')));
 });
 
 test('monteCarloBreachProbability reads the serialized path table', () => {
@@ -921,7 +941,7 @@ test('calibration content hashes match the Python/Rust hashes', () => {
   const envelopeHash = calibration.calibrationEnvelopeContentHash(envelope);
   assert.equal(
     envelopeHash,
-    'sha256:2eb559861e2a42b3f82ecff8d40b494a4315728a310c814d98002fdbe3edc181'
+    'sha256:95469c265d65ba456ee189439e258700d7a8484611cf8f63de4835bee511ed61'
   );
   const bumped = JSON.parse(envelope);
   bumped.market_data[0].rate += 0.0001;

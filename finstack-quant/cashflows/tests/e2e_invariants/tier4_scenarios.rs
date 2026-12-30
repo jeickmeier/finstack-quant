@@ -1126,7 +1126,7 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
     let agg_scrambled = aggregate_by_period(&scrambled, &periods).expect("agg scrambled");
     assert_eq!(agg_sorted, agg_scrambled);
     let agg_tbl = agg_sorted.to_table().expect("agg table");
-    assert_eq!(agg_tbl.columns.len(), 3);
+    assert_eq!(agg_tbl.get_columns().len(), 3);
     // Independent 30/360 Decimal ledger. EUR repays 40,000 per quarter,
     // GBP capitalizes 2% per half-year, rounded half-even to 12 places with the
     // rest of the coupon in cash, and JPY pays its fee in January.
@@ -1187,7 +1187,7 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
         ("2030Q1", Currency::GBP, dec!(745737.76282032200888)),
         ("2030Q1", Currency::JPY, dec!(100950000)),
     ];
-    assert_eq!(agg_tbl.row_count, buckets.len());
+    assert_eq!(agg_tbl.get_row_count(), buckets.len());
     for (quarter, currency, amount) in buckets {
         assert_eq!(
             agg_sorted.get_amount(quarter.parse().expect("period id"), currency),
@@ -1269,7 +1269,7 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
         assert_eq!(single_sched.get_flows().len(), count);
         let ladder = single_sched.calendar_year_ladder().expect("native ladder");
         let ladder_tbl = calendar_year_ladder_table(&ladder).expect("ladder table");
-        assert_eq!(ladder_tbl.row_count, expected.len());
+        assert_eq!(ladder_tbl.get_row_count(), expected.len());
         assert_eq!(ladder.len(), expected.len());
         for (row, (year, principal, income)) in ladder.iter().zip(expected) {
             assert_eq!(row.year, year);

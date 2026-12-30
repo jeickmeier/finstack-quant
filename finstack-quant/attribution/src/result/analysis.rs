@@ -14,9 +14,7 @@ impl PnlAttribution {
     /// Share of total P&L, in percent, that an amount represents.
     ///
     /// Computes `amount / total_pnl × 100`, the per-factor percentage shown by
-    /// [`Self::explain`] and attribution reports. The zero test on
-    /// `total_pnl` uses the attribution's stored `RoundingContext`, the same
-    /// test as `meta.residual_pct`.
+    /// [`Self::explain`] and attribution reports. Exact cash zero makes the ratio undefined.
     ///
     /// # Arguments
     ///
@@ -27,7 +25,7 @@ impl PnlAttribution {
     /// # Returns
     ///
     /// Signed percentage points (`25.0` = 25% of total P&L), or `None` when
-    /// `total_pnl` is effectively zero and the share is undefined.
+    /// `total_pnl` is exactly zero and the share is undefined.
     ///
     /// # Examples
     ///
@@ -51,13 +49,11 @@ impl PnlAttribution {
     #[must_use]
     pub fn pct_of_total(&self, amount: f64) -> Option<f64> {
         let total = &self.total_pnl;
-        if self.meta.rounding.is_effectively_zero(
-            total.amount(),
-            finstack_quant_core::config::ZeroKind::Money(total.currency()),
-        ) {
+        if total.amount_decimal().is_zero() {
             None
         } else {
-            Some(amount / total.amount() * 100.0)
+            let pct = amount / total.amount() * 100.0;
+            pct.is_finite().then_some(pct)
         }
     }
 
@@ -72,7 +68,7 @@ impl PnlAttribution {
     /// # Returns
     ///
     /// Twelve records in field order; `pct_of_total` is `None` on every record
-    /// when `total_pnl` is effectively zero.
+    /// when `total_pnl` is exactly zero.
     ///
     /// # Examples
     ///
@@ -150,14 +146,9 @@ impl PnlAttribution {
         let abs_residual = self.residual.amount().abs();
         let abs_total = self.total_pnl.amount().abs();
 
-        // Tolerance is the larger of percentage-based or absolute. The
-        // "is total_pnl effectively zero?" gate uses the attribution's stored
-        // RoundingContext (MI4) rather than a hardcoded 1e-10 — keeps the
-        // semantic consistent with the rest of `PnlAttribution`'s zero checks.
-        let total_is_zero = self.meta.rounding.is_effectively_zero(
-            abs_total,
-            finstack_quant_core::config::ZeroKind::Money(self.total_pnl.currency()),
-        );
+        // Tolerance is the larger of percentage-based or absolute.
+        // Relative residual tolerance has no meaning at an exact zero denominator.
+        let total_is_zero = self.total_pnl.amount_decimal().is_zero();
         let tolerance = if total_is_zero {
             abs_tolerance
         } else {
@@ -195,20 +186,12 @@ impl PnlAttribution {
     ///   └─ Residual: -$1,570 (-1.2%)
     /// ```
     pub fn explain(&self, show_zeros: bool) -> String {
-        let rc = &self.meta.rounding;
-
         let fmt = |amount: &Money| -> String {
             let pct = self.pct_of_total(amount.amount()).unwrap_or(0.0);
             format!("{} ({:.1}%)", amount, pct)
         };
 
-        let show = |m: &Money| -> bool {
-            show_zeros
-                || !rc.is_effectively_zero(
-                    m.amount(),
-                    finstack_quant_core::config::ZeroKind::Money(m.currency()),
-                )
-        };
+        let show = |m: &Money| show_zeros || !m.amount_decimal().is_zero();
 
         let child = |label: &dyn std::fmt::Display, pnl: &Money| format!("  │   ├─ {label}: {pnl}");
         let mut carry_lines = Vec::new();

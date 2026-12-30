@@ -285,8 +285,8 @@ fn replay_budget(
     workers: usize,
     scenarios: usize,
 ) -> Result<usize> {
-    let steps = cfg.time_grid.num_steps();
-    let nodes = cfg.time_grid.times().len();
+    let steps = cfg.time_grid.get_num_steps();
+    let nodes = cfg.time_grid.get_times().len();
     let overflow = || invalid_input("finite-difference replay work or storage overflow");
     let shock_slots = steps.checked_mul(factors).ok_or_else(overflow)?;
     let uniform_bytes = if uniforms {
@@ -312,7 +312,7 @@ fn replay_budget(
         .and_then(|n| n.checked_add(uniform_bytes))
         .and_then(|n| n.checked_mul(workers))
         .and_then(|n| n.checked_add(correlation_bytes))
-        .and_then(|n| n.checked_add(size_of_val(cfg.time_grid.times())))
+        .and_then(|n| n.checked_add(size_of_val(cfg.time_grid.get_times())))
         .and_then(|n| n.checked_add(CHUNKS_PER_BATCH * size_of::<Result<ChunkStats>>()))
         .ok_or_else(overflow)?;
     let paths = check_pricing_work(
@@ -361,8 +361,8 @@ where
     let cfg = engine.config();
     let process = inputs.process;
     let payoff = inputs.payoff;
-    let times = cfg.time_grid.times();
-    let dts = cfg.time_grid.dts();
+    let times = cfg.time_grid.get_times();
+    let dts = cfg.time_grid.get_dts();
     let nf = process.num_factors();
     let scenarios = unit.scenarios();
     let rng = PhiloxRng::new(inputs.seed);

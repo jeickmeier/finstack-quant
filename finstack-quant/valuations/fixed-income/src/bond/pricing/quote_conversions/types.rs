@@ -1,3 +1,4 @@
+use finstack_quant_core::Result;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};
@@ -61,16 +62,18 @@ impl BondQuoteSet {
     /// `clean_price_currency`, `clean_price_pct` and `dirty_price_currency` are
     /// float columns; every optional quote is a nullable float column holding
     /// null where the quote does not apply. Units are the fields'.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names or row counts are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
         let float =
             |name: &str, value: f64| TableColumn::new(name, TableColumnData::Float64(vec![value]));
         let nullable = |name: &str, value: Option<f64>| {
             TableColumn::new(name, TableColumnData::NullableFloat64(vec![value]))
         };
-        TableEnvelope {
-            row_count: 1,
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 float("clean_price_currency", self.clean_price_currency),
                 float("clean_price_pct", self.clean_price_pct),
                 float("dirty_price_currency", self.dirty_price_currency),
@@ -85,8 +88,8 @@ impl BondQuoteSet {
                 nullable("japanese_simple_yield", self.japanese_simple_yield),
                 nullable("moosmuller_ytm", self.moosmuller_ytm),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

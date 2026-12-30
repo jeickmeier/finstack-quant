@@ -408,8 +408,8 @@ fn diagnostics_table_preserves_period_order_and_first_matching_interest() {
         (d(2030, 1, 1), usd(888.0)),
     ];
     let table = diagnostics.to_table().expect("table");
-    assert_eq!(table.row_count, 4);
-    assert_eq!(table.columns.len(), 19);
+    assert_eq!(table.get_row_count(), 4);
+    assert_eq!(table.get_columns().len(), 19);
     assert_eq!(
         table.column("date").expect("date").data,
         TableColumnData::String(vec![
@@ -468,10 +468,10 @@ fn empty_diagnostics_table_retains_column_order_and_dtypes() {
         .reserve_interest_paid
         .push((d(2024, 1, 1), usd(99.0)));
     let table = diagnostics.to_table().expect("empty table");
-    assert_eq!(table.row_count, 0);
+    assert_eq!(table.get_row_count(), 0);
     assert_eq!(
         table
-            .columns
+            .get_columns()
             .iter()
             .map(|column| column.name.as_str())
             .collect::<Vec<_>>(),
@@ -497,8 +497,11 @@ fn empty_diagnostics_table_retains_column_order_and_dtypes() {
             "excess_spread",
         ]
     );
-    assert_eq!(table.columns[0].data, TableColumnData::String(Vec::new()));
-    for column in &table.columns[1..] {
+    assert_eq!(
+        table.get_columns()[0].data,
+        TableColumnData::String(Vec::new())
+    );
+    for column in &table.get_columns()[1..] {
         let expected = if ["wac", "weighted_avg_spread_bp", "warf"].contains(&column.name.as_str())
         {
             TableColumnData::NullableFloat64(Vec::new())

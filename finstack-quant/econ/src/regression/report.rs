@@ -143,7 +143,7 @@ pub(super) fn correlations(fit: &LinearFit) -> Result<Vec<f64>> {
     let correlation = normalized_covariance(&cov.concat(), k)?;
     for (i, row) in cov.iter().enumerate() {
         let se = row[i].sqrt();
-        // Core publishes schema examples to 12 significant digits. Rounding
+        // For input data reported to 12 significant digits, rounding
         // the SE and variance independently can contribute relative errors
         // up to 5e-12 and 2.5e-12 respectively after the square root.
         // Always compute predictions from the checked covariance itself.

@@ -81,6 +81,49 @@
         "seniority": "senior",
         "currency": "USD",
         "hazard_calibration": {
+          "execution": {
+            "fit": {
+              "producer": "finstack-quant-calibration/0.11.0",
+              "output": {
+                "id": "HZ",
+                "base": "2025-01-01",
+                "day_count": "act_360",
+                "recovery_rate": 0.4,
+                "knot_points": [
+                  [
+                    0.9805555555555555,
+                    0.009912660019891842
+                  ]
+                ],
+                "issuer": "HZ",
+                "seniority": "senior",
+                "currency": "USD"
+              },
+              "dependencies": {
+                "USD-OIS": {
+                  "id": "USD-OIS",
+                  "base": "2025-01-01",
+                  "day_count": "act_365f",
+                  "knot_points": [
+                    [
+                      0.0,
+                      1.0
+                    ],
+                    [
+                      40.0,
+                      1.0
+                    ]
+                  ],
+                  "interp_style": "log_linear",
+                  "extrapolation": "extend"
+                }
+              },
+              "residuals_per_unit": {
+                "HZ-CDS-1Y": 5.204170427930421e-18
+              },
+              "accepted": true
+            }
+          },
           "hazard_params": {
             "base_date": "2025-01-01",
             "currency": "USD",
@@ -225,13 +268,13 @@
     "credit_indices": [
       {
         "id": "INDEX",
-        "num_constituents": 125,
-        "recovery_rate": 0.4,
         "index_credit_curve_id": "HZ",
         "base_correlation_curve_id": "BC",
-        "issuer_credit_curve_ids": null,
-        "issuer_recovery_rates": null,
-        "issuer_weights": null
+        "composition": {
+          "mode": "homogeneous",
+          "num_constituents": 125,
+          "recovery_rate": 0.4
+        }
       }
     ],
     "fx_delta_vol_surfaces": [],

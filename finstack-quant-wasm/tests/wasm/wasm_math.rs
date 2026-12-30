@@ -197,10 +197,12 @@ fn symmetric_eigen_returns_values_and_flat_vectors() {
     let result = symmetric_eigen(
         JsValue::from([2.0, 0.0, 0.0, 5.0].to_vec()),
         JsValue::from(2),
+        JsValue::from(f64::EPSILON),
+        JsValue::from(1000),
     )
     .unwrap();
     let values = js_sys::Float64Array::from(result.get(0)).to_vec();
-    // Eigenvalue order is unspecified. Both diagonal entries must occur.
+    // Eigenvalues are ascending.
     assert_eq!(values.len(), 2);
     for expected in [2.0, 5.0] {
         assert!(values.iter().any(|value| (value - expected).abs() < 1e-12));

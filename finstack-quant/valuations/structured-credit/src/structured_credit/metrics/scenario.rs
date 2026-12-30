@@ -72,8 +72,11 @@ impl ScenarioTable {
     ///
     /// Every column remains present when the grid has no cells. Nonfinite
     /// values in manually constructed cells are represented as null.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names or row counts are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
         let values = |field: fn(&ScenarioCell) -> f64| {
             self.cells
                 .iter()
@@ -81,9 +84,8 @@ impl ScenarioTable {
                 .map(|value| value.is_finite().then_some(value))
                 .collect()
         };
-        TableEnvelope {
-            row_count: self.cells.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "tranche_id",
                     TableColumnData::NullableString(vec![
@@ -116,8 +118,8 @@ impl ScenarioTable {
                     TableColumnData::NullableFloat64(values(|cell| cell.writedown)),
                 ),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

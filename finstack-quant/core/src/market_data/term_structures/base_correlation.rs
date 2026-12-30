@@ -70,22 +70,24 @@
 use crate::InputError;
 use crate::Result;
 use crate::market_data::bumps::{BumpMode, BumpSpec, BumpUnits, Bumpable};
-use crate::math::interp::{ExtrapolationPolicy, Interp, InterpStyle};
+use crate::math::interp::{ExtrapolationPolicy, InterpStyle, Interpolator};
 use crate::types::{CurveId, TrancheStrike};
 
 /// Shape diagnostics for a base correlation curve.
 ///
-/// Reports decreases in quoted correlation and warnings near its boundaries.
+/// Reports each literal decrease in quoted correlation and endpoint presence.
 /// A monotonic correlation curve can still imply negative tranche expected
 /// losses. This report does not establish absence of financial arbitrage.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CorrelationShapeReport {
-    /// Whether correlations are non-decreasing within a tolerance of `1e-9`.
+    /// Whether each correlation is at least as high as its predecessor.
     pub is_monotonic: bool,
-    /// Adjacent knots whose correlations decrease beyond the tolerance.
+    /// Every adjacent pair whose correlation decreases.
     pub violations: Vec<CorrelationShapeViolation>,
-    /// Non-fatal warnings for correlations near zero or one.
-    pub warnings: Vec<String>,
+    /// Whether the source includes an exact zero correlation.
+    pub has_zero: bool,
+    /// Whether the source includes an exact unit correlation.
+    pub has_one: bool,
     /// Largest decrease in decimal correlation units, or zero when none exists.
     pub max_violation_magnitude: f64,
 }
@@ -167,7 +169,7 @@ pub struct BaseCorrelationCurve {
     /// Base correlation values corresponding to each detachment point
     correlations: Vec<f64>,
     /// Interpolator for base correlations
-    interp: Option<Interp>,
+    interp: Option<Interpolator>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -352,7 +354,7 @@ impl BaseCorrelationCurve {
             .build()
     }
 
-    /// Diagnose monotonicity and boundary proximity of the quoted correlations.
+    /// Report literal monotonicity and endpoint presence among quoted correlations.
     ///
     /// This checks only curve shape. Even a non-decreasing curve can imply
     /// negative tranche expected losses under its portfolio model; pricing and
@@ -367,24 +369,18 @@ impl BaseCorrelationCurve {
     ///     .knots([(3.0, 0.25), (7.0, 0.45), (10.0, 0.60)])
     ///     .build()
     ///     .expect("Valid curve");
-    /// assert!(curve.validate_shape().is_monotonic);
+    /// assert!(curve.get_shape_report().is_monotonic);
     /// ```
     #[must_use = "correlation shape diagnostics should be inspected"]
-    pub fn validate_shape(&self) -> CorrelationShapeReport {
+    pub fn get_shape_report(&self) -> CorrelationShapeReport {
         let mut violations = Vec::new();
-        let mut warnings = Vec::new();
         for (i, (&det, &corr)) in self
             .detachment_points
             .iter()
             .zip(&self.correlations)
             .enumerate()
         {
-            if !(0.02..=0.98).contains(&corr) {
-                warnings.push(format!(
-                    "Correlation {corr:.4} at K={det:.1}% is near a boundary; the pricing model must support its limiting case"
-                ));
-            }
-            if i > 0 && corr < self.correlations[i - 1] - 1e-9 {
+            if i > 0 && corr < self.correlations[i - 1] {
                 violations.push(CorrelationShapeViolation {
                     k1: self.detachment_points[i - 1],
                     corr1: self.correlations[i - 1],
@@ -397,7 +393,8 @@ impl BaseCorrelationCurve {
             is_monotonic: violations.is_empty(),
             max_violation_magnitude: violations.iter().map(|v| v.magnitude()).fold(0.0, f64::max),
             violations,
-            warnings,
+            has_zero: self.correlations.contains(&0.0),
+            has_one: self.correlations.contains(&1.0),
         }
     }
 }
@@ -438,7 +435,7 @@ impl BaseCorrelationCurveBuilder {
     ///
     /// Enforces finite detachments in `[0, 100]`, unique knots, and finite
     /// correlations in `[0, 1]`. Decreasing correlations are supported for market
-    /// quotes and stress scenarios; use [`BaseCorrelationCurve::validate_shape`]
+    /// quotes and stress scenarios; use [`BaseCorrelationCurve::get_shape_report`]
     /// for a separate shape diagnostic.
     ///
     /// # Errors
@@ -466,7 +463,8 @@ impl BaseCorrelationCurveBuilder {
         let interp = if kvec.len() == 1 {
             None
         } else {
-            Some(InterpStyle::Linear.build_enum(
+            Some(Interpolator::new(
+                InterpStyle::Linear,
                 kvec.clone().into_boxed_slice(),
                 cvec.clone().into_boxed_slice(),
                 ExtrapolationPolicy::Flat,

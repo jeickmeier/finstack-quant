@@ -149,7 +149,7 @@ fn realized(
     end: usize,
 ) -> Result<MidasRelease> {
     let value = if let Some(prices) = closes {
-        realized_variance(&prices[start..=end], Some((end - start) as f64))?.ok_or_else(invalid)?
+        realized_variance(&prices[start..=end], (end - start) as f64)?.ok_or_else(invalid)?
     } else {
         neumaier_sum(spec.returns[start..end].iter().map(|v| v * v))?
     };

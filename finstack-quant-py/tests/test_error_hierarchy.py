@@ -71,13 +71,6 @@ def _result_json() -> str:
         "meta": {
             "numeric_mode": "f64",
             "fx_policy_applied": "cashflow_date",
-            "rounding": {
-                "mode": "bankers",
-                "ingest_scale_by_currency": {},
-                "output_scale_by_currency": {},
-                "tolerances": {"generic_epsilon": 1e-10},
-                "version": 1,
-            },
         },
     })
 
@@ -253,9 +246,12 @@ class TestRealFailuresRaiseTheMappedClass:
             Portfolio.from_materialization(bundle)
         # The structured report is the reason this class exists at all.
         report = excinfo.value.report
-        assert len(report) == 1
-        assert report[0]["severity"] == "error"
-        assert "finstack_quant.portfolio_materialization/99" in report[0]["message"]
+        assert report["has_errors"] is True
+        assert report["truncated"] is False
+        assert report["max_diagnostics"] == 256
+        assert len(report["diagnostics"]) == 1
+        assert report["diagnostics"][0]["severity"] == "error"
+        assert "finstack_quant.portfolio_materialization/99" in report["diagnostics"][0]["message"]
 
     def test_contract_failure_is_still_caught_by_value_error(self) -> None:
         """The contract family stayed inside ``ValueError`` too."""
@@ -372,4 +368,4 @@ class TestResultAccessors:
         result = PortfolioResult.from_json(_result_json())
         rebuilt = PortfolioResult(result.valuation)
         assert rebuilt.valuation.total_value == pytest.approx(result.valuation.total_value)
-        assert "rounding" in rebuilt.meta
+        assert "rounding_applied" not in rebuilt.meta

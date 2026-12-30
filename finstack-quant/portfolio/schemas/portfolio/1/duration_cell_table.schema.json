@@ -68,14 +68,14 @@
           "upper": 3.0
         },
         {
-          "base_return": 0.00566666666667,
+          "base_return": 0.005666666666666666,
           "label": "3.0-4.0",
           "lower": 3.0,
           "observed": false,
           "upper": 4.0
         },
         {
-          "base_return": 0.00733333333333,
+          "base_return": 0.007333333333333332,
           "label": "4.0-5.0",
           "lower": 4.0,
           "observed": false,
@@ -89,7 +89,7 @@
           "upper": 6.0
         },
         {
-          "base_return": 0.0105,
+          "base_return": 0.010499999999999999,
           "label": "6.0-7.0",
           "lower": 6.0,
           "observed": false,

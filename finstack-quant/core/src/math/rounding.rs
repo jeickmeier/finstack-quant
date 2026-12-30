@@ -1,11 +1,4 @@
-//! Numerical tolerances, rounding, and clamping helpers.
-
-/// Tolerance for checking if a value is effectively zero.
-///
-/// Used across the workspace for near-zero guards, safe division, and approximate
-/// equality comparisons. Value: 1e-10 (well above f64 machine epsilon ~2.2e-16
-/// but small enough to catch actual zeros vs meaningful small values).
-pub const ZERO_TOLERANCE: f64 = 1e-10;
+//! Rounding and clamping helpers.
 
 /// Quantize a finite binary64 number to decimal places, rounding ties away from zero.
 /// The decimal target is converted once to the nearest binary64 value.

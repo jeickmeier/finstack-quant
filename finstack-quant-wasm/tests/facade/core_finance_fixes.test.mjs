@@ -305,6 +305,17 @@ test('core stepwise audit 2026-12 regressions hold across WASM facade', () => {
   }
 });
 
+test('shifted variance and the exact R7 rank survive host conversion', () => {
+  // Two units separate the observations. The binary64 approximation to
+  // one third gives an exact R7 rank of 1 - 2^-54 for four observations.
+  assert.equal(core.variance([1e16, 10_000_000_000_000_002]), 2);
+  assert.equal(core.quantile([-9_007_199_254_740_992, 0, 1, 2], 0.3333333333333333), -0.5);
+  assert.throws(
+    () => core.variance([0, 1e-200]),
+    (error) => error.kind === 'computation'
+  );
+});
+
 test('covariance survives cancellation and price midpoints use stable ratios', () => {
   const x = [18_014_398_509_481_984, 0, 1],
     y = [0, 1, -1];
@@ -437,10 +448,7 @@ test('hazard and tolerance inputs distinguish booleans from numbers', () => {
   }
   for (const flag of [false, true]) {
     assert.throws(() => core.HazardCurve.flat('H', base, flag, 0.4, 'act_365f'), TypeError);
-    assert.throws(() => core.toleranceConfigNew(flag), TypeError);
   }
-  for (const epsilon of [1, 1e-8])
-    assert.equal(core.toleranceConfigNew(epsilon).generic_epsilon, epsilon);
 });
 
 test('zero-rate knots reject booleans', () => {

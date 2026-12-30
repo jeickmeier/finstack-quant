@@ -603,8 +603,11 @@ void features.neutralizeAndZscore;
 
 // Native output retains generated nested shapes and stricter emitted-field presence.
 declare const valuation: ValuationResult;
-const roundingMode: import('../../types/generated/index.js').valuations.ValuationResult['meta']['rounding']['mode'] =
-  valuation.meta.rounding.mode;
+const roundingMode:
+  | NonNullable<
+      import('../../types/generated/index.js').valuations.ValuationResult['meta']['rounding_applied']
+    >['mode']
+  | undefined = valuation.meta.rounding_applied?.mode;
 const valuationExplanation:
   import('../../types/generated/index.js').valuations.ExplanationTrace | undefined =
   valuation.explanation;
@@ -729,7 +732,13 @@ typedMarket
 const cpiSnapshot = new core.InflationIndex(
   'US-CPI',
   [{ reference_month: '2025-01-01', value: 300, available_on: '2025-02-12' }],
-  'USD',
+  {
+    series_id: 'US-CPI-U',
+    reference_base: 'fixture=100',
+    seasonally_adjusted: false,
+    currency: 'USD',
+    selection: 'first',
+  },
   '2025-03-01'
 );
 cpiSnapshot.getObservation('2025-01-01').value satisfies number;

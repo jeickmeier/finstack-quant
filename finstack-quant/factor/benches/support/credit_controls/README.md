@@ -30,7 +30,7 @@ square roots use Python Decimal at 90 significant digits, round-half-even,
 with binary64 inputs imported exactly. Stored numeric targets were rounded
 to binary64 once at publication. Each calendar and request digest was
 independently calculated with Python hashlib on compact, sorted JSON
-prefixed by the canonical version bytes `finstack-canon/c1\0`. The two
+prefixed by the canonical version bytes `finstack-canon/c2\0`. The two
 payloads are the frequency and full date grid, and the complete
 configuration and original decimal inputs, each as a two-element array.
 

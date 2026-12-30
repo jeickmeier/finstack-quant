@@ -33,8 +33,10 @@ def test_credit_allocation_reports_the_binding_limit_and_cash_benchmark() -> Non
     spec = _credit_book()
     result = portfolio.credit_allocation(spec)
     assert spec == _credit_book()
-    assert json.loads(portfolio.schema.validate("credit_allocation_spec.schema.json", json.dumps(spec))) == []
-    assert json.loads(portfolio.schema.validate("credit_allocation.schema.json", result.to_json())) == []
+    assert not json.loads(portfolio.schema.validate("credit_allocation_spec.schema.json", json.dumps(spec)))[
+        "has_errors"
+    ]
+    assert not json.loads(portfolio.schema.validate("credit_allocation.schema.json", result.to_json()))["has_errors"]
     assert (result.action, result.position_id) == ("buy", "B")
     assert result.amount == pytest.approx(1_500_000)
     assert result.incremental_return == pytest.approx(73_500)
@@ -98,7 +100,7 @@ def test_credit_policies_compare_the_ticket_with_simple_rules() -> None:
     incumbent = {"B": 3_000_000}
     spec = {"allocation": _credit_book(), "incumbent": incumbent, "realized": {"A": 0.07, "B": -0.4}}
     result = portfolio.credit_policies(MappingProxyType(spec))
-    assert json.loads(portfolio.schema.validate("credit_policies.schema.json", json.dumps(result))) == []
+    assert not json.loads(portfolio.schema.validate("credit_policies.schema.json", json.dumps(result)))["has_errors"]
     rows = {row["policy"]: row for row in result["policies"]}
     assert list(rows) == ["no_trade", "equal", "incumbent", "recommended"]
     ticket = portfolio.credit_allocation(_credit_book())
@@ -378,7 +380,7 @@ def test_allocation_wire_and_replay_match_independent_cases(name: str) -> None:
     case = _CASES[name]
     result = allocate_weights(case["request"])
     payload = result.to_json()
-    assert json.loads(portfolio.schema.validate("weight_allocation_result.schema.json", payload)) == []
+    assert not json.loads(portfolio.schema.validate("weight_allocation_result.schema.json", payload))["has_errors"]
     for actual in (result, portfolio.WeightAllocationResult.from_json(payload)):
         assert json.loads(actual.source.to_json()) == case["request"]
         assert [a["weight"] for a in actual.allocations] == pytest.approx(
@@ -416,7 +418,9 @@ def test_allocation_restoration_rejects_missing_or_inconsistent_source_and_outpu
 
     omitted = json.loads(inverse)
     del omitted["source"]
-    assert json.loads(portfolio.schema.validate("weight_allocation_result.schema.json", json.dumps(omitted)))
+    assert json.loads(portfolio.schema.validate("weight_allocation_result.schema.json", json.dumps(omitted)))[
+        "has_errors"
+    ]
     with pytest.raises(ValueError, match="source"):
         portfolio.WeightAllocationResult.from_json(json.dumps(omitted))
 

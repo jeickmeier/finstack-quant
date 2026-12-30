@@ -8,7 +8,7 @@
 //! - [`Pcg64Rng`]: Deterministic PCG64 generator
 //! - [`box_muller`]: Normal variate generation from uniform samples
 //! - [`SobolRng`]: Sobol low-discrepancy sequence with optional prefix hash scrambling
-//! - [`poisson_inverse_cdf`]: Poisson sampling utilities
+//! - [`poisson_quantile`]: Poisson sampling utilities
 //!
 //! # Quick Start
 //!
@@ -65,5 +65,5 @@ mod sobol;
 mod tests;
 
 pub use pcg::{Pcg64IndexSampler, Pcg64Rng, box_muller, path_stream};
-pub use poisson::poisson_inverse_cdf;
+pub use poisson::poisson_quantile;
 pub use sobol::{MAX_SOBOL_DIMENSION, SOBOL_PERIOD, SobolRng};

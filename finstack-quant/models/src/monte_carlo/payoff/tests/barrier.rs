@@ -102,33 +102,68 @@ fn observation_order_and_rebate_cash_are_preserved_on_reset() -> Result<()> {
     payoff.on_event(&mut PathState::new(0, 0.0))?;
     assert!(
         payoff
-            .on_event(&mut create_path_state(2, grid.time(2), 90.0, 0.0))
+            .on_event(&mut create_path_state(
+                2,
+                grid.get_time(2).unwrap(),
+                90.0,
+                0.0
+            ))
             .is_err()
     );
     assert!(
         payoff
-            .on_event(&mut create_path_state(1, grid.time(1).next_up(), 90.0, 0.0))
+            .on_event(&mut create_path_state(
+                1,
+                grid.get_time(1).unwrap().next_up(),
+                90.0,
+                0.0
+            ))
             .is_err()
     );
     assert!(
         payoff
-            .on_event(&mut create_path_state(1, grid.time(1), 90.0, 0.5))
+            .on_event(&mut create_path_state(
+                1,
+                grid.get_time(1).unwrap(),
+                90.0,
+                0.5
+            ))
             .is_err()
     );
-    payoff.on_event(&mut create_path_state(1, grid.time(1), 100.0, 0.0))?;
+    payoff.on_event(&mut create_path_state(
+        1,
+        grid.get_time(1).unwrap(),
+        100.0,
+        0.0,
+    ))?;
     assert!(
         payoff
-            .on_event(&mut create_path_state(1, grid.time(1), 90.0, 0.0))
+            .on_event(&mut create_path_state(
+                1,
+                grid.get_time(1).unwrap(),
+                90.0,
+                0.0
+            ))
             .is_err()
     );
     assert!(payoff.on_event(&mut PathState::new(3, 1.0)).is_err());
-    payoff.on_event(&mut create_path_state(2, grid.time(2), 90.0, 0.0))?;
+    payoff.on_event(&mut create_path_state(
+        2,
+        grid.get_time(2).unwrap(),
+        90.0,
+        0.0,
+    ))?;
     assert!(payoff.value_amount(Currency::USD).is_err());
     payoff.on_event(&mut PathState::new(3, 1.0))?;
     assert_eq!(payoff.value(Currency::USD)?, rebate);
     payoff.reset();
     for step in 1..=3 {
-        payoff.on_event(&mut create_path_state(step, grid.time(step), 90.0, 0.0))?;
+        payoff.on_event(&mut create_path_state(
+            step,
+            grid.get_time(step).unwrap(),
+            90.0,
+            0.0,
+        ))?;
     }
     assert_eq!(payoff.value_amount(Currency::USD)?, 400.0);
     Ok(())
@@ -271,7 +306,12 @@ fn test_rebate_at_hit_grows_forward_from_hit_time() {
     for step in 1..=10usize {
         let spot = if step >= 4 { 125.0 } else { 100.0 };
         payoff
-            .on_event(&mut create_path_state(step, grid.time(step), spot, 0.0))
+            .on_event(&mut create_path_state(
+                step,
+                grid.get_time(step).unwrap(),
+                spot,
+                0.0,
+            ))
             .expect("valid payoff event");
     }
 

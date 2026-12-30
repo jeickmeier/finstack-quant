@@ -2,7 +2,7 @@
 
 **Decision status:** Accepted 2026-11-17 for typed Arrow export and preservation of missing and nonfinite results.
 
-**Implementation status:** Direct Arrow conversion and nonnullable Float64 JSON implement the accepted mapping. Nullable Float64 JSON reconciliation remains pending.
+**Implementation status:** Both Float64 JSON variants preserve nonfinite values. Direct Arrow conversion retains the validity bitmap.
 
 **Validation status:** Both Arrow batch unit tests and the core nonnullable Float64 nonfinite round-trip regression passed on 2026-11-17. Nullable Float64 JSON behavior was reviewed in source. Payload edge cases and host fidelity remain to be qualified.
 
@@ -34,7 +34,7 @@ The envelope has no Date, Timestamp, Duration, Decimal, Binary, list, struct, ca
 
 Float64 columns do not acquire Decimal precision from a currency label. The inspected portfolio producer calls `Money::amount()` before constructing its floating column; this adapter cannot recover precision already lost upstream. Contractual amount fidelity and rounding must be qualified at that producer boundary under ADR 0020. Similarly, metadata such as `unit`, `currency` or `scale` is copied, not enforced.
 
-Direct export builds Arrow arrays from typed values. For canonical envelope JSON, the nonnullable `Float64` variant already uses the core nonfinite sequence adapter and round-trips all three sentinel spellings. `NullableFloat64` still uses ordinary serde for `Vec<Option<f64>>`. The pinned serde_json 1.0.151 serializer emits `null` for those present nonfinite floats, so restoring the JSON yields `None`. Applying the accepted core sentinel contract to nullable columns resolves this remaining loss of information. [Core column types and tests](../../../../finstack-quant/core/src/table.rs) · [Pinned serializer source](https://docs.rs/serde_json/1.0.151/src/serde_json/ser.rs.html#168-180).
+Direct export builds Arrow arrays from typed values. The [JSON adapters](../../../../finstack-quant/core/src/table.rs) encode present NaN and infinities as sentinel strings and reserve null for missing values in nullable columns.
 
 ## Alternatives, limitations and failures
 
@@ -49,9 +49,9 @@ Supported primitive values have no adapter range check beyond their Rust type; n
 - **Implementation:** [adapter `column_to_arrow`, lines 75–124](../../../../finstack-quant/arrow-interchange/src/lib.rs), [core variants and serde attributes, lines 236–271](../../../../finstack-quant/core/src/table.rs), [statement producer](../../../../finstack-quant/statements/src/evaluator/export.rs), and [portfolio producer](../../../../finstack-quant/portfolio/src/dataframe/valuation.rs). These establish transformation and responsibility boundaries.
 - **Local test evidence:** `to_record_batch_maps_types_nullability_and_metadata` in [adapter tests](../../../../finstack-quant/arrow-interchange/src/lib.rs) constructs all nine variants and asserts their types/nullability, but only checks null counts for the nullable string and Float64 columns. It does not assert all array values or integer extrema.
 - **Host evidence:** [Python tests](../../../../finstack-quant-py/tests/test_arrow_interchange.py) compare ordinary finite statement values between Arrow and pandas/Polars and check scalar-null columns. These comparisons share producer data; they are not independent financial reference values or exhaustive transport qualification.
-- **Step verdict:** Enum dispatch and copying match the direct export contract by inspection. Nullable envelope JSON still collapses present nonfinite values and missing values into the same representation.
+- **Step verdict:** Enum dispatch and copying match the direct export contract by inspection. The 2026-12-30 core tests distinguish missing values from all three nonfinite sentinels.
 
 ## Follow-up tracking
 
-Nullable JSON reconciliation and transport qualification are tracked in the
+Further transport qualification is tracked in the
 [Arrow-interchange follow-ups](../FOLLOW_UPS.md#arrow-interchange).

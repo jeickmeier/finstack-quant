@@ -1,8 +1,8 @@
 # CORE-NUMERICS-21: Checked piecewise coefficients and exponential variance integration
 
 - Decision status: **Accepted — complete piecewise-coefficient package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded rational/Decimal references and read-only partition/arithmetic/caller reviews were completed on 2026-11-08; these do not certify production range/accuracy or an OU/Hull–White financial model.
+- Implementation status: **Reviewed 2026-12-30**. Signed damping and extreme coefficient scales exercise the analytic integral and output range checks. [Implementation and checks](../../../../finstack-quant/core/src/math/piecewise.rs).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent bounded rational/Decimal references and read-only partition/arithmetic/caller reviews were completed on 2026-11-08; these do not certify production range/accuracy or an OU/Hull–White financial model.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -11,9 +11,7 @@
 
 ## Accepted decision: checked piecewise coefficients and exponential integration
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller/host/schema reconciliation and independent numerical/financial qualification
-remain pending; observed behavior is retained below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Keep the coefficient curve and variance kernel explicit.** The curve stores
    finite nonnegative coefficients on a model-year axis. The sole integral is
@@ -237,8 +235,3 @@ Analytic step integration avoids quadrature error for the chosen step model. Smo
 
 Analytic step integration does not qualify a calibrated volatility model,
 all floating-point extremes or a financial variance/price/Greek error budget.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

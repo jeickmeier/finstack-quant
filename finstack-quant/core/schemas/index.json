@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/config/1/finstack_config.schema.json",
-      "bytes": 6766,
+      "bytes": 4796,
       "kind": "input",
       "path": "schemas/config/1/finstack_config.schema.json",
       "summary": "Rounding policy, numerical tolerance and versioned extension sections supplied to a calculation.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/dates/1/period_plan.schema.json",
-      "bytes": 3668,
+      "bytes": 4044,
       "kind": "output",
       "path": "schemas/dates/1/period_plan.schema.json",
       "summary": "Ordered reporting periods with their calendar bounds and actual/forecast flags.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/dates/1/schedule.schema.json",
-      "bytes": 1852,
+      "bytes": 2106,
       "kind": "output",
       "path": "schemas/dates/1/schedule.schema.json",
       "summary": "Generated accrual, payment and fixing dates with any construction warnings.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/dates/1/schedule_spec.schema.json",
-      "bytes": 11217,
+      "bytes": 11471,
       "kind": "input",
       "path": "schemas/dates/1/schedule_spec.schema.json",
       "summary": "Persisted inputs of a date schedule: range, frequency, stub, adjustment and lags.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
-      "bytes": 155606,
+      "bytes": 160165,
       "kind": "input",
       "path": "schemas/market_data/1/market_context_state.schema.json",
       "summary": "Curves, surfaces, prices, series and FX for one valuation date; the market input to every pricing, scenario and attribution call.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market_data/1/vol_cube_expiry_slice.schema.json",
-      "bytes": 25443,
+      "bytes": 25697,
       "kind": "output",
       "path": "schemas/market_data/1/vol_cube_expiry_slice.schema.json",
       "summary": "Tenor-by-strike volatility quotes at a fixed option expiry, preserving quote convention and displacement.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/table/1/table_envelope.schema.json",
-      "bytes": 11764,
+      "bytes": 12018,
       "kind": "output",
       "path": "schemas/table/1/table_envelope.schema.json",
       "summary": "Column-oriented table with a shared row count and typed column storage.",

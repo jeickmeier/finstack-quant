@@ -162,7 +162,7 @@ def call_with_a_config_that_lacks_its_rounding_policy() -> None:
         "2025-01-01",
         "2025-01-02",
         "parallel",
-        {"tolerances": {"generic_epsilon": 1e-10}},
+        {"extensions": {}},
     )
 
 

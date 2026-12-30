@@ -7,6 +7,7 @@ from datetime import date
 from typing import Any
 from decimal import Decimal
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.core import InflationSeries
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
@@ -357,6 +358,22 @@ class InflationSwap(_FactoryOnly):
         ...
 
     @property
+    def inflation_series(self) -> InflationSeries:
+        """Read the required monthly CPI publication and release version.
+
+        Returns
+        -------
+        InflationSeries
+            Series identifier, reference scale, seasonal adjustment, currency and release selection.
+
+        Raises
+        ------
+        ValueError
+            If the publication identity cannot be serialized.
+        """
+        ...
+
+    @property
     def inflation_index_id(self) -> str:
         """Read the contract's inflation index id.
 
@@ -617,6 +634,26 @@ class InflationSwapBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def inflation_series(self, value: InflationSeries) -> InflationSwapBuilder:
+        """Select the publication and release version required for all CPI anchors.
+
+        Parameters
+        ----------
+        value : InflationSeries
+            Series identifier, reference scale, seasonal adjustment, currency and release selection.
+
+        Returns
+        -------
+        InflationSwapBuilder
+            Active builder carrying the required CPI publication.
+
+        Raises
+        ------
+        ValueError
+            If the series cannot be converted or the builder has been consumed.
         """
         ...
 

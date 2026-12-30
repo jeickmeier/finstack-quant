@@ -417,8 +417,7 @@ class PortfolioAttribution(_FactoryOnly):
         -------
         float or None
             ``amount / total_pnl * 100.0`` in signed percentage points, or
-            ``None`` when ``total_pnl`` is effectively zero (within half a unit
-            of the base currency's default output scale).
+            ``None`` when ``total_pnl`` is exactly zero.
 
         Notes
         -----
@@ -438,7 +437,7 @@ class PortfolioAttribution(_FactoryOnly):
         float or None
             Signed percentage of ``total_pnl`` explained by the twelve buckets,
             or ``None`` when ``result_invalid`` is ``True``, ``total_pnl`` is
-            effectively zero, or any bucket amount is non-finite.
+            exactly zero, or any bucket amount is non-finite.
 
         Notes
         -----
@@ -462,8 +461,7 @@ class PortfolioAttribution(_FactoryOnly):
             One record per bucket: ``field`` (the attribute's wire name),
             ``amount`` (``{"amount": str, "currency": str}`` in the base
             currency) and ``pct_of_total`` (signed percentage points, or
-            ``None`` when ``total_pnl`` is effectively zero, within half a unit
-            of the base currency's default output scale).
+            ``None`` when ``total_pnl`` is exactly zero).
 
         Notes
         -----

@@ -507,6 +507,7 @@ impl PathDataset {
             finstack_quant_core::math::linalg::validate_correlation_matrix(
                 correlation,
                 correlation.len().isqrt(),
+                1e-10,
             )
             .map_err(|e| Error::Validation(format!("invalid path correlation matrix: {e}")))?;
         }

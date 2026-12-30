@@ -222,11 +222,12 @@ impl RoughHestonHybrid {
         // The factored form avoids cancellation as H approaches 0.5.
         let residual_factor = (0.5 - hurst) / (gamma * (2.0 * hurst).sqrt());
 
-        let t_end = times[num_steps];
-        let dt_uniform = t_end / num_steps as f64;
-        let uniform_tol = 4.0 * f64::EPSILON * t_end;
-        let is_uniform =
-            (1..=num_steps).all(|i| (times[i] - i as f64 * dt_uniform).abs() <= uniform_tol);
+        // A common kernel by lag is valid only for equal represented widths.
+        // Canonical uniform knots can have unequal adjacent differences.
+        let dt_uniform = times[1];
+        let is_uniform = times
+            .windows(2)
+            .all(|pair| (pair[1] - pair[0]).to_bits() == dt_uniform.to_bits());
 
         let kernel = if is_uniform {
             let scale = dt_uniform.powf(alpha) / gamma;
@@ -246,7 +247,15 @@ impl RoughHestonHybrid {
                 .windows(2)
                 .map(|w| (w[1] - w[0]).powf(hurst) * residual_factor)
                 .collect();
-            let mut weights = Vec::with_capacity(num_steps * (num_steps + 1) / 2);
+            let cells = num_steps.checked_mul(times.len()).ok_or_else(|| {
+                finstack_quant_core::Error::Validation("rough Heston kernel size overflow".into())
+            })? / 2;
+            let mut weights = Vec::new();
+            weights.try_reserve_exact(cells).map_err(|error| {
+                finstack_quant_core::Error::Internal(format!(
+                    "cannot allocate rough Heston kernel: {error}"
+                ))
+            })?;
             for step in 0..num_steps {
                 let t_next = times[step + 1];
                 for j in 0..=step {
@@ -357,7 +366,7 @@ impl Discretization<RoughHestonProcess> for RoughHestonHybrid {
         process: &RoughHestonProcess,
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) -> finstack_quant_core::Result<()> {
-        if self.times.as_slice() != grid.times()
+        if self.times.as_slice() != grid.get_times()
             || self.hurst.to_bits() != process.params().hurst.get_value().to_bits()
         {
             return Err(finstack_quant_core::Error::Validation(format!(

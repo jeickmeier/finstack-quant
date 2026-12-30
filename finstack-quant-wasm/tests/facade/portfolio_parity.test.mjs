@@ -314,18 +314,13 @@ test('valuation and metrics lookups match Python', () => {
   assert.deepEqual(report.metrics, metrics);
   assert.equal(report.meta.fx_policy_applied, valuation.fx_collapse_policy);
   assert.equal(report.meta.timestamp, undefined);
-  const config = new core.FinstackConfig('floor');
-  try {
-    const stamped = portfolio.portfolioResultNew(valuation, config, '2025-01-15T17:30:00Z');
-    assert.equal(stamped.meta.rounding.mode, 'floor');
-    assert.equal(stamped.meta.timestamp, '+002025-01-15T17:30:00.000000000Z');
-    assert.throws(() => portfolio.portfolioResultNew(valuation, config, '2025-01-15T17:30:00'), {
-      kind: 'validation',
-      message: /timestamp/,
-    });
-  } finally {
-    config.free();
-  }
+  const stamped = portfolio.portfolioResultNew(valuation, '2025-01-15T17:30:00Z');
+  assert.equal(stamped.meta.rounding_applied, undefined);
+  assert.equal(stamped.meta.timestamp, '+002025-01-15T17:30:00.000000000Z');
+  assert.throws(() => portfolio.portfolioResultNew(valuation, '2025-01-15T17:30:00'), {
+    kind: 'validation',
+    message: /timestamp/,
+  });
   assertClose(portfolio.portfolioMetricsGetTotal(metrics, 'dv01'), expected.metrics_total_dv01);
   assert.equal(portfolio.portfolioMetricsGetTotal(metrics, 'nope'), undefined);
   assertClose(

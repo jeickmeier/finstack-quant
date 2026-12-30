@@ -1,8 +1,8 @@
 # CORE-MARKET-08: Explicit quoted-level sources and price-parameter risk
 
 - Decision status: **Accepted — complete quoted-level/source/shock package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths identified below; anchor removal, checked source queries and parameter/view reconciliation remain unimplemented.
-- Validation status: **Primary/source evidence and independent source/consumer/shock reviews inspected; standalone rational/high-precision counterexamples executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. No production pricing/calibration suite was run; expression checks do not qualify commodity/VIX models or a universal accuracy bound.
+- Implementation status: **Reviewed 2026-12-30**. Off-pillar checks cover log-linear absolute and relative shocks and sequential wings. A projected level carries its own quotation units and does not establish a settlement price. [Implementation and checks](../../../../finstack-quant/core/tests/market_data/curves/price.rs).
+- Validation status at the November audit: **Primary/source evidence and independent source/consumer/shock reviews inspected; standalone rational/high-precision counterexamples executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. No production pricing/calibration suite was run; expression checks do not qualify commodity/VIX models or a universal accuracy bound.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -48,8 +48,7 @@ non-additive day counts.
 ## Accepted decision: explicit level pillars and parameter shocks
 
 Accepted on **2026-11-08** after independent source, consumer and shock
-review. Runtime/caller/host reconciliation and independent production
-qualification remain pending; observed implementation evidence stays separate below.
+review.
 
 1. **Retain one explicitly typed native-level source.** Keep PriceCurve with
    required explicit PriceCurveKind::Price or VolIndex. Price admits finite
@@ -217,8 +216,7 @@ qualification remain pending; observed implementation evidence stays separate be
     supplied-cache truth. Reconcile Rust/query/error/transform/context dispatch,
     source constructors, product/scenario adapters, Python/WASM options/getters,
     generated schema/declarations/docs and parity in coherent slices. Numeric
-    wrappers must propagate checked errors. Runtime/caller/host reconciliation
-    and independent numerical/financial qualification remain pending after adoption.
+    wrappers must propagate checked errors.
 
 ## Rationale and alternatives
 
@@ -312,8 +310,3 @@ Independent qualification must cover:
   product-owned fixing/settlement/observation aggregation.
 - Actual commodity/VolIndex/carry/option/scenario consumers and host schema/
   state/error/parity, plus separately selected financial model benchmarks.
-
-## Follow-up tracking
-
-Pending decisions, implementation reconciliation and validation work are tracked in the
-[core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

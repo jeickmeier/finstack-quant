@@ -16,6 +16,14 @@ from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketConte
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import price_instrument
 
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 
 def _student_t_fixture(name: str) -> dict:
     fixtures = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/credit/tests/fixtures"
@@ -341,7 +349,7 @@ def test_inflation_reference_months_compounding_and_registry_contracts() -> None
             InflationObservation("2024-10-01", 300.0, "2024-11-13"),
             InflationObservation("2024-11-01", 303.0, "2024-12-11"),
         ],
-        "USD",
+        _USD_SERIES,
         "2025-01-16",
     )
     assert index.qualified_monthly_observation(2024, 10, "2025-01-16") == 300.0
@@ -405,9 +413,11 @@ def test_mortgage_pool_duration_and_dv01_have_market_signs() -> None:
 def test_credit_index_requires_complete_issuer_coverage() -> None:
     valuations = Path(__file__).resolve().parents[2] / "finstack-quant/valuations"
     f = json.loads((valuations / "tests/fixtures/production_credit_tranche.json").read_text())
-    f["market"]["credit_indices"][0]["num_constituents"] = 2
-    f["market"]["credit_indices"][0]["issuer_credit_curve_ids"] = {"A": "HZ"}
-    with pytest.raises(ValueError, match=r"complete coverage|num_constituents"):
+    f["market"]["credit_indices"][0]["composition"] = {
+        "mode": "named",
+        "members": [{"issuer_id": "A", "credit_curve_id": "HZ", "recovery_rate": 0.4, "weight": 0.5}],
+    }
+    with pytest.raises(ValueError, match="weights must sum"):
         MarketContext.from_json(json.dumps(f["market"]))
 
 

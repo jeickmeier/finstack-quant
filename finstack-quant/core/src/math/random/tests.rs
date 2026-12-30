@@ -61,6 +61,19 @@ fn normal_cache_and_parameter_failures_preserve_draw_order() {
     assert!(overflow.cached_normal.is_none());
 }
 
+#[test]
+fn failed_first_normal_preserves_the_new_companion() {
+    // NumPy PCG64, initial state and stream zero, reflected Box–Muller:
+    // (1.5795595358044112, -1.035717797846622), then this third uniform.
+    let mut rng = Pcg64Rng::new(0, 0);
+    assert_eq!(
+        rng.normal(0.0, f64::MAX).unwrap_err().kind(),
+        crate::ErrorKind::Computation
+    );
+    assert!((rng.normal(0.0, 1.0).unwrap() - (-1.035717797846622)).abs() < 1e-14);
+    assert_eq!(rng.uniform(), 0.2279596459107528);
+}
+
 // Pcg64Rng Tests
 
 #[test]
@@ -115,7 +128,7 @@ fn test_pcg64_rng_different_seeds() {
 }
 
 #[test]
-fn test_pcg64_rng_streams_independent() {
+fn pcg_streams_zero_and_one_have_distinct_sampled_prefixes() {
     let mut rng1 = Pcg64Rng::new(42, 0);
     let mut rng2 = Pcg64Rng::new(42, 1);
 

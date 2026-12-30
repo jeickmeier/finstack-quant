@@ -204,7 +204,7 @@ def test_budget_uses_engine_threshold_diversifiers_and_zero_targets() -> None:
 def test_budget_missing_utilization_is_distinct_from_a_zero_target() -> None:
     budget = evaluate_risk_budget(["A", "B"], [-8, -2], [0.5, 0.5], -10, 1.1)
     wire = json.loads(budget.to_json())
-    wire["positions"][0]["utilization"] = "NaN"
+    wire["positions"][0]["utilization"] = "nan"
     restored = RiskBudgetResult.from_json(json.dumps(wire))
     ax = restored.plot(ax=Figure().subplots())
     assert ax.get_yticklabels()[0].get_text() == "A (N/A) (breach)"

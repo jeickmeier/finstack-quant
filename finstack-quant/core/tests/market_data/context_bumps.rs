@@ -163,11 +163,12 @@ fn inflation_curve_bump_preserves_realized_same_id_index() {
                 available_on: time::macros::date!(2024 - 03 - 12),
             },
         ],
-        Currency::USD,
+        super::test_helpers::sample_cpi_series(),
         cutoff,
     )
     .expect("inflation index");
     let curve = InflationCurve::builder("US-CPI")
+        .series(super::test_helpers::sample_cpi_series())
         .base_date(as_of())
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots([(0.0, 300.0), (1.0, 306.0)])
@@ -206,6 +207,7 @@ fn inflation_curve_bump_preserves_realized_same_id_index() {
 #[test]
 fn inflation_curve_key_rate_bump_preserves_interp_and_extrapolation() {
     let curve = InflationCurve::builder("US-CPI")
+        .series(super::test_helpers::sample_cpi_series())
         .base_date(as_of())
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots([(0.0, 300.0), (1.0, 306.0), (2.0, 312.0)])
@@ -235,6 +237,7 @@ fn inflation_curve_key_rate_bump_preserves_interp_and_extrapolation() {
 #[test]
 fn inflation_curve_bump_preserves_extrapolation_policy() {
     let curve = InflationCurve::builder("US-CPI")
+        .series(super::test_helpers::sample_cpi_series())
         .base_date(as_of())
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots([(0.0, 300.0), (1.0, 306.0)])
@@ -256,6 +259,47 @@ fn inflation_curve_bump_preserves_extrapolation_policy() {
             .extrapolation(),
         finstack_quant_core::math::interp::ExtrapolationPolicy::Flat
     );
+}
+
+#[test]
+fn nested_scratch_failure_keeps_the_outer_restore_point() {
+    let mut ctx = MarketContext::new().insert_price("SPOT", MarketScalar::unitless(100.).unwrap());
+    let outer = ctx
+        .apply_price_bump_fraction_in_place("SPOT", 0.25)
+        .unwrap();
+    let inner = ctx
+        .apply_price_bump_fraction_in_place("SPOT", -0.5)
+        .unwrap();
+    assert!(
+        ctx.apply_price_bump_fraction_in_place("SPOT", f64::NAN)
+            .is_err()
+    );
+    assert_eq!(ctx.get_price("SPOT").unwrap().get_unitless(), Some(62.5));
+    ctx.revert_scratch_bump(inner).unwrap();
+    assert_eq!(ctx.get_price("SPOT").unwrap().get_unitless(), Some(125.));
+    ctx.revert_scratch_bump(outer).unwrap();
+    assert_eq!(ctx.get_price("SPOT").unwrap().get_unitless(), Some(100.));
+}
+
+#[test]
+fn scratch_tokens_reject_foreign_and_out_of_order_restoration_atomically() {
+    let mut ctx = MarketContext::new().insert_price("SPOT", MarketScalar::unitless(100.).unwrap());
+    let mut other = ctx.clone();
+    let foreign = other
+        .apply_price_bump_fraction_in_place("SPOT", 0.5)
+        .unwrap();
+    let outer = ctx
+        .apply_price_bump_fraction_in_place("SPOT", 0.25)
+        .unwrap();
+    assert!(ctx.revert_scratch_bump(foreign).is_err());
+    assert_eq!(ctx.get_price("SPOT").unwrap().get_unitless(), Some(125.));
+    let inner = ctx
+        .apply_price_bump_fraction_in_place("SPOT", -0.5)
+        .unwrap();
+    assert!(ctx.revert_scratch_bump(outer).is_err());
+    assert_eq!(ctx.get_price("SPOT").unwrap().get_unitless(), Some(62.5));
+    ctx.revert_scratch_bump(inner).unwrap();
+    assert_eq!(ctx.get_price("SPOT").unwrap().get_unitless(), Some(125.));
 }
 
 #[test]
@@ -783,8 +827,7 @@ fn credit_index_rebind_and_negative_roll_forward_fail_atomically() {
         .build()
         .expect("base correlation");
     let index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.4)
+        .homogeneous(125, 0.4)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(corr.clone()))
         .build()

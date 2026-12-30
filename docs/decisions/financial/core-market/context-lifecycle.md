@@ -1,8 +1,8 @@
 # CORE-MARKET-20: Typed market-context operations and atomic source lifecycle
 
 - Decision status: **Accepted — complete context identity/lifecycle/state package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted targeting, mutation, scratch, dated-conditioning and state reconciliation is unimplemented.
-- Validation status: **Primary/source evidence and independent selection, atomicity/scratch, financial-conditioning and snapshot/host reviews inspected; standalone state-machine/rational/high-precision examples executed 2026-11-08; production qualification pending.** Existing tests were inspected or located, not executed. Examples do not certify financial replay, horizon pricing, risk or production mutation safety.
+- Implementation status: **Reviewed 2026-12-30**. Scratch checks cover nested restoration, failure and wrong-context tokens. Context and serialization cases exercise dependency checks and snapshot boundaries. [Implementation and checks](../../../../finstack-quant/core/tests/market_data/context_bumps.rs).
+- Validation status at the November audit: **Primary/source evidence and independent selection, atomicity/scratch, financial-conditioning and snapshot/host reviews inspected; standalone state-machine/rational/high-precision examples executed 2026-11-08.** Existing tests were inspected or located, not executed. Examples do not certify financial replay, horizon pricing, risk or production mutation safety.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -56,8 +56,6 @@ queries or proving a financially admissible horizon valuation.
 
 The complete package was accepted on **2026-11-08** following independent
 selection, atomicity/scratch, financial-conditioning and snapshot/host reviews.
-Runtime/caller/host reconciliation and independent financial qualification
-remain pending; acceptance does not certify the observed implementation.
 
 1. **Keep namespace-local IDs and make active selection typed.** Retain the
    existing typed stores/getters; do not impose global ID uniqueness on unrelated
@@ -397,8 +395,3 @@ node arrays make intentional hierarchy order explicit through state and hosts;
 shared v1-only version domains and lossless bounded loading remain unchanged.
 Acceptance of either record does not certify active financial binding merely
 because a context restores successfully.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification remain pending and are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

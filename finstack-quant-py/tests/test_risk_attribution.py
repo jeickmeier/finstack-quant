@@ -18,6 +18,14 @@ from finstack_quant.core.money import Money
 from finstack_quant.portfolio import PortfolioError, brinson_linked
 from finstack_quant.valuations.instruments import InflationSwap, price_instrument
 
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 
 def _sector(name: str, wp: str, wb: str, rp: float | None, rb: float | None) -> dict[str, str | float | None]:
     return {
@@ -106,6 +114,7 @@ def _swap(quote: str) -> InflationSwap:
         .maturity("2026-01-01")
         .fixed_rate(Decimal(quote))
         .inflation_index_id("US-CPI")
+        .inflation_series(_USD_SERIES)
         .discount_curve_id("USD-OIS")
         .day_count("act_365f")
         .side("pay")
@@ -130,13 +139,14 @@ def test_inflation_fixed_leg(quote: str, expected: float) -> None:
             "US-CPI",
             "2025-01-01",
             [(0.0, 100.0), (1.0, 100.0), (2.0, 100.0)],
+            series=_USD_SERIES,
             day_count="act_365f",
             interp="linear",
             extrapolation="flat",
         )
     )
     market.insert_inflation_index(
-        InflationIndex("US-CPI", [], "USD", "2025-01-01").with_expected_releases([
+        InflationIndex("US-CPI", [], _USD_SERIES, "2025-01-01").with_expected_releases([
             InflationExpectedRelease("2026-01-01", "2026-02-12", "2025-01-01")
         ])
     )

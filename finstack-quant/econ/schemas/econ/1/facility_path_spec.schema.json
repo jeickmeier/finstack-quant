@@ -152,14 +152,14 @@
               0.28
             ],
             "quarter": 2,
-            "survival": 0.72
+            "survival": 0.7200000000000001
           },
           {
             "hazards": [
               0.3
             ],
             "incidence": [
-              0.496
+              0.49600000000000005
             ],
             "quarter": 3,
             "survival": 0.504

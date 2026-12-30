@@ -146,29 +146,29 @@
   "examples": [
     {
       "coefficients": [
-        0.8
+        0.7999999999999999
       ],
-      "log_evidence": 0.448000333275,
+      "log_evidence": 0.4480003332747211,
       "map_index": 1,
       "n_obs": 4,
       "points": [
         {
           "autocovariances": [
             [
-              0.25
+              0.24999999999999964
             ],
             [
-              0.2
+              0.19999999999999965
             ]
           ],
           "coefficients": [
-            0.8
+            0.7999999999999999
           ],
           "covariance": [
-            0.09
+            0.08999999999999994
           ],
           "df": 7.0,
-          "log_evidence": 0.209950957956,
+          "log_evidence": 0.20995095795568086,
           "point": {
             "mass": 1.0,
             "parameters": {
@@ -177,66 +177,66 @@
             "strength": 1.0
           },
           "population_coefficients": [
-            0.8
+            0.7999999999999999
           ],
           "population_covariance": [
-            0.09
+            0.08999999999999993
           ],
-          "probability": 0.394081887148,
+          "probability": 0.39408188714760095,
           "responses": [
-            0.3,
-            0.24,
-            0.192
+            0.2999999999999999,
+            0.23999999999999988,
+            0.1919999999999999
           ],
           "rotation": [
             1.0
           ],
-          "spectral_radius": 0.8
+          "spectral_radius": 0.7999999999999999
         },
         {
           "autocovariances": [
             [
-              0.25
+              0.24999999999999964
             ],
             [
-              0.2
+              0.19999999999999965
             ]
           ],
           "coefficients": [
-            0.8
+            0.7999999999999999
           ],
           "covariance": [
-            0.09
+            0.08999999999999993
           ],
           "df": null,
-          "log_evidence": 0.640137084485,
+          "log_evidence": 0.6401370844850547,
           "point": {
             "mass": 1.0,
             "parameters": {},
             "strength": null
           },
           "population_coefficients": [
-            0.8
+            0.7999999999999999
           ],
           "population_covariance": [
-            0.09
+            0.08999999999999993
           ],
-          "probability": 0.605918112852,
+          "probability": 0.605918112852399,
           "responses": [
-            0.3,
-            0.24,
-            0.192
+            0.2999999999999999,
+            0.23999999999999988,
+            0.1919999999999999
           ],
           "rotation": [
             1.0
           ],
-          "spectral_radius": 0.8
+          "spectral_radius": 0.7999999999999999
         }
       ],
       "responses": [
-        0.3,
-        0.24,
-        0.192
+        0.2999999999999999,
+        0.23999999999999988,
+        0.1919999999999999
       ],
       "shocks": [
         "e"

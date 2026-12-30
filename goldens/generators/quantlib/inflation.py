@@ -44,6 +44,13 @@ ARITHMETIC_REL = 1e-9
 # forward, strike, variance and discount inputs.
 CLOSED_FORM_REL = 5e-9
 
+CPI_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
 INDEX_ID = "US-CPI"
 DISCOUNT_ID = "USD-OIS"
 NOTIONAL = 10_000_000.0
@@ -176,6 +183,7 @@ def _market(reference_dates: list[ql.Date], surfaces: list[dict[str, Any]] | Non
                 flat_discount_curve(DISCOUNT_ID, DISCOUNT_RATE),
                 {
                     "type": "inflation",
+                    "series": CPI_SERIES,
                     "id": INDEX_ID,
                     "base_date": CURVE_BASE,
                     "day_count": "act_365f",
@@ -191,7 +199,7 @@ def _market(reference_dates: list[ql.Date], surfaces: list[dict[str, Any]] | Non
             "inflation_indices": [
                 {
                     "id": INDEX_ID,
-                    "currency": "USD",
+                    "series": CPI_SERIES,
                     "knowledge_date": VALUATION_DATE,
                     "observations": [
                         {"reference_month": reference_month, "value": level, "available_on": available_on}
@@ -287,6 +295,7 @@ def build_zero_coupon_inflation_swap() -> dict[str, Any]:
                     "maturity": maturity,
                     "fixed_rate": str(fixed_rate),
                     "inflation_index_id": INDEX_ID,
+                    "inflation_series": CPI_SERIES,
                     "discount_curve_id": DISCOUNT_ID,
                     "day_count": "one_one",
                     "side": "pay",
@@ -340,6 +349,7 @@ def _yoy_spec(name: str) -> dict[str, Any]:
         "maturity": YOY_MATURITY,
         "frequency": {"count": 1, "unit": "years"},
         "inflation_index_id": INDEX_ID,
+        "inflation_series": CPI_SERIES,
         "discount_curve_id": DISCOUNT_ID,
         "day_count": "30_360",
         "lag": {"months": 3},
@@ -607,6 +617,7 @@ def build_inflation_linked_bond() -> dict[str, Any]:
                     "calendar_id": None,
                     "discount_curve_id": DISCOUNT_ID,
                     "inflation_index_id": INDEX_ID,
+                    "inflation_series": CPI_SERIES,
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },

@@ -3,6 +3,7 @@ import type * as _common from '../_common.js';
 
 export type {
   AmortizationSpec,
+  BusinessDayConvention,
   CFKind,
   CashFlow,
   CashFlowAccrual,
@@ -10,13 +11,19 @@ export type {
   CashFlowSchedule,
   CashflowRepresentation,
   CouponType,
+  Currency,
+  DateWire,
+  DayCount,
   DayCountContextState,
+  DecimalWire,
   DefaultModelSpec,
   FixedCouponSpec,
   FloatingCouponSpec,
   FloatingLegCompounding,
   FloatingRateSpec,
+  Id,
   LevelPaymentResetPolicy,
+  Money,
   Notional,
   OvernightCoupon,
   OvernightIndexConstraintApplication,
@@ -31,6 +38,8 @@ export type {
   SettlementSource,
   StepUpCouponSpec,
   StubKind,
+  Tenor,
+  TenorUnit,
 } from '../_common.js';
 
 /**

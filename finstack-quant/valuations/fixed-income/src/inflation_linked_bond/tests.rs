@@ -22,15 +22,21 @@ fn stored_cpi_is_not_known_before_publication() {
     let mut bond = InflationLinkedBond::example().expect("example");
     bond.base_cpi = 100.0;
     bond.lag = InflationLag::months(3);
-    let index = InflationIndex::new("US-CPI", vec![], Currency::USD, date!(2025 - 04 - 14))
-        .expect("index")
-        .with_expected_releases(vec![InflationExpectedRelease {
-            reference_month: date!(2025 - 03 - 01),
-            expected_release: date!(2025 - 04 - 15),
-            known_on: date!(2025 - 04 - 14),
-        }])
-        .expect("publication");
+    let index = InflationIndex::new(
+        "US-CPI",
+        vec![],
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
+        date!(2025 - 04 - 14),
+    )
+    .expect("index")
+    .with_expected_releases(vec![InflationExpectedRelease {
+        reference_month: date!(2025 - 03 - 01),
+        expected_release: date!(2025 - 04 - 15),
+        known_on: date!(2025 - 04 - 14),
+    }])
+    .expect("publication");
     let curve = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(date!(2025 - 03 - 01))
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -54,7 +60,7 @@ fn stored_cpi_is_not_known_before_publication() {
             value: 150.0,
             available_on: date!(2025 - 04 - 15),
         }],
-        Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         date!(2025 - 04 - 15),
     )
     .unwrap();
@@ -82,6 +88,7 @@ fn protected_unknown_cpi_includes_option_time_value() {
     let market = MarketContext::new()
         .insert(
             InflationCurve::builder("US-CPI")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
@@ -181,6 +188,7 @@ fn breakeven_inflation_uses_consistent_annual_compounding_c8() {
         calendar_id: None,
         discount_curve_id: CurveId::new("USD-NOM"),
         inflation_index_id: CurveId::new("US-CPI"),
+        inflation_series: finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         // par → real yield == coupon (4 % semi-annual)
         instrument_pricing_overrides:
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
@@ -215,6 +223,14 @@ fn breakeven_inflation_uses_consistent_annual_compounding_c8() {
         (result - wrong_breakeven).abs() > tol,
         "result {result:.6} is suspiciously close to the convention-mismatched value {wrong_breakeven:.6}"
     );
+
+    assert!(bond.breakeven_inflation(-1.0, as_of).is_err());
+    assert!(bond.breakeven_inflation(nominal_annual, maturity).is_err());
+    bond.frequency = Tenor::parse("5M").expect("valid coupon tenor");
+    assert!(matches!(
+        bond.breakeven_inflation(nominal_annual, as_of),
+        Err(finstack_quant_core::Error::Validation(message)) if message.contains("integral Street")
+    ));
 
     // Mutation: verify annual frequency bond uses a different correction factor.
     // Annual Street == Annual compounding, so no convention gap → both old and
@@ -308,6 +324,7 @@ fn real_duration_uses_dirty_model_price_denominator() {
         calendar_id: None,
         discount_curve_id: CurveId::new("USD-OIS"),
         inflation_index_id: CurveId::new("US-CPI"),
+        inflation_series: finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         instrument_pricing_overrides:
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
                 .with_quoted_clean_price_pct(100.0),
@@ -446,6 +463,7 @@ fn market_with_deflation(as_of: Date) -> MarketContext {
         .build()
         .expect("discount curve should build");
     let inflation = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(as_of)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -497,6 +515,7 @@ fn sample_bond(deflation_protection: DeflationProtection) -> InflationLinkedBond
         calendar_id: None,
         discount_curve_id: CurveId::new("USD-OIS"),
         inflation_index_id: CurveId::new("US-CPI"),
+        inflation_series: finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),
@@ -561,7 +580,7 @@ fn hybrid_ref_cpi_resolves_published_and_projected_anchors_independently() {
             available_on: d(2025, Month::March, 1),
         })
         .collect(),
-        Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2025, Month::March, 1),
     )
     .expect("published CPI")
@@ -572,6 +591,7 @@ fn hybrid_ref_cpi_resolves_published_and_projected_anchors_independently() {
     }])
     .unwrap();
     let curve = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(d(2025, Month::March, 1))
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -603,6 +623,7 @@ fn principal_paid_on_adjusted_maturity_in_pv_and_real_schedules() {
     bond.issue_date = d(2024, Month::January, 15);
     bond.maturity = d(2034, Month::January, 15); // Sunday
     let inflation = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(as_of)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -631,6 +652,28 @@ fn principal_paid_on_adjusted_maturity_in_pv_and_real_schedules() {
         real.get_flows().last().map(|flow| flow.get_date()),
         Some(adjusted)
     );
+}
+
+#[test]
+fn record_015_indexed_redemption_retires_real_face() {
+    let as_of = d(2024, Month::January, 15);
+    let market = market_with_deflation(as_of);
+    let mut bond = sample_bond(DeflationProtection::None);
+    bond.maturity = d(2027, Month::January, 15);
+    let schedule = bond.cashflow_schedule(&market, as_of).unwrap();
+    let row = schedule
+        .get_flows()
+        .iter()
+        .find(|flow| flow.get_kind() == CFKind::Notional)
+        .unwrap();
+    // The maturity CPI is flat at 90 against issue CPI 100. The holder
+    // receives indexed cash while the whole real face leaves the ledger.
+    assert!((row.get_amount().amount() - 900_000.0).abs() < 1e-8);
+    assert_eq!(
+        row.get_principal_delta(),
+        Some(Money::from((-1_000_000_i64, Currency::USD)))
+    );
+    assert_eq!(row.get_balance_date(), Some(d(2027, Month::January, 15)));
 }
 
 #[test]
@@ -708,6 +751,7 @@ fn uk_step_lag_reads_first_of_month_from_curve_and_hybrid() {
     bond.indexation_method = IndexationMethod::Uk;
     bond.lag = InflationLag::months(8);
     let curve = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(d(2024, Month::October, 1))
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -737,7 +781,7 @@ fn uk_step_lag_reads_first_of_month_from_curve_and_hybrid() {
             available_on: d(2024, Month::September, 1),
         })
         .collect(),
-        Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2024, Month::September, 1),
     )
     .expect("published CPI")
@@ -781,7 +825,7 @@ fn uk_gilt_non_standard_lag_returns_err() {
             available_on: as_of,
         })
         .collect(),
-        Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         as_of,
     )
     .expect("index builds");
@@ -816,7 +860,7 @@ fn uk_gilt_standard_lags_pass_validation() {
             available_on: as_of,
         })
         .collect(),
-        Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         as_of,
     )
     .expect("index builds");
@@ -854,6 +898,7 @@ fn protected_cpi_ratio_matches_independent_lognormal_grid() {
         let market = MarketContext::new()
             .insert(
                 InflationCurve::builder("US-CPI")
+                    .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)
                     .interp(InterpStyle::LogLinear)
@@ -924,6 +969,7 @@ fn reference_cpi_uses_contractual_unadjusted_dates_when_bdc_shifts_payment() {
     following.business_day_convention = BusinessDayConvention::Following;
 
     let curve = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(issue)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)

@@ -25,11 +25,11 @@
       "denominator_df": null,
       "df": 1,
       "differences": [
-        0.3
+        0.2999999999999998
       ],
       "law": "chi_squared",
-      "p_value": 0.0658537258983,
-      "statistic": 3.38345864662
+      "p_value": 0.06585372589830271,
+      "statistic": 3.3834586466165373
     }
   ],
   "properties": {

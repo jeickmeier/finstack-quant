@@ -300,12 +300,12 @@ fn assert_validation_code(bundle: &Value, expected_code: &str) {
     };
     assert!(
         report
-            .diagnostics
+            .get_diagnostics()
             .iter()
             .any(|diagnostic| diagnostic.code == expected_code),
         "expected diagnostic {expected_code}, got {:?}",
         report
-            .diagnostics
+            .get_diagnostics()
             .iter()
             .map(|diagnostic| diagnostic.code.as_str())
             .collect::<Vec<_>>()

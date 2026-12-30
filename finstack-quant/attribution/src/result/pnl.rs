@@ -394,7 +394,9 @@ impl PnlAttribution {
                 tolerance_abs: 1.0,
                 tolerance_pct: 0.01,
                 residual_pct: None,
-                rounding: RoundingContext::default(),
+                rounding: RoundingContext::from(
+                    &finstack_quant_core::config::FinstackConfig::default(),
+                ),
                 fx_policy: None,
                 execution_policy: None,
                 notes: Vec::new(),
@@ -675,7 +677,7 @@ impl PnlAttribution {
             }
         };
 
-        // Residual percentage; 0.0 when total_pnl is effectively zero.
+        // Residual percentage; undefined for an exact zero total.
         self.meta.residual_pct = self.pct_of_total(self.residual.amount());
 
         Ok(())

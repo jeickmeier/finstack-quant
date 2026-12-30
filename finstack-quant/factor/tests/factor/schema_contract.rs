@@ -4,8 +4,7 @@ use finstack_quant_factor::FactorModelConfigEnvelope;
 use finstack_quant_factor::schema::ARTIFACTS;
 use serde_json::{Value, json};
 
-/// Render through the registry: only that path applies the packager, the
-/// single-branch-union collapse and examples, which is what is checked in.
+/// Render the registry metadata and examples along with the derived graph.
 const FACTOR_MODEL_SCHEMA_FILENAME: &str = "factor_model_config.schema.json";
 const CREDIT_FACTOR_MODEL_SCHEMA_FILENAME: &str = "credit_factor_model.schema.json";
 const CREDIT_CALIBRATION_CONFIG_SCHEMA_FILENAME: &str = "credit_calibration_config.schema.json";
@@ -33,6 +32,17 @@ fn checked_in_schema() -> Value {
         "../../schemas/factor_model/1/factor_model_config.schema.json"
     ))
     .expect("checked-in factor-model schema parses")
+}
+
+fn assert_date_wire(schema: &Value) {
+    let date = jsonschema::options()
+        .should_validate_formats(true)
+        .build(&schema["$defs"]["DateWire"])
+        .expect("canonical date schema compiles");
+    assert!(date.is_valid(&json!("-0001-01-01")));
+    assert!(date.is_valid(&json!("0000-01-01")));
+    assert!(!date.is_valid(&json!("-0000-01-01")));
+    assert!(!date.is_valid(&json!("2025-13-31")));
 }
 
 fn validate(schema: &Value, fixture: &Value) -> Result<(), Vec<String>> {
@@ -211,10 +221,8 @@ fn credit_factor_model_schema_matches_generated_type_and_metadata() {
         schema["$id"],
         registry_artifact(CREDIT_FACTOR_MODEL_SCHEMA_FILENAME).id
     );
-    // One-variant marker enums lose schemars' single-branch `oneOf` wrapper in
-    // the emitter, so the `const` sits directly on the definition.
     assert_eq!(
-        schema["$defs"]["CreditFactorModelSchema"]["const"],
+        schema["$defs"]["CreditFactorModelSchema"]["oneOf"][0]["const"],
         "finstack_quant.credit_factor_model/1"
     );
     assert_eq!(schema["additionalProperties"], false);
@@ -226,10 +234,7 @@ fn credit_factor_model_schema_matches_generated_type_and_metadata() {
         "open diagnostics type must match serde and accept extension fields"
     );
 
-    assert_eq!(
-        schema.pointer("/$defs/DateWire/format"),
-        Some(&json!("date"))
-    );
+    assert_date_wire(&schema);
     assert_eq!(
         schema.pointer("/properties/as_of/$ref"),
         Some(&json!("#/$defs/DateWire"))
@@ -444,10 +449,7 @@ fn decomposition_schemas_use_date_wire_and_close_additional_properties() {
         levels.pointer("/$defs/LevelValuesAtDate/additionalProperties"),
         Some(&json!(false))
     );
-    assert_eq!(
-        levels.pointer("/$defs/DateWire/format"),
-        Some(&json!("date"))
-    );
+    assert_date_wire(&levels);
     assert_eq!(
         levels.pointer("/properties/date/$ref"),
         Some(&json!("#/$defs/DateWire"))
@@ -459,10 +461,7 @@ fn decomposition_schemas_use_date_wire_and_close_additional_properties() {
         period.pointer("/$defs/LevelValuesDelta/additionalProperties"),
         Some(&json!(false))
     );
-    assert_eq!(
-        period.pointer("/$defs/DateWire/format"),
-        Some(&json!("date"))
-    );
+    assert_date_wire(&period);
     assert_eq!(
         period.pointer("/properties/from/$ref"),
         Some(&json!("#/$defs/DateWire"))

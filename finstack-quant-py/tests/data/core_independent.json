@@ -10,14 +10,6 @@
     "tolerance": "Use absolute 1e-12 for unit-scale outputs and relative 1e-12 above one for floating-point evaluation and host math library differences. Dates, labels and booleans are exact."
   },
   "expected": {
-    "tolerance_config_new": [
-      {
-        "generic_epsilon": 1e-10
-      },
-      {
-        "generic_epsilon": 1e-08
-      }
-    ],
     "rating_level_try_new": {
       "name": "AAA",
       "score": 95,

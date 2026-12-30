@@ -559,6 +559,8 @@ impl DiscountCurveTarget {
             &prepared_quotes,
             global_config,
             &report,
+            &curve,
+            context,
         )?;
         let curve = curve
             .to_builder_with_id(id)

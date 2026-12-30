@@ -71,7 +71,7 @@ def test_direct_hazard_shock_and_retired_mode_rejection() -> None:
             }
         ],
     }
-    with pytest.raises(ValueError, match=r"(?i)calibration|recipe"):
+    with pytest.raises(ValueError, match=rf"hazard curve '{hazard['id']}' has no lossless calibration recipe"):
         apply_scenario(ScenarioSpec.from_json(json.dumps(par_cds)), market, fixture["as_of"])
 
     # Quote risk and both clean-forward hedge measures need the original par quotes.

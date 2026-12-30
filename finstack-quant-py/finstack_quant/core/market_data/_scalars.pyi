@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
-from finstack_quant._wire.core import SeriesAuthority
+from finstack_quant._wire.core import InflationSeries, SeriesAuthority
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import DateLike
 from finstack_quant.core.table import ArrowTable
@@ -662,7 +662,18 @@ class InflationIndex:
     Examples
     --------
     >>> from finstack_quant.core.market_data import InflationIndex, InflationObservation
-    >>> index = InflationIndex("US-CPI", [InflationObservation("2025-01-01", 300.0, "2025-02-12")], "USD", "2025-03-01")
+    >>> index = InflationIndex(
+    ...     "US-CPI",
+    ...     [InflationObservation("2025-01-01", 300.0, "2025-02-12")],
+    ...     {
+    ...         "series_id": "US-CPI-U",
+    ...         "reference_base": "fixture=100",
+    ...         "seasonally_adjusted": False,
+    ...         "currency": "USD",
+    ...         "selection": "first",
+    ...     },
+    ...     "2025-03-01",
+    ... )
     >>> index.qualified_monthly_observation(2025, 1, "2025-02-12")
     300.0
 
@@ -672,7 +683,7 @@ class InflationIndex:
         self,
         id: str,
         observations: Sequence[InflationObservation],
-        currency: Union[Currency, str],
+        series: InflationSeries,
         knowledge_date: DateLike,
     ) -> None:
         """
@@ -686,8 +697,8 @@ class InflationIndex:
             Strictly ascending unique first-of-month records with finite positive
             levels and ``reference_month <= available_on <= knowledge_date``.
             Empty histories are valid. No carry, interpolation or lag is applied.
-        currency : Currency or str
-            Currency of the index.
+        series : InflationSeries
+            Publisher identity, reference base, seasonal basis, currency and release version.
         knowledge_date : datetime.date or str
             Inclusive end-of-day snapshot cutoff.
 
@@ -703,7 +714,18 @@ class InflationIndex:
         Examples
         --------
         >>> from finstack_quant.core.market_data import InflationIndex
-        >>> InflationIndex("US-CPI", [], "USD", "2025-03-01").date_range() is None
+        >>> InflationIndex(
+        ...     "US-CPI",
+        ...     [],
+        ...     {
+        ...         "series_id": "US-CPI-U",
+        ...         "reference_base": "fixture=100",
+        ...         "seasonally_adjusted": False,
+        ...         "currency": "USD",
+        ...         "selection": "first",
+        ...     },
+        ...     "2025-03-01",
+        ... ).date_range() is None
         True
 
         """
@@ -773,6 +795,21 @@ class InflationIndex:
         """
         ...
 
+    def get_series(self) -> InflationSeries:
+        """Read the exact publication identity and fixing selection.
+
+        Returns
+        -------
+        InflationSeries
+            Publisher series identifier, index scale, seasonal basis, currency and release version.
+
+        Raises
+        ------
+        ValueError
+            If the publication identity cannot be serialized.
+        """
+        ...
+
     @staticmethod
     def from_json(json: str) -> InflationIndex:
         """
@@ -796,7 +833,18 @@ class InflationIndex:
         Examples
         --------
         >>> from finstack_quant.core.market_data import InflationIndex
-        >>> index = InflationIndex("US-CPI", [], "USD", "2025-03-01")
+        >>> index = InflationIndex(
+        ...     "US-CPI",
+        ...     [],
+        ...     {
+        ...         "series_id": "US-CPI-U",
+        ...         "reference_base": "fixture=100",
+        ...         "seasonally_adjusted": False,
+        ...         "currency": "USD",
+        ...         "selection": "first",
+        ...     },
+        ...     "2025-03-01",
+        ... )
         >>> InflationIndex.from_json(index.to_json()).id
         'US-CPI'
 

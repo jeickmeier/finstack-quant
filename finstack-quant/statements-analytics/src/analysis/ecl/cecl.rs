@@ -314,10 +314,10 @@ impl<'a> CeclEngine<'a> {
         if self.is_credit_impaired(exposure) {
             let t_recovery = self.config.impaired_time_to_recovery_years;
             let mut weighted_ecl = 0.0;
+            let ead = exposure.ead_at(0.0)?;
             for (scenario, _) in active() {
                 let lgd = scenario.lgd_override.unwrap_or(exposure.lgd);
                 let df = self.discount_factor(exposure, t_recovery)?;
-                let ead = exposure.ead_at(0.0)?;
                 weighted_ecl += super::engine::weighted_allowance(
                     scenario.weight,
                     ead - (1.0 - lgd) * ead * df,
@@ -337,6 +337,7 @@ impl<'a> CeclEngine<'a> {
         let forecast_limit = forecast_end.min(horizon);
         let historical_hazard = pd_to_hazard(self.config.historical_annual_pd)?;
 
+        let ead_at = exposure.ead_projection()?;
         for (scenario, pd_source) in active() {
             let pd_knots = pd_source.knots(rating).ok_or_else(|| {
                 Error::Validation(format!("No cumulative PD curve for rating '{rating}'"))
@@ -411,7 +412,7 @@ impl<'a> CeclEngine<'a> {
 
                 let lgd = scenario.lgd_override.unwrap_or(exposure.lgd);
                 let df = self.discount_factor(exposure, t_mid)?;
-                scenario_ecl += uncond_mpd * lgd * exposure.ead_at(t_mid)? * df;
+                scenario_ecl += uncond_mpd * lgd * ead_at(t_mid)? * df;
             }
             weighted_ecl += super::engine::weighted_allowance(scenario.weight, scenario_ecl)?;
         }
@@ -438,7 +439,8 @@ impl<'a> CeclEngine<'a> {
         let horizon = exposure.remaining_maturity_years;
         let mut exposure_years = finstack_quant_core::math::summation::NeumaierAccumulator::new();
         let mut start = 0.0;
-        let mut start_ead = exposure.ead_at(start)?;
+        let ead_at = exposure.ead_projection()?;
+        let mut start_ead = ead_at(start)?;
         let edges = exposure
             .ead_schedule
             .iter()
@@ -451,7 +453,7 @@ impl<'a> CeclEngine<'a> {
             start = end;
             start_ead = end_ead;
         }
-        exposure_years.add(start_ead.midpoint(exposure.ead_at(horizon)?) * (horizon - start))?;
+        exposure_years.add(start_ead.midpoint(ead_at(horizon)?) * (horizon - start))?;
 
         let ecl = rate * exposure_years.get_total()?;
         super::engine::validate_finite_ecl(ecl)?;

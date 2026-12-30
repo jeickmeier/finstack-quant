@@ -8,7 +8,7 @@
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::math::linalg::{
-    NearestCorrelationOpts, cholesky_correlation, cholesky_decomposition, cholesky_solve,
+    NearestCorrelationOpts, cholesky_decomposition, cholesky_psd, cholesky_solve,
     exact_risk_shares, ledoit_wolf_shrinkage, nearest_correlation, symmetric_eigen,
     symmetric_quadratic_form, validate_correlation_matrix, validate_covariance_matrix,
 };
@@ -112,8 +112,8 @@ fn bench_cholesky_solve(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_cholesky_correlation(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cholesky_correlation");
+fn bench_cholesky_psd(c: &mut Criterion) {
+    let mut group = c.benchmark_group("cholesky_psd");
     const PIVOT_TOL: f64 = 1e-10;
 
     for (n, rank) in [(8usize, 4usize), (32, 16), (64, 32)] {
@@ -122,9 +122,9 @@ fn bench_cholesky_correlation(c: &mut Criterion) {
                 input: corr,
                 expected,
             } = case("dense", n);
-            validate_correlation_matrix(&corr, n).expect("valid dense correlation");
-            let factor = cholesky_correlation(&corr, n, PIVOT_TOL).expect("cholesky_correlation");
-            let l = factor.factor_matrix();
+            validate_correlation_matrix(&corr, n, 1e-10).expect("valid dense correlation");
+            let factor = cholesky_psd(&corr, n, PIVOT_TOL).expect("cholesky_psd");
+            let l = factor.get_factor();
             let active_cols = (0..n)
                 .filter(|&k| (0..n).any(|i| l[i * n + k].abs() > 1e-12))
                 .count();
@@ -133,12 +133,12 @@ fn bench_cholesky_correlation(c: &mut Criterion) {
             drop(factor);
             b.iter(|| {
                 black_box(
-                    cholesky_correlation(
+                    cholesky_psd(
                         black_box(corr.as_slice()),
                         black_box(n),
                         black_box(PIVOT_TOL),
                     )
-                    .expect("cholesky_correlation"),
+                    .expect("cholesky_psd"),
                 )
             });
         });
@@ -148,9 +148,9 @@ fn bench_cholesky_correlation(c: &mut Criterion) {
                 input: corr,
                 expected,
             } = case("deficient", n);
-            validate_correlation_matrix(&corr, n).expect("valid PSD correlation");
-            let factor = cholesky_correlation(&corr, n, PIVOT_TOL).expect("rank_deficient chol");
-            let l = factor.factor_matrix();
+            validate_correlation_matrix(&corr, n, 1e-10).expect("valid PSD correlation");
+            let factor = cholesky_psd(&corr, n, PIVOT_TOL).expect("rank_deficient chol");
+            let l = factor.get_factor();
             let active_cols = (0..n)
                 .filter(|&k| (0..n).any(|i| l[i * n + k].abs() > 1e-12))
                 .count();
@@ -162,7 +162,7 @@ fn bench_cholesky_correlation(c: &mut Criterion) {
             drop(factor);
             b.iter(|| {
                 black_box(
-                    cholesky_correlation(
+                    cholesky_psd(
                         black_box(corr.as_slice()),
                         black_box(n),
                         black_box(PIVOT_TOL),
@@ -185,7 +185,8 @@ fn bench_symmetric_eigen(c: &mut Criterion) {
             &n,
             |b, &n| {
                 let Case { input: a, expected } = case("eigen", n);
-                let (vals, vecs) = symmetric_eigen(&a, n).expect("symmetric_eigen");
+                let (vals, vecs) =
+                    symmetric_eigen(&a, n, f64::EPSILON, 1000).expect("symmetric_eigen");
                 assert_eq!(vals.len(), n);
                 assert_eq!(vecs.len(), n * n);
                 // Eigenvector order and sign are free. Match each distinct
@@ -212,7 +213,7 @@ fn bench_symmetric_eigen(c: &mut Criterion) {
                 drop((vals, vecs));
                 b.iter(|| {
                     black_box(
-                        symmetric_eigen(black_box(a.as_slice()), black_box(n))
+                        symmetric_eigen(black_box(a.as_slice()), black_box(n), f64::EPSILON, 1000)
                             .expect("symmetric_eigen"),
                     )
                 });
@@ -230,23 +231,24 @@ fn bench_nearest_correlation(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("psd_defect", n), &n, |b, &n| {
             let Case { input, expected } = case("nearest", n);
             assert!(
-                validate_correlation_matrix(&input, n).is_err(),
+                validate_correlation_matrix(&input, n, 1e-10).is_err(),
                 "n={n}: input must fail correlation validation to exercise Higham loop"
             );
-            let (eigs, _) = symmetric_eigen(&input, n).expect("input eigen");
+            let (eigs, _) = symmetric_eigen(&input, n, f64::EPSILON, 1000).expect("input eigen");
             let min_eig = eigs.iter().copied().fold(f64::INFINITY, f64::min);
             assert!(
                 min_eig < -1e-3,
                 "n={n}: min eigenvalue {min_eig} must be genuinely negative"
             );
             assert!((min_eig - expected[0]).abs() < 1e-12);
-            let opts = NearestCorrelationOpts::default();
+            let opts = NearestCorrelationOpts::new(1e-12, 200, f64::EPSILON, 1000, 1e-10, 10.0)
+                .expect("valid controls");
             let repaired = nearest_correlation(&input, n, opts).expect("nearest_correlation");
-            validate_correlation_matrix(&repaired, n).expect("repaired correlation valid");
+            validate_correlation_matrix(&repaired, n, 1e-10).expect("repaired correlation valid");
             for i in 0..n {
                 assert!((repaired[i * n + i] - 1.0).abs() < 1e-12);
             }
-            // The production stopping rule is relative Frobenius error of 1e-10.
+            // Compare with the independent dual Newton solution.
             check_entries(&repaired, &expected[1..], 1e-9);
             drop(repaired);
             b.iter(|| {
@@ -411,7 +413,7 @@ criterion_group!(
     bench_prepared_design,
     bench_cholesky_decomposition,
     bench_cholesky_solve,
-    bench_cholesky_correlation,
+    bench_cholesky_psd,
     bench_symmetric_eigen,
     bench_nearest_correlation,
     bench_ledoit_wolf_shrinkage,

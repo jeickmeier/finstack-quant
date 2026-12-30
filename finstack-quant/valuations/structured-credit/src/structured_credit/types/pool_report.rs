@@ -76,8 +76,11 @@ impl PoolReport {
     /// `key` (nullable string), `balance` (float, in `currency`), `currency`
     /// (ISO code), `balance_pct` (float, percent points) and `asset_count`
     /// (integer). The columns remain when every table is empty.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names or row counts are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
         let rows: Vec<(&str, &PoolConcentrationEntry)> = [
             ("obligor", &self.by_obligor),
             ("industry", &self.by_industry),
@@ -86,9 +89,8 @@ impl PoolReport {
         .into_iter()
         .flat_map(|(dimension, table)| table.iter().map(move |row| (dimension, row)))
         .collect();
-        TableEnvelope {
-            row_count: rows.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "dimension",
                     TableColumnData::String(rows.iter().map(|(d, _)| (*d).to_string()).collect()),
@@ -126,8 +128,8 @@ impl PoolReport {
                     ),
                 ),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

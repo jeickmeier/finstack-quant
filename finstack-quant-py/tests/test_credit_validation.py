@@ -27,6 +27,25 @@ def test_recovery_sampling_extreme_concentration() -> None:
     assert recovery.sample_seeded(4, 173) == [0.5] * 4
 
 
+def test_beta_recovery_quantile_includes_only_exact_endpoints() -> None:
+    # Beta(2,3) 10th percentile from 100-digit Decimal inversion of its polynomial CDF.
+    recovery = credit.lgd.BetaRecovery(0.4, 0.2)
+    assert recovery.quantile(0.0) == 0.0
+    assert recovery.quantile(1.0) == 1.0
+    assert recovery.quantile(0.1) == pytest.approx(0.14255931671003072, abs=1e-12)
+    # For the arcsine law near one, no binary64 cell meets the log-tail bound.
+    arcsine = credit.lgd.BetaRecovery(0.5, 0.3535533905932738)
+    with pytest.raises(RuntimeError, match="log-tail residual"):
+        arcsine.quantile(0.999999)
+
+
+def test_unresolved_recovery_boost_raises_computation_error() -> None:
+    # Core's PCG64 seed 42 fixture has cancelling Gamma augmentation terms.
+    recovery = credit.lgd.BetaRecovery(0.5425347572686392, 0.49818750930106787)
+    with pytest.raises(RuntimeError, match="boost cancellation"):
+        recovery.sample_seeded(4, 42)
+
+
 def test_lgd_typed_surface() -> None:
     stats = credit.lgd.seniority_recovery_stats("senior_secured", "moodys_recovery_1982_2023")
     assert isinstance(stats, credit.lgd.BetaRecovery)

@@ -176,7 +176,15 @@ impl PathDependentPricer {
         ] {
             finstack_quant_core::validation::validate_f64_positive(value, name)?;
         }
-        let steps = time_grid.num_steps();
+        let first_root = time_grid.get_dt(0)?.sqrt();
+        let delta_scale = 1.0 / (initial_spot * vol * first_root);
+        let inv_vol = 1.0 / vol;
+        finstack_quant_core::validation::validate_f64_positive(
+            delta_scale,
+            "LRM first-step delta scale",
+        )?;
+        finstack_quant_core::validation::validate_f64_positive(inv_vol, "LRM inverse volatility")?;
+        let steps = time_grid.get_num_steps();
         let count = self.config.num_paths;
         let paired = self.config.antithetic;
         let simulated = check_pricing_work(
@@ -211,12 +219,10 @@ impl PathDependentPricer {
         let roots: Vec<f64> = engine
             .config()
             .time_grid
-            .dts()
+            .get_dts()
             .iter()
             .map(|dt| dt.sqrt())
             .collect();
-        let delta_scale = 1.0 / (initial_spot * vol * roots[0]);
-        let inv_vol = 1.0 / vol;
 
         let run = |range: Range<usize>| -> Result<Chunk> {
             let mut scratch = PathScratch::new(inputs, payoff, paired);

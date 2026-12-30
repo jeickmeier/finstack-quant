@@ -324,7 +324,7 @@ impl CdsIndex {
             self.premium_leg.end,
             "CDS Index premium",
         )?;
-        finstack_quant_core::validation::validate_recovery_rate(self.protection_leg.recovery_rate)?;
+        crate::legs::validate_positive_lgd_recovery(self.protection_leg.recovery_rate)?;
         if !self.index_factor.is_finite() || !(0.0..=1.0).contains(&self.index_factor) {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "CDS Index '{}' has invalid index_factor {} (must be finite and within [0, 1])",
@@ -356,9 +356,7 @@ impl CdsIndex {
                         constituent.weight
                     )));
                 }
-                finstack_quant_core::validation::validate_recovery_rate(
-                    constituent.credit.recovery_rate,
-                )?;
+                crate::legs::validate_positive_lgd_recovery(constituent.credit.recovery_rate)?;
             }
         }
         if let Some(margin_spec) = &self.margin_spec {

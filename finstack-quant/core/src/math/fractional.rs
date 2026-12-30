@@ -154,7 +154,7 @@ pub fn fbm_increment_covariance(
             if distance > 0.0 {
                 *term = (p * log_ratio(distance, scale)).exp();
                 if *term == 0.0 {
-                    return Err(Error::Internal(format!(
+                    return Err(Error::Computation(format!(
                         "fractional covariance lost a scaled distance power for [{a}, {b}], [{c}, {d}]"
                     )));
                 }
@@ -164,7 +164,7 @@ pub fn fbm_increment_covariance(
         let sum = super::summation::neumaier_sum([q1, q2, -q3, -q4])?;
         let magnitude = super::summation::neumaier_sum(terms)?;
         if sum.abs() <= 8.0 * f64::EPSILON * magnitude {
-            return Err(Error::Internal(format!(
+            return Err(Error::Computation(format!(
                 "unresolved fractional covariance cancellation for [{a}, {b}], [{c}, {d}]"
             )));
         }
@@ -176,7 +176,7 @@ pub fn fbm_increment_covariance(
         || (value < 0.0 && (p > 1.0 || (a, b) == (c, d)))
         || (value > 0.0 && p < 1.0 && b <= c)
     {
-        return Err(Error::Internal(format!(
+        return Err(Error::Computation(format!(
             "unrepresentable fractional covariance or wrong sign for [{a}, {b}], [{c}, {d}] at H={}",
             h.get_value()
         )));
@@ -273,7 +273,7 @@ pub fn fbm_increment_covariance_matrix(times: &[f64], h: HurstExponent) -> Resul
             let covariance =
                 fbm_increment_covariance(times[j], times[j + 1], times[i], times[i + 1], h)
                     .map_err(|err| {
-                        Error::Internal(format!("fractional covariance entry ({i}, {j}): {err}"))
+                        Error::Computation(format!("fractional covariance entry ({i}, {j}): {err}"))
                     })?;
             values[j * n + i] = covariance;
             values[i * n + j] = covariance;
@@ -430,15 +430,15 @@ mod tests {
         // 3.74999998125e-5. The four scaled terms cannot resolve it in binary64.
         assert!(matches!(
             covariance(0.0, 1.0, 1e8 + 1.0, 1e8 + 2.0, 0.75),
-            Err(Error::Internal(_))
+            Err(Error::Computation(_))
         ));
         assert!(matches!(
             covariance(0.0, 1e300, 0.0, 1e300, 0.75),
-            Err(Error::Internal(_))
+            Err(Error::Computation(_))
         ));
         assert!(matches!(
             covariance(0.0, 1e-300, 0.0, 1e-300, 0.75),
-            Err(Error::Internal(_))
+            Err(Error::Computation(_))
         ));
     }
 
@@ -525,5 +525,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn unequal_increments_match_high_precision_covariances() -> Result<()> {
+        // Independent 100-digit Decimal four-distance powers, using the
+        // exactly representable H=1/8 and 7/8. Cover a gap, one interval
+        // strictly contained in another, and unequal touching intervals.
+        for (a, b, c, d, h, expected) in [
+            (1., 3., 4., 7., 0.125, -0.0826014976261501),
+            (5., 10., 6., 8., 0.125, 0.27054023016143325),
+            (5., 10., 10., 12., 0.125, -0.528989667263078),
+            (1., 3., 4., 7., 0.875, 2.924861041508358),
+            (5., 10., 6., 8., 0.875, 6.894322004417117),
+            (5., 10., 10., 12., 0.875, 5.021263104593273),
+        ] {
+            let actual = fbm_increment_covariance(a, b, c, d, HurstExponent::new(h)?)?;
+            assert!((actual - expected).abs() < 2e-14);
+        }
+        // A grid spanning the same unresolved far tail as the scalar
+        // test must fail atomically with the numerical error category.
+        assert!(matches!(
+            fbm_increment_covariance_matrix(
+                &[0., 1., 100000001., 100000002.],
+                HurstExponent::new(0.75)?
+            ),
+            Err(Error::Computation(_))
+        ));
+        Ok(())
     }
 }

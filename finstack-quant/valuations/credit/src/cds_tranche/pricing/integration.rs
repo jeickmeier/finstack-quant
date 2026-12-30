@@ -4,7 +4,7 @@ use super::pricer::{
     CdsTranchePricer, INTEGRATION_MAX_DEPTH, INTEGRATION_MAX_EVALS, INTEGRATION_TOLERANCE,
 };
 use finstack_quant_core::math::integration::{adaptive_simpson, adaptive_simpson_pair};
-use finstack_quant_core::math::special_functions::{norm_pdf, norm_pdf_unchecked};
+use finstack_quant_core::math::special_functions::norm_pdf;
 use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_models::correlation::{CopulaSpec, FactorPairIntegrand, PreparedMarginal};
 
@@ -345,7 +345,7 @@ fn integrate_normal_pair(
 ) -> Result<(f64, f64)> {
     let eval_pair = |z: f64| -> Result<(f64, f64)> {
         let (first, second) = f(z)?;
-        let density = norm_pdf_unchecked(z);
+        let density = norm_pdf(z)?;
         Ok((
             finite_integrand(first, z)? * density,
             finite_integrand(second, z)? * density,

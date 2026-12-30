@@ -262,7 +262,7 @@ fn toggle_requires_explicit_no_default_elections_for_loss_diagnostics() {
     ] {
         assert_eq!(wire.get(field), Some(&serde_json::Value::Null));
         let column = table
-            .columns
+            .get_columns()
             .iter()
             .find(|c| c.name == field)
             .expect("column");

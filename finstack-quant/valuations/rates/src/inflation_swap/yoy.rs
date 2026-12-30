@@ -48,6 +48,8 @@ pub struct YoYInflationSwap {
     pub frequency: Tenor,
     /// Inflation index identifier (e.g., US-CPI-U)
     pub inflation_index_id: CurveId,
+    /// Contractual monthly publication, index base, seasonal basis, currency and release version.
+    pub inflation_series: finstack_quant_core::market_data::scalars::InflationSeries,
     /// Discount curve identifier (quote currency)
     pub discount_curve_id: CurveId,
     /// Day count for fixed leg accrual calculation
@@ -115,6 +117,15 @@ impl YoYInflationSwap {
             })?)
             .frequency(Tenor::annual())
             .inflation_index_id(CurveId::new("US-CPI"))
+            .inflation_series(
+                finstack_quant_core::market_data::scalars::InflationSeries::new(
+                    "US-CPI-U",
+                    "fixture=100",
+                    false,
+                    finstack_quant_core::currency::Currency::USD,
+                    "first",
+                ),
+            )
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Act365F)
             .side(PayReceive::Pay)
@@ -127,6 +138,12 @@ impl YoYInflationSwap {
 
     /// Validate structural invariants of the YoY inflation swap.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        self.inflation_series.validate()?;
+        if self.inflation_series.currency != self.notional.currency() {
+            return Err(finstack_quant_core::Error::Validation(
+                "inflation series currency differs from the contract notional".into(),
+            ));
+        }
         validation::require_or(
             self.start_date < self.maturity,
             finstack_quant_core::InputError::InvalidDateRange,
@@ -179,6 +196,7 @@ impl YoYInflationSwap {
             finstack_quant_valuations_core::instruments::pricing::inflation::resolve_reference_inflation(
                 curves,
                 self.inflation_index_id.as_str(),
+                &self.inflation_series,
                 date,
                 index.knowledge_date(),
                 lag,

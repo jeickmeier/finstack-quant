@@ -33,7 +33,7 @@ fn valuation_result_roundtrip_serde() {
     assert!(de.get_measures().get("dv01").is_some());
     // Ensure meta carried through
     assert_eq!(
-        de.meta.numeric_mode,
+        de.meta.get_numeric_mode(),
         finstack_quant_core::config::NUMERIC_MODE_F64
     );
 }

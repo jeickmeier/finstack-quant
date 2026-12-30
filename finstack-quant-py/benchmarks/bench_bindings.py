@@ -844,7 +844,7 @@ class TestCorrelationBenchmarks:
     def test_correlated_bernoulli(self, benchmark) -> None:
         def _construct_and_query():
             cb = CorrelatedBernoulli(0.3, 0.5, 0.2)
-            return cb.joint_probabilities()
+            return cb.get_joint()
 
         _ccm_bench(
             benchmark,
@@ -915,10 +915,10 @@ class TestCorrelationBenchmarks:
             for column in range(5):
                 _ccm._close(CORR_5X5_FLAT[row * 5 + column], CORR_5X5_FLAT[column * 5 + row])
         with pytest.raises(ValueError, match="entries, got 3"):
-            validate_correlation_matrix([1.0, 0.3, 0.3], 2)
+            validate_correlation_matrix([1.0, 0.3, 0.3], 2, 1e-10)
         _ccm_bench(
             benchmark,
-            lambda: validate_correlation_matrix(CORR_5X5_FLAT, 5),
+            lambda: validate_correlation_matrix(CORR_5X5_FLAT, 5, 1e-10),
             _ccm._none,
             parameters={"dimension": 5, "matrix_flat_row_major": CORR_5X5_FLAT},
             boundary="The flat matrix exists before timing; input conversion and complete correlation validation are timed.",

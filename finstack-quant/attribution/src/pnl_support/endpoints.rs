@@ -131,13 +131,11 @@ pub(crate) fn attribution_dependencies(
         let Ok(index) = market.get_credit_index(index_id.as_str()) else {
             continue;
         };
-        match index.issuer_credit_curves() {
-            Some(issuers) => {
-                for curve in issuers.values() {
-                    deps.add_credit_curve(curve.id().clone());
-                }
+        deps.add_credit_curve(index.index_credit_curve().id().clone());
+        if let Some(issuers) = index.members() {
+            for m in issuers.values().filter(|m| m.weight > 0.0) {
+                deps.add_credit_curve(m.curve.id().clone());
             }
-            None => deps.add_credit_curve(index.index_credit_curve().id().clone()),
         }
     }
     Ok(deps)

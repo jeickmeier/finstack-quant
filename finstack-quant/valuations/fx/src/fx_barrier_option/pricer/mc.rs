@@ -120,7 +120,7 @@ impl FxBarrierOptionMcPricer {
             option_type: inst.option_type,
             rebate: inst.rebate,
             notional: inst.notional.amount(),
-            maturity_step: time_grid.num_steps(),
+            maturity_step: time_grid.get_num_steps(),
             bridge: BarrierBridge::Gbm { sigma },
             time_grid: &time_grid,
             monitoring,
@@ -132,7 +132,7 @@ impl FxBarrierOptionMcPricer {
             payoff = payoff.with_rebate_at_hit(r_dom);
         }
 
-        let time_grid_values = time_grid.times().to_vec();
+        let time_grid_values = time_grid.get_times().to_vec();
         let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
         let result = pricer
             .price(

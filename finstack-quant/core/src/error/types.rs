@@ -201,29 +201,54 @@ impl ErrorKind {
     }
 }
 
-/// Format an error and its full `source()` chain as one message.
-///
-/// Levels are joined with `": "` (the `anyhow` convention); a cause whose text
-/// the previous level already ends with is skipped, so wrappers that embed
-/// their cause's message are not repeated. Bindings use this to carry the whole
-/// diagnostic context into host exceptions, which hold only a message.
+/// Render up to 64 source links and 16 KiB of UTF-8, marking omitted detail.
+/// A source already embedded at the end of its wrapper is not repeated.
+/// Custom Display and source implementations must themselves terminate.
 ///
 /// # Arguments
 ///
-/// * `err` - The outermost error; its `source()` chain is followed to the end.
+/// * `err` - Outermost error to describe in the host exception.
 #[must_use]
 pub fn format_chain(err: &(dyn std::error::Error + 'static)) -> String {
-    let mut out = err.to_string();
-    let mut source = err.source();
-    while let Some(cause) = source {
-        let message = cause.to_string();
-        if !out.ends_with(&message) {
-            out.push_str(": ");
-            out.push_str(&message);
+    use std::fmt::Write;
+    const LIMIT: usize = 16 * 1024;
+    const OMITTED: &str = " … [truncated]";
+    struct Message(String);
+    impl Write for Message {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            let n = text.floor_char_boundary(LIMIT - self.0.len());
+            self.0.push_str(&text[..n]);
+            if n == text.len() {
+                Ok(())
+            } else {
+                Err(std::fmt::Error)
+            }
         }
-        source = cause.source();
     }
-    out
+    let mut out = Message(String::new());
+    let mut current = err;
+    for level in 0..=64 {
+        let mut message = Message(String::new());
+        let clipped = write!(message, "{current}").is_err();
+        if (clipped || !out.0.ends_with(&message.0))
+            && ((!out.0.is_empty() && out.write_str(": ").is_err())
+                || out.write_str(&message.0).is_err()
+                || clipped)
+        {
+            break;
+        }
+        let Some(source) = current.source() else {
+            return out.0;
+        };
+        if level == 64 {
+            break;
+        }
+        current = source;
+    }
+    out.0
+        .truncate(out.0.floor_char_boundary(LIMIT - OMITTED.len()));
+    out.0.push_str(OMITTED);
+    out.0
 }
 
 impl Error {
@@ -256,7 +281,33 @@ impl Error {
                 | InputError::VolatilityConversionFailed { .. },
             ) => ErrorKind::Computation,
             Error::MetricCalculationFailed { cause, .. } => cause.kind(),
-            _ => ErrorKind::Validation,
+            Error::Validation(_)
+            | Error::CurrencyMismatch { .. }
+            | Error::UnknownMetric { .. }
+            | Error::MetricNotApplicable { .. }
+            | Error::Input(
+                InputError::TooFewPoints
+                | InputError::NonMonotonicKnots
+                | InputError::NonPositiveValue
+                | InputError::NegativeValue
+                | InputError::DimensionMismatch
+                | InputError::InvalidDateRange
+                | InputError::NonIntegerScheduleTenor
+                | InputError::InvalidDate { .. }
+                | InputError::AdjustmentFailed { .. }
+                | InputError::MissingCalendarForBus252
+                | InputError::MissingFrequencyForActActIsma
+                | InputError::MissingCouponPeriodForActActIsma
+                | InputError::ActActIsmaUnsupportedFrequency { .. }
+                | InputError::WrongCurveType { .. }
+                | InputError::InvalidTenor { .. }
+                | InputError::InvalidRating { .. }
+                | InputError::ConversionOverflow
+                | InputError::DecimalUnderflow
+                | InputError::NonFiniteValue { .. }
+                | InputError::InvalidFxRate { .. }
+                | InputError::UnsupportedBump { .. },
+            ) => ErrorKind::Validation,
         }
     }
 

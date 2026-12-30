@@ -5,7 +5,7 @@
   "description": "Optimizing levels, objective, multipliers and first-order residuals.",
   "examples": [
     {
-      "complementarity": 1.50413015376e-12,
+      "complementarity": 1.5041301537627399e-12,
       "constraint_lower": [],
       "constraint_upper": [],
       "constraints": [],
@@ -13,15 +13,15 @@
       "interior_iterations": 7,
       "iterations": 1,
       "levels": [
-        7.52065076881e-13
+        7.52065076881081e-13
       ],
       "lower_multipliers": [
-        2.0
+        2.0000000000007683
       ],
-      "max_error": 1.50413015376e-12,
-      "objective": 2.0,
+      "max_error": 1.5041301537627399e-12,
+      "objective": 2.0000000000015046,
       "stationarity": [
-        -1.59872115546e-14
+        -1.5987211554602254e-14
       ],
       "upper_multipliers": [
         0.0

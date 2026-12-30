@@ -1,8 +1,8 @@
 # CORE-MARKET-04: Piecewise-constant intensity and checked survival/default probabilities
 
 - Decision status: **Accepted — complete intensity/probability/dated-conditioning package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths identified below; direct-integration and boundary reconciliation remain unimplemented.
-- Validation status: **Source/reference evidence and independent financial/numerical/consumer reviews inspected; standalone rational/high-precision expression checks executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not certify production behavior, market calibration or a universal accuracy bound.
+- Implementation status: **Reviewed 2026-12-30**. Dated and numeric interval probabilities share one evaluator. Tests cover underflow, both sides of a knot and a conditioned 30/360 clock. [Implementation and checks](../../../../finstack-quant/core/tests/market_data/curves/hazard.rs).
+- Validation status at the November audit: **Source/reference evidence and independent financial/numerical/consumer reviews inspected; standalone rational/high-precision expression checks executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not certify production behavior, market calibration or a universal accuracy bound.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -45,8 +45,7 @@ identified in accepted03. These require explicit financial and numerical choices
 ## Accepted decision: explicit intensity sources and local probability evaluation
 
 Accepted on **2026-11-08** after independent financial, numerical and consumer
-review. Runtime/caller/host reconciliation and independent production
-qualification remain pending; observed implementation evidence stays separate below.
+review.
 
 1. **Retain one canonical intensity representation.** Keep an immutable owned
    HazardCurve with at least one finite strictly positive ending time,
@@ -240,9 +239,9 @@ Owning code: [builder](../../../../finstack-quant/core/src/market_data/term_stru
 | --- | --- |
 | [Builder](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/builder.rs), [curve](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/curve.rs), [state](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/wire.rs) | Strict positive ending times, explicit clock/calendar, no cap/origin tolerance; replace survival interpolation and rounded-survival subtraction with direct overlap integration. |
 | [Hazard roll](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/transform.rs) | Retain original clock/intensity state and dated reference; remove numeric-offset/expired-grid rebuilding and leave record05 risk semantics distinct. |
-| [CDS helpers](../../../../finstack-quant/valuations/credit/src/cds/pricing/helpers.rs), [CDS engine](../../../../finstack-quant/valuations/credit/src/cds/pricing/engine.rs) | Remove absolute-survival floors/divisions and low-survival observed-default inference; reconcile conditional factors/density scaling without adopting CDS leg integration policy. |
+| [CDS helpers](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/credit/src/cds/pricing/helpers.rs), [CDS engine](../../../../finstack-quant/valuations/credit/src/cds/pricing/engine.rs) | Remove absolute-survival floors/divisions and low-survival observed-default inference; reconcile conditional factors/density scaling without adopting CDS leg integration policy. |
 | [Revolver path generator](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs), [tranche timing engine](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/engine.rs) | Obtain local intensity integrals rather than floored/rounded survival ratios; qualify model-average horizon and default-timing approximations separately. |
-| [CVA](../../../../finstack-quant/margin/src/xva/cva.rs), [MVA](../../../../finstack-quant/margin/src/xva/mva.rs) | Validate exposure/hazard common-clock assumptions or map actual dates with source context; a fallible scalar API does not repair a clock mismatch. |
+| [CVA](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/margin/src/xva/cva.rs), [MVA](../../../../finstack-quant/margin/src/xva/mva.rs) | Validate exposure/hazard common-clock assumptions or map actual dates with source context; a fallible scalar API does not repair a clock mismatch. |
 | [Hazard calibration](../../../../finstack-quant/calibration/src/targets/hazard.rs) | Make source-clock selection explicit and retain calibration bounds at their owner; update source parameter/state construction without treating cap removal as market-fit acceptance. |
 | [Python](../../../../finstack-quant-py/src/bindings/core/market_data/curves/hazard.rs), [WASM](../../../../finstack-quant-wasm/src/api/core/market_hazard.rs) | Expose the same checked numeric/dated integral and probability operations, context and error behavior; remove implicit day count/cap and contradictory pre-base docs; update schema/stubs/generated declarations/parity. |
 
@@ -295,8 +294,3 @@ correctness or uniform accuracy. Independent qualification must cover:
 - Actual CDS/revolver/tranche/margin callers' clock and conditional meanings,
   recovery/fit boundaries, error propagation, atomic changes, strict state/cache
   restoration and complete Rust/Python/WASM behavioral/documentation parity.
-
-## Follow-up tracking
-
-Pending decisions, implementation reconciliation and validation work are tracked in the
-[core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

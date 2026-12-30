@@ -20,12 +20,11 @@ fn position() -> (Equity, MarketContext) {
 }
 
 #[test]
-fn stamped_result_uses_provided_config() {
+fn pricing_request_does_not_claim_applied_rounding() {
     let (instrument, market) = position();
     let mut cfg = FinstackConfig::default();
-    cfg.rounding
-        .output_scale
-        .set_scale(Currency::USD, 4)
+    cfg = cfg
+        .with_output_scale(Currency::USD, 4)
         .expect("valid scale");
     let result = instrument
         .price_with_metrics(
@@ -38,7 +37,10 @@ fn stamped_result_uses_provided_config() {
             },
         )
         .expect("price with caller rounding");
-    assert_eq!(result.meta.rounding.output_scale(Currency::USD), 4);
+    assert!(
+        result.meta.get_rounding_applied().is_none(),
+        "requested rounding alone does not establish application"
+    );
     assert_eq!(result.value.amount(), 123.45);
 }
 

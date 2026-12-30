@@ -5,8 +5,8 @@
   "description": "Transition counts, probabilistic scores and calibration diagnostics.",
   "examples": [
     {
-      "brier": 0.573333333333,
-      "brier_se": 0.311111111111,
+      "brier": 0.5733333333333334,
+      "brier_se": 0.3111111111111111,
       "downgrade_auc": 1.0,
       "expected": [
         [
@@ -27,7 +27,7 @@
       ],
       "impossible": 0,
       "issuers": 2,
-      "log_loss": 0.937803572253,
+      "log_loss": 0.9378035722533454,
       "observed": [
         [
           1,

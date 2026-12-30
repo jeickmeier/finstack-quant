@@ -68,7 +68,7 @@ struct Noise {
 
 impl Noise {
     fn new(cov: &[f64], n: usize) -> Result<Self> {
-        let f = cholesky_pivoted(cov, n)
+        let f = cholesky_pivoted(cov, n, 0.0)
             .map_err(|_| invalid("unresolved covariance for conditional simulation"))?;
         Ok(Self {
             factor: f.factor,

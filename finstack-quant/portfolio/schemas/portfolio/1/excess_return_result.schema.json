@@ -40,19 +40,19 @@
     {
       "base_label": "UST",
       "portfolio_base_return": 0.0092,
-      "portfolio_excess_return": 0.00276,
+      "portfolio_excess_return": 0.0027600000000000007,
       "portfolio_total_return": 0.01196,
       "positions": [
         {
-          "base_return": 0.00733333333333,
+          "base_return": 0.007333333333333332,
           "cell": "4.0-5.0",
-          "excess_return": 0.00386666666667,
+          "excess_return": 0.0038666666666666676,
           "id": "ACME 4.25 2030"
         },
         {
           "base_return": 0.012,
           "cell": "7.0-8.0",
-          "excess_return": 0.0011,
+          "excess_return": 0.0011000000000000003,
           "id": "GLOBEX 5.5 2034"
         }
       ]

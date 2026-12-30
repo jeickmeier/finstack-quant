@@ -94,7 +94,7 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     /// @returns Preserve month-end rolls for month/year observation frequencies.
     observation_end_of_month as observationEndOfMonth: "boolean" => json(i.observation_end_of_month),
     /// Read the contract's realized var method.
-    /// @returns Method for calculating realized variance (defaults to CloseToClose)
+    /// @returns Required estimator for annualized realized variance.
     realized_var_method as realizedVarMethod: "generated.valuations.FxVarianceSwap['realized_var_method']" => json(i.realized_var_method),
     /// Read the FX quote value-date convention.
     /// @returns Joint business days from the fixing to the value date for official and live quotes, zero for cash.
@@ -241,7 +241,7 @@ setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     observation_end_of_month as observationEndOfMonth: "boolean" => js_bool,
     /// Set the contract's realized var method.
-    /// @param value - Method for calculating realized variance (defaults to CloseToClose)
+    /// @param value - Required estimator for annualized realized variance.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     realized_var_method as realizedVarMethod: "generated.valuations.FxVarianceSwap['realized_var_method']" => js_wire,

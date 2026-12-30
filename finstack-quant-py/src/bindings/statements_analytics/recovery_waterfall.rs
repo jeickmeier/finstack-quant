@@ -43,7 +43,7 @@ serde_repr!(PyRecoveryWaterfallReport, "RecoveryWaterfallReport");
 
 impl PyRecoveryWaterfallReport {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table())
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(crate::errors::core_to_py)?)
     }
 }
 
@@ -52,7 +52,12 @@ impl PyRecoveryWaterfallReport {
     #[doc = pydoc!("finstack_quant.statements_analytics._recovery_waterfall", "RecoveryWaterfallReport.cases_table")]
     #[pyo3(text_signature = "($self)")]
     fn cases_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.cases_table())
+        PyArrowTable::from_envelope(
+            &self
+                .inner
+                .cases_table()
+                .map_err(crate::errors::core_to_py)?,
+        )
     }
 }
 

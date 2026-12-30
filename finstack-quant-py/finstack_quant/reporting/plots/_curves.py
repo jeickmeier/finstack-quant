@@ -114,6 +114,13 @@ class InflationCurvePlots(_ObjectPlots):
     ...     "CPI",
     ...     "2025-01-01",
     ...     [(0.0, 300.0), (1.0, 306.0)],
+    ...     series={
+    ...         "series_id": "US-CPI-U",
+    ...         "reference_base": "1982-84=100",
+    ...         "seasonally_adjusted": False,
+    ...         "currency": "USD",
+    ...         "selection": "first",
+    ...     },
     ...     day_count="act_365f",
     ...     interp="log_linear",
     ...     extrapolation="extend",

@@ -902,8 +902,8 @@ def test_instrument_envelope_dict_is_accepted_by_instrument_entry_points() -> No
     with pytest.raises(ValueError, match="expected instrument type `term_loan`, got `bond`"):
         validate_instrument_json(envelope, type_tag="term_loan")
     payload = json.dumps(envelope)
-    assert json.loads(schema.validate("instrument.schema.json", payload)) == []
-    assert json.loads(schema.validate("bond.schema.json", payload)) == []
+    assert not json.loads(schema.validate("instrument.schema.json", payload))["has_errors"]
+    assert not json.loads(schema.validate("bond.schema.json", payload))["has_errors"]
     assert instrument_cashflows(envelope, _market(), AS_OF, "discounting").to_json() == (
         instrument_cashflows(bond, _market(), AS_OF, "discounting").to_json()
     )

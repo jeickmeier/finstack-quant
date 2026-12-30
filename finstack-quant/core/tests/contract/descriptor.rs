@@ -32,6 +32,8 @@ fn descriptor_rejects_malformed_alias_zero_and_future_schemas() {
         "finstack_quant.instrument/",
         "finstack_quant.instrument/not-a-version",
         "finstack_quant.instrument/1/extra",
+        "finstack_quant.instrument/+1",
+        "finstack_quant.instrument/01",
         "finstack_quant.instruments/1",
     ] {
         assert!(
@@ -102,4 +104,34 @@ fn load_limits_defaults_and_builders_are_explicit() {
     assert_eq!(custom.max_positions, 3);
     assert_eq!(custom.max_depth, 4);
     assert_eq!(custom.max_diagnostics, 5);
+}
+
+#[test]
+fn descriptor_requires_exact_id_object_root_and_typed_marker() {
+    for id in ["", " ", "a ", " a", "a/b"] {
+        assert!(ContractDescriptor::new(id).resolve(Some(1)).is_err());
+    }
+    let descriptor = ContractDescriptor::new("fixture");
+    let limits = LoadLimits::default();
+    for (bytes, pointer) in [(b"1".as_slice(), ""), (br#"{"schema":2}"#, "/schema")] {
+        let Err(ContractError::Report(report)) =
+            descriptor.decode::<serde_json::Value>(bytes, &limits)
+        else {
+            panic!("expected structured failure");
+        };
+        assert_eq!(
+            report.get_diagnostics()[0].pointer.as_deref(),
+            Some(pointer)
+        );
+    }
+    let Err(ContractError::Report(report)) =
+        descriptor.decode_versioned::<serde_json::Value>(br#"{"schema_version":1.0}"#, &limits)
+    else {
+        panic!("expected structured failure");
+    };
+    assert_eq!(
+        report.get_diagnostics()[0].pointer.as_deref(),
+        Some("/schema_version")
+    );
+    assert_eq!(report.get_diagnostics()[0].actual_version, None);
 }

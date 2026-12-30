@@ -73,6 +73,7 @@ from finstack_quant._wire._common import (
     BumpUnits as BumpUnits,
     BusinessDayConvention as BusinessDayConvention,
     CFKind as CFKind,
+    CalibrationOutcome as CalibrationOutcome,
     CalibrationParameter as CalibrationParameter,
     CallAssumption as CallAssumption,
     CallExercisePolicy as CallExercisePolicy,
@@ -169,6 +170,7 @@ from finstack_quant._wire._common import (
     CreditCalibrationInputs as CreditCalibrationInputs,
     CreditCarryByLevel as CreditCarryByLevel,
     CreditCarryDecomposition as CreditCarryDecomposition,
+    CreditCompositionState as CreditCompositionState,
     CreditDefaultSwap as CreditDefaultSwap,
     CreditFactorAttribution as CreditFactorAttribution,
     CreditFactorModel as CreditFactorModel,
@@ -176,6 +178,7 @@ from finstack_quant._wire._common import (
     CreditHierarchicalConfig as CreditHierarchicalConfig,
     CreditHierarchySpec as CreditHierarchySpec,
     CreditIndexState as CreditIndexState,
+    CreditMemberState as CreditMemberState,
     CreditModelSource as CreditModelSource,
     CreditParams as CreditParams,
     CreditRating as CreditRating,
@@ -297,6 +300,7 @@ from finstack_quant._wire._common import (
     GenericFactorSeries as GenericFactorSeries,
     GenericFactorSpec as GenericFactorSpec,
     HazardCalibrationInput as HazardCalibrationInput,
+    HazardCalibrationOrigin as HazardCalibrationOrigin,
     HazardCalibrationRecipe as HazardCalibrationRecipe,
     HazardConditionSource as HazardConditionSource,
     HedgeSwap as HedgeSwap,
@@ -449,6 +453,7 @@ from finstack_quant._wire._common import (
     RateCalibrationExecution as RateCalibrationExecution,
     RateCalibrationMethod as RateCalibrationMethod,
     RateCalibrationOisCompounding as RateCalibrationOisCompounding,
+    RateCalibrationOrigin as RateCalibrationOrigin,
     RateCalibrationPillar as RateCalibrationPillar,
     RateCalibrationQuote as RateCalibrationQuote,
     RateCalibrationRecipe as RateCalibrationRecipe,
@@ -548,7 +553,6 @@ from finstack_quant._wire._common import (
     ThresholdDirection as ThresholdDirection,
     ThresholdToggle as ThresholdToggle,
     ToggleExerciseModel as ToggleExerciseModel,
-    ToleranceConfig as ToleranceConfig,
     TouchType as TouchType,
     Tranche as Tranche,
     TrancheCopula as TrancheCopula,
@@ -801,7 +805,7 @@ class PnlBucketShare(TypedDict):
     pct_of_total: NotRequired[float | None]
     """
     Signed share of total P&L in percentage points (`25.0` = 25%); `None`
-    when `total_pnl` is effectively zero and the share is undefined.
+    when `total_pnl` is exactly zero and the share is undefined.
     """
 
 class ReturnContributionFactor(TypedDict):
@@ -1324,6 +1328,7 @@ __all__ = [
     "BumpUnits",
     "BusinessDayConvention",
     "CFKind",
+    "CalibrationOutcome",
     "CalibrationParameter",
     "CallAssumption",
     "CallExercisePolicy",
@@ -1420,6 +1425,7 @@ __all__ = [
     "CreditCalibrationInputs",
     "CreditCarryByLevel",
     "CreditCarryDecomposition",
+    "CreditCompositionState",
     "CreditDefaultSwap",
     "CreditFactorAttribution",
     "CreditFactorDetailOptions",
@@ -1428,6 +1434,7 @@ __all__ = [
     "CreditHierarchicalConfig",
     "CreditHierarchySpec",
     "CreditIndexState",
+    "CreditMemberState",
     "CreditModelSource",
     "CreditParams",
     "CreditRating",
@@ -1551,6 +1558,7 @@ __all__ = [
     "GenericFactorSpec",
     "GroupContribution",
     "HazardCalibrationInput",
+    "HazardCalibrationOrigin",
     "HazardCalibrationRecipe",
     "HazardConditionSource",
     "HedgeSwap",
@@ -1707,6 +1715,7 @@ __all__ = [
     "RateCalibrationExecution",
     "RateCalibrationMethod",
     "RateCalibrationOisCompounding",
+    "RateCalibrationOrigin",
     "RateCalibrationPillar",
     "RateCalibrationQuote",
     "RateCalibrationRecipe",
@@ -1811,7 +1820,6 @@ __all__ = [
     "ThresholdDirection",
     "ThresholdToggle",
     "ToggleExerciseModel",
-    "ToleranceConfig",
     "TouchType",
     "Tranche",
     "TrancheCopula",

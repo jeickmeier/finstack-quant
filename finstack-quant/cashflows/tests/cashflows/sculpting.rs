@@ -123,7 +123,7 @@ fn constant_and_stepped_dscr_reproduce_exact_target_coverage_in_cashflow_builder
         });
     let rebuilt = b.build(None, None).expect("rebuilt");
     assert_eq!(rebuilt.get_flows().len(), res.schedule.get_flows().len());
-    assert_eq!(res.to_table().expect("table").row_count, 4);
+    assert_eq!(res.to_table().expect("table").get_row_count(), 4);
 }
 
 #[test]

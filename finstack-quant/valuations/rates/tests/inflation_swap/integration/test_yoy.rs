@@ -31,6 +31,7 @@ fn build_yoy(side: PayReceive, fixed_rate: f64, notional: f64) -> YoYInflationSw
         .fixed_rate(Decimal::try_from(fixed_rate).expect("valid decimal"))
         .frequency(Tenor::annual())
         .inflation_index_id(CurveId::new("US-CPI-U"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
         .side(side)

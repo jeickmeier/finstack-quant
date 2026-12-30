@@ -36,7 +36,7 @@ fn missing_quote_set_fails_fast() {
                 currency,
                 base_date,
                 method: CalibrationMethod::Bootstrap,
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Extend,
                 overnight_projection: None,
                 pricing_forward_id: None,
@@ -90,7 +90,7 @@ fn plan_and_envelope_serde_roundtrip() {
                 currency,
                 base_date,
                 method: CalibrationMethod::Bootstrap,
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Extend,
                 overnight_projection: None,
                 pricing_forward_id: None,
@@ -165,7 +165,7 @@ fn two_step_envelope(use_parallel: bool) -> CalibrationEnvelope {
         currency,
         base_date,
         method: CalibrationMethod::Bootstrap,
-        interpolation: Default::default(),
+        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         extrapolation: ExtrapolationPolicy::Extend,
         overnight_projection: Some(
             finstack_quant_core::market_data::term_structures::OvernightProjection {

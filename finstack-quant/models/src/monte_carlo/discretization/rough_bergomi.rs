@@ -166,12 +166,15 @@ impl Discretization<RoughBergomiProcess> for RoughBergomiEuler {
 
     fn prepare(&mut self, process: &RoughBergomiProcess, time_grid: &TimeGrid) {
         self.prepared = None;
-        if time_grid.num_steps() == 0 {
+        if time_grid.get_num_steps() == 0 {
             return;
         }
         let params = process.params();
-        let steps: finstack_quant_core::Result<Vec<_>> = (0..time_grid.num_steps())
-            .map(|i| PreparedRoughBergomiStep::compute(params, time_grid.time(i), time_grid.dt(i)))
+        let steps: finstack_quant_core::Result<Vec<_>> = time_grid
+            .get_times()
+            .iter()
+            .zip(time_grid.get_dts())
+            .map(|(&t, &dt)| PreparedRoughBergomiStep::compute(params, t, dt))
             .collect();
         // An invalid forward variance is reported by the direct step.
         self.prepared = steps.ok().map(|steps| PreparedRoughBergomi {

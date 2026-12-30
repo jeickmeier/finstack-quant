@@ -499,16 +499,16 @@ fn periodic_label_round_trips_for_every_frequency() {
 
 #[test]
 fn z_spread_discount_factor_short_tenor_periodic_does_not_overflow() {
-    let df = z_spread_discount_factor(0.998, 1e-6, 0.01, Compounding::SEMI_ANNUAL)
+    let df = z_spread_discount_factor(0.998, 1e-6, 0.01, NonZeroU32::new(2).unwrap())
         .expect("short-tenor periodic z-spread should remain finite");
     assert!(df.is_finite() && df > 0.0);
     assert!((df - 0.998).abs() < 1e-12);
 
-    let df_neg = z_spread_discount_factor(1.002, 1e-6, 0.01, Compounding::SEMI_ANNUAL)
+    let df_neg = z_spread_discount_factor(1.002, 1e-6, 0.01, NonZeroU32::new(2).unwrap())
         .expect("short-tenor DF > 1 periodic z-spread should remain finite");
     assert!(df_neg.is_finite() && df_neg > 0.0);
 
-    let df_1y = z_spread_discount_factor(0.95, 1.0, 0.01, Compounding::SEMI_ANNUAL)
+    let df_1y = z_spread_discount_factor(0.95, 1.0, 0.01, NonZeroU32::new(2).unwrap())
         .expect("1Y periodic z-spread");
     // Independent periodic discount factors, including the extreme short tenor.
     assert!((df_neg - 1.0000105966908777).abs() < 1e-14);
@@ -518,10 +518,10 @@ fn z_spread_discount_factor_short_tenor_periodic_does_not_overflow() {
 
 #[test]
 fn z_spread_discount_factor_validates_time_and_t_zero_df() {
-    assert!(z_spread_discount_factor(0.99, -0.1, 0.01, Compounding::Continuous).is_err());
-    assert!(z_spread_discount_factor(0.95, 0.0, 0.01, Compounding::Continuous).is_err());
-    assert!(z_spread_discount_factor(1.0 + 1e-14, 0.0, 0.01, Compounding::Continuous).is_err());
-    let at_zero = z_spread_discount_factor(1.0, 0.0, 0.01, Compounding::SEMI_ANNUAL)
+    assert!(z_spread_discount_factor(0.99, -0.1, 0.01, NonZeroU32::MIN).is_err());
+    assert!(z_spread_discount_factor(0.95, 0.0, 0.01, NonZeroU32::MIN).is_err());
+    assert!(z_spread_discount_factor(1.0 + 1e-14, 0.0, 0.01, NonZeroU32::MIN).is_err());
+    let at_zero = z_spread_discount_factor(1.0, 0.0, 0.01, NonZeroU32::new(2).unwrap())
         .expect("unit DF at t == 0 is valid");
     assert_eq!(at_zero, 1.0);
 }
@@ -561,4 +561,76 @@ fn df_from_rate_and_convert_rate_validate_domain_at_t_zero_and_extreme_tenors() 
         .convert_rate(r_quart, t_long, &Compounding::SEMI_ANNUAL)
         .expect("round-trip convert");
     assert!((round_trip - r_semi).abs() < 1e-12);
+}
+
+// Offline 800-digit Decimal evaluation with exact binary64 inputs. The
+// cancellation case has the exact denominator 2^-54, even though the rounded
+// product is -1. Allow a few rounding steps for logarithms and division.
+#[test]
+fn compounding_fused_boundary_and_neighboring_factors() {
+    let t = 0.3333333333333333;
+    let simple = Compounding::Simple;
+    assert_eq!(simple.df_from_rate(-3.0, t).unwrap(), 18014398509481984.0);
+    let c = simple
+        .convert_rate(-3.0, t, &Compounding::Continuous)
+        .unwrap();
+    assert!((c - (-112.28984325071114)).abs() < 5e-14);
+    assert!(matches!(
+        simple.convert_rate(-3.0, 0.33333333333333337, &Compounding::Continuous),
+        Err(finstack_quant_core::Error::Validation(_))
+    ));
+    for (df, expected) in [
+        (0.9999999999999999, 1.1102230246251565e-16),
+        (1.0000000000000002, -2.2204460492503128e-16),
+    ] {
+        for basis in [Compounding::Continuous, Compounding::SEMI_ANNUAL] {
+            let rate = basis.rate_from_df(df, 1.0).unwrap();
+            assert!((rate - expected).abs() < 1e-31);
+        }
+    }
+}
+
+#[test]
+fn compounding_spread_resolution_and_exact_frequency() {
+    // Independent Decimal values, including an m*t overflowing binary64.
+    let semi = NonZeroU32::new(2).unwrap();
+    let shifted = z_spread_discount_factor(1.0, 1e308, 1e-308, semi).unwrap();
+    assert!((shifted - 0.36787944117144233).abs() < 3e-16);
+    let shifted = z_spread_discount_factor(0.82, 25.0, 1e-10, NonZeroU32::MAX).unwrap();
+    assert!((shifted - 0.81999999795).abs() < 3e-16);
+    let tiny = Compounding::SEMI_ANNUAL
+        .continuous_spread_shift(0.05, 1e-17)
+        .unwrap();
+    assert!((tiny - 9.753099120283327e-18).abs() < 5e-33);
+    assert_eq!(
+        z_spread_discount_factor(0.95, 1.0, 1e-17, semi).unwrap(),
+        0.95
+    );
+    assert_eq!(z_spread_discount_factor(1.0, 0.0, -5.0, semi).unwrap(), 1.0);
+    assert_eq!(
+        "periodic(4294967295)".parse::<Compounding>().unwrap(),
+        Compounding::Periodic(NonZeroU32::MAX)
+    );
+    for invalid in ["periodic(4294967296)", "periodic(2.5)", "periodic(2e0)"] {
+        assert!(invalid.parse::<Compounding>().is_err());
+    }
+}
+
+#[test]
+fn compounding_identifies_range_failures_without_losing_exact_identities() {
+    use finstack_quant_core::Error;
+    let tiny = f64::from_bits(1);
+    let semi = Compounding::SEMI_ANNUAL;
+    assert_eq!(semi.convert_rate(tiny, 1e308, &semi).unwrap(), tiny);
+    assert_eq!(semi.df_from_rate(tiny, 0.0).unwrap(), 1.0);
+    for failure in [
+        semi.df_from_rate(tiny, 1e308),
+        Compounding::Continuous.df_from_rate(800.0, 1.0),
+        Compounding::Continuous.continuous_spread_shift(f64::MAX, f64::MAX),
+        semi.rate_from_df(1e150, 1.0),
+        Compounding::Simple.rate_from_df(1e150, 1.0),
+        semi.convert_rate(-1.99, 100.0, &Compounding::Simple),
+    ] {
+        assert!(matches!(failure, Err(Error::Computation(_))), "{failure:?}");
+    }
 }

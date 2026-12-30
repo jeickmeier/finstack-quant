@@ -4,7 +4,6 @@ use super::shifts::*;
 use super::*;
 use crate::test_utils::TestInstrument;
 use finstack_quant_core::Result;
-use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -100,7 +99,7 @@ impl Instrument for SpotVolTestInstrument {
 fn test_metrics_based_carry_matches_theta() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new(
         "TEST-THETA",
@@ -147,7 +146,7 @@ fn test_metrics_based_carry_matches_theta() {
 fn metrics_based_carry_without_horizon_stamp_rejects_multi_day_window() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 20); // 5-day window
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new(
         "TEST-CARRY-NO-HORIZON",
@@ -188,7 +187,7 @@ fn metrics_based_carry_without_horizon_stamp_rejects_multi_day_window() {
     );
 
     // A 1-day window scales by 1 — no distortion, no note.
-    let meta2 = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta2 = finstack_quant_core::config::results_meta();
     let mut measures_1d = IndexMap::new();
     measures_1d.insert(MetricId::CarryTotal, -5.0);
     measures_1d.insert(MetricId::FundingCost, 0.0);
@@ -231,7 +230,7 @@ fn metrics_based_carry_without_horizon_stamp_rejects_multi_day_window() {
 fn metrics_based_carry_matching_horizon_stamp_uses_metrics_as_is() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 20); // 5-day window
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new(
         "TEST-CARRY-MATCHED-HORIZON",
@@ -281,7 +280,7 @@ fn metrics_based_carry_matching_horizon_stamp_uses_metrics_as_is() {
 fn production_carry_adds_back_funding_to_match_gross_total_pnl() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 20); // 5-day window
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new(
         "TEST-CARRY-MATCHED-HORIZON",
@@ -333,7 +332,7 @@ fn production_carry_adds_back_funding_to_match_gross_total_pnl() {
 fn metrics_based_carry_mismatched_horizon_rejects_even_with_coupon() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 20); // 5-day window, 1-day producer
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new(
         "TEST-CARRY-MISMATCHED-HORIZON",
@@ -381,7 +380,7 @@ fn metrics_based_carry_mismatched_horizon_rejects_even_with_coupon() {
 fn metrics_based_missing_carry_metric_adds_note() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new(
         "TEST-MISSING-CARRY",
@@ -427,7 +426,7 @@ fn metrics_based_missing_carry_metric_adds_note() {
 fn test_metrics_based_carry_decomposition_populates_detail_fields() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new(
         "TEST-CARRY-DECOMP",
@@ -495,7 +494,7 @@ fn test_metrics_based_carry_decomposition_populates_detail_fields() {
 fn test_metrics_based_rates_bucketed_dv01() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(
         TestInstrument::new("TEST-RATES", Money::from((100_000_i64, Currency::USD)))
@@ -543,6 +542,41 @@ fn test_metrics_based_rates_bucketed_dv01() {
 }
 
 #[test]
+fn inflation_shift_requires_matching_cpi_basis_and_clock() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::scalars::InflationSeries;
+    use finstack_quant_core::market_data::term_structures::InflationCurve;
+    use finstack_quant_core::math::interp::ExtrapolationPolicy;
+
+    let market = |reference: &str, clock: DayCount| {
+        let curve = InflationCurve::builder("US-CPI")
+            .series(InflationSeries::new(
+                "US-CPI-U",
+                reference,
+                false,
+                Currency::USD,
+                "first",
+            ))
+            .base_date(date!(2025 - 01 - 15))
+            .day_count(clock)
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Flat)
+            .knots([(0.0, 100.0), (10.0, 120.0)])
+            .build()
+            .unwrap();
+        MarketContext::new().insert(curve).unwrap()
+    };
+    let opening = market("2020=100", DayCount::Act365F);
+    for closing in [
+        market("2021=100", DayCount::Act365F),
+        market("2020=100", DayCount::Act360),
+    ] {
+        let err = measure_inflation_curve_shift_bp("US-CPI", &opening, &closing).unwrap_err();
+        assert!(err.to_string().contains("incompatible inflation"));
+    }
+}
+
+#[test]
 fn inflation_attribution_uses_only_declared_market_dependencies() {
     use finstack_quant_core::market_data::term_structures::InflationCurve;
 
@@ -554,6 +588,15 @@ fn inflation_attribution_uses_only_declared_market_dependencies() {
     );
     let curve = |id: &str, end_cpi: f64| {
         InflationCurve::builder(id)
+            .series(
+                finstack_quant_core::market_data::scalars::InflationSeries::new(
+                    "US-CPI-U",
+                    "fixture=100",
+                    false,
+                    finstack_quant_core::currency::Currency::USD,
+                    "first",
+                ),
+            )
             .base_date(as_of_t0)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -575,7 +618,7 @@ fn inflation_attribution_uses_only_declared_market_dependencies() {
 
     let mut measures = IndexMap::new();
     measures.insert(MetricId::Inflation01, 100.0);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
     let val_t0 = ValuationResult::stamped_with_meta(
         "TEST-INFLATION",
         as_of_t0,
@@ -651,7 +694,13 @@ fn inflation_attribution_rejects_index_only_substitute_for_inflation01() {
                     }
                 })
                 .collect(),
-            Currency::USD,
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                Currency::USD,
+                "first",
+            ),
             knowledge_date,
         )
         .expect("inflation index")
@@ -661,7 +710,7 @@ fn inflation_attribution_rejects_index_only_substitute_for_inflation01() {
 
     let mut measures = IndexMap::new();
     measures.insert(MetricId::Inflation01, 100.0);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
     let val_t0 = ValuationResult::stamped_with_meta(
         "TEST-INFLATION-INDEX",
         as_of_t0,
@@ -1126,7 +1175,7 @@ fn direct_hazard_sensitivities_are_never_an_attribution_factor() {
 fn test_vanna_alone_does_not_produce_spot_vol_cross_pnl() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(SpotVolTestInstrument::new(
         "TEST-SPOT-VOL",
@@ -1346,7 +1395,7 @@ fn hw1f_cap_surface_shock_does_not_affect_explicit_parameter_pricing() {
 fn test_cross_gamma_spot_vol_uses_pct_spot_move() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(SpotVolTestInstrument::new(
         "TEST-SPOT-VOL-CGAMMA",
@@ -1532,7 +1581,7 @@ impl Instrument for CreditVolTestInstrument {
 fn test_cross_gamma_credit_vol_pairs_bp_and_vol_points() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = as_of_t0;
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(CreditVolTestInstrument::new(
         "TEST-CREDIT-VOL-CGAMMA",
@@ -1731,7 +1780,7 @@ impl Instrument for CreditCurvesTestInstrument {
 fn credit_rejects_unmeasurable_supplied_keyrate_curves() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(CreditCurvesTestInstrument::new(
         "TEST-CREDIT-FALLBACK",
@@ -1868,7 +1917,7 @@ impl Instrument for MultiSpotTestInstrument {
 fn test_primary_spot_driver_matches_sensitivity_producer() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(MultiSpotTestInstrument::new(
         "TEST-MULTI-SPOT",
@@ -1985,7 +2034,7 @@ fn make_curve_from_zero_rates(id: &str, base_date: Date, rates_by_tenor: &[f64])
 fn test_metrics_based_rates_keyrate_aware_for_steepener() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(
         TestInstrument::new("TEST-KEYRATE", Money::from((100_000_i64, Currency::USD)))
@@ -2084,7 +2133,7 @@ fn test_metrics_based_rates_keyrate_aware_for_steepener() {
 fn test_rates_curve_in_both_discount_and_forward_lists_counts_once() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     // Same curve id declared as BOTH discount and forward dependency.
     let instrument: Arc<dyn Instrument> = Arc::new(
@@ -2172,7 +2221,7 @@ fn test_rates_curve_in_both_discount_and_forward_lists_counts_once() {
 fn test_rates_convexity_uses_dv01_weighted_average_shift() {
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 01 - 16);
-    let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
+    let meta = finstack_quant_core::config::results_meta();
 
     let instrument: Arc<dyn Instrument> = Arc::new(
         TestInstrument::new(

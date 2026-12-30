@@ -272,15 +272,15 @@ fn tier5_gap10_to_table_byte_exact_wire_encoding_all_variants_and_escapes() {
     .expect("wire test schedule");
 
     let table = sched.to_table(false).expect("to_table(false)");
-    assert_eq!(table.row_count, sched.get_flows().len());
+    assert_eq!(table.get_row_count(), sched.get_flows().len());
 
-    let TableColumnData::String(ref kind_col) = table.columns[2].data else {
+    let TableColumnData::String(ref kind_col) = table.get_columns()[2].data else {
         panic!("col 2 must be kind String");
     };
-    let TableColumnData::NullableString(ref accrual_col) = table.columns[7].data else {
+    let TableColumnData::NullableString(ref accrual_col) = table.get_columns()[7].data else {
         panic!("col 7 must be accrual NullableString");
     };
-    let TableColumnData::NullableString(ref delta_col) = table.columns[8].data else {
+    let TableColumnData::NullableString(ref delta_col) = table.get_columns()[8].data else {
         panic!("col 8 must be principal_delta NullableString");
     };
 

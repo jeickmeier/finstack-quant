@@ -274,9 +274,7 @@ fn representative_statement_result() -> StatementResult {
 
 /// Render a checked-in artifact through the registry.
 ///
-/// Only the registry path applies the packager, the single-branch-union
-/// collapse and examples, so `generated_schema` would drift from the bytes on
-/// disk.
+/// The registry supplies metadata and the exact published examples.
 fn checked_in_schema(filename: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("schemas/statements/1")
@@ -431,10 +429,14 @@ fn checked_in_schemas_apply_canonical_decimal_and_date_normalization() {
         model.pointer("/$defs/DecimalWire/pattern"),
         Some(&json!(CANONICAL_DECIMAL_PATTERN))
     );
-    assert_eq!(
-        model.pointer("/$defs/DateWire/format"),
-        Some(&json!("date"))
-    );
+    let date = jsonschema::options()
+        .should_validate_formats(true)
+        .build(&model["$defs"]["DateWire"])
+        .expect("canonical date schema compiles");
+    assert!(date.is_valid(&json!("-0001-01-01")));
+    assert!(date.is_valid(&json!("0000-01-01")));
+    assert!(!date.is_valid(&json!("-0000-01-01")));
+    assert!(!date.is_valid(&json!("2025-13-31")));
 }
 
 #[test]

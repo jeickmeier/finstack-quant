@@ -41,36 +41,26 @@ fn validate_schema_marker(
     value: &serde_json::Value,
     limits: &LoadLimits,
 ) -> Result<(), ContractError> {
+    if !value.is_object() {
+        let mut report = ContractValidationReport::new(limits);
+        report.push(
+            Diagnostic::new(
+                "contract/structure-invalid",
+                LoadPhase::Structure,
+                Severity::Error,
+                "expected calibration envelope object",
+            )
+            .with_pointer("")
+            .with_contract(CALIBRATION_CONTRACT.id),
+        );
+        return Err(report.into_error());
+    }
     let schema = value.get("schema").map(|marker| match marker {
         serde_json::Value::String(text) => text.clone(),
         other => other.to_string(),
     });
     CALIBRATION_CONTRACT.parse_schema_strict(schema.as_deref(), "/schema", limits)?;
     Ok(())
-}
-
-pub(super) fn append_prefixed_report(
-    target: &mut ContractValidationReport,
-    source: ContractValidationReport,
-    limits: &LoadLimits,
-    prefix: &str,
-) {
-    for mut diagnostic in source.diagnostics {
-        diagnostic.pointer = Some(prefix_json_pointer(prefix, diagnostic.pointer.as_deref()));
-        target.push_bounded(limits, diagnostic);
-    }
-    target.truncated |= source.truncated;
-}
-
-pub(super) fn prefix_json_pointer(prefix: &str, child: Option<&str>) -> String {
-    match child {
-        None | Some("") => prefix.to_string(),
-        Some(pointer) if pointer.starts_with('/') => format!("{prefix}{pointer}"),
-        Some(pointer) => format!(
-            "{prefix}/{}",
-            super::super::validate::escape_json_pointer(pointer)
-        ),
-    }
 }
 
 pub(super) fn validate_final_market(
@@ -87,8 +77,7 @@ pub(super) fn validate_final_market(
     let bytes = match serde_json::to_vec(final_market) {
         Ok(bytes) => bytes,
         Err(error) => {
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "market-context/structure-invalid",
                     LoadPhase::Structure,
@@ -102,18 +91,17 @@ pub(super) fn validate_final_market(
     };
     match MarketContext::from_state_slice(&bytes, limits) {
         Ok((_market, nested_report)) => {
-            append_prefixed_report(report, nested_report, limits, FINAL_MARKET_POINTER);
+            report.merge(nested_report, &["result", "final_market"]);
         }
         Err(ContractError::Report(nested_report)) => {
-            append_prefixed_report(report, *nested_report, limits, FINAL_MARKET_POINTER);
+            report.merge(*nested_report.into_report(), &["result", "final_market"]);
         }
         Err(ContractError::LimitExceeded {
             what: "JSON depth",
             found,
             limit,
         }) => {
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "contract/depth-limit",
                     LoadPhase::Parse,
@@ -124,8 +112,7 @@ pub(super) fn validate_final_market(
             );
         }
         Err(ContractError::Core(error)) => {
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "market-context/restore-failed",
                     LoadPhase::Build,
@@ -136,8 +123,7 @@ pub(super) fn validate_final_market(
             );
         }
         Err(error) => {
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "market-context/load-failed",
                     LoadPhase::Build,
@@ -148,29 +134,6 @@ pub(super) fn validate_final_market(
             );
         }
     }
-}
-
-pub(super) fn parse_result_value(
-    bytes: &[u8],
-    limits: &LoadLimits,
-) -> Result<serde_json::Value, ContractError> {
-    let relaxed_depth = (*limits).with_max_depth(usize::MAX);
-    let value = parse_json_value(bytes, &relaxed_depth)?;
-
-    let mut outer = value.clone();
-    if let Some(final_market) = outer
-        .get_mut("result")
-        .and_then(|result| result.get_mut("final_market"))
-    {
-        *final_market = serde_json::Value::Null;
-    }
-    let outer_bytes = serde_json::to_vec(&outer).map_err(|error| {
-        finstack_quant_core::Error::Validation(format!(
-            "failed to inspect calibration result depth: {error}"
-        ))
-    })?;
-    parse_json_value(&outer_bytes, limits)?;
-    Ok(value)
 }
 
 /// Complete calibration result with market snapshot and diagnostics.
@@ -328,12 +291,12 @@ impl CalibrationResultEnvelope {
         bytes: &[u8],
         limits: &LoadLimits,
     ) -> Result<(Self, ContractValidationReport), ContractError> {
-        let value = parse_result_value(bytes, limits)?;
+        let value = parse_json_value(bytes, limits)?;
         validate_schema_marker(&value, limits)?;
-        let mut report = ContractValidationReport::default();
+        let mut report = ContractValidationReport::new(limits);
         validate_final_market(&value, &mut report, limits);
         if report.has_errors() {
-            return Err(ContractError::Report(Box::new(report)));
+            return Err(report.into_error());
         }
         let envelope: Self = deserialize_json_value(value, limits)?;
         Ok((envelope, report))
@@ -418,22 +381,24 @@ impl CalibrationEnvelope {
     ///
     /// Returns [`ContractError`] for malformed JSON, resource-limit failures,
     /// a missing or malformed schema marker, an unsupported schema version, or
-    /// an invalid calibration-envelope shape. Semantic findings are returned
-    /// as contract diagnostics in the bounded validation report rather than as
-    /// an error. ([`super::super::validate::dry_run`] reports them as `EnvelopeError`s.)
+    /// an invalid calibration-envelope shape. Fatal semantic findings return
+    /// a bounded report error before any typed request is released. ([`super::super::validate::dry_run`] reports them as `EnvelopeError`s.)
     pub fn from_slice_strict(
         bytes: &[u8],
         limits: &LoadLimits,
     ) -> Result<(Self, ContractValidationReport), ContractError> {
         let envelope = Self::parse_shape(bytes, limits)?;
-        let mut report = ContractValidationReport::default();
+        let mut report = ContractValidationReport::new(limits);
         super::super::validate::append_contract_diagnostics(
             &mut report,
             super::super::validate::validate(&envelope).errors,
-            limits,
         );
+        if report.has_errors() {
+            return Err(report.into_error());
+        }
         Ok((envelope, report))
     }
+
     pub(crate) fn parse_shape(bytes: &[u8], limits: &LoadLimits) -> Result<Self, ContractError> {
         Self::decode_shape(parse_json_value(bytes, limits)?, limits)
     }

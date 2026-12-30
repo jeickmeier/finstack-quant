@@ -213,7 +213,7 @@
       ],
       "likelihood_terms": 1,
       "log_likelihood_by_date": [
-        -3.61208571376,
+        -3.612085713764618,
         0.0
       ],
       "observed_per_date": [
@@ -241,7 +241,7 @@
         "forecast_mean": [
           1.0
         ],
-        "log_likelihood": -3.61208571376,
+        "log_likelihood": -3.612085713764618,
         "observed": 1,
         "periods": 2,
         "predicted_covariance": [

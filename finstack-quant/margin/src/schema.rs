@@ -106,7 +106,7 @@ fn example_csa_spec() -> finstack_quant_core::Result<CsaSpec> {
 /// authors most often.
 fn margin_examples() -> finstack_quant_core::Result<Vec<Value>> {
     let envelope = MarginEnvelope::csa_spec(example_csa_spec()?);
-    let value = serde_json::to_value(&envelope).map_err(|error| {
+    let value = finstack_quant_core::schema::example_value(&envelope).map_err(|error| {
         finstack_quant_core::Error::Internal(format!("serialize margin example: {error}"))
     })?;
     Ok(vec![value])
@@ -116,25 +116,6 @@ fn margin_examples() -> finstack_quant_core::Result<Vec<Value>> {
 /// `csa_spec` payload.
 fn csa_spec_examples() -> finstack_quant_core::Result<Vec<Value>> {
     finstack_quant_core::schema::example(&example_csa_spec()?)
-}
-
-/// Replace the shared core definitions a margin schema embeds (currency,
-/// money, decimal, date and identifier wire types) with references to their
-/// published `common/1` artifacts, as the instrument and cashflow schemas do.
-///
-/// # Arguments
-///
-/// * `schema` - Generated margin schema to repoint in place.
-///
-/// # Errors
-///
-/// Returns [`finstack_quant_core::Error::Validation`] if a replaced definition
-/// is not assertion-equivalent to the published artifact.
-fn package_margin_schema(schema: &mut Value) -> finstack_quant_core::Result<()> {
-    finstack_quant_core::schema::externalize_schema_definitions(
-        schema,
-        finstack_quant_core::schema::COMMON_SCHEMA_DEFINITIONS,
-    )
 }
 
 mod examples {
@@ -413,12 +394,13 @@ mod examples {
     }
 
     pub(super) fn xva_result() -> Result<Vec<Value>> {
-        let meta = serde_json::to_value(finstack_quant_core::config::results_meta(
-            &finstack_quant_core::config::FinstackConfig::default(),
-        ))
-        .map_err(|error| {
-            finstack_quant_core::Error::Internal(format!("serialize XVA example meta: {error}"))
-        })?;
+        let meta =
+            finstack_quant_core::schema::example_value(finstack_quant_core::config::results_meta())
+                .map_err(|error| {
+                    finstack_quant_core::Error::Internal(format!(
+                        "serialize XVA example meta: {error}"
+                    ))
+                })?;
         example_from_json::<crate::xva::types::XvaResult>(json!({
             "cva": 21_400.0,
             "dva": 6_300.0,
@@ -434,7 +416,7 @@ mod examples {
     }
 }
 
-/// Register a margin schema artifact with its canonical examples and packager.
+/// Register a margin schema artifact with its canonical examples.
 macro_rules! margin_schema_artifact {
     ($ty:ident, $name:ident, $kind:ident, $summary:literal) => {
         margin_schema_artifact!($ty, $name, $kind, $summary, examples::$name)
@@ -442,7 +424,6 @@ macro_rules! margin_schema_artifact {
     ($ty:ident, $name:ident, $kind:ident, $summary:literal, $examples:path) => {
         finstack_quant_core::schema_artifact!($ty, "margin", stringify!($name), $kind, $summary)
             .with_examples($examples)
-            .with_packager(package_margin_schema)
     };
 }
 
@@ -462,8 +443,7 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     .with_summary(
         "One of three closed root shapes: an OTC margin spec, a CSA spec, or a margin call.",
     )
-    .with_examples(margin_examples)
-    .with_packager(package_margin_schema),
+    .with_examples(margin_examples),
     margin_schema_artifact!(
         CcpMethodology,
         ccp_methodology,

@@ -45,28 +45,17 @@ serde_repr!(PyPortfolioResult, "PortfolioResult");
 impl PyPortfolioResult {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._results", "PortfolioResult.__init__")]
     #[new]
-    #[pyo3(signature = (valuation, config=None, timestamp=None))]
-    #[pyo3(text_signature = "(valuation, config=None, timestamp=None)")]
+    #[pyo3(signature = (valuation, timestamp=None))]
+    #[pyo3(text_signature = "(valuation, timestamp=None)")]
     fn new(
         py: Python<'_>,
         valuation: &PyPortfolioValuation,
-        config: Option<PyRef<'_, crate::bindings::core::config::PyFinstackConfig>>,
         timestamp: Option<time::OffsetDateTime>,
     ) -> PyResult<Self> {
-        let default_config;
-        let config = match &config {
-            Some(cfg) => &cfg.inner,
-            None => {
-                default_config = finstack_quant_core::config::FinstackConfig::default();
-                &default_config
-            }
-        };
         let valuation = &valuation.inner;
-        py.detach(|| {
-            finstack_quant_portfolio::PortfolioResult::new(valuation.clone(), config, timestamp)
-        })
-        .map(Self::from_inner)
-        .map_err(portfolio_to_py)
+        py.detach(|| finstack_quant_portfolio::PortfolioResult::new(valuation.clone(), timestamp))
+            .map(Self::from_inner)
+            .map_err(portfolio_to_py)
     }
 }
 

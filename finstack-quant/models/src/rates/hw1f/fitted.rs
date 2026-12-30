@@ -78,7 +78,7 @@ impl FittedHullWhite {
     ///
     /// * `grid` - Actual event and observation nodes in ACT/365F years since the valuation date.
     pub fn prepare_grid(&self, grid: &TimeGrid) -> Result<Vec<FittedHullWhiteStep>> {
-        if grid.num_steps() > MAX_WORKSPACE_BYTES / size_of::<FittedHullWhiteStep>() {
+        if grid.get_num_steps() > MAX_WORKSPACE_BYTES / size_of::<FittedHullWhiteStep>() {
             return Err(Error::Validation(format!(
                 "Hull-White step storage exceeds {MAX_WORKSPACE_BYTES} bytes"
             )));
@@ -90,9 +90,9 @@ impl FittedHullWhite {
         let mut log_df = 0.0;
         let mut steps = Vec::new();
         steps
-            .try_reserve_exact(grid.num_steps())
+            .try_reserve_exact(grid.get_num_steps())
             .map_err(|_| Error::Internal("Unable to allocate Hull-White grid steps".into()))?;
-        for pair in grid.times().windows(2) {
+        for pair in grid.get_times().windows(2) {
             let (start, end) = (pair[0], pair[1]);
             let decay = (-kappa * (end - start)).exp();
             let b = hw_b(kappa, start, end);

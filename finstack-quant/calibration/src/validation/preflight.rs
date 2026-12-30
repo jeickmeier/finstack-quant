@@ -419,8 +419,7 @@ mod tests {
             .build()
             .expect("base correlation");
         let credit_index = CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.40)
+            .homogeneous(125, 0.40)
             .index_credit_curve(Arc::new(hazard.clone()))
             .base_correlation_curve(Arc::new(base_corr.clone()))
             .build()
@@ -493,8 +492,7 @@ mod tests {
             .build()
             .expect("base correlation");
         let credit_index = CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.40)
+            .homogeneous(125, 0.40)
             .index_credit_curve(Arc::new(hazard.clone()))
             .base_correlation_curve(Arc::new(base_corr.clone()))
             .build()

@@ -34,7 +34,7 @@ IV: wire.IvSpec = {
 
 def _check_wire(name: str, fit: object) -> None:
     payload = fit.to_json() if hasattr(fit, "to_json") else json.dumps(fit, allow_nan=False)
-    assert json.loads(econ.schema.validate(f"{name}.schema.json", payload)) == []
+    assert not json.loads(econ.schema.validate(f"{name}.schema.json", payload))["has_errors"]
 
 
 def test_sample_keeps_release_order_and_revised_missing_cells_distinct() -> None:

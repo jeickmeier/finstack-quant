@@ -43,6 +43,9 @@ impl InterpolationStrategy for CubicHermiteStrategy {
         values: &[f64],
         extrapolation: ExtrapolationPolicy,
     ) -> crate::Result<f64> {
+        if knots.len() == 2 {
+            return super::LinearStrategy.interp(x, knots, values, extrapolation);
+        }
         match classify_value_query(x, knots, values, extrapolation)? {
             BoundaryDecision::Return(val) => Ok(val),
             BoundaryDecision::ExtendLeft => linear_extrapolate(
@@ -103,6 +106,9 @@ impl InterpolationStrategy for CubicHermiteStrategy {
         values: &[f64],
         extrapolation: ExtrapolationPolicy,
     ) -> crate::Result<f64> {
+        if knots.len() == 2 {
+            return super::LinearStrategy.interp_prime(x, knots, values, extrapolation);
+        }
         match classify_prime_query(x, knots, extrapolation)? {
             BoundaryDecision::Return(val) => Ok(val),
             BoundaryDecision::ExtendLeft => Ok(self.ms[0]),
@@ -176,12 +182,14 @@ fn compute_monotone_slopes(xs: &[f64], ys: &[f64]) -> crate::Result<Box<[f64]>> 
             let w1 = 2.0 * h_curr_norm + h_prev_norm;
             let w2 = h_curr_norm + 2.0 * h_prev_norm;
 
-            let d_scale = d_prev.abs().max(d_curr.abs());
-            let delta_prev_norm = d_prev / d_scale;
-            let delta_curr_norm = d_curr / d_scale;
-            let slope = d_scale
-                * (((w1 + w2) * delta_prev_norm * delta_curr_norm)
-                    / (w1 * delta_curr_norm + w2 * delta_prev_norm));
+            // Divide by the smaller secant first. A tiny ratio can round
+            // away in the denominator without losing the smaller secant.
+            let (small, large, ws, wl) = if d_prev.abs() <= d_curr.abs() {
+                (d_prev, d_curr, w1, w2)
+            } else {
+                (d_curr, d_prev, w2, w1)
+            };
+            let slope = small * ((ws + wl) / (ws + wl * (small / large)));
             ms[i] = checked_finite(slope, "cubic hermite interior slope")?;
         }
     }

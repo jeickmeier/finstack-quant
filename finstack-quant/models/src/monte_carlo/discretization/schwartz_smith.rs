@@ -145,13 +145,15 @@ impl Discretization<SchwartzSmithProcess> for ExactSchwartzSmith {
         time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) {
         self.prepared = None;
-        let num_steps = time_grid.num_steps();
+        let num_steps = time_grid.get_num_steps();
         if num_steps == 0 {
             return;
         }
         let params = process.params();
-        let steps = (0..num_steps)
-            .map(|step| SsPreparedStep::compute(params, time_grid.dt(step)))
+        let steps = time_grid
+            .get_dts()
+            .iter()
+            .map(|&dt| SsPreparedStep::compute(params, dt))
             .collect();
         self.prepared = Some(PreparedSchwartzSmith {
             params_bits: params_fingerprint(params),
@@ -219,15 +221,15 @@ mod tests {
 
         let mut x_prep = [0.1, 4.5];
         let mut x_dir = [0.1, 4.5];
-        for i in 0..grid.num_steps() {
+        for i in 0..grid.get_num_steps() {
             let z = [
                 ((i as f64 + 1.0) * 0.31).sin(),
                 ((i as f64 + 2.0) * 0.47).cos(),
             ];
             let iv = StepInterval {
                 index: i,
-                t: grid.time(i),
-                dt: grid.dt(i),
+                t: grid.get_time(i).unwrap(),
+                dt: grid.get_dt(i).unwrap(),
             };
             prepared
                 .step_at(iv, &p_a, &mut x_prep, &z, &mut [])
@@ -242,8 +244,8 @@ mod tests {
         // Different process falls back cleanly.
         let iv = StepInterval {
             index: 10,
-            t: grid.time(10),
-            dt: grid.dt(10),
+            t: grid.get_time(10).unwrap(),
+            dt: grid.get_dt(10).unwrap(),
         };
         let mut xb_prep = [0.1, 4.5];
         let mut xb_dir = [0.1, 4.5];

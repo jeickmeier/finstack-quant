@@ -3,7 +3,6 @@ use super::shifts::{note_twist, rate_curve_abs_shift_bp};
 use super::{note_warning, push_first_order_step, push_second_order_step};
 use crate::pnl_support::*;
 use crate::{MoveUnit, PnlAttribution};
-use finstack_quant_core::config::{RoundingContext, ZeroKind};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_valuations::metrics::MetricId;
 
@@ -251,7 +250,7 @@ pub(super) fn apply(
     // contribution `½·Δrᵀ·H·Δr` is non-trivial. Emit a note so the consumer
     // knows the convexity number is *not* a real upper bound.
     if let Some(avg_shift) = convexity_avg_shift_bp {
-        let rc = RoundingContext::default();
+        // Preserve nonzero sensitivities regardless of units or notional.
         // The two convexity MetricIds have DIFFERENT producer units and must
         // not be merged :
         //
@@ -265,12 +264,12 @@ pub(super) fn apply(
             .val_t0
             .get_measures()
             .get(MetricId::Convexity.as_str())
-            .filter(|&&v| !rc.is_effectively_zero(v, ZeroKind::Generic));
+            .filter(|&&v| v != 0.0);
         let dollar_convexity = inputs
             .val_t0
             .get_measures()
             .get(MetricId::IrConvexity.as_str())
-            .filter(|&&v| !rc.is_effectively_zero(v, ZeroKind::Generic));
+            .filter(|&&v| v != 0.0);
 
         let shift_decimal = avg_shift / 10_000.0;
         let convexity_pnl_opt = match (street_convexity, dollar_convexity) {

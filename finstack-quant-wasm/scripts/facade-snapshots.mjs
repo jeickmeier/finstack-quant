@@ -65,7 +65,7 @@ export function readCases() {
           selector,
           index: indexSummary(indices[path]),
           canonical: summary(path === 'valuations' ? bond : schema.get(selector)),
-          llm: summary(schema.get(selector, 'llm')),
+          compact: summary(schema.get(selector, 'compact')),
           report: schema.validate(selector, INVALID_PAYLOAD),
         },
       ];

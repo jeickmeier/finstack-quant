@@ -631,15 +631,6 @@
           "warnings": [],
           "meta": {
             "numeric_mode": "f64",
-            "rounding": {
-              "ingest_scale_by_currency": {},
-              "output_scale_by_currency": {},
-              "tolerances": {
-                "generic_epsilon": 1e-10
-              },
-              "version": 1
-            },
-            "fx_policy_applied": null,
             "version": "0.11.0"
           }
         }
@@ -702,15 +693,6 @@
           "warnings": [],
           "meta": {
             "numeric_mode": "f64",
-            "rounding": {
-              "ingest_scale_by_currency": {},
-              "output_scale_by_currency": {},
-              "tolerances": {
-                "generic_epsilon": 1e-10
-              },
-              "version": 1
-            },
-            "fx_policy_applied": null,
             "version": "0.11.0"
           }
         }
@@ -866,10 +848,7 @@
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
-              "tolerances": {
-                "generic_epsilon": 1e-10
-              },
-              "version": 1
+              "version": 2
             },
             "execution_policy": "serial",
             "notes": [
@@ -974,10 +953,7 @@
             "rounding": {
               "ingest_scale_by_currency": {},
               "output_scale_by_currency": {},
-              "tolerances": {
-                "generic_epsilon": 1e-10
-              },
-              "version": 1
+              "version": 2
             },
             "execution_policy": "serial",
             "notes": [

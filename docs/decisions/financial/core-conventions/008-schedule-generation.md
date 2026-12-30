@@ -1,8 +1,8 @@
 # CORE-CONVENTIONS-008: Anchored coupon grids, stubs, payment/fixing lags and failure policy
 
 - Decision status: **Accepted — complete schedule-generation package, 2026-11-07**.
-- Implementation status: **Reconciled except CDS mode, 2026-11-11 (E3a, E3b)**, scoped to all four files under `dates/schedule/`. #12 (2026-11-09): policies, warnings and repair removed. E3b: one required `GridMode` (`Natural`, `EndOfMonth`, `QuarterlyImm`) replaces the mode booleans; `ScheduleSpec` requires frequency, stub, grid and payment convention (no `ScheduleSpec::new` defaults; zero payment lag and no fixing series remain the operation defaults), `start < end`, and is validated on deserialization and before generation; the builder collects choices and `build`/`to_spec` name every missing one; a supplied calendar is always resolved strictly and a calendar is required unless `Unadjusted` with no positive lag (#8); EOM and quarterly-IMM grids require an on-grid regular anchor, only the declared stub side may be off-grid, and IMM is an ordinary grid with no replacement-anchor search or implicit opposite stub (#5, #6); the 100,000 ceiling counts final grid dates (#11); `Schedule` state is private with validated `try_new`/deserialization (#13); #14: the `ScheduleSpec::nominal_reference` API was removed 2026-12-10 (no consumer); ICMA reference periods are computed by the cashflows builder (`step_nominal_grid`). Remaining: CDS mode and its start substitution (#7, E4) and the CDS date regime (E4b).
-- Validation status: **Independently qualified 2026-12-28** for stubs, direction-specific clamping, EOM and IMM grids, date and resource limits, calendar failures, lag ordering, collisions and restored states: 47 QuantLib 1.44.1 cases and 68 cited-formula cases. CDS mode (#7, E4), nominal references (#14, owned by cashflows) and host restoration remain open. See [independent qualification](#independent-qualification-2026-12-28).
+- Implementation status: **Reconciled**. The builder requires the frequency, stub, grid and payment convention. Schedule generation validates the complete specification, resolves supplied calendars and applies the 100,000-date limit to the final grid. Generic CDS mode, repair policies and warning carriers have been removed.
+- Validation status: **Independently qualified 2026-12-28** with 47 QuantLib 1.44.1 and 68 cited-formula cases. Python and WASM replayed all 11 restoration cases on 2026-12-30. See [independent qualification](#independent-qualification-2026-12-28).
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -12,8 +12,7 @@ The observed schedule keeps its supplied/generated date grid unadjusted and comp
 ## Accepted decision: schedule grids, events and failure boundaries
 
 Accepted on **2026-11-07** after whole-record review. This is the complete
-schedule-generation package; runtime reconciliation and independent qualification
-remain open. Inherit the accepted
+schedule-generation package. Inherit the accepted
 [002 coupon-context](002-coupon-context-day-counts.md#accepted-decision-coupon-context-day-counts),
 [004 calendar-data](004-holiday-engine.md#accepted-decision-holiday-engine-and-data-boundaries),
 [006 rolling](006-business-day-adjustments.md#accepted-decision-rolling-and-joint-calendar-conventions)
@@ -214,9 +213,7 @@ contracts. Observed behavior remains separately recorded below.
     unchecked JSON/pickle construction. Respect native-host date domains and
     centralized error mapping. Reconcile CDS and other financial callers
     against their owning conventions; do not replace removed inference with
-    another automatic product recipe. Implementation and independent
-    date/calendar/host qualification belong to the
-    [existing follow-ups](../FOLLOW_UPS.md#core-conventions).
+    another automatic product recipe.
 
 ## Boundary examples for the accepted package
 
@@ -298,13 +295,8 @@ Qualified for this record:
 - **Collisions (#13).** A daily grid over a weekend keeps three periods all paid on Monday, and colliding fixings stay one per period.
 - **Restored states (#13).** Eleven `Schedule` payloads: a valid restoration with colliding dates, the omitted fixing series, and rejections for one date, duplicate and backward dates, short payment and partial fixing arrays, missing arrays, unknown fields and an impossible date. Retired `cds_mode` and error-policy fields are unknown `ScheduleSpec` fields.
 
-Remains open:
+**Product boundaries and host coverage**
 
 - **CDS mode (#7).** The generic CDS mode is removed; CDS dates are owned by the product date regime in the CDS product-boundary follow-up.
-- **Nominal references (#14).** The `ScheduleSpec` API was removed; ICMA reference periods are computed and qualified by the cashflows builder (`step_nominal_grid`).
-- **Host restoration (#15).** Python `Schedule.from_json` and pickle round trips have runtime tests in [`test_dates_schedule.py`](../../../../finstack-quant-py/tests/test_dates_schedule.py), but no independent fixture replays through the Python or WASM hosts.
-
-## Follow-up tracking
-
-Implementation reconciliation and independent qualification are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).
+- **Nominal references (#14).** The [cashflows builder](../../../../finstack-quant/cashflows/src/builder/date_generation.rs) computes ICMA reference periods with `step_nominal_grid`. The unused `ScheduleSpec::nominal_reference` method was removed.
+- **Host restoration (#15).** The [Python](../../../../goldens/python/test_core.py) and [WASM](../../../../goldens/wasm/core.test.mjs) suites replay the same 11 [stored schedules](../../../../goldens/data/core/schedule_formula.json) as Rust. Both preserve the two valid grids and reject the nine malformed payloads. Python also checks pickle restoration of the valid schedules. WASM checks JSON text and plain objects.

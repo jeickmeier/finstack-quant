@@ -86,17 +86,21 @@ use time::macros::date;
 // ---------------------------------------------------------------------------
 
 fn names(table: &TableEnvelope) -> Vec<&str> {
-    table.columns.iter().map(|c| c.name.as_str()).collect()
+    table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect()
 }
 
 fn assert_shape(table: &TableEnvelope, columns: &[&str], rows: usize) {
     assert_eq!(names(table), columns);
-    assert_eq!(table.row_count, rows);
+    assert_eq!(table.get_row_count(), rows);
     assert!(
-        table.columns.iter().all(|c| c.len() == rows),
+        table.get_columns().iter().all(|c| c.len() == rows),
         "every column must have {rows} rows"
     );
-    assert!(table.metadata.is_empty());
+    assert!(table.get_metadata().is_empty());
 }
 
 fn data<'a>(table: &'a TableEnvelope, name: &str) -> &'a TableColumnData {
@@ -760,8 +764,8 @@ fn attribution_tables_export_factor_totals_positions_and_reconciliation() {
 
     let positions = attribution.to_position_table().expect("position table");
     assert_eq!(names(&positions)[0], "position_id");
-    assert_eq!(positions.row_count, 2);
-    assert!(positions.columns.iter().all(|c| c.len() == 2));
+    assert_eq!(positions.get_row_count(), 2);
+    assert!(positions.get_columns().iter().all(|c| c.len() == 2));
     assert_eq!(text(&positions, "position_id"), ["POS_1", "POS_2"]);
 
     let reconciliation = attribution.reconciliation_check(1e-6);
@@ -2091,10 +2095,7 @@ fn margin_tables_sort_risk_classes_and_netting_sets() {
 #[test]
 fn materialization_table_reports_counters_and_phase_timings() {
     let mut report = MaterializationReport {
-        report: ValidationReport {
-            diagnostics: Vec::new(),
-            truncated: false,
-        },
+        report: ValidationReport::default(),
         unique_instruments: 2,
         positions: 5,
         dependencies: 7,

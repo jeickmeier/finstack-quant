@@ -233,21 +233,21 @@
       "simulations": 39,
       "tests": [
         {
-          "critical_value": -3.4844974118,
+          "critical_value": -3.4844974118036394,
           "exceedances": 9,
           "name": "z_tau",
           "p_value": 0.25,
           "reject": false,
-          "statistic": -1.68221405508,
+          "statistic": -1.6822140550780353,
           "tail": "left"
         },
         {
-          "critical_value": -7.55961288475,
+          "critical_value": -7.559612884746086,
           "exceedances": 2,
           "name": "z_rho",
           "p_value": 0.075,
           "reject": false,
-          "statistic": -7.46314488687,
+          "statistic": -7.463144886868942,
           "tail": "left"
         }
       ],

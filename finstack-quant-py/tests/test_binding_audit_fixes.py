@@ -235,7 +235,9 @@ def test_validate_materialization_returns_diagnostics_for_invalid_bundle() -> No
     assert outcome["diagnostics"], "expected at least one diagnostic"
     assert all("code" in item for item in outcome["diagnostics"])
     # S12 (F356): the serde form of the Rust ValidationReport, as in WASM.
-    assert set(outcome) == {"diagnostics", "truncated"}
+    assert set(outcome) == {"diagnostics", "truncated", "has_errors", "max_diagnostics"}
+    assert outcome["has_errors"] is True
+    assert len(outcome["diagnostics"]) <= outcome["max_diagnostics"]
     assert set(outcome["diagnostics"][0]) == {
         "code",
         "phase",
@@ -338,7 +340,7 @@ def test_square_matrix_column_mismatch_message_has_no_fake_row_index() -> None:
     from finstack_quant.models.correlation import validate_correlation_matrix
 
     with pytest.raises(ValueError, match="columns") as excinfo:
-        validate_correlation_matrix(np.zeros((2, 3), dtype=np.float64), 2)
+        validate_correlation_matrix(np.zeros((2, 3), dtype=np.float64), 2, 1e-10)
     message = str(excinfo.value)
     assert "row 0" not in message
     assert "columns" in message

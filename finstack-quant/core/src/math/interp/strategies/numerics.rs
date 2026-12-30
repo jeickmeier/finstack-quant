@@ -6,7 +6,7 @@ use std::vec::Vec;
 #[inline]
 pub(super) fn checked_finite(val: f64, context: &str) -> crate::Result<f64> {
     if !val.is_finite() {
-        return Err(crate::Error::Validation(format!(
+        return Err(crate::Error::Computation(format!(
             "{context} produced non-finite result ({val})"
         )));
     }
@@ -14,13 +14,13 @@ pub(super) fn checked_finite(val: f64, context: &str) -> crate::Result<f64> {
 }
 
 #[inline]
-pub(super) fn checked_positive_finite(val: f64, context: &str) -> crate::Result<f64> {
-    if !val.is_finite() || val <= 0.0 {
-        return Err(crate::Error::Validation(format!(
-            "{context} overflowed or underflowed to non-positive/non-finite value ({val})"
+pub(super) fn checked_scale(val: f64, source: f64, context: &str) -> crate::Result<f64> {
+    if val == 0.0 && source != 0.0 {
+        return Err(crate::Error::Computation(format!(
+            "{context} underflowed to zero"
         )));
     }
-    Ok(val)
+    checked_finite(val, context)
 }
 
 #[inline]
@@ -42,7 +42,7 @@ pub(super) fn safe_slope(x0: f64, y0: f64, x1: f64, y1: f64) -> crate::Result<f6
     } else {
         (0.5 * y1 - 0.5 * y0) / (0.5 * x1 - 0.5 * x0)
     };
-    checked_finite(slope, "segment slope")
+    checked_scale(slope, dy, "segment slope")
 }
 
 #[inline]
@@ -52,7 +52,7 @@ pub(super) fn safe_log_ratio(y0: f64, y1: f64) -> crate::Result<f64> {
     }
     let dl = crate::math::log_ratio::stable_positive_log_ratio(y1, y0)?;
     if !dl.is_finite() || dl == 0.0 {
-        return Err(crate::Error::Validation(format!(
+        return Err(crate::Error::Computation(format!(
             "log-ratio between distinct positive values ({y0}, {y1}) overflowed or collapsed to zero"
         )));
     }
@@ -61,17 +61,20 @@ pub(super) fn safe_log_ratio(y0: f64, y1: f64) -> crate::Result<f64> {
 
 #[inline]
 pub(super) fn eval_scaled_exp(anchor: f64, exponent: f64, context: &str) -> crate::Result<f64> {
-    if !exponent.is_finite() {
-        return Err(crate::Error::Validation(format!(
-            "{context} exponent is not finite ({exponent})"
-        )));
+    // Keep the ordinary interpolation product on the curve's native exp
+    // path. If the multiplier loses its increment or either operation
+    // leaves normal range, use compensated scaling before rounding.
+    let multiplier = exponent.exp();
+    let value = anchor * multiplier;
+    if multiplier.is_normal()
+        && multiplier.to_bits() != 1.0_f64.to_bits()
+        && value.is_normal()
+        && value > 0.0
+    {
+        return Ok(value);
     }
-    let val = anchor * exponent.exp();
-    if val.is_finite() && val > 0.0 {
-        return Ok(val);
-    }
-    let alt = (anchor.ln() + exponent).exp();
-    checked_positive_finite(alt, context)
+    crate::math::scale_mul_exp(anchor, exponent)
+        .map_err(|err| crate::Error::Computation(format!("{context}: {err}")))
 }
 
 #[inline]
@@ -85,7 +88,7 @@ pub(super) fn linear_extrapolate(
     let y = if slope == 0.0 {
         anchor_y
     } else {
-        anchor_y + slope * (x - anchor_x)
+        slope.mul_add(x - anchor_x, anchor_y)
     };
     checked_finite(y, context)
 }
@@ -119,16 +122,42 @@ pub(super) fn discrete_forwards(
     for i in 0..n - 1 {
         let width = knots[i + 1] - knots[i];
         if !width.is_finite() || width <= 0.0 {
-            return Err(crate::Error::Validation(format!(
+            return Err(crate::Error::Computation(format!(
                 "{width_label} segment width must be finite and positive (got {width})"
             )));
         }
         let dy = -safe_log_ratio(values[i], values[i + 1])?;
-        let fwd = checked_finite(dy / width, fwd_label)?;
+        let fwd = checked_scale(dy / width, dy, fwd_label)?;
         widths.push(width);
         forwards.push(fwd);
     }
     Ok((widths, forwards))
+}
+
+#[test]
+fn interpolation_exp_preserves_small_increments_and_extreme_scale() {
+    // Offline 500-digit Decimal exponentials on exact binary64 inputs.
+    // Two ulps cover rounding of the exponential and the multiplication.
+    for (anchor, increment, expected, tolerance) in [
+        (0.96, -0.03, 0.9316277122065678, 2.3e-16),
+        (1e300, -740.0, 4.1887398800480493e-22, 1e-37),
+        (1e-300, 740.0, 2.387352828384581e21, 1.05e6),
+    ] {
+        let value = eval_scaled_exp(anchor, increment, "interpolate").unwrap();
+        assert!((value - expected).abs() <= tolerance, "{value}");
+    }
+    // exp(1e-16) rounds to one, but the requested level moves by one ulp.
+    assert_eq!(
+        eval_scaled_exp(1.75, 1e-16, "interpolate").unwrap(),
+        1.7500000000000002
+    );
+    assert_eq!(eval_scaled_exp(1.0, -744.0, "interpolate").unwrap(), 1e-323);
+    for increment in [-800.0, 800.0] {
+        assert!(matches!(
+            eval_scaled_exp(1.0, increment, "interpolate"),
+            Err(crate::Error::Computation(_))
+        ));
+    }
 }
 
 #[test]

@@ -67,7 +67,7 @@ fn rate_table_reports_factors_zeros_and_forwards() {
         ("forward_rate", [0.04, 0.0525]),
     ] {
         let Some(TableColumnData::Float64(values)) = table
-            .columns
+            .get_columns()
             .iter()
             .find(|c| c.name == name)
             .map(|c| &c.data)
@@ -220,7 +220,7 @@ fn rate_change_table_reports_moved_less_base_in_bp() {
         ("forward_rate_change_bp", [0.0, 25.0]),
     ] {
         let Some(TableColumnData::Float64(values)) = table
-            .columns
+            .get_columns()
             .iter()
             .find(|c| c.name == name)
             .map(|c| &c.data)

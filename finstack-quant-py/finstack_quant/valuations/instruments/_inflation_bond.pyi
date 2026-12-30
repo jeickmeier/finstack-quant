@@ -6,6 +6,7 @@ import datetime
 from decimal import Decimal
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.core import InflationSeries
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
@@ -536,6 +537,22 @@ class InflationLinkedBond(_FactoryOnly):
         ...
 
     @property
+    def inflation_series(self) -> InflationSeries:
+        """Read the required monthly CPI publication and release version.
+
+        Returns
+        -------
+        InflationSeries
+            Series identifier, reference scale, seasonal adjustment, currency and release selection.
+
+        Raises
+        ------
+        ValueError
+            If the publication identity cannot be serialized.
+        """
+        ...
+
+    @property
     def inflation_index_id(self) -> str:
         """Read the bond's inflation index id.
 
@@ -948,6 +965,26 @@ class InflationLinkedBondBuilder(_FactoryOnly):
             If the value cannot be decoded or the builder has been consumed.
         TypeError
             If the input has an incompatible host type.
+        """
+        ...
+
+    def inflation_series(self, value: InflationSeries) -> InflationLinkedBondBuilder:
+        """Select the publication and release version required for all CPI anchors.
+
+        Parameters
+        ----------
+        value : InflationSeries
+            Series identifier, reference scale, seasonal adjustment, currency and release selection.
+
+        Returns
+        -------
+        InflationLinkedBondBuilder
+            Active builder carrying the required CPI publication.
+
+        Raises
+        ------
+        ValueError
+            If the series cannot be converted or the builder has been consumed.
         """
         ...
 

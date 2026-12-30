@@ -225,16 +225,38 @@ def test_spot_iv_round_trip() -> None:
 
 def test_nearest_correlation_passes_through_valid_matrix() -> None:
     m = [1.0, 0.5, 0.3, 0.5, 1.0, 0.4, 0.3, 0.4, 1.0]
-    out = nearest_correlation(m, 3)
+    out = nearest_correlation(
+        m,
+        3,
+        {
+            "tolerance": 1e-12,
+            "max_iterations": 200,
+            "eigen_epsilon": 1e-15,
+            "eigen_max_iterations": 1000,
+            "pivot_tolerance": 1e-10,
+            "max_distance": 0.25,
+        },
+    )
     assert len(out) == 3
     for row, expected in zip(out, (m[0:3], m[3:6], m[6:9]), strict=True):
         assert row == pytest.approx(expected, abs=1e-9)
 
 
-def test_nearest_correlation_rejects_bad_diagonal() -> None:
-    # Diagonal of 0.5 — way outside the gate — should raise.
-    with pytest.raises(ValueError, match=r"diagonal|Diagonal"):
-        nearest_correlation([0.5, 0.5, 0.3, 0.5, 0.5, 0.4, 0.3, 0.4, 0.5], 3)
+def test_nearest_correlation_rejects_excess_displacement() -> None:
+    # Changing three diagonals by 0.5 exceeds the 0.25 repair budget.
+    with pytest.raises(ValueError, match="max_distance"):
+        nearest_correlation(
+            [0.5, 0.5, 0.3, 0.5, 0.5, 0.4, 0.3, 0.4, 0.5],
+            3,
+            {
+                "tolerance": 1e-12,
+                "max_iterations": 200,
+                "eigen_epsilon": 1e-15,
+                "eigen_max_iterations": 1000,
+                "pivot_tolerance": 1e-10,
+                "max_distance": 0.25,
+            },
+        )
 
 
 # B3 — SABR
@@ -601,3 +623,22 @@ def test_sabr_calibration_returns_diagnostics_with_parameters() -> None:
     # The reported errors are the fitted smile minus the quotes it was given,
     # quote by quote, not a figure that only has to be small.
     assert fit.quote_errors == pytest.approx([actual - quote for actual, quote in zip(repriced, quotes, strict=True)])
+
+
+def test_projection_controls_and_ill_conditioned_solve() -> None:
+    from finstack_quant.core.math.linalg import cholesky_decomposition, cholesky_solve
+
+    options = {
+        "tolerance": 1e-12,
+        "max_iterations": 200,
+        "eigen_epsilon": 1e-15,
+        "eigen_max_iterations": 1000,
+        "pivot_tolerance": 1e-10,
+        "max_distance": 0.25,
+    }
+    for invalid in [{}, {**options, "tol": 1e-6}, {**options, "tolerance": None}, {**options, "max_iterations": True}]:
+        with pytest.raises((ValueError, TypeError)):
+            nearest_correlation([], 0, invalid)
+    # Diagonal system with condition number 1e24 and exact solution [1,1].
+    factor = cholesky_decomposition([[1.0, 0.0], [0.0, 1e-24]])
+    assert cholesky_solve(factor, [1.0, 1e-24]) == pytest.approx([1.0, 1.0], abs=1e-15)

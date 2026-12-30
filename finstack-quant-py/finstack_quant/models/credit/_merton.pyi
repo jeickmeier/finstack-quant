@@ -1716,13 +1716,12 @@ class MertonModel:
         horizon : float
             Simulation horizon in years (must be > 0).
         seed : int
-            Seed for reproducible draws. The Rust
-            ``MertonModel::simulate_paths`` owns the generator (PCG64),
-            so equal seeds give equal paths in Python and WASM. Zero intensity
-            or identically zero log jumps consume no jump draws.
+            Unsigned 64-bit seed for the Rust PCG64 generator. Replay requires
+            the same model, arguments, generator and numerical build. Zero
+            intensity or identically zero log jumps consume no jump draws.
         antithetic : bool
-            When ``True``, use antithetic variates for variance reduction.
-            Required, as in Rust and WASM.
+            When ``True``, pair successive paths and share their jump marks.
+            An unpaired path draws only its own marks.
 
         Returns
         -------
@@ -1732,8 +1731,11 @@ class MertonModel:
         Raises
         ------
         ValueError
-            If the time knots do not strictly increase, workspace exceeds 512,000,000 bytes,
-            or the log drift or positive path values are unrepresentable.
+            If the step count or horizon is nonpositive, the horizon is nonfinite,
+            the time knots do not strictly increase, workspace exceeds 512,000,000
+            bytes, or the log drift or positive path values are unrepresentable.
+        RuntimeError
+            If the Poisson jump count cannot be resolved.
         """
         ...
 

@@ -109,6 +109,73 @@
         "currency": "USD",
         "day_count": "act_360",
         "hazard_calibration": {
+          "execution": {
+            "fit": {
+              "producer": "finstack-quant-calibration/0.11.0",
+              "output": {
+                "id": "USD-CREDIT",
+                "base": "2025-01-01",
+                "day_count": "act_360",
+                "recovery_rate": 0.0,
+                "knot_points": [
+                  [
+                    0.9805555555555555,
+                    0.014940829997344557
+                  ],
+                  [
+                    3.0083333333333333,
+                    0.014943235234111542
+                  ],
+                  [
+                    5.038888888888889,
+                    0.014942853784343593
+                  ],
+                  [
+                    7.066666666666666,
+                    0.014942630316452668
+                  ],
+                  [
+                    10.11111111111111,
+                    0.014943095733931367
+                  ]
+                ],
+                "issuer": "Issuer-A",
+                "seniority": "senior",
+                "currency": "USD"
+              },
+              "dependencies": {
+                "USD-OIS": {
+                  "id": "USD-OIS",
+                  "base": "2025-01-01",
+                  "day_count": "act_365f",
+                  "knot_points": [
+                    [
+                      0.0,
+                      1.0
+                    ],
+                    [
+                      1.0,
+                      0.9704455335485082
+                    ],
+                    [
+                      10.0,
+                      0.7408182206817179
+                    ]
+                  ],
+                  "interp_style": "log_linear",
+                  "extrapolation": "extend"
+                }
+              },
+              "residuals_per_unit": {
+                "ISSUER-A-CDS-10Y": -5.294376048681215e-14,
+                "ISSUER-A-CDS-1Y": -9.26342336171615e-16,
+                "ISSUER-A-CDS-3Y": -1.426636586643326e-14,
+                "ISSUER-A-CDS-5Y": -1.3253287356462806e-14,
+                "ISSUER-A-CDS-7Y": -1.214306433183765e-14
+              },
+              "accepted": true
+            }
+          },
           "hazard_params": {
             "base_date": "2025-01-01",
             "currency": "USD",
@@ -484,6 +551,73 @@
         "currency": "USD",
         "day_count": "act_360",
         "hazard_calibration": {
+          "execution": {
+            "fit": {
+              "producer": "finstack-quant-calibration/0.11.0",
+              "output": {
+                "id": "USD-CREDIT",
+                "base": "2025-01-01",
+                "day_count": "act_360",
+                "recovery_rate": 0.0,
+                "knot_points": [
+                  [
+                    0.9805555555555555,
+                    0.02988234255988994
+                  ],
+                  [
+                    3.0083333333333333,
+                    0.02988716990901917
+                  ],
+                  [
+                    5.038888888888889,
+                    0.0298864011015659
+                  ],
+                  [
+                    7.066666666666666,
+                    0.029885964087060735
+                  ],
+                  [
+                    10.11111111111111,
+                    0.029886891687240198
+                  ]
+                ],
+                "issuer": "Issuer-A",
+                "seniority": "senior",
+                "currency": "USD"
+              },
+              "dependencies": {
+                "USD-OIS": {
+                  "id": "USD-OIS",
+                  "base": "2025-01-01",
+                  "day_count": "act_365f",
+                  "knot_points": [
+                    [
+                      0.0,
+                      1.0
+                    ],
+                    [
+                      1.0,
+                      0.9704455335485082
+                    ],
+                    [
+                      10.0,
+                      0.7408182206817179
+                    ]
+                  ],
+                  "interp_style": "log_linear",
+                  "extrapolation": "extend"
+                }
+              },
+              "residuals_per_unit": {
+                "ISSUER-A-CDS-10Y": 1.9750867608081535e-13,
+                "ISSUER-A-CDS-1Y": -1.442942987317508e-14,
+                "ISSUER-A-CDS-3Y": -2.1506407765770064e-13,
+                "ISSUER-A-CDS-5Y": -1.9412249585570862e-13,
+                "ISSUER-A-CDS-7Y": -1.7244539129990244e-13
+              },
+              "accepted": true
+            }
+          },
           "hazard_params": {
             "base_date": "2025-01-01",
             "currency": "USD",

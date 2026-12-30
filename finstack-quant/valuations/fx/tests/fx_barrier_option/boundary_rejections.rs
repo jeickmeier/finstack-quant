@@ -1,8 +1,4 @@
-//! Rejections at the FX barrier and FX touch consumers (record
-//! CORE-CONVENTIONS-020).
-//!
-//! The QuantLib values around the barrier are goldens. The inputs here state no
-//! expected value.
+//! FX barrier and touch monitoring boundaries (record CORE-CONVENTIONS-020).
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -113,6 +109,46 @@ fn price(model: ModelKey, option: &FxBarrierOption, market: &MarketContext) -> R
         .price_dyn(option, market, AS_OF)
         .map(|result| result.value.amount())
         .map_err(|error| error.to_string())
+}
+
+#[test]
+fn a_processed_hit_has_no_remaining_immediate_cash() {
+    let market = market(1.1);
+    let mut knock_out = barrier_option(BarrierType::UpAndOut, SEASONED_START);
+    knock_out.observed_barrier_breached = Some(true);
+    for engine in [ModelKey::FxBarrierBSContinuous, ModelKey::MonteCarloGBM] {
+        knock_out.rebate_timing = Some(PayoutTiming::AtHit);
+        assert_eq!(price(engine, &knock_out, &market).unwrap(), 0.0);
+        knock_out.rebate_timing = Some(PayoutTiming::AtExpiry);
+        // One year at 4% continuously compounded on USD 10,000.
+        let deferred = price(engine, &knock_out, &market).unwrap();
+        assert!((deferred - 9_607.894_391_523_232).abs() < 1e-8);
+    }
+    let mut touch = touch_option(
+        TouchType::OneTouch,
+        1.25,
+        PayoutTiming::AtHit,
+        SEASONED_START,
+    )
+    .unwrap();
+    touch.observed_barrier_breached = Some(true);
+    assert_eq!(touch.value(&market, AS_OF).unwrap().amount(), 0.0);
+    touch.payout_timing = PayoutTiming::AtExpiry;
+    let deferred = touch.value(&market, AS_OF).unwrap().amount();
+    assert!((deferred - 96_078.943_915_232_32).abs() < 1e-8);
+}
+
+#[test]
+fn future_continuous_window_ignores_a_hit_before_opening() {
+    // Strike equals the upper barrier, so only the deferred rebate can pay.
+    // Offline Gauss-Legendre integration of the reflection-principle hit
+    // probability over the normal log spot at day 183 (32 and 64 nodes)
+    // gives 0.916090463379645. The discounted USD 10,000 Bernoulli payoff
+    // has SE 8.42 for 100k paths. Allow five SE, rounded up to whole USD.
+    let mut contract = barrier_option(BarrierType::UpAndOut, date!(2026 - 10 - 30));
+    contract.strike = 1.25;
+    let value = price(ModelKey::MonteCarloGBM, &contract, &market(1.3125)).unwrap();
+    assert!((value - 8_801.700_425_233_21).abs() < 43.0, "{value}");
 }
 
 #[test]

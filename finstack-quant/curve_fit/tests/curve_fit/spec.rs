@@ -55,7 +55,7 @@ fn without_key(pointer: &str, key: &str) -> Value {
 fn first_code(error: &ContractError) -> &str {
     match error {
         ContractError::Report(report) => report
-            .diagnostics
+            .get_diagnostics()
             .first()
             .map(|diagnostic| diagnostic.code.as_str())
             .expect("a report holds a diagnostic"),

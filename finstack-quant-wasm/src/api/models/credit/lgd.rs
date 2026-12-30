@@ -73,7 +73,8 @@ impl JsBetaRecovery {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `p` is outside `[0, 1]`.
+    /// Throws a `validation` error for invalid probabilities and a `computation`
+    /// error if an interior quantile cannot meet the 1e-8 log-tail residual limit.
     pub fn quantile(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] p: JsValue,
@@ -89,7 +90,8 @@ impl JsBetaRecovery {
     /// # Errors
     ///
     /// Throws a `TypeError` if a count is not a safe integer, and a
-    /// `computation` error if sampling exhausts the proposal budget or cannot resolve a draw.
+    /// `computation` error if the result allocation fails, sampling exhausts the
+    /// proposal budget or a draw cannot be resolved. No partial vector is returned.
     #[wasm_bindgen(js_name = sampleSeeded)]
     pub fn sample_seeded(
         &self,
@@ -260,7 +262,8 @@ impl JsWorkoutLgd {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `ead` is not positive and finite.
+    /// Throws a `validation` error if `ead` is not positive and finite,
+    /// or a `computation` error if the discount factor cannot be represented.
     #[wasm_bindgen(unchecked_return_type = "generated.models.WorkoutLgdResult")]
     pub fn evaluate(
         &self,

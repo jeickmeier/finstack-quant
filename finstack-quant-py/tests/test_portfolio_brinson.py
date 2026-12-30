@@ -107,7 +107,7 @@ def test_carino_link_links_precomputed_results_not_raw_sectors() -> None:
 
     with pytest.raises(TypeError, match="periods must be a list, a dict or a DataFrame, not a string"):
         carino_link(json.dumps(results))
-    with pytest.raises(ValueError, match=r"^invalid periods:"):
+    with pytest.raises(ValueError, match=r"^Validation error: invalid periods:"):
         carino_link([p1, p2])
 
 
@@ -171,7 +171,7 @@ def test_brinson_linked_reconstructs_compounded_active_return() -> None:
         brinson_linked([sources[0], {"config": c2, "sectors": bad}])
     with pytest.raises(PortfolioError, match="at least one period"):
         brinson_linked([])
-    with pytest.raises(ValueError, match=r"^invalid periods: unknown field `bogus`"):
+    with pytest.raises(ValueError, match=r"^Validation error: invalid periods: unknown field `bogus`"):
         brinson_linked([{"config": c1, "sectors": [{**s1[0], "bogus": 1.0}]}])
 
     # Equal growth preserves exact offsetting ±ln(2) effects.

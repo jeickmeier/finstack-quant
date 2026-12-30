@@ -395,6 +395,40 @@ fn test_seasoned_cms_option_uses_historical_fixing() {
     assert!(err.to_string().contains("cms_fixing_index_id"), "{err}");
 }
 
+#[test]
+fn market_12_same_day_cms_release_uses_exact_observation_in_both_pricers() {
+    use finstack_quant_valuations_core::pricer::Pricer;
+    use finstack_quant_valuations_rates::cms_option::replication_pricer::CmsReplicationPricer;
+    let as_of = time::macros::date!(2025 - 01 - 01);
+    let payment = time::macros::date!(2025 - 06 - 01);
+    let inst = seasoned_cms_option(as_of, payment);
+    let published = standard_market(as_of)
+        .with_published_fixings(as_of, vec!["USD-CMS-10Y".to_owned()])
+        .unwrap();
+    let missing = with_cms_fixing(published.clone(), time::macros::date!(2024 - 12 - 31), 0.05);
+    assert!(
+        inst.value(&missing, as_of)
+            .unwrap_err()
+            .to_string()
+            .contains("FIXING:USD-CMS-10Y")
+    );
+    assert!(
+        CmsReplicationPricer
+            .price_dyn(&inst, &missing, as_of)
+            .is_err()
+    );
+
+    // 5% observed against 2.5% for a quarter on USD 1m. USD 6,250 is
+    // payable in 151 ACT/365F days, discounted continuously at 3%.
+    let market = with_cms_fixing(published, as_of, 0.05);
+    let black = inst.value(&market, as_of).unwrap();
+    let replication = CmsReplicationPricer
+        .price_dyn(&inst, &market, as_of)
+        .unwrap();
+    assert!((black.amount() - 6_172.910_871_365_909).abs() < 0.01);
+    assert!((replication.value.amount() - 6_172.910_871_365_909).abs() < 0.01);
+}
+
 /// Same seasoned-fixing contract for the static-replication pricer.
 #[test]
 fn test_seasoned_cms_option_replication_uses_historical_fixing() {

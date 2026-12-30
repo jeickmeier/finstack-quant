@@ -397,6 +397,22 @@ mod tests {
     }
 
     #[test]
+    fn historical_minor_units_from_october_2021_list_one() {
+        // ISO 4217 table.xml, 2021-10-01, pinned in CORE-CONVENTIONS-012.
+        for (currency, numeric) in [
+            (Currency::ANG, 532),
+            (Currency::BGN, 975),
+            (Currency::CUC, 931),
+            (Currency::HRK, 191),
+            (Currency::SLL, 694),
+            (Currency::ZWL, 932),
+        ] {
+            assert_eq!(currency.numeric(), numeric);
+            assert_eq!(currency.decimals(), 2);
+        }
+    }
+
+    #[test]
     fn test_currency_decimals() {
         assert_eq!(Currency::USD.decimals(), 2);
         assert_eq!(Currency::EUR.decimals(), 2);

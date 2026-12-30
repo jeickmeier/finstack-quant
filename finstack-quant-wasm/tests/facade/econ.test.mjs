@@ -128,7 +128,7 @@ test('econ: predict and report from a persisted native Rust fit', () => {
     import.meta.url
   );
   const [fit] = JSON.parse(readFileSync(source, 'utf8')).examples;
-  assert.deepEqual(econ.schema.validate('linear_fit.schema.json', fit), []);
+  assert.deepEqual(econ.schema.validate('linear_fit.schema.json', fit).has_errors, false);
   const prediction = econ.predict(fit, [0, 2], ['x']);
   assert.equal(prediction.level, 0.95);
   assert.ok(Math.abs(prediction.mean[1] - 4.6) < 1e-12);

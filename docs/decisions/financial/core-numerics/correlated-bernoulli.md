@@ -1,8 +1,8 @@
 # CORE-NUMERICS-16: Feasible correlated Bernoulli joint laws
 
 - Decision status: **Accepted — complete correlated-Bernoulli package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent exact-rational examples and read-only mathematics/host/caller reviews were completed on2026-11-08; these do not certify production arithmetic, sampling or a financial coupling.
+- Implementation status: **Reviewed 2026-12-30**. Deterministic marginals require absent correlation. The joint law checks exact feasible bounds and reports undefined conditionals explicitly. [Implementation and checks](../../../../finstack-quant/core/src/math/probability.rs).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent exact-rational examples and read-only mathematics/host/caller reviews were completed on2026-11-08; these do not certify production arithmetic, sampling or a financial coupling.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -11,9 +11,7 @@
 
 ## Accepted decision: strict correlated Bernoulli laws
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-host/caller reconciliation and independent numerical/statistical/financial
-qualification remain pending; source-observed behavior is retained below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Retain one immutable validated two-event law.** Keep CorrelatedBernoulli
    with private canonical inputs and checked cached/factored joint information,
@@ -150,7 +148,7 @@ qualification remain pending; source-observed behavior is retained below.
     zero-cell/u rejection, host null/name/error parity and actual owner boundaries.
     Separate algebraic/mass gates, independent numerical accuracy, finite-grid
     sampling and statistical/financial evidence. This review changes no runtime,
-    test fixture, generator or host API; production reconciliation remains pending.
+    test fixture, generator or host API; the November review covered methodology.
 
 ## Boundary examples for the accepted package
 
@@ -202,10 +200,5 @@ Strict feasibility rejection, a warning-bearing constructor, or conditional-prob
 - **Independent exact-rational laws.** On2026-11-08, standard-library Fraction calculations independently checked p1=1/4,p2=3/4, s=3/16, bounds[-1,1/3], and cells at rho-1:(0,1/4,3/4,0), rho0:(3,1,9,3)/16, rho1/3:(1/4,0,1/2,1/4). Rho1/2 instead gives(9,-1,15,9)/32 and is infeasible. The actual binary64 rho immediately above float64(1/3) yields exact P10=-2^-57, showing why an epsilon-small negative is not automatically rounding noise. Exact deterministic/conditional and uniform-partition examples were also checked; no production kernel ran.
 - **Affine/product/conditional targets.** Exact represented p1=.5,p2=.5+2^-53 have lower joint bound2^-53 even though their floating sum rounds to1. At p1=p2=2^-600 the variance product underflows while the standard-deviation product remains representable. At p1=p2=eta,rho.5, P11=eta/2+eta²/2 rounds to eta while separately rounded product/covariance terms erase it; rounded P11/p1 would then give1 rather than the underlying conditional near.5. At p1=eta,p2=.5,rho0, rounded P11=0 still has conditional.5. These source-derived references require retained requested-output information or truthful failure, not an arbitrary-precision framework or all-range success claim.
 - **Sampling geometry targets.** At p1=p2=.5,rho-1, u1 currently reaches impossible00. At p1=.5,p2=2eta,rho0,u.5, the correct01 interval is lost if its cumulative cut is rounded back to.5; a preserved comparison u-p1<P01 resolves it. A structural zero and a positive interval erased in a rounded view are different. The accepted latent-law comparisons, [0,1) domain and numerical failure rule do not certify that a finite random grid reaches every positive cell or that the displayed rounded table exactly reconstructs the sampler.
-- **Actual state/host/consumer boundary.** Rust has private immutable fields, Clone/Debug and no serde/default/restore path. [Python](../../../../finstack-quant-py/src/bindings/models/correlation/mod.rs) is frozen; [WASM](../../../../finstack-quant-wasm/src/api/models/correlation.rs) holds the canonical inner type. The [parity ledger](../../../../finstack-quant-py/parity_contract.toml) intentionally locates these core-owned operations in models.correlation. Required nullable correlation, optional scalar/bounds results, canonical get_*/sample names, docs/examples/declarations and centralized error mapping need coordinated reconciliation, preserving existing data shapes. No Rust pricing/model consumer delegates to this type; the [rates-credit tree coupling](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/sampling.rs) has separate gates/transitions and is not adopted or fixed by this core package.
+- **Actual state/host/consumer boundary.** Rust has private immutable fields, Clone/Debug and no serde/default/restore path. [Python](../../../../finstack-quant-py/src/bindings/models/correlation/mod.rs) is frozen; [WASM](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant-wasm/src/api/models/correlation.rs) holds the canonical inner type. The [parity ledger](../../../../finstack-quant-py/parity_contract.toml) intentionally locates these core-owned operations in models.correlation. Required nullable correlation, optional scalar/bounds results, canonical get_*/sample names, docs/examples/declarations and centralized error mapping need coordinated reconciliation, preserving existing data shapes. No Rust pricing/model consumer delegates to this type; the [rates-credit tree coupling](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/sampling.rs) has separate gates/transitions and is not adopted or fixed by this core package.
 - **Qualification limit.** Read-only independent mathematical/API/host reviews assessed the complete package. No production tests, binding build, generator, random experiment or financial model benchmark ran. Mass/marginal gates, arithmetic examples, finite-grid sampling and financial dependence acceptance remain separate evidence roles.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

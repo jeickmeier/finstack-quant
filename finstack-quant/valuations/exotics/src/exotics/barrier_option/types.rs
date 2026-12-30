@@ -63,11 +63,14 @@ pub struct BarrierOption {
     /// spot is used when this field is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expiry_fixing: Option<f64>,
-    /// Observed barrier state for expired options.
+    /// Processed monitoring history before the current spot observation.
     ///
-    /// Historical barrier monitoring must be supplied explicitly for expired
-    /// options because terminal spot alone does not reveal whether the barrier
-    /// was breached intralife and then reversed.
+    /// A recorded hit activates a knock-in or ends a knock-out. The latter
+    /// assumes any at-hit rebate has settled. An unpaid at-hit receivable
+    /// must be tracked separately. An at-expiry rebate remains due.
+    /// Supply history after a past discrete observation and at expiry.
+    /// Continuous monitoring has no start date on this contract. Supply
+    /// known history explicitly for a seasoned continuous position.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_barrier_breached: Option<bool>,

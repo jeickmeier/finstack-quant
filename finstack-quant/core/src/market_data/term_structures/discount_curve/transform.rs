@@ -11,7 +11,12 @@ impl DiscountCurve {
     /// (`DF *= exp(-delta_r * t)`), not quote re-bootstraps. Triangular shocks act
     /// continuously in maturity, including between and beyond stored pillars.
     pub(crate) fn bump_in_place(&mut self, spec: &BumpSpec) -> crate::Result<()> {
-        if self.core.bump_in_place("DiscountCurve", spec)? {
+        if self.core.bump_in_place("DiscountCurve", spec)?
+            && self
+                .rate_calibration
+                .as_ref()
+                .is_some_and(|recipe| recipe.execution.fit().is_none())
+        {
             self.rate_calibration = None;
         }
         Ok(())
@@ -64,7 +69,10 @@ impl DiscountCurve {
         Ok(Self {
             id: self.id.clone(),
             core,
-            rate_calibration: None,
+            rate_calibration: self
+                .rate_calibration
+                .as_ref()
+                .and_then(|recipe| recipe.history()),
             fx_policy: self.fx_policy.clone(),
         })
     }

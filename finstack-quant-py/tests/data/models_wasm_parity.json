@@ -52,7 +52,7 @@
     ],
     0.3
   ],
-  "correlation.cholesky_correlation": [
+  "correlation.cholesky_psd": [
     [
       1.0,
       0.0

@@ -370,6 +370,9 @@ fn interpolated_swap_quote_rate(
     maturity: Date,
     yield_frequency: Tenor,
 ) -> finstack_quant_core::Result<Option<f64>> {
+    if !disc.matches_recorded_output()? {
+        return Ok(None);
+    }
     let Some(calibration) = disc.rate_calibration() else {
         return Ok(None);
     };
@@ -817,7 +820,8 @@ mod tests {
         let base = date!(2025 - 01 - 02);
         let maturity = date!(2030 - 01 - 02);
         let recipe = RateCalibrationRecipe {
-            execution: None,
+            execution:
+                finstack_quant_core::market_data::term_structures::RateCalibrationOrigin::Benchmark,
             currency: Currency::USD,
             method: RateCalibrationMethod::Bootstrap,
             curve_day_count: DayCount::Act365F,

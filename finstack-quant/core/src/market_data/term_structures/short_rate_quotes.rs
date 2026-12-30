@@ -31,9 +31,11 @@ pub struct ShortRateQuotes {
 pub struct ShortRatePeriod {
     /// Adjusted accrual start date, inclusive.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub start: Date,
     /// Adjusted accrual end date, exclusive.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub end: Date,
     /// Annual simple ACT/360 rate in decimal units, e.g. `0.04` for 4%.
     pub rate: f64,
@@ -47,12 +49,15 @@ pub struct ShortRatePeriod {
 pub struct TermBasisQuotes {
     /// Spot date shared by the deposit and basis swap.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub spot: Date,
     /// Deposit maturity and first accrual end, three months after spot.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub first_end: Date,
     /// Second accrual end and basis swap maturity, six months after spot.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub end: Date,
     /// Annual simple deposit rate in decimal units on ACT/360.
     pub cash_rate: f64,

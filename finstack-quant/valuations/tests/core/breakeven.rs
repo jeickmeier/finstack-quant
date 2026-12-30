@@ -241,8 +241,7 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 .expect("bc"),
         );
         let index = CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.40)
+            .homogeneous(125, 0.40)
             .index_credit_curve(Arc::clone(&hz))
             .base_correlation_curve(Arc::clone(&bc))
             .build()

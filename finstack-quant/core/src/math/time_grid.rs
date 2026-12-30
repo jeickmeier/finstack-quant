@@ -271,38 +271,57 @@ impl TimeGrid {
     }
 
     /// Number of time steps.
-    pub fn num_steps(&self) -> usize {
+    pub fn get_num_steps(&self) -> usize {
         self.dts.len()
     }
 
     /// Total time span.
-    pub fn t_max(&self) -> f64 {
+    pub fn get_t_max(&self) -> f64 {
         self.t_max
     }
 
-    /// Get time at step i.
-    pub fn time(&self, step: usize) -> f64 {
-        self.times[step]
+    /// Return a knot in model years, including the terminal node.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Node index from zero through `get_num_steps()` inclusive.
+    pub fn get_time(&self, step: usize) -> Result<f64> {
+        self.times.get(step).copied().ok_or_else(|| {
+            invalid(format!(
+                "node index {step} outside 0..={}",
+                self.get_num_steps()
+            ))
+        })
     }
 
-    /// Get time step size at step `i` (`dt[i] = t[i+1] - t[i]`).
-    pub fn dt(&self, step: usize) -> f64 {
-        self.dts[step]
+    /// Return the actual year fraction between adjacent knots.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Interval index in `0..get_num_steps()`. The terminal node
+    ///   starts no interval, including on a zero-horizon grid.
+    pub fn get_dt(&self, step: usize) -> Result<f64> {
+        self.dts.get(step).copied().ok_or_else(|| {
+            invalid(format!(
+                "interval index {step} outside 0..{}",
+                self.get_num_steps()
+            ))
+        })
     }
 
     /// Get all time points.
-    pub fn times(&self) -> &[f64] {
+    pub fn get_times(&self) -> &[f64] {
         &self.times
     }
 
     /// Get all time steps.
-    pub fn dts(&self) -> &[f64] {
+    pub fn get_dts(&self) -> &[f64] {
         &self.dts
     }
 
     /// Whether the stored knots exactly match the canonical uniform grid.
     pub fn is_uniform(&self) -> bool {
-        let count = self.num_steps();
+        let count = self.get_num_steps();
         (1..count).all(|i| exact_f64_eq(self.times[i], uniform_knot(i, count, self.t_max)))
     }
 }
@@ -315,24 +334,24 @@ mod tests {
     fn test_uniform_grid() {
         let grid =
             TimeGrid::uniform(1.0, 100).expect("Uniform grid creation should succeed in test");
-        assert_eq!(grid.num_steps(), 100);
-        assert_eq!(grid.t_max(), 1.0);
+        assert_eq!(grid.get_num_steps(), 100);
+        assert_eq!(grid.get_t_max(), 1.0);
         assert!(grid.is_uniform());
-        assert_eq!(grid.dt(0), 0.01);
-        assert_eq!(grid.time(0), 0.0);
-        assert_eq!(grid.time(100), 1.0);
+        assert_eq!(grid.get_dt(0).unwrap(), 0.01);
+        assert_eq!(grid.get_time(0).unwrap(), 0.0);
+        assert_eq!(grid.get_time(100).unwrap(), 1.0);
     }
 
     #[test]
     fn test_custom_grid() {
         let times = vec![0.0, 0.1, 0.5, 1.0];
         let grid = TimeGrid::from_times(times).expect("TimeGrid creation should succeed in test");
-        assert_eq!(grid.num_steps(), 3);
-        assert_eq!(grid.t_max(), 1.0);
+        assert_eq!(grid.get_num_steps(), 3);
+        assert_eq!(grid.get_t_max(), 1.0);
         assert!(!grid.is_uniform());
-        assert_eq!(grid.dt(0), 0.1);
-        assert_eq!(grid.dt(1), 0.4);
-        assert_eq!(grid.dt(2), 0.5);
+        assert_eq!(grid.get_dt(0).unwrap(), 0.1);
+        assert_eq!(grid.get_dt(1).unwrap(), 0.4);
+        assert_eq!(grid.get_dt(2).unwrap(), 0.5);
     }
 
     #[test]
@@ -355,17 +374,20 @@ mod tests {
             TimeGrid::uniform_with_required_times(1.0, 4, &[0.75, 0.5, 0.50000000001, 1.0, 0.0])
                 .expect("merged grid should succeed");
 
-        assert_eq!(grid.times(), &[0.0, 0.25, 0.5, 0.50000000001, 0.75, 1.0]);
+        assert_eq!(
+            grid.get_times(),
+            &[0.0, 0.25, 0.5, 0.50000000001, 0.75, 1.0]
+        );
     }
 
     #[test]
     fn test_uniform_final_knot_is_exactly_t_max() {
         // `n * (t_max/n)` can differ from t_max by 1 ulp; the final knot must
-        // be pinned so `time(num_steps) == t_max()` for every constructor.
+        // be pinned so `get_time(num_steps)? == get_t_max()` for every constructor.
         for &(t_max, n) in &[(0.7_f64, 7usize), (1.0, 252), (2.5, 3), (0.123456, 11)] {
             let grid = TimeGrid::uniform(t_max, n).expect("grid");
             assert_eq!(
-                grid.time(n).to_bits(),
+                grid.get_time(n).unwrap().to_bits(),
                 t_max.to_bits(),
                 "t_max = {t_max}, n = {n}"
             );
@@ -404,12 +426,12 @@ mod tests {
         let grid =
             TimeGrid::uniform_with_required_times(t_max, 11, &[]).expect("grid should succeed");
 
-        assert_eq!(grid.t_max().to_bits(), t_max.to_bits());
+        assert_eq!(grid.get_t_max().to_bits(), t_max.to_bits());
         assert_eq!(
-            grid.times().last().expect("terminal").to_bits(),
+            grid.get_times().last().expect("terminal").to_bits(),
             t_max.to_bits()
         );
-        assert!(grid.times().iter().all(|&time| time <= t_max));
+        assert!(grid.get_times().iter().all(|&time| time <= t_max));
     }
 
     #[test]
@@ -423,15 +445,73 @@ mod tests {
             assert!(TimeGrid::uniform_with_required_times(horizon, n, &[0.0]).is_err());
         }
         let origin = TimeGrid::uniform_with_required_times(-0.0, 0, &[-0.0]).unwrap();
-        assert_eq!(origin.times()[0].to_bits(), 0);
+        assert_eq!(origin.get_times()[0].to_bits(), 0);
         assert_eq!(origin.get_index(-0.0).unwrap(), 0);
         assert!(origin.get_index(f64::NAN).is_err());
         let tiny = f64::from_bits(1);
         let grid = TimeGrid::uniform_with_required_times(1.0, 3, &[tiny, tiny.next_up()]).unwrap();
         assert_eq!(grid.get_index(tiny).unwrap(), 1);
         assert_eq!(grid.get_index(tiny.next_up()).unwrap(), 2);
-        for (pair, &dt) in grid.times().windows(2).zip(grid.dts()) {
-            assert_eq!(dt, pair[1] - pair[0]);
+        assert_eq!(grid.get_dt(0).unwrap().to_bits(), 1);
+        assert_eq!(grid.get_dt(1).unwrap().to_bits(), 1);
+    }
+
+    #[test]
+    fn node_and_interval_bounds_are_distinct() -> Result<()> {
+        let origin = TimeGrid::uniform(-0.0, 0)?;
+        assert_eq!(origin.get_time(0)?.to_bits(), 0);
+        assert!(origin.get_dt(0).is_err());
+        assert!(origin.get_time(1).is_err());
+        assert!(origin.is_uniform());
+
+        let grid = TimeGrid::uniform(1., 2)?;
+        assert_eq!(grid.get_time(2)?, 1.0);
+        assert_eq!(grid.get_dt(1)?, 0.5);
+        for step in [2, usize::MAX] {
+            let error = grid.get_dt(step).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("interval index {step}"))
+            );
         }
+        for step in [3, usize::MAX] {
+            let error = grid.get_time(step).unwrap_err();
+            assert!(error.to_string().contains(&format!("node index {step}")));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn canonical_layout_uses_adjacent_intervals_even_at_subnormal_scale() -> Result<()> {
+        // Independent binary64 examples from CORE-NUMERICS-20.
+        let grid = TimeGrid::uniform(f64::from_bits(3), 2)?;
+        assert!(grid.is_uniform());
+        assert_eq!(grid.get_time(1)?.to_bits(), 2);
+        assert_eq!(grid.get_dt(0)?.to_bits(), 2);
+        assert_eq!(grid.get_dt(1)?.to_bits(), 1);
+        assert!(TimeGrid::uniform(f64::from_bits(1), 2).is_err());
+        let grid = TimeGrid::uniform(1.0, 10)?;
+        assert_eq!(grid.get_time(3)?, 0.3);
+        assert_eq!(grid.get_dt(2)?, 0.09999999999999998);
+        assert_eq!(grid.get_dt(3)?, 0.10000000000000003);
+        let custom = TimeGrid::from_times(grid.get_times().to_vec())?;
+        assert!(custom.is_uniform());
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_and_adjacent_events_resolve_exactly() -> Result<()> {
+        let events = [0.5, 0.5, 0.5000000000000001, 0.5, -0.0, 1.0];
+        let grid = TimeGrid::uniform_with_required_times(1.0, 2, &events)?;
+        assert_eq!(grid.get_times(), &[0.0, 0.5, 0.5000000000000001, 1.0]);
+        let steps = events
+            .iter()
+            .map(|&t| grid.get_index(t))
+            .collect::<Result<Vec<_>>>()?;
+        assert_eq!(steps, [1, 1, 2, 1, 0, 3]);
+        assert!(grid.get_index(0.49999999999999994).is_err());
+        assert!(!grid.is_uniform());
+        Ok(())
     }
 }

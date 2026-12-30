@@ -152,6 +152,7 @@ impl InflationCurveTarget {
                 .frequency(frequency)
                 .base_cpi_opt(Some(base_cpi))
                 .inflation_index_id(self.params.curve_id.clone())
+                .inflation_series(index.get_series().clone())
                 .discount_curve_id(self.params.discount_curve_id.clone())
                 .day_count(conventions.day_count)
                 .side(PayReceive::Pay)
@@ -171,6 +172,7 @@ impl InflationCurveTarget {
                 .maturity(maturity)
                 .fixed_rate(finstack_quant_core::decimal::f64_to_decimal(rate)?)
                 .inflation_index_id(self.params.curve_id.clone())
+                .inflation_series(index.get_series().clone())
                 .discount_curve_id(self.params.discount_curve_id.clone())
                 .day_count(conventions.day_count)
                 .side(PayReceive::Pay)
@@ -242,6 +244,12 @@ impl InflationCurveTarget {
     /// Build the CPI curve from knots that already include the `(0, base_cpi)` point.
     fn curve_from_knots(&self, knots: Vec<(f64, f64)>) -> Result<InflationCurve> {
         InflationCurve::builder(self.params.curve_id.to_string())
+            .series(
+                self.base_context
+                    .get_inflation_index(self.params.curve_id.as_str())?
+                    .get_series()
+                    .clone(),
+            )
             .base_date(self.params.source_base_date)
             .day_count(self.params.day_count)
             .calendar_id_opt(self.params.calendar_id.clone())

@@ -168,6 +168,15 @@ fn test_inflation_curve_parallel_shock() {
 
     // Create inflation curve
     let curve = InflationCurve::builder("US_CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base_date)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -331,6 +340,15 @@ fn test_inflation_curve_node_shock() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
     let curve = InflationCurve::builder("US_CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base_date)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -463,6 +481,15 @@ fn test_all_curve_types_in_one_scenario() {
     );
 
     let inflation = InflationCurve::builder("US_CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base_date)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -560,6 +587,15 @@ fn test_all_curve_types_in_one_scenario() {
 fn inflation_node_below_first_pillar_moves_every_positive_pillar() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let curve = InflationCurve::builder("US_CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base_date)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -667,6 +703,15 @@ fn roll_then_inflation_node_shock_resolves_on_the_curve_axis() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let t3m = 0.2465753424657534;
     let curve = InflationCurve::builder("US_CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base_date)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)

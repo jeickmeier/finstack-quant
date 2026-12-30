@@ -4,9 +4,9 @@
   "description": "Outcome of evaluating a `WorkoutLgd` model at one exposure at default.",
   "examples": [
     {
-      "lgd": 0.47619047619,
-      "net_recovery": 52.380952381,
-      "recovery_rate": 0.52380952381
+      "lgd": 0.47619047619047616,
+      "net_recovery": 52.38095238095238,
+      "recovery_rate": 0.5238095238095238
     }
   ],
   "properties": {

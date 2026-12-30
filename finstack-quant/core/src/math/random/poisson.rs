@@ -1,54 +1,31 @@
-//! Poisson distribution sampling for jump processes.
-//!
-//! Provides methods to sample from Poisson distribution for modeling
-//! jump arrivals in jump-diffusion processes.
+//! Checked inverse Poisson probabilities for jump counts.
 
 use crate::math::distributions::incomplete_gamma::gamma_log_tail_direct;
-use crate::math::special_functions::standard_normal_inv_cdf;
+use crate::{Error, Result};
 use std::f64::consts::LN_2;
 
-/// Intensity below which lower-half quantiles use sequential inversion of the
-/// probability-mass recurrence; larger intensities and upper-tail draws use
-/// the Stirling-stabilized log-incomplete-gamma search.
-const SEQUENTIAL_INVERSION_MAX_INTENSITY: f64 = 30.0;
+// Every shape k+1, including the final one, must convert exactly to binary64.
+const MAX_COUNT: u64 = (1 << 53) - 1;
 
-/// Count beyond which sequential inversion hands over to the incomplete-gamma
-/// search; for `lambda < 30` this is well beyond the lower half of the
-/// distribution.
-const SEQUENTIAL_INVERSION_MAX_COUNT: usize = 200;
-
-/// Largest finite intensity supported for exact interior Poisson quantiles,
-/// matching [`crate::math::distributions::MAX_CHI_SQUARED_DF`].
-const MAX_POISSON_LAMBDA: f64 = 1e8;
-
-/// Return the Poisson quantile corresponding to `u`.
+/// Find the smallest nonnegative count `k` with `P(N <= k) >= u`.
 ///
-/// Finds the smallest count `k` with `P(N <= k) >= u`. Lower-half quantiles
-/// at intensities below 30 accumulate the PMF recurrence from `exp(-lambda)`.
-/// Other draws evaluate exact log-probabilities `ln P(N <= k) = ln Q(k + 1, λ)`
-/// and `ln P(N > k) = ln P(k + 1, λ)` via the shared Stirling-stabilized
-/// incomplete-gamma engine, seeded with a Cornish-Fisher normal estimate and
-/// bracketed locally around the seed.
-///
-/// # References
-///
-/// - Devroye, L. (1986). *Non-Uniform Random Variate Generation*. Springer.
-///   Chapter X.3, sequential search for the Poisson distribution.
+/// For positive probabilities, bracket by doubling and bisect with at most
+/// 107 probes. Each probe uses the shared bounded log-gamma kernel for
+/// `P(N <= k) = Q(k + 1, lambda)` or `P(N > k) = P(k + 1, lambda)`.
+/// The returned count fits exactly in binary64. Consumers allocating storage
+/// for events must still check the count against their own size and work limits.
 ///
 /// # Arguments
 ///
-/// * `lambda` - Finite, nonnegative expected number of events. Zero returns
-///   zero; positive `u` requires `lambda <= 1e8`.
-/// * `u` - Finite uniform probability in `[0, 1)`; zero returns the zero-count
-///   quantile.
+/// * `lambda` - Finite nonnegative expected count over the entire interval.
+///   Zero intensity returns zero for every valid probability.
+/// * `u` - Finite probability in `[0, 1)`. Zero selects count zero.
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` if either input is outside its domain
-/// (`lambda < 0`, non-finite, `u` outside `[0, 1)`, or `lambda > 1e8` with
-/// `u > 0`), or if the quantile cannot be represented by `usize`. Returns
-/// `Error::Internal` if the log-incomplete-gamma evaluation fails.
-pub fn poisson_inverse_cdf(lambda: f64, u: f64) -> crate::Result<usize> {
+/// Invalid inputs return a validation error. Failure to resolve a tail,
+/// a nonmonotone bracket or a count above `2^53 - 1` is a computation error.
+pub fn poisson_quantile(lambda: f64, u: f64) -> Result<u64> {
     if !lambda.is_finite() || lambda < 0.0 {
         return Err(crate::Error::Validation(format!(
             "Poisson intensity must be finite and nonnegative, got {lambda}"
@@ -62,107 +39,71 @@ pub fn poisson_inverse_cdf(lambda: f64, u: f64) -> crate::Result<usize> {
     if lambda == 0.0 || u == 0.0 {
         return Ok(0);
     }
-    if lambda > MAX_POISSON_LAMBDA {
-        return Err(crate::Error::Validation(format!(
-            "Poisson intensity lambda={lambda} exceeds the exact evaluation limit of 1e8"
-        )));
-    }
 
-    let upper_tail = u > 0.5;
-    if !upper_tail && lambda < SEQUENTIAL_INVERSION_MAX_INTENSITY {
-        let mut mass = (-lambda).exp();
-        let mut cdf = mass;
-        let mut count = 0usize;
-        while cdf < u && count < SEQUENTIAL_INVERSION_MAX_COUNT {
-            count += 1;
-            mass *= lambda / count as f64;
-            cdf += mass;
-        }
-        if cdf >= u {
-            return Ok(count);
-        }
-    }
-
+    // Orient both comparisons so their scores increase with count.
+    let upper = u > 0.5;
+    let threshold = if upper { -(-u).ln_1p() } else { u.ln() };
     let log_lambda = lambda.ln();
-    let log_threshold = if upper_tail { (-u).ln_1p() } else { u.ln() };
-
-    let satisfies = |count: usize| -> crate::Result<bool> {
-        if count == 0 {
-            return if upper_tail {
-                // Exact ln P(N > 0) = ln(1 - exp(-lambda)) without cancellation.
-                let log_sf = if lambda < LN_2 {
-                    (-(-lambda).exp_m1()).ln()
-                } else {
-                    (-(-lambda).exp()).ln_1p()
-                };
-                Ok(log_sf <= log_threshold)
-            } else {
-                // Exact ln P(N <= 0) = -lambda.
-                Ok(-lambda >= log_threshold)
-            };
-        }
-        let shape = count.checked_add(1).ok_or_else(|| {
-            crate::Error::Validation(format!(
-                "Poisson count {count} exceeds usize range for intensity {lambda}"
-            ))
-        })? as f64;
-        // P(N > k) = P(k + 1, lambda) (lower gamma); P(N <= k) = Q(k + 1, lambda) (upper gamma).
-        let log_prob = gamma_log_tail_direct(shape, lambda, log_lambda, upper_tail)?;
-        Ok(if upper_tail {
-            log_prob <= log_threshold
+    let score = |count: u64| -> Result<f64> {
+        let value = if count != 0 {
+            let shape = (count + 1) as f64;
+            let tail = gamma_log_tail_direct(shape, lambda, log_lambda, upper)?;
+            if upper { -tail } else { tail }
+        } else if !upper {
+            -lambda
+        } else if lambda < LN_2 {
+            -(-(-lambda).exp_m1()).ln()
         } else {
-            log_prob >= log_threshold
-        })
+            -(-(-lambda).exp()).ln_1p()
+        };
+        // A rounded tie in log space cannot decide on which side of the
+        // discrete jump the supplied probability lies.
+        if !value.is_finite() || value.partial_cmp(&threshold) == Some(std::cmp::Ordering::Equal) {
+            return Err(Error::Internal(format!(
+                "Unresolved Poisson tail at count {count}, intensity {lambda}, probability {u}"
+            )));
+        }
+        Ok(value)
     };
 
-    if satisfies(0)? {
+    let mut low = 0;
+    let mut low_score = score(low)?;
+    if low_score >= threshold {
         return Ok(0);
     }
-
-    // Cornish-Fisher normal seed: lambda + z*sqrt(lambda) + (z^2 - 1)/6.
-    let z = standard_normal_inv_cdf(u)?;
-    let raw_guess = lambda + z * lambda.sqrt() + (z * z - 1.0) / 6.0;
-    let guess = if !raw_guess.is_finite() || raw_guess <= 1.0 {
-        1usize
-    } else {
-        raw_guess.round().min((usize::MAX / 2) as f64) as usize
+    let mut high = 1;
+    let mut high_score = loop {
+        let candidate = score(high)?;
+        if candidate < low_score {
+            return Err(Error::Internal("Nonmonotone Poisson tail".into()));
+        }
+        if candidate >= threshold {
+            break candidate;
+        }
+        if high == MAX_COUNT {
+            return Err(Error::Internal(format!(
+                "Poisson quantile exceeds {MAX_COUNT} for intensity {lambda}, probability {u}"
+            )));
+        }
+        low = high;
+        low_score = candidate;
+        // Doubling a value below 2^53 cannot overflow u64.
+        high = (2 * high).min(MAX_COUNT);
     };
 
-    // Bracket locally around the Cornish-Fisher seed (`low` fails, `high` satisfies).
-    let (mut low, mut high) = if satisfies(guess)? {
-        let mut hi = guess;
-        let mut step = 1usize;
-        loop {
-            let candidate = hi.saturating_sub(step);
-            if candidate == 0 || !satisfies(candidate)? {
-                break (candidate, hi);
-            }
-            hi = candidate;
-            step = step.saturating_mul(2);
-        }
-    } else {
-        let mut lo = guess;
-        let mut step = 1usize;
-        loop {
-            let candidate = lo.checked_add(step).ok_or_else(|| {
-                crate::Error::Validation(format!(
-                    "Poisson quantile for intensity {lambda} and probability {u} exceeds usize"
-                ))
-            })?;
-            if satisfies(candidate)? {
-                break (lo, candidate);
-            }
-            lo = candidate;
-            step = step.saturating_mul(2);
-        }
-    };
-
+    // Keep the failing and satisfying probes cached through adjacency.
     while high - low > 1 {
         let mid = low + (high - low) / 2;
-        if satisfies(mid)? {
+        let candidate = score(mid)?;
+        if !(low_score..=high_score).contains(&candidate) {
+            return Err(Error::Internal("Nonmonotone Poisson tail".into()));
+        }
+        if candidate >= threshold {
             high = mid;
+            high_score = candidate;
         } else {
             low = mid;
+            low_score = candidate;
         }
     }
     Ok(high)
@@ -176,15 +117,15 @@ mod tests {
     // the mode over a window wider than 20 standard deviations. Each count
     // is the first whose cumulative mass reaches the binary64 probability.
     #[test]
-    fn probability_within_rounding_of_one_hands_over_to_the_cdf_search() {
-        assert_eq!(poisson_inverse_cdf(0.04, 1.0_f64.next_down()).unwrap(), 8);
+    fn upper_tail_resolves_rare_jumps() {
+        assert_eq!(poisson_quantile(0.04, 1.0_f64.next_down()).unwrap(), 8);
     }
 
     #[test]
     fn near_one_quantiles_use_the_smallest_count_satisfying_the_tail() {
         for (lambda, expected) in [(5e-16, 1), (10.0, 45), (20.0, 67)] {
             assert_eq!(
-                poisson_inverse_cdf(lambda, 1.0_f64.next_down()).unwrap(),
+                poisson_quantile(lambda, 1.0_f64.next_down()).unwrap(),
                 expected
             );
         }
@@ -192,14 +133,14 @@ mod tests {
 
     #[test]
     fn zero_intensity_and_zero_probability_return_zero() {
-        assert_eq!(poisson_inverse_cdf(0.0, 0.5).expect("valid inputs"), 0);
-        assert_eq!(poisson_inverse_cdf(0.0, 0.9).expect("valid inputs"), 0);
-        assert_eq!(poisson_inverse_cdf(1.0, 0.0).expect("valid inputs"), 0);
-        assert_eq!(poisson_inverse_cdf(1e16, 0.0).expect("zero u returns 0"), 0);
+        assert_eq!(poisson_quantile(0.0, 0.5).expect("valid inputs"), 0);
+        assert_eq!(poisson_quantile(0.0, 0.9).expect("valid inputs"), 0);
+        assert_eq!(poisson_quantile(1.0, 0.0).expect("valid inputs"), 0);
+        assert_eq!(poisson_quantile(1e16, 0.0).expect("zero u returns 0"), 0);
     }
 
     #[test]
-    fn quantiles_across_inversion_threshold() {
+    fn quantiles_for_central_and_upper_probabilities() {
         let probabilities = [0.01, 0.3, 0.5, 0.9, 0.999];
         for (lambda, counts) in [
             (29.9, [18, 27, 30, 37, 48]),
@@ -209,7 +150,7 @@ mod tests {
         ] {
             for (u, expected) in probabilities.into_iter().zip(counts) {
                 assert_eq!(
-                    poisson_inverse_cdf(lambda, u).unwrap(),
+                    poisson_quantile(lambda, u).unwrap(),
                     expected,
                     "lambda={lambda}, p={u}"
                 );
@@ -218,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn quantile_is_monotone_and_exact_up_to_max_lambda_and_rejects_above_cap() {
+    fn quantile_matches_independent_counts_across_intensities() {
         let probabilities = [0.0, 1e-6, 0.01, 0.5, 0.9, 0.99, 0.9999, 1.0_f64.next_down()];
         for (lambda, expected) in [
             (0.04, [0, 0, 0, 0, 0, 1, 2, 8]),
@@ -241,20 +182,39 @@ mod tests {
             ),
         ] {
             let counts =
-                probabilities.map(|u| poisson_inverse_cdf(lambda, u).expect("valid quantile"));
+                probabilities.map(|u| poisson_quantile(lambda, u).expect("valid quantile"));
             assert_eq!(counts, expected, "lambda={lambda}");
             assert!(counts.windows(2).all(|pair| pair[0] <= pair[1]));
         }
+    }
 
-        // Above the 1e8 cap, fail fast with Validation rather than corrupting or hanging.
-        assert!(poisson_inverse_cdf(100_000_001.0, 0.5).is_err());
-        assert!(poisson_inverse_cdf(1e14, 0.02275).is_err());
-        assert!(poisson_inverse_cdf(1e16, 0.5).is_err());
+    #[test]
+    fn tail_and_count_limits_are_independent_of_target_word_size() {
+        // ln(F(0)) = -740 > ln(2^-1074). Direct probabilities can underflow.
+        assert_eq!(poisson_quantile(740.0, f64::from_bits(1)).unwrap(), 0);
+        // The Poisson median of a positive integer intensity equals that
+        // intensity (Choi's bounds lambda-ln(2) <= median < lambda+1/3).
+        let count: u64 = poisson_quantile(100_000_001.0, 0.5).unwrap();
+        assert_eq!(count, 100_000_001);
+        // Above the 32-bit allocation limit. Offline NumPy PMF recurrence
+        // normalized over the mode +/- 1,500,000 gives adjacent CDFs of
+        // 9.99954602436e-31 and 1.00011795845e-30.
+        assert_eq!(poisson_quantile(5e9, 1e-30).unwrap(), 4_999_189_393);
+        // Median beyond the exact count domain, and an unresolved log tie
+        // at the nearest binary64 approximation to exp(-1).
+        for (lambda, u) in [(1e16, 0.5), (1.0, 0.36787944117144233)] {
+            assert_eq!(
+                poisson_quantile(lambda, u).unwrap_err().kind(),
+                crate::ErrorKind::Computation
+            );
+        }
     }
 
     #[test]
     fn invalid_inputs_return_errors() {
         for (lambda, u) in [
+            (0.0, 1.0),
+            (-1.0, 0.0),
             (-1.0, 0.5),
             (f64::NAN, 0.5),
             (f64::INFINITY, 0.5),
@@ -262,7 +222,7 @@ mod tests {
             (1.0, 1.0),
             (1.0, f64::NAN),
         ] {
-            assert!(poisson_inverse_cdf(lambda, u).is_err());
+            assert!(poisson_quantile(lambda, u).is_err());
         }
     }
 
@@ -271,7 +231,7 @@ mod tests {
         // Odd grid points are the original 100,000 stratum midpoints.
         // The Decimal worksheet stores every quantile as (count, run length)
         // and independently verifies the compensated -0.2 jump moments.
-        type Runs = Vec<(usize, usize)>;
+        type Runs = Vec<(u64, usize)>;
         let cases: Vec<(f64, Runs)> = serde_json::from_str(include_str!(
             "../../../tests/math/fixtures/poisson_midpoint_counts.json"
         ))
@@ -279,13 +239,13 @@ mod tests {
         assert_eq!(cases.len(), 3);
         let grid = crate::math::time_grid::TimeGrid::uniform(1.0, 200_000).unwrap();
         for (lambda, runs) in cases {
-            let mut inputs = grid.times().iter().skip(1).step_by(2);
+            let mut inputs = grid.get_times().iter().skip(1).step_by(2);
             assert_eq!(inputs.len(), 100_000);
             for (expected, repeats) in runs {
                 for _ in 0..repeats {
                     let u = *inputs.next().expect("one reference per midpoint");
                     assert_eq!(
-                        poisson_inverse_cdf(lambda, u).unwrap(),
+                        poisson_quantile(lambda, u).unwrap(),
                         expected,
                         "lambda={lambda}, p={u}"
                     );

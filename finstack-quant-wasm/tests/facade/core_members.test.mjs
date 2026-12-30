@@ -24,45 +24,80 @@ const OHLC = {
   close: [101.0, 99.5, 100.2, 100.6],
 };
 
-test('realizedVariance and realizedVarianceOhlc take the Rust defaults', () => {
+test('realized variance requires explicit controls and complete OHLC fields', () => {
   const checkVariance = (actual, expected) =>
     assert.ok(Math.abs(actual - expected) <= 1e-13 * expected);
-  assert.equal(core.realizedVariance([100]), undefined);
-  assert.equal(core.realizedVariance([100, 100]), 0);
+  assert.equal(core.realizedVariance([100], 252), null);
+  assert.equal(core.realizedVariance([100, 100], 252), 0);
   assert.throws(() => core.logReturns([0]), /positive/);
-  checkVariance(core.realizedVariance(PRICES), 0.04341008921510013);
-  checkVariance(core.realizedVariance(PRICES, null), 0.04341008921510013);
+  checkVariance(core.realizedVariance(PRICES, 252), 0.04341008921510013);
   checkVariance(core.realizedVariance(PRICES, 52), 0.008957637457084153);
   const { open, high, low, close } = OHLC;
-  // The OHLC default estimator is Yang-Zhang (RealizedVarMethod::OHLC_DEFAULT).
   checkVariance(
-    core.realizedVarianceOhlc(
-      open.slice(1),
-      high.slice(1),
-      low.slice(1),
-      close.slice(1),
-      undefined,
-      undefined,
-      close[0]
-    ),
+    core.realizedVarianceOhlc({
+      open: new Float64Array(open.slice(1)),
+      high: high.slice(1),
+      low: low.slice(1),
+      close: close.slice(1),
+      method: 'yang_zhang',
+      annualizationFactor: 252,
+      previousClose: close[0],
+    }),
     0.04489594471070698
   );
-  checkVariance(
-    core.realizedVarianceOhlc(
-      open.slice(1),
-      high.slice(1),
-      low.slice(1),
-      close.slice(1),
-      'yang_zhang',
-      252,
-      close[0]
-    ),
-    0.04489594471070698
+  const params = { ...OHLC, method: 'parkinson', annualizationFactor: 252, previousClose: null };
+  checkVariance(core.realizedVarianceOhlc(params), 0.04439216444474536);
+  for (const key of Object.keys(params)) {
+    const missing = { ...params };
+    delete missing[key];
+    assert.throws(() => core.realizedVarianceOhlc(missing), TypeError);
+  }
+  assert.throws(() => core.realizedVarianceOhlc({ ...params, frequency: 'daily' }), TypeError);
+  assert.throws(() => core.realizedVarianceOhlc({ ...params, method: null }), TypeError);
+  assert.throws(
+    () => core.realizedVarianceOhlc({ ...params, previousClose: undefined }),
+    TypeError
   );
-  checkVariance(
-    core.realizedVarianceOhlc(open, high, low, close, 'parkinson'),
-    0.04439216444474536
-  );
+  for (const annualizationFactor of [null, undefined, true, '252']) {
+    assert.throws(() => core.realizedVariance(PRICES, annualizationFactor), TypeError);
+    assert.throws(() => core.realizedVarianceOhlc({ ...params, annualizationFactor }), TypeError);
+  }
+  assert.throws(() => core.realizedVariance([1, 1.0001], Number.MIN_VALUE), {
+    kind: 'computation',
+  });
+});
+
+test('Ledoit-Wolf preserves column order and distinguishes range from admission failures', () => {
+  // Exact rational reference shared with test_core_binding_input_boundaries.py.
+  const panel = new Float64Array([1, 10, 2, 20, 4, 30, 8, 40]);
+  const [covariance, intensity] = core.ledoitWolfShrinkage(panel, 4, 2);
+  const expected = [26.57945691394153, 19.285490524760633, 19.285490524760633, 105.60804308605847];
+  assert.equal(covariance.length, 4);
+  for (const [index, value] of expected.entries()) {
+    assert.ok(Math.abs(covariance[index] - value) < 1e-13);
+  }
+  assert.ok(Math.abs(intensity - 0.3292003295735432) < 1e-15);
+  assert.throws(() => core.ledoitWolfShrinkage([1e308, -1e308], 2, 1), { kind: 'computation' });
+  assert.throws(() => core.ledoitWolfShrinkage([1, NaN], 2, 1), { kind: 'validation' });
+});
+
+test('a failed condition leaves a replayable market and original discount clock', () => {
+  const market = new core.MarketContext();
+  const curve = core.DiscountCurve.flat('USD-OIS', '2025-01-02', 0.04, 'act_365f');
+  market.insert(curve);
+  const original = market.toJson();
+  assert.throws(() => market.condition('2025-01-01'), /on or after source base date/);
+  assert.equal(market.toJson(), original);
+  const loaded = core.MarketContext.fromJson(market.toJson());
+  const horizon = loaded.condition('2025-07-02');
+  const restored = core.MarketContext.fromJson(horizon.toJson());
+  const conditioned = restored.getDiscount('USD-OIS');
+  try {
+    // One ACT/365F year at 4% continuously compounded from the new anchor.
+    assert.ok(Math.abs(conditioned.df(1.0) - 0.9607894391523232) < 1e-14);
+  } finally {
+    for (const item of [conditioned, restored, horizon, loaded, curve, market]) item.free();
+  }
 });
 
 test('Rate and Bps: parse, getters, conversions and JSON', () => {
@@ -265,17 +300,34 @@ test('one-one cannot be used as an annualized curve or volatility clock', () => 
 test('all OHLC target bars contribute to the opening-gap variance', () => {
   const bars = [110, 110, 110];
   for (const method of ['close_to_close', 'yang_zhang']) {
-    const actual = core.realizedVarianceOhlc(bars, bars, bars, bars, method, 252, 100);
+    const params = {
+      open: bars,
+      high: bars,
+      low: bars,
+      close: bars,
+      method,
+      annualizationFactor: 252,
+      previousClose: 100,
+    };
+    const actual = core.realizedVarianceOhlc(params);
     // Decimal annualized squared log return of one 10% gap across three bars.
     assert.ok(Math.abs(actual - 0.7630585514439497) < 1e-12);
     assert.throws(
-      () => core.realizedVarianceOhlc(bars, bars, bars, bars, method, 252),
+      () => core.realizedVarianceOhlc({ ...params, previousClose: null }),
       /previous_close/
     );
   }
   assert.equal(
-    core.realizedVarianceOhlc([110], [110], [110], [110], 'yang_zhang', 252, 100),
-    undefined
+    core.realizedVarianceOhlc({
+      open: [110],
+      high: [110],
+      low: [110],
+      close: [110],
+      method: 'yang_zhang',
+      annualizationFactor: 252,
+      previousClose: 100,
+    }),
+    null
   );
 });
 

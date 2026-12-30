@@ -34,13 +34,46 @@ pub struct InflationSeries {
     pub reference_base: String,
     /// True for seasonally adjusted levels and false for unadjusted levels.
     pub seasonally_adjusted: bool,
+    /// Currency of contracts referencing this index.
+    pub currency: Currency,
+    /// Publisher release or contract-frozen vintage required for this series.
+    pub selection: String,
 }
 
 impl InflationSeries {
-    pub(crate) fn validate(&self) -> Result<()> {
-        if self.series_id.trim().is_empty() || self.reference_base.trim().is_empty() {
+    /// Describe the publication and contractual selection used by both projections and fixings.
+    ///
+    /// # Arguments
+    ///
+    /// * `series_id` - Publisher-qualified monthly index series identifier.
+    /// * `reference_base` - Reference period and level defining the index scale.
+    /// * `seasonally_adjusted` - Whether the publisher has applied seasonal adjustment.
+    /// * `currency` - Contract currency associated with the series.
+    /// * `selection` - Required release version, such as first release or a dated revision.
+    pub fn new(
+        series_id: &str,
+        reference_base: &str,
+        seasonally_adjusted: bool,
+        currency: Currency,
+        selection: &str,
+    ) -> Self {
+        Self {
+            series_id: series_id.into(),
+            reference_base: reference_base.into(),
+            seasonally_adjusted,
+            currency,
+            selection: selection.into(),
+        }
+    }
+
+    /// Reject missing or noncanonical publication identifiers, scales and selections.
+    pub fn validate(&self) -> Result<()> {
+        if [&self.series_id, &self.reference_base, &self.selection]
+            .iter()
+            .any(|s| s.trim().is_empty() || s.trim() != s.as_str())
+        {
             return Err(Error::Validation(
-                "inflation series identity and reference base must be nonempty".into(),
+                "inflation series identity, reference base and selection must be nonempty with no surrounding whitespace".into(),
             ));
         }
         Ok(())
@@ -182,11 +215,13 @@ impl std::str::FromStr for InflationLag {
 pub struct InflationObservation {
     /// Canonical first calendar day of the reference inflation month (`day() == 1`).
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub reference_month: Date,
     /// Published finite, strictly positive index level.
     pub value: f64,
     /// Inclusive end-of-day availability date for this selected observation version.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub available_on: Date,
 }
 
@@ -196,12 +231,15 @@ pub struct InflationObservation {
 pub struct InflationExpectedRelease {
     /// Canonical first calendar day of the reference inflation month (`day() == 1`).
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub reference_month: Date,
     /// Scheduled or expected release date on or after `reference_month`.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub expected_release: Date,
     /// Inclusive date on or before the snapshot `knowledge_date` when this release assumption was known.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub known_on: Date,
 }
 
@@ -236,7 +274,10 @@ pub struct InflationExpectedRelease {
 ///         available_on: date!(2024 - 03 - 12),
 ///     },
 /// ];
-/// let index = InflationIndex::new("US-CPI-U", obs, Currency::USD, date!(2024 - 04 - 01))
+/// let series = finstack_quant_core::market_data::scalars::InflationSeries::new(
+///     "US-CPI-U", "1982-84=100", false, Currency::USD, "first",
+/// );
+/// let index = InflationIndex::new("US-CPI-U", obs, series, date!(2024 - 04 - 01))
 ///     .expect("valid fixing snapshot");
 /// assert_eq!(
 ///     index
@@ -250,9 +291,8 @@ pub struct InflationExpectedRelease {
 #[serde(try_from = "InflationIndexWire", into = "InflationIndexWire")]
 #[schemars(try_from = "InflationIndexWire")]
 pub struct InflationIndex {
-    series: Option<InflationSeries>,
+    series: InflationSeries,
     id: CurveId,
-    currency: Currency,
     knowledge_date: Date,
     observations: Vec<InflationObservation>,
     expected_releases: Vec<InflationExpectedRelease>,
@@ -276,7 +316,7 @@ impl InflationIndex {
     /// * `observations` - Strictly ascending first-of-month [`InflationObservation`]
     ///   records (`day() == 1`), each with finite strictly positive `value` and
     ///   `reference_month <= available_on <= knowledge_date`. Empty slices are accepted.
-    /// * `currency` - Currency association of the index series.
+    /// * `series` - Exact publisher, scale, seasonal basis, currency and release selection.
     /// * `knowledge_date` - Inclusive end-of-day snapshot cutoff date `K`.
     ///
     /// # Errors
@@ -287,9 +327,10 @@ impl InflationIndex {
     pub fn new(
         id: impl Into<CurveId>,
         observations: Vec<InflationObservation>,
-        currency: Currency,
+        series: InflationSeries,
         knowledge_date: Date,
     ) -> Result<Self> {
+        series.validate()?;
         let id = id.into();
         let id_str = id.as_str();
         if id_str.trim().is_empty() {
@@ -324,28 +365,16 @@ impl InflationIndex {
         }
         Ok(Self {
             id,
-            currency,
+            series,
             knowledge_date,
             observations,
-            series: None,
             expected_releases: Vec::new(),
         })
     }
 
-    /// Attach the publisher, reference-base and seasonal identity of these fixings.
-    ///
-    /// # Arguments
-    ///
-    /// * `series` - Publication metadata for the levels as supplied, including their reference scale.
-    pub fn with_series(mut self, series: InflationSeries) -> Result<Self> {
-        series.validate()?;
-        self.series = Some(series);
-        Ok(self)
-    }
-
-    /// Return publication metadata used to qualify comparisons between snapshots.
-    pub fn get_series(&self) -> Option<&InflationSeries> {
-        self.series.as_ref()
+    /// Publication identity and release selection of the monthly records.
+    pub fn get_series(&self) -> &InflationSeries {
+        &self.series
     }
 
     /// Attach strictly ordered expected-release schedule assumptions to this snapshot.
@@ -404,7 +433,7 @@ impl InflationIndex {
     /// Currency association of the index series.
     #[inline]
     pub const fn currency(&self) -> Currency {
-        self.currency
+        self.series.currency
     }
 
     /// Snapshot knowledge cutoff date `K`.
@@ -541,14 +570,12 @@ impl InflationIndex {
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct InflationIndexWire {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    series: Option<InflationSeries>,
+    series: InflationSeries,
     /// Unique identifier.
     pub id: String,
-    /// Reporting currency association.
-    pub currency: Currency,
     /// Inclusive end-of-day snapshot knowledge cutoff date `K`.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub knowledge_date: Date,
     /// Strictly ascending canonical monthly fixing observations.
     pub observations: Vec<InflationObservation>,
@@ -562,7 +589,6 @@ impl From<InflationIndex> for InflationIndexWire {
         Self {
             id: index.id.to_string(),
             series: index.series,
-            currency: index.currency,
             knowledge_date: index.knowledge_date,
             observations: index.observations,
             expected_releases: index.expected_releases,
@@ -574,17 +600,13 @@ impl TryFrom<InflationIndexWire> for InflationIndex {
     type Error = crate::Error;
 
     fn try_from(state: InflationIndexWire) -> Result<Self> {
-        let index = Self::new(
+        Self::new(
             state.id,
             state.observations,
-            state.currency,
+            state.series,
             state.knowledge_date,
         )?
-        .with_expected_releases(state.expected_releases)?;
-        match state.series {
-            Some(series) => index.with_series(series),
-            None => Ok(index),
-        }
+        .with_expected_releases(state.expected_releases)
     }
 }
 
@@ -592,6 +614,64 @@ impl TryFrom<InflationIndexWire> for InflationIndex {
 mod tests {
     use super::*;
     use time::macros::date;
+
+    fn cpi_series() -> InflationSeries {
+        InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            crate::currency::Currency::USD,
+            "first",
+        )
+    }
+
+    #[test]
+    fn version_identity_and_actual_availability_travel_together() {
+        let month = date!(2025 - 01 - 01);
+        let revised = InflationSeries {
+            selection: "revision-2026-02".into(),
+            ..cpi_series()
+        };
+        let observation = InflationObservation {
+            reference_month: month,
+            value: 301.0,
+            available_on: date!(2026 - 02 - 13),
+        };
+        assert!(
+            InflationIndex::new(
+                "CPI",
+                vec![observation],
+                revised.clone(),
+                date!(2025 - 04 - 15)
+            )
+            .is_err()
+        );
+        let index = InflationIndex::new(
+            "CPI",
+            vec![observation],
+            revised.clone(),
+            date!(2026 - 02 - 13),
+        )
+        .unwrap();
+        let state = serde_json::to_value(index).unwrap();
+        let restored: InflationIndex = serde_json::from_value(state.clone()).unwrap();
+        assert_eq!(restored.get_series(), &revised);
+        assert_eq!(restored.get_observation(month).unwrap(), observation);
+        for field in [
+            "series_id",
+            "currency",
+            "reference_base",
+            "seasonally_adjusted",
+            "selection",
+        ] {
+            let mut missing = state.clone();
+            missing["series"].as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<InflationIndex>(missing).is_err());
+        }
+        let mut empty = state;
+        empty["series"]["selection"] = serde_json::json!(" ");
+        assert!(serde_json::from_value::<InflationIndex>(empty).is_err());
+    }
 
     #[test]
     fn zero_lags_normalize_to_none() {
@@ -613,7 +693,7 @@ mod tests {
 
     #[test]
     fn empty_history_with_expected_releases_is_valid_and_roundtrips() {
-        let index = InflationIndex::new("US-CPI", vec![], Currency::USD, date!(2026 - 02 - 20))
+        let index = InflationIndex::new("US-CPI", vec![], cpi_series(), date!(2026 - 02 - 20))
             .expect("empty history allowed")
             .with_expected_releases(vec![InflationExpectedRelease {
                 reference_month: date!(2026 - 02 - 01),
@@ -652,7 +732,7 @@ mod tests {
                     value: 300.0,
                     available_on: date!(2026 - 02 - 12),
                 }],
-                Currency::USD,
+                cpi_series(),
                 cutoff,
             )
             .is_err()
@@ -666,7 +746,7 @@ mod tests {
                     value: 0.0,
                     available_on: date!(2026 - 02 - 12),
                 }],
-                Currency::USD,
+                cpi_series(),
                 cutoff,
             )
             .is_err()
@@ -680,7 +760,7 @@ mod tests {
                     value: 300.0,
                     available_on: date!(2026 - 02 - 21),
                 }],
-                Currency::USD,
+                cpi_series(),
                 cutoff,
             )
             .is_err()
@@ -694,14 +774,14 @@ mod tests {
                     value: 300.0,
                     available_on: date!(2025 - 12 - 31),
                 }],
-                Currency::USD,
+                cpi_series(),
                 cutoff,
             )
             .is_err()
         );
         // expected release schedule known_on > cutoff rejected
         let base_idx =
-            InflationIndex::new("CPI", vec![], Currency::USD, cutoff).expect("valid empty");
+            InflationIndex::new("CPI", vec![], cpi_series(), cutoff).expect("valid empty");
         assert!(
             base_idx
                 .clone()
@@ -737,7 +817,7 @@ mod tests {
                     available_on: date!(2025 - 04 - 10),
                 },
             ],
-            Currency::USD,
+            cpi_series(),
             date!(2025 - 04 - 15),
         )
         .expect("subnormals and gaps allowed");

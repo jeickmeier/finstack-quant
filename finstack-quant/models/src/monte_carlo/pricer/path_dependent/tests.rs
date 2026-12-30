@@ -539,7 +539,7 @@ mod unit_tests {
         let mut config = sobol_config(8, 0, SobolConstruction::Chronological);
         config.steps_per_year = MAX_SOBOL_DIMENSION as f64;
         let grid = config.build_time_grid(1.0, &[0.5, 1.0]).unwrap();
-        assert_eq!(grid.num_steps(), MAX_SOBOL_DIMENSION);
+        assert_eq!(grid.get_num_steps(), MAX_SOBOL_DIMENSION);
         assert!(config.build_time_grid(1.0, &[0.511]).is_err());
         config.min_steps = MAX_SOBOL_DIMENSION + 1;
         assert!(config.build_time_grid(1.0, &[]).is_err());
@@ -1078,6 +1078,10 @@ mod unit_tests {
         price(100.0, 0.2, 1.0, 12).expect("valid inputs price");
         for (label, result) in [
             ("zero spot", price(0.0, 0.2, 1.0, 12)),
+            (
+                "unrepresentable first-step score",
+                price(1e-200, 0.2, 1e-300, 1),
+            ),
             ("negative spot", price(-100.0, 0.2, 1.0, 12)),
             ("non-finite spot", price(f64::NAN, 0.2, 1.0, 12)),
             ("zero vol", price(100.0, 0.0, 1.0, 12)),

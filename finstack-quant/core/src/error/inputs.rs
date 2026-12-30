@@ -134,6 +134,7 @@ pub enum InputError {
     )]
     AdjustmentFailed {
         /// The original date that couldn't be adjusted.
+        #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
         date: Date,
         /// The business day convention that was attempted.
         convention: BusinessDayConvention,

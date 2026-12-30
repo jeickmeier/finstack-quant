@@ -209,7 +209,7 @@ fn cholesky(a: &Matrix, policy: CholeskyPolicy, out: &mut MatrixDiagnosticsFit) 
     };
     let values = target.transpose();
     let (l, order, rank) = if policy == CholeskyPolicy::Pivoted {
-        let factor = cholesky_pivoted(values.as_slice(), n)
+        let factor = cholesky_pivoted(values.as_slice(), n, 0.0)
             .map_err(|e| map_core_numeric("pivoted matrix Cholesky", e.into()))?;
         (factor.factor, factor.order, factor.rank)
     } else {

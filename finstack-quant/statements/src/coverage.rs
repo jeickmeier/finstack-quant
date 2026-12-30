@@ -235,12 +235,8 @@ fn row_nodes(rows: &[SourceRowRef]) -> Option<String> {
     joined(&nodes)
 }
 
-fn table(columns: Vec<TableColumn>) -> TableEnvelope {
-    TableEnvelope {
-        row_count: columns.first().map_or(0, TableColumn::len),
-        columns,
-        metadata: IndexMap::new(),
-    }
+fn table(columns: Vec<TableColumn>) -> finstack_quant_core::Result<TableEnvelope> {
+    TableEnvelope::new(columns, IndexMap::new())
 }
 
 impl MappingReport {
@@ -263,8 +259,11 @@ impl MappingReport {
     /// Columns: `item`, `name`, `status`, `rows`, `reported_periods`,
     /// `derivation`, `derived_periods`, `cumulative`, `needs`, `blocks`. A
     /// list is one cell, joined with `", "`; an empty list is null.
-    #[must_use]
-    pub fn to_items_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_items_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let items = &self.items;
         table(vec![
             TableColumn::nullable_string_values("item", items.iter().map(|item| item.id.clone())),
@@ -301,8 +300,11 @@ impl MappingReport {
     /// of a blocked metric), `needs` (what those inputs would resolve from)
     /// and `no_data`. A list is one cell, joined with `", "`; an empty list
     /// is null.
-    #[must_use]
-    pub fn to_metrics_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_metrics_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let metrics = &self.metrics;
         let needs = |metric: &MetricCoverage| {
             let mut needs: Vec<&str> = Vec::new();
@@ -353,7 +355,7 @@ impl MappingReport {
     /// 64-bit integer.
     pub fn to_unmapped_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let rows = &self.unmapped;
-        Ok(table(vec![
+        table(vec![
             TableColumn::nullable_string_values("node", rows.iter().map(|row| row.node.clone())),
             TableColumn::nullable_string_values(
                 "section",
@@ -361,15 +363,18 @@ impl MappingReport {
             ),
             TableColumn::nullable_string_values("label", rows.iter().map(|row| row.label.clone())),
             TableColumn::try_nullable_i64("row", rows.iter().map(|row| row.row))?,
-        ]))
+        ])
     }
 
     /// One row per finding.
     ///
     /// Columns: `code`, `item`, `rows` (the `src.*` nodes, joined with
     /// `", "`) and `message`.
-    #[must_use]
-    pub fn to_findings_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_findings_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let findings = &self.findings;
         table(vec![
             TableColumn::nullable_string_values(

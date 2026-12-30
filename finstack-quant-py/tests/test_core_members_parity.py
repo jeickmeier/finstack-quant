@@ -24,18 +24,32 @@ LOW = [99.0, 99.2, 98.9, 99.6]
 CLOSE = [101.0, 99.5, 100.2, 100.6]
 
 
-def test_realized_variance_defaults_are_rust_owned() -> None:
-    assert realized_variance(PRICES) == pytest.approx(0.04341008921510013, rel=1e-13)
+def test_realized_variance_controls_are_explicit() -> None:
+    assert realized_variance(PRICES, 252.0) == pytest.approx(0.04341008921510013, rel=1e-13)
     assert realized_variance(PRICES, 52.0) == pytest.approx(0.008957637457084153, rel=1e-13)
-    assert realized_variance_ohlc(OPEN[1:], HIGH[1:], LOW[1:], CLOSE[1:], previous_close=CLOSE[0]) == pytest.approx(
-        0.04489594471070698, rel=1e-13
-    )
-    assert realized_variance_ohlc(OPEN, HIGH, LOW, CLOSE, "parkinson") == pytest.approx(0.04439216444474536, rel=1e-13)
+    assert realized_variance_ohlc({
+        "open": OPEN[1:],
+        "high": HIGH[1:],
+        "low": LOW[1:],
+        "close": CLOSE[1:],
+        "method": "yang_zhang",
+        "annualization_factor": 252.0,
+        "previous_close": CLOSE[0],
+    }) == pytest.approx(0.04489594471070698, rel=1e-13)
+    assert realized_variance_ohlc({
+        "open": OPEN,
+        "high": HIGH,
+        "low": LOW,
+        "close": CLOSE,
+        "method": "parkinson",
+        "annualization_factor": 252.0,
+        "previous_close": None,
+    }) == pytest.approx(0.04439216444474536, rel=1e-13)
 
 
 def test_realized_variance_availability_and_log_domain() -> None:
-    assert realized_variance([100.0]) is None
-    assert realized_variance([100.0, 100.0]) == 0.0
+    assert realized_variance([100.0], 252.0) is None
+    assert realized_variance([100.0, 100.0], 252.0) == 0.0
     assert log_returns([1e-300, 1e300]) == pytest.approx([1381.5510557964274])
     with pytest.raises(ValueError, match=r"positive"):
         log_returns([0.0])
@@ -111,11 +125,62 @@ def test_hazard_curve_json_round_trip() -> None:
 def test_realized_variance_includes_the_opening_gap() -> None:
     bars = [110.0] * 3
     for method in ["yang_zhang", "close_to_close"]:
-        actual = realized_variance_ohlc(bars, bars, bars, bars, method, 252.0, 100.0)
-        assert actual == pytest.approx(0.7630585514439497, abs=1e-13)
+        params = {
+            "open": bars,
+            "high": bars,
+            "low": bars,
+            "close": bars,
+            "method": method,
+            "annualization_factor": 252.0,
+            "previous_close": 100.0,
+        }
+        assert realized_variance_ohlc(params) == pytest.approx(0.7630585514439497, abs=1e-13)
         with pytest.raises(ValueError, match="previous_close"):
-            realized_variance_ohlc(bars, bars, bars, bars, method, 252.0)
-    assert realized_variance_ohlc([110.0], [110.0], [110.0], [110.0], "yang_zhang", 252.0, 100.0) is None
+            realized_variance_ohlc({**params, "previous_close": None})
+    assert (
+        realized_variance_ohlc({
+            "open": [110.0],
+            "high": [110.0],
+            "low": [110.0],
+            "close": [110.0],
+            "method": "yang_zhang",
+            "annualization_factor": 252.0,
+            "previous_close": 100.0,
+        })
+        is None
+    )
+
+
+def test_realized_variance_rejects_implicit_or_coerced_controls() -> None:
+    params = {
+        "open": OPEN,
+        "high": HIGH,
+        "low": LOW,
+        "close": CLOSE,
+        "method": "parkinson",
+        "annualization_factor": 252.0,
+        "previous_close": None,
+    }
+    with pytest.raises(TypeError):
+        realized_variance(PRICES)
+    for key in params:
+        missing = params.copy()
+        del missing[key]
+        with pytest.raises(ValueError, match="expected exactly"):
+            realized_variance_ohlc(missing)
+    with pytest.raises(ValueError, match="expected exactly"):
+        realized_variance_ohlc({**params, "frequency": "daily"})
+    with pytest.raises(ValueError, match="invalid method"):
+        realized_variance_ohlc({**params, "method": "unknown"})
+    with pytest.raises(TypeError):
+        realized_variance_ohlc({**params, "method": None})
+    for invalid in (True, "252", None):
+        with pytest.raises(TypeError):
+            realized_variance(PRICES, invalid)
+        with pytest.raises(TypeError):
+            realized_variance_ohlc({**params, "annualization_factor": invalid})
+    with pytest.raises(RuntimeError):
+        realized_variance([1.0, 1.0001], 5e-324)
 
 
 def test_compounding_conversions_match_wasm() -> None:
@@ -130,6 +195,50 @@ def test_compounding_conversions_match_wasm() -> None:
     assert Compounding.semi_annual().convert_rate(0.05, 2.0, Compounding.annual()) == pytest.approx(0.050625, abs=1e-15)
     with pytest.raises(ValueError, match="strictly positive finite t"):
         Compounding.annual().rate_from_df(0.9, 0.0)
+
+
+def test_compounding_frequency_and_range_errors() -> None:
+    # Exact binary64 denominator is 2^-54. The log quote uses offline Decimal.
+    simple = Compounding.simple()
+    assert simple.df_from_rate(-3.0, 0.3333333333333333) == 18014398509481984.0
+    assert simple.convert_rate(-3.0, 0.3333333333333333, "continuous") == pytest.approx(-112.28984325071114, abs=5e-14)
+    assert str(Compounding.periodic(4294967295)) == "periodic(4294967295)"
+    with pytest.raises(ValueError, match="strictly positive"):
+        Compounding.periodic(0)
+    with pytest.raises(TypeError):
+        Compounding.periodic(2.5)
+    for n in (-1, 4294967296):
+        with pytest.raises(OverflowError):
+            Compounding.periodic(n)
+    with pytest.raises(ValueError, match="denominator"):
+        simple.df_from_rate(-3.0, 0.33333333333333337)
+    with pytest.raises(RuntimeError, match="df_from_rate"):
+        Compounding.continuous().df_from_rate(800.0, 1.0)
+    with pytest.raises(RuntimeError, match="rate_from_df"):
+        simple.rate_from_df(1e150, 1.0)
+    with pytest.raises(RuntimeError, match="convert_rate"):
+        Compounding.semi_annual().convert_rate(-1.99, 100.0, simple)
+
+
+def test_discount_forward_endpoint_resolution_and_tail() -> None:
+    # CORE-MARKET-01, offline Decimal with exact binary64 factors.
+    curve = DiscountCurve(
+        "CLOSE",
+        "2025-01-01",
+        [(0, 1), (1, 0.1), (2, 0.10000000000000002)],
+        interp="log_linear",
+        extrapolation="error",
+        day_count="act_365f",
+    )
+    assert curve.forward(1.0, 2.0) == pytest.approx(-1.3877787807814454e-16, abs=5e-32)
+    with pytest.raises(ValueError, match="minimum knot"):
+        curve.df(-0.25)
+    with pytest.raises(ValueError, match="maximum knot"):
+        curve.forward(1.0, 2.1)
+    with pytest.raises(ValueError, match="strictly positive horizon"):
+        curve.zero_rate(0.0, "continuous")
+    extend = DiscountCurve.flat("EXTEND", "2025-01-01", 0.04, "act_365f")
+    assert extend.df(-1.0) == pytest.approx(1.0408107741923882, abs=5e-16)
 
 
 def test_discount_curve_rate_table_matches_wasm() -> None:

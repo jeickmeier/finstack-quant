@@ -1230,8 +1230,8 @@ mod funding_tests {
         assert!((result.exit.sized_irr.unwrap() - expected_irr).abs() < 1e-10);
 
         let table = result.to_table().unwrap();
-        assert_eq!(table.row_count, 18);
-        assert_eq!(table.columns.len(), 6);
+        assert_eq!(table.get_row_count(), 18);
+        assert_eq!(table.get_columns().len(), 6);
 
         // Mutually exclusive distribution sources must be rejected.
         request.include_waterfall_equity_distributions = true;

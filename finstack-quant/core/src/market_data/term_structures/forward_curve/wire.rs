@@ -17,6 +17,7 @@ pub(super) struct RawForwardCurve {
     pub id: String,
     /// Base date.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub base: Date,
     /// Day-count convention for projection factor time basis.
     pub day_count: DayCount,

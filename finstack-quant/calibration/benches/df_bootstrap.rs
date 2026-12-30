@@ -58,7 +58,7 @@ fn bench_df_bootstrap(c: &mut Criterion) {
         currency: Currency::USD,
         base_date,
         method: CalibrationMethod::Bootstrap,
-        interpolation: Default::default(),
+        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
         overnight_projection: Some(
             finstack_quant_core::market_data::term_structures::OvernightProjection {

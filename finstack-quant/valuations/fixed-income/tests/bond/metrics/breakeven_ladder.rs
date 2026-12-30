@@ -231,12 +231,16 @@ fn ladder_table_exports_ordered_columns_and_row_values() {
     let bond = bullet("BE-TABLE");
     let result =
         ladder(&bond, config(BreakevenTarget::Ytm, BreakevenMode::Linear)).expect("ladder");
-    let table = result.to_table();
+    let table = result.to_table().expect("valid table");
 
-    assert_eq!(table.row_count, 3);
-    assert!(table.metadata.is_empty());
+    assert_eq!(table.get_row_count(), 3);
+    assert!(table.get_metadata().is_empty());
     table.validate().expect("consistent table");
-    let names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
+    let names: Vec<&str> = table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
     assert_eq!(
         names,
         [
@@ -248,23 +252,23 @@ fn ladder_table_exports_ordered_columns_and_row_values() {
         ]
     );
     assert_eq!(
-        table.columns[0].data,
+        table.get_columns()[0].data,
         TableColumnData::String(vec!["3M".into(), "6M".into(), "1Y".into()])
     );
     assert_eq!(
-        table.columns[1].data,
+        table.get_columns()[1].data,
         TableColumnData::Float64(result.rows.iter().map(|r| r.carry).collect())
     );
     assert_eq!(
-        table.columns[2].data,
+        table.get_columns()[2].data,
         TableColumnData::Float64(result.rows.iter().map(|r| r.sensitivity).collect())
     );
     assert_eq!(
-        table.columns[3].data,
+        table.get_columns()[3].data,
         TableColumnData::Float64(result.rows.iter().map(|r| r.breakeven_bp).collect())
     );
     assert_eq!(
-        table.columns[4].data,
+        table.get_columns()[4].data,
         TableColumnData::String(vec!["USD".into(); 3])
     );
 }
@@ -284,8 +288,8 @@ fn ladder_table_from_hand_built_rows_and_empty_ladder() {
         config: config(BreakevenTarget::ZSpread, BreakevenMode::Linear),
         rows: vec![row],
     };
-    let table = ladder.to_table();
-    assert_eq!(table.row_count, 1);
+    let table = ladder.to_table().expect("valid table");
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(
         table.column("horizon").expect("horizon").data,
         TableColumnData::String(vec!["2W".into()])
@@ -300,10 +304,10 @@ fn ladder_table_from_hand_built_rows_and_empty_ladder() {
     );
 
     ladder.rows.clear();
-    let empty = ladder.to_table();
-    assert_eq!(empty.row_count, 0);
-    assert_eq!(empty.columns.len(), 5);
-    assert!(empty.columns.iter().all(|c| c.is_empty()));
+    let empty = ladder.to_table().expect("valid table");
+    assert_eq!(empty.get_row_count(), 0);
+    assert_eq!(empty.get_columns().len(), 5);
+    assert!(empty.get_columns().iter().all(|c| c.is_empty()));
     empty.validate().expect("empty table keeps schema");
 }
 

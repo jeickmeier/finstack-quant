@@ -438,8 +438,16 @@ fn json_text_with_field(
         ));
     }
     let mut out = String::new();
-    write_json(value, &mut out, label, 0, float_field, false)
-        .map_err(|problem| invalid_type(label, &problem))?;
+    write_json(
+        value,
+        &mut out,
+        label,
+        0,
+        float_field,
+        float_field.is_none(),
+        false,
+    )
+    .map_err(|problem| invalid_type(label, &problem))?;
     Ok(out)
 }
 
@@ -460,13 +468,15 @@ fn json_text_with_field(
 /// nested in it) is `undefined`, non-finite, or not JSON-representable.
 pub fn js_json_value(value: &JsValue, label: &str) -> Result<serde_json::Value, JsValue> {
     let mut out = String::new();
-    write_json(value, &mut out, label, 0, None, false)
+    write_json(value, &mut out, label, 0, None, true, false)
         .map_err(|problem| invalid_type(label, &problem))?;
-    serde_json::from_str(&out).map_err(|error| {
-        super::to_js_err(finstack_quant_core::Error::Validation(format!(
-            "{label}: {error}"
-        )))
-    })
+    finstack_quant_core::contract::parse_json_value(out.as_bytes(), &Default::default()).map_err(
+        |error| {
+            super::to_js_err(finstack_quant_core::Error::Validation(format!(
+                "{label}: {error}"
+            )))
+        },
+    )
 }
 
 /// Deserialize a structured argument (JSON string or plain object/array)
@@ -500,20 +510,14 @@ pub(crate) fn from_js_json_with_field<T: DeserializeOwned>(
     float_field: Option<&str>,
 ) -> Result<T, JsValue> {
     let text = json_text_with_field(value, label, float_field)?;
-    serde_json::from_str(&text).map_err(|error| {
-        super::to_js_err(finstack_quant_core::Error::Validation(format!(
-            "{label}: {error}"
-        )))
-    })
+    finstack_quant_core::wire::parse_json(&text, label).map_err(super::to_js_err)
 }
 
 /// A table from a native `TableEnvelope` object or from its JSON text.
 ///
-/// The one structured argument read with `serde_wasm_bindgen` and not by the
-/// JSON walker: a column may hold a non-finite number, which the walker
-/// refuses. Read directly, the number reaches the Rust check that names its
-/// column and row. A native object is read by its declared fields alone, so
-/// an unknown one is not reported; JSON text rejects it.
+/// Native inputs follow the same strict shape checks as JSON text. Only
+/// declared float columns may carry native nonfinite numbers. Encode these
+/// through the Rust wire vocabulary before restoring the validated envelope.
 ///
 /// # Arguments
 ///
@@ -535,11 +539,10 @@ pub(crate) fn js_table(value: JsValue, label: &str) -> Result<TableEnvelope, JsV
             "expected a TableEnvelope object or its JSON text",
         ));
     }
-    serde_wasm_bindgen::from_value(value).map_err(|error| {
-        super::to_js_err(finstack_quant_core::Error::Validation(format!(
-            "{label}: {error}"
-        )))
-    })
+    let mut text = String::new();
+    write_json(&value, &mut text, label, 0, None, true, true)
+        .map_err(|problem| invalid_type(label, &problem))?;
+    finstack_quant_core::wire::parse_json(&text, label).map_err(super::to_js_err)
 }
 
 /// Parse `json` (object or JSON text) as `T`, run `validate`, and return the
@@ -937,6 +940,17 @@ pub(crate) fn wasm_handle_string<T: Into<JsValue>>(
     js_string(&out, &format!("{label}.{method}()")).map(Some)
 }
 
+/// Match all own keys, including symbols and non-enumerable properties, against
+/// a fixed list of distinct field names.
+pub(crate) fn has_exact_fields(value: &JsValue, fields: &[&str]) -> Result<bool, JsValue> {
+    let keys = js_sys::Reflect::own_keys(value)?;
+    Ok(keys.length() as usize == fields.len()
+        && fields.iter().all(|name| {
+            let key = js_sys::JsString::from(*name);
+            keys.includes(key.as_ref(), 0)
+        }))
+}
+
 pub(crate) fn js_object_prop(obj: &js_sys::Object, prop: &str) -> Result<JsValue, JsValue> {
     js_sys::Reflect::get(obj, &JsValue::from_str(prop))
 }
@@ -985,6 +999,7 @@ fn write_json(
     depth: usize,
     target_key: Option<&str>,
     preserve_neg_zero: bool,
+    table_path: bool,
 ) -> Result<(), String> {
     if depth > MAX_DEPTH {
         return Err(format!("{path} nests deeper than {MAX_DEPTH} levels"));
@@ -994,7 +1009,10 @@ fn write_json(
     } else if let Some(flag) = value.as_bool() {
         out.push_str(if flag { "true" } else { "false" });
     } else if let Some(number) = value.as_f64() {
-        if preserve_neg_zero && number == 0.0 && number.is_sign_negative() {
+        if table_path && depth == 5 && !number.is_finite() {
+            let encoded = finstack_quant_core::wire::NonFiniteF64Wire::from(number);
+            out.push_str(&serde_json::to_string(&encoded).map_err(|e| e.to_string())?);
+        } else if preserve_neg_zero && number == 0.0 && number.is_sign_negative() {
             out.push_str("-0.0");
         } else {
             write_number(number, path, out)?;
@@ -1020,7 +1038,15 @@ fn write_json(
                     "{item_path} is undefined (array holes are not JSON)"
                 ));
             }
-            write_json(&item, out, &item_path, depth + 1, None, preserve_neg_zero)?;
+            write_json(
+                &item,
+                out,
+                &item_path,
+                depth + 1,
+                None,
+                preserve_neg_zero,
+                table_path && matches!(depth, 1 | 4),
+            )?;
         }
         out.push(']');
     } else if is_plain_object(value) {
@@ -1042,6 +1068,21 @@ fn write_json(
             out.push(':');
             let child_preserve =
                 preserve_neg_zero || (depth == 0 && target_key.is_some_and(|key| key == name));
+            // Follow only columns[i].data.values[j]. No metadata or
+            // ordinary string column participates in sentinel conversion.
+            let child_table_path = table_path
+                && match (depth, name.as_str()) {
+                    (0, "columns") | (2, "data") => true,
+                    (3, "values") => {
+                        let kind = js_sys::Reflect::get(&object, &JsValue::from_str("type"))
+                            .map_err(|_| format!("{path}.type could not be read"))?;
+                        matches!(
+                            kind.as_string().as_deref(),
+                            Some("float64" | "nullable_float64")
+                        )
+                    }
+                    _ => false,
+                };
             write_json(
                 &item,
                 out,
@@ -1049,6 +1090,7 @@ fn write_json(
                 depth + 1,
                 None,
                 child_preserve,
+                child_table_path,
             )?;
         }
         out.push('}');

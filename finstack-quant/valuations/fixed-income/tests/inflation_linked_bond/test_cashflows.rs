@@ -118,6 +118,7 @@ fn test_coupon_amounts_reflect_inflation_adjustment() {
     // Set inflation curve with known growth
     let inflation_curve =
         finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
+            .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .base_date(d(2024, 1, 1))
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(InterpStyle::LogLinear)
@@ -222,7 +223,7 @@ fn test_schedule_with_deflation_protection() {
     let index = fixing_snapshot(
         "US-CPI-U",
         observations,
-        finstack_quant_core::currency::Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2024, 12, 1),
     )
     .unwrap();

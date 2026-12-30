@@ -3,7 +3,6 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::money::fx::FxQuery;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -219,7 +218,7 @@ pub(crate) enum VolScenarios<I> {
 /// quote (the market is left unchanged); otherwise the named surface is bumped
 /// in parallel. With a positive override the half-width is capped at half the
 /// quoted vol so the down scenario stays positive; when the override is zero
-/// (or nearly zero) a forward bump is returned so FD Greeks never divide by 0.
+/// (or cannot be halved in binary64) a forward bump is returned so FD Greeks never divide by 0.
 pub(crate) fn active_vol_scenarios<I>(
     instrument: &I,
     overrides: &InstrumentPricingOverrides,
@@ -236,7 +235,7 @@ where
         )));
     }
     if let Some(vol) = overrides.market_quotes.implied_volatility
-        && vol * 0.5 <= ZERO_TOLERANCE
+        && (!vol.is_finite() || vol * 0.5 <= 0.0)
     {
         if !vol.is_finite() || vol < 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(

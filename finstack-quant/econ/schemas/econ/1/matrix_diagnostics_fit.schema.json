@@ -80,7 +80,7 @@
       "cholesky_residual": 0.0,
       "columns": 2,
       "condition": 4.0,
-      "cutoff": 1.7763568394e-15,
+      "cutoff": 1.7763568394002505e-15,
       "inverse": [
         [
           0.25,
@@ -99,7 +99,7 @@
         1
       ],
       "rank": 2,
-      "relative_cutoff": 4.4408920985e-16,
+      "relative_cutoff": 4.440892098500626e-16,
       "residual": 0.0,
       "ridge": 0.0,
       "rows": 2,

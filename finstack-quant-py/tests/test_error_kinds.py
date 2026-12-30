@@ -134,7 +134,18 @@ class TestModels:
     def test_nearest_correlation_that_does_not_converge_is_a_computation_failure(self) -> None:
         matrix = [1.0, 0.95, -0.95, 0.95, 1.0, 0.95, -0.95, 0.95, 1.0]
         with pytest.raises(RuntimeError):
-            models.correlation.nearest_correlation(matrix, 3, 1, 1e-16)
+            models.correlation.nearest_correlation(
+                matrix,
+                3,
+                {
+                    "tolerance": 1e-16,
+                    "max_iterations": 1,
+                    "eigen_epsilon": 1e-15,
+                    "eigen_max_iterations": 1000,
+                    "pivot_tolerance": 1e-10,
+                    "max_distance": 0.25,
+                },
+            )
 
     def test_cos_rejects_invalid_inputs_as_validation_failures(self) -> None:
         with pytest.raises(ValueError, match="initial_terms"):

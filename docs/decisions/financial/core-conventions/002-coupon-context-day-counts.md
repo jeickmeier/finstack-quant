@@ -1,20 +1,19 @@
 # CORE-CONVENTIONS-002: Coupon reference periods for ACT/ACT ICMA and ACT/365L
 
 - Decision status: **Accepted — complete coupon-context package, 2026-11-07**.
-- Implementation status: **Partly reconciled 2026-11-09**: ACT/365L uses the coupon-end-year rule for every frequency, needs no frequency and checks containment before equal-date zero; the ICMA items remain, scoped to `dates/daycount/{act_act,other,context}.rs` and `Tenor::to_years_with_context`.
-- Validation status: **Independently qualified 2026-12-28**: ICMA against QuantLib 1.44.1 and ACT/365L against ISDA's A009 formula (see [independent qualification](#independent-qualification-2026-12-28)); a second ICMA source remains open.
+- Implementation status: **Reconciled**. ICMA validates one explicit nominal coupon and frequency. ACT/365L uses the enclosing period's end year for every frequency. The tenor bridge passes the caller's context to both conventions.
+- Validation status: **Independently qualified 2026-12-28** against QuantLib 1.44.1 for ICMA and ISDA's A009 formula for ACT/365L. See [independent qualification](#independent-qualification-2026-12-28) and [scope of the evidence](#scope-of-the-evidence).
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
 
-Coupon-sensitive accrual uses explicit contractual reference boundaries. The accepted package defines contained ICMA accrual and ISDA coupon-end-year ACT/365L; the observed implementation below retains branches requiring reconciliation. The source cites [ICMA Rule Book](../../../REFERENCES.md#icma-rule-book). Selection for a particular instrument remains with its contractual methodology record.
+Coupon-sensitive accrual uses explicit contractual reference boundaries. The source cites [ICMA Rule Book](../../../REFERENCES.md#icma-rule-book). Selection for a particular instrument remains with its contractual methodology record.
 
 ## Accepted decision: coupon-context day counts
 
 Accepted on **2026-11-07** after whole-record review. The complete package
 selects the financial definitions, supported context and helper boundaries
-together. Runtime reconciliation and independent qualification remain open;
-the original implementation observations remain separate below.
+together.
 
 1. **Use explicit contractual periods in the existing context.** Retain
    the canonical `ActActIsma` and `Act365L` names and the existing
@@ -131,36 +130,22 @@ tests or regenerated vendor output. All periods are explicitly supplied.
 | Same nominal period, short accrual `2025-03-15 → 2025-07-15` (122 days) | `122 / (2 * 181)`. |
 | Long first coupon `2024-11-15 → 2025-07-15`, split at `2025-01-15`; prior nominal period `2024-07-15 → 2025-01-15` (184 days) | `61 / (2 * 184) + 1/2`, composed from two explicit contained slices. |
 | ICMA `6M` with a three-month reference period, or any ICMA request missing its reference | Input error. |
-| ACT/365L whole annual period `2023-01-01 → 2024-01-01` | `365/366`; the observed annual branch returns `1`. |
-| ACT/365L whole annual period `2024-01-01 → 2025-01-01` | `366/365`; the observed annual branch returns `1`. |
+| ACT/365L whole annual period `2023-01-01 → 2024-01-01` | `365/366`. |
+| ACT/365L whole annual period `2024-01-01 → 2025-01-01` | `366/365`. |
 | ACT/365L enclosing period `2023-07-01 → 2024-07-01`, partial request `2023-07-01 → 2023-12-01` | `153/366`, retaining the enclosing period's denominator. |
 | Equal dates with missing required period/frequency, or outside the supplied period | Input error rather than a zero shortcut. |
 
-## Observed algorithm
+## Implementation and controls
 
-**ACT/ACT ICMA/ISMA:** frequency is mandatory even when an explicit reference period is supplied. Without reference boundaries, only month/year tenors are supported. Generate `start + k * tenor_months` from the original start, for at most 512 steps; accept only if a boundary equals end, returning the sum of `tenor_months/12`. An end between grid points requires an explicit coupon period.
+[ACT/ACT ICMA](../../../../finstack-quant/core/src/dates/daycount/act_act.rs) requires one unadjusted nominal coupon period and a frequency of `1M`, `2M`, `3M`, `4M`, `6M`, `12M` or `1Y`. The month span must match the frequency. The endpoint days must agree after clamping from either end, or both dates must be IMM dates. A contained slice contributes its actual days divided by the product of coupons per year and nominal period days. The caller splits longer intervals across explicit periods.
 
-With reference boundaries `(a,b)`, require `a < b`; infer nominal months `m = round(12*(b-a).days/365)` and reject zero. Use the endpoint with the larger day-of-month as the unclamped anchor (start wins ties). If both endpoints are month-end, snap generated boundaries to month-end. Regenerate boundary indices 0 and 1 and reject if they do not reproduce `(a,b)`. Walk backwards/forwards to the period containing start, then sum `overlap_actual_days / reference_segment_actual_days * m/12` over quasi-coupons. Absolute boundary indices must remain below 512; date and offset overflow error. In this branch the supplied frequency is required but does not determine `m` or get cross-checked against it.
+[ACT/365L](../../../../finstack-quant/core/src/dates/daycount/other.rs) requires an enclosing calculation period. It divides actual days by 366 if that period ends in a leap year and by 365 otherwise. Annual and partial accruals use the same rule. Frequency is optional.
 
-**ACT/365L:** require frequency and an enclosing strictly increasing coupon period with the requested accrual inside it. Annual means exactly `1Y` or `12M`: use denominator 366 if February 29 is in `(coupon_start,coupon_end]`, else 365. Every other frequency uses 366 if coupon end is in a leap year, otherwise 365. Return actual accrual days divided by that coupon denominator. A partial accrual keeps the enclosing coupon's denominator; multi-coupon accrual requires external slicing.
-
-## Selection, conventions and controls
-
-`DayCountContext` carries optional frequency, coupon period, calendar, basis and termination flag. Boundaries for ICMA are unadjusted nominal coupon dates, not adjusted payment dates. For `Tenor::to_years_with_context`, ICMA reference end is the unadjusted tenor end, while the measured accrual end is optionally business-day adjusted; other conventions receive the adjusted end as coupon end. The helper returns zero if adjustment moves end to/before start.
-
-## Limitations and failure
-
-ICMA reference periods inferred by rounded actual days have no independent frequency-consistency validation. The explicit-reference branch permits a supplied day/week frequency because that frequency is not used after presence checking. ACT/365L similarly treats any nonannual tenor as the nonannual rule. Neither convention silently switches to ACT/365F. Both become unusable for nonempty XIRR date intervals through the context-free XIRR signature; see [017](017-irr.md).
-
-## Alternatives and tradeoffs
-
-The observed frequency-only and inferred quasi-coupon paths are replaced by the accepted explicit single-period contract; callers compose known nominal periods for longer accruals. Exact schedule metadata avoids ambiguous roll inference and creates a caller obligation. The selected ACT/365L end-year rule removes the observed annual exception. No competing schedule engine or compatibility path is adopted.
+Both conventions validate [context structure](../../../../finstack-quant/core/src/dates/daycount/context.rs) and containment before returning zero for equal dates. Signed reversal preserves the chronological coupon boundaries. [Tenor::to_years_with_context](../../../../finstack-quant/core/src/dates/tenor.rs) uses the adjustment calendar only for the measured endpoint and passes the supplied context to the day count. An endpoint before the origin is an error.
 
 ## Evidence
 
-[ICMA implementation](../../../../finstack-quant/core/src/dates/daycount/act_act.rs), [365L implementation](../../../../finstack-quant/core/src/dates/daycount/other.rs), [context](../../../../finstack-quant/core/src/dates/daycount/context.rs), [tenor bridge](../../../../finstack-quant/core/src/dates/tenor.rs). Inspected inline tests include `act_act_isma_reference_period_preserves_eom_anchor_across_stubs`, `act_act_isma_coupon_period_mid_coupon_accrual`, and the three February-29 ACT/365L boundary cases; [day-count integration tests](../../../../finstack-quant/core/tests/dates/daycount.rs) provide additional expected fractions. [Stored reference cases](../../../../goldens/data/core/daycount_quantlib.json) and the other fixtures are listed under [independent qualification](#independent-qualification-2026-12-28).
-
-The observed input behaviors above do not override the accepted contract.
+[Inline tests](../../../../finstack-quant/core/src/dates/daycount/tests.rs) cover ICMA containment on equal dates, nominal month-end and clamped periods, ACT/365L annual coupons and partial slices. [Integration tests](../../../../finstack-quant/core/tests/dates/daycount.rs) exercise the public API and tenor adjustment. The [cashflow reference runner](../../../../goldens/rust/tests/core/cashflow.rs) checks long coupons against [QuantLib stub examples](../../../../goldens/data/core/icma_stub_quantlib.json).
 
 ## Independent qualification, 2026-12-28
 
@@ -170,7 +155,7 @@ The [reference runner](../../../../goldens/rust/tests/core/daycount.rs) calls `D
 - [`daycount_isda_30_360.json`](../../../../goldens/data/core/daycount_isda_30_360.json), 181 cases: the worked examples in ISDA's 2006 Definitions 30/360 workbook (`https://www.isda.org/a/mIJEE/30-360-2006ISDADefs.xls`, retrieved 2026-12-28, sha256 `31be32a68831fede202f5e1c6f3510f833edd3046d2acd325746c8d229967ee2`). [`extract_daycount_isda_30_360.py`](../../../../goldens/data/core/extract_daycount_isda_30_360.py) transcribes them and cites each sheet and row.
 - [`daycount_formula.json`](../../../../goldens/data/core/daycount_formula.json), 44 cases: exact rational values from the [cited-formula script](../../../../goldens/generators/academic/daycount_formula_reference.py). It cites ISDA 2006 §4.16, ISDA's 2022 A009 ACT/365L response, SIA (1993) with OpenGamma Strata's convention notes, and Hinnant's civil-day algorithm for the engine's `-9999-01-01`/`9999-12-31` limits, which lie outside QuantLib's range.
 
-All 312 cases pass against unchanged production code; nothing was excluded.
+All 312 cases passed against unchanged production code on 2026-12-28.
 
 Qualified for this record:
 
@@ -179,11 +164,6 @@ Qualified for this record:
 - **Restored context.** Every ICMA and ACT/365L case replays through a restored `DayCountContextState`.
 - **Context failures.** Frequency mismatch, non-nominal endpoints, uncontained and multi-period spans, backward-only month rolls without a reference period, invalid ranges, and missing ACT/365L periods are asserted as production errors in the [day-count tests](../../../../finstack-quant/core/tests/dates/daycount.rs). `tenor_year_fraction_rejects_end_adjusted_before_origin` covers a tenor end adjusted before its origin.
 
-Remains open:
+## Scope of the evidence
 
-- **No second ICMA source.** No vendor screen or ICMA worked example beyond QuantLib qualifies ICMA. ACT/365L rests on the cited formula only, because no vendor implements it.
-
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).
+QuantLib is the sole vendor comparison for ICMA. The [short-coupon test](../../../../finstack-quant/core/tests/dates/daycount.rs) also checks the worked fraction `122 / (2 * 181)` using an independently counted March-to-July slice of a January-to-July coupon. This is a formula check. ACT/365L qualification uses ISDA A009, with no vendor comparison in this suite.

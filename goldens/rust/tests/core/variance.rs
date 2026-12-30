@@ -3,7 +3,7 @@
 //! These tests load expected values from `core/realized_variance.json` and
 //! compare against computed results from the `finstack_quant_core::math::stats` module.
 
-use finstack_quant_core::math::stats::{RealizedVarMethod, realized_variance_ohlc};
+use finstack_quant_core::math::stats::{OhlcParams, RealizedVarMethod, realized_variance_ohlc};
 use finstack_quant_goldens::data_path;
 use finstack_quant_goldens::suite::{Expectation, GoldenAssert, load_suite_from_path};
 use serde::Deserialize;
@@ -57,15 +57,15 @@ fn test_realized_variance_golden() {
 
     for case in &suite.cases {
         let method = case.inputs.method;
-        let result = realized_variance_ohlc(
-            &case.inputs.open,
-            &case.inputs.high,
-            &case.inputs.low,
-            &case.inputs.close,
-            Some(method),
-            Some(case.inputs.annualization_factor),
-            case.inputs.previous_close,
-        )
+        let result = realized_variance_ohlc(OhlcParams {
+            open: &case.inputs.open,
+            high: &case.inputs.high,
+            low: &case.inputs.low,
+            close: &case.inputs.close,
+            method,
+            annualization_factor: case.inputs.annualization_factor,
+            previous_close: case.inputs.previous_close,
+        })
         .expect("realized_variance_ohlc should succeed for certified golden cases")
         .expect("sufficient target bars");
 

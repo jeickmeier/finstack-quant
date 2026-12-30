@@ -13,15 +13,24 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
-static EMBEDDED_REGISTRY: EmbeddedJsonRegistry<StructuredCreditAssumptionRegistry> =
-    EmbeddedJsonRegistry::new(
-        include_str!("../../data/assumptions/structured_credit_assumptions.v1.json"),
-        "structured-credit assumptions",
-    );
+static EMBEDDED_REGISTRY: EmbeddedJsonRegistry<
+    StructuredCreditAssumptionRegistry,
+    RegistryDocument,
+> = EmbeddedJsonRegistry::new(
+    include_str!("../../data/assumptions/structured_credit_assumptions.v1.json"),
+    "structured-credit assumptions",
+    StructuredCreditAssumptionRegistry::build,
+);
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(transparent)]
+pub(crate) struct StructuredCreditAssumptionRegistry {
+    document: RegistryDocument,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct StructuredCreditAssumptionRegistry {
+struct RegistryDocument {
     schema: String,
     market_conditions: MarketConditionsRecord,
     credit_model_defaults: CreditModelDefaultsRecord,
@@ -32,22 +41,29 @@ pub(crate) struct StructuredCreditAssumptionRegistry {
 }
 
 impl StructuredCreditAssumptionRegistry {
+    fn build(document: RegistryDocument) -> Result<Self> {
+        let registry = Self { document };
+        registry.validate()?;
+        Ok(registry)
+    }
+
     pub(crate) fn cmo_collateral_defaults(&self) -> CmoCollateralDefaults {
         CmoCollateralDefaults {
-            wac: self.cmo_collateral_defaults.wac,
-            wam_months: self.cmo_collateral_defaults.wam_months,
-            servicing_fee_bp: self.cmo_collateral_defaults.servicing_fee_bp,
-            guarantee_fee_bp: self.cmo_collateral_defaults.guarantee_fee_bp,
-            speed_multiplier: self.cmo_collateral_defaults.speed_multiplier,
+            wac: self.document.cmo_collateral_defaults.wac,
+            wam_months: self.document.cmo_collateral_defaults.wam_months,
+            servicing_fee_bp: self.document.cmo_collateral_defaults.servicing_fee_bp,
+            guarantee_fee_bp: self.document.cmo_collateral_defaults.guarantee_fee_bp,
+            speed_multiplier: self.document.cmo_collateral_defaults.speed_multiplier,
         }
     }
 
     pub(crate) fn pool_balance_cleanup_threshold(&self) -> f64 {
-        self.simulation.pool_balance_cleanup_threshold
+        self.document.simulation.pool_balance_cleanup_threshold
     }
 
     pub(crate) fn rmbs_stochastic_calibration(&self, id: &str) -> Result<RmbsCalibration> {
         let record = self
+            .document
             .stochastic_calibrations
             .rmbs_profiles
             .iter()
@@ -66,6 +82,7 @@ impl StructuredCreditAssumptionRegistry {
 
     pub(crate) fn clo_stochastic_calibration(&self, id: &str) -> Result<CloCalibration> {
         let record = self
+            .document
             .stochastic_calibrations
             .clo_profiles
             .iter()
@@ -82,6 +99,7 @@ impl StructuredCreditAssumptionRegistry {
 
     pub(crate) fn cmbs_stochastic_calibration(&self, id: &str) -> Result<CmbsCalibration> {
         let record = self
+            .document
             .stochastic_calibrations
             .cmbs_profiles
             .iter()
@@ -126,70 +144,73 @@ impl StructuredCreditAssumptionRegistry {
     }
 
     fn deal_profile(&self, id: &str) -> Result<&DealProfileRecord> {
-        self.deal_profiles
+        self.document
+            .deal_profiles
             .iter()
             .find(|profile| profile.ids.iter().any(|candidate| candidate == id))
             .ok_or_else(|| not_found("structured-credit deal profile", id))
     }
 
     fn validate(&self) -> Result<()> {
-        if self.schema != "finstack_quant.structured_credit_assumptions/1" {
+        if self.document.schema != "finstack_quant.structured_credit_assumptions/1" {
             return Err(Error::Validation(format!(
                 "unsupported structured-credit assumptions schema version '{}'",
-                self.schema
+                self.document.schema
             )));
         }
         finstack_quant_core::validation::validate_f64_unit_interval(
-            self.market_conditions.refi_rate,
+            self.document.market_conditions.refi_rate,
             "refi rate",
         )?;
         finstack_quant_core::validation::validate_f64_unit_interval(
-            self.credit_model_defaults.prepayment_cpr,
+            self.document.credit_model_defaults.prepayment_cpr,
             "default prepayment CPR",
         )?;
         finstack_quant_core::validation::validate_f64_unit_interval(
-            self.credit_model_defaults.default_cdr,
+            self.document.credit_model_defaults.default_cdr,
             "default CDR",
         )?;
         finstack_quant_core::validation::validate_f64_unit_interval(
-            self.credit_model_defaults.recovery_rate,
+            self.document.credit_model_defaults.recovery_rate,
             "default recovery rate",
         )?;
         finstack_quant_core::validation::validate_f64_unit_interval(
-            self.cmo_collateral_defaults.wac,
+            self.document.cmo_collateral_defaults.wac,
             "CMO collateral WAC",
         )?;
         validate_nonzero_u32(
-            self.cmo_collateral_defaults.wam_months,
+            self.document.cmo_collateral_defaults.wam_months,
             "CMO collateral WAM",
         )?;
         validate_nonnegative_finite(
-            self.cmo_collateral_defaults.servicing_fee_bp,
+            self.document.cmo_collateral_defaults.servicing_fee_bp,
             "cmo_collateral_defaults.servicing_fee_bp",
         )?;
         validate_nonnegative_finite(
-            self.cmo_collateral_defaults.guarantee_fee_bp,
+            self.document.cmo_collateral_defaults.guarantee_fee_bp,
             "cmo_collateral_defaults.guarantee_fee_bp",
         )?;
         validate_nonnegative_finite(
-            self.cmo_collateral_defaults.speed_multiplier,
+            self.document.cmo_collateral_defaults.speed_multiplier,
             "CMO collateral PSA multiplier",
         )?;
         validate_nonnegative_finite(
-            self.simulation.pool_balance_cleanup_threshold,
+            self.document.simulation.pool_balance_cleanup_threshold,
             "pool balance cleanup threshold",
         )?;
         finstack_quant_core::validation::validate_unique_ids(
             "structured-credit assumptions registry",
             "structured-credit deal profile",
-            self.deal_profiles
+            self.document
+                .deal_profiles
                 .iter()
                 .map(|profile| profile.ids.as_slice()),
         )?;
         finstack_quant_core::validation::validate_unique_ids(
             "structured-credit assumptions registry",
             "RMBS stochastic calibration",
-            self.stochastic_calibrations
+            self.document
+                .stochastic_calibrations
                 .rmbs_profiles
                 .iter()
                 .map(|record| record.ids.as_slice()),
@@ -197,7 +218,8 @@ impl StructuredCreditAssumptionRegistry {
         finstack_quant_core::validation::validate_unique_ids(
             "structured-credit assumptions registry",
             "CLO stochastic calibration",
-            self.stochastic_calibrations
+            self.document
+                .stochastic_calibrations
                 .clo_profiles
                 .iter()
                 .map(|record| record.ids.as_slice()),
@@ -205,22 +227,23 @@ impl StructuredCreditAssumptionRegistry {
         finstack_quant_core::validation::validate_unique_ids(
             "structured-credit assumptions registry",
             "CMBS stochastic calibration",
-            self.stochastic_calibrations
+            self.document
+                .stochastic_calibrations
                 .cmbs_profiles
                 .iter()
                 .map(|record| record.ids.as_slice()),
         )?;
 
-        for record in &self.stochastic_calibrations.rmbs_profiles {
+        for record in &self.document.stochastic_calibrations.rmbs_profiles {
             validate_rmbs_stochastic_record(record)?;
         }
-        for record in &self.stochastic_calibrations.clo_profiles {
+        for record in &self.document.stochastic_calibrations.clo_profiles {
             validate_clo_stochastic_record(record)?;
         }
-        for record in &self.stochastic_calibrations.cmbs_profiles {
+        for record in &self.document.stochastic_calibrations.cmbs_profiles {
             validate_cmbs_stochastic_record(record)?;
         }
-        for profile in &self.deal_profiles {
+        for profile in &self.document.deal_profiles {
             validate_fee_record(&profile.fees)?;
             validate_constructor_record(&profile.constructor)?;
         }
@@ -409,7 +432,7 @@ enum ConstructorPrepaymentKind {
 }
 
 pub(crate) fn embedded_registry() -> Result<&'static StructuredCreditAssumptionRegistry> {
-    EMBEDDED_REGISTRY.load_validated(StructuredCreditAssumptionRegistry::validate)
+    EMBEDDED_REGISTRY.load()
 }
 
 fn validate_rmbs_stochastic_record(record: &RmbsStochasticRecord) -> Result<()> {
@@ -597,6 +620,15 @@ fn not_found(kind: &str, id: &str) -> Error {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn restoration_requires_valid_registry_identity() {
+        let mut document = super::embedded_registry()
+            .expect("embedded")
+            .document
+            .clone();
+        document.schema = "wrong/1".to_owned();
+        assert!(super::StructuredCreditAssumptionRegistry::build(document).is_err());
+    }
 
     /// M2.14 values: the canonical SDA shape at 100% SDA with the
     /// standard registry curve (peak 0.60% at month 30, plateau through 60,

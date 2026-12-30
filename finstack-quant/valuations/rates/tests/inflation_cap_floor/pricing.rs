@@ -273,6 +273,7 @@ fn zero_and_day_lag_caplets_do_not_consume_unpublished_denominators() {
         .expect("insert market curve")
         .insert(
             InflationCurve::builder("US-CPI")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(date!(2025 - 12 - 01))
                 .day_count(DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
@@ -283,21 +284,26 @@ fn zero_and_day_lag_caplets_do_not_consume_unpublished_denominators() {
         )
         .expect("insert market curve")
         .insert_inflation_index(
-            InflationIndex::new("US-CPI", vec![], Currency::USD, as_of)
-                .unwrap()
-                .with_expected_releases(vec![
-                    InflationExpectedRelease {
-                        reference_month: date!(2026 - 01 - 01),
-                        expected_release: date!(2026 - 02 - 13),
-                        known_on: as_of,
-                    },
-                    InflationExpectedRelease {
-                        reference_month: date!(2026 - 02 - 01),
-                        expected_release: last_release,
-                        known_on: as_of,
-                    },
-                ])
-                .unwrap(),
+            InflationIndex::new(
+                "US-CPI",
+                vec![],
+                finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
+                as_of,
+            )
+            .unwrap()
+            .with_expected_releases(vec![
+                InflationExpectedRelease {
+                    reference_month: date!(2026 - 01 - 01),
+                    expected_release: date!(2026 - 02 - 13),
+                    known_on: as_of,
+                },
+                InflationExpectedRelease {
+                    reference_month: date!(2026 - 02 - 01),
+                    expected_release: last_release,
+                    known_on: as_of,
+                },
+            ])
+            .unwrap(),
         )
         .insert_surface(flat_vol_surface_with_quote_type(
             "USD-INFL-VOL",
@@ -368,7 +374,7 @@ fn monthly_publication_controls_availability_and_explicit_quote_clock() {
                 available_on: date!(2026 - 01 - 13),
             },
         ],
-        Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         as_of,
     )
     .unwrap()
@@ -383,6 +389,7 @@ fn monthly_publication_controls_availability_and_explicit_quote_clock() {
         .expect("insert market curve")
         .insert(
             InflationCurve::builder("US-CPI")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(date!(2025 - 12 - 01))
                 .day_count(DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
@@ -450,10 +457,15 @@ fn monthly_publication_controls_availability_and_explicit_quote_clock() {
         value: 306.0,
         available_on: release,
     });
-    let published = InflationIndex::new("US-CPI", observations, Currency::USD, release)
-        .unwrap()
-        .with_expected_releases(index.get_expected_releases().to_vec())
-        .unwrap();
+    let published = InflationIndex::new(
+        "US-CPI",
+        observations,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
+        release,
+    )
+    .unwrap()
+    .with_expected_releases(index.get_expected_releases().to_vec())
+    .unwrap();
     let published_market = market.insert_inflation_index(published);
     for valuation_date in [release, release + Duration::days(1)] {
         assert!(zc.value(&published_market, valuation_date).is_ok());
@@ -501,6 +513,7 @@ fn test_caplet_intrinsic_after_fixing() {
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(None)
         .inflation_index_id(CurveId::new("US-CPI-U"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("US-CPI-VOL"))
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
@@ -564,6 +577,7 @@ fn test_floor_value_with_negative_forward_normal_model() {
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(None)
         .inflation_index_id(CurveId::new("US-CPI-U"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("US-CPI-VOL"))
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
@@ -586,6 +600,7 @@ fn test_floor_value_with_negative_forward_normal_model() {
         .business_day_convention(BusinessDayConvention::Following)
         .calendar_id_opt(None)
         .inflation_index_id(CurveId::new("US-CPI-U"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("US-CPI-VOL"))
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())

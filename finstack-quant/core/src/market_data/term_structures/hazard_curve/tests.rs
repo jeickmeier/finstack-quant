@@ -14,6 +14,7 @@ fn test_hazard_recipe(base: Date) -> HazardCalibrationRecipe {
         pillar_time: 1.0,
     };
     HazardCalibrationRecipe::new(
+        crate::market_data::term_structures::HazardCalibrationOrigin::Benchmark,
         serde_json::json!({"curve_id": "RECIPE"}),
         vec![input.clone()],
         vec![input],
@@ -23,7 +24,7 @@ fn test_hazard_recipe(base: Date) -> HazardCalibrationRecipe {
 }
 
 #[test]
-fn hazard_recipe_invalidation_and_exact_noop_preservation() {
+fn hazard_history_survives_shocks_recovery_and_conditioning() {
     let base = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let source = HazardCurve::builder("RECIPE")
         .base_date(base)
@@ -43,7 +44,7 @@ fn hazard_recipe_invalidation_and_exact_noop_preservation() {
     );
 
     let recovery = source.with_recovery_rate(0.35).expect("recovery override");
-    assert!(recovery.hazard_calibration().is_none());
+    assert_eq!(recovery.hazard_calibration(), source.hazard_calibration());
 
     let zero_parallel = source
         .with_parallel_hazard_rate_bump_bp(0.0)
@@ -56,7 +57,7 @@ fn hazard_recipe_invalidation_and_exact_noop_preservation() {
     let parallel = source
         .with_parallel_hazard_rate_bump_bp(1.0)
         .expect("parallel bump");
-    assert!(parallel.hazard_calibration().is_none());
+    assert_eq!(parallel.hazard_calibration(), source.hazard_calibration());
 
     let zero_tenor = source
         .with_tenor_hazard_rate_bumps_bp(&[(5.0, 0.0)])
@@ -66,7 +67,7 @@ fn hazard_recipe_invalidation_and_exact_noop_preservation() {
     let rolled = source
         .condition(base + Duration::days(30))
         .expect("curve condition");
-    assert!(rolled.hazard_calibration().is_none());
+    assert_eq!(rolled.hazard_calibration(), source.hazard_calibration());
 
     let rebuilt = source
         .to_builder_with_id("REBUILT")
@@ -74,11 +75,11 @@ fn hazard_recipe_invalidation_and_exact_noop_preservation() {
         .expect("generic rebuild");
     assert_eq!(rebuilt.hazard_calibration(), source.hazard_calibration());
 
-    let mut in_place = source;
+    let mut in_place = source.clone();
     in_place
         .bump_in_place(&BumpSpec::parallel_bp(1.0))
         .expect("in-place bump");
-    assert!(in_place.hazard_calibration().is_none());
+    assert_eq!(in_place.hazard_calibration(), source.hazard_calibration());
 }
 
 #[test]
@@ -598,7 +599,7 @@ fn rate_change_table_reports_hazard_moves_in_bp() {
         .rate_change_table(&after, &[0.0, 1.0, 5.0])
         .expect("change table");
     let Some(TableColumnData::Float64(values)) = table
-        .columns
+        .get_columns()
         .iter()
         .find(|c| c.name == "hazard_rate_change_bp")
         .map(|c| &c.data)

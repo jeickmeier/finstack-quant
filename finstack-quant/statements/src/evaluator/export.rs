@@ -339,10 +339,10 @@ mod tests {
     #[test]
     fn long_table_is_exact_and_keeps_every_cell_with_its_status() {
         let table = capex_result().to_table_long().expect("table");
-        assert_eq!(table.metadata["layout"], "long");
+        assert_eq!(table.get_metadata()["layout"], "long");
         assert_eq!(
             table
-                .columns
+                .get_columns()
                 .iter()
                 .map(|column| column.name.as_str())
                 .collect::<Vec<_>>(),
@@ -360,7 +360,7 @@ mod tests {
         );
         // Two nodes over the three periods of the plan: the April CapEx cell
         // is missing from the map and still has a row.
-        assert_eq!(table.columns[0].len(), 6);
+        assert_eq!(table.get_columns()[0].len(), 6);
         assert_eq!(
             strings(&table, "period_id")[..3],
             some(&[Some("2025M03"), Some("2025M04"), Some("2025M05")])[..]
@@ -439,14 +439,14 @@ mod tests {
         let table = results
             .to_table_dated(&["capex"], Some(&[month(5), month(3)]))
             .expect("dated table");
-        let TableColumnData::Date(dates) = &table.columns[0].data else {
+        let TableColumnData::Date(dates) = &table.get_columns()[0].data else {
             panic!("as_of is a date column");
         };
         assert_eq!(
             dates.iter().map(ToString::to_string).collect::<Vec<_>>(),
             ["2025-05-31", "2025-03-31"]
         );
-        let TableColumnData::NullableFloat64(values) = &table.columns[1].data else {
+        let TableColumnData::NullableFloat64(values) = &table.get_columns()[1].data else {
             panic!("capex is a nullable float column");
         };
         assert_eq!(values, &[None, Some(125.01)]);
@@ -461,7 +461,7 @@ mod tests {
     #[test]
     fn wide_table_is_a_numeric_view_with_the_full_period_index_and_units() {
         let table = capex_result().to_table_wide().expect("table");
-        assert_eq!(table.metadata["layout"], "wide");
+        assert_eq!(table.get_metadata()["layout"], "wide");
         assert_eq!(
             strings(&table, "period_id"),
             some(&[Some("2025M03"), Some("2025M04"), Some("2025M05")])
@@ -503,9 +503,9 @@ mod tests {
     fn empty_results_export_the_full_schema() {
         let results = StatementResult::new();
         let long = results.to_table_long().expect("long");
-        assert!(long.columns[0].is_empty());
-        assert_eq!(long.columns.len(), 9);
+        assert!(long.get_columns()[0].is_empty());
+        assert_eq!(long.get_columns().len(), 9);
         let wide = results.to_table_wide().expect("wide");
-        assert_eq!(wide.columns.len(), 1);
+        assert_eq!(wide.get_columns().len(), 1);
     }
 }

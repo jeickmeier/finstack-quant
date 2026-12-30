@@ -12,7 +12,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.market_data import DateLike
-from finstack_quant.core.market_data._curves.credit import BaseCorrelationCurve, CreditIndexData
+from finstack_quant.core.market_data._curves.credit import BaseCorrelationCurve, CreditIndexData, CreditIndexState
 from finstack_quant.core.market_data._curves.discount import DiscountCurve
 from finstack_quant.core.market_data._curves.forward import ForwardCurve
 from finstack_quant.core.market_data._curves.hazard import HazardCurve
@@ -340,7 +340,7 @@ class MarketContext:
             If the JSON is malformed, ``schema_version`` is missing or
             unsupported, or the state has unknown fields, invalid market
             objects, duplicate ids or unresolved curve references; its
-            ``report`` attribute lists the diagnostics. A subclass of
+            ``report`` dictionary includes ``diagnostics`` and ``has_errors``. A subclass of
             ``ValueError``.
         finstack_quant.portfolio.ContractLimitExceededError
             If the JSON exceeds the input-size or nesting-depth limit.
@@ -524,6 +524,29 @@ class MarketContext:
             ``currency`` conflicts with a ``Money`` ``value``.
         TypeError
             If ``value`` is boolean, complex or an unsupported type.
+        """
+        ...
+
+    def insert_credit_index_state(self, state: CreditIndexState) -> MarketContext:
+        """
+        Resolve and validate the entire credit pool before replacing the stored index.
+
+        Parameters
+        ----------
+        state : CreditIndexState
+            Index ID, registered curve IDs and explicit anonymous or named composition.
+
+        Returns
+        -------
+        MarketContext
+            This market updated in place under the specified index ID.
+
+        Raises
+        ------
+        KeyError
+            If a referenced curve is missing.
+        ValueError
+            If the composition, curve types or correlation bindings are inconsistent.
         """
         ...
 

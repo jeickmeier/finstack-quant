@@ -648,9 +648,9 @@ fn dcf_shocks_record_unavailable_endpoints_and_preserve_the_opposite_direction()
         matches!(growth.high, DcfSensitivityEndpoint::Unavailable { level, .. } if (level - 0.085).abs() < 1e-12)
     );
 
-    let table = result.to_table();
+    let table = result.to_table().expect("valid table");
     table.validate().unwrap();
-    assert_eq!(table.row_count, 4);
+    assert_eq!(table.get_row_count(), 4);
     use finstack_quant_core::table::TableColumnData;
     let TableColumnData::NullableFloat64(changes) = &table.column("change").unwrap().data else {
         panic!("shock change must export as a float like the grid");

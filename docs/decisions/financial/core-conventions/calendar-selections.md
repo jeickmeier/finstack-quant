@@ -157,7 +157,7 @@ Data-owner scope/provenance note (not externally revalidated): Zurich bank holid
 
 ## cme: CME (Chicago Mercantile Exchange) Holidays
 
-Source: [cme.json](../../../../finstack-quant/core/data/calendars/cme.json); `ignore_weekends=false`; 10 rules.
+Source: [cme.json](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/data/calendars/cme.json); `ignore_weekends=false`; 10 rules.
 
 | Holiday / selection | Implemented parameters |
 |---|---|
@@ -174,7 +174,7 @@ Source: [cme.json](../../../../finstack-quant/core/data/calendars/cme.json); `ig
 
 ## cnbe: China Mainland (Banking) Holiday Calendar
 
-Source: [cnbe.json](../../../../finstack-quant/core/data/calendars/cnbe.json); `ignore_weekends=false`; 50 rules.
+Source: [cnbe.json](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/data/calendars/cnbe.json); `ignore_weekends=false`; 50 rules.
 
 Data-owner scope/provenance note (not externally revalidated): Mainland China banking calendar. Spring Festival and Labour Day use published year-specific closure spans for 2004-2026; rules outside that verified range are explicitly estimates. Single-day statutory festivals use the modern 3-day 连休 (china_bridge) convention codified by the State Council (Nov 2024, effective 2025).
 

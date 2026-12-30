@@ -16,7 +16,7 @@
       "p_value": 0.782,
       "replications": 999,
       "seed": 42,
-      "std_error": 0.799330546526,
+      "std_error": 0.7993305465257676,
       "upper": 18.3125
     }
   ],

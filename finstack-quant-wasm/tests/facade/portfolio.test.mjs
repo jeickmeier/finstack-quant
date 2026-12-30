@@ -143,8 +143,14 @@ test('creditAllocation prices one ticket against cash and exposes the binding li
   const spec = creditBook();
   const result = assertStructured(portfolio.creditAllocation(spec), 'credit allocation');
   assert.deepEqual(spec, creditBook());
-  assert.deepEqual(portfolio.schema.validate('credit_allocation_spec.schema.json', spec), []);
-  assert.deepEqual(portfolio.schema.validate('credit_allocation.schema.json', result), []);
+  assert.deepEqual(
+    portfolio.schema.validate('credit_allocation_spec.schema.json', spec).has_errors,
+    false
+  );
+  assert.deepEqual(
+    portfolio.schema.validate('credit_allocation.schema.json', result).has_errors,
+    false
+  );
   assert.equal(result.action, 'buy');
   assert.equal(result.position_id, 'B');
   assert.ok(Math.abs(result.amount - 1_500_000) < 1e-6);
@@ -190,7 +196,10 @@ test('creditPolicies compares the ticket with simple rules', () => {
     realized: { A: 0.07, B: -0.4 },
   };
   const result = assertStructured(portfolio.creditPolicies(spec), 'credit policies');
-  assert.deepEqual(portfolio.schema.validate('credit_policies.schema.json', result), []);
+  assert.deepEqual(
+    portfolio.schema.validate('credit_policies.schema.json', result).has_errors,
+    false
+  );
   const names = result.policies.map((row) => row.policy);
   assert.deepEqual(names, ['no_trade', 'equal', 'incumbent', 'recommended']);
   const [noTrade, equal, incumbent, recommended] = result.policies;
@@ -238,8 +247,8 @@ for (const [name, expected] of Object.entries(allocationCases)) {
       );
       assert.deepEqual(restored, actual);
       assert.deepEqual(
-        portfolio.schema.validate('weight_allocation_result.schema.json', actual),
-        []
+        portfolio.schema.validate('weight_allocation_result.schema.json', actual).has_errors,
+        false
       );
       assert.deepEqual(
         actual.allocations.map((row) => row.capital),
@@ -281,7 +290,7 @@ test('allocateWeights rejects stale samples, incomplete axes, oversized rows and
   const missingSource = portfolio.allocateWeights(risk);
   delete missingSource.source;
   assert.ok(
-    portfolio.schema.validate('weight_allocation_result.schema.json', missingSource).length
+    portfolio.schema.validate('weight_allocation_result.schema.json', missingSource).has_errors
   );
   const invalid = (error) => error.kind === 'validation';
   for (const field of ['sampling', 'cutoff', 'flows', 'fees']) {
@@ -610,8 +619,8 @@ test('allocation replay rejects contradictions that pass structural validation',
   inverse.source.strategies[0].returns[1] = 1e-323;
   for (const tampered of [fixed, risk, inverse]) {
     assert.deepEqual(
-      portfolio.schema.validate('weight_allocation_result.schema.json', tampered),
-      []
+      portfolio.schema.validate('weight_allocation_result.schema.json', tampered).has_errors,
+      false
     );
     assert.throws(
       () => portfolio.validateWeightAllocationResult(tampered),
@@ -2281,13 +2290,15 @@ test('ordinary GIRR uses exact tenors and preserves the signed quote change unde
   const pricing = new core.FinstackConfig();
 
   try {
-    const targets = curve.rateCalibration.execution.bindings.map(({ quote_id, pillar_date }) => ({
-      risk_currency: 'GBP',
-      risk_curve_id: id,
-      vertex: quote_id,
-      source: { kind: 'discount', curve_id: id },
-      quote: { quote_id, pillar_date },
-    }));
+    const targets = curve.rateCalibration.execution.fit.bindings.map(
+      ({ quote_id, pillar_date }) => ({
+        risk_currency: 'GBP',
+        risk_curve_id: id,
+        vertex: quote_id,
+        source: { kind: 'discount', curve_id: id },
+        quote: { quote_id, pillar_date },
+      })
+    );
     const result = portfolio.girrQuoteDelta(book, market, pricing, targets);
     const year = result.quote_risk.find((row) => row.target.vertex === '1Y');
     const expected = -200_000 * (1 / 1.0571 - 1 / 1.057);
@@ -2431,7 +2442,7 @@ test('ordinary CSR uses the executed CDS quote and signed book position', () => 
     assert.ok(Math.abs(expected) > 1);
     assert.ok(Math.abs(row.pnl_base_per_pp - 100 * expected) < 2);
     const rateCurve = market.getDiscount(discountId);
-    const girrTargets = rateCurve.rateCalibration.execution.bindings.map(
+    const girrTargets = rateCurve.rateCalibration.execution.fit.bindings.map(
       ({ quote_id, pillar_date }) => ({
         risk_currency: 'USD',
         risk_curve_id: discountId,

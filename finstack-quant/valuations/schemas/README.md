@@ -185,23 +185,16 @@ the typed `instrument.spec` payload through a 70-branch `oneOf` at
 `$defs/InstrumentJson`. That union is **inlined**, not assembled by `$ref` to
 the per-type files: the envelope document carries its own copy of every
 instrument's definitions in `$defs`, so it is a standalone artifact rather than
-an index over its siblings. The Rust schema validator uses the discriminator
-to report failures at the offending field inside the union.
+an index over its siblings. Validators report errors in the
+original evaluation context, so a failed union may point to the instrument
+itself.
 
-### Shared References
+### Local definitions
 
-Generated schemas use canonical external refs for repeated shapes:
-- `common/1/*.schema.json` covers shared core types such as money, currency,
-  IDs, attributes, pricing overrides, tenors, dates, decimals, day-count
-  conventions, and business-day conventions.
-- `../../cashflows/schemas/cashflow/1/*.schema.json` covers standalone cashflow component specs. The
-  generator only externalizes unambiguous cashflow definitions; overloaded names
-  such as instrument-specific `AmortizationSpec` remain local.
-
-Validators must resolve these `$id` URIs. Offline validators should register the
-checked-in files as in-memory resources keyed by their `$id` values. The Rust
-runtime validation helpers generate and register these shared schemas
-automatically on demand.
+Each document retains its own derived definitions and reference targets.
+The separate component artifacts under `common/1` and the cashflow registry
+are useful when checking those types independently. The workspace registers
+schema resources offline and denies network retrieval.
 
 `exotics/basket.schema.json` is the single canonical basket schema; there is no
 separate "basket with instruments" artifact.
@@ -233,20 +226,12 @@ instance = json.load(open("my_bond.json"))
 jsonschema.validate(instance, schema)
 ```
 
-For schemas containing external `$ref`s, configure your validator with the
-referenced files from `common/1` and the cashflows-owned schema directory. Those
-are the only two namespaces any instrument document reaches: no instrument
-schema `$ref`s another instrument schema, and neither does
-`instrument.schema.json`, whose union is inlined. Registering `common/1` plus
-`cashflow/1` is therefore sufficient for every artifact under `instruments/1/`,
-the envelope included.
-
 In Rust, use `finstack_quant_valuations::schema::validate(selector, payload)`
 with a parsed JSON value and a selector such as `instrument.schema.json` or
 `bond.schema.json`. The validator caches the generated schemas and checks
 formats. Python and WASM expose the same selectors under
 `valuations.schema.validate` through the workspace registry, whose validator
-resolves cross-crate `$ref`s. A valid payload produces an empty diagnostics list.
+resolves cross-crate `$ref`s. The report records `has_errors` independently of the retained diagnostics and their truncation flag.
 
 For persistence loading, use
 `finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope::from_slice_strict`

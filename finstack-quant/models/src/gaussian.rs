@@ -5,20 +5,12 @@ use finstack_quant_core::math::special_functions;
 
 #[inline]
 pub(crate) fn norm_cdf_or_nan(x: f64) -> f64 {
-    if x.is_nan() {
-        f64::NAN
-    } else {
-        special_functions::norm_cdf_unchecked(x)
-    }
+    special_functions::norm_cdf(x).unwrap_or(f64::NAN)
 }
 
 #[inline]
 pub(crate) fn norm_pdf_or_nan(x: f64) -> f64 {
-    if x.is_nan() {
-        f64::NAN
-    } else {
-        special_functions::norm_pdf_unchecked(x)
-    }
+    special_functions::norm_pdf(x).unwrap_or(f64::NAN)
 }
 
 #[inline]

@@ -39,6 +39,14 @@ from finstack_quant.valuations.instruments import (
     price_instrument,
 )
 
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 _DAY = "2023-09-29"
 
 
@@ -114,9 +122,15 @@ def test_leg_pv_preserves_each_payment_across_currencies_and_kinds(market: Marke
 
 def test_inflation_ratio_keeps_the_coupon_and_principal_on_maturity(market: MarketContext) -> None:
     curve = InflationCurve(
-        "US-CPI", _DAY, [(0, 100), (12, 130)], day_count="act_365f", interp="linear", extrapolation="extend"
+        "US-CPI",
+        _DAY,
+        [(0, 100), (12, 130)],
+        series=_USD_SERIES,
+        day_count="act_365f",
+        interp="linear",
+        extrapolation="extend",
     )
-    index = InflationIndex("US-CPI", [InflationObservation("2023-08-01", 99.8, "2023-09-15")], "USD", _DAY)
+    index = InflationIndex("US-CPI", [InflationObservation("2023-08-01", 99.8, "2023-09-15")], _USD_SERIES, _DAY)
     months = [date(y, m, 1) for y in range(2023, 2035) for m in range(1, 13)]
     releases = [InflationExpectedRelease(d, date(d.year + (d.month == 12), d.month % 12 + 1, 15), _DAY) for d in months]
     market.insert(curve).insert_inflation_index(index.with_expected_releases(releases))

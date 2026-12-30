@@ -104,7 +104,7 @@ def test_workout_discount(years: float, rate: float, net: float, loss: float, re
 def test_workout_discount_range_and_validation() -> None:
     # A 100% annual rate over 1,074 years gives the minimum subnormal DF.
     assert _workout(1074.0, 1.0).evaluate(100.0).net_recovery == 2.37e-322
-    with pytest.raises(ValueError, match="underflowed"):
+    with pytest.raises(RuntimeError, match=r"df_from_rate.*underflowed"):
         _workout(1200.0, 1.0).evaluate(100.0)
     with pytest.raises(ValueError, match="must be positive"):
         _workout(2.0, 0.05).evaluate(0.0)

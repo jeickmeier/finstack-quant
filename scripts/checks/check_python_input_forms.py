@@ -151,6 +151,10 @@ HAND_WRITTEN_TYPED_DICTS: dict[tuple[str, str], str] = {
     (_STEP_PARAMS, "_SwaptionVolParamsFields"): _RETURNED,
     (_STEP_PARAMS, "_VolSurfaceParamsFields"): _RETURNED,
     (_STEP_PARAMS, "_XccyBasisParamsFields"): _RETURNED,
+    ("core/math/stats.pyi", "_OhlcParams"): (
+        "Borrowed OHLC slices have no persisted wire type. The Python request accepts strided NumPy "
+        "arrays and pandas or Polars series alongside sequences for each price leg."
+    ),
     ("econ/_dynamics.pyi", "_BvarRows"): _ECON_MATRIX,
     ("econ/_time_series.pyi", "_EstimatedRows"): _ECON_MATRIX,
     ("econ/_time_series.pyi", "_EstimatedSource"): _ECON_MATRIX,

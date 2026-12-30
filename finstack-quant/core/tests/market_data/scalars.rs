@@ -39,6 +39,76 @@ fn jan(day: u8) -> Date {
     Date::from_calendar_date(2025, Month::January, day).unwrap()
 }
 
+#[test]
+fn market_12_decimal_shocks_and_immutable_fixing_histories() {
+    use finstack_quant_core::market_data::bumps::{BumpSpec, Bumpable, MarketDataTarget};
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::scalars::{MarketScalar, SeriesExtrapolation};
+    use finstack_quant_core::types::CurveId;
+
+    // Above 2^53 even whole currency units can be lost through binary64.
+    let price =
+        MarketScalar::price(Money::from_decimal_str("9007199254740993.01", Currency::USD).unwrap());
+    let scaled = price.apply_bump(BumpSpec::multiplier(1.5)).unwrap();
+    assert_eq!(
+        scaled.get_price(),
+        Some(Money::from_decimal_str("13510798882111489.515", Currency::USD).unwrap())
+    );
+    let history = ScalarTimeSeries::new(
+        "FIXING:USD-CMS-10Y",
+        vec![(jan(3), -0.00125)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .unwrap();
+    let source = MarketContext::new().insert_series(history);
+    let target = MarketDataTarget::Series(CurveId::from("FIXING:USD-CMS-10Y"));
+    assert!(
+        source
+            .bump([target.into_bump(BumpSpec::multiplier(1.0))])
+            .is_err()
+    );
+    let target = MarketDataTarget::Series(CurveId::from("FIXING:USD-CMS-10Y"));
+    assert!(
+        source
+            .bump([target.into_bump(BumpSpec::multiplier(2.0))])
+            .is_err()
+    );
+    assert_eq!(
+        source
+            .get_series("FIXING:USD-CMS-10Y")
+            .unwrap()
+            .get_value_exact(jan(3))
+            .unwrap(),
+        -0.00125
+    );
+}
+
+#[test]
+fn market_13_event_identity_order_and_due_bill_dates_survive_restore() {
+    let cash = Money::from_decimal_str("1.0000000000000000001", Currency::USD).unwrap();
+    let ordinary = DividendEvent::new("A", jan(5), jan(13), cash).unwrap();
+    let special = DividendEvent::new("B", jan(5), jan(3), cash).unwrap();
+    let revision = DividendEvent::new("A", jan(6), jan(15), cash).unwrap();
+    let schedule = |rows| DividendSchedule::new("DIV", "EQ", "EQ", Currency::USD, rows);
+    assert!(schedule(vec![ordinary.clone(), revision]).is_err());
+    assert!(schedule(vec![special.clone(), ordinary.clone()]).is_err());
+    let source = schedule(vec![ordinary, special]).unwrap();
+    let mut wire = serde_json::to_value(source).unwrap();
+    let restored: DividendSchedule = serde_json::from_value(wire.clone()).unwrap();
+    let events = restored.get_events();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].get_event_id(), "A");
+    assert_eq!(events[0].get_pay_date(), jan(13));
+    assert_eq!(events[1].get_event_id(), "B");
+    assert_eq!(events[1].get_ex_date(), jan(5));
+    assert_eq!(events[1].get_pay_date(), jan(3));
+    assert_eq!(events[1].get_amount(), cash);
+    wire["events"][1]["event_id"] = serde_json::json!("A");
+    assert!(serde_json::from_value::<DividendSchedule>(wire).is_err());
+}
+
 // DividendSchedule Tests
 
 #[test]
@@ -145,7 +215,7 @@ fn inflation_index_rejects_pre_history_and_non_canonical_lookups() {
                 available_on: cutoff,
             },
         ],
-        Currency::USD,
+        super::test_helpers::sample_cpi_series(),
         cutoff,
     )
     .unwrap();

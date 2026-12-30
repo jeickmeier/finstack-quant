@@ -10,7 +10,9 @@ use crate::quotes::Pillar;
 use crate::step_runtime;
 use crate::targets::hazard::ReplayQuote;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::HazardCurve;
+use finstack_quant_core::market_data::term_structures::{
+    HazardCalibrationOrigin, HazardCalibrationRecipe, HazardCurve,
+};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
 use finstack_quant_valuations_core::market::conventions::ids::CdsDocClause;
@@ -209,6 +211,15 @@ pub(super) fn get_hazard_discount_curve_id(
     Ok(recipe_inputs(hazard)?.0.discount_curve_id)
 }
 
+fn required_recipe(hazard: &HazardCurve) -> finstack_quant_core::Result<&HazardCalibrationRecipe> {
+    hazard.hazard_calibration().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "hazard curve '{}' has no lossless calibration recipe; quote-space spread risk is unavailable",
+            hazard.id()
+        ))
+    })
+}
+
 fn recipe_inputs(
     hazard: &HazardCurve,
 ) -> finstack_quant_core::Result<(
@@ -217,12 +228,7 @@ fn recipe_inputs(
     Vec<ReplayQuote>,
     CalibrationConfig,
 )> {
-    let recipe = hazard.hazard_calibration().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "hazard curve '{}' has no lossless calibration recipe; quote-space spread risk is unavailable",
-            hazard.id()
-        ))
-    })?;
+    let recipe = required_recipe(hazard)?;
     let params = serde_json::from_value(recipe.hazard_params().clone()).map_err(|error| {
         finstack_quant_core::Error::Validation(format!(
             "hazard curve '{}' contains invalid replay parameters: {error}",
@@ -239,6 +245,16 @@ fn recipe_inputs(
             ))
         })?;
     config.validate()?;
+    crate::targets::curve_record::require_complete(
+        recipe.calibration_config(),
+        &config,
+        "hazard calibration configuration",
+    )?;
+    crate::targets::curve_record::require_complete(
+        recipe.hazard_params(),
+        &params,
+        "hazard calibration parameters",
+    )?;
     if spread_risk_inputs
         .iter()
         .any(|input| !matches!(input.quote, CdsQuote::CdsParSpread { .. }))
@@ -581,9 +597,8 @@ fn require_zero_shock_identity(
     let same_knots = expected_knots.len() == replayed_knots.len()
         && expected_knots.iter().zip(&replayed_knots).all(
             |((expected_t, expected_h), (replayed_t, replayed_h))| {
-                let t_scale = expected_t.abs().max(replayed_t.abs()).max(1.0);
                 let h_scale = expected_h.abs().max(replayed_h.abs()).max(1.0);
-                (expected_t - replayed_t).abs() <= 1e-12 * t_scale
+                expected_t.to_bits() == replayed_t.to_bits()
                     && (expected_h - replayed_h).abs() <= 1e-10 * h_scale
             },
         );
@@ -614,6 +629,19 @@ fn require_zero_shock_identity(
 fn validate_replay_source(
     request: &HazardRecalibrationRequest,
 ) -> finstack_quant_core::Result<HazardSource> {
+    let recipe = required_recipe(&request.hazard)?;
+    let HazardCalibrationOrigin::Fit(outcome) = recipe.execution() else {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "hazard curve '{}' has only benchmark observations; replay requires original execution evidence",
+            request.hazard.id()
+        )));
+    };
+    if !outcome.accepted {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "hazard curve '{}' failed original fit acceptance",
+            request.hazard.id()
+        )));
+    }
     let (params, calibration_inputs, spread_risk_inputs, config) = recipe_inputs(&request.hazard)?;
     if &params.curve_id != request.hazard.id() {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -664,6 +692,16 @@ fn validate_replay_source(
         Ok::<_, finstack_quant_core::Error>(replayed)
     };
     let base = Arc::new(replay(&calibration_inputs)?);
+    let dependency =
+        crate::targets::curve_record::discount(&request.source_market, &params.discount_curve_id)?;
+    crate::targets::curve_record::verify(
+        request.hazard.as_ref(),
+        outcome,
+        &std::collections::BTreeMap::from([(params.discount_curve_id.to_string(), dependency)]),
+        config.hazard_curve.validation_tolerance,
+        "hazard",
+    )?;
+
     if calibration_inputs
         .iter()
         .any(|input| !matches!(input.quote, CdsQuote::CdsParSpread { .. }))

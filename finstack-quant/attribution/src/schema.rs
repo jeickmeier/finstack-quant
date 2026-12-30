@@ -71,18 +71,17 @@ fn attribution_result_examples() -> finstack_quant_core::Result<Vec<serde_json::
     attribution.meta.tolerance_abs = 1e-6;
     attribution.meta.tolerance_pct = 1e-6;
     attribution.meta.residual_pct = Some(0.0);
-    let results_meta = finstack_quant_core::config::results_meta(
-        &finstack_quant_core::config::FinstackConfig::default(),
-    );
+    let results_meta = finstack_quant_core::config::results_meta();
     let result = crate::spec::AttributionResult {
         attribution,
         results_meta,
     };
-    let value = serde_json::to_value(AttributionResultEnvelope::new(result)).map_err(|error| {
-        finstack_quant_core::Error::Internal(format!(
-            "serialize attribution result example: {error}"
-        ))
-    })?;
+    let value = finstack_quant_core::schema::example_value(AttributionResultEnvelope::new(result))
+        .map_err(|error| {
+            finstack_quant_core::Error::Internal(format!(
+                "serialize attribution result example: {error}"
+            ))
+        })?;
     Ok(vec![value])
 }
 
@@ -163,9 +162,10 @@ fn attribution_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>>
         inputs,
     };
 
-    let value = serde_json::to_value(AttributionEnvelope::new(spec)).map_err(|error| {
-        finstack_quant_core::Error::Internal(format!("serialize attribution example: {error}"))
-    })?;
+    let value = finstack_quant_core::schema::example_value(AttributionEnvelope::new(spec))
+        .map_err(|error| {
+            finstack_quant_core::Error::Internal(format!("serialize attribution example: {error}"))
+        })?;
     Ok(vec![value])
 }
 

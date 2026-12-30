@@ -179,7 +179,7 @@ fn tier1_aggregate_by_period_unsorted_matches_sorted_and_preserves_plan_order() 
     assert_eq!(q1_ccys_unsorted, vec![Currency::USD, Currency::EUR]);
 
     let tbl_sorted = agg_sorted.to_table().expect("sorted table");
-    let TableColumnData::String(ref ccy_col_s) = tbl_sorted.columns[1].data else {
+    let TableColumnData::String(ref ccy_col_s) = tbl_sorted.get_columns()[1].data else {
         panic!("currency col must be String");
     };
     assert_eq!(&ccy_col_s[0..2], &["USD", "EUR"]);
@@ -201,7 +201,7 @@ fn tier1_aggregate_by_period_unsorted_matches_sorted_and_preserves_plan_order() 
         .collect();
     assert_eq!(q1_eur_first, vec![Currency::EUR, Currency::USD]);
     let tbl_eur_first = agg_eur_first.to_table().expect("eur-first table");
-    let TableColumnData::String(ref ccy_col_e) = tbl_eur_first.columns[1].data else {
+    let TableColumnData::String(ref ccy_col_e) = tbl_eur_first.get_columns()[1].data else {
         panic!("currency col must be String");
     };
     assert_eq!(ccy_col_e.as_slice(), &["EUR", "USD"]);
@@ -255,19 +255,23 @@ fn tier1_period_aggregation_get_period_get_amount_rows_serde_and_to_table() {
     assert_eq!(roundtrip, agg);
 
     let table = agg.to_table().expect("PeriodAggregation::to_table");
-    assert_eq!(table.row_count, 2);
-    let names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(table.get_row_count(), 2);
+    let names: Vec<&str> = table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
     assert_eq!(names, vec!["period", "currency", "amount"]);
     assert_eq!(
-        table.columns[0].data,
+        table.get_columns()[0].data,
         TableColumnData::String(vec!["2025Q1".into(), "2025Q1".into()])
     );
     assert_eq!(
-        table.columns[1].data,
+        table.get_columns()[1].data,
         TableColumnData::String(vec!["USD".into(), "EUR".into()])
     );
     assert_eq!(
-        table.columns[2].data,
+        table.get_columns()[2].data,
         TableColumnData::Float64(vec![125.5, 40.25])
     );
 }
@@ -402,14 +406,18 @@ fn tier1_calendar_year_ladder_free_fn_schedule_method_and_table() {
 
     // Table representation checks.
     let table = calendar_year_ladder_table(&sched_rows).expect("ladder table");
-    assert_eq!(table.row_count, 2);
-    let col_names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(table.get_row_count(), 2);
+    let col_names: Vec<&str> = table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
     assert_eq!(
         col_names,
         vec!["year", "currency", "principal_cash", "other_cash"]
     );
     assert_eq!(
-        table.columns[0].data,
+        table.get_columns()[0].data,
         TableColumnData::Int64(vec![2025, 2026])
     );
 }
@@ -1226,7 +1234,7 @@ fn tier1_schedule_table_roundtrip_to_table_and_from_rows() {
 
     let table_no_out = orig.to_table(false).expect("to_table(false)");
     assert_schedule_table_columns_exact(&table_no_out, false);
-    assert_eq!(table_no_out.row_count, orig.get_flows().len());
+    assert_eq!(table_no_out.get_row_count(), orig.get_flows().len());
 
     let table_with_out = orig.to_table(true).expect("to_table(true)");
     assert_schedule_table_columns_exact(&table_with_out, true);
@@ -1234,7 +1242,7 @@ fn tier1_schedule_table_roundtrip_to_table_and_from_rows() {
     let expected_out = orig
         .outstanding_at_dates(&orig.dates())
         .expect("outstanding_at_dates");
-    let TableColumnData::Float64(ref out_col) = table_with_out.columns[11].data else {
+    let TableColumnData::Float64(ref out_col) = table_with_out.get_columns()[11].data else {
         panic!("outstanding column must be Float64");
     };
     assert_eq!(out_col.len(), expected_out.len());

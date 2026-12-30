@@ -31,6 +31,9 @@
 //!
 //! let base = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
 //! let ic = InflationCurve::builder("US-CPI")
+//!     .series(finstack_quant_core::market_data::scalars::InflationSeries::new(
+//!         "US-CPI-U", "1982-84=100", false, finstack_quant_core::currency::Currency::USD, "first",
+//!     ))
 //!     .base_date(base)
 //!     .day_count(DayCount::Act365F)
 //!     .knots([(0.0, 300.0), (5.0, 327.0)])
@@ -63,7 +66,7 @@ use crate::dates::{Date, DayCount, DayCountContext};
 use crate::market_data::bumps::{BumpSpec, BumpType, Bumpable};
 use crate::market_data::scalars::InflationSeries;
 use crate::math::interp::{
-    ExtrapolationPolicy, Interp, InterpStyle, exact_f64_eq, validate_knots,
+    ExtrapolationPolicy, InterpStyle, Interpolator, exact_f64_eq, validate_knots,
     validate_positive_series,
 };
 use crate::math::stats;
@@ -79,7 +82,7 @@ use crate::types::CurveId;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawInflationCurve", into = "RawInflationCurve")]
 pub struct InflationCurve {
-    series: Option<InflationSeries>,
+    series: InflationSeries,
     id: CurveId,
     /// Anchor date represented by `t = 0.0` (`I₀`).
     base_date: Date,
@@ -88,19 +91,19 @@ pub struct InflationCurve {
     /// Optional resolved holiday calendar (required for `Bus/252`).
     calendar: Option<CurveCalendar>,
     /// Scalar interpolator built from `knots` and `cpi_levels`.
-    interp: Interp,
+    interp: Interpolator,
 }
 
 /// Raw canonical JSON/wire state of an [`InflationCurve`].
 #[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RawInflationCurve {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    series: Option<InflationSeries>,
+    series: InflationSeries,
     /// Curve identifier.
     pub id: String,
     /// Anchor date represented by the `t = 0.0` CPI pillar.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub base_date: Date,
     /// Explicit day-count convention.
     pub day_count: DayCount,
@@ -150,7 +153,7 @@ impl InflationCurve {
     /// Construct an inflation curve from dated projected CPI levels.
     ///
     /// # Arguments
-    /// * `id` - Identifier used to select the market source.
+    /// * `source` - Market lookup identifier and the exact publication, index scale and vintage.
     /// * `base_date` - Anchor date defining zero time on the curve clock.
     /// * `points` - Strictly increasing observation dates with the first observation on the base date.
     ///   Finite positive unlagged CPI levels in index points.
@@ -162,7 +165,7 @@ impl InflationCurve {
     /// # Errors
     /// Rejects unsupported clocks, invalid levels or rates, and malformed date grids.
     pub fn from_dates(
-        id: impl Into<CurveId>,
+        source: (impl Into<CurveId>, InflationSeries),
         base_date: Date,
         points: &[(Date, f64)],
         day_count: DayCount,
@@ -170,7 +173,7 @@ impl InflationCurve {
         extrapolation: ExtrapolationPolicy,
         calendar_id: Option<&str>,
     ) -> crate::Result<Self> {
-        let id = id.into();
+        let id = source.0.into();
         let calendar = validate_curve_clock("InflationCurve", id.as_str(), day_count, calendar_id)?;
         let knots = dated_points_to_knots(
             "InflationCurve",
@@ -180,6 +183,7 @@ impl InflationCurve {
             calendar.as_ref(),
         )?;
         Self::builder(id)
+            .series(source.1)
             .base_date(base_date)
             .day_count(day_count)
             .calendar_id_opt(calendar_id.map(str::to_owned))
@@ -190,8 +194,8 @@ impl InflationCurve {
     }
 
     /// Return publication metadata used to qualify projected CPI comparisons.
-    pub fn get_series(&self) -> Option<&InflationSeries> {
-        self.series.as_ref()
+    pub fn get_series(&self) -> &InflationSeries {
+        &self.series
     }
 
     /// Start building an [`InflationCurve`] with explicit required conventions.
@@ -423,7 +427,7 @@ impl InflationCurve {
 
 /// Fluent builder for [`InflationCurve`].
 ///
-/// Requires explicit `base_date`, `day_count` (plus `calendar_id` for
+/// Requires explicit `series`, `base_date`, `day_count` (plus `calendar_id` for
 /// `Bus/252`), `knots` (at least two points starting with exact `(0.0, I₀)`),
 /// `interp` (`Linear`, `CubicHermite`, or `LogLinear`), and `extrapolation`.
 ///
@@ -437,6 +441,9 @@ impl InflationCurve {
 ///
 /// let base = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
 /// let curve = InflationCurve::builder("US-CPI")
+///     .series(finstack_quant_core::market_data::scalars::InflationSeries::new(
+///         "US-CPI-U", "1982-84=100", false, finstack_quant_core::currency::Currency::USD, "first",
+///     ))
 ///     .base_date(base)
 ///     .day_count(DayCount::Act365F)
 ///     .knots([(0.0, 300.0), (5.0, 327.0)])
@@ -462,9 +469,9 @@ impl InflationCurveBuilder {
     ///
     /// # Arguments
     ///
-    /// * `series` - Publisher series, reference base and seasonal adjustment. An unqualified curve can price instruments but cannot measure changes between snapshots.
-    pub fn series(mut self, series: Option<InflationSeries>) -> Self {
-        self.series = series;
+    /// * `series` - Required publisher series, reference base, seasonal adjustment, currency and vintage.
+    pub fn series(mut self, series: InflationSeries) -> Self {
+        self.series = Some(series);
         self
     }
 
@@ -546,12 +553,21 @@ impl InflationCurveBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if `base_date`, `day_count`, `interp`, or `extrapolation`
+    /// Returns an error if `series`, `base_date`, `day_count`, `interp`, or `extrapolation`
     /// is missing; if `day_count` is unsupported or missing a required calendar;
     /// if `interp` is `MonotoneConvex` or `PiecewiseQuadraticForward`; if fewer
     /// than two pillars are provided; if knots are non-finite, unsorted, or do
     /// not begin at exact `0.0`; or if any CPI level is non-finite or `<= 0.0`.
     pub fn build(self) -> crate::Result<InflationCurve> {
+        if self.id.as_str().trim().is_empty() {
+            return Err(crate::Error::Validation(
+                "InflationCurve requires a nonempty id".into(),
+            ));
+        }
+        let series = self.series.ok_or_else(|| {
+            crate::Error::Validation("InflationCurve requires an explicit series".into())
+        })?;
+        series.validate()?;
         let base_date = self.base_date.ok_or_else(|| {
             crate::Error::Validation(format!("InflationCurve '{}' requires base_date", self.id))
         })?;
@@ -600,13 +616,10 @@ impl InflationCurveBuilder {
 
         let knots = kvec.into_boxed_slice();
         let cpi_levels = cvec.into_boxed_slice();
-        let interp = style.build_enum(knots, cpi_levels, extrapolation)?;
+        let interp = Interpolator::new(style, knots, cpi_levels, extrapolation)?;
 
-        if let Some(series) = &self.series {
-            series.validate()?;
-        }
         Ok(InflationCurve {
-            series: self.series,
+            series,
             id: self.id,
             base_date,
             day_count,
@@ -632,27 +645,11 @@ fn scale_positive_level_log(level: f64, log_delta: f64) -> Option<f64> {
 
 /// Evaluate `I_0 * d^t * (1 + exp(v))^t` stably when `d > exp(h)` (`v = h - ln(d) < 0`).
 #[inline]
-fn positive_dominated_shift_level(
-    base_cpi: f64,
-    level: f64,
-    t: f64,
-    d: f64,
-    v: f64,
-) -> Option<f64> {
+fn positive_dominated_shift_level(base_cpi: f64, t: f64, d: f64, v: f64) -> Option<f64> {
     let e0 = stats::frexp_exp(base_cpi);
     let m0 = stats::ldexp(base_cpi, -e0);
     let ed = stats::frexp_exp(d);
     let md = stats::ldexp(d, -ed);
-
-    if exact_f64_eq(t, 1.0) {
-        let base_times_d = stats::ldexp(m0 * md, e0 + ed);
-        if base_times_d.is_finite() && base_times_d > 0.0 {
-            let val = level + base_times_d;
-            if val.is_finite() && val > 0.0 {
-                return Some(val);
-            }
-        }
-    }
 
     let correction = if v > -745.0 { v.exp().ln_1p() } else { 0.0 };
     let exp_val = (m0.ln() + t * md.ln())
@@ -683,6 +680,20 @@ fn bump_pillar_cpi(
             )));
         }
 
+        // At exactly one year the shocked level is I1 + d * I0. Form
+        // it with a single rounding so an almost cancelling negative
+        // shock cannot disappear in an intermediate product or log.
+        if exact_f64_eq(t, 1.0) {
+            let bumped = d.mul_add(base_cpi, level);
+            return if bumped.is_finite() && bumped > 0.0 {
+                Ok(bumped)
+            } else {
+                Err(crate::Error::Validation(format!(
+                    "InflationCurve '{}' bumped one-year CPI must be finite and positive",
+                    curve_id
+                )))
+            };
+        }
         let h = stable_positive_log_ratio(level, base_cpi)? / t;
         if !h.is_finite() {
             return Err(crate::Error::Validation(format!(
@@ -711,7 +722,7 @@ fn bump_pillar_cpi(
             scale_positive_level_log(level, t * delta_h)
         } else {
             let v = h - log_abs_d;
-            positive_dominated_shift_level(base_cpi, level, t, d, v)
+            positive_dominated_shift_level(base_cpi, t, d, v)
         };
 
         return new_level.ok_or_else(|| {
@@ -809,6 +820,7 @@ mod tests {
     fn sample_curve() -> InflationCurve {
         let base = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
         InflationCurve::builder("US-CPI")
+            .series(cpi_series())
             .base_date(base)
             .day_count(DayCount::Act365F)
             .knots([(0.0, 300.0), (1.0, 306.0), (2.0, 312.0)])
@@ -818,12 +830,23 @@ mod tests {
             .expect("InflationCurve builder should succeed in test")
     }
 
+    fn cpi_series() -> InflationSeries {
+        InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            crate::currency::Currency::USD,
+            "first",
+        )
+    }
+
     #[test]
     fn builder_requires_all_explicit_conventions_and_origin() {
         let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
         // Missing origin or non-zero first knot rejected
         assert!(
             InflationCurve::builder("US-CPI")
+                .series(cpi_series())
                 .base_date(base)
                 .day_count(DayCount::Act365F)
                 .knots([(1.0, 306.0), (2.0, 312.0)])
@@ -835,6 +858,7 @@ mod tests {
         // Single origin knot without positive pillar rejected
         assert!(
             InflationCurve::builder("US-CPI")
+                .series(cpi_series())
                 .base_date(base)
                 .day_count(DayCount::Act365F)
                 .knots([(0.0, 300.0)])
@@ -846,6 +870,7 @@ mod tests {
         // Negative first knot rejected
         assert!(
             InflationCurve::builder("US-CPI")
+                .series(cpi_series())
                 .base_date(base)
                 .day_count(DayCount::Act365F)
                 .knots([(-0.5, 297.0), (0.0, 300.0), (1.0, 306.0)])
@@ -861,6 +886,7 @@ mod tests {
         ] {
             assert!(
                 InflationCurve::builder("US-CPI")
+                    .series(cpi_series())
                     .base_date(base)
                     .day_count(DayCount::Act365F)
                     .knots([(0.0, 300.0), (1.0, 306.0)])
@@ -873,6 +899,7 @@ mod tests {
         // Bus252 without calendar rejected
         assert!(
             InflationCurve::builder("US-CPI")
+                .series(cpi_series())
                 .base_date(base)
                 .day_count(DayCount::Bus252)
                 .knots([(0.0, 300.0), (1.0, 306.0)])
@@ -898,6 +925,7 @@ mod tests {
         // Annual growth 300 -> 306 in 1y is 2%, in 0.5y is 4.04%
         assert!((ic.inflation_rate(0.0, 1.0).unwrap() - 0.02).abs() < 1e-12);
         let half_year = InflationCurve::builder("HALF")
+            .series(cpi_series())
             .base_date(base)
             .day_count(DayCount::Act365F)
             .knots([(0.0, 300.0), (0.5, 306.0)])
@@ -910,6 +938,7 @@ mod tests {
         // Severe deflation exp(-40) survives direct CPI lookup without quote overflow,
         // while annual quote rounding to -1 errors cleanly.
         let exp_minus_40 = InflationCurve::builder("DEFL")
+            .series(cpi_series())
             .base_date(base)
             .day_count(DayCount::Act365F)
             .knots([(0.0, 1.0), (1.0, 4.248354255291589e-18)])
@@ -924,6 +953,7 @@ mod tests {
         let big = 1e300_f64;
         let next_big = 1.0000000000000002e300;
         let huge_curve = InflationCurve::builder("HUGE")
+            .series(cpi_series())
             .base_date(base)
             .day_count(DayCount::Act365F)
             .knots([(0.0, big), (1.0, next_big)])
@@ -936,9 +966,34 @@ mod tests {
     }
 
     #[test]
+    fn one_year_negative_shock_preserves_the_last_positive_residual() {
+        let curve = InflationCurve::builder("NEAR-ZERO")
+            .series(cpi_series())
+            .base_date(time::macros::date!(2025 - 01 - 01))
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 3.0), (1.0, 1.0)])
+            .interp(InterpStyle::Linear)
+            .extrapolation(ExtrapolationPolicy::Error)
+            .build()
+            .unwrap();
+        let shifted = curve
+            .apply_bump(BumpSpec {
+                mode: BumpMode::Additive,
+                units: BumpUnits::Fraction,
+                value: -0.3333333333333333,
+                bump_type: BumpType::Parallel,
+            })
+            .unwrap();
+        // Offline exact binary64 inputs: 1 - 3 * 6004799503160661 / 2^54 = 2^-54.
+        assert_eq!(shifted.cpi(1.0).unwrap(), 5.551115123125783e-17);
+        assert_eq!(shifted.base_cpi(), 3.0);
+    }
+
+    #[test]
     fn shocks_follow_gross_annual_growth_and_extreme_domain_identities() {
         let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
         let curve = InflationCurve::builder("CPI-MULT")
+            .series(cpi_series())
             .base_date(base)
             .day_count(DayCount::Act365F)
             .knots([(0.0, 300.0), (1.0, 306.0), (5.0, 331.22424096)])
@@ -950,6 +1005,7 @@ mod tests {
         // Additive +100bp gives 309 at 1y (annual gross 1.02 + 0.01 = 1.03)
         let add = curve.apply_bump(BumpSpec::parallel_bp(100.0)).unwrap();
         assert_eq!(add.id().as_str(), "CPI-MULT");
+        assert_eq!(add.get_series(), curve.get_series());
         // Five annual compounding periods, calculated offline with decimal growth factors.
         assert!((add.cpi(5.0).unwrap() - 347.78222229).abs() < 1e-11);
         assert!((add.cpi(1.0).unwrap() - 309.0).abs() < 1e-12);
@@ -963,6 +1019,7 @@ mod tests {
 
         // Exact identity preserves bit-identical source levels (even for extreme deflation)
         let defl = InflationCurve::builder("DEFL-ID")
+            .series(cpi_series())
             .base_date(base)
             .day_count(DayCount::Act365F)
             .knots([(0.0, 1.0), (1.0, 4.248354255291589e-18)])
@@ -1007,6 +1064,7 @@ mod tests {
 
         // Extreme cross-magnitude additive rescue: I0=1e300, I1=1e-300, t=1, d=1e-300 -> 1.0
         let cross = InflationCurve::builder("CROSS")
+            .series(cpi_series())
             .base_date(base)
             .day_count(DayCount::Act365F)
             .knots([(0.0, 1e300), (1.0, 1e-300)])
@@ -1026,6 +1084,7 @@ mod tests {
 
         // Extreme tiny gross multiplier k=1e-300 on I0=1, I1=1e300 -> 1.0
         let giant = InflationCurve::builder("GIANT")
+            .series(cpi_series())
             .base_date(base)
             .day_count(DayCount::Act365F)
             .knots([(0.0, 1.0), (1.0, 1e300)])

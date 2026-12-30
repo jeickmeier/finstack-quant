@@ -267,15 +267,15 @@
             {
               "bandwidth": 0,
               "disjoint_windows": 3,
-              "information_ratio": 0.102511546013,
+              "information_ratio": 0.10251154601309129,
               "kernel": "bartlett",
               "lower": null,
-              "mean": 0.00166666666667,
+              "mean": 0.0016666666666666676,
               "n_dates": 3,
               "p_value": null,
               "reference_df": null,
               "statistic": null,
-              "std_dev": 0.0162583311977,
+              "std_dev": 0.01625833119767626,
               "std_error": null,
               "unavailable": "Fewer than 16 disjoint holding windows",
               "upper": null
@@ -283,15 +283,15 @@
             {
               "bandwidth": 0,
               "disjoint_windows": 3,
-              "information_ratio": 1.99108043396,
+              "information_ratio": 1.9910804339600103,
               "kernel": "bartlett",
               "lower": null,
-              "mean": 0.0116666666667,
+              "mean": 0.011666666666666665,
               "n_dates": 3,
               "p_value": null,
               "reference_df": null,
               "statistic": null,
-              "std_dev": 0.00585946527708,
+              "std_dev": 0.005859465277082314,
               "std_error": null,
               "unavailable": "Fewer than 16 disjoint holding windows",
               "upper": null
@@ -311,8 +311,8 @@
             },
             {
               "coefficients": [
-                -0.011,
-                0.014
+                -0.010999999999999994,
+                0.013999999999999997
               ],
               "eligible": 4,
               "matched": 4,
@@ -321,7 +321,7 @@
             },
             {
               "coefficients": [
-                0.02,
+                0.019999999999999997,
                 0.005
               ],
               "eligible": 4,

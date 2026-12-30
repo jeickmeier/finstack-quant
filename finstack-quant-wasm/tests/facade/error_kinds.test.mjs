@@ -162,7 +162,15 @@ test('an issuer outside the factor model is not found', () => {
 test('nearest correlation that does not converge is a computation failure', () => {
   const matrix = [1.0, 0.95, -0.95, 0.95, 1.0, 0.95, -0.95, 0.95, 1.0];
   assert.throws(
-    () => models.correlation.nearestCorrelation(matrix, 3, 1, 1e-16),
+    () =>
+      models.correlation.nearestCorrelation(matrix, 3, {
+        tolerance: 1e-16,
+        maxIterations: 1,
+        eigenEpsilon: 1e-15,
+        eigenMaxIterations: 1000,
+        pivotTolerance: 1e-10,
+        maxDistance: 0.25,
+      }),
     kind('computation')
   );
 });

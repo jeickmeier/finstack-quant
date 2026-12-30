@@ -2787,7 +2787,9 @@ Retain explicit generic predicates, accepted exact Decimal Money thresholds,
 owner recovery restrictions and consistent exact registry admission/building.
 
 Guard immutable table state and actual exports, preserving literal column order,
-nullable missing versus present nonfinite values and exact i64 native BigInt.
+nullable missing versus present nonfinite values and exact i64 JSON tokens.
+Under the December 11 amendment, native WASM tables reject integers outside
+the JavaScript safe range. Python and Arrow preserve the full signed range.
 Suggestions remain deterministic bounded advisory hints; owned error meanings
 follow explicit classification and bounded cause rendering. Trace capacity is
 finite/fixed, truncation monotone and amounts finite diagnostic projections,

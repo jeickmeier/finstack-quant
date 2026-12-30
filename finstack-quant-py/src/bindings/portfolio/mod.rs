@@ -47,6 +47,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     let contract_validation_error = py.get_type::<crate::errors::ContractValidationError>();
     contract_validation_error.setattr("report", py.None())?;
+    contract_validation_error.setattr("code", py.None())?;
     m.add("ContractValidationError", contract_validation_error)?;
     m.add(
         "UnsupportedContractVersionError",

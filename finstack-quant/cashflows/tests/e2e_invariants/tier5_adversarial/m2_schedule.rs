@@ -287,7 +287,7 @@ fn tier5_gap07_non_monotonic_balance_date_fallbacks_and_backward_cursor_reset() 
     // `outstanding_f64_at_dates` fallback (`types.rs:704-720`) via `to_table(true)`.
     let tbl = non_mono.to_table(true).expect("to_table(true) fallback");
     let TableColumnData::Float64(ref outstanding_col) =
-        tbl.columns.last().expect("outstanding col").data
+        tbl.get_columns().last().expect("outstanding col").data
     else {
         panic!("expected Float64 outstanding column");
     };
@@ -590,9 +590,9 @@ fn tier5_gap08_validate_parts_precedence_funding_bounds_and_true_i128_overflow_r
         vec![usd_dec(one_e28), usd_dec(one_e_neg28)]
     );
     let tbl = ovf_sched.to_table(true).expect("to_table(true) succeeds");
-    assert_eq!(tbl.row_count, 2);
+    assert_eq!(tbl.get_row_count(), 2);
     let out_col = tbl
-        .columns
+        .get_columns()
         .iter()
         .find(|c| c.name == "outstanding")
         .expect("outstanding column");

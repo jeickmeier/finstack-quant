@@ -1,8 +1,8 @@
 # CORE-NUMERICS-05: Bracket search and Brent scalar root finding
 
 - Decision status: **Accepted — complete Brent/root-search package, 2026-11-07**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Source inspected; independent mathematical/expression checks and semantic reviews passed**. Production solver and consumer qualification remain pending; this record is not a correctness certification.
+- Implementation status: **Reviewed 2026-12-30**. The Brent checks pin the exact expansion sequence, work counts, callback failure order and refusal at exhausted budgets. A converged bracket alone does not certify a financial residual. [Implementation and checks](../../../../finstack-quant/core/tests/math/brent.rs).
+- Validation status at the November audit: **Source inspected; independent mathematical/expression checks and semantic reviews passed**. Production solver and consumer qualification were outside the November review; this record is not a correctness certification.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -17,9 +17,7 @@ Those choices are preserved; the common solver contract below does not reopen th
 
 ## Accepted decision: checked Brent solving and bounded search
 
-Accepted on **2026-11-07** after whole-record review. Runtime,
-caller/host reconciliation and independent numerical qualification remain pending;
-source-observed behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Retain one safeguarded derivative-free Brent method.** Keep the existing
    bracket-preserving combination of secant, inverse quadratic interpolation
@@ -241,7 +239,7 @@ Brent is the only scalar root solver in this file. Bisection is an internal bran
   not a reproduced claim that either consumer accepted an incorrect price.
 - [Goal seek](../../../../finstack-quant/statements-analytics/src/analysis/goal_seek.rs)
   has a NaN adapter and retry path as well as a final target-residual gate.
-  [Chi-squared inversion](../../../../finstack-quant/core/src/math/distributions.rs)
+  [Chi-squared inversion](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/math/distributions.rs)
   adapts a checked gamma failure to NaN and independently checks the final tail
   residual. Preserve each owner's final acceptance and legitimate objective
   transformations while replacing error-hiding adapters with fallible callbacks;
@@ -271,10 +269,5 @@ implications, not the Rust Brent implementation or an all-domain accuracy claim.
 
 Production Rust/host/model tests were located or inspected, not executed. Callback,
 search, finite-range, work/diagnostic and actual financial consumer qualification
-remain pending; agreement on this package is not runtime execution or a universal
+were outside the November review; agreement on this package is not runtime execution or a universal
 root/price accuracy certificate.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

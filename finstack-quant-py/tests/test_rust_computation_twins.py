@@ -102,7 +102,21 @@ def test_pricing_flows_negate_an_outflow_magnitude_once_and_require_every_period
 
 def test_financial_model_content_hash_matches_wasm() -> None:
     model = FinancialModelSpec.from_json(json.dumps(MODEL))
-    assert model.content_hash() == "sha256:ed75ab489d251a906928f22f537f7d163ad91518482c650c6cfd27dd243e95d7"
+    assert model.content_hash() == "sha256:5d8f9b944f73668fc8590bceef25885b8181c55c1274ca4f77b83f0f313542af"
+
+
+def test_canonical_model_identity_preserves_exact_metadata() -> None:
+    # Independent hashlib vectors over the typed document with one metadata entry.
+    model = FinancialModelSpec.from_json(json.dumps(MODEL))
+    for n, expected in [
+        (-0.0, "sha256:4aa1c3f8acee0bddfea697b2b4b21278c924345200a73707bce4c67c5f1239ad"),
+        (0, "sha256:7c73a673e5eff651cf6456b1d09402b0dd838d2fd77d2358a7c4b58522992926"),
+        (18446744073709551615, "sha256:508d4da7631ed84501858058e26d9481efc58b315e74f3a93b81a303e3e4d3ab"),
+    ]:
+        assert model.with_meta("n", n).content_hash() == expected
+    for invalid in [18446744073709551616, -9223372036854775809, {1: True, "1": False}]:
+        with pytest.raises(ValueError, match=r"invalid value|integer|duplicate"):
+            model.with_meta("n", invalid)
 
 
 def test_breach_probability_survives_from_json_with_path_data() -> None:

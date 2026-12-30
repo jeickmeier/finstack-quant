@@ -106,7 +106,7 @@ fn whiten(columns: &[Vec<f64>], n: usize) -> Result<Vec<f64>> {
             corr[i * p + j] = scaled_dot(a, b)? / n as f64;
         }
     }
-    let (values, v) = symmetric_eigen(&corr, p)
+    let (values, v) = symmetric_eigen(&corr, p, f64::EPSILON, 1000)
         .map_err(|e| Error::Computation(format!("correlation decomposition failed: {e}")))?;
     let threshold = 64. * p as f64 * f64::EPSILON * crate::max_abs(&values);
     if values.iter().any(|&s| s <= threshold) {

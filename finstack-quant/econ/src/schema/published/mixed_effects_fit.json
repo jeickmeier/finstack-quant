@@ -1,0 +1,16 @@
+{
+  "coefficients": [4.0],
+  "interactions": [],
+  "names": [],
+  "random": {
+    "competitors": [],
+    "effects": [
+      {"count": 2, "issuer": "A", "offset": -1.75, "sector": "Food", "weight": 0.875},
+      {"count": 2, "issuer": "B", "offset": 1.75, "sector": "Food", "weight": 0.875}
+    ],
+    "issuer_variance": 7.0,
+    "residual_variance": 2.0
+  },
+  "sectors": ["Food"],
+  "terms": ["intercept"]
+}

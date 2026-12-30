@@ -2,6 +2,22 @@
 
 ## Itemized changes
 
+### Core contracts across Rust, Python and WASM (breaking)
+
+- Canonical identity uses `c2`. Integer and floating-point tokens have
+  distinct identities. JSON loaders reject duplicate keys. Recompute
+  fingerprints from the original inputs when moving to this version.
+- `RoundingContext` requires version 2 and records separate input and output
+  scales. Output precision no longer determines whether an amount is zero.
+- OHLC variance requires an estimator and an annualization factor. Supply the
+  preceding close for close-to-close and Yang–Zhang estimates only.
+- CPI sources carry series identity and observation history. Credit pools
+  specify either a homogeneous population or a roster with issuer weights,
+  recovery rates and credit curves. Rate and hazard replay require evidence
+  of the original calibration.
+- The [core decision inventory](../docs/decisions/financial/README.md#methodology-records)
+  links the supported inputs, error behavior and verification limits.
+
 ### Credit: loss of a finite pool without a tranche
 
 - **New:** `expected_pool_loss(params, cap)` and `pool_loss_distribution(params)`
@@ -1589,8 +1605,14 @@ was derived outside the engine, unless it is marked as measured.
 - **Exposure profiles** fix floating-rate resets crossed on a simulated path
   from that path's forward curve, so floating swaps simulate.
   `CsaSpecBuilder.vm_rounding` sets VM rounding.
-- **`nearest_correlation`** floors eigenvalues at 1e-8, so its result factors
-  under the library's own Cholesky. SA-CCR's FX asset class is `"fx"`, as in
+- **Explanation traces** record their fixed entry budget and truncation status.
+  Calibration plan settings supply both `enabled` and `max_entries` when tracing
+  is configured. Empty budgets preserve omission and unavailable-pricing status.
+- **`nearest_correlation`** projects onto the PSD cone at zero and requires
+  explicit iteration controls, PSD tolerance and a full Frobenius distance cap.
+  Correlation validation requires a pivot tolerance. Symmetric eigendecomposition
+  takes QR controls and returns ascending signed eigenvalues.
+- SA-CCR's FX asset class is `"fx"`, as in
   SIMM and schedule IM. An empty FRTB default-risk charge is +0.0.
 - **Comps scoring metrics are explicit.** A `ScoringDimension` metric is a
   `CompanyMetrics` field, `multiple:<name>` for a computed multiple or
@@ -5456,8 +5478,8 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `models.monteCarlo.pathStatistics`) tabulates mean, deviation, extremes, quantiles and
   the share below zero per factor and time, with running lows and the share of paths that
   ever went below zero.
-- **models (breaking):** `nearest_correlation` and `cholesky_correlation` (WASM
-  `nearestCorrelation`, `choleskyCorrelation`) return the matrix as rows in both hosts, and
+- **models (breaking):** `nearest_correlation` and `cholesky_psd` (WASM
+  `nearestCorrelation`, `choleskyPsd`) return the matrix as rows in both hosts, and
   WASM matrix inputs also take rows.
 - **models:** `PathDataset::statistics(quantiles)` and `PathDataset::outcome_statistics()`
   (Python same names; WASM `models.capture.pathDatasetStatistics`, `pathOutcomeStatistics`)

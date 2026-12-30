@@ -357,7 +357,7 @@ pub fn svi_smile_table(
             js_f64(&t, "t")?,
         )
         .map_err(to_js_err)?;
-    to_js_value(&table)
+    crate::utils::to_js_table_numeric(&table)
 }
 
 /// Construct a checked raw SVI slice for one expiry.

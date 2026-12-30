@@ -1337,10 +1337,10 @@ fn tier2_schedule_untracked_vs_tracked_and_unsorted_query_errors() {
     )
     .expect("tracked");
     let empty_tbl_no = tracked.to_table(false).expect("empty table false");
-    assert_eq!(empty_tbl_no.row_count, 0);
+    assert_eq!(empty_tbl_no.get_row_count(), 0);
     assert_schedule_table_columns_exact(&empty_tbl_no, false);
     let empty_tbl_yes = tracked.to_table(true).expect("empty table true");
-    assert_eq!(empty_tbl_yes.row_count, 0);
+    assert_eq!(empty_tbl_yes.get_row_count(), 0);
     assert_schedule_table_columns_exact(&empty_tbl_yes, true);
 
     // Tracked schedule outstanding_at_dates: empty -> Ok([]), duplicates -> Ok, unsorted -> Err.

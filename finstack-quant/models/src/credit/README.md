@@ -13,7 +13,7 @@ bootstrapping from a structural fit).
 ## Position in the stack
 
 Depends on `finstack_quant_core` for `HazardCurve`, `math::random`
-(`Pcg64Rng`, `poisson_inverse_cdf`),
+(`Pcg64Rng`, `poisson_quantile`),
 `math::solver::BrentSolver`, `math::special_functions`, and `InputError`.
 Nothing here reads a `MarketContext`.
 

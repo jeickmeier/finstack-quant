@@ -38,7 +38,7 @@ use finstack_quant_core::math::solver_multi::{LevenbergMarquardtSolver, LmTermin
 use finstack_quant_core::math::special_functions::*;
 use finstack_quant_core::math::stats::*;
 use finstack_quant_core::math::summation::{NeumaierAccumulator, kahan_sum, neumaier_sum};
-use finstack_quant_core::math::{Compounding, clamp, round_half_away, z_spread_discount_factor};
+use finstack_quant_core::math::{Compounding, clamp, round_half_away};
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxQuery, SimpleFxProvider};
 use finstack_quant_core::money::{FormatOpts, Money};
 use finstack_quant_core::parallel::try_map_ordered;
@@ -729,8 +729,8 @@ fn fa3_t1_money_checked_arithmetic_rounding_formatting_and_config() -> Res {
     assert!(cv.currency() == USD && cv.amount_decimal() == Decimal::new(108_250_000, 6));
     assert!(m1.checked_neg().abs() == m1 && m1.checked_cmp(m2)? == std::cmp::Ordering::Greater);
     let mut cfg = FinstackConfig::default();
-    cfg.rounding.mode = Some(Ceil);
-    cfg.rounding.ingest_scale.set_scale(USD, 2)?;
+    cfg = cfg.with_rounding_mode(Some(Ceil)).expect("valid mode");
+    cfg = cfg.with_ingest_scale(USD, 2)?;
     assert!(Money::new_with_config(0.001, USD, &cfg)?.amount_decimal() == Decimal::new(1, 2));
     assert!(Money::new_with_config(0.001, EUR, &cfg)?.amount_decimal() == Decimal::new(1, 3));
     let (p, n) = (ms("2.5", USD), ms("-2.5", USD));
@@ -1124,20 +1124,46 @@ fn fa5_t1_realized_variance_all_five_methods_and_ols() -> Res {
     let lr = log_returns(&p3)?;
     near(lr[0], 1.0, 1e-15);
     near(lr[1], -1.0, 1e-15);
-    near(some(realized_variance(&p3, Some(1.0))?), 1.0, 1e-15);
+    near(some(realized_variance(&p3, 1.0)?), 1.0, 1e-15);
     let (o, h, l) = ([100.0], [110.51709180756477], [90.48374180359595]);
-    let r1 = |m| some(realized_variance_ohlc(&o, &h, &l, &o, Some(m), Some(1.0), None).expect("r"));
+    let r1 = |m| {
+        some(
+            realized_variance_ohlc(OhlcParams {
+                open: &o,
+                high: &h,
+                low: &l,
+                close: &o,
+                method: m,
+                annualization_factor: 1.0,
+                previous_close: None,
+            })
+            .expect("r"),
+        )
+    };
     near(r1(Parkinson), 0.014426950408889635, 1e-14);
     near(r1(GarmanKlass), 0.02, 1e-14);
     near(r1(RogersSatchell), 0.02, 1e-14);
     let px = [102.02013400267558, 98.01986733067552];
-    let r2 = |m, a| some(realized_variance_ohlc(&px, &px, &px, &px, m, a, Some(100.0)).expect("r"));
-    let yz = r2(Some(YangZhang), Some(1.0));
+    let r2 = |m, a| {
+        some(
+            realized_variance_ohlc(OhlcParams {
+                open: &px,
+                high: &px,
+                low: &px,
+                close: &px,
+                method: m,
+                annualization_factor: a,
+                previous_close: Some(100.0),
+            })
+            .expect("r"),
+        )
+    };
+    let yz = r2(YangZhang, 1.0);
     near(yz, 0.0018, 1e-14);
-    near(r2(None, None), 0.4536, 1e-12);
+    near(r2(YangZhang, 252.0), 0.4536, 1e-12);
     near(
-        r2(Some(CloseToClose), Some(1.0)),
-        some(realized_variance(&[100.0, px[0], px[1]], Some(1.0))?),
+        r2(CloseToClose, 1.0),
+        some(realized_variance(&[100.0, px[0], px[1]], 1.0)?),
         1e-15,
     );
     // Non-degenerate multi-bar OHLC with distinct open, high, low, close, and overnight gap.
@@ -1156,42 +1182,42 @@ fn fa5_t1_realized_variance_all_five_methods_and_ols() -> Res {
         0.0067223595688252515,
         0.0074514239889102,
     );
-    let pk_g = some(realized_variance_ohlc(
-        &bo,
-        &bh,
-        &bl,
-        &bc,
-        Some(Parkinson),
-        Some(1.0),
-        None,
-    )?);
-    let gk_g = some(realized_variance_ohlc(
-        &bo,
-        &bh,
-        &bl,
-        &bc,
-        Some(GarmanKlass),
-        Some(1.0),
-        None,
-    )?);
-    let rs_g = some(realized_variance_ohlc(
-        &bo,
-        &bh,
-        &bl,
-        &bc,
-        Some(RogersSatchell),
-        Some(1.0),
-        None,
-    )?);
-    let yz_g = some(realized_variance_ohlc(
-        &bo,
-        &bh,
-        &bl,
-        &bc,
-        Some(YangZhang),
-        Some(1.0),
-        Some(b_prev),
-    )?);
+    let pk_g = some(realized_variance_ohlc(OhlcParams {
+        open: &bo,
+        high: &bh,
+        low: &bl,
+        close: &bc,
+        method: Parkinson,
+        annualization_factor: 1.0,
+        previous_close: None,
+    })?);
+    let gk_g = some(realized_variance_ohlc(OhlcParams {
+        open: &bo,
+        high: &bh,
+        low: &bl,
+        close: &bc,
+        method: GarmanKlass,
+        annualization_factor: 1.0,
+        previous_close: None,
+    })?);
+    let rs_g = some(realized_variance_ohlc(OhlcParams {
+        open: &bo,
+        high: &bh,
+        low: &bl,
+        close: &bc,
+        method: RogersSatchell,
+        annualization_factor: 1.0,
+        previous_close: None,
+    })?);
+    let yz_g = some(realized_variance_ohlc(OhlcParams {
+        open: &bo,
+        high: &bh,
+        low: &bl,
+        close: &bc,
+        method: YangZhang,
+        annualization_factor: 1.0,
+        previous_close: Some(b_prev),
+    })?);
     near(pk_g, pk_ref, 1e-13);
     near(gk_g, gk_ref, 1e-13);
     near(rs_g, rs_ref, 1e-13);
@@ -1313,8 +1339,6 @@ fn fa6_t1_binomial_pmf_special_functions_and_distributions() -> Res {
     ] {
         near(erf(-x)?, -erf(x)?, 1e-15);
         near(norm_cdf(x)?, probability, 1e-14);
-        assert!(norm_cdf_unchecked(x).to_bits() == norm_cdf(x)?.to_bits());
-        assert!(norm_pdf_unchecked(x).to_bits() == norm_pdf(x)?.to_bits());
     }
     near(norm_pdf(0.0)?, 0.3989422804014327, 1e-15);
     near(norm_cdf_with_params(5.0, 5.0, 2.0)?, 0.5, 1e-15);
@@ -1337,9 +1361,9 @@ fn fa6_t1_binomial_pmf_special_functions_and_distributions() -> Res {
     );
     near(chi_squared_quantile(0.95, 2.0)?, 5.991464547107982, 1e-10);
     near(chi_squared_quantile(0.95, 1.0)?, 3.841_458_82, 1e-7);
-    assert_eq!(poisson_inverse_cdf(10.0, 0.5)?, 10);
-    assert_eq!(poisson_inverse_cdf(30.0, 0.25)?, 26);
-    assert_eq!(poisson_inverse_cdf(30.0, 0.75)?, 34);
+    assert_eq!(poisson_quantile(10.0, 0.5)?, 10);
+    assert_eq!(poisson_quantile(30.0, 0.25)?, 26);
+    assert_eq!(poisson_quantile(30.0, 0.75)?, 34);
     assert!((0.0..=1.0).contains(&sample_beta(&mut Pcg64Rng::new(7, 1), 2.0, 5.0)?));
     Ok(())
 }
@@ -1349,7 +1373,10 @@ fn fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage() -> Res {
     let a = [
         4.0, 1.0, 0.5, 0.2, 1.0, 3.0, 0.4, 0.1, 0.5, 0.4, 2.5, 0.3, 0.2, 0.1, 0.3, 2.0,
     ];
-    let (l, (vals, vecs)) = (cholesky_decomposition(&a, 4)?, symmetric_eigen(&a, 4)?);
+    let (l, (vals, vecs)) = (
+        cholesky_decomposition(&a, 4)?,
+        symmetric_eigen(&a, 4, f64::EPSILON, 1000)?,
+    );
     // NumPy LAPACK cholesky, solve and eigh. Eigenvectors are defined
     // up to column sign and eigenpairs can be returned in any order.
     let expected = [
@@ -1440,11 +1467,11 @@ fn fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage() -> Res {
     ]) {
         near(g, e, 1e-12);
     }
-    let piv = cholesky_correlation(&a, 4, 1e-12)?;
+    let piv = cholesky_psd(&a, 4, 1e-12)?;
     let z = [0.5, -1.2, 0.3, 0.8];
     let mut out = [0.0; 4];
     piv.apply(&z, &mut out)?;
-    for (&actual, value) in piv.factor_matrix().iter().zip(expected) {
+    for (&actual, value) in piv.get_factor().iter().zip(expected) {
         near(actual, value, 1e-13);
     }
     for (actual, control) in out.into_iter().zip([
@@ -1463,8 +1490,8 @@ fn fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage() -> Res {
     for (i, d) in [2.0, 2.5, 3.0, 3.5, 4.0].into_iter().enumerate() {
         a5[i * 5 + i] = d;
     }
-    let piv5 = cholesky_correlation(&a5, 5, 1e-12)?;
-    let fm5 = piv5.factor_matrix();
+    let piv5 = cholesky_psd(&a5, 5, 1e-12)?;
+    let fm5 = piv5.get_factor();
     assert!((0..5).any(|r| ((r + 1)..5).any(|c| fm5[r * 5 + c] != 0.0)));
     // Reverse-diagonal pivot order, then restore the original row and
     // column order of the independent LAPACK factor.
@@ -1514,8 +1541,8 @@ fn fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage() -> Res {
     let mut replay5 = [0.0; 5];
     piv5.apply(&z5, &mut replay5)?;
     assert_eq!(replay5.map(f64::to_bits), out5.map(f64::to_bits));
-    let rd = cholesky_correlation(&[1.0, 1.0, 0.3, 1.0, 1.0, 0.3, 0.3, 0.3, 1.0], 3, 1e-12)?;
-    let fm = rd.factor_matrix();
+    let rd = cholesky_psd(&[1.0, 1.0, 0.3, 1.0, 1.0, 0.3, 0.3, 0.3, 1.0], 3, 1e-12)?;
+    let fm = rd.get_factor();
     assert_eq!(fm.len(), 9);
     for (&actual, value) in
         fm.iter()
@@ -1524,9 +1551,14 @@ fn fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage() -> Res {
         near(actual, value, 1e-12);
     }
     let bad = [1.0, -0.55, -0.55, -0.55, 1.0, -0.55, -0.55, -0.55, 1.0];
-    let rep = nearest_correlation(&bad, 3, NearestCorrelationOpts::default())?;
-    validate_correlation_matrix(&rep, 3)?;
-    factor_correlation_matrix(&rep, 3)?;
+    let rep = nearest_correlation(
+        &bad,
+        3,
+        NearestCorrelationOpts::new(1e-12, 200, f64::EPSILON, 1000, 1e-10, 10.0)
+            .expect("valid controls"),
+    )?;
+    validate_correlation_matrix(&rep, 3, 1e-10)?;
+    factor_correlation_matrix(&rep, 3, 1e-10)?;
     near(rep[1], -0.5, 1e-6);
     let lw = ledoit_wolf_shrinkage(&[1.0, 1.0, -1.0, -1.0, 2.0, -2.0, -2.0, 2.0], 4, 2)?;
     near(lw.shrinkage, 0.9444444444444444, 1e-14);
@@ -1604,34 +1636,56 @@ fn fa6_t1_interpolators_compounding_piecewise_rounding_quadrature() -> Res {
         0.8187307530779818,
     ];
     macro_rules! it {
-        ($s:ty, $value:expr, $slope:expr) => {{
-            let m = Interpolator::<$s>::new(bx(&ks), bx(&vs), ExtrapolationPolicy::Flat)?;
+        ($s:expr, $value:expr, $slope:expr) => {{
+            let m = Interpolator::new($s, bx(&ks), bx(&vs), ExtrapolationPolicy::Flat)?;
             assert!(m.interp(1.0)?.to_bits() == vs[2].to_bits() && m.interp_prime(6.0)? == 0.0);
             near(m.interp(1.5)?, $value, 1e-12);
             near(m.interp_prime(1.5)?, $slope, 1e-13);
         }};
     }
-    it!(LinearStrategy, 0.9419528927694795, -0.03767309276568742);
-    it!(LogLinearStrategy, 0.9417645335842487, -0.03767058134336995);
     it!(
-        MonotoneConvexStrategy,
+        InterpStyle::Linear,
+        0.9419528927694795,
+        -0.03767309276568742
+    );
+    it!(
+        InterpStyle::LogLinear,
         0.9417645335842487,
         -0.03767058134336995
     );
     it!(
-        CubicHermiteStrategy,
+        InterpStyle::MonotoneConvex,
+        0.9417645335842487,
+        -0.03767058134336995
+    );
+    it!(
+        InterpStyle::CubicHermite,
         0.941717532013457,
         -0.03782989620698472
     );
     it!(
-        PiecewiseQuadraticForwardStrategy,
+        InterpStyle::PiecewiseQuadraticForward,
         0.9417645335842487,
         -0.03767058134336995
     );
-    let lin = Interpolator::<LinearStrategy>::new(bx(&ks), bx(&vs), ExtrapolationPolicy::Flat)?;
-    let ll = Interpolator::<LogLinearStrategy>::new(bx(&ks), bx(&vs), ExtrapolationPolicy::Flat)?;
-    let ch =
-        Interpolator::<CubicHermiteStrategy>::new(bx(&ks), bx(&vs), ExtrapolationPolicy::Flat)?;
+    let lin = Interpolator::new(
+        InterpStyle::Linear,
+        bx(&ks),
+        bx(&vs),
+        ExtrapolationPolicy::Flat,
+    )?;
+    let ll = Interpolator::new(
+        InterpStyle::LogLinear,
+        bx(&ks),
+        bx(&vs),
+        ExtrapolationPolicy::Flat,
+    )?;
+    let ch = Interpolator::new(
+        InterpStyle::CubicHermite,
+        bx(&ks),
+        bx(&vs),
+        ExtrapolationPolicy::Flat,
+    )?;
     near(lin.interp(1.5)?, 0.9419528927694795, 1e-14);
     assert!(
         (ch.interp(1.5)? - lin.interp(1.5)?).abs() > 2e-4
@@ -1645,11 +1699,20 @@ fn fa6_t1_interpolators_compounding_piecewise_rounding_quadrature() -> Res {
         0.9048374180359595,
         0.7408182206817179,
     ];
-    let ll_c =
-        Interpolator::<LogLinearStrategy>::new(bx(&ks), bx(&vs_c), ExtrapolationPolicy::Flat)?;
-    let mc_c =
-        Interpolator::<MonotoneConvexStrategy>::new(bx(&ks), bx(&vs_c), ExtrapolationPolicy::Flat)?;
-    let pqf_c = Interpolator::<PiecewiseQuadraticForwardStrategy>::new(
+    let ll_c = Interpolator::new(
+        InterpStyle::LogLinear,
+        bx(&ks),
+        bx(&vs_c),
+        ExtrapolationPolicy::Flat,
+    )?;
+    let mc_c = Interpolator::new(
+        InterpStyle::MonotoneConvex,
+        bx(&ks),
+        bx(&vs_c),
+        ExtrapolationPolicy::Flat,
+    )?;
+    let pqf_c = Interpolator::new(
+        InterpStyle::PiecewiseQuadraticForward,
         bx(&ks),
         bx(&vs_c),
         ExtrapolationPolicy::Flat,
@@ -1668,15 +1731,23 @@ fn fa6_t1_interpolators_compounding_piecewise_rounding_quadrature() -> Res {
     near(mc_c.interp_prime(3.5)?, -0.05424985432146646, 1e-13);
     near(pqf_c.interp_prime(3.5)?, -0.053333080133913635, 1e-13);
     // Right-tail ExtrapolationPolicy::Extend value & derivative checks at x = 6.0.
-    let lin_ext =
-        Interpolator::<LinearStrategy>::new(bx(&ks), bx(&vs), ExtrapolationPolicy::Extend)?;
-    let ll_ext =
-        Interpolator::<LogLinearStrategy>::new(bx(&ks), bx(&vs), ExtrapolationPolicy::Extend)?;
+    let lin_ext = Interpolator::new(
+        InterpStyle::Linear,
+        bx(&ks),
+        bx(&vs),
+        ExtrapolationPolicy::Extend,
+    )?;
+    let ll_ext = Interpolator::new(
+        InterpStyle::LogLinear,
+        bx(&ks),
+        bx(&vs),
+        ExtrapolationPolicy::Extend,
+    )?;
     near(lin_ext.interp(6.0)?, 0.7839355553084305, 1e-14);
     near(lin_ext.interp_prime(6.0)?, -0.03479519776955131, 1e-14);
     near(ll_ext.interp(6.0)?, 0.7866278610665535, 1e-13);
     near(ll_ext.interp_prime(6.0)?, -0.03146511444266214, 1e-13);
-    assert!(LinearStrategy::interpolate_segment((0.0, 1.0), (2.0, 5.0), 0.5)? == 2.0);
+    assert!(Interpolator::linear_segment((0.0, 1.0), (2.0, 5.0), 0.5)? == 2.0);
     use Compounding::*;
     let ann = Periodic(NonZeroU32::new(1).expect("1"));
     // Independent two-year factors at 5%, five-year factors at 3% and 4.5%.
@@ -1721,11 +1792,7 @@ fn fa6_t1_interpolators_compounding_piecewise_rounding_quadrature() -> Res {
         near(c.df_from_rate(0.05, 2.0)?, df, 1e-14);
         near(c.rate_from_df(df, 2.0)?, 0.05, 1e-13);
         near(c.df_from_rate(0.03, 5.0)?, base, 1e-13);
-        near(
-            z_spread_discount_factor(base, 5.0, 0.015, c)?,
-            spread,
-            1e-13,
-        );
+        near(c.spread_discount_factor(base, 5.0, 0.015)?, spread, 1e-13);
     }
     let pw = PiecewiseConstantCurve::new(vec![0.0, 1.0, 3.0], vec![0.2, 0.3, 0.1])?;
     assert!(pw.get_value(0.0)? == 0.2 && pw.get_value(10.0)? == 0.1);
@@ -1915,6 +1982,15 @@ fn fa7_t1_hazard_inflation_price_and_base_correlation_curves() -> Res {
     );
     assert!((hc.condition(d1)?.sp_on_date(d2)? - 0.9323171879467645).abs() <= 1e-13);
     let ib = InflationCurve::builder("CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base)
         .day_count(DayCount::Act365F);
     let inf = ib
@@ -1945,7 +2021,7 @@ fn fa7_t1_hazard_inflation_price_and_base_correlation_curves() -> Res {
         .knots([(3.0, 0.2), (7.0, 0.4), (10.0, 0.5)])
         .build()?;
     near(bc.get_correlation(5.0)?, 0.3, 1e-14);
-    assert!(bc.validate_shape().is_monotonic);
+    assert!(bc.get_shape_report().is_monotonic);
     assert!(
         bc.apply_bucket_bump(Some(&[7.0]), 0.02)?
             .get_correlation(7.0)?
@@ -2031,8 +2107,7 @@ fn fa7_t1_market_context_bump_immutability_and_ordered_composition() -> Res {
             .build()?,
     );
     let idx = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.4)
+        .homogeneous(125, 0.4)
         .index_credit_curve(Arc::clone(&hc))
         .base_correlation_curve(Arc::clone(&bc))
         .build()?;
@@ -2155,8 +2230,7 @@ fn fa7_t1_scratch_bump_lifo_hierarchy_and_context_state_serde() -> Res {
             .build()?,
     );
     let fin_idx = CreditIndexData::builder()
-        .num_constituents(25)
-        .recovery_rate(0.4)
+        .homogeneous(25, 0.4)
         .index_credit_curve(Arc::clone(&jpm_hc))
         .base_correlation_curve(Arc::clone(&cdx_bc))
         .build()?;
@@ -2370,8 +2444,8 @@ fn fa8_t1_wire_codecs_and_enum_display_fromstr_roundtrips() -> Res {
 
 #[test]
 fn fa8_t1_canonical_bytes_and_content_hash_determinism_and_pins() -> Res {
-    assert!(CANONICAL_VERSION == "c1");
-    let pin1 = "sha256:74915f5f41757ee0504d9b559beabd604bc9a4f92c87a0cbc2119db46fed727d";
+    assert!(CANONICAL_VERSION == "c2");
+    let pin1 = "sha256:592b4a40fbac33f6fb20768943454fde8df73f342eed06f63681766499f668ef";
     assert!(content_hash(&json!({"b": [3, 2, 1], "a": "value"}))? == pin1);
     let (mut m1, mut m2) = (IndexMap::new(), IndexMap::new());
     m1.insert("z", vec![3, 1, 2]);
@@ -2381,12 +2455,12 @@ fn fa8_t1_canonical_bytes_and_content_hash_determinism_and_pins() -> Res {
     assert!(to_canonical_bytes(&m1)? == to_canonical_bytes(&m2)?);
     assert!(content_hash(&m1)? == content_hash(&m2)?);
     let raw = serde_json::value::RawValue::from_string(r#"{"b":[3,2,1],"a":"value"}"#.into())?;
-    assert!(content_hash(&raw)? == pin1);
+    assert!(content_hash(&raw).is_err());
     let gv: Value =
         serde_json::from_str(include_str!("../data/canonical/market_context_state.json"))?;
     assert!(
         content_hash(&gv)?
-            == "sha256:2ca35c29dd198cd3897eee2f2e53090409a9466aba056d2fc1c0d949bc274192"
+            == "sha256:c88c17a1fb54f90b6259d6d7970fe48261aaa741041c1277580b6da54ab04aa1"
     );
     Ok(())
 }

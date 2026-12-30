@@ -462,14 +462,14 @@ fn the_report_round_trips_and_gives_tables() {
 
     let names = |table: &finstack_quant_core::table::TableEnvelope| {
         table
-            .columns
+            .get_columns()
             .iter()
             .map(|column| column.name.clone())
             .collect::<Vec<_>>()
     };
-    let items = report.to_items_table();
+    let items = report.to_items_table().expect("valid table");
     items.validate().expect("items table");
-    assert_eq!(items.row_count, 48);
+    assert_eq!(items.get_row_count(), 48);
     assert_eq!(
         names(&items),
         [
@@ -485,9 +485,9 @@ fn the_report_round_trips_and_gives_tables() {
             "blocks"
         ]
     );
-    let metrics = report.to_metrics_table();
+    let metrics = report.to_metrics_table().expect("valid table");
     metrics.validate().expect("metrics table");
-    assert_eq!(metrics.row_count, report.metrics.len());
+    assert_eq!(metrics.get_row_count(), report.metrics.len());
     assert_eq!(
         names(&metrics),
         ["metric", "name", "status", "missing", "needs", "no_data"]
@@ -495,9 +495,9 @@ fn the_report_round_trips_and_gives_tables() {
     let unmapped = report.to_unmapped_table().expect("unmapped table");
     unmapped.validate().expect("unmapped table");
     assert_eq!(names(&unmapped), ["node", "section", "label", "row"]);
-    assert_eq!(unmapped.row_count, 1);
-    let findings = report.to_findings_table();
+    assert_eq!(unmapped.get_row_count(), 1);
+    let findings = report.to_findings_table().expect("valid table");
     findings.validate().expect("findings table");
     assert_eq!(names(&findings), ["code", "item", "rows", "message"]);
-    assert_eq!(findings.row_count, 0);
+    assert_eq!(findings.get_row_count(), 0);
 }

@@ -199,9 +199,7 @@ impl SaCcrEngine {
             pre_cap_ead,
             unmargined_cap,
             is_capped,
-            meta: finstack_quant_core::config::results_meta(
-                &finstack_quant_core::config::FinstackConfig::default(),
-            ),
+            meta: finstack_quant_core::config::results_meta(),
         })
     }
 

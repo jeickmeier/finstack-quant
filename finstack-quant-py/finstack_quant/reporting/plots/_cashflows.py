@@ -534,9 +534,17 @@ class InstrumentCashflowEnvelopePlots(_ObjectPlots):
         >>> bond = InflationLinkedBond.example().to_builder().deflation_protection("none").build()
         >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", day, 0.04, "act_365f"))
         >>> curve = InflationCurve(
-        ...     "US-CPI", day, [(0, 100), (12, 130)], day_count="act_365f", interp="linear", extrapolation="extend"
+        ...     "US-CPI",
+        ...     day,
+        ...     [(0, 100), (12, 130)],
+        ...     series=bond.inflation_series,
+        ...     day_count="act_365f",
+        ...     interp="linear",
+        ...     extrapolation="extend",
         ... )
-        >>> index = InflationIndex("US-CPI", [InflationObservation("2023-08-01", 99.8, "2023-09-15")], "USD", day)
+        >>> index = InflationIndex(
+        ...     "US-CPI", [InflationObservation("2023-08-01", 99.8, "2023-09-15")], bond.inflation_series, day
+        ... )
         >>> months = [date(y, m, 1) for y in range(2023, 2035) for m in range(1, 13)]
         >>> releases = [
         ...     InflationExpectedRelease(d, date(d.year + (d.month == 12), d.month % 12 + 1, 15), day) for d in months

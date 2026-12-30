@@ -1,8 +1,8 @@
 # CORE-NUMERICS-01: Rate conversion and periodic z-spread application
 
 - Decision status: **Accepted — complete compounding/conversion/spread package, 2026-11-07**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Evidence inspected; independent 800-digit formula/boundary references and semantic reviews passed; production qualification pending**. Known factors, zero/limiting distinctions, tiny-rate/shift and subnormal/range counterexamples, exact FMA boundary and strict text examples were checked independently. Linked Rust/host tests were located or inspected, not run; reference arithmetic does not certify current implementation or a domain-wide accuracy bound.
+- Implementation status: **Reviewed 2026-12-30**. Periodic Z-spreads require a nonzero frequency. Products quoting other bases dispatch through their explicit compounding convention. [Implementation and checks](../../../../finstack-quant/core/src/math/compounding.rs).
+- Validation status at the November audit: **Evidence inspected; independent 800-digit formula/boundary references and semantic reviews passed**. Known factors, zero/limiting distinctions, tiny-rate/shift and subnormal/range counterexamples, exact FMA boundary and strict text examples were checked independently. Linked Rust/host tests were located or inspected, not run; reference arithmetic does not certify current implementation or a domain-wide accuracy bound.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -24,9 +24,7 @@ owns rate/bp units. This package does not reopen those accepted decisions.
 
 ## Accepted decision: explicit compounding, conversion and periodic spreads
 
-Accepted on **2026-11-07** after whole-record review. Runtime, caller and host
-reconciliation and independent numerical qualification remain pending;
-source-observed behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Keep three explicit quote conventions without a universal default.**
    Retain Continuous, Simple and Periodic(NonZeroU32), plus the existing 2/4/12
@@ -251,7 +249,7 @@ All three conversions are implemented. Applying a continuously compounded additi
 - [Bond zero-spread discounting](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/spread_price.rs),
   [loan quote discounting](../../../../finstack-quant/valuations/fixed-income/src/loan_quotes.rs),
   [bond OAS discounting](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/discount.rs),
-  [tree OAS restatement](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator.rs)
+  [tree OAS restatement](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator.rs)
   and [inflation-linked quote conversion](../../../../finstack-quant/valuations/fixed-income/src/inflation_linked_bond/types.rs)
   locate typed-frequency, context, fallback and Result propagation work. The
   finite-horizon bond helper recomputes day count with default context; ILB
@@ -263,11 +261,11 @@ All three conversions are implemented. Applying a continuously compounded additi
   [Python rate-binding constructor](../../../../finstack-quant-py/src/bindings/scenarios/operation_spec/rate_binding.rs)
   and [WASM scenario literals](../../../../finstack-quant-wasm/src/api/scenarios/kinds.rs)
   locate existing host state/default paths; a second core enum class is unnecessary.
-- [CS01 zero-spread inversion](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01_z_spread.rs)
+- [CS01 zero-spread inversion](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/core/src/metrics/sensitivities/cs01_z_spread.rs)
   maps every pricing error to a 1e12 objective sentinel, losing error categories
   and potentially distorting bracketing. A final repricing/residual check exists;
   this observation is not a demonstrated wrongly accepted PV.
-- [Public OAS quote restrictions](../../../../finstack-quant/valuations/core/src/instruments/pricing_overrides.rs)
+- [Public OAS quote restrictions](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/core/src/instruments/pricing_overrides.rs)
   admit continuous/semiannual bases only. Simple's finite-tenor distinction is a
   generic helper/caller boundary, not a demonstrated supported Simple-OAS misprice.
 - [Centralized Python error mapping](../../../../finstack-quant-py/src/errors.rs)
@@ -298,8 +296,3 @@ Independent primitive/math and caller/host reviews found no material inconsisten
 Production Rust/host/model tests were inspected or located, not executed. Numerical
 boundary cases and caller integration require separate qualification; acceptance
 of this record establishes definitions and result/error contracts only.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

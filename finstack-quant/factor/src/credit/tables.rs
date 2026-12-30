@@ -251,7 +251,7 @@ mod tests {
         };
         let table = snapshot.to_table().expect("bucket table");
         assert_eq!(
-            table.columns,
+            table.get_columns(),
             vec![
                 date_column("date", date, 2),
                 TableColumn::new(
@@ -294,10 +294,10 @@ mod tests {
             ]),
         };
         let level = deltas.to_level_table().expect("empty level table");
-        assert_eq!(level.row_count, 0);
+        assert_eq!(level.get_row_count(), 0);
         assert_eq!(
             level
-                .columns
+                .get_columns()
                 .iter()
                 .map(|column| column.name.as_str())
                 .collect::<Vec<_>>(),
@@ -312,7 +312,7 @@ mod tests {
         );
         let adder = deltas.to_adder_table().expect("adder table");
         assert_eq!(
-            adder.columns,
+            adder.get_columns(),
             vec![
                 date_column("from_date", from, 2),
                 date_column("to_date", to, 2),

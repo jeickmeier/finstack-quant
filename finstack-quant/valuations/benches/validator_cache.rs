@@ -26,9 +26,9 @@ fn bench_validator_cache(c: &mut Criterion) {
                 let validator = cache
                     .build_validator(black_box(&schema))
                     .expect("compile bond");
-                cache.collect_failures(&validator, &schema, black_box(bond))
+                validator.is_valid(black_box(bond))
             },
-            |failures| assert!(failures.is_empty(), "{failures:?}"),
+            |valid| assert!(*valid),
         );
     });
     c.bench_function("validator_cache/warm_lookup_and_validate", |b| {
@@ -36,7 +36,7 @@ fn bench_validator_cache(c: &mut Criterion) {
         support::bench(
             b,
             || validate(black_box(selector), black_box(bond)).expect("validate bond"),
-            |failures| assert!(failures.is_empty(), "{failures:?}"),
+            |failures| assert!(!failures.has_errors(), "{failures:?}"),
         );
     });
 }

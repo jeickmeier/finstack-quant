@@ -1,8 +1,8 @@
 # CORE-CONVENTIONS-007: Calendar tenor arithmetic and approximate frequency conversions
 
 - Decision status: **Accepted — complete tenor/date-arithmetic package, 2026-11-07**.
-- Implementation status: **Partly reconciled 2026-11-09** (#2 limits, #6 tenor bridge, #7 approximations, #8 nominal ratio, #10 epoch inverse, #11 WASM domain; #4 completed months and #5 roll rule on 2026-11-09 for core and hosts); #9 removals and the structured-credit month consumers remain, scoped to `dates/{date_extensions,tenor,mod}.rs`.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent calendar/rational-arithmetic examples passed; production Rust/host tests were not executed for this review.
+- November implementation checkpoint: **Partly reconciled 2026-11-09** (#2 limits, #6 tenor bridge, #7 approximations, #8 nominal ratio, #10 epoch inverse, #11 WASM domain; #4 completed months and #5 roll rule on 2026-11-09 for core and hosts); #9 removals and the structured-credit month consumers remain, scoped to `dates/{date_extensions,tenor,mod}.rs`.
+- Validation status at the November review: **Evidence inspected/located**. Documentation and independent calendar/rational-arithmetic examples passed; production Rust/host tests were not executed for this review.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -13,8 +13,7 @@ The API separates calendar arithmetic from approximate tenor-to-time conversions
 
 Accepted on **2026-11-07** after whole-record review. This complete package covers tenor identity and
 admission, exact date arithmetic, completed months, rolling/contextual clocks,
-approximations, frequency boundaries and epoch conversion. Runtime reconciliation
-and independent qualification remain open. The observed implementation remains separate below.
+approximations, frequency boundaries and epoch conversion. The observed implementation remains separate below.
 
 1. **Keep a positive integer calendar tenor and preserve its unit.**
    Retain one count plus `D`, `W`, `M` or `Y`; this is neither a business-day
@@ -167,8 +166,7 @@ and independent qualification remain open. The observed implementation remains s
     seasoning, fiscal/LTM or statement formulas. Update canonical signatures,
     schemas/state validation, host declarations, parity ledger and examples
     together; remove obsolete inference paths rather than compatibility
-    wrappers. The [existing follow-ups](../FOLLOW_UPS.md#core-conventions)
-    own implementation and independent numerical/date qualification.
+    wrappers.
 
 ## Boundary examples for the accepted package
 
@@ -219,8 +217,3 @@ Actual date/day-count conversion and approximate conversion are both supported. 
 [Tenor](../../../../finstack-quant/core/src/dates/tenor.rs), [date extension](../../../../finstack-quant/core/src/dates/date_extensions.rs), [date constants/epoch](../../../../finstack-quant/core/src/dates/mod.rs). Inline tests `test_from_years_prefers_months_and_handles_invalid_values`, `test_to_days_approx`, `test_add_to_date_end_of_month`, `test_from_payments_per_year_validation` and `test_months_until` provide boundary/formula examples. [ISO 8601](../../../REFERENCES.md#iso-8601) supports date representation, not the chosen financial approximation factors.
 
 No accuracy bound for these approximations is established in the inspected evidence.
-
-## Follow-up tracking
-
-Implementation reconciliation and independent qualification are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

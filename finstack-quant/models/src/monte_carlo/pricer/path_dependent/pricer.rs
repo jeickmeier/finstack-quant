@@ -132,7 +132,7 @@ impl PathDependentPricer {
                 "Sobol discount_factor must be finite and positive".into(),
             ));
         }
-        let sobol_dimension = time_grid.num_steps();
+        let sobol_dimension = time_grid.get_num_steps();
         self.config
             .check_sobol_dimension(sobol_dimension, process.num_factors())?;
         let disc = ExactGbm::new();
@@ -235,7 +235,7 @@ impl PathDependentPricer {
         let estimate = MoneyEstimate::from_sobol(
             finstack_quant_core::money::Money::from_model_value(mean, currency)?,
             profile,
-            grid.times().to_vec(),
+            grid.get_times().to_vec(),
             spread,
         )?;
         engine.finish_result(estimate, recorder)

@@ -6,7 +6,6 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::solver::BrentSolver;
-use finstack_quant_core::math::z_spread_discount_factor;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::pricer::ModelKey;
 
@@ -112,7 +111,7 @@ pub fn price_from_oas(
 /// The discounting mechanics are identical to [`price_from_z_spread`]: the
 /// periodically-compounded zero rate is derived from the bond's discount
 /// curve and each flow is re-discounted at `rate + dm` (see
-/// `z_spread_discount_factor`). This is therefore a **curve DM** — a spread
+/// `Compounding::spread_discount_factor`). This is therefore a **curve DM** — a spread
 /// over the bond's *discount* curve. If the discount curve differs from the
 /// projection index curve, the solved DM includes that discount/projection
 /// basis.
@@ -313,6 +312,11 @@ impl BondZSpreadPricingKernel {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Self> {
+        if bond.quote_compounding == finstack_quant_core::math::Compounding::Simple {
+            return Err(finstack_quant_core::Error::Validation(
+                "bond Z-spread requires continuous or periodic quote compounding".into(),
+            ));
+        }
         let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
         let flows = quote_ctx.entitled_flows(bond, curves, as_of)?;
         let quote_date = quote_ctx.quote_date;
@@ -327,14 +331,12 @@ impl BondZSpreadPricingKernel {
             None => flows,
         };
         let disc = curves.get_discount(&bond.discount_curve_id)?;
-        let day_count = disc.day_count();
         let cached_flows = spread_flows
             .iter()
             .filter(|(date, _)| *date > quote_date)
             .map(
                 |(date, amount)| -> finstack_quant_core::Result<(f64, f64, f64)> {
-                    let t =
-                        day_count.year_fraction(quote_date, *date, DayCountContext::default())?;
+                    let t = disc.time_between_dates(quote_date, *date)?;
                     let df_base = disc.df_between_dates(quote_date, *date)?;
                     Ok((t, df_base, amount.amount()))
                 },
@@ -351,7 +353,7 @@ impl BondZSpreadPricingKernel {
     pub(crate) fn price(&self, z: f64) -> finstack_quant_core::Result<f64> {
         let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
         for (t, df_base, amount) in &self.cached_flows {
-            let df_z = z_spread_discount_factor(*df_base, *t, z, self.compounding)?;
+            let df_z = self.compounding.spread_discount_factor(*df_base, *t, z)?;
             pv.add(*amount * df_z)?;
         }
         pv.get_total()

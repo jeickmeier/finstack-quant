@@ -58,7 +58,11 @@ fn fixed_bond_schedule() -> CashFlowSchedule {
 }
 
 fn column_names(table: &TableEnvelope) -> Vec<&str> {
-    table.columns.iter().map(|c| c.name.as_str()).collect()
+    table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect()
 }
 
 fn floats<'a>(table: &'a TableEnvelope, name: &str) -> &'a [f64] {
@@ -95,10 +99,10 @@ fn to_table_exports_every_flow_with_typed_columns() {
     let table = schedule.to_table(false).expect("table");
 
     assert_eq!(column_names(&table), BASE_COLUMNS);
-    assert_eq!(table.row_count, 4);
-    assert_eq!(table.row_count, flows.len());
-    assert!(table.columns.iter().all(|c| c.len() == flows.len()));
-    assert!(table.metadata.is_empty());
+    assert_eq!(table.get_row_count(), 4);
+    assert_eq!(table.get_row_count(), flows.len());
+    assert!(table.get_columns().iter().all(|c| c.len() == flows.len()));
+    assert!(table.get_metadata().is_empty());
 
     let TableColumnData::Date(dates) = &table.column("date").expect("date").data else {
         panic!("date column must be Date");
@@ -180,7 +184,7 @@ fn to_table_with_outstanding_appends_replayed_balances() {
     let mut expected_names = BASE_COLUMNS.to_vec();
     expected_names.push("outstanding");
     assert_eq!(column_names(&table), expected_names);
-    assert_eq!(table.row_count, flows.len());
+    assert_eq!(table.get_row_count(), flows.len());
 
     let dates: Vec<Date> = flows.iter().map(|f| f.get_date()).collect();
     let expected: Vec<f64> = schedule
@@ -219,7 +223,7 @@ fn to_table_with_outstanding_rejects_untracked_collections() {
     .expect("untracked schedule");
 
     assert_eq!(
-        untracked.to_table(false).expect("table").row_count,
+        untracked.to_table(false).expect("table").get_row_count(),
         coupon_rows.len()
     );
     assert!(untracked.to_table(true).is_err());
@@ -314,7 +318,7 @@ fn calendar_year_ladder_table_buckets_flows_by_year() {
         column_names(&table),
         ["year", "currency", "principal_cash", "other_cash"]
     );
-    assert_eq!(table.row_count, rows.len());
+    assert_eq!(table.get_row_count(), rows.len());
     let TableColumnData::Int64(years) = &table.column("year").expect("year").data else {
         panic!("year column must be Int64");
     };

@@ -55,7 +55,7 @@ impl SwaptionCapture {
         };
         let legs = estimators * split.multiplicity;
         let names = factors();
-        request.storage_bytes(legs, grid.num_steps(), names.len(), false)?;
+        request.storage_bytes(legs, grid.get_num_steps(), names.len(), false)?;
         let mut recorder = PathRecorder::new(
             request,
             legs,
@@ -89,7 +89,7 @@ impl SwaptionCapture {
             use_parallel: false,
             antithetic: config.antithetic,
             chunk_size: 1,
-            num_steps: grid.num_steps(),
+            num_steps: grid.get_num_steps(),
         });
         Ok(Some(Self {
             recorder,
@@ -152,7 +152,7 @@ impl SwaptionCapture {
         grid: &TimeGrid,
         values: &[f64],
         scale: f64,
-        settlement: impl Fn(usize) -> Settlement,
+        settlement: impl Fn(usize) -> Result<Settlement>,
         states: impl Fn(usize, &mut CapturedPath, usize),
         mut alternatives: impl FnMut(usize, usize, Option<&[f64]>) -> Result<(Option<f64>, Option<f64>)>,
     ) {
@@ -184,7 +184,20 @@ impl SwaptionCapture {
                 amount,
                 exercise: terminal_exercise,
                 cash,
-            } = settlement(physical);
+            } = match settlement(physical) {
+                Ok(settlement) => settlement,
+                Err(error) => {
+                    self.recorder.fail(error.to_string());
+                    break;
+                }
+            };
+            let last_time = match grid.get_time(last) {
+                Ok(time) => time,
+                Err(error) => {
+                    self.recorder.fail(error.to_string());
+                    break;
+                }
+            };
             let start = self.policies.partition_point(|p| p.step > last);
             let reachable = &self.policies[start..];
             let event_count = if request.events {
@@ -207,8 +220,7 @@ impl SwaptionCapture {
             }
             path.settlement = Some(amount);
             if amount > 0.0 {
-                path.outcomes
-                    .insert("exercise_time".into(), grid.time(last));
+                path.outcomes.insert("exercise_time".into(), last_time);
                 if request.cashflows
                     && let Some((date, discount)) = cash
                 {
@@ -221,8 +233,8 @@ impl SwaptionCapture {
                     };
                     path.cashflows.push(CapturedCashflow {
                         step: last,
-                        time: grid.time(last),
-                        payment_time: Some(grid.time(last)),
+                        time: last_time,
+                        payment_time: Some(last_time),
                         payment_date: Some(date),
                         discount_factor: Some(discount),
                         amount: payment,
@@ -235,6 +247,13 @@ impl SwaptionCapture {
                 // regressions supply the alternative values at visited dates.
                 for policy in reachable.iter().rev() {
                     let step = policy.step;
+                    let time = match grid.get_time(step) {
+                        Ok(time) => time,
+                        Err(error) => {
+                            self.recorder.fail(error.to_string());
+                            break 'paths;
+                        }
+                    };
                     let (exercise, continuation) =
                         match alternatives(physical, step, policy.coefficients.as_deref()) {
                             Ok(values) => values,
@@ -252,7 +271,7 @@ impl SwaptionCapture {
                     };
                     path.events.push(PricingEvent {
                         step,
-                        time: grid.time(step),
+                        time,
                         kind: kind.into(),
                         value: if step == last {
                             Some(amount)
@@ -266,7 +285,7 @@ impl SwaptionCapture {
                 if path.events.last().is_none_or(|event| event.step != last) {
                     path.events.push(PricingEvent {
                         step: last,
-                        time: grid.time(last),
+                        time: last_time,
                         kind: if amount > 0.0 { "exercise" } else { "expire" }.into(),
                         value: Some(amount),
                         exercise: Some(terminal_exercise),
@@ -277,7 +296,7 @@ impl SwaptionCapture {
             if request.states {
                 states(physical, &mut path, last);
             } else if request.payoffs {
-                path.times.extend_from_slice(&grid.times()[..=last]);
+                path.times.extend_from_slice(&grid.get_times()[..=last]);
             }
             if request.payoffs {
                 path.payoffs.resize(last + 1, None);

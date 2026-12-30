@@ -541,11 +541,11 @@ impl BermudanSwaptionPricer {
         // and delayed-coupon adjustments once per exercise date instead of on
         // every simulated path.
         let mut prepared_exercises = Vec::with_capacity(exercise_indices.len());
-        let mut step_to_slot = vec![None; time_grid.num_steps() + 1];
+        let mut step_to_slot = vec![None; time_grid.get_num_steps() + 1];
         for (slot, (&step, cashflows)) in
             exercise_indices.iter().zip(&exercise_cashflows).enumerate()
         {
-            let t = time_grid.time(step);
+            let t = time_grid.get_time(step)?;
             prepared_exercises.push(cashflows.prepare_affine(t, hw_params, &forward)?);
             step_to_slot[step] = Some(slot);
         }
@@ -1019,7 +1019,7 @@ mod lsmc_diagnostics_tests {
         let (grid, indices) = config.lsmc_grid(&times, 5.0).expect("default grid");
         assert_eq!(config.mc_base_steps, None);
         assert_eq!(
-            grid.times(),
+            grid.get_times(),
             &[0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
         );
         assert_eq!(indices, [1, 2, 3, 4, 5, 6, 7, 8]);
@@ -1035,12 +1035,12 @@ mod lsmc_diagnostics_tests {
             };
             let (grid, indices) = config.lsmc_grid(&times, 5.0).expect("uniform base grid");
             // 2.5 years is already a uniform node; the seven other events split intervals.
-            assert_eq!(grid.num_steps(), base_steps + 7);
-            assert_eq!(grid.time(0), 0.0);
-            assert_eq!(grid.time(grid.num_steps()), 5.0);
-            assert!(grid.times().windows(2).all(|pair| pair[0] < pair[1]));
+            assert_eq!(grid.get_num_steps(), base_steps + 7);
+            assert_eq!(grid.get_time(0).unwrap(), 0.0);
+            assert_eq!(grid.get_time(grid.get_num_steps()).unwrap(), 5.0);
+            assert!(grid.get_times().windows(2).all(|pair| pair[0] < pair[1]));
             for (&event, &index) in times.iter().zip(&indices) {
-                assert_eq!(grid.time(index), event);
+                assert_eq!(grid.get_time(index).unwrap(), event);
             }
             let changed_minimum = BermudanSwaptionPricerConfig {
                 mc: Hw1fMcConfig {
@@ -1052,7 +1052,7 @@ mod lsmc_diagnostics_tests {
             let (same_grid, same_indices) = changed_minimum
                 .lsmc_grid(&times, 5.0)
                 .expect("base steps own grid density");
-            assert_eq!(grid.times(), same_grid.times());
+            assert_eq!(grid.get_times(), same_grid.get_times());
             assert_eq!(indices, same_indices);
         }
     }

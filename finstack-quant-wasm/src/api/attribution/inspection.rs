@@ -34,10 +34,10 @@ pub fn pnl_attribution_explain(
 ///
 /// Free-function twin of Python `PnlAttribution.pct_of_total` (Rust
 /// `PnlAttribution::pct_of_total`): `amount / total_pnl × 100`, with the
-/// zero test on `total_pnl` taken from the run's rounding context.
+/// denominator checked against exact monetary zero.
 /// @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
 /// @param amount - P&L amount in `total_pnl` currency units, normally one factor field (`carry`, `rates_curves_pnl`, `residual`, ...) or `total_pnl` itself.
-/// @returns Signed percentage points (`25` = 25% of total P&L), or `undefined` when `total_pnl` is effectively zero and the share is undefined.
+/// @returns Signed percentage points (`25` = 25% of total P&L), or `undefined` when `total_pnl` is exactly zero and the share is undefined.
 /// @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if `amount` is not a number.
 #[wasm_bindgen(js_name = pnlAttributionPctOfTotal)]
 pub fn pnl_attribution_pct_of_total(
@@ -54,7 +54,7 @@ pub fn pnl_attribution_pct_of_total(
 /// `PnlAttribution::pct_of_total_by_bucket`). Lists the eleven factor buckets and
 /// `residual`, so a report reads the buckets from Rust instead of naming them.
 /// @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
-/// @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the `total_pnl` currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is effectively zero.
+/// @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the `total_pnl` currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is exactly zero.
 /// @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`.
 #[wasm_bindgen(js_name = pnlAttributionPctOfTotalByBucket, unchecked_return_type = "PnlBucketShare[]")]
 pub fn pnl_attribution_pct_of_total_by_bucket(

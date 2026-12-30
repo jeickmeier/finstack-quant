@@ -233,10 +233,11 @@ fn try_new_returns_error_for_negative_infinity() {
 #[test]
 fn try_new_with_config_succeeds_for_finite_values() {
     let mut cfg = FinstackConfig::default();
-    cfg.rounding.mode = Some(RoundingMode::Bankers);
-    cfg.rounding
-        .ingest_scale
-        .set_scale(Currency::USD, 3)
+    cfg = cfg
+        .with_rounding_mode(Some(RoundingMode::Bankers))
+        .expect("valid mode");
+    cfg = cfg
+        .with_ingest_scale(Currency::USD, 3)
         .expect("valid decimal scale");
     let m = Money::new_with_config(1.2345, Currency::USD, &cfg).expect("Finite should succeed");
     assert!((m.amount() - 1.234).abs() < 1e-9);
@@ -251,10 +252,11 @@ fn try_new_preserves_internal_precision_by_default() {
 #[test]
 fn try_new_with_config_honors_ingest_scale_override() {
     let mut cfg = FinstackConfig::default();
-    cfg.rounding.mode = Some(RoundingMode::Bankers);
-    cfg.rounding
-        .ingest_scale
-        .set_scale(Currency::USD, 2)
+    cfg = cfg
+        .with_rounding_mode(Some(RoundingMode::Bankers))
+        .expect("valid mode");
+    cfg = cfg
+        .with_ingest_scale(Currency::USD, 2)
         .expect("valid decimal scale");
     let m = Money::new_with_config(10.999, Currency::USD, &cfg).expect("Finite should succeed");
     assert!((m.amount() - 11.00).abs() < 1e-12);
@@ -275,16 +277,15 @@ fn configured_ingest_requires_an_override_and_an_explicit_mode() {
             .to_string(),
         "0.001"
     );
-    cfg.rounding
-        .ingest_scale
-        .set_scale(Currency::USD, 2)
-        .expect("valid decimal scale");
-    // An override without a mode is incomplete, never Bankers by default.
     assert!(matches!(
-        Money::new_with_config(0.001, Currency::USD, &cfg),
+        cfg.with_ingest_scale(Currency::USD, 2),
         Err(Error::Validation(_))
     ));
-    cfg.rounding.mode = Some(RoundingMode::Bankers);
+    cfg = cfg
+        .with_rounding_mode(Some(RoundingMode::Bankers))
+        .unwrap()
+        .with_ingest_scale(Currency::USD, 2)
+        .unwrap();
     // Admission precedes rounding: configuration cannot rescue an
     // unrepresentable float.
     assert!(Money::new_with_config(1e-29, Currency::USD, &cfg).is_err());

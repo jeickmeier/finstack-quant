@@ -2,20 +2,22 @@
 
 Decision status: **All 22 detailed records CORE-MARKET-01 through CORE-MARKET-22 Accepted; none remain Draft.** Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
+The [register](../FOLLOW_UPS.md#core-market-data) has no open core market
+items. Scenario execution and reporting after hierarchy
+selection are tracked under [scenarios](../FOLLOW_UPS.md#scenarios).
+
 [CORE-MARKET-01's complete discount-evaluation package](discount-evaluation.md#accepted-decision-explicit-discount-sources-and-checked-rate-extraction)
 was accepted on **2026-11-08**, covering explicit source choices, signed factor
 domains, strict state, negative-rate admission and checked zero/interval/local
 rate extraction. Its independent expression examples were executed separately;
-they do not qualify the production implementation. Runtime/caller/host
-reconciliation and independent qualification remain pending.
+they do not qualify the production implementation.
 
 [CORE-MARKET-02's revised factor package](forward-projection.md#accepted-decision-explicit-index-projection-factors-and-contractual-rates)
 was accepted on **2026-11-08**: one positive projection-factor source using
 accepted01's numerical foundation, authoritative index/source association and
 resolved index-period growth divided by contractual index accrual. It removes
 seed means, reset-grid chaining, convention inference and lossy discount
-resampling. Calibration, term/overnight projection, model baselines and risk
-adapters require reconciliation and independent qualification.
+resampling.
 
 [CORE-MARKET-03's complete shock/conditioning package](rate-shocks.md#accepted-decision-explicit-zero-rate-shocks-and-dated-conditioning)
 was accepted on **2026-11-08**: additive continuous-zero parameter shocks for
@@ -23,24 +25,21 @@ both factor roles, explicit units and exact-width bucket geometry, one retained
 complete evaluator, and dated frozen-source conditioning on the original clock.
 It distinguishes direct risk from quote recalibration, first-order sensitivity
 additivity from finite bumped PV changes, and newly constructed dated views
-from old-view relative-factor queries. Runtime/caller/host reconciliation and
-independent qualification remain pending.
+from old-view relative-factor queries.
 
 [CORE-MARKET-04's complete intensity/probability package](hazard-survival.md#accepted-decision-explicit-intensity-sources-and-local-probability-evaluation)
 was accepted on **2026-11-08**: strict positive ending knots and nonnegative
 intensities, explicit source clock/context, fixed last-intensity tail, direct
 local survival/PD integration, no generic cap/origin repair, and underflow-safe
 original-clock dated conditioning. Probability endpoint rounding, finite-J
-range, recovery metadata and observed credit events remain distinct. Runtime/
-caller/host reconciliation and independent qualification remain pending.
+range, recovery metadata and observed credit events remain distinct.
 
 [CORE-MARKET-05's complete quote/risk/recovery package](hazard-quotes-and-risk.md#accepted-decision-explicit-cds-observations-hazard-risk-and-recovery)
 was accepted on **2026-11-08**: remove ambiguous core quote/triangle views,
 use existing observations and full CDS pricing, distinguish direct intensity
 hazard01 from quote-recalibrated CS01, require exact targets with explicit
 parameter-bucket/tail behavior, and separate frozen-intensity recovery changes
-from quote-preserving recovery recalibration. Runtime/caller/host reconciliation
-and independent qualification remain pending.
+from quote-preserving recovery recalibration.
 
 [CORE-MARKET-06's complete construction/replay package](calibration-provenance.md#accepted-decision-lossless-construction-records-and-request-time-replay-qualification)
 was accepted on **2026-11-08**: immutable lossless effective construction records,
@@ -48,23 +47,20 @@ calibration-owned payload semantics, atomic quote bindings, explicit dependency/
 output state and request-time source/target replay qualification. Historical
 presence is not current-fit authority; ordinary replay returns the accepted
 recalibrated source without default reconstruction or discrepancy overlays.
-Runtime/caller/host reconciliation and independent qualification remain pending.
 
 [CORE-MARKET-07's complete NS/NSS package](parametric-discount.md#accepted-decision-validated-nsnss-sources-and-analytic-factor-queries)
 was accepted on **2026-11-08**: immutable validated model parameters with equal
 horizons admitted, one checked analytic factor evaluator, explicit source clock
 and pre-origin Error domain, stable coefficient-aware kernels, analytic trait
 dispatch and retained-model dated conditioning/overlays. Calibration assumptions
-remain separately owned; runtime/caller/host reconciliation and independent
-qualification remain pending.
+remain separately owned.
 
 [CORE-MARKET-08's complete quoted-level package](price-curves.md#accepted-decision-explicit-level-pillars-and-parameter-shocks)
 was accepted on **2026-11-08**: explicit Price/VolIndex sources without automatic
 spot anchoring, mandatory clock/style/tails, checked level domains, native/
 relative source-parameter shocks and frozen dated reuse on the original clock.
 Quotation identity, observed spot/fixings, contractual aggregation and carry
-models retain their actual owners. Runtime/caller/host reconciliation and
-independent qualification remain pending.
+models retain their actual owners.
 
 [CORE-MARKET-09's complete derived-diagnostic package](basis-spreads.md#accepted-decision-source-derived-dated-zero-rate-differences)
 was accepted on **2026-11-08**: remove BasisSpreadCurve and its optional market
@@ -72,16 +68,14 @@ byproduct/transport paths; derive an explicitly oriented dated continuous-zero
 diagnostic from the actual discount sources with one common reporting clock,
 checked cancellation-aware log arithmetic and recomputation at a new anchor.
 Typed basis observations, source shocks and full quote recalibration retain
-their owners. Runtime/caller/host reconciliation and independent qualification
-remain pending.
+their owners.
 
 [CORE-MARKET-10's complete CPI package](inflation-projection.md#accepted-decision-explicit-cpi-levels-and-anchored-annual-parameter-shocks)
 was accepted on **2026-11-08**: explicit positive anchored index-level sources,
 checked source-clock CAGR and stable original-anchor annual-growth parameter
 shocks; remove core lag/principal-ratio conveniences and scalar CPI rebasing.
 Frozen dated reuse retains absolute levels on the original clock while products
-resolve actual reference CPI. Runtime/caller/host reconciliation and independent
-qualification remain pending.
+resolve actual reference CPI.
 
 [CORE-MARKET-11's complete monthly-fixing package](inflation-observations.md#accepted-decision-exact-monthly-fixing-snapshots-and-explicit-availability)
 was accepted on **2026-11-08**: exact positive monthly fixing snapshots with
@@ -89,31 +83,27 @@ explicit version/knowledge cutoff and actual-versus-expected release facts;
 remove source lag/interpolation/seasonal multiplication. Contract reference
 resolution uses explicit calendar anchors/weights and observed/projected
 eligibility, with no reference-date publication or missing-fixing fallback.
-Runtime/caller/host reconciliation and independent qualification remain pending.
 
 [CORE-MARKET-12's complete scalar/series/fixing package](scalar-series-and-fixings.md#accepted-decision-validated-values-literal-sampling-and-qualified-exact-fixings)
 was accepted on **2026-11-08**: validated opaque scalars, strict ordered finite
 series with explicit sampling/tails, native/factor generic transformations and
 exact fixing association by observed IndexId. CMS identity and publication
 qualification remain explicit at financial owners; ordinary fixing-history
-bumps are refused. Runtime/caller/host reconciliation and independent
-qualification remain pending.
+bumps are refused.
 
 [CORE-MARKET-13's complete cash-event package](dividend-events.md#accepted-decision-identified-cash-per-share-events-with-explicit-dates)
 was accepted on **2026-11-08**: identified gross cash-per-share events with
 explicit ex/pay dates and underlying/share/currency association; remove dated
 stock/yield variants and preserve distinct same-date events/original source.
 Financial adapters qualify actual entitlement/payment timing without a universal
-pay>=ex rule or implicit one-date conversion. Runtime/caller/host reconciliation
-and independent qualification remain pending.
+pay>=ex rule or implicit one-date conversion.
 
 [CORE-MARKET-14's complete volatility-grid/shock package](volatility-grids-and-shocks.md#accepted-decision-explicit-annual-volatility-sources-and-exact-grid-shocks)
 was accepted on **2026-11-08**: explicit native-sigma conventions/axes, positive
 expiries and accepted source-clock admission; no shift retagging. Direct native
 delta/nonnegative-factor shocks use exact targets without floors/snap/tolerance
 matching and preserve metadata/scoped scratch state. Pricing limits, off-grid
-models, diagnostics and aging retain their owners. Runtime/caller/host
-reconciliation and independent qualification remain pending.
+models, diagnostics and aging retain their owners.
 
 [CORE-MARKET-15's complete FX quote package](fx-delta-quotes.md#accepted-decision-one-explicit-fx-quote-profile-and-qualified-forward-inputs)
 was accepted on **2026-11-08**: explicit ordered pair and supported forward-delta/
@@ -121,55 +111,48 @@ DNS/arithmetic-smile-BF profile, canonical raw quotes with shared checked wing
 arithmetic, source clocks and actual delivery-forward inputs. Checked transforms
 and supported geometry retain exact pillars while quote-space evaluation,
 materialized strike grids and reporting/risk conventions remain distinct.
-Runtime/caller/host reconciliation and independent qualification remain pending.
 
 [CORE-MARKET-16's complete SABR source/slice package](sabr-cube-data.md#accepted-decision-canonical-sabr-sources-and-explicit-evaluated-quote-meaning)
 was accepted on **2026-11-08**: exact canonical parameter/forward sources,
 mandatory cube modes and explicit evaluated quote output, without beta-derived
 units or source-node repair. Preserve clocks/underlying association and supported
 active selection; truthful fixed-expiry sigma slices and sampled surfaces remain
-distinct from the original SABR model. Runtime/caller/host reconciliation and
-independent qualification remain pending.
+distinct from the original SABR model.
 
 [CORE-MARKET-17's complete forward-variance package](forward-variance.md#accepted-decision-nonnegative-variance-sources-and-explicit-model-time-semantics)
 was accepted on **2026-11-08**: nonnegative ordered point/interval sources,
 literal boundaries/tails, checked stable level queries and explicit variance
 clock/unit/original conditioning qualification. Separate Cheyette volatility
 amplitudes and actual ATM proxies; source areas do not certify simulation-grid
-accuracy or rough-model aging. Runtime/caller/host reconciliation and independent
-qualification remain pending.
+accuracy or rough-model aging.
 
 [CORE-MARKET-18's complete base-correlation package](base-correlation.md#accepted-decision-exact-base-correlation-sources-and-unclipped-native-shocks)
 was accepted on **2026-11-08**: strict detachment-percent/rho sources with
 constant singletons, checked bounded Linear/Flat queries, literal nonblocking
 shape reports and unclipped native exact-target shocks. Qualify actual units,
 financial association, supported endpoint pricing and honest risk geometry;
-source bounds and rho shape do not certify loss consistency. Runtime/caller/host
-reconciliation and independent qualification remain pending.
+source bounds and rho shape do not certify loss consistency.
 
 [CORE-MARKET-19's complete credit-pool package](credit-index-composition.md#accepted-decision-explicit-credit-pool-composition-and-exact-issuer-contracts)
 was accepted on **2026-11-08**: explicit Homogeneous/Named composition, atomic
 Named issuer inputs/derived count, strict lookup and an explicit compensated
 unit-mass budget without normalization. Separate future cash, hazard metadata
 and historical recoveries; retain actual index/member dependencies and canonical
-state/host contracts. Runtime/caller/host reconciliation and independent
-qualification remain pending.
+state/host contracts.
 
 [CORE-MARKET-20's complete context package](context-lifecycle.md#accepted-decision-typed-targets-and-atomic-context-lifecycle)
 was accepted on **2026-11-08**: namespace-local IDs with explicit typed targets,
 atomic owned mutations and registered composite integrity, ordered actions and
 scoped exact scratch state. It selects explicit dated source conditioning and
 strict state/quote capture, separating live provider capability and frozen data
-from financial horizon/replay qualification. Runtime/caller/host reconciliation
-and independent qualification remain pending.
+from financial horizon/replay qualification.
 
 [CORE-MARKET-21's complete hierarchy package](hierarchy-selection.md#accepted-decision-typed-selection-and-explicit-ordered-overlap)
 was accepted on **2026-11-08**: exact typed associations and shared path grammar,
 local subtree tags, one result per selector/source in stable placement order,
 explicit deepest-match precedence and ordered equal-depth/direct actions.
 Missing active targets and mixed-mode composition error; ordered root/child
-arrays preserve cross-host identity. Runtime/caller/host reconciliation and
-independent qualification remain pending.
+arrays preserve cross-host identity.
 
 [CORE-MARKET-22's complete comparison package](market-change-measurement.md#accepted-decision-explicit-comparable-quantities-and-ordered-measurement-rows)
 was accepted on **2026-11-08**: explicit typed quantities/sources and coordinates,
@@ -177,8 +160,9 @@ common-calendar factor-rate comparison, distinct native hazard/quote/CPI/FX/
 scalar meanings, exact Money and stable arithmetic, strict complete ordered
 rows and optional equal-weight scaled means. Actual risk-coordinate pairing
 and attribution remain qualified at their owners. This completes acceptance
-of **all 22 detailed core-market methodology records**. Runtime/caller/host
-reconciliation and independent qualification remain pending.
+of **all 22 detailed core-market methodology records**.
+
+The inventory and source observations below describe the November audit snapshot.
 
 The exact assigned scope is **60 Rust source files** under `finstack-quant/core/src/market_data`: **52 algorithm-bearing files, 6 support/adapter files, and 2 dedicated test files**. Every assigned file was inspected and classified once in [coverage.json](coverage.json). The **22 records** below describe numerical kernels, input validation, data resolution, transformations, approximations and failures at algorithm level. Default model names and stored metadata are not treated as approval. No runtime code, tests or fixtures were changed.
 
@@ -255,8 +239,8 @@ All production evidence in the fifth column is **not executed**. Inventory rows 
 | Inflation market-change source | CAGR curve change or latest raw print relative change | Projected curve pair preferred over print pair | [CORE-MARKET-22](market-change-measurement.md) | Print/seasonality bypass tests located |
 | FX/scalar market changes | Relative percent or absolute native-unit differences | Default FX query; scalar unit/currency checks | [CORE-MARKET-22](market-change-measurement.md) | Scalar mismatch and selected-error tests located |
 
-## Evidence boundaries and follow-up tracking
+## Evidence boundaries
 
-The [core-market follow-ups](../FOLLOW_UPS.md#core-market-data) own pending decisions, implementation discrepancies and missing validation. The records retain observed behavior, evidence and scope limits; neither the inventory nor an open item adopts a method or authorizes a runtime change.
+The records distinguish market source checks from product pricing and scenario execution.
 
 The [coverage ledger](coverage.json) is the exact file accounting. Support files are re-exports/declarations, not uninspected algorithms. Dedicated test files contain only test fixtures/assertions; inline tests do not change the owning production file's classification. Test-only imports and declarations that appear before later production code were checked explicitly.

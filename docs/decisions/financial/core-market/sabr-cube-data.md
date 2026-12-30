@@ -1,8 +1,8 @@
 # CORE-MARKET-16: Explicit SABR parameter sources and truthful volatility slices
 
 - Decision status: **Accepted — complete SABR source/slice package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted source, model-adapter and slice reconciliation is unimplemented.
-- Validation status: **Primary/source evidence and independent source/domain, model/output and consumer/host reviews inspected; standalone rational/high-precision/normal-price examples executed 2026-11-08; production qualification pending.** Existing tests were inspected or located, not executed. Examples do not certify production expansions, interpolation, calibration or arbitrage freedom.
+- Implementation status: **Reviewed 2026-12-30**. Cube checks distinguish exact parameter nodes from interpolated slices and retain quote and shift semantics. [Implementation and checks](../../../../finstack-quant/models/tests/models/vol_cube_tests.rs).
+- Validation status at the November audit: **Primary/source evidence and independent source/domain, model/output and consumer/host reviews inspected; standalone rational/high-precision/normal-price examples executed 2026-11-08.** Existing tests were inspected or located, not executed. Examples do not certify production expansions, interpolation, calibration or arbitrage freedom.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -46,8 +46,7 @@ financial underlying or a frozen/rebased-forward smile model.
 ## Accepted decision: canonical SABR sources and explicit evaluated quote meaning
 
 Accepted on **2026-11-08** after independent source/domain, model/output
-and consumer/host reviews. Runtime/caller/host reconciliation and independent
-financial qualification remain pending.
+and consumer/host reviews.
 
 1. **Keep one exact immutable parameter-node contract.** Require finite alpha>0,
    beta in [0,1], nu>=0, rho in (-1,1), and optional finite signed displacement.
@@ -307,7 +306,7 @@ Owning code: [canonical parameter validator](../../../../finstack-quant/core/src
 [shared quote resolver](../../../../finstack-quant/valuations/core/src/instruments/pricing/volatility.rs),
 [caplet adapter](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/pricer.rs),
 [swaption adapter](../../../../finstack-quant/valuations/rates/src/swaption/types/swaption.rs)
-and [calibration publication](../../../../finstack-quant/calibration/src/targets/swaption.rs).
+and [calibration publication](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/targets/swaption.rs).
 Existing [source/slice tests](../../../../finstack-quant/core/tests/market_data/surfaces/mod.rs),
 [cube/model tests](../../../../finstack-quant/models/tests/models/vol_cube_tests.rs)
 and [SABR comparisons](../../../../goldens/rust/tests/models/sabr.rs)
@@ -327,8 +326,3 @@ strict adapter boundaries are this record's architectural choices.
 Price-equivalent convention conversion, alternative beta interpolation, endpoint
 models, global arbitrage constraints and dynamic smile models retain explicit
 financial owners rather than becoming hidden core defaults or repairs.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification remain pending and are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

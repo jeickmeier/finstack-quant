@@ -256,6 +256,13 @@ mod tests {
     #[test]
     fn inflation_bump_preserves_day_count_interp_and_extrapolation() {
         let curve = InflationCurve::builder("CPI")
+            .series(crate::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                crate::currency::Currency::USD,
+                "first",
+            ))
             .base_date(test_date())
             .day_count(DayCount::Act360)
             .interp(InterpStyle::LogLinear)
@@ -281,6 +288,13 @@ mod tests {
     #[test]
     fn inflation_triangular_key_rate_bump_weights_neighboring_knots() {
         let curve = InflationCurve::builder("CPI")
+            .series(crate::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                crate::currency::Currency::USD,
+                "first",
+            ))
             .base_date(test_date())
             .day_count(DayCount::Act360)
             .interp(InterpStyle::Linear)

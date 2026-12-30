@@ -67,7 +67,9 @@ def test_bvar_means_need_finite_moments(seed: int) -> None:
         "draws": 2048,
         "actuals": [1.0] * 6,
     })
-    assert not json.loads(econ.schema.validate("bvar_fit.schema.json", json.dumps(result, allow_nan=False)))
+    assert not json.loads(econ.schema.validate("bvar_fit.schema.json", json.dumps(result, allow_nan=False)))[
+        "has_errors"
+    ]
     # Independent NumPy PCG64, inverse Gamma(2) and Box–Muller draws,
     # polynomial forecasts and type-7 quantiles. Parameters use stream 0 and
     # draw i the SplitMix64 output for state i. Allow binary64 variation.

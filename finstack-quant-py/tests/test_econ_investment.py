@@ -55,7 +55,7 @@ def test_investment_contract(case: _Case) -> None:
     result = method(spec)
     if isinstance(result, (econ.RegimeFit, econ.EvaluateSignalsFit)):
         result = json.loads(result.to_json())
-    assert not json.loads(econ.schema.validate(selector, json.dumps(result, allow_nan=False)))
+    assert not json.loads(econ.schema.validate(selector, json.dumps(result, allow_nan=False)))["has_errors"]
     _compare(result, expected)
     with pytest.raises(ValueError, match="unknown_setting"):
         method({**spec, "unknown_setting": True})
@@ -168,7 +168,7 @@ def test_projection_rejects_removed_options_field() -> None:
             json.dumps({**fit, "options": fit["spec"]}, allow_nan=False),
         )
     )
-    assert any("options" in err.get("message", "") for err in errors)
+    assert any("options" in err.get("message", "") for err in errors["diagnostics"])
 
 
 def test_perfect_benchmark_and_trackers_keep_descriptive_results() -> None:

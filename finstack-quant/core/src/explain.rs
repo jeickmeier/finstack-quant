@@ -1,230 +1,339 @@
-//! Opt-in explainability infrastructure for financial computations.
-//!
-//! This module provides types for capturing detailed execution traces of complex
-//! operations like calibration, pricing, and waterfall calculations. All tracing
-//! is **opt-in** and has zero overhead when disabled.
-//!
-//! # Design Principles
-//!
-//! 1. **Opt-in by default**: Explanation is disabled unless explicitly requested
-//! 2. **Size caps**: Traces are limited to prevent memory bloat
-//! 3. **Stable format**: JSON-serializable with strict field names
-//! 4. **Zero overhead**: Default paths have no performance impact
-//!
-//! # Example
-//!
-//! ```
-//! use finstack_quant_core::explain::{ExplainOpts, ExplanationTrace, TraceEntry};
-//!
-//! // Create opts with explanation enabled
-//! let opts = ExplainOpts::enabled();
-//!
-//! // Build trace during computation
-//! let mut trace = if opts.enabled {
-//!     Some(ExplanationTrace::new("calibration"))
-//! } else {
-//!     None
-//! };
-//!
-//! if let Some(ref mut t) = trace {
-//!     t.push(TraceEntry::ComputationStep {
-//!         name: "knot_solved".to_string(),
-//!         description: "USD-SWAP-1Y".to_string(),
-//!         metadata: None,
-//!     }, opts.max_entries);
-//! }
-//! ```
+//! Opt-in, entry-bounded diagnostics. The cap bounds retained records, not
+//! metadata bytes or underlying financial work. A trace is not replay evidence.
 
-use crate::dates::Date;
+use crate::{Error, Result, currency::Currency, dates::Date};
 use serde::{Deserialize, Serialize};
 
-/// Opt-in configuration for generating explanation traces.
-///
-/// Controls whether detailed execution traces are captured during computation.
-/// When disabled, there is zero runtime overhead.
+/// Optional capture with an explicit, portable entry budget.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct ExplainOpts {
-    /// Whether explanation tracing is enabled
+    /// Whether the producer captures diagnostic records.
     pub enabled: bool,
-    /// Maximum number of trace entries (caps memory usage). `None` records
-    /// every entry.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_entries: Option<usize>,
+    /// Maximum retained records for each trace, including merged traces.
+    pub max_entries: u32,
 }
 
 impl ExplainOpts {
-    /// Create options with explanation enabled and default limits.
-    ///
-    /// Default limit is 1000 entries to prevent unbounded memory growth.
+    /// Enable capture of up to 1,000 entries.
     pub fn enabled() -> Self {
         Self {
             enabled: true,
-            max_entries: Some(1000),
+            max_entries: 1000,
         }
     }
 }
 
-/// Container for detailed execution traces of financial computations.
-///
-/// Traces are organized by type (calibration, pricing, waterfall) and contain
-/// a sequence of domain-specific entries. Traces can be serialized to JSON for
-/// inspection, debugging, or audit purposes.
-///
-/// Mutation is intentionally single-threaded through `&mut self`. If multiple
-/// workers need to append to one trace, wrap it in external synchronization and
-/// keep ordering semantics explicit at the call site.
+/// An ordered, capped diagnostic trace with optional pricing reconciliation.
+#[derive(Debug, Clone, schemars::JsonSchema)]
+#[schemars(transparent)]
+pub struct ExplanationTrace(TraceWire);
+
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct ExplanationTrace {
-    /// Type of trace (e.g., "calibration", "pricing", "waterfall")
+#[serde(deny_unknown_fields)]
+// Inline the private representation under the public wrapper definition.
+#[schemars(inline)]
+struct TraceWire {
     #[serde(rename = "type")]
-    pub trace_type: String,
-
-    /// Sequence of trace entries
-    pub entries: Vec<TraceEntry>,
-
-    /// Number of reconciled pricing rows before truncation. Absent for
-    /// unavailable decompositions and traces without a cashflow ledger.
+    trace_type: String,
+    max_entries: u32,
+    entries: Vec<TraceEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub total_entries: Option<usize>,
-
-    /// Present when optional pricing decomposition failed. The price remains
-    /// valid, but there are no reconciled rows. Independent of the entry cap.
+    total_entries: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub unavailable_reason: Option<String>,
-
-    /// Whether the trace was truncated due to size limits
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub truncated: Option<bool>,
+    unavailable_reason: Option<String>,
+    truncated: bool,
 }
 
 impl ExplanationTrace {
-    /// Create a new empty trace of the given type.
-    pub fn new(trace_type: impl Into<String>) -> Self {
-        Self {
+    /// Start an empty trace with immutable type and capacity.
+    ///
+    /// # Arguments
+    ///
+    /// * `trace_type` - Nonblank producer label such as "pricing".
+    /// * `max_entries` - Number of entries to retain. Zero records omissions only.
+    pub fn new(trace_type: impl Into<String>, max_entries: u32) -> Result<Self> {
+        let trace = Self(TraceWire {
             trace_type: trace_type.into(),
-            entries: Vec::new(),
+            max_entries,
+            entries: vec![],
             total_entries: None,
             unavailable_reason: None,
-            truncated: None,
-        }
+            truncated: false,
+        });
+        trace.validate()?;
+        Ok(trace)
     }
 
-    /// Add an entry to the trace, respecting size limits.
-    ///
-    /// If `max_entries` is reached, marks the trace as truncated.
-    pub fn push(&mut self, entry: TraceEntry, max_entries: Option<usize>) {
-        if let Some(max) = max_entries {
-            if self.entries.len() < max {
-                self.entries.push(entry);
-            } else {
-                self.truncated = Some(true);
-            }
-        } else {
-            self.entries.push(entry);
+    fn validate(&self) -> Result<()> {
+        let len = self.0.entries.len();
+        if self.0.trace_type.trim().is_empty()
+            || len > self.0.max_entries as usize
+            || self.0.unavailable_reason.as_ref().is_some_and(|s| {
+                s.trim().is_empty()
+                    || len != 0
+                    || self.0.truncated
+                    || self.0.total_entries.is_some()
+            })
+            || self.0.total_entries.is_some_and(|n| {
+                len != n.min(self.0.max_entries) as usize
+                    || self.0.truncated != (n > self.0.max_entries)
+            })
+        {
+            return Err(Error::Validation(
+                "Inconsistent trace type, capacity or ledger status".into(),
+            ));
         }
+        Ok(())
     }
 
-    /// Check if the trace was truncated.
+    /// Producer-defined trace type.
+    pub fn get_trace_type(&self) -> &str {
+        &self.0.trace_type
+    }
+    /// Admitted records in producer order.
+    pub fn get_entries(&self) -> &[TraceEntry] {
+        &self.0.entries
+    }
+    /// Reconciled pricing row count before truncation, when available.
+    pub fn get_total_entries(&self) -> Option<u32> {
+        self.0.total_entries
+    }
+    /// Optional pricing decomposition failure, outside the entry cap.
+    pub fn get_unavailable_reason(&self) -> Option<&str> {
+        self.0.unavailable_reason.as_deref()
+    }
+    /// True after any omission, including omissions in merged children.
     pub fn is_truncated(&self) -> bool {
-        self.truncated.unwrap_or(false)
+        self.0.truncated
+    }
+
+    /// Capture optional detail after the underlying operation has succeeded.
+    ///
+    /// # Arguments
+    ///
+    /// * `detail` - Constructs diagnostic data only when space remains.
+    ///   Required computation and validation must occur before this call.
+    pub fn push(&mut self, detail: impl FnOnce() -> Result<TraceEntry>) -> Result<()> {
+        if self.0.total_entries.is_some() || self.0.unavailable_reason.is_some() {
+            return Err(Error::Validation(
+                "Cannot extend a sealed pricing trace".into(),
+            ));
+        }
+        if self.0.entries.len() == self.0.max_entries as usize {
+            self.0.truncated = true;
+        } else {
+            let entry = detail()?;
+            entry.validate()?;
+            self.0
+                .entries
+                .try_reserve(1)
+                .map_err(|e| Error::Internal(e.to_string()))?;
+            self.0.entries.push(entry);
+        }
+        Ok(())
+    }
+
+    /// Append retained child entries in order and propagate omissions.
+    ///
+    /// # Arguments
+    ///
+    /// * `child` - Child trace to append under this trace's fixed cap.
+    pub fn merge(&mut self, child: &Self) -> Result<()> {
+        if self.0.total_entries.is_some() || self.0.unavailable_reason.is_some() {
+            return Err(Error::Validation(
+                "Cannot merge into a sealed pricing trace".into(),
+            ));
+        }
+        let take = child
+            .0
+            .entries
+            .len()
+            .min(self.0.max_entries as usize - self.0.entries.len());
+        self.0
+            .entries
+            .try_reserve(take)
+            .map_err(|e| Error::Internal(e.to_string()))?;
+        self.0.entries.extend_from_slice(&child.0.entries[..take]);
+        self.0.truncated |= child.0.truncated || take < child.0.entries.len();
+        Ok(())
+    }
+
+    /// Seal a pricing trace after reconciliation or optional decomposition failure.
+    ///
+    /// # Arguments
+    ///
+    /// * `outcome` - Full reconciled row count before truncation or a nonblank
+    ///   reason why the already-priced instrument has no decomposition.
+    pub fn finish_pricing(mut self, outcome: std::result::Result<usize, String>) -> Result<Self> {
+        if self.0.total_entries.is_some() || self.0.unavailable_reason.is_some() {
+            return Err(Error::Validation("Pricing trace already sealed".into()));
+        }
+        match outcome {
+            Ok(n) => {
+                self.0.total_entries = Some(
+                    u32::try_from(n)
+                        .map_err(|_| Error::Internal("Trace count exceeds u32".into()))?,
+                )
+            }
+            Err(reason) => self.0.unavailable_reason = Some(reason),
+        }
+        self.validate()?;
+        Ok(self)
     }
 }
 
-/// Domain-specific trace entry types.
-///
-/// Each variant captures relevant details for different types of computations:
-/// - Calibration: solver steps as generic computation steps
-/// - Pricing: cashflow-level PV breakdowns
-/// - Waterfall: step-by-step payment allocations
+/// Projected amounts in major currency units, independent of exact owner records.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CashflowProjection {
+    /// Payment date in the supported calendar range.
+    #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
+    pub date: Date,
+    /// Finite cash amount in major cashflow currency units.
+    pub cashflow_amount: f64,
+    /// Currency of the cashflow.
+    pub cashflow_currency: Currency,
+    /// Positive finite discount factor to payment.
+    pub discount_factor: f64,
+    /// Finite projected present value in major PV currency units.
+    pub pv_amount: f64,
+    /// Currency of the present value.
+    pub pv_currency: Currency,
+    /// Nonblank discount curve identifier.
+    pub curve_id: String,
+    /// Optional conditional survival to payment as a fraction in `[0, 1]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survival_probability: Option<f64>,
+}
+
+/// A checked diagnostic record. Cashflow views do not reconstruct exact money.
+#[derive(Debug, Clone, schemars::JsonSchema)]
+#[schemars(transparent)]
+pub struct TraceEntry(EntryWire);
+
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum TraceEntry {
-    /// Cashflow present value breakdown
+#[schemars(inline)]
+enum EntryWire {
+    /// A validated projection of a pricing row.
     #[serde(rename = "cashflow_pv")]
-    CashflowPV {
-        /// Cashflow payment date (ISO8601)
-        #[schemars(with = "crate::wire::DateWire")]
-        date: Date,
-        /// Cashflow amount (stored as f64 for JSON simplicity)
-        cashflow_amount: f64,
-        /// Cashflow currency
-        cashflow_currency: String,
-        /// Discount factor applied
-        discount_factor: f64,
-        /// Present value of this cashflow
-        pv_amount: f64,
-        /// PV currency
-        pv_currency: String,
-        /// Discount curve ID used
-        curve_id: String,
-        /// Conditional survival probability to the payment date, `S(date) / S(as_of)`.
-        ///
-        /// Present for credit-risky valuations. Model default recovery is
-        /// attributed separately from the promised contractual payment.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        survival_probability: Option<f64>,
-    },
-
-    /// Generic computation step (extensible)
-    #[serde(rename = "computation_step")]
+    CashflowPV(CashflowProjection),
+    /// Nonblank step label and description with optional opaque JSON.
     ComputationStep {
-        /// Step name
+        /// Producer step label.
         name: String,
-        /// Step description
+        /// Human-readable description of the step.
         description: String,
-        /// Arbitrary metadata (JSON object)
+        /// Optional JSON detail.
         #[serde(skip_serializing_if = "Option::is_none")]
         metadata: Option<serde_json::Value>,
     },
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_trace_serialization() {
-        let mut trace = ExplanationTrace::new("calibration");
-        trace.push(
-            TraceEntry::ComputationStep {
-                name: "step".to_string(),
-                description: "step".to_string(),
-                metadata: None,
-            },
-            None,
-        );
-
-        let json = serde_json::to_string_pretty(&trace)
-            .expect("JSON serialization should succeed in test");
-        assert!(json.contains("\"type\": \"calibration\""));
-        assert!(json.contains("\"kind\": \"computation_step\""));
-
-        // Roundtrip
-        let deserialized: ExplanationTrace =
-            serde_json::from_str(&json).expect("JSON deserialization should succeed in test");
-        assert_eq!(deserialized.trace_type, "calibration");
-        assert_eq!(deserialized.entries.len(), 1);
+impl TraceEntry {
+    /// Check a pricing projection independently of its owner's reconciliation.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - Projected amounts, currencies and curve observations at payment.
+    pub fn cashflow_pv(row: CashflowProjection) -> Result<Self> {
+        let entry = Self(EntryWire::CashflowPV(row));
+        entry.validate()?;
+        Ok(entry)
     }
 
-    #[test]
-    fn test_cashflow_pv_entry() {
-        let entry = TraceEntry::CashflowPV {
-            date: time::macros::date!(2025 - 01 - 15),
-            cashflow_amount: 50000.0,
-            cashflow_currency: "USD".to_string(),
-            discount_factor: 0.95,
-            pv_amount: 47500.0,
-            pv_currency: "USD".to_string(),
-            curve_id: "USD_GOVT".to_string(),
-            survival_probability: None,
-        };
+    /// Build a named diagnostic step.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Nonblank label identifying the computation.
+    /// * `description` - Nonblank description of this individual step.
+    /// * `metadata` - Optional opaque JSON supplied by the producer.
+    pub fn step(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        metadata: Option<serde_json::Value>,
+    ) -> Result<Self> {
+        let entry = Self(EntryWire::ComputationStep {
+            name: name.into(),
+            description: description.into(),
+            metadata,
+        });
+        entry.validate()?;
+        Ok(entry)
+    }
 
-        let json =
-            serde_json::to_string(&entry).expect("JSON serialization should succeed in test");
-        assert!(json.contains("\"kind\":\"cashflow_pv\""));
-        assert!(json.contains("\"curve_id\":\"USD_GOVT\""));
+    fn validate(&self) -> Result<()> {
+        let valid = match &self.0 {
+            EntryWire::CashflowPV(row) => {
+                row.cashflow_amount.is_finite()
+                    && row.pv_amount.is_finite()
+                    && row.discount_factor.is_finite()
+                    && row.discount_factor > 0.0
+                    && !row.curve_id.trim().is_empty()
+                    && (-9999..=9999).contains(&row.date.year())
+                    && row
+                        .survival_probability
+                        .is_none_or(|v| (0.0..=1.0).contains(&v))
+            }
+            EntryWire::ComputationStep {
+                name, description, ..
+            } => !name.trim().is_empty() && !description.trim().is_empty(),
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(Error::Validation("Invalid diagnostic trace entry".into()))
+        }
+    }
+
+    /// Inspect an admitted computation step's name, description and metadata.
+    pub fn get_step(&self) -> Option<(&str, &str, Option<&serde_json::Value>)> {
+        match &self.0 {
+            EntryWire::ComputationStep {
+                name,
+                description,
+                metadata,
+            } => Some((name, description, metadata.as_ref())),
+            EntryWire::CashflowPV(_) => None,
+        }
+    }
+
+    /// Inspect an admitted payment projection.
+    pub fn get_cashflow(&self) -> Option<&CashflowProjection> {
+        match &self.0 {
+            EntryWire::CashflowPV(row) => Some(row),
+            EntryWire::ComputationStep { .. } => None,
+        }
     }
 }
+
+// Private wire forms keep unchecked values out of both public APIs.
+macro_rules! checked_trace {
+    ($ty:ident) => {
+        impl Serialize for $ty {
+            fn serialize<S: serde::Serializer>(
+                &self,
+                serializer: S,
+            ) -> std::result::Result<S::Ok, S::Error> {
+                self.validate().map_err(serde::ser::Error::custom)?;
+                self.0.serialize(serializer)
+            }
+        }
+        impl<'de> Deserialize<'de> for $ty {
+            fn deserialize<D: serde::Deserializer<'de>>(
+                deserializer: D,
+            ) -> std::result::Result<Self, D::Error> {
+                let value = Self(Deserialize::deserialize(deserializer)?);
+                value.validate().map_err(serde::de::Error::custom)?;
+                Ok(value)
+            }
+        }
+    };
+}
+checked_trace!(ExplanationTrace);
+checked_trace!(TraceEntry);

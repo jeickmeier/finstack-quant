@@ -113,7 +113,10 @@ wasm_getters!(JsHazardCurve, HazardCurve |s| {
     /// Debt seniority label (`"senior_secured"`, `"senior"`, `"subordinated"`,
     /// `"junior"`), or `undefined`.
     seniority -> Option<String> = s.inner.seniority().map(|s| s.to_string());
-    /// Calibration recipe stamped on this curve by the calibration engine.
+    /// Historical curve construction inputs. An explicit `benchmark` origin
+    /// carries transcribed observations. A `fit` records original output,
+    /// dependency states and quote residuals per unit of notional. Replay
+    /// requalifies this history against the source market before use.
     ///
     /// The same object found under `hazard_calibration` in `toJson()`: the
     /// serialized hazard-curve parameters, the calibration and spread-risk
@@ -301,7 +304,7 @@ impl JsHazardCurve {
             .inner
             .rate_change_table(&moved.inner, &times)
             .map_err(to_js_err)?;
-        crate::utils::to_js_value(&table)
+        crate::utils::to_js_table_numeric(&table)
     }
 
     /// Survival probabilities on several dates.

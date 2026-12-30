@@ -2,7 +2,7 @@
 //!
 use super::details::ValuationDetails;
 use crate::metrics::MetricId;
-use finstack_quant_core::config::{FinstackConfig, ResultsMeta, results_meta};
+use finstack_quant_core::config::{ResultsMeta, results_meta};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::explain::ExplanationTrace;
 use finstack_quant_core::money::Money;
@@ -65,11 +65,9 @@ finstack_quant_core::wire_fields! {
     ///
     /// # Metadata Stamping
     ///
-    /// Results are stamped with metadata indicating:
-    /// - Numeric mode (Decimal vs f64)
-    /// - Rounding policy applied
-    /// - FX policy for cross-currency calculations
-    /// - Calculation timestamp and duration
+    /// Fresh results identify the non-monetary numeric profile and package version.
+    /// Only producers with evidence can record applied IO rounding, FX policy,
+    /// execution mode or time.
     ///
     /// # Examples
     ///
@@ -207,11 +205,7 @@ finstack_quant_core::wire_fields! {
 
         /// Calculation metadata and policy stamps.
         ///
-        /// Contains:
-        /// - Numeric mode (Decimal vs f64)
-        /// - Rounding context and precision
-        /// - FX policy for cross-currency calculations
-        /// - Calculation timing information
+        /// Missing execution facts remain unknown on restoration.
         pub meta: ResultsMeta,
 
         /// Optional computation explanation trace.
@@ -273,7 +267,7 @@ impl<'de> serde::Deserialize<'de> for ValuationResult {
 impl ValuationResult {
     pub(crate) fn default_meta() -> &'static ResultsMeta {
         static DEFAULT_META: std::sync::OnceLock<ResultsMeta> = std::sync::OnceLock::new();
-        DEFAULT_META.get_or_init(|| results_meta(&FinstackConfig::default()))
+        DEFAULT_META.get_or_init(results_meta)
     }
 
     fn validate_owner(&self) -> finstack_quant_core::Result<()> {
@@ -363,7 +357,7 @@ impl ValuationResult {
     /// Create a basic valuation result with NPV and default metadata.
     ///
     /// Constructs a result with just the present value, using default
-    /// configuration for metadata stamping (Decimal mode, default rounding).
+    /// metadata (compiled non-monetary profile and package version).
     /// For custom metadata, use [`stamped_with_meta()`](Self::stamped_with_meta).
     ///
     /// # Arguments
@@ -404,7 +398,7 @@ impl ValuationResult {
     /// Create a valuation result with caller-provided metadata.
     ///
     /// Use this in hot paths when you already have `ResultsMeta` available
-    /// to avoid constructing a default `FinstackConfig`. This is the
+    /// to reuse a producer stamp. This is the
     /// performance-optimized constructor for repeated valuations.
     ///
     /// # Arguments
@@ -425,7 +419,7 @@ impl ValuationResult {
     /// use finstack_quant_core::currency::Currency;
     /// use finstack_quant_core::money::Money;
     /// use finstack_quant_core::dates::create_date;
-    /// use finstack_quant_core::config::{FinstackConfig, results_meta};
+    /// use finstack_quant_core::config::results_meta;
     /// use time::Month;
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -433,8 +427,7 @@ impl ValuationResult {
     /// let pv = Money::from((1_000_000_i64, Currency::USD));
     ///
     /// // Pre-construct metadata once for batch pricing
-    /// let config = FinstackConfig::default();
-    /// let meta = results_meta(&config);
+    /// let meta = results_meta();
     ///
     /// let result = ValuationResult::stamped_with_meta("BOND-001", as_of, pv, meta);
     /// assert_eq!(result.instrument_id, "BOND-001");
@@ -516,8 +509,8 @@ impl ValuationResult {
     /// # let as_of = create_date(2025, Month::January, 15)?;
     /// # let pv = Money::from((1_000_000_i64, Currency::USD));
     ///
-    /// let trace = ExplanationTrace::new("bond_pricing");
-    /// // Add trace entries using TraceEntry variants (see explain module for available types)
+    /// let trace = ExplanationTrace::new("bond_pricing",1000).expect("valid trace");
+    /// // Construct diagnostic records only within the trace budget.
     ///
     /// let result = ValuationResult::stamped("BOND-001", as_of, pv)
     ///     .with_explanation(trace);
@@ -819,7 +812,6 @@ impl ValuationResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::config::FinstackConfig;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::explain::ExplanationTrace;
     use finstack_quant_core::money::Money;
@@ -1059,11 +1051,10 @@ mod tests {
     fn stamped_with_meta_round_trips_config_metadata_fields() {
         let as_of = date!(2025 - 01 - 15);
         let pv = Money::from((1_i64, Currency::USD));
-        let cfg = FinstackConfig::default();
-        let stamped = ValuationResult::stamped_with_meta("CFG-1", as_of, pv, results_meta(&cfg));
+        let stamped = ValuationResult::stamped_with_meta("CFG-1", as_of, pv, results_meta());
         assert_eq!(stamped.instrument_id, "CFG-1");
         assert_eq!(
-            stamped.meta.numeric_mode,
+            stamped.meta.get_numeric_mode(),
             finstack_quant_core::config::NUMERIC_MODE_F64
         );
     }
@@ -1072,7 +1063,7 @@ mod tests {
     fn serde_roundtrip_keeps_explanation() {
         let as_of = date!(2025 - 02 - 01);
         let pv = Money::from((10_i64, Currency::EUR));
-        let trace = ExplanationTrace::new("unit");
+        let trace = ExplanationTrace::new("unit", 1000).expect("valid trace");
         let original = ValuationResult::stamped("TR", as_of, pv).with_explanation(trace);
         let json = serde_json::to_string(&original).expect("valuation result should serialize");
         let back = serde_json::from_str::<ValuationResult>(&json)

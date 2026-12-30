@@ -42,6 +42,7 @@
 
 use super::elementary::{exp, expm1, log, log1p};
 use super::log_ratio::scale_mul_exp;
+use crate::Error;
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 
@@ -101,18 +102,6 @@ pub enum Compounding {
     Simple,
 }
 
-/// Helper const fn to create `NonZeroU32` in const context.
-///
-/// The fallback branch is only present to satisfy const evaluation without
-/// introducing `panic!` in production code; all current call sites pass
-/// non-zero compile-time literals.
-const fn nonzero_u32(n: u32) -> NonZeroU32 {
-    match NonZeroU32::new(n) {
-        Some(v) => v,
-        None => NonZeroU32::MIN,
-    }
-}
-
 impl Compounding {
     /// Annual compounding (n=1) for effective annual rates.
     pub const ANNUAL: Self = Compounding::Periodic(NonZeroU32::MIN);
@@ -120,17 +109,20 @@ impl Compounding {
     /// Semi-annual compounding (n=2).
     ///
     /// Standard for US Treasury bonds and most US corporate bonds.
-    pub const SEMI_ANNUAL: Self = Compounding::Periodic(nonzero_u32(2));
+    pub const SEMI_ANNUAL: Self =
+        Compounding::Periodic(NonZeroU32::new(2).expect("nonzero frequency"));
 
     /// Quarterly compounding (n=4).
     ///
     /// Used for some floating rate notes and quarterly-paying bonds.
-    pub const QUARTERLY: Self = Compounding::Periodic(nonzero_u32(4));
+    pub const QUARTERLY: Self =
+        Compounding::Periodic(NonZeroU32::new(4).expect("nonzero frequency"));
 
     /// Monthly compounding (n=12).
     ///
     /// Relatively rare in wholesale markets; more common in retail products.
-    pub const MONTHLY: Self = Compounding::Periodic(nonzero_u32(12));
+    pub const MONTHLY: Self =
+        Compounding::Periodic(NonZeroU32::new(12).expect("nonzero frequency"));
 
     /// Returns the number of compounding periods per year, if applicable.
     ///
@@ -161,11 +153,11 @@ impl Compounding {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`](crate::Error::Validation) when `rate` or `t`
-    /// is non-finite, `t < 0.0`, `rate` violates the convention domain even at
-    /// `t == 0.0` (`1 + r/n <= 0` for `Periodic(n)`, `1 + r × t <= 0` for `Simple`),
-    /// required intermediate scaling underflows a non-zero rate, or the computed
-    /// discount factor is non-finite or underflows to `<= 0.0`.
+    /// Returns [`Error::Validation`] when `rate` or `t`
+    /// is non-finite, `t < 0.0`, or `rate` violates the convention domain even at
+    /// `t == 0.0` (`r <= -n` for `Periodic(n)`, `1 + r × t <= 0` for `Simple`).
+    /// Returns [`Error::Computation`] for numerical range failures, including
+    /// a discount factor underflowing to zero.
     ///
     /// # References
     ///
@@ -174,39 +166,21 @@ impl Compounding {
     #[inline]
     pub fn df_from_rate(&self, rate: f64, t: f64) -> crate::Result<f64> {
         if !rate.is_finite() || !t.is_finite() || t < 0.0 {
-            return Err(crate::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "df_from_rate requires finite rate and non-negative finite t (got rate={rate}, t={t})"
             )));
         }
+        self.validate_domain(rate, t)?;
+        if rate == 0.0 || t == 0.0 {
+            return Ok(1.0);
+        }
         let df = match self {
-            Compounding::Continuous => {
-                if t == 0.0 || rate == 0.0 {
-                    return Ok(1.0);
-                }
-                exp(-rate * t)
-            }
-            Compounding::Periodic(_) => {
-                let c = self.instantaneous_rate(rate)?;
-                if t == 0.0 || rate == 0.0 {
-                    return Ok(1.0);
-                }
-                exp(-c * t)
-            }
-            Compounding::Simple => {
-                let denominator = rate.mul_add(t, 1.0);
-                if !denominator.is_finite() || denominator <= 0.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "simple compounding denominator 1 + rate * t must be strictly positive (got {denominator} for rate={rate}, t={t})"
-                    )));
-                }
-                if t == 0.0 || rate == 0.0 {
-                    return Ok(1.0);
-                }
-                1.0 / denominator
-            }
+            Compounding::Continuous => exp(-rate * t),
+            Compounding::Periodic(n) => exp(-periodic_to_continuous(rate, *n)? * t),
+            Compounding::Simple => 1.0 / rate.mul_add(t, 1.0),
         };
         if !df.is_finite() || df <= 0.0 {
-            return Err(crate::Error::Validation(format!(
+            return Err(Error::Computation(format!(
                 "df_from_rate overflowed or underflowed to non-positive/non-finite DF ({df}) for {self}, rate={rate}, t={t}"
             )));
         }
@@ -230,9 +204,10 @@ impl Compounding {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`](crate::Error::Validation) when `df <= 0.0` or
-    /// non-finite, when `t <= 0.0` or non-finite, or when the converted rate is
-    /// non-finite or underflows a non-unit factor (`df != 1.0`) to zero.
+    /// Returns [`Error::Validation`] when `df <= 0.0` or
+    /// non-finite, or when `t <= 0.0` or non-finite. Returns [`Error::Computation`]
+    /// if the inverse rate is unrepresentable, including loss of a nonzero
+    /// rate or rounding onto an excluded domain boundary.
     ///
     /// # References
     ///
@@ -241,7 +216,7 @@ impl Compounding {
     #[inline]
     pub fn rate_from_df(&self, df: f64, t: f64) -> crate::Result<f64> {
         if !df.is_finite() || df <= 0.0 || !t.is_finite() || t <= 0.0 {
-            return Err(crate::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "rate_from_df requires finite positive df and strictly positive finite t (got df={df}, t={t})"
             )));
         }
@@ -257,127 +232,42 @@ impl Compounding {
                     (1.0 / df - 1.0) / t
                 };
                 if r.mul_add(t, 1.0) <= 0.0 {
-                    return Err(crate::Error::Validation(format!(
+                    return Err(Error::Computation(format!(
                         "rate_from_df inverse rounded onto invalid simple denominator for df={df}, t={t}"
                     )));
                 }
                 r
             }
-            Compounding::Continuous | Compounding::Periodic(_) => {
-                let ln_df = if (df - 1.0).abs() < 0.5 {
-                    log1p(df - 1.0)
-                } else {
-                    log(df)
-                };
-                if !ln_df.is_finite() {
-                    return Err(crate::Error::Validation(format!(
-                        "rate_from_df failed to compute finite log discount factor for df={df}"
+            Compounding::Continuous => -log_factor(df) / t,
+            Compounding::Periodic(n) => {
+                let r = continuous_to_periodic(-log_factor(df) / t, *n)?;
+                if r <= -f64::from(n.get()) {
+                    return Err(Error::Computation(format!(
+                        "rate_from_df inverse rounded onto invalid periodic boundary for {self}, df={df}, t={t}"
                     )));
                 }
-                match self {
-                    Compounding::Continuous => -ln_df / t,
-                    Compounding::Periodic(n) => {
-                        let n = f64::from(n.get());
-                        let c = -ln_df / t;
-                        if !c.is_finite() {
-                            return Err(crate::Error::Validation(format!(
-                                "rate_from_df continuous equivalent overflowed for df={df}, t={t}"
-                            )));
-                        }
-                        let x = c / n;
-                        if c != 0.0 && x == 0.0 {
-                            return Err(crate::Error::Validation(format!(
-                                "rate_from_df intermediate scaling c/n underflowed for {self}, df={df}, t={t}"
-                            )));
-                        }
-                        let r = n * expm1(x);
-                        if r / n <= -1.0 {
-                            return Err(crate::Error::Validation(format!(
-                                "rate_from_df inverse rounded onto invalid periodic boundary -n for {self}, df={df}, t={t}"
-                            )));
-                        }
-                        r
-                    }
-                    Compounding::Simple => 0.0,
-                }
+                r
             }
         };
         if !rate.is_finite() || rate == 0.0 {
-            return Err(crate::Error::Validation(format!(
+            return Err(Error::Computation(format!(
                 "rate_from_df overflowed or underflowed to zero for non-unit df={df}, t={t}"
             )));
         }
         Ok(rate)
     }
 
-    /// Continuous-equivalent (instantaneous) rate of `rate` quoted under `self`.
-    #[inline]
-    fn instantaneous_rate(&self, rate: f64) -> crate::Result<f64> {
+    // Validate only the source domain before exact same-basis and zero-time
+    // identities. Neither requires a representable intermediate rate.
+    fn validate_domain(&self, rate: f64, t: f64) -> crate::Result<()> {
         match self {
-            Compounding::Continuous | Compounding::Simple => {
-                if !rate.is_finite() {
-                    return Err(crate::Error::Validation(format!(
-                        "rate must be finite (got {rate})"
-                    )));
-                }
-                Ok(if rate == 0.0 { 0.0 } else { rate })
-            }
-            Compounding::Periodic(n) => {
-                let n = f64::from(n.get());
-                let x = rate / n;
-                if !x.is_finite() || x <= -1.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "periodic compounding factor 1 + rate/n must be positive and finite (got rate={rate}, n={n})"
-                    )));
-                }
-                if rate == 0.0 {
-                    return Ok(0.0);
-                }
-                if x == 0.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "periodic rate/n underflowed non-zero rate ({rate}) for n={n}"
-                    )));
-                }
-                let c = n * log1p(x);
-                if !c.is_finite() || c == 0.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "instantaneous continuous rate overflowed or underflowed for rate={rate}, n={n}"
-                    )));
-                }
-                Ok(c)
-            }
-        }
-    }
-
-    /// Rate quoted under `self` equivalent to the continuous rate `c` as `t → 0`.
-    #[inline]
-    fn rate_from_instantaneous(&self, c: f64) -> crate::Result<f64> {
-        if !c.is_finite() {
-            return Err(crate::Error::Validation(format!(
-                "continuous rate must be finite (got {c})"
-            )));
-        }
-        if c == 0.0 {
-            return Ok(0.0);
-        }
-        match self {
-            Compounding::Continuous | Compounding::Simple => Ok(c),
-            Compounding::Periodic(n) => {
-                let n = f64::from(n.get());
-                let x = c / n;
-                if x == 0.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "periodic c/n underflowed non-zero continuous rate ({c}) for n={n}"
-                    )));
-                }
-                let r = n * expm1(x);
-                if !r.is_finite() || r == 0.0 || r / n <= -1.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "periodic inverse rate overflowed or underflowed for c={c}, n={n}"
-                    )));
-                }
-                Ok(r)
-            }
+            Self::Periodic(n) if rate <= -f64::from(n.get()) => Err(Error::Validation(format!(
+                "periodic rate must exceed -{n} (got {rate})"
+            ))),
+            Self::Simple if rate.mul_add(t, 1.0) <= 0.0 => Err(Error::Validation(format!(
+                "simple compounding denominator must be positive for rate={rate}, t={t}"
+            ))),
+            _ => Ok(()),
         }
     }
 
@@ -407,10 +297,10 @@ impl Compounding {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`](crate::Error::Validation) when `continuous_rate`
+    /// Returns [`Error::Validation`] when `continuous_rate`
     /// or `spread` is non-finite, when the shifted periodic base `exp(c/n) + spread/n`
-    /// is non-positive or non-finite, or when a non-zero `spread` underflows to zero
-    /// or produces a non-finite shift.
+    /// is non-positive. Returns [`Error::Computation`] for numerical range failures,
+    /// including a nonzero shift lost to zero or an overflowing shifted rate.
     ///
     /// # Examples
     ///
@@ -429,7 +319,7 @@ impl Compounding {
     #[inline]
     pub fn continuous_spread_shift(&self, continuous_rate: f64, spread: f64) -> crate::Result<f64> {
         if !continuous_rate.is_finite() || !spread.is_finite() {
-            return Err(crate::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "continuous_spread_shift requires finite inputs (got continuous_rate={continuous_rate}, spread={spread})"
             )));
         }
@@ -440,28 +330,35 @@ impl Compounding {
             Compounding::Continuous | Compounding::Simple => spread,
             Compounding::Periodic(n) => {
                 let n = f64::from(n.get());
-                let c_n = continuous_rate / n;
-                if c_n >= -500.0 {
-                    let ratio = (spread / n) * exp(-c_n);
-                    if !ratio.is_finite() || ratio <= -1.0 {
-                        return Err(crate::Error::Validation(format!(
-                            "continuous_spread_shift shifted periodic base is non-positive or non-finite for c={continuous_rate}, spread={spread}, n={n}"
-                        )));
-                    }
-                    n * log1p(ratio)
+                let u = continuous_rate / n;
+                // When exp(-u) is outside normal range, scale the spread
+                // first. For very large positive ratios use the shifted
+                // base directly, avoiding overflow of the ratio itself.
+                let ratio = if u.abs() < 700.0 && (spread / n).is_normal() {
+                    (spread / n) * exp(-u)
                 } else {
-                    let base = exp(c_n) + spread / n;
-                    if !base.is_finite() || base <= 0.0 {
-                        return Err(crate::Error::Validation(format!(
-                            "continuous_spread_shift shifted periodic base is non-positive for c={continuous_rate}, spread={spread}, n={n}"
-                        )));
-                    }
-                    n * log(base) - continuous_rate
+                    exp(log(spread.abs()) - log(n) - u).copysign(spread)
+                };
+                if ratio <= -1.0 {
+                    return Err(Error::Validation(format!(
+                        "continuous_spread_shift shifted periodic base is non-positive for c={continuous_rate}, spread={spread}, n={n}"
+                    )));
+                }
+                if ratio.is_infinite() {
+                    n * (log(spread) - log(n)) - continuous_rate
+                } else if ratio.abs() < f64::MIN_POSITIVE {
+                    // Below normal range log1p(x) rounds to x. Apply n
+                    // before rounding to preserve subnormal shifts.
+                    scale_mul_exp(spread.abs(), -u)
+                        .map_err(|_| Error::Computation("periodic shift out of range".into()))?
+                        .copysign(spread)
+                } else {
+                    n * log1p(ratio)
                 }
             }
         };
-        if !shift.is_finite() || shift == 0.0 {
-            return Err(crate::Error::Validation(format!(
+        if !shift.is_finite() || shift == 0.0 || !(continuous_rate + shift).is_finite() {
+            return Err(Error::Computation(format!(
                 "continuous_spread_shift overflowed or underflowed to zero for c={continuous_rate}, spread={spread}, compounding={self}"
             )));
         }
@@ -484,10 +381,11 @@ impl Compounding {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`](crate::Error::Validation) when `rate` or `t`
+    /// Returns [`Error::Validation`] when `rate` or `t`
     /// is non-finite, `t < 0.0`, `rate` violates the domain of `self`
-    /// (`1 + r/n <= 0` for `Periodic(n)` or `1 + r × t <= 0` for `Simple`), or the
-    /// converted rate overflows, underflows a non-zero input to zero, or hits
+    /// (`r <= -n` for `Periodic(n)` or `1 + r × t <= 0` for `Simple`).
+    /// Returns [`Error::Computation`] if the converted rate overflows,
+    /// underflows a non-zero input to zero, or hits
     /// an invalid target domain boundary.
     ///
     /// # References
@@ -497,82 +395,89 @@ impl Compounding {
     #[inline]
     pub fn convert_rate(&self, rate: f64, t: f64, to: &Compounding) -> crate::Result<f64> {
         if !rate.is_finite() || !t.is_finite() || t < 0.0 {
-            return Err(crate::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "convert_rate requires finite rate and non-negative finite t (got rate={rate}, t={t})"
             )));
         }
-        let continuous = match self {
-            Compounding::Continuous => {
-                if rate == 0.0 {
-                    0.0
-                } else {
-                    rate
-                }
-            }
-            Compounding::Periodic(_) => self.instantaneous_rate(rate)?,
-            Compounding::Simple => {
-                if t == 0.0 {
-                    if rate == 0.0 { 0.0 } else { rate }
-                } else {
-                    let rt = rate * t;
-                    if !rt.is_finite() || rt <= -1.0 {
-                        return Err(crate::Error::Validation(format!(
-                            "convert_rate simple source rate domain violated (1 + r*t = {}) for rate={rate}, t={t}",
-                            1.0 + rt
-                        )));
-                    }
-                    if rate == 0.0 {
-                        0.0
-                    } else if rt == 0.0 {
-                        return Err(crate::Error::Validation(format!(
-                            "convert_rate intermediate product rate*t underflowed for rate={rate}, t={t}"
-                        )));
-                    } else {
-                        let c = log1p(rt) / t;
-                        if !c.is_finite() || c == 0.0 {
-                            return Err(crate::Error::Validation(format!(
-                                "convert_rate continuous equivalent overflowed or underflowed for rate={rate}, t={t}"
-                            )));
-                        }
-                        c
-                    }
-                }
-            }
-        };
-        if self == to {
-            return Ok(if rate == 0.0 { 0.0 } else { rate });
-        }
+        self.validate_domain(rate, t)?;
         if rate == 0.0 {
             return Ok(0.0);
         }
-        if t == 0.0 {
-            return to.rate_from_instantaneous(continuous);
+        if self == to {
+            return Ok(rate);
         }
-        let out = match to {
-            Compounding::Continuous => continuous,
-            Compounding::Periodic(_) => return to.rate_from_instantaneous(continuous),
-            Compounding::Simple => {
-                let ct = continuous * t;
-                if ct == 0.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "convert_rate intermediate product c*t underflowed for rate={rate}, t={t}"
-                    )));
-                }
-                let r = expm1(ct) / t;
-                if r.mul_add(t, 1.0) <= 0.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "convert_rate target simple denominator collapsed to non-positive for rate={rate}, t={t}"
-                    )));
-                }
-                r
+        let continuous = match self {
+            Self::Continuous => rate,
+            Self::Periodic(n) => periodic_to_continuous(rate, *n)?,
+            Self::Simple if t == 0.0 => rate,
+            Self::Simple => {
+                let rt = rate * t;
+                // Near -1, rounding the product first can erase even the sign
+                // of the denominator. Near zero, preserve the increment.
+                let growth = if rt < -0.5 {
+                    log(rate.mul_add(t, 1.0))
+                } else {
+                    log1p(rt)
+                };
+                growth / t
             }
         };
-        if !out.is_finite() || out == 0.0 {
-            return Err(crate::Error::Validation(format!(
-                "convert_rate target rate overflowed or underflowed to zero for {self} -> {to}, rate={rate}, t={t}"
+        let out = match to {
+            Self::Continuous => continuous,
+            Self::Periodic(n) => continuous_to_periodic(continuous, *n)?,
+            Self::Simple if t == 0.0 => continuous,
+            Self::Simple => expm1(continuous * t) / t,
+        };
+        if !continuous.is_finite()
+            || !out.is_finite()
+            || out == 0.0
+            || to.validate_domain(out, t).is_err()
+        {
+            return Err(Error::Computation(format!(
+                "convert_rate target rate unrepresentable for {self} -> {to}, rate={rate}, t={t}"
             )));
         }
         Ok(out)
+    }
+
+    /// Apply an additive zero-rate spread in this explicit quote convention.
+    ///
+    /// Periodic quotes use [`z_spread_discount_factor`]. Continuous quotes
+    /// multiply the factor by `exp(-z*t)`. For finite-horizon Simple quotes
+    /// the shifted factor is `1/(1/df_base + z*t)`.
+    ///
+    /// # Arguments
+    ///
+    /// * `df_base` - Positive finite base discount factor, exactly one at time zero.
+    /// * `t` - Nonnegative finite years on the base factor's clock.
+    /// * `z` - Finite annual decimal spread in this quote convention (0.01 is 100 bp).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] for invalid inputs or nonpositive shifted
+    /// bases and [`Error::Computation`] for numerical range failures.
+    pub fn spread_discount_factor(&self, df_base: f64, t: f64, z: f64) -> crate::Result<f64> {
+        if let Self::Periodic(m) = self {
+            return z_spread_discount_factor(df_base, t, z, *m);
+        }
+        validate_spread(df_base, t, z)?;
+        if z == 0.0 || t == 0.0 {
+            return Ok(df_base);
+        }
+        if *self == Self::Continuous {
+            return shifted_factor(df_base, -z * t);
+        }
+        let denominator = z.mul_add(t, df_base.recip());
+        if denominator <= 0.0 {
+            return Err(Error::Validation("non-positive shifted simple base".into()));
+        }
+        let df = denominator.recip();
+        if !df.is_finite() || df <= 0.0 {
+            return Err(Error::Computation(
+                "unrepresentable shifted simple factor".into(),
+            ));
+        }
+        Ok(df)
     }
 }
 
@@ -597,7 +502,7 @@ impl std::str::FromStr for Compounding {
                 .and_then(|digits| digits.parse::<u32>().ok())
                 .and_then(|n| std::num::NonZeroU32::new(n).map(Self::Periodic))
                 .ok_or_else(|| {
-                    crate::Error::Validation(format!(
+                    Error::Validation(format!(
                         "unknown compounding {other:?}; expected one of continuous, simple, \
                          semi_annual, quarterly, monthly or periodic(n)"
                     ))
@@ -621,121 +526,87 @@ impl std::fmt::Display for Compounding {
     }
 }
 
-/// Discount factor of one cashflow under a zero rate shifted by an additive
-/// z-spread in an explicitly selected quote compounding.
-///
-/// Shifts the zero rate implied by `df_base` in `compounding` by `z` without
-/// materializing unstable intermediate periodic rates at short tenors. The
-/// compounding is the instrument's quote convention, never derived from its
-/// payment frequency (record CORE-CONVENTIONS-007 #9).
+// The subtraction is exact near one. For small factors use log directly
+// since subtracting one can erase the entire positive factor.
+#[inline]
+fn log_factor(df: f64) -> f64 {
+    if (df - 1.0).abs() < 0.5 {
+        log1p(df - 1.0)
+    } else {
+        log(df)
+    }
+}
+
+fn periodic_to_continuous(rate: f64, n: NonZeroU32) -> crate::Result<f64> {
+    let n = f64::from(n.get());
+    let x = rate / n;
+    if x == 0.0 {
+        return Err(Error::Computation(
+            "periodic rate scaling underflowed".into(),
+        ));
+    }
+    // Subtract in rate units before division near the lower boundary.
+    Ok(n * if x < -0.5 {
+        log((n + rate) / n)
+    } else {
+        log1p(x)
+    })
+}
+
+fn continuous_to_periodic(c: f64, n: NonZeroU32) -> crate::Result<f64> {
+    let n = f64::from(n.get());
+    let x = c / n;
+    if x == 0.0 {
+        return Err(Error::Computation(
+            "continuous rate scaling underflowed".into(),
+        ));
+    }
+    Ok(n * expm1(x))
+}
+
+fn validate_spread(df_base: f64, t: f64, z: f64) -> crate::Result<()> {
+    if !df_base.is_finite() || df_base <= 0.0 || !t.is_finite() || t < 0.0 || !z.is_finite() {
+        return Err(Error::Validation(format!(
+            "spread requires finite positive factor, nonnegative time and finite spread (df={df_base}, t={t}, z={z})"
+        )));
+    }
+    if t == 0.0 && df_base.to_bits() != 1.0_f64.to_bits() {
+        return Err(Error::Validation(
+            "spread requires unit factor at zero time".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn shifted_factor(df_base: f64, log_increment: f64) -> crate::Result<f64> {
+    scale_mul_exp(df_base, log_increment)
+        .map_err(|_| Error::Computation("unrepresentable spread discount factor".into()))
+}
+
+/// Discount a payment after adding a spread to its nominal periodic zero rate.
 ///
 /// # Arguments
 ///
-/// * `df_base` - Positive, finite base-curve discount factor for the cashflow.
-///   Must equal `1.0` when `t == 0.0`.
-/// * `t` - Non-negative cashflow time in years on the discount curve clock.
-/// * `z` - Additive decimal spread on the zero rate in `compounding`.
-/// * `compounding` - Quote compounding of the zero rate and its spread.
+/// * `df_base` - Positive finite unshifted factor, exactly one at zero time.
+/// * `t` - Nonnegative finite years on the base factor's clock.
+/// * `z` - Finite additive annual decimal spread (0.01 is 100 bp).
+/// * `m` - Positive quote periods per year, independent of payment frequency.
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` when `df_base` is non-finite or non-positive
-/// (a curve-data error), when `t` or `z` is non-finite, when `t < 0.0`, when
-/// `t == 0.0` and `df_base != 1.0`, or when the shifted rate has no
-/// valid discount factor in `compounding` (a periodic base
-/// `1 + (rate + z) / m` or simple base `1 + (rate + z) t` that is not
-/// positive), which only happens for spreads too negative to be meaningful.
-pub fn z_spread_discount_factor(
-    df_base: f64,
-    t: f64,
-    z: f64,
-    compounding: Compounding,
-) -> crate::Result<f64> {
-    if !df_base.is_finite() || df_base <= 0.0 {
-        return Err(crate::Error::Validation(format!(
-            "z_spread_discount_factor: non-positive or non-finite base discount factor ({df_base}); \
-             this is a curve-data error"
-        )));
-    }
-    if !t.is_finite() || !z.is_finite() {
-        return Err(crate::Error::Validation(format!(
-            "z_spread_discount_factor: non-finite input (t={t}, z={z})"
-        )));
-    }
-    if t < 0.0 {
-        return Err(crate::Error::Validation(format!(
-            "z_spread_discount_factor: cashflow time t must be non-negative (got {t})"
-        )));
-    }
-    if t == 0.0 {
-        if df_base.to_bits() != 1.0_f64.to_bits() {
-            return Err(crate::Error::Validation(format!(
-                "z_spread_discount_factor: df_base must equal 1.0 at t == 0.0 (got {df_base})"
-            )));
-        }
-        return Ok(1.0);
-    }
-    if z == 0.0 {
+/// Returns [`Error::Validation`] for invalid inputs or a nonpositive shifted
+/// periodic base and [`Error::Computation`] for numerical range failures.
+pub fn z_spread_discount_factor(df_base: f64, t: f64, z: f64, m: NonZeroU32) -> crate::Result<f64> {
+    validate_spread(df_base, t, z)?;
+    if t == 0.0 || z == 0.0 {
         return Ok(df_base);
     }
-
-    let df = match compounding {
-        Compounding::Continuous => scale_mul_exp(df_base, -z * t).map_err(|_| {
-            crate::Error::Validation(format!(
-                "z_spread_discount_factor: spread {z:.6e} gives no finite positive discount factor \
-                     in {compounding:?}"
-            ))
-        })?,
-        Compounding::Periodic(m) => {
-            let m_f = f64::from(m.get());
-            let ln_df_base = log(df_base);
-            let u = -ln_df_base / (m_f * t);
-            let ln_df = if u >= -500.0 {
-                // Covers all df_base <= 1.0 (including tiny tenors where u >> 709)
-                // and moderate negative-rate curves without exp(u) overflow.
-                let ratio = (z / m_f) * exp(-u);
-                if !ratio.is_finite() || ratio <= -1.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "z_spread_discount_factor: non-positive periodic compounding factor \
-                         (1 + (z/m)*exp(-u) = {}) for z={z:.6e}, t={t:.6e} in {compounding:?}; \
-                         spread is too negative for this cashflow",
-                        1.0 + ratio
-                    )));
-                }
-                ln_df_base - (m_f * t) * log1p(ratio)
-            } else {
-                // Extreme df_base > 1.0 at tiny tenors: u < -500 so exp(u) < 1e-217.
-                let base = exp(u) + z / m_f;
-                if !base.is_finite() || base <= 0.0 {
-                    return Err(crate::Error::Validation(format!(
-                        "z_spread_discount_factor: non-positive periodic compounding base ({base}) \
-                         for z={z:.6e}, t={t:.6e} in {compounding:?}; \
-                         spread is too negative for this cashflow"
-                    )));
-                }
-                -(m_f * t) * log(base)
-            };
-            exp(ln_df)
-        }
-        Compounding::Simple => {
-            let inv_df_base = 1.0 / df_base;
-            let shifted_base = z.mul_add(t, inv_df_base);
-            if !inv_df_base.is_finite() || !shifted_base.is_finite() || shifted_base <= 0.0 {
-                return Err(crate::Error::Validation(format!(
-                    "z_spread_discount_factor: non-positive simple compounding base ({shifted_base}) \
-                     for z={z:.6e}, t={t:.6e} in {compounding:?}; \
-                     spread is too negative for this cashflow"
-                )));
-            }
-            1.0 / shifted_base
-        }
-    };
-
-    if !df.is_finite() || df <= 0.0 {
-        return Err(crate::Error::Validation(format!(
-            "z_spread_discount_factor: spread {z:.6e} gives no finite positive discount factor \
-             in {compounding:?}"
-        )));
+    let c = Compounding::Continuous.rate_from_df(df_base, t)?;
+    // Here t < 1 since -ln(df_base) <= 745. Even for the largest possible
+    // spread, |z| * exp(-c/m) < 4e-18, below half a unit of factor resolution.
+    if c / f64::from(m.get()) > 750.0 {
+        return Ok(df_base);
     }
-    Ok(df)
+    let shift = Compounding::Periodic(m).continuous_spread_shift(c, z)?;
+    shifted_factor(df_base, -shift * t)
 }

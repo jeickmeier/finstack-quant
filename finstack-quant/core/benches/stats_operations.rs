@@ -9,10 +9,10 @@ use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_ma
 use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::math::scaled::{ScaledFloat, scaled_float_dot, scaled_float_sum};
 use finstack_quant_core::math::stats::{
-    CenterScale, OnlineStats, RealizedVarMethod, ScaledRatioOutcome, correlation, covariance,
-    excess_kurtosis, excess_risk_ratio, expected_shortfall, log_returns, mean, mean_var, median,
-    ols, quantile, quantile_sorted, realized_variance_ohlc, scaled_median_mad_in_place, skewness,
-    variance,
+    CenterScale, OhlcParams, OnlineStats, RealizedVarMethod, ScaledRatioOutcome, correlation,
+    covariance, excess_kurtosis, excess_risk_ratio, expected_shortfall, log_returns, mean,
+    mean_var, median, ols, quantile, quantile_sorted, realized_variance_ohlc,
+    scaled_median_mad_in_place, skewness, variance,
 };
 use finstack_quant_core::math::summation::{NeumaierAccumulator, kahan_sum, neumaier_sum};
 use std::hint::black_box;
@@ -505,15 +505,15 @@ fn bench_realized_vol(c: &mut Criterion) {
                 serde_json::from_str(include_str!("data/ohlc_inputs.json")).expect("OHLC prices");
             assert_eq!(ohlc.close.len(), n);
             let prev = needs_prev_close.then_some(ohlc.prev_close);
-            let rv = realized_variance_ohlc(
-                &ohlc.open,
-                &ohlc.high,
-                &ohlc.low,
-                &ohlc.close,
-                Some(method),
-                Some(252.0),
-                prev,
-            )
+            let rv = realized_variance_ohlc(OhlcParams {
+                open: &ohlc.open,
+                high: &ohlc.high,
+                low: &ohlc.low,
+                close: &ohlc.close,
+                method,
+                annualization_factor: 252.0,
+                previous_close: prev,
+            })
             .expect("realized_variance_ohlc")
             .expect("some");
             assert_close(rv, expected, 1e-12, name);
@@ -523,15 +523,15 @@ fn bench_realized_vol(c: &mut Criterion) {
             );
             b.iter(|| {
                 black_box(
-                    realized_variance_ohlc(
-                        black_box(ohlc.open.as_slice()),
-                        black_box(ohlc.high.as_slice()),
-                        black_box(ohlc.low.as_slice()),
-                        black_box(ohlc.close.as_slice()),
-                        black_box(Some(method)),
-                        black_box(Some(252.0)),
-                        black_box(prev),
-                    )
+                    realized_variance_ohlc(OhlcParams {
+                        open: black_box(ohlc.open.as_slice()),
+                        high: black_box(ohlc.high.as_slice()),
+                        low: black_box(ohlc.low.as_slice()),
+                        close: black_box(ohlc.close.as_slice()),
+                        method: black_box(method),
+                        annualization_factor: black_box(252.0),
+                        previous_close: black_box(prev),
+                    })
                     .expect("realized_variance_ohlc"),
                 )
             });

@@ -185,7 +185,7 @@ export const investmentCases = {
       ...fitExample,
       options: fitExample.spec,
     });
-    ok(fitErrors.length > 0 && fitErrors.some((e) => e.message.includes('options')));
+    ok(fitErrors.has_errors && fitErrors.diagnostics.some((e) => e.message.includes('options')));
     const spec = structuredClone(localExample.spec);
     Object.assign(spec, { horizons: [0], bootstrap: null, bandwidth: 0, lags: 0 });
     const rows = Array.from({ length: 101 }, (_, t) => ({
@@ -333,7 +333,7 @@ export const investmentCases = {
       const method = econ[name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase())];
       const spec = econ.schema.get(input).examples[input_index];
       const result = method(spec);
-      deepEqual(econ.schema.validate(output, result), []);
+      deepEqual(econ.schema.validate(output, result).has_errors, false);
       // This checks wire parity only. The registry constructs examples
       // with the same engine, so use separate controls for fit accuracy.
       check(result, econ.schema.get(output).examples[output_index], `${name} wire parity`);
@@ -375,7 +375,7 @@ export const investmentCases = {
       [true, 3, 0.3119050218508013, 0.4276558630062606, -1.156651589592382, 0.09142025812537949],
     ]) {
       const fit = econ.dynamicPanel({ ...spec, max_lag, two_step });
-      deepEqual(econ.schema.validate('dynamic_panel_fit.schema.json', fit), []);
+      deepEqual(econ.schema.validate('dynamic_panel_fit.schema.json', fit).has_errors, false);
       deepEqual(fit.std_errors[1], null);
       deepEqual(fit.uncertainty_unavailable, 'growth: not identified after an issuer deletion');
       ok(Math.abs(fit.std_errors[0] - se) < 1e-10);

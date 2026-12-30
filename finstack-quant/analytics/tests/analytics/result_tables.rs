@@ -14,7 +14,11 @@ fn d(year: i32, month: Month, day: u8) -> Date {
 }
 
 fn names(table: &TableEnvelope) -> Vec<&str> {
-    table.columns.iter().map(|c| c.name.as_str()).collect()
+    table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect()
 }
 
 fn data<'a>(table: &'a TableEnvelope, name: &str) -> &'a TableColumnData {
@@ -86,7 +90,7 @@ fn period_stats_table_is_one_row_with_integer_counts() {
     let table = stats.to_table().expect("period stats table");
 
     assert_eq!(names(&table), PERIOD_STATS_FIELDS);
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     for (name, count) in [
         ("n_obs", 12),
         ("wins", 7),
@@ -132,7 +136,7 @@ fn period_stats_series_table_lists_every_metric_as_float() {
     let table = stats.to_series_table().expect("series table");
 
     assert_eq!(names(&table), ["metric", "period_stats"]);
-    assert_eq!(table.row_count, 15);
+    assert_eq!(table.get_row_count(), 15);
     assert_eq!(data(&table, "metric"), &strings(&PERIOD_STATS_FIELDS));
     assert_eq!(
         data(&table, "period_stats"),
@@ -178,7 +182,7 @@ fn beta_and_greeks_tables_are_single_row_summaries() {
             "confidence_level"
         ]
     );
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(data(&table, "beta"), &f64s(&[1.1]));
     assert_eq!(data(&table, "std_err"), &f64s(&[0.05]));
     assert_eq!(data(&table, "ci_lower"), &f64s(&[1.0]));
@@ -206,7 +210,7 @@ fn beta_and_greeks_tables_are_single_row_summaries() {
         names(&table),
         ["alpha", "beta", "r_squared", "adjusted_r_squared", "n_obs"]
     );
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(data(&table, "alpha"), &f64s(&[0.02]));
     assert_eq!(data(&table, "beta"), &f64s(&[0.9]));
     assert_eq!(data(&table, "r_squared"), &f64s(&[0.81]));
@@ -233,7 +237,7 @@ fn rolling_greeks_table_aligns_dates_with_coefficients() {
     let table = greeks.to_table().expect("rolling greeks table");
 
     assert_eq!(names(&table), ["date", "alpha", "beta"]);
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(data(&table, "date"), &TableColumnData::Date(dates.clone()));
     let TableColumnData::Float64(alphas) = data(&table, "alpha") else {
         panic!("alpha must be a float column");
@@ -278,7 +282,7 @@ fn multi_factor_table_repeats_summary_scalars_per_factor() {
             "n_obs"
         ]
     );
-    assert_eq!(default_names.row_count, 3);
+    assert_eq!(default_names.get_row_count(), 3);
     assert_eq!(
         data(&default_names, "factor"),
         &strings(&["factor_0", "factor_1", "factor_2"])
@@ -321,7 +325,7 @@ fn multi_factor_table_repeats_summary_scalars_per_factor() {
     .to_table(None)
     .expect("zero-factor table");
     assert!(no_factors.is_empty());
-    assert_eq!(no_factors.columns.len(), 7);
+    assert_eq!(no_factors.get_columns().len(), 7);
 }
 
 #[test]
@@ -339,7 +343,7 @@ fn drawdown_episode_table_keeps_open_end_null() {
         names(&table),
         ["start", "valley", "end", "duration_days", "max_drawdown"]
     );
-    assert_eq!(table.row_count, 1);
+    assert_eq!(table.get_row_count(), 1);
     assert_eq!(
         data(&table, "start"),
         &TableColumnData::Date(vec![d(2024, Month::January, 2)])
@@ -386,7 +390,7 @@ fn lookback_returns_table_has_one_row_per_ticker() {
     let table = lookback.to_table().expect("lookback table");
 
     assert_eq!(names(&table), ["ticker", "mtd", "qtd", "ytd", "fytd"]);
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert_eq!(data(&table, "ticker"), &strings(&["SPY", "AGG"]));
     assert_eq!(data(&table, "mtd"), &f64s(&[0.01, -0.002]));
     assert_eq!(data(&table, "qtd"), &f64s(&[0.03, 0.004]));
@@ -416,7 +420,7 @@ fn dated_series_table_names_value_column_after_metric() {
         };
         let table = series.to_table().expect("dated series table");
         assert_eq!(names(&table), ["date", label]);
-        assert_eq!(table.row_count, 2);
+        assert_eq!(table.get_row_count(), 2);
         assert_eq!(data(&table, "date"), &TableColumnData::Date(dates.clone()));
         assert_eq!(data(&table, label), &f64s(&[0.2, 0.25]));
     }
@@ -446,7 +450,7 @@ fn correlation_table_is_square_with_leading_ticker_labels() {
     let table = result.to_table().expect("correlation table");
 
     assert_eq!(names(&table), ["ticker", "SPY", "AGG", "GLD"]);
-    assert_eq!(table.row_count, 3);
+    assert_eq!(table.get_row_count(), 3);
     assert_eq!(data(&table, "ticker"), &strings(&["SPY", "AGG", "GLD"]));
     assert_eq!(data(&table, "SPY"), &f64s(&[1.0, -0.3, 0.1]));
     assert_eq!(data(&table, "AGG"), &f64s(&[-0.3, 1.0, 0.2]));

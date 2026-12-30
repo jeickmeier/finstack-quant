@@ -1,8 +1,8 @@
 # CORE-MARKET-01: Discount factors, zero rates, and relative discounting
 
 - Decision status: **Accepted — complete discount-evaluation package, 2026-11-08.**
-- Implementation status: **Observed; reconciliation pending** in the owning paths identified below; discrepancies are stated explicitly.
-- Validation status: **Source/reference evidence inspected; independent 200-digit formula and exact-rational examples executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Expression-level examples do not certify the production implementation or a domain-wide accuracy bound.
+- Implementation status: **Reviewed 2026-12-30**. Signed-time, adjacent factors, tail policy and extreme-rate cases exercise the shared dated evaluator. [Implementation and checks](../../../../finstack-quant/core/tests/market_data/curves/discount.rs).
+- Validation status at the November audit: **Source/reference evidence inspected; independent 200-digit formula and exact-rational examples executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Expression-level examples do not certify the production implementation or a domain-wide accuracy bound.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -29,9 +29,7 @@ it does not adopt their remaining Draft methodology.
 
 ## Accepted decision: explicit discount sources and checked rate extraction
 
-Accepted on **2026-11-08** after whole-package review. Runtime, caller and host
-reconciliation and independent production qualification remain pending. The
-observed implementation below remains separate from the accepted contract.
+Accepted on **2026-11-08** after whole-package review.
 
 1. **Require explicit construction choices.** Retain one immutable owned
    `DiscountCurve` with explicit base date, curve day count/calendar, interpolation
@@ -240,11 +238,11 @@ The builder sorts pillars, inserts `(0,1)` when the earliest time is positive, r
 
 `MarketStandard` rejects increasing pillar DFs (1e-14 tolerance) and imposes a -0.005 adjacent continuously compounded forward floor. `NegativeRateFriendly` permits increases and requires a chosen floor; `Raw` exposes both controls. These are **pillar** checks, not a universal between-pillar arbitrage certificate. Shocked curves deliberately relax these checks; see [rate shocks](rate-shocks.md). Public Rust setters for `min_forward_tenor` and raw `forward_floor` do not themselves enforce finite/positive control values; NaN can disable a comparison. Direct small/negative-time instantaneous-forward queries have no explicit domain check.
 
-Supported interpolation alternatives trade smoothness, locality, and negative-rate admissibility. The observed implementation supports an explicit no-extrapolation policy. The accepted package above selects analytic instantaneous forwards, stable interval log differences, explicit source choices and removal of the obsolete numerical controls; runtime reconciliation remains pending.
+Supported interpolation alternatives trade smoothness, locality, and negative-rate admissibility. The observed implementation supports an explicit no-extrapolation policy. The accepted package above selects analytic instantaneous forwards, stable interval log differences, explicit source choices and removal of the obsolete numerical controls.
 
 ## Source and reference evidence
 
-Owning code: [builder](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/builder.rs), [evaluation API](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/curve.rs), [validation](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/validation.rs), [wire/calendar/defaults](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/mod.rs), [trait implementation](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/traits.rs), and [relative/finite-difference discounting](../../../../finstack-quant/core/src/market_data/traits.rs).
+Owning code: [builder](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/builder.rs), [evaluation API](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/curve.rs), [validation](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/market_data/term_structures/discount_curve/validation.rs), [wire/calendar/defaults](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/mod.rs), [trait implementation](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/traits.rs), and [relative/finite-difference discounting](../../../../finstack-quant/core/src/market_data/traits.rs).
 
 Inspected tests `forward_rate_analytical_verification` and `parallel_bump_magnitude_verification` in [discount tests](../../../../finstack-quant/core/tests/market_data/curves/discount.rs) assert independent elementary formulas. The same file locates negative-rate, interpolation-style, serialization, and roll regressions; these do not replace external curve/vendor comparisons. [Hagan–West](../../../REFERENCES.md#hagan-west-monotone-convex), [Hull](../../../REFERENCES.md#hull-options-futures), and [Andersen–Piterbarg](../../../REFERENCES.md#andersen-piterbarg-interest-rate-modeling) provide method context, not product approval.
 
@@ -301,8 +299,3 @@ Qualification of this accepted contract requires independent checks of:
   rate-information loss, malformed canonical state and atomic failed changes.
 - Actual trait/pricing/calibration/model/host error propagation and independent
   formula expectations; replay and financial fit acceptance remain distinct.
-
-## Follow-up tracking
-
-Pending decisions, implementation reconciliation and validation work are tracked in the
-[core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

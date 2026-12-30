@@ -1,8 +1,8 @@
 # CORE-MARKET-13: Explicit cash-dividend events, dates and share basis
 
 - Decision status: **Accepted — complete cash-event/source package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted cash-only source and consumer reconciliation are unimplemented.
-- Validation status: **Primary/source evidence and independent event/market, consumer/model and state/host reviews inspected; standalone rational/date/high-precision examples executed 2026-11-08; production qualification pending.** Existing tests were inspected or located, not executed. Examples do not qualify dividend pricing, entitlement or corporate-action accuracy.
+- Implementation status: **Reviewed 2026-12-30**. Cash dividends carry distinct entitlement and payment dates. Calibration discounts a qualifying event to payment. A legacy product accepting only a dated amount cannot represent the full event history. [Implementation and checks](../../../../finstack-quant/core/src/market_data/dividends.rs).
+- Validation status at the November audit: **Primary/source evidence and independent event/market, consumer/model and state/host reviews inspected; standalone rational/date/high-precision examples executed 2026-11-08.** Existing tests were inspected or located, not executed. Examples do not qualify dividend pricing, entitlement or corporate-action accuracy.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -49,8 +49,7 @@ nor an economic sequencing rule.
 ## Accepted decision: identified cash-per-share events with explicit dates
 
 Accepted on **2026-11-08** after independent event/market, consumer/model and
-state/host review. Runtime/caller/host reconciliation and independent financial
-qualification remain pending; observed implementation stays separate below.
+state/host review.
 
 1. **Retain a cash-only source.** Keep DividendSchedule and DividendEvent for
    supplied cash distributions. Remove DividendKind and its Cash/Yield/Stock
@@ -229,7 +228,7 @@ same-pricer fit and serialization round trips do not certify those conclusions.
 ## Evidence and alternatives
 
 Inspected [core dividend source](../../../../finstack-quant/core/src/market_data/dividends.rs),
-[calibration carry reader](../../../../finstack-quant/calibration/src/targets/util.rs),
+[calibration carry reader](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/targets/util.rs),
 [spot](../../../../finstack-quant/valuations/equity/src/spot/types.rs),
 [equity option inputs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/inputs.rs),
 [TRS](../../../../finstack-quant/valuations/equity/src/equity_trs/pricer.rs),
@@ -252,8 +251,3 @@ A continuous yield model, general corporate-action history and automatic
 distribution-to-stock-jump conversion are not added as source modes/fallbacks.
 The smallest complete source is identified cash-per-share events retaining both
 dates, exact amounts and their actual financial association.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

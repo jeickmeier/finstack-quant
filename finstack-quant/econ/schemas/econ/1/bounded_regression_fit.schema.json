@@ -57,10 +57,10 @@
       ],
       "gradient": [
         -4.0,
-        0.0
+        -0.0
       ],
       "iterations": 2,
-      "log_jacobian": -0.69314718056,
+      "log_jacobian": -0.6931471805599453,
       "lower_multipliers": [
         0.0,
         0.0
@@ -73,7 +73,7 @@
       "objective": 6.0,
       "projected_gradient": [
         0.0,
-        0.0
+        -0.0
       ],
       "residuals": [
         1.0,

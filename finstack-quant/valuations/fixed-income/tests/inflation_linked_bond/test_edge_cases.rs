@@ -204,6 +204,7 @@ fn test_extreme_deflation() {
         .insert_inflation_index(index)
         .insert(
             finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(d(2025, 1, 2))
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
@@ -240,6 +241,7 @@ fn test_extreme_inflation() {
         .insert_inflation_index(index)
         .insert(
             finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI-U")
+                .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
                 .base_date(d(2025, 1, 2))
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)

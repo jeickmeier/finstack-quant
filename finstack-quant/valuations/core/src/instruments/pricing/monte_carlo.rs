@@ -29,7 +29,7 @@ pub fn observation_dates(
     {
         return Vec::new();
     }
-    let mut dates = vec![None; grid.times().len()];
+    let mut dates = vec![None; grid.get_times().len()];
     let mut previous = None;
     for (time, date) in observations {
         if let Ok(index) = grid.get_index(time) {
@@ -42,7 +42,7 @@ pub fn observation_dates(
         }
     }
     dates[0] = Some(as_of);
-    dates[grid.num_steps()] = Some(expiry);
+    dates[grid.get_num_steps()] = Some(expiry);
     dates
 }
 

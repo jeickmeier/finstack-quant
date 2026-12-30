@@ -5,16 +5,16 @@
   "description": "Horizon-specific calibration and discrimination with censoring and support diagnostics.",
   "examples": [
     {
-      "auc": 0.844155844156,
-      "auc_se": 0.252449786704,
-      "brier": 0.153333333333,
-      "brier_se": 0.106627597011,
+      "auc": 0.8441558441558442,
+      "auc_se": 0.2524497867035193,
+      "brier": 0.15333333333333332,
+      "brier_se": 0.10662759701148873,
       "censored": 1,
       "count": 6,
-      "expected": 0.383333333333,
+      "expected": 0.38333333333333336,
       "issuers": 6,
-      "observed": 0.388888888889,
-      "observed_se": 0.260578653324,
+      "observed": 0.38888888888888884,
+      "observed_se": 0.26057865332352387,
       "pending": 0,
       "warnings": []
     }

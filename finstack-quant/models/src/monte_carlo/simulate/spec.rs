@@ -232,7 +232,7 @@ pub enum TimeGridSpec {
 }
 
 impl TimeGridSpec {
-    pub(in crate::monte_carlo) fn num_steps(&self) -> usize {
+    pub(in crate::monte_carlo) fn get_num_steps(&self) -> usize {
         match self {
             Self::Uniform { num_steps, .. } => *num_steps,
             Self::Times { times } => times.len().saturating_sub(1),

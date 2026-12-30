@@ -475,9 +475,8 @@ impl FinancialModelSpec {
         // of a model, so the model itself is decoded from the bytes.
         FINANCIAL_MODEL_CONTRACT.decode_versioned::<serde::de::IgnoredAny>(bytes, limits)?;
         let mut model: Self = serde_json::from_slice(bytes).map_err(|error| {
-            let mut report = ValidationReport::default();
-            report.push_bounded(
-                limits,
+            let mut report = ValidationReport::new(limits);
+            report.push(
                 Diagnostic::new(
                     "contract/structure-invalid",
                     LoadPhase::Structure,
@@ -486,7 +485,7 @@ impl FinancialModelSpec {
                 )
                 .with_contract(FINANCIAL_MODEL_CONTRACT.id),
             );
-            ContractError::Report(Box::new(report))
+            report.into_error()
         })?;
         model.validate_located().map_err(|(pointer, error)| {
             let mut diagnostic = Diagnostic::new(
@@ -499,9 +498,9 @@ impl FinancialModelSpec {
             if !pointer.is_empty() {
                 diagnostic = diagnostic.with_pointer(pointer);
             }
-            let mut report = ValidationReport::default();
-            report.push_bounded(limits, diagnostic);
-            ContractError::Report(Box::new(report))
+            let mut report = ValidationReport::new(limits);
+            report.push(diagnostic);
+            report.into_error()
         })?;
         Ok(model)
     }

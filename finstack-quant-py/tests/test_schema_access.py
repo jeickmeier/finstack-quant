@@ -18,6 +18,7 @@ import pytest
 
 from finstack_quant.cashflows import schema as cashflows_schema
 from finstack_quant.models.factor import schema as factor_model_schema
+from finstack_quant.portfolio import ContractValidationError
 from finstack_quant.statements import schema as statements_schema
 from finstack_quant.valuations import schema as valuations_schema
 
@@ -147,22 +148,28 @@ def _bond_example_payload() -> str:
 def test_instrument_schema_accepts_a_known_good_envelope(selector: str) -> None:
     """Both selectors validate the published example against the canonical runtime contract.
 
-    A projected schema can both narrow and widen that contract.
+    Compact descriptions do not participate in validation.
     """
-    assert json.loads(valuations_schema.validate(selector, _bond_example_payload())) == []
+    assert not json.loads(valuations_schema.validate(selector, _bond_example_payload()))["has_errors"]
 
 
 @pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
 def test_instrument_schema_reports_missing_required_fields(selector: str) -> None:
     payload = json.dumps({"schema": "finstack_quant.instrument/1", "instrument": {"type": "bond", "spec": {}}})
-    failures = json.loads(valuations_schema.validate(selector, payload))
-    assert any(row["pointer"] == "/instrument/spec" and "maturity" in row["message"] for row in failures)
+    failures = json.loads(valuations_schema.validate(selector, payload))["diagnostics"]
+    assert any(row["pointer"] == "/instrument" and row["phase"] == "structure" for row in failures)
 
 
 @pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
 def test_instrument_schema_rejects_non_json_text(selector: str) -> None:
-    with pytest.raises(ValueError, match="payload is not JSON"):
+    with pytest.raises(ContractValidationError) as raised:
         valuations_schema.validate(selector, "{not json")
+    assert raised.value.report
+    assert raised.value.report["has_errors"]
+    with pytest.raises(ContractValidationError) as duplicate:
+        valuations_schema.validate(selector, '{"a/b~": 1, "a/b~": 2}')
+    assert duplicate.value.report
+    assert duplicate.value.report["diagnostics"][0]["pointer"] == "/a~1b~0"
 
 
 @pytest.mark.parametrize(
@@ -268,22 +275,22 @@ def test_compiled_instrument_types_cover_the_whole_schema_directory() -> None:
 
 def test_type_schema_rejects_another_types_payload() -> None:
     payload = _bond_example_payload()
-    assert json.loads(valuations_schema.validate("bond.schema.json", payload)) == []
-    failures = json.loads(valuations_schema.validate("interest_rate_swap.schema.json", payload))
-    assert any(row["pointer"] == "/instrument/type" for row in failures)
+    assert not json.loads(valuations_schema.validate("bond.schema.json", payload))["has_errors"]
+    failures = json.loads(valuations_schema.validate("interest_rate_swap.schema.json", payload))["diagnostics"]
+    assert any(row["pointer"] == "/instrument" for row in failures)
 
 
 @pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
 def test_instrument_schema_rejects_unknown_field(selector: str) -> None:
     payload = json.loads(_bond_example_payload())
     payload["instrument"]["spec"]["not_a_real_field"] = 1
-    failures = json.loads(valuations_schema.validate(selector, json.dumps(payload)))
-    assert any(row["pointer"] == "/instrument/spec" and "not_a_real_field" in row["message"] for row in failures)
+    failures = json.loads(valuations_schema.validate(selector, json.dumps(payload)))["diagnostics"]
+    assert any(row["pointer"] == "/instrument" and row["severity"] == "error" for row in failures)
 
 
 @pytest.mark.parametrize("selector", ["instrument.schema.json", "bond.schema.json"])
 def test_instrument_schema_rejects_bad_scalar(selector: str) -> None:
     payload = json.loads(_bond_example_payload())
     payload["instrument"]["spec"]["notional"] = "not-money"
-    failures = json.loads(valuations_schema.validate(selector, json.dumps(payload)))
-    assert any(row["pointer"] == "/instrument/spec/notional" for row in failures)
+    failures = json.loads(valuations_schema.validate(selector, json.dumps(payload)))["diagnostics"]
+    assert any(row["pointer"] == "/instrument" for row in failures)

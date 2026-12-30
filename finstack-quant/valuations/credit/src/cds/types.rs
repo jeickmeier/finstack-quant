@@ -51,7 +51,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::InstrumentId;
-use finstack_quant_core::validation;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
 use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
@@ -511,7 +510,7 @@ impl CreditDefaultSwap {
     ///
     /// Performs comprehensive validation of the CDS instrument:
     /// - Premium leg start date must be before end date
-    /// - Recovery rate must be in [0, 1]
+    /// - Recovery rate must be in [0, 1)
     ///
     /// Note: Zero notional and negative spreads are allowed as they represent
     /// valid edge cases (testing scenarios, unusual market conditions).
@@ -575,8 +574,8 @@ impl CreditDefaultSwap {
             "CDS premium",
         )?;
 
-        // Validate recovery rate (must be in [0, 1])
-        validation::validate_recovery_rate(self.protection_leg.recovery_rate)?;
+        // The protection leg requires positive loss given default.
+        crate::legs::validate_positive_lgd_recovery(self.protection_leg.recovery_rate)?;
 
         // Validate protection_effective_date bounds if set
         if let Some(ped) = self.protection_effective_date {

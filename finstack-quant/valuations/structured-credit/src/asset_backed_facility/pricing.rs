@@ -631,8 +631,8 @@ impl FacilityProjection {
     pub fn totals(&self) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
         use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
         let dated = self.to_table()?;
-        let mut columns = Vec::with_capacity(dated.columns.len());
-        for column in dated.columns {
+        let mut columns = Vec::with_capacity(dated.get_columns().len());
+        for column in dated.into_parts().0 {
             if let TableColumnData::Float64(values) = column.data {
                 let total = finstack_quant_core::math::summation::neumaier_sum(values)?;
                 columns.push(TableColumn::new(

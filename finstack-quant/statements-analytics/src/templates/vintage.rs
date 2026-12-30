@@ -1,6 +1,5 @@
 //! Vintage/Cohort pattern implementation.
 
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::types::{NodeSpec, NodeType};
 use finstack_quant_statements::{Error, Result};
@@ -39,7 +38,7 @@ pub fn add_vintage_buildup(
     let mut terms = Vec::new();
 
     for (lag, &rate) in decay_curve.iter().enumerate() {
-        if rate.abs() < ZERO_TOLERANCE {
+        if rate == 0.0 {
             continue;
         }
 

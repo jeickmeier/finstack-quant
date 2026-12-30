@@ -101,11 +101,11 @@ fn cheyette_moments(seed: u64, paths: usize) -> [[OnlineStats; 2]; 3] {
         noise.driving_normals_into(&normals, &mut driving);
         let mut state = [0.0; 2];
         let mut history = [0.0];
-        for index in 0..grid.num_steps() {
+        for index in 0..grid.get_num_steps() {
             let interval = StepInterval {
                 index,
-                t: grid.time(index),
-                dt: grid.dt(index),
+                t: grid.get_time(index).unwrap(),
+                dt: grid.get_dt(index).unwrap(),
             };
             let z = [independent[index], increments[index], driving[index]];
             disc.step_at(interval, &process, &mut state, &z, &mut history)
@@ -221,11 +221,11 @@ fn rbergomi_forward_variance_is_martingale() {
         noise.driving_normals_into(&normals, &mut drivers);
         let mut spot = [100.0];
         let mut history = [0.0];
-        for index in 0..grid.num_steps() {
+        for index in 0..grid.get_num_steps() {
             let interval = StepInterval {
                 index,
-                t: grid.time(index),
-                dt: grid.dt(index),
+                t: grid.get_time(index).unwrap(),
+                dt: grid.get_dt(index).unwrap(),
             };
             let z = [independent[index], increments[index], drivers[index]];
             disc.step_at(interval, &process, &mut spot, &z, &mut history)
@@ -235,7 +235,7 @@ fn rbergomi_forward_variance_is_martingale() {
                 let mut continuation = history;
                 disc.step(
                     &process,
-                    grid.time(index + 1),
+                    grid.get_time(index + 1).unwrap(),
                     0.01,
                     &mut next,
                     &[0.0; 3],

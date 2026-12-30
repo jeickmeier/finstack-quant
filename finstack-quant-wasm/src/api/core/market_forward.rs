@@ -118,7 +118,10 @@ wasm_getters!(JsForwardCurve, ForwardCurve |s| {
     interp_style as interpStyle -> String = s.inner.interp_style().to_string();
     /// Extrapolation policy label (e.g. `"extend"`).
     extrapolation -> String = s.inner.extrapolation().to_string();
-    /// Calibration recipe stamped on this curve by the calibration engine.
+    /// Historical curve construction inputs. An explicit `benchmark` origin
+    /// carries transcribed observations. A `fit` records original output,
+    /// dependency states and quote residuals per unit of notional. Replay
+    /// requalifies this history against the source market before use.
     ///
     /// The same object found under `rate_calibration` in `toJson()`: currency,
     /// method, curve day count, OIS compounding, curve role and the complete
@@ -154,11 +157,11 @@ impl JsForwardCurve {
     /// Construct a flat continuously-compounded projection curve (Rust
     /// `ForwardCurve::flat`).
     ///
-    /// @returns A log-linear `ForwardCurve` with `df(t) == exp(-continuousRate * t)`, `"extend"` tails and no `indexTenor`.
+    /// @returns A log-linear `ForwardCurve` through the unit origin and rounded one-year factor, with `"extend"` tails and no `indexTenor`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) if `baseDate` is not an ISO date, `dayCount` is unknown or
-    /// requires a calendar, or the rate is non-finite or its one-year factor
-    /// overflows or underflows.
+    /// requires a calendar, or the rate is non-finite. Kind `computation`
+    /// indicates an unrepresentable one-year factor.
     /// @param id - Curve identifier stored on the curve.
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
     /// @param continuousRate - Continuously-compounded projection zero rate as a decimal (`0.04` is 4%).
@@ -220,7 +223,7 @@ impl JsForwardCurve {
     ///
     /// @returns Forward curve whose projection factors reproduce every zero rate.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`)
-    /// for empty/odd/unsorted `points`, a malformed date, an unknown label, or invalid zero rates.
+    /// for empty/odd/unsorted `points`, a malformed date, an unknown label, or invalid zero rates. Kind `computation` indicates an unrepresentable factor.
     /// @param id - Curve identifier stored on the curve.
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
     /// @param points - Flat `[t0, z0, t1, z1, …]` array: strictly increasing times in years and zero rates as decimals (`0.04` is 4%).
@@ -427,7 +430,7 @@ impl JsForwardCurve {
             .inner
             .rate_change_table(&moved.inner, &periods, day_count)
             .map_err(to_js_err)?;
-        crate::utils::to_js_value(&table)
+        crate::utils::to_js_table_numeric(&table)
     }
 
     /// Instantaneous projection forward `-P_x'(t) / P_x(t)` at year fraction `t`.

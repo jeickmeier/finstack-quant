@@ -77,6 +77,7 @@ use clarabel::solver::{
     DefaultSettingsBuilder, DefaultSolver, IPSolver, SolverStatus, SupportedConeT,
 };
 use finstack_quant_core::math::scaled::ScaledFloat;
+use finstack_quant_core::math::summation::scaled_dot_pairs;
 use finstack_quant_core::{Error, Result};
 
 /// Squared length, relative to a row's own, at or below which what is left
@@ -207,7 +208,7 @@ fn constrain_within(
     let start: Vec<f64> = rows
         .iter()
         .map(|row| slack(row, &solution.coefficients))
-        .collect();
+        .collect::<Result<_>>()?;
     if (0..rows.len()).all(|row| satisfied(&rows[row], start[row], tolerance)) {
         return Ok(Program::Solved(Constrained {
             coefficients: solution.coefficients.clone(),
@@ -325,7 +326,13 @@ fn constrain_within(
                 .zip(&change)
                 .map(|(start, change)| start + change)
                 .collect();
-            let slacks: Vec<f64> = rows.iter().map(|row| slack(row, &coefficients)).collect();
+            let Ok(slacks) = rows
+                .iter()
+                .map(|row| slack(row, &coefficients))
+                .collect::<Result<Vec<_>>>()
+            else {
+                return Ok(Program::Failed(SolveFailure::RowOutsideTolerance));
+            };
             if (0..rows.len()).any(|row| !satisfied(&rows[row], slacks[row], tolerance)) {
                 return Ok(Program::Failed(SolveFailure::RowOutsideTolerance));
             }
@@ -515,8 +522,16 @@ fn satisfied(row: &Row, slack: f64, tolerance: f64) -> bool {
 }
 
 /// `coefficients' theta - bound`.
-fn slack(row: &Row, coefficients: &[f64]) -> f64 {
-    dot(&row.coefficients, coefficients) - row.bound
+fn slack(row: &Row, coefficients: &[f64]) -> Result<f64> {
+    // Strongly correlated columns can have large opposing coefficients.
+    // Include the bound in the compensated sum to resolve the row in its units.
+    scaled_dot_pairs(
+        row.coefficients
+            .iter()
+            .copied()
+            .zip(coefficients.iter().copied())
+            .chain(std::iter::once((-row.bound, 1.0))),
+    )
 }
 
 /// The dot product, summed from the first entry on.

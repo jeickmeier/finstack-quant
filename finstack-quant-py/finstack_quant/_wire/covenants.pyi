@@ -46,7 +46,6 @@ from finstack_quant._wire._common import (
     MaturityConflictRule as MaturityConflictRule,
     Money as Money,
     MonteCarloSamplingMeta as MonteCarloSamplingMeta,
-    PositiveF64Wire as PositiveF64Wire,
     RateConflictRule as RateConflictRule,
     ReportCureStatus as ReportCureStatus,
     ResultsMeta as ResultsMeta,
@@ -61,7 +60,6 @@ from finstack_quant._wire._common import (
     ThresholdSchedule as ThresholdSchedule,
     ThresholdSource as ThresholdSource,
     ThresholdTest as ThresholdTest,
-    ToleranceConfig as ToleranceConfig,
 )
 
 from typing import Literal, NotRequired, TypedDict
@@ -735,7 +733,6 @@ __all__ = [
     "MonetaryTemplateTerm",
     "Money",
     "MonteCarloSamplingMeta",
-    "PositiveF64Wire",
     "ProjectFinanceDscrTiers",
     "QualitativeTemplateTerm",
     "RateConflictRule",
@@ -754,7 +751,6 @@ __all__ = [
     "ThresholdSchedule",
     "ThresholdSource",
     "ThresholdTest",
-    "ToleranceConfig",
     "TrackedCovenantSnapshot",
     "TrackingRecord",
     "TrackingScope",

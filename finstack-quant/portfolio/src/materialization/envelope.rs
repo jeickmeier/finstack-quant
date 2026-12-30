@@ -50,6 +50,7 @@ pub struct PortfolioHeader {
     pub base_currency: Currency,
     /// Valuation date for the materialized portfolio.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
     pub as_of: Date,
     /// Entities keyed by their stable IDs in deterministic order.
     pub entities: IndexMap<EntityId, Entity>,

@@ -165,7 +165,7 @@ pub fn convertible_spot_ladder_table(
 ) -> Result<JsValue, JsValue> {
     let ladder: finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleSpotLadder =
         from_js_json(&ladder, "ladder")?;
-    crate::utils::to_js_table_numeric(&ladder.to_table())
+    crate::utils::to_js_table_numeric(&ladder.to_table().map_err(to_js_err)?)
 }
 
 /// Row-by-row change from a base convertible spot ladder to another (mirrors Rust `ConvertibleSpotLadder::change_from`).

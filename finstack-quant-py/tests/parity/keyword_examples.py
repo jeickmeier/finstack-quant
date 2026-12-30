@@ -336,7 +336,7 @@ def _core(calls: _Calls) -> None:
 
     from finstack_quant.core import rating_scales
     from finstack_quant.core.dates import Schedule
-    from finstack_quant.core.market_data import CreditIndexData, MarketContext
+    from finstack_quant.core.market_data import CreditIndexData, CreditIndexState, MarketContext
     from finstack_quant.core.money import Money
     from finstack_quant.core.table import LabeledSeries
 
@@ -398,6 +398,13 @@ def _core(calls: _Calls) -> None:
         calls(ctx.condition, "2025-02-01")
         hazard = calls(ctx.get_hazard, "CDX-IG-HZD")
         calls(ctx.insert_credit_index, "CDX-IG-44", CreditIndexData(125, 0.4, hazard, core._base_correlation()))
+        state = CreditIndexState(
+            "CDX-IG-45",
+            {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
+            hazard.id,
+            core._base_correlation().id,
+        )
+        calls(ctx.insert_credit_index_state, state)
         calls(MarketContext().insert_series, core._series())
         calls(MarketContext().insert_inflation_index, core._index())
         fixings = calls(MarketContext().insert_fixing, "SOFR", core._series())
@@ -896,7 +903,7 @@ def _correlation(calls: _Calls) -> None:
 
     calls(c.LatentFactorSpec.single_factor(0.2, 0.05).build().diagonal_factor_contribution, 0, 0.5)
     calls(c.LatentMultiFactor.uncorrelated(2, [1.0, 1.0]).generate_correlated_factors, [0.5, -0.25])
-    calls(c.CorrelatedBernoulli(0.5, 0.5, 0.0).sample_from_uniform, 0.2)
+    calls(c.CorrelatedBernoulli(0.5, 0.5, 0.0).sample, 0.2)
     recovery = c.RecoverySpec.market_correlated(0.5, 0.25, 1.0).build()
     calls(recovery.conditional_lgd, 0.0)
     calls(recovery.sample_recovery, 0.0, 1.0)

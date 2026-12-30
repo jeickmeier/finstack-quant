@@ -1,7 +1,6 @@
 //! Portfolio materialization validation, artifact decoding, and execution.
 
 use super::*;
-use std::fmt;
 use std::sync::Arc;
 
 use super::cache::{CacheKey, CachedArtifact};
@@ -13,14 +12,12 @@ use crate::types::PositionId;
 use finstack_quant_core::canonical::CANONICAL_VERSION;
 use finstack_quant_core::contract::{
     ContractDescriptor, ContractError, Diagnostic, LoadLimits, LoadPhase, Severity,
-    ValidationReport, check_json_limits,
+    ValidationReport, check_json_collections,
 };
 use finstack_quant_core::{FxHashMap, FxHashSet};
 use finstack_quant_valuations::instruments::MarketDependencies;
 use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
 use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
-use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer};
 
 struct PreparedArtifact {
     input_index: usize,
@@ -63,94 +60,11 @@ fn encoded_byte_len(envelope: &InstrumentEnvelope) -> crate::Result<usize> {
     Ok(counter.0)
 }
 
-/// Allocation-free preflight counts for resource-bounded collections.
-///
-/// All other fields are ignored here and validated by the canonical typed
-/// deserialization immediately afterward. A malformed document is likewise
-/// left to that canonical pass so its structured diagnostic remains unchanged.
-#[derive(Deserialize)]
-struct MaterializationCollectionCounts {
-    #[serde(default)]
-    instruments: SequenceCount,
-    #[serde(default)]
-    positions: SequenceCount,
-    #[serde(default)]
-    portfolio: PortfolioCollectionCounts,
-}
-
-#[derive(Default, Deserialize)]
-struct PortfolioCollectionCounts {
-    #[serde(default)]
-    books: MapCount,
-}
-
-#[derive(Default)]
-struct MapCount(usize);
-
-impl<'de> Deserialize<'de> for MapCount {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        struct MapCountVisitor;
-        impl<'de> Visitor<'de> for MapCountVisitor {
-            type Value = MapCount;
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("a JSON object")
-            }
-            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-            where
-                A: MapAccess<'de>,
-            {
-                let mut count = 0usize;
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {
-                    count = count.saturating_add(1);
-                }
-                Ok(MapCount(count))
-            }
-        }
-        deserializer.deserialize_map(MapCountVisitor)
-    }
-}
-
-#[derive(Default)]
-struct SequenceCount(usize);
-
-impl<'de> Deserialize<'de> for SequenceCount {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        struct SequenceCountVisitor;
-
-        impl<'de> Visitor<'de> for SequenceCountVisitor {
-            type Value = SequenceCount;
-
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("a JSON array")
-            }
-
-            fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
-            where
-                A: SeqAccess<'de>,
-            {
-                let mut count = 0usize;
-                while sequence.next_element::<IgnoredAny>()?.is_some() {
-                    count = count.saturating_add(1);
-                }
-                Ok(SequenceCount(count))
-            }
-        }
-
-        deserializer.deserialize_seq(SequenceCountVisitor)
-    }
-}
-
 impl Portfolio {
     /// Materialize a portfolio from one strict, versioned bulk bundle.
     ///
-    /// The outer bundle is checked by allocation-free lexical depth and
-    /// collection-count scans, then parsed directly into its typed form once.
+    /// The complete bundle is checked for byte, depth, duplicate key, number and
+    /// collection limits before direct typed deserialization.
     /// Embedded instrument envelopes are serde-validated before cache lookup.
     /// Count and byte limits, references, duplicate IDs, and claimed content
     /// hashes are checked before any runtime instrument is decoded. Each cache
@@ -206,17 +120,11 @@ impl Portfolio {
             let Some(artifact) = decoded.get(&materialized.artifact_id) else {
                 // Reference validation guarantees this cannot happen unless a
                 // prior decode failed, which has already returned above.
-                diagnostics.push_bounded(limits, missing_artifact_diagnostic(index, &materialized));
+                diagnostics.push(missing_artifact_diagnostic(index, &materialized));
                 continue;
             };
             // A quantity the semantic check rejected is reported once, there.
-            if !validate_position_semantics(
-                index,
-                &materialized,
-                artifact,
-                limits,
-                &mut diagnostics,
-            ) {
+            if !validate_position_semantics(index, &materialized, artifact, &mut diagnostics) {
                 continue;
             }
 
@@ -237,8 +145,7 @@ impl Portfolio {
                     positions.push(position);
                     position_artifacts.push(Arc::clone(artifact));
                 }
-                Err(error) => diagnostics.push_bounded(
-                    limits,
+                Err(error) => diagnostics.push(
                     Diagnostic::new(
                         "portfolio/position-invalid",
                         LoadPhase::Build,
@@ -281,15 +188,12 @@ impl Portfolio {
             dependency_index,
         );
         if let Err(error) = portfolio.validate() {
-            diagnostics.push_bounded(
-                limits,
-                Diagnostic::new(
-                    "portfolio/invariants-invalid",
-                    LoadPhase::Build,
-                    Severity::Error,
-                    error.to_string(),
-                ),
-            );
+            diagnostics.push(Diagnostic::new(
+                "portfolio/invariants-invalid",
+                LoadPhase::Build,
+                Severity::Error,
+                error.to_string(),
+            ));
             return Err(Error::MaterializationFailed(Box::new(diagnostics)));
         }
         let index_nanos = report::elapsed_nanos(index_started);
@@ -363,11 +267,10 @@ impl Portfolio {
         let semantic_started = report::start_timer();
         for (index, position) in bundle.positions.iter().enumerate() {
             let Some(artifact) = decoded.get(&position.artifact_id) else {
-                diagnostics.push_bounded(limits, missing_artifact_diagnostic(index, position));
+                diagnostics.push(missing_artifact_diagnostic(index, position));
                 continue;
             };
-            let _ =
-                validate_position_semantics(index, position, artifact, limits, &mut diagnostics);
+            let _ = validate_position_semantics(index, position, artifact, &mut diagnostics);
         }
         let semantic_nanos = report::elapsed_nanos(semantic_started);
         if diagnostics.has_errors() {
@@ -487,11 +390,19 @@ fn validate_and_decode(
     limits: &LoadLimits,
 ) -> crate::Result<ValidatedInput> {
     let parse_started = report::start_timer();
-    check_json_limits(bytes, limits).map_err(materialization_contract_error)?;
-    enforce_materialization_collection_limits(bytes, limits)?;
+    check_json_collections(
+        bytes,
+        limits,
+        &[
+            ("/instruments", "artifacts", limits.max_artifacts),
+            ("/positions", "positions", limits.max_positions),
+            ("/portfolio/books", "books", crate::book::MAX_BOOKS),
+        ],
+    )
+    .map_err(materialization_contract_error)?;
     let mut bundle: PortfolioMaterializationEnvelope =
         serde_json::from_slice(bytes).map_err(|error| {
-            let mut report = ValidationReport::default();
+            let mut report = ValidationReport::new(limits);
             let diagnostic = match error.classify() {
                 serde_json::error::Category::Data => Diagnostic::new(
                     "contract/structure-invalid",
@@ -503,20 +414,16 @@ fn validate_and_decode(
                 | serde_json::error::Category::Syntax
                 | serde_json::error::Category::Eof => Diagnostic::from_parse_error(&error, None),
             };
-            report.push_bounded(limits, diagnostic);
+            report.push(diagnostic);
             Error::MaterializationFailed(Box::new(report))
         })?;
     let parse_nanos = report::elapsed_nanos(parse_started);
 
     let validation_started = report::start_timer();
-    let mut diagnostics = ValidationReport::default();
-    validate_references(&bundle, limits, &mut diagnostics);
+    let mut diagnostics = ValidationReport::new(limits);
+    validate_references(&bundle, &mut diagnostics);
     let unique_instruments = bundle.instruments.len();
-    let prepared = prepare_artifacts(
-        std::mem::take(&mut bundle.instruments),
-        limits,
-        &mut diagnostics,
-    )?;
+    let prepared = prepare_artifacts(std::mem::take(&mut bundle.instruments), &mut diagnostics)?;
     if diagnostics.has_errors() {
         return Err(Error::MaterializationFailed(Box::new(diagnostics)));
     }
@@ -557,8 +464,7 @@ fn validate_and_decode(
         let (cached, hit) = match decode_result {
             Ok(result) => result,
             Err(error) => {
-                diagnostics.push_bounded(
-                    limits,
+                diagnostics.push(
                     Diagnostic::new(
                         "portfolio/instrument-invalid",
                         LoadPhase::Build,
@@ -578,9 +484,7 @@ fn validate_and_decode(
         if let Some(claimed) = claimed_dependencies
             && claimed != cached.dependencies
         {
-            diagnostics.push_bounded(
-                    limits,
-                    Diagnostic::new(
+            diagnostics.push(Diagnostic::new(
                         "portfolio/dependencies-mismatch",
                         LoadPhase::Semantic,
                         Severity::Error,
@@ -612,30 +516,16 @@ fn validate_and_decode(
     })
 }
 
-fn enforce_materialization_collection_limits(
-    bytes: &[u8],
-    limits: &LoadLimits,
-) -> crate::Result<()> {
-    let Ok(counts) = serde_json::from_slice::<MaterializationCollectionCounts>(bytes) else {
-        return Ok(());
-    };
-    enforce_count_limit("artifacts", counts.instruments.0, limits.max_artifacts)?;
-    enforce_count_limit("positions", counts.positions.0, limits.max_positions)?;
-    enforce_count_limit("books", counts.portfolio.books.0, crate::book::MAX_BOOKS)
-}
-
 /// Record semantic diagnostics for one position; returns `false` when its
 /// quantity is invalid, so the build phase does not report it a second time.
 fn validate_position_semantics(
     index: usize,
     position: &MaterializedPosition,
     artifact: &CachedArtifact,
-    limits: &LoadLimits,
     diagnostics: &mut ValidationReport,
 ) -> bool {
     if artifact.instrument.id() != position.instrument_id {
-        diagnostics.push_bounded(
-            limits,
+        diagnostics.push(
             Diagnostic::new(
                 "portfolio/instrument-id-mismatch",
                 LoadPhase::Semantic,
@@ -657,8 +547,7 @@ fn validate_position_semantics(
     let invalid_quantity =
         crate::position::validate_position_quantity(position.quantity, position.unit).is_err();
     if invalid_quantity {
-        diagnostics.push_bounded(
-            limits,
+        diagnostics.push(
             Diagnostic::new(
                 "portfolio/position-invalid",
                 LoadPhase::Semantic,
@@ -675,34 +564,22 @@ fn validate_position_semantics(
     !invalid_quantity
 }
 
-fn enforce_count_limit(what: &'static str, found: usize, limit: usize) -> crate::Result<()> {
-    if found > limit {
-        return Err(Error::contract_limit_exceeded(what, found, limit));
-    }
-    Ok(())
-}
-
 fn materialization_contract_error(error: ContractError) -> Error {
     match error {
         ContractError::LimitExceeded { what, found, limit } => {
             Error::contract_limit_exceeded(what, found, limit)
         }
-        ContractError::Report(report) => Error::MaterializationFailed(report),
+        ContractError::Report(report) => Error::MaterializationFailed(report.into_report()),
         ContractError::Core(error) => Error::Core(error),
         other => Error::invalid_input(other.to_string()),
     }
 }
 
-fn validate_references(
-    bundle: &PortfolioMaterializationEnvelope,
-    limits: &LoadLimits,
-    report: &mut ValidationReport,
-) {
+fn validate_references(bundle: &PortfolioMaterializationEnvelope, report: &mut ValidationReport) {
     let mut artifacts: FxHashMap<&str, usize> = FxHashMap::default();
     for (index, artifact) in bundle.instruments.iter().enumerate() {
         if let Some(first) = artifacts.insert(&artifact.artifact_id, index) {
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "portfolio/duplicate-artifact-id",
                     LoadPhase::Semantic,
@@ -721,8 +598,7 @@ fn validate_references(
     let mut positions: FxHashMap<&PositionId, usize> = FxHashMap::default();
     for (index, position) in bundle.positions.iter().enumerate() {
         if let Some(first) = positions.insert(&position.id, index) {
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "portfolio/duplicate-position-id",
                     LoadPhase::Semantic,
@@ -737,22 +613,20 @@ fn validate_references(
             );
         }
         if !artifacts.contains_key(position.artifact_id.as_str()) {
-            report.push_bounded(limits, missing_artifact_diagnostic(index, position));
+            report.push(missing_artifact_diagnostic(index, position));
         }
     }
-    validate_portfolio_envelope_invariants(bundle, &positions, limits, report);
+    validate_portfolio_envelope_invariants(bundle, &positions, report);
 }
 
 fn validate_portfolio_envelope_invariants(
     bundle: &PortfolioMaterializationEnvelope,
     positions: &FxHashMap<&PositionId, usize>,
-    limits: &LoadLimits,
     report: &mut ValidationReport,
 ) {
     for (entity_id, entity) in &bundle.portfolio.entities {
         if entity_id != &entity.id {
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "portfolio/entity-id-mismatch",
                     LoadPhase::Semantic,
@@ -762,14 +636,16 @@ fn validate_portfolio_envelope_invariants(
                         entity.id
                     ),
                 )
-                .with_pointer(format!("/portfolio/entities/{entity_id}/id")),
+                .with_pointer(format!(
+                    "/portfolio/entities/{}/id",
+                    entity_id.to_string().replace('~', "~0").replace('/', "~1")
+                )),
             );
         }
     }
     for (index, position) in bundle.positions.iter().enumerate() {
         if !bundle.portfolio.entities.contains_key(&position.entity_id) {
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "portfolio/unknown-entity",
                     LoadPhase::Semantic,
@@ -787,7 +663,7 @@ fn validate_portfolio_envelope_invariants(
 
     let position_ids: FxHashSet<_> = positions.keys().copied().collect();
     crate::book::validate_books(&bundle.portfolio.books, &position_ids, |diagnostic| {
-        report.push_bounded(limits, diagnostic);
+        report.push(diagnostic);
     });
 }
 
@@ -808,7 +684,6 @@ fn missing_artifact_diagnostic(index: usize, position: &MaterializedPosition) ->
 
 fn prepare_artifacts(
     instruments: Vec<InstrumentArtifact>,
-    limits: &LoadLimits,
     report: &mut ValidationReport,
 ) -> crate::Result<Vec<PreparedArtifact>> {
     let mut prepared = Vec::with_capacity(instruments.len());
@@ -820,8 +695,7 @@ fn prepare_artifacts(
             if claimed == &content_hash {
                 return true;
             }
-            report.push_bounded(
-                limits,
+            report.push(
                 Diagnostic::new(
                     "portfolio/content-hash-mismatch",
                     LoadPhase::Hash,
@@ -841,9 +715,7 @@ fn prepare_artifacts(
         if let Some((first_index, first_id)) =
             hashes.insert(content_hash.clone(), (index, artifact.artifact_id.clone()))
         {
-            report.push_bounded(
-                limits,
-                Diagnostic::new(
+            report.push(Diagnostic::new(
                     "portfolio/duplicate-artifact-content",
                     LoadPhase::Semantic,
                     Severity::Warning,

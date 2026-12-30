@@ -77,7 +77,13 @@ fn create_us_cpi_fixings() -> InflationIndex {
                 available_on: cutoff,
             })
             .collect(),
-        Currency::USD,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ),
         cutoff,
     )
     .expect("index")
@@ -144,7 +150,7 @@ fn calibrated_market(index: Option<InflationIndex>, base_cpi: f64) -> (MarketCon
                 extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Flat,
                 notional: 1.0,
                 method: Default::default(),
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
             }),
         }],
     };
@@ -242,7 +248,7 @@ fn inflation_calibration_preserves_explicit_contract_denominator() {
                 extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Flat,
                 notional: 1.0,
                 method: Default::default(),
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
             }),
         }],
     };
@@ -282,7 +288,13 @@ fn b17_inflation_calibration_matches_observed_and_explicit_base_cpi() {
                 available_on: date!(2024 - 12 - 13),
             },
         ],
-        Currency::USD,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ),
         date!(2025 - 01 - 15),
     )
     .expect("monthly CPI")
@@ -487,6 +499,15 @@ fn delivered_inflation_curve_reprices_with_explicit_contract_lag() {
                 .maturity(time::macros::date!(2030 - 01 - 15))
                 .fixed_rate(Decimal::new(2, 2))
                 .inflation_index_id("UK-RPI".into())
+                .inflation_series(
+                    finstack_quant_core::market_data::scalars::InflationSeries::new(
+                        "UK-RPI",
+                        "fixture=100",
+                        false,
+                        finstack_quant_core::currency::Currency::GBP,
+                        "first",
+                    ),
+                )
                 .discount_curve_id("GBP-SONIA".into())
                 .day_count(DayCount::OneOne)
                 .side(PayReceive::Pay)

@@ -26,11 +26,12 @@ def test_structural_coefficients_and_retained_panel_rows() -> None:
     assert left.get_xlabel() == "Response"
     assert [label.get_text() for label in left.get_yticklabels()] == ["intercept", "dose"]
     np.testing.assert_array_equal(left.lines[0].get_xdata(), [1.0, 1.0])
-    np.testing.assert_array_equal(left.lines[1].get_xdata(), [0.591780821918, 2.75068493151])
-    np.testing.assert_array_equal(middle.lines[1].get_xdata(), [3.2])
+    np.testing.assert_array_equal(left.lines[1].get_xdata(), iv_record["fit"]["coefficients"])
+    np.testing.assert_array_equal(middle.lines[1].get_xdata(), fe_record["fit"]["coefficients"])
     assert right.lines[1].get_label() == "Entity 1"
     np.testing.assert_array_equal(right.lines[1].get_xdata(), [0, 1])
-    np.testing.assert_array_equal(right.lines[1].get_ydata(), [2.2, -2.2])
+    assert fe_record["entities"][2:4] == [1, 1]
+    np.testing.assert_array_equal(right.lines[1].get_ydata(), fe_record["fit"]["residuals"][2:4])
     with pytest.raises(ValueError, match="retained residuals"):
         fe.plot.residuals(entity=99, ax=right)
 

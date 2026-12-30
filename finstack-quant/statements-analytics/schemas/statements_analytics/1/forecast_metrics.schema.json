@@ -41,11 +41,11 @@
   "examples": [
     {
       "mae": 2.25,
-      "mape": 1.94813519814,
+      "mape": 1.9481351981351982,
       "mape_effective_n": 4,
       "n": 4,
-      "rmse": 2.29128784748,
-      "smape": 1.94601122805
+      "rmse": 2.29128784747792,
+      "smape": 1.9460112280510402
     }
   ],
   "properties": {
@@ -54,7 +54,7 @@
       "description": "Mean Absolute Error: average of |actual - forecast|\n\nInterpretation: Average magnitude of errors in the same units as the data.\nLower is better. Not sensitive to outliers."
     },
     "mape": {
-      "description": "Mean Absolute Percentage Error: average of |actual - forecast| / |actual| × 100\n\nInterpretation: Average error as a percentage. Scale-independent.\nBe cautious when actual values are near zero (can produce extreme values).\nThe implementation treats `|actual| < ZERO_TOLERANCE` as a zero-weight\nterm and excludes that sample from both the numerator and the count;\n[`ForecastMetrics::mape_effective_n`] records how many samples were\nused so callers can tell a low MAPE from a MAPE that was computed on\nvery few points. Very small non-zero actuals can still dominate the\nmetric. If `mape_effective_n == 0`, `mape` is `None`; prefer\n[`ForecastMetrics::smape`] in that case.\nLower is better.",
+      "description": "Mean Absolute Percentage Error: average of |actual - forecast| / |actual| × 100\n\nInterpretation: Average error as a percentage. Scale-independent.\nBe cautious when actual values are near zero (can produce extreme values).\nThe implementation treats `actual == 0` as a zero-weight\nterm and excludes that sample from both the numerator and the count;\n[`ForecastMetrics::mape_effective_n`] records how many samples were\nused so callers can tell a low MAPE from a MAPE that was computed on\nvery few points. Very small non-zero actuals can still dominate the\nmetric. If `mape_effective_n == 0`, `mape` is `None`; prefer\n[`ForecastMetrics::smape`] in that case.\nLower is better.",
       "format": "double",
       "type": [
         "number",
@@ -62,7 +62,7 @@
       ]
     },
     "mape_effective_n": {
-      "description": "Number of samples that actually contributed to MAPE (i.e. had\n`|actual| >= ZERO_TOLERANCE`). Always `<= n`.",
+      "description": "Number of samples that actually contributed to MAPE (i.e. had\n`actual != 0`). Always `<= n`.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -78,7 +78,7 @@
       "description": "Root Mean Squared Error: sqrt(average((actual - forecast)²))\n\nInterpretation: Penalizes larger errors more heavily than MAE.\nSame units as the data. Always >= MAE.\nLower is better."
     },
     "smape": {
-      "description": "Symmetric Mean Absolute Percentage Error:\n`mean( |a - f| / ((|a| + |f|) / 2) ) × 100`.\n\nBounded in `[0, 200]` for available observations. Preferred over MAPE\nwhen the actual series contains zeros or near-zeros. Terms whose\ndenominator is below `ZERO_TOLERANCE` are skipped. Returns `None` when\nevery denominator is below that threshold.",
+      "description": "Symmetric Mean Absolute Percentage Error:\n`mean( |a - f| / ((|a| + |f|) / 2) ) × 100`.\n\nBounded in `[0, 200]` for available observations. Preferred over MAPE\nwhen the actual series contains zeros or near-zeros. Terms whose\ndenominator is exactly zero are skipped. Returns `None` when\nevery denominator is zero.",
       "format": "double",
       "type": [
         "number",

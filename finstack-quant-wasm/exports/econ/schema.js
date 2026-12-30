@@ -6,7 +6,7 @@ import { domainSchema } from '../domainSchema.js';
  * Use `index().artifacts` to find an input or result by `type_name`. Pass its
  * `path` or `$id` to `get` for field descriptions and examples. Use the
  * `"bundled"` profile for a validator without access to the registry.
- * `validate` accepts an object or JSON text and returns an array of failures.
+ * `validate` accepts an object or JSON text and returns a bounded validation report.
  * An empty array confirms the document shape. Sample size, rank and other
  * data-dependent checks still run when you call the estimator.
  *
@@ -20,7 +20,7 @@ import { domainSchema } from '../domainSchema.js';
  * await init();
  * const spec = { names: ["cost"], intercept: true, covariance: "hc0", level: 0.95 };
  * const failures = econ.schema.validate("linear_spec.schema.json", spec);
- * if (failures.length) throw new Error(failures[0].message);
+ * if (failures.has_errors) throw new Error(failures.diagnostics[0].message);
  * ```
  */
 export const schema = domainSchema('econ');

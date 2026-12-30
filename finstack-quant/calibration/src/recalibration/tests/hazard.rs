@@ -1,7 +1,7 @@
 use super::*;
 use crate::CalibrationReport;
 use crate::recalibration::CachedRecalibrationProvider;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
+use finstack_quant_core::market_data::bumps::{BumpSpec, Bumpable, MarketDataTarget};
 use finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe;
 use finstack_quant_valuations_core::recalibration::RecalibrationProvider;
 use std::collections::BTreeMap;
@@ -461,6 +461,7 @@ fn source_replay_rejects_relabelled_clock_clause_and_corrupted_spread_center() {
     let mut par = recipe.spread_risk_inputs().to_vec();
     par[0].quote["spread_bp"] = serde_json::json!(732.0);
     let stale = HazardCalibrationRecipe::new(
+        recipe.execution().clone(),
         recipe.hazard_params().clone(),
         recipe.calibration_inputs().to_vec(),
         par,
@@ -473,6 +474,60 @@ fn source_replay_rejects_relabelled_clock_clause_and_corrupted_spread_center() {
         .build()
         .expect("stale spread center");
     assert!(zero_bump(wrong_center, None).is_err());
+}
+
+#[test]
+fn hazard_replay_distinguishes_a_benchmark_from_a_failed_original_fit() {
+    let (market, source, discount_id) = source_cache_fixture();
+    let wire = serde_json::to_value(source.as_ref()).unwrap();
+    let mut benchmark = wire.clone();
+    benchmark["hazard_calibration"]["execution"] = serde_json::json!("benchmark");
+    let mut failed = wire;
+    failed["hazard_calibration"]["execution"]["fit"]["accepted"] = serde_json::json!(false);
+    for (state, diagnostic) in [
+        (benchmark, "requires original execution evidence"),
+        (failed, "failed original fit acceptance"),
+    ] {
+        let curve = Arc::new(serde_json::from_value::<HazardCurve>(state).unwrap());
+        let request = replay_request(&curve, &market, &discount_id, parallel(0.0));
+        let error = rebuild_hazard_curve(&HazardRecalibrationCache::default(), &request)
+            .expect_err("a zero shock still requires an accepted original solve");
+        assert!(error.to_string().contains(diagnostic), "{error}");
+    }
+}
+
+#[test]
+fn restored_hazard_history_cannot_authorize_a_transformed_source() {
+    let (market, source, discount_id) = source_cache_fixture();
+    let wire = serde_json::to_value(source.as_ref()).unwrap();
+    let mut unordered = wire.clone();
+    for name in ["calibration_inputs", "spread_risk_inputs"] {
+        unordered["hazard_calibration"][name]
+            .as_array_mut()
+            .unwrap()
+            .reverse();
+    }
+    assert!(serde_json::from_value::<HazardCurve>(unordered).is_err());
+    let restored: HazardCurve = serde_json::from_value(wire).unwrap();
+    let shifted = restored.with_parallel_hazard_rate_bump_bp(1.0).unwrap();
+    let recovery = restored.with_recovery_rate(0.3).unwrap();
+    let overlay = restored
+        .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
+            None,
+            1.0,
+            Some(2.0),
+            1.0,
+        ))
+        .unwrap();
+    let cache = HazardRecalibrationCache::default();
+    for candidate in [shifted, recovery, overlay] {
+        assert_eq!(candidate.hazard_calibration(), source.hazard_calibration());
+        let candidate = Arc::new(candidate);
+        let zero = replay_request(&candidate, &market, &discount_id, parallel(0.0));
+        assert!(rebuild_hazard_curve(&cache, &zero).is_err());
+    }
+    let zero = replay_request(&Arc::new(restored), &market, &discount_id, parallel(0.0));
+    assert!(rebuild_hazard_curve(&cache, &zero).is_ok());
 }
 
 #[test]

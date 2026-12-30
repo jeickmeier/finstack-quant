@@ -1,8 +1,8 @@
 # CORE-CONVENTIONS-014: Gregorian/fiscal period boundaries, annualization factors and LTM windows
 
 - Decision status: **Accepted — complete reporting-period/LTM package, 2026-11-07**.
-- Implementation status: **Observed; reconciliation pending**, scoped to all five `dates/periods/` files and fiscal-year logic in `date_extensions.rs`.
-- Validation status: **Evidence inspected; independent date/convention examples passed; production qualification pending**. Documentation links/status/count checks and independent ISO/fiscal/leap/LTM examples passed, including positive anchored partitions across a 400-year Gregorian cycle. Linked Rust/host tests were located or inspected, not run; these checks do not certify the current implementation.
+- Implementation status at the November audit: **Observed**, scoped to all five `dates/periods/` files and fiscal-year logic in `date_extensions.rs`.
+- Validation status at the November review: **Evidence inspected; independent date/convention examples passed**. Documentation links/status/count checks and independent ISO/fiscal/leap/LTM examples passed, including positive anchored partitions across a 400-year Gregorian cycle. Linked Rust/host tests were located or inspected, not run; these checks do not certify the current implementation.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Implementation update, 2026-12-27
@@ -23,7 +23,7 @@ The period package was checked against an independent reference: 277 cases in [`
 
 One production fix came out of the check. Fiscal daily and weekly bounds resolved the next fiscal opening eagerly. Representable days and weeks of the last fiscal year whose next opening falls outside the date domain were therefore rejected, for example FY10000D001 and FY10000W01 under an Oct 1 opening. Clauses 5 and 7 reject only intervals that are not representable. Ordinals up to 365 and weeks 1–52 never reach the next opening, so it is now resolved only for day 366 and week 53.
 
-Two gaps stay open; both need plan contiguity enforced at construction:
+**Limits of the December qualification for sparse plans**
 
 - **Restore leniency (clause 10).** Plan restore and `PeriodPlan::new` still accept an empty plan, an interior gap, a true-after-false actual flag and more than 100,000 rows. Only `validate_canonical` checks for empty plans and gaps. Gapped plans are a supported in-memory state for sparse statement models and their tests, so rejecting them only on restore would break the serialization round trip. These cases are not in the fixture.
 - **LTM interior holes (clause 12).** `ltm_window` counts interior holes as missing instead of returning an invalid-plan error. The weekday-only case asserts only the boundary-table outcome, an incomplete window.
@@ -42,8 +42,7 @@ have distinct meanings.
 
 ## Accepted decision: reporting periods, fiscal context and LTM windows
 
-Accepted on **2026-11-07** after whole-record review. Runtime reconciliation
-and independent production/host qualification remain pending; observed behavior remains recorded separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Retain exact Gregorian partitions and half-open boundaries.** A daily
    reporting period is one calendar day, not one trading session. Gregorian
@@ -302,8 +301,3 @@ produced positive accepted anchored month/quarter/half-year/annual partitions.
 This qualifies those convention examples, not production parser/order/state/host
 behavior or financial aggregation. No runtime source/tests/fixtures were changed,
 and no production Rust/host test or build pass was run.
-
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

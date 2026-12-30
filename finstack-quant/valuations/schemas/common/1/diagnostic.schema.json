@@ -93,6 +93,7 @@
       ]
     },
     "expected_version": {
+      "default": null,
       "description": "Version expected by the loader, when version context is available.",
       "format": "uint32",
       "minimum": 0,
@@ -117,6 +118,7 @@
       "description": "Loading stage that produced the finding."
     },
     "pointer": {
+      "default": null,
       "description": "JSON Pointer locating the finding in the source document, when known.",
       "type": [
         "string",

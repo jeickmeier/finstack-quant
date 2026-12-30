@@ -1,8 +1,8 @@
 # CORE-MARKET-14: Explicit volatility grids and native quote-parameter shocks
 
 - Decision status: **Accepted — complete volatility-grid/shock package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted source, evaluator and shock reconciliation is unimplemented.
-- Validation status: **Primary/source evidence and independent grid/clock, numerical/shock and consumer/host reviews inspected; standalone rational/high-precision examples executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Examples do not certify production interpolation, risk or absence of arbitrage.
+- Implementation status: **Reviewed 2026-12-30**. Native volatility changes are checked against grid coordinates and convention metadata. Tests include restoration and zero volatility. [Implementation and checks](../../../../finstack-quant/models/tests/models/vol_surface_tests.rs).
+- Validation status at the November audit: **Primary/source evidence and independent grid/clock, numerical/shock and consumer/host reviews inspected; standalone rational/high-precision examples executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Examples do not certify production interpolation, risk or absence of arbitrage.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -47,8 +47,7 @@ uses total variance as its working quantity.
 ## Accepted decision: explicit annual-volatility sources and exact grid shocks
 
 Accepted on **2026-11-08** after independent grid/clock, numerical/shock and
-consumer/host review. Runtime/caller/host reconciliation and independent
-financial qualification remain pending; observed implementation stays separate below.
+consumer/host review.
 
 1. **Retain one explicit annual-volatility grid.** Require secondary-axis kind,
    quote type and Vol/TotalVariance interpolation-mode metadata at construction
@@ -290,8 +289,3 @@ surface/model context; grid storage and mode labels alone approve no model.
 Clipped stress, nearest-node delivery, shifted-quote conversion, arbitrage repair
 and stale-source forward-variance aging are different financial operations.
 They are not fallback modes of this direct source-parameter shock package.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

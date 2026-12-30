@@ -43,9 +43,7 @@
 
 use finstack_quant_core::math::{
     solver::BrentSolver,
-    special_functions::{
-        norm_cdf, norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf,
-    },
+    special_functions::{norm_cdf, norm_pdf, standard_normal_inv_cdf},
 };
 
 use finstack_quant_core::{Error, Result};
@@ -62,10 +60,10 @@ fn log_moment(sigma: f64, location: f64, upper: bool) -> Result<f64> {
     } else {
         0.0
     };
-    let moments = |mean: f64| {
+    let moments = |mean: f64| -> Result<(f64, f64)> {
         let z = -mean / sigma;
         if z > 40.0 && (z * z - lower * lower > 1600.0 || !z.is_finite()) {
-            return (0.0, 0.0);
+            return Ok((0.0, 0.0));
         }
         if z > 8.0 {
             // Integrate the expansion of exp(-t²/2) against t^n exp(-zt).
@@ -86,17 +84,17 @@ fn log_moment(sigma: f64, location: f64, upper: bool) -> Result<f64> {
                 }
                 density * sum / z.powi(n + 1)
             };
-            return (sigma * moment(1), 2.0 * sigma * sigma * moment(2));
+            return Ok((sigma * moment(1), 2.0 * sigma * sigma * moment(2)));
         }
-        let mass = norm_cdf_unchecked(-z);
-        let density = norm_pdf_unchecked(z);
-        (
+        let mass = norm_cdf(-z)?;
+        let density = norm_pdf(z)?;
+        Ok((
             mean * mass + sigma * density,
             (mean * mean + sigma * sigma) * mass + mean * sigma * density,
-        )
+        ))
     };
-    let (first, second) = moments(mu);
-    let (excess, excess_squared) = moments(mu - 1.0);
+    let (first, second) = moments(mu)?;
+    let (excess, excess_squared) = moments(mu - 1.0)?;
     let value = if upper {
         2.0 * first - second + excess_squared
     } else {

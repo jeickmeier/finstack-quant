@@ -120,9 +120,13 @@ def test_calibrated_discount_curve_exposes_its_rate_calibration_recipe() -> None
     assert recipe == json.loads(curve.to_json())["rate_calibration"]
     assert recipe["currency"] == "USD"
     quote_ids = PARITY["envelope"]["plan"]["quote_sets"]["USD-OIS"]
-    assert {binding["quote_id"] for binding in recipe["execution"]["bindings"]} == set(quote_ids)
-    assert all(binding["pillar_time"] > 0.0 for binding in recipe["execution"]["bindings"])
-    assert "solver" in recipe["execution"]["calibration_config"]
+    assert {binding["quote_id"] for binding in recipe["execution"]["fit"]["bindings"]} == set(quote_ids)
+    assert all(binding["pillar_time"] > 0.0 for binding in recipe["execution"]["fit"]["bindings"])
+    assert "solver" in recipe["execution"]["fit"]["calibration_config"]
+    outcome = recipe["execution"]["fit"]["outcome"]
+    assert outcome["accepted"]
+    assert outcome["output"]["id"] == "USD-OIS"
+    assert set(outcome["residuals_per_unit"]) == set(quote_ids)
     restored = MarketContext.from_json(MarketContext().insert(curve).to_json())
     assert restored.get_discount("USD-OIS").rate_calibration == recipe
     assert len(recipe["quotes"]) == len(PARITY["envelope"]["plan"]["quote_sets"]["USD-OIS"])
@@ -231,6 +235,7 @@ def test_hazard_curve_exposes_its_hazard_calibration_recipe() -> None:
         "pillar_time": 5.0,
     }
     wire["hazard_calibration"] = {
+        "execution": "benchmark",
         "hazard_params": {"curve_id": "RECIPE"},
         "calibration_inputs": [quote_input],
         "spread_risk_inputs": [quote_input],

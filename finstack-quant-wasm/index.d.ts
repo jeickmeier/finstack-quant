@@ -6,7 +6,7 @@
 
 import type * as wasm from './pkg/finstack_quant_wasm.js';
 import type * as generated from './types/generated/index.js';
-import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarginFundingSpread, MarketContext, MarketContextCurve, MarketDataHierarchy, Money, MoneyValue, MvaResult, OvernightProjection, PathDataset, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, imProfile, start } from './pkg/finstack_quant_wasm.js';
+import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarginFundingSpread, MarketContext, MarketContextCurve, MarketDataHierarchy, Money, MoneyValue, MvaResult, OvernightProjection, PathDataset, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, ValidationReport, imProfile, start } from './pkg/finstack_quant_wasm.js';
 
 export { default } from './pkg/finstack_quant_wasm.js';
 export type * from './pkg/finstack_quant_wasm.js';
@@ -230,6 +230,14 @@ declare module './pkg/finstack_quant_wasm.js' {
      */
     insertCreditIndex(id: string, data: CreditIndexData): this;
     /**
+     * Resolve the named or homogeneous pool and its curves before replacing the stored index.
+     *
+     * @param state - Credit index ID, curve IDs and composition. Named members supply fractional recoveries and weights.
+     * @returns The updated context for chaining.
+     * @throws FinstackError for invalid composition, missing or mismatched curve references, or conflicting correlation bindings.
+     */
+    insertCreditIndexState(state: generated.core.CreditIndexState): this;
+    /**
      * Store a discount curve and set or clear its overnight projection
      * (Rust `MarketContext::insert_discount_with_projection`).
      *
@@ -399,7 +407,7 @@ declare module './pkg/finstack_quant_wasm.js' {
  * const paths = core.schema.index().artifacts.map((row) => row.path);
  * const document = core.schema.get("period_plan.schema.json");
  * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * console.log(paths.length, document.title, failures.diagnostics[0]?.message);
  * ```
  */
 export interface CoreSchemaNamespace {
@@ -417,7 +425,7 @@ export interface CoreSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -429,10 +437,10 @@ export interface CoreSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -445,22 +453,6 @@ export interface CoreSchemaNamespace {
  * ```
  */
 export interface CoreNamespace {
-  /**
-   * Construct validated absolute comparison tolerances using Rust defaults.
-   *
-   * @returns A `ToleranceConfig` plain object with `generic_epsilon`.
-   * @throws `TypeError` (kind `invalid_type`) for a supplied non-number;
-   * `FinstackError` (kind `validation`) for zero, negative or non-finite values.
-   * @param genericEpsilon - Optional finite, strictly positive absolute tolerance; `null` or omission uses `ToleranceConfig::default()` (currently `1e-10`).
-   * @example
-   * ```typescript
-   * import init, { core } from "finstack-quant-wasm";
-   * await init();
-   * const tolerance = core.toleranceConfigNew();
-   * console.log(tolerance.generic_epsilon); // 1e-10
-   * ```
-   */
-  readonly toleranceConfigNew: typeof wasm.toleranceConfigNew;
   /**
    * Construct a validated scorecard band on the 0–100 scale.
    *
@@ -967,10 +959,7 @@ export interface CoreNamespace {
    *
    * Accepts a `Float64Array`/`number[]` containing `n * n` row-major entries
    * and returns a flat lower-triangular factor.
-   * Rust normalizes the matrix before factorization and restores the factor's
-   * scale afterwards. Numerical singularity is measured relative to the square
-   * root of the largest input diagonal magnitude. Uniformly scaling the matrix
-   * by a positive constant scales the factor by its square root.
+   * Every computed Schur pivot must be strictly positive.
    *
    * # Returns
    *
@@ -981,8 +970,7 @@ export interface CoreNamespace {
    * Throws a `TypeError` if `n` is non-finite, fractional, or negative. Throws
    * a JavaScript exception if `matrix` does not contain exactly `n * n`
    * entries (including when `n * n` overflows), or the matrix contains a
-   * non-finite value, is not symmetric, is numerically singular under that
-   * relative criterion, or is not positive definite.
+   * non-finite value, is not symmetric, or has a nonpositive computed pivot.
    * @param matrix - Flat row-major finite entries of a symmetric positive-definite matrix.
    * @param n - Positive integral dimension in `1..=4294967295`; the input must have exactly `n * n` entries.
    * @returns Lower-triangular factor L as a flat row-major `Float64Array`.
@@ -992,8 +980,7 @@ export interface CoreNamespace {
    * Solve a symmetric positive-definite linear system from a flat Cholesky factor.
    *
    * The system dimension is `b.length`, as in Rust `cholesky_solve` and Python
-   * `cholesky_solve(chol, b)`. A factor diagonal is numerically singular when
-   * its magnitude is below `1e-10` times the largest factor diagonal magnitude.
+   * `cholesky_solve(chol, b)`. Supplied diagonals may have either sign and must be nonzero.
    * Uniformly scaling the matrix and right-hand side preserves the solution.
    *
    * # Returns
@@ -1004,8 +991,7 @@ export interface CoreNamespace {
    *
    * Throws a JavaScript exception if `chol` does not contain exactly
    * `b.length * b.length` entries, a consumed lower-triangular or
-   * right-hand-side entry is non-finite, a diagonal factor is numerically
-   * singular under that relative criterion, or the solution overflows to a
+   * right-hand-side entry is non-finite, a diagonal factor is zero, or the solution overflows to a
    * non-finite value.
    * @param chol - Cholesky factor as a flat row-major array of `b.length * b.length` entries; consumed lower-triangular entries must be finite, and the upper triangle is ignored.
    * @param b - Finite right-hand-side vector of the linear system; its length is the system dimension.
@@ -1016,15 +1002,17 @@ export interface CoreNamespace {
    * Symmetric eigendecomposition of a flat row-major matrix (Rust `symmetric_eigen`).
    *
    * @returns A two-element array `[eigenvalues, eigenvectors]`: `n` eigenvalues
-   * (in the solver's order, not sorted) and a flat `n * n` `Float64Array` in
+   * (in ascending order) and a flat `n * n` `Float64Array` in
    * which `eigenvectors[i * n + k]` is component `i` of eigenvector `k`.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
    * `validation`) if `matrix` does not hold exactly `n * n` entries, is not
    * symmetric, or contains a non-finite value; kind `computation` if the
-   * decomposition exceeds 1,000 total QR iterations or any eigenvalue or
+   * decomposition exhausts the QR budget or any eigenvalue or
    * eigenvector entry is non-finite, including overflow from finite input.
    * @param matrix - Flat row-major `n * n` entries of a symmetric matrix; it need not be positive definite.
    * @param n - Positive matrix dimension; `matrix` must contain exactly `n * n` entries.
+   * @param epsilon - Finite QR deflation threshold in (0,1).
+   * @param maxIterations - Positive integer QR iteration limit.
    */
   readonly symmetricEigen: typeof wasm.symmetricEigen;
   /**
@@ -1179,38 +1167,35 @@ export interface CoreNamespace {
    */
   readonly ols: typeof wasm.ols;
   /**
-   * Annualized realized variance of a close price series (Rust
-   * `stats::realized_variance`): the mean of squared log returns times the
-   * annualization factor, with no mean subtraction.
+   * Annualized mean of squared close-to-close log returns, without demeaning.
    *
-   * @returns Annualized decimal variance, or `undefined` for fewer than two valid prices.
-   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
-   * `validation`) for a non-positive or non-finite price or a non-positive
-   * annualization factor; kind `computation` if the annualized result is unrepresentable.
-   * @param prices - Close prices in time order; each must be finite and positive.
-   * @param annualizationFactor - Observations per year (for example `252` for daily closes); omitted selects the Rust daily default (252).
+   * @param prices - Chronologically ordered, finite, positive close prices.
+   * @param annualizationFactor - Finite positive return intervals per year.
+   * @returns Annualized decimal variance, or `null` for fewer than two valid prices.
+   * @throws `TypeError` for a mistyped argument, `FinstackError` for invalid
+   * prices or annualization (validation) or an unrepresentable variance (computation).
    *
    * @example
    * ```typescript
-   * core.realizedVariance([100, 101, 99.5, 100.2]);  // close-to-close, 252/yr
+   * core.realizedVariance([100, 101, 99.5, 100.2], 252);
    * ```
    */
   readonly realizedVariance: typeof wasm.realizedVariance;
   /**
-   * Annualized realized variance from OHLC bars (Rust `stats::realized_variance_ohlc`).
+   * Estimate annualized decimal variance using every supplied OHLC bar.
    *
-   * @param previousClose - Positive finite close immediately before the first target bar, required for close-to-close and Yang-Zhang; range estimators require it omitted.
-   * @returns Annualized variance in decimal units, or `undefined` for a valid empty window or fewer than two Yang-Zhang bars.
-   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
-   * `validation`) for an unknown method, series of different lengths, an
-   * missing or inappropriate preceding close, invalid bar, or a non-positive annualization factor;
-   * kind `computation` if the annualized result is unrepresentable.
-   * @param open - Opening prices, one per bar.
-   * @param high - High prices, one per bar.
-   * @param low - Low prices, one per bar.
-   * @param close - Closing prices, one per bar.
-   * @param method - Estimator name: `"close_to_close"`, `"parkinson"`, `"garman_klass"`, `"rogers_satchell"` or `"yang_zhang"`. Omitted selects the Rust OHLC default (`"yang_zhang"`).
-   * @param annualizationFactor - Bars per year (for example `252` for daily bars); omitted selects the Rust daily default (252).
+   * @param params - Complete ordered bars, estimator, positive bars per year and preceding
+   * close. Use a positive close for close-to-close and Yang–Zhang and null otherwise.
+   * @returns Annualized decimal variance or `null` for empty data or fewer than two Yang–Zhang bars.
+   * @throws `TypeError` for missing, extra or mistyped fields. Throws `FinstackError`
+   * for invalid method, bars, anchor or annualization (validation), or an
+   * unrepresentable variance (computation).
+   *
+   * @example
+   * ```typescript
+   * core.realizedVarianceOhlc({ open: [100], high: [102], low: [99], close: [101],
+   *   method: "parkinson", annualizationFactor: 252, previousClose: null });
+   * ```
    */
   readonly realizedVarianceOhlc: typeof wasm.realizedVarianceOhlc;
   /**
@@ -1328,7 +1313,7 @@ export interface CoreNamespace {
    * @param t - Non-negative maturity in years. It matters only when either side is simple.
    * @param to - Target convention: a typed value from compoundingPeriodic or a Rust label.
    * @returns Equivalent annual rate in `to`, as a decimal.
-   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate outside either convention's domain.
+   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a source rate outside its domain. Kind `computation` indicates an unrepresentable conversion.
    */
   readonly compoundingConvertRate: typeof wasm.compoundingConvertRate;
   /**
@@ -1338,7 +1323,7 @@ export interface CoreNamespace {
    * @param rate - Annual rate as a decimal (`0.05` is 5%).
    * @param t - Non-negative maturity in years.
    * @returns Value today of 1 paid at `t`.
-   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate below the lowest the convention allows.
+   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate outside the convention domain. Kind `computation` indicates a numerical range failure.
    */
   readonly compoundingDfFromRate: typeof wasm.compoundingDfFromRate;
   /**
@@ -1365,7 +1350,7 @@ export interface CoreNamespace {
    * @param df - Positive discount factor.
    * @param t - Positive maturity in years.
    * @returns Annual rate as a decimal.
-   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, or a `df` or `t` that is not finite and positive.
+   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, or a `df` or `t` that is not finite and positive. Kind `computation` indicates an unrepresentable rate.
    */
   readonly compoundingRateFromDf: typeof wasm.compoundingRateFromDf;
   /**
@@ -1478,7 +1463,7 @@ export interface CoreNamespace {
  * const paths = analytics.schema.index().artifacts.map((row) => row.path);
  * const document = analytics.schema.get("correlation_result.schema.json");
  * const failures = analytics.schema.validate("correlation_result.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * console.log(paths.length, document.title, failures.diagnostics[0]?.message);
  * ```
  */
 export interface AnalyticsSchemaNamespace {
@@ -1496,7 +1481,7 @@ export interface AnalyticsSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -1508,10 +1493,10 @@ export interface AnalyticsSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -1582,7 +1567,7 @@ export interface AnalyticsNamespace {
    * Structural table validity does not establish the summary's financial metadata.
    * This checks identities, units, required policy inputs, field-specific result
    * availability and sample provenance; it does not recalculate the underlying data.
-   * @param table - Native TableEnvelope object preserving numeric NaN/infinity, or canonical JSON text using the established nan/inf/-inf numeric-result sentinels. Inappropriate nulls and inconsistent metadata are rejected. An unknown field is rejected in JSON text and ignored on a native object.
+   * @param table - Native TableEnvelope object preserving numeric NaN/infinity, or canonical JSON text using the established nan/inf/-inf numeric-result sentinels. Inappropriate nulls and inconsistent metadata are rejected. Unknown structural fields are rejected in both representations.
    * @throws `TypeError` (kind `invalid_type`) if `table` is neither an object nor a string; `FinstackError` (kind `validation`) if it does not have the shape of a table, or has an invalid analytics summary shape, column order, required input, sample provenance or result domain.
    * @example
    * ```typescript
@@ -1667,7 +1652,7 @@ export interface AnalyticsNamespace {
  * const file = "attribution_inputs.schema.json";
  * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
  * if (schema.get(file).title !== "Finstack Quant Shared Attribution Inputs") throw new Error("Wrong document");
- * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
+ * if (!schema.validate(file, {}).has_errors) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface AttributionSchemaNamespace {
@@ -1685,7 +1670,7 @@ export interface AttributionSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -1697,10 +1682,10 @@ export interface AttributionSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -1845,10 +1830,10 @@ export interface AttributionNamespace {
    *
    * Free-function twin of Python `PnlAttribution.pct_of_total` (Rust
    * `PnlAttribution::pct_of_total`): `amount / total_pnl × 100`, with the
-   * zero test on `total_pnl` taken from the run's rounding context.
+   * denominator checked against exact monetary zero.
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
    * @param amount - P&L amount in `total_pnl` currency units, normally one factor field (`carry`, `rates_curves_pnl`, `residual`, ...) or `total_pnl` itself.
-   * @returns Signed percentage points (`25` = 25% of total P&L), or `undefined` when `total_pnl` is effectively zero and the share is undefined.
+   * @returns Signed percentage points (`25` = 25% of total P&L), or `undefined` when `total_pnl` is exactly zero and the share is undefined.
    * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`, and kind `invalid_type` if `amount` is not a number.
    */
   readonly pnlAttributionPctOfTotal: typeof wasm.pnlAttributionPctOfTotal;
@@ -1859,7 +1844,7 @@ export interface AttributionNamespace {
    * `PnlAttribution::pct_of_total_by_bucket`). Lists the eleven factor buckets and
    * `residual`, so a report reads the buckets from Rust instead of naming them.
    * @param pnl - `PnlAttribution` returned by `attributePnl` (object or JSON).
-   * @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the `total_pnl` currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is effectively zero.
+   * @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the `total_pnl` currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is exactly zero.
    * @throws FinstackError with kind `validation` if `pnl` is not a `PnlAttribution`.
    */
   readonly pnlAttributionPctOfTotalByBucket: typeof wasm.pnlAttributionPctOfTotalByBucket;
@@ -1913,7 +1898,7 @@ export interface AttributionNamespace {
  * const file = "hull_white_swaption_quote.schema.json";
  * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
  * if (schema.get(file).title !== "Hull-White Swaption Quote") throw new Error("Wrong document");
- * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
+ * if (!schema.validate(file, {}).has_errors) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface CalibrationSchemaNamespace {
@@ -1931,7 +1916,7 @@ export interface CalibrationSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -1943,10 +1928,10 @@ export interface CalibrationSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -2513,7 +2498,7 @@ export interface CashflowsSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -2525,10 +2510,10 @@ export interface CashflowsSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -3046,7 +3031,7 @@ export interface CashflowsNamespace {
  * const file = "covenant_engine.schema.json";
  * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
  * if (schema.get(file).title !== "CovenantEngine") throw new Error("Wrong document");
- * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
+ * if (!schema.validate(file, {}).has_errors) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface CovenantsSchemaNamespace {
@@ -3064,7 +3049,7 @@ export interface CovenantsSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -3076,10 +3061,10 @@ export interface CovenantsSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -3480,7 +3465,7 @@ export interface CurveFitNamespace {
  * Use `index().artifacts` to find an input or result by `type_name`. Pass its
  * `path` or `$id` to `get` for field descriptions and examples. Use the
  * `"bundled"` profile for a validator without access to the registry.
- * `validate` accepts an object or JSON text and returns an array of failures.
+ * `validate` accepts an object or JSON text and returns a bounded validation report.
  * An empty array confirms the document shape. Sample size, rank and other
  * data-dependent checks still run when you call the estimator.
  *
@@ -3494,7 +3479,7 @@ export interface CurveFitNamespace {
  * await init();
  * const spec = { names: ["cost"], intercept: true, covariance: "hc0", level: 0.95 };
  * const failures = econ.schema.validate("linear_spec.schema.json", spec);
- * if (failures.length) throw new Error(failures[0].message);
+ * if (failures.has_errors) throw new Error(failures.diagnostics[0].message);
  * ```
  */
 export interface EconSchemaNamespace {
@@ -3512,7 +3497,7 @@ export interface EconSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -3524,10 +3509,10 @@ export interface EconSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -7935,8 +7920,8 @@ export interface ModelsCaptureNamespace {
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const [lower, upper] = models.correlation.correlationBounds(0.1, 0.2);
- * console.log(lower, upper);
+ * const bounds = models.correlation.correlationBounds(0.1, 0.2);
+ * if (bounds !== null) console.log(bounds[0], bounds[1]);
  * ```
  */
 export interface ModelsCorrelationNamespace {
@@ -7987,17 +7972,12 @@ export interface ModelsCorrelationNamespace {
   readonly LatentTwoFactor: typeof wasm.LatentTwoFactor;
   readonly LatentMultiFactor: typeof wasm.LatentMultiFactor;
   /**
-   * Fréchet-Hoeffding correlation bounds for two Bernoulli marginals.
-   *
-   * Returns `[rho_min, rho_max]`.
-   * @param p1 - First marginal default probability from 0 through 1.
-   * @param p2 - Second marginal default probability from 0 through 1.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if either marginal probability is non-finite
-   * or outside `[0, 1]`.
-   * @returns `[rho_min, rho_max]` Fréchet-Hoeffding bounds for the two Bernoulli marginals.
+   * Rounded Fréchet-Hoeffding correlation bounds for two Bernoulli marginals.
+   * A rounded endpoint can lie outside the exact feasible interval.
+   * @param p1 - First marginal probability from 0 through 1.
+   * @param p2 - Second marginal probability from 0 through 1.
+   * @returns A Float64Array containing lower and upper bounds, or null if either marginal is deterministic.
+   * @throws FinstackError for nonfinite or out-of-range probabilities or a numerical failure. Throws TypeError for non-numeric inputs.
    */
   readonly correlationBounds: typeof wasm.correlationBounds;
   /**
@@ -8017,39 +7997,27 @@ export interface ModelsCorrelationNamespace {
    * positive semidefinite.
    * @param matrix - Correlation coefficients as `n * n` flat row-major entries or `n` rows of `n`; unit diagonal, off-diagonals in `[-1, 1]`.
    * @param n - Finite non-negative integer square-matrix dimension no greater than `4294967295`; `matrix` must contain exactly `n * n` entries, and an empty matrix uses zero.
+   * @param pivotTolerance - Finite PSD pivot cutoff in [0,1), relative to the unit diagonal.
    */
   readonly validateCorrelationMatrix: typeof wasm.validateCorrelationMatrix;
   /**
-   * Nearest correlation matrix (Higham 2002).
-   *
-   * Given a flat row-major `n*n` matrix that is approximately a correlation
-   * matrix but fails Cholesky by a small margin, returns the nearest valid
-   * correlation matrix (symmetric, unit diagonal, PSD) in Frobenius norm.
-   * Gross input violations raise rather than being silently reshaped.
-   *
-   * # Errors
-   *
-   * Throws a `TypeError` if `n` or `maxIter` is non-finite, fractional,
-   * negative, or exceeds the WebAssembly `usize` range; a `validation` error
-   * if `n * n` overflows, the flat length is not `n * n` or the input has a
-   * gross diagonal or symmetry violation; and a `computation` error if the
-   * projection does not converge within `maxIter` iterations at `tol`.
-   * @param matrix - Near-correlation matrix to project onto the correlation set, as `n * n` flat row-major entries or `n` rows of `n`.
-   * @param n - Non-negative integer square-matrix dimension; `matrix` must contain exactly `n * n` entries, and an empty matrix uses zero.
-   * @param maxIter - Optional non-negative integer limit on Higham projection iterations; omitted uses Rust `NearestCorrelationOpts::default()` (200).
-   * @param tol - Optional positive convergence tolerance for the projection; omitted uses Rust `NearestCorrelationOpts::default()` (`1e-10`).
-   * @returns Nearest valid correlation matrix as `n` rows of `n` entries.
+   * Explicit Higham projection of a finite square matrix onto the correlation set.
+   * @param matrix - Dimensionless entries as a flat row-major buffer or nested rows. Both halves and all diagonal changes count toward distance.
+   * @param n - Nonnegative integer row and column count, zero for the empty matrix.
+   * @param options - Required relative stopping tolerance and eigenEpsilon in (0,1), positive integer maxIterations and eigenMaxIterations, pivotTolerance in [0,1) and finite nonnegative absolute Frobenius maxDistance.
+   * @returns The admitted unit-diagonal iterate as nested rows. A positive pivot tolerance can admit small negative directions.
+   * @throws TypeError for malformed controls or dimension. Validation errors cover domain and displacement refusals. Computation errors cover numerical failure and exhaustion.
    */
   readonly nearestCorrelation: typeof wasm.nearestCorrelation;
   /**
    * Pivoted Cholesky factor of a symmetric covariance or correlation matrix.
    * @param matrix - Symmetric matrix in the variables’ covariance units, as `n * n` flat row-major entries or `n` rows of `n`.
    * @param n - Nonnegative square-matrix dimension. An empty matrix has dimension zero.
-   * @param pivotTolerance - Finite relative cutoff in [0, 1), scaled by the largest diagonal. Zero attempts every positive pivot and accepts a roundoff-sized residual if further factorization fails.
+   * @param pivotTolerance - Finite relative cutoff in [0, 1), scaled by the largest diagonal. Zero attempts every positive pivot and requires an exactly zero stopped residual.
    * @returns The factor `F` as `n` rows of `n` entries in original variable order. Use a full matrix product to apply it. Its product with its transpose reconstructs the input to the accuracy of the chosen cutoff and floating-point arithmetic.
    * @throws A validation error for invalid dimensions, tolerance, symmetry, or nonfinite input, or a computation error if the numerical factorization fails.
    */
-  readonly choleskyCorrelation: typeof wasm.choleskyCorrelation;
+  readonly choleskyPsd: typeof wasm.choleskyPsd;
   /**
    * Largest path count accepted by `simulatePortfolioLoss`. Twin of the Rust
    * and Python constant `MAX_PORTFOLIO_LOSS_PATHS`.
@@ -8918,7 +8886,7 @@ export interface ModelsFactorSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -8930,10 +8898,10 @@ export interface ModelsFactorSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -10577,7 +10545,7 @@ export interface ModelsNamespace {
  * const file = "im_collateral_result.schema.json";
  * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
  * if (schema.get(file).title !== "ImCollateralResult") throw new Error("Wrong document");
- * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
+ * if (!schema.validate(file, {}).has_errors) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface MarginSchemaNamespace {
@@ -10595,7 +10563,7 @@ export interface MarginSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -10607,10 +10575,10 @@ export interface MarginSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -12819,7 +12787,7 @@ export interface ValuationsSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -12831,10 +12799,10 @@ export interface ValuationsSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
   /**
    * Canonical instrument type discriminators, in registry order.
    * @returns Every `type` tag accepted by the instrument envelope, e.g. `"bond"`, `"interest_rate_swap"`.
@@ -12988,7 +12956,7 @@ export interface StatementsSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -13000,10 +12968,10 @@ export interface StatementsSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -14342,7 +14310,7 @@ export interface StatementsAnalyticsNamespace {
    * call Rust `ScenarioResults::to_comparison_table`. The baseline is the
    * scenario named `"base"` when present, or the first scenario otherwise.
    * The fractional change is `(scenario - baseline) / baseline` and is null if
-   * either value is unavailable or the baseline is effectively zero.
+   * either value is unavailable or the baseline is exactly zero.
    * @param scenarioResultsJson - The scenario map returned by `evaluateScenarioSet` (object or JSON).
    * @param metrics - Node identifiers to include, in row order within each period.
    * @returns `TableEnvelope` with `period` and `metric` columns, one value column per scenario and the `_frac` change columns.
@@ -15749,7 +15717,7 @@ export interface StatementsAnalyticsNamespace {
  * const file = "credit_allocation.schema.json";
  * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
  * if (schema.get(file).title !== "CreditAllocation") throw new Error("Wrong document");
- * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
+ * if (!schema.validate(file, {}).has_errors) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface PortfolioSchemaNamespace {
@@ -15767,7 +15735,7 @@ export interface PortfolioSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -15779,10 +15747,10 @@ export interface PortfolioSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -16269,11 +16237,9 @@ export interface PortfolioNamespace {
    * # Arguments
    *
    * * `valuation` - Portfolio valuation object or canonical JSON, including the conversion rates used for pricing.
-   * * `config` - Optional configuration for the rounding metadata. Omit for the default configuration.
    * * `timestamp` - Optional RFC 3339 timestamp with an explicit offset. Omit for deterministic metadata.
    *
    * @param valuation - Portfolio valuation returned by `valuePortfolio`, or its canonical JSON.
-   * @param config - Optional `FinstackConfig` for the rounding stamp. Omit for default rounding.
    * @param timestamp - Optional RFC 3339 timestamp with a UTC offset, such as `2025-01-15T17:30:00Z`. Omit to leave the stamp undated.
    * @returns A portfolio result with the original valuation, derived metrics and calculation metadata.
    * @throws A `TypeError` for a mistyped argument or a `FinstackError` if the valuation, timestamp, theta horizon or amount is invalid, or required FX is unavailable.
@@ -16853,7 +16819,7 @@ export interface PortfolioNamespace {
    * `PortfolioAttribution::pct_of_total`): `amount / total_pnl * 100`.
    * @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
    * @param amount - Signed P&L amount in the base currency of `total_pnl`.
-   * @returns Signed percentage points, or `undefined` when `total_pnl` is effectively zero.
+   * @returns Signed percentage points, or `undefined` when `total_pnl` is exactly zero.
    * @throws `TypeError` (kind `invalid_type`) if `attribution` is not a JSON string or plain object or `amount` is not a number, and `FinstackError` (kind `validation`) if `attribution` does not match the `PortfolioAttribution` schema.
    */
   readonly portfolioAttributionPctOfTotal: typeof wasm.portfolioAttributionPctOfTotal;
@@ -16863,7 +16829,7 @@ export interface PortfolioNamespace {
    * Free-function twin of Python `PortfolioAttribution.explained_pct_of_total`
    * (Rust `PortfolioAttribution::explained_pct_of_total`).
    * @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
-   * @returns Signed percentage of `total_pnl` explained by the twelve buckets, or `undefined` when `result_invalid` is true, `total_pnl` is effectively zero, or any bucket is non-finite.
+   * @returns Signed percentage of `total_pnl` explained by the twelve buckets, or `undefined` when `result_invalid` is true, `total_pnl` is exactly zero, or any bucket is non-finite.
    * @throws `TypeError` (kind `invalid_type`) if `attribution` is not a JSON string or plain object, and `FinstackError` (kind `validation`) if `attribution` does not match the `PortfolioAttribution` schema.
    */
   readonly portfolioAttributionExplainedPctOfTotal: typeof wasm.portfolioAttributionExplainedPctOfTotal;
@@ -16876,7 +16842,7 @@ export interface PortfolioNamespace {
    * field order, the amounts `portfolioAttributionReconciliationCheck` adds up, so
    * a report reads the buckets from Rust instead of naming them.
    * @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
-   * @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the base currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is effectively zero.
+   * @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the base currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is exactly zero.
    *
    * # Errors
    *
@@ -17134,7 +17100,7 @@ export interface PortfolioNamespace {
  * const file = "horizon_summary.schema.json";
  * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
  * if (schema.get(file).title !== "HorizonSummary") throw new Error("Wrong document");
- * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
+ * if (!schema.validate(file, {}).has_errors) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface ScenariosSchemaNamespace {
@@ -17152,7 +17118,7 @@ export interface ScenariosSchemaNamespace {
   /**
    * Fetch one published JSON Schema of this crate.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
    */
@@ -17164,10 +17130,10 @@ export interface ScenariosSchemaNamespace {
    * the branch the payload most nearly matches, not at the union.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
    * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
-  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+  readonly validate: (selector: string, payload: string | object) => ValidationReport;
 }
 
 /**
@@ -17241,7 +17207,7 @@ export interface ScenariosNamespace {
    * contexts as objects, not JSON strings), and a canonical `report` with `operations_applied`,
    * `user_operations`, `expanded_operations`, `changes` (a
    * `ScenarioChangeManifest`), `warnings`, `meta` (a `ResultsMeta` audit stamp
-   * carrying the numeric mode, rounding context, and FX policy; omitted when
+   * carrying the numeric profile and known execution facts; omitted when
    * absent), and `time_roll` (a `RollForwardReport`, only present when the
    * scenario contained a `time_roll_forward` operation).
    *
@@ -17254,7 +17220,7 @@ export interface ScenariosNamespace {
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @param modelJson - Optional `FinancialModelSpec` object or JSON text. A forecast seed is a decimal string. Omit for market-only scenarios.
    * @param instrumentsJson - Optional array (or JSON text array) of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
-   * @param configJson - Optional `FinstackConfig` object or JSON text; its rounding policy is stamped into `meta`. Omit for the library default.
+   * @param configJson - Optional `FinstackConfig` object or JSON text; requested policies do not establish applied rounding. Omit for the library default.
    * @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.
    * @throws FinstackError for a malformed or invalid scenario (checked before the market is parsed), malformed market, model, instrument, or configuration JSON, instrument-scoped operations without `instrumentsJson`, a model that fails semantic validation (`FinancialModelSpec::from_json`), an invalid ISO `asOf` date, an invalid scenario operation, missing market objects or hierarchy context, a statement operation or rate binding without a model or naming a missing node or curve, a forecast shock with no forecast period to change, or serialization failure. An equity id or instrument filter that resolves to nothing is an `unresolved_target` warning, not an error.
    */
@@ -17502,7 +17468,7 @@ export interface ScenariosNamespace {
  * import init, { schema } from "finstack-quant-wasm";
  * await init();
  * const failures = schema.validate("bond.schema.json", {});
- * console.log(schema.domains(), failures.map((failure) => failure.message));
+ * console.log(schema.domains(), failures.diagnostics.map((failure) => failure.message));
  * ```
  */
 export interface SchemaNamespace {
@@ -17513,26 +17479,25 @@ export interface SchemaNamespace {
    * (the Rust root type), `summary`, `bytes` and `kind`. Rows are sorted by
    * domain, then path.
    * @returns `{ artifacts, schema_index_version }`, with one row per published schema.
-   * @throws Error - Throws with kind `internal` if a schema cannot be rendered (does not occur for a released build).
+   * @throws Error - Throws with kind `computation` if the registry cannot be rendered or compiled, or `validation` for invalid registry entries.
    */
   readonly index: typeof wasm.schemaIndex;
   /**
    * Fetch one published JSON Schema from any domain.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"bond.schema.json"`. Partial filenames do not match.
-   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @param profile - "canonical" returns the published validation schema, "bundled" inlines external documents and "compact" preserves assertions with shorter descriptions.
    * @returns JSON Schema document.
-   * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
+   * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` for an unknown profile or a blank or ambiguous selector, kind `computation` if rendering fails, and kind `invalid_type` if either argument is not a string.
    */
   readonly get: typeof wasm.schemaGet;
   /**
    * Validate a payload against one published JSON Schema from any domain.
    *
-   * A failure inside a tagged union is reported at the offending field of the
-   * branch the payload most nearly matches, not at the union.
+   * Union errors retain their original instance paths from the root validator.
    * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
    * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
-   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
-   * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
+   * @returns A bounded validation report. Check has_errors even when diagnostics are truncated.
+   * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` for a blank or ambiguous selector, malformed JSON, duplicate keys or exceeded limits, kind `computation` if compilation fails, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
    */
   readonly validate: typeof wasm.schemaValidate;
   /**

@@ -1,8 +1,8 @@
 # CORE-NUMERICS-24: Numeric wire representations and canonical content identity
 
 - Decision status: **Accepted — complete numeric-wire/canonical-identity package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent literal-byte/hash and representation-boundary examples and read-only wire/canonical/caller/reference reviews are reported below; they do not qualify production writers or financial results.
+- Implementation status: **Reviewed 2026-12-30**. Canonical identity uses c2. Numeric ingestion checks duplicate keys, representability and resource limits before hashing. The accepted forecast stream has its own seed identity. [Implementation and checks](../../../../finstack-quant/core/src/canonical).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent literal-byte/hash and representation-boundary examples and read-only wire/canonical/caller/reference reviews are reported below; they do not qualify production writers or financial results.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -15,8 +15,6 @@ Accepted on **2026-11-08** after whole-record review. It inherits accepted
 [012's exact monetary inputs](../core-conventions/012-money-decimal-precision.md#accepted-decision-monetary-precision-rounding-and-currency-identity),
 [023's config/metadata authority](rounding-and-config.md#accepted-decision-explicit-rounding-config-local-tolerances-and-producer-metadata)
 and [0020's representation boundaries](../conventions/0020-numerical-representation-and-rounding.md).
-Implementation, existing caller/host/schema reconciliation and independent
-qualification remain pending. Observed behavior is retained separately below.
 
 1. **Retain the six finite bounded-f64 wire domains.** Require finite represented
    binary64 values with exactly the named bounds: Positive >0, NonNegative >=0,
@@ -283,7 +281,7 @@ Strict raw-float rejection and explicit sentinel representation are implemented 
   [dates](../../../../finstack-quant/core/src/wire/date_wire.rs),
   [Decimals](../../../../finstack-quant/core/src/wire/decimal_wire.rs),
   [sentinels](../../../../finstack-quant/core/src/wire/non_finite.rs) and
-  [canonical API](../../../../finstack-quant/core/src/canonical.rs) were inspected
+  [canonical API](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/canonical.rs) were inspected
   with their serializers. Existing tests were located, **not executed**. RawValue
   usage was found only in canonical tests, not a production consumer. Existing
   [composite cache](../../../../finstack-quant/valuations/src/instruments/composite/instrument.rs)
@@ -320,8 +318,3 @@ Strict raw-float rejection and explicit sentinel representation are implemented 
 | `0.0` | `a3e2eff77f83898e994b08a9a8c53c8ec4b43dd5ff53fe3197a8d0b7beb372e7` |
 | `-0.0` | `65dbe1872529c515fa06199fe326a51a05247592b655af4d9ed40361bb4f5bea` |
 | `{"a":"value","b":[3,2,1]}` | `592b4a40fbac33f6fb20768943454fde8df73f342eed06f63681766499f668ef` |
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

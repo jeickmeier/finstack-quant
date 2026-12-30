@@ -173,7 +173,7 @@ impl FxProvider for SimpleFxProvider {
     }
 
     fn snapshot(&self) -> crate::Result<Option<FxProviderSnapshot>> {
-        Ok(Some(self.store.snapshot()))
+        Ok(Some(self.store.snapshot()?))
     }
 }
 

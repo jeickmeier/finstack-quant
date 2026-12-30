@@ -401,7 +401,7 @@ fn direct_dv01_preserves_pool_copula_and_residual_cashflows() {
         .get_credit_index("CDX.NA.IG.42")
         .expect("index")
         .to_builder()
-        .num_constituents(4)
+        .homogeneous(4, 0.4)
         .build()
         .expect("small pool");
     let small = market
@@ -690,11 +690,12 @@ fn test_hetero_matches_homogeneous_when_issuers_equal() {
         issuer_curves.insert(id, std::sync::Arc::clone(index_data.index_credit_curve()));
     }
     let hetero_index = CreditIndexData::builder()
-        .num_constituents(10)
-        .recovery_rate(index_data.recovery_rate())
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
-        .issuer_curves(issuer_curves)
+        .equal_weighted(
+            issuer_curves,
+            index_data.recovery_rate().expect("homogeneous"),
+        )
         .build()
         .expect("Curve builder should succeed with valid test data");
     let ctx = ctx_base
@@ -703,8 +704,7 @@ fn test_hetero_matches_homogeneous_when_issuers_equal() {
         .expect("Credit index dependencies should be registered");
     // Same ten-name pool without issuer curves: the homogeneous path.
     let homo_index = CreditIndexData::builder()
-        .num_constituents(10)
-        .recovery_rate(index_data.recovery_rate())
+        .homogeneous(10, index_data.recovery_rate().expect("homogeneous"))
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
         .build()
@@ -746,9 +746,6 @@ fn concentration_test_index(
             .build()
             .expect("correlation"),
     );
-    let curves: Vec<_> = (0..count)
-        .map(|i| (format!("NAME-{i}"), Arc::clone(&hazard)))
-        .collect();
     let weights: Vec<_> = (0..count)
         .map(|i| {
             (
@@ -762,12 +759,18 @@ fn concentration_test_index(
         })
         .collect();
     CreditIndexData::builder()
-        .num_constituents(count as u16)
-        .recovery_rate(0.4)
-        .index_credit_curve(hazard)
+        .index_credit_curve(Arc::clone(&hazard))
         .base_correlation_curve(correlation)
-        .issuer_curves(curves)
-        .issuer_weights(weights)
+        .named(weights.into_iter().map(|(id, weight)| {
+            (
+                id,
+                finstack_quant_core::market_data::term_structures::CreditMember {
+                    curve: Arc::clone(&hazard),
+                    weight,
+                    recovery_rate: 0.4,
+                },
+            )
+        }))
         .build()
         .expect("concentration index")
 }
@@ -878,11 +881,9 @@ fn homogeneity_detection_uses_consistent_tolerance() {
             issuer_curves.insert(id, Arc::new(hz));
         }
         let index = CreditIndexData::builder()
-            .num_constituents(20)
-            .recovery_rate(0.40)
             .index_credit_curve(Arc::new(index_curve.clone()))
             .base_correlation_curve(Arc::new(base_corr.clone()))
-            .issuer_curves(issuer_curves)
+            .equal_weighted(issuer_curves, 0.40)
             .build()
             .expect("index data");
         let mut market = MarketContext::new()
@@ -893,9 +894,10 @@ fn homogeneity_detection_uses_consistent_tolerance() {
             .insert(Arc::clone(index.base_correlation_curve()))
             .expect("insert market curve");
         for curve in index
-            .issuer_credit_curves()
+            .members()
             .expect("Issuer curves should exist")
             .values()
+            .map(|m| &m.curve)
         {
             market
                 .insert_mut(Arc::clone(curve))
@@ -1304,8 +1306,7 @@ fn test_extreme_correlation_numerical_stability() {
 
         // Create index data with extreme correlation
         let extreme_index_data = CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.40)
+            .homogeneous(125, 0.40)
             .index_credit_curve(std::sync::Arc::clone(index_data_arc.index_credit_curve()))
             .base_correlation_curve(std::sync::Arc::new(extreme_corr_curve))
             .build()
@@ -1568,7 +1569,7 @@ fn recovery_does_not_hit_a_lower_band_when_complementary_strikes_round_together(
     let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
     let index = index
         .to_builder()
-        .num_constituents(1)
+        .homogeneous(1, 0.97)
         .build()
         .expect("one name");
     let tranche = super_senior_tranche(3.0, 3.0_f64.next_up());
@@ -1587,7 +1588,7 @@ fn ulp_wide_band_uses_the_same_quoted_width_for_loss_and_payout() {
     let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
     let one = index
         .to_builder()
-        .num_constituents(1)
+        .homogeneous(1, recovery)
         .build()
         .expect("one name");
     let market = market
@@ -2119,8 +2120,7 @@ fn arbitrage_market_context() -> MarketContext {
         .expect("Curve builder should succeed (monotonically increasing)");
 
     let index_data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
         .build()
@@ -2253,8 +2253,7 @@ fn realistic_base_correlation_skew_prices_every_tranche() {
         .build()
         .expect("base correlation curve");
     let index_data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
         .build()
@@ -2344,8 +2343,7 @@ fn homogeneous_path_returns_finite_loss_at_zero_default_probability() {
             .expect("base corr");
 
     let index_data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve))
         .base_correlation_curve(Arc::new(base_corr))
         .build()
@@ -2381,15 +2379,18 @@ fn within_period_default_fraction_is_survival_weighted() {
             .build()
             .expect("base corr");
     let high_index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(high_hazard))
         .base_correlation_curve(Arc::new(base_corr.clone()))
         .build()
         .expect("index data");
 
     // A one-year period [1.0, 2.0] under λ≈0.15.
-    let frac = pricer.within_period_default_fraction(&high_index, 1.0, 2.0);
+    let start = time::macros::date!(2026 - 01 - 01);
+    let end = time::macros::date!(2027 - 01 - 01);
+    let frac = pricer
+        .within_period_default_fraction(&high_index, start, end)
+        .unwrap();
     // Conditional mean of the truncated exponential on [0, 1] at 15% intensity.
     assert!((frac - 0.487_504_684_990_251).abs() < 1e-12);
     assert!(
@@ -2407,20 +2408,29 @@ fn within_period_default_fraction_is_survival_weighted() {
             .build()
             .expect("hazard curve");
     let tiny_index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(tiny_hazard))
         .base_correlation_curve(Arc::new(base_corr))
         .build()
         .expect("index data");
-    let frac_tiny = pricer.within_period_default_fraction(&tiny_index, 1.0, 2.0);
+    let frac_tiny = pricer
+        .within_period_default_fraction(&tiny_index, start, end)
+        .unwrap();
+    // Truncated exponential mean at H=1e-7, evaluated at 50 decimal digits.
+    assert!((frac_tiny - 0.49999999166666664).abs() < 1e-15);
     assert!(
         (frac_tiny - 0.5).abs() < 1e-3,
         "near-zero-hazard default fraction must approach the 0.5 uniform limit, got {frac_tiny}"
     );
 
-    // Degenerate period (t_end <= t_start) must fall back to 0.5, never NaN.
-    let frac_degenerate = pricer.within_period_default_fraction(&high_index, 2.0, 2.0);
+    assert!(
+        pricer
+            .within_period_default_fraction(&high_index, end, start)
+            .is_err()
+    );
+    let frac_degenerate = pricer
+        .within_period_default_fraction(&high_index, end, end)
+        .unwrap();
     assert!(
         (frac_degenerate - 0.5).abs() < 1e-12,
         "degenerate period must fall back to 0.5, got {frac_degenerate}"
@@ -2468,8 +2478,7 @@ fn discounting_is_invariant_under_curve_rebasing() {
         .build()
         .expect("base corr");
     let index_data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
         .build()
@@ -2564,8 +2573,7 @@ fn recovery_market_context(recovery: f64, hazards: [f64; 4]) -> MarketContext {
         .build()
         .expect("base corr");
     let index_data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(recovery)
+        .homogeneous(125, recovery)
         .index_credit_curve(Arc::new(index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
         .build()
@@ -2904,8 +2912,6 @@ fn heterogeneous_tail_loss_matches_independent_state_enumeration_and_factor_grid
         })
         .collect();
     let index = CreditIndexData::builder()
-        .num_constituents(4)
-        .recovery_rate(0.4)
         .index_credit_curve(Arc::clone(&curves[0].1))
         .base_correlation_curve(Arc::new(
             BaseCorrelationCurve::builder("BC")
@@ -2913,19 +2919,16 @@ fn heterogeneous_tail_loss_matches_independent_state_enumeration_and_factor_grid
                 .build()
                 .unwrap(),
         ))
-        .issuer_curves(curves)
-        .issuer_weights(
-            weights
-                .iter()
-                .enumerate()
-                .map(|(i, w)| (format!("NAME-{i}"), *w)),
-        )
-        .issuer_recovery_rates(
-            recoveries
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (format!("NAME-{i}"), *r)),
-        )
+        .named(curves.into_iter().enumerate().map(|(i, (id, curve))| {
+            (
+                id,
+                finstack_quant_core::market_data::term_structures::CreditMember {
+                    curve,
+                    recovery_rate: recoveries[i],
+                    weight: weights[i],
+                },
+            )
+        }))
         .build()
         .unwrap();
     // See the fixture for the independent four-name state enumeration,
@@ -2981,8 +2984,7 @@ fn credit_performance_numerical_baseline() {
             .build()
             .expect("correlation");
         let index = CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.4)
+            .homogeneous(125, 0.4)
             .index_credit_curve(Arc::new(index_curve.clone()))
             .base_correlation_curve(Arc::new(correlation.clone()))
             .build()
@@ -3054,7 +3056,7 @@ fn credit_performance_numerical_baseline() {
             live_trade.detach_pct = 13.319_672_131_147_541;
             let live_index = index
                 .to_builder()
-                .num_constituents(122)
+                .homogeneous(122, index.recovery_rate().expect("anonymous"))
                 .build()
                 .expect("live index");
             let live_market = market
@@ -3197,7 +3199,7 @@ fn prepared_tranche_snapshots_market_and_reuses_only_correlation_inputs() {
     let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
     let index = index
         .to_builder()
-        .num_constituents(4)
+        .homogeneous(4, 0.4)
         .build()
         .expect("small pool");
     let market = market
@@ -3523,9 +3525,9 @@ mod single_name_defaults {
             .and_then(|m| m.insert(Arc::clone(index.base_correlation_curve())))
             .expect("market curves");
         for curve in index
-            .issuer_credit_curves()
+            .members()
             .into_iter()
-            .flat_map(|c| c.values())
+            .flat_map(|c| c.values().map(|m| &m.curve))
         {
             market = market.insert(Arc::clone(curve)).expect("issuer curve");
         }
@@ -3538,13 +3540,14 @@ mod single_name_defaults {
     fn equal_pool(rate: f64, named: bool) -> MarketContext {
         let curve = hazard("POOL", rate, 0.4);
         let mut index = CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.4)
+            .homogeneous(125, 0.4)
             .index_credit_curve(Arc::clone(&curve))
             .base_correlation_curve(correlation([(3.0, 0.25), (7.0, 0.30)]));
         if named {
-            index =
-                index.issuer_curves((0..125).map(|i| (format!("NAME-{i:03}"), Arc::clone(&curve))));
+            index = index.equal_weighted(
+                (0..125).map(|i| (format!("NAME-{i:03}"), Arc::clone(&curve))),
+                0.4,
+            );
         }
         market(index.build().expect("index"))
     }
@@ -3619,13 +3622,18 @@ mod single_name_defaults {
         ];
         let market = market(
             CreditIndexData::builder()
-                .num_constituents(3)
-                .recovery_rate(0.5)
                 .index_credit_curve(hazard("POOL", 0.02, 0.5))
                 .base_correlation_curve(correlation([(3.0, 0.30), (100.0, 0.30)]))
-                .issuer_curves(names.map(|(id, rate, _)| (id.to_owned(), hazard(id, rate, 0.5))))
-                .issuer_weights(names.map(|(id, _, weight)| (id.to_owned(), weight)))
-                .issuer_recovery_rates(names.map(|(id, _, _)| (id.to_owned(), 0.5)))
+                .named(names.map(|(id, rate, weight)| {
+                    (
+                        id.to_owned(),
+                        finstack_quant_core::market_data::term_structures::CreditMember {
+                            curve: hazard(id, rate, 0.5),
+                            weight,
+                            recovery_rate: 0.5,
+                        },
+                    )
+                }))
                 .build()
                 .expect("index"),
         );

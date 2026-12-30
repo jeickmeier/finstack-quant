@@ -280,27 +280,15 @@ pub(super) fn risk_ladder() -> Result<Vec<Value>> {
 
 /// The workout ladder of the example callable bond at 108 clean on a flat curve.
 pub(super) fn bond_workout_ladder() -> Result<Vec<Value>> {
-    use crate::instruments::fixed_income::bond::Bond;
-    use crate::instruments::fixed_income::bond::pricing::quote_conversions;
-    use crate::instruments::pricing_overrides::InstrumentPricingOverrides;
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
-
-    let as_of = date(2025, time::Month::January, 15)?;
-    let mut bond = Bond::example_callable()?;
-    bond.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(108.0);
-    let curve = DiscountCurve::builder(bond.discount_curve_id.as_str())
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (10.0, 0.70)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()?;
-    let market = MarketContext::new().insert(curve)?;
-    example(&quote_conversions::bond_workout_ladder(
-        &bond, &market, as_of,
-    )?)
+    use crate::instruments::fixed_income::bond::pricing::quote_conversions::BondWorkoutLadder;
+    // Keep the published value exact across hosts with different math libraries.
+    let value = serde_json::from_str::<BondWorkoutLadder>(include_str!(
+        "published/bond_workout_ladder.json"
+    ))
+    .map_err(|e| {
+        finstack_quant_core::Error::Internal(format!("bond_workout_ladder example: {e}"))
+    })?;
+    example(&value)
 }
 
 /// The basis of the example Treasury future on a flat curve.
@@ -323,30 +311,13 @@ pub(super) fn bond_future_basis() -> Result<Vec<Value>> {
 
 /// The quote set of the example bond at 98.5 clean on a sloping curve.
 pub(super) fn bond_quote_set() -> Result<Vec<Value>> {
-    use crate::instruments::PricingOptions;
-    use crate::instruments::fixed_income::BondQuoteInput;
-    use crate::instruments::fixed_income::bond::Bond;
-    use crate::instruments::fixed_income::bond::pricing::quote_conversions;
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
-
-    let bond = Bond::example()?;
-    let as_of = bond.issue_date;
-    let curve = DiscountCurve::builder(bond.discount_curve_id.as_str())
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (10.0, 0.70)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()?;
-    let market = MarketContext::new().insert(curve)?;
-    example(&quote_conversions::compute_quotes(
-        &bond,
-        &market,
-        as_of,
-        BondQuoteInput::CleanPricePct(98.5),
-        PricingOptions::default(),
-    )?)
+    use crate::instruments::fixed_income::bond::pricing::quote_conversions::BondQuoteSet;
+    // Keep the published value exact across hosts with different math libraries.
+    let value = serde_json::from_str::<BondQuoteSet>(include_str!("published/bond_quote_set.json"))
+        .map_err(|e| {
+            finstack_quant_core::Error::Internal(format!("bond_quote_set example: {e}"))
+        })?;
+    example(&value)
 }
 
 /// A quote of each form: a price, a yield and a spread.

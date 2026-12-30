@@ -204,8 +204,8 @@ for (const [name, [input, output]] of Object.entries(fitSchemas)) {
     const spec = econ.schema.get(`${input}.schema.json`).examples[0];
     const fit = econ[name](spec);
     const schema = `${output}.schema.json`;
-    assert.deepEqual(econ.schema.validate(schema, fit), []);
-    assert.deepEqual(econ.schema.validate(schema, JSON.stringify(fit)), []);
+    assert.deepEqual(econ.schema.validate(schema, fit).has_errors, false);
+    assert.deepEqual(econ.schema.validate(schema, JSON.stringify(fit)).has_errors, false);
     assert.throws(() => econ[name]({ ...spec, ['__proto__']: 1 }), { kind: 'validation' });
     assert.throws(() => econ[name](JSON.stringify(spec)), { kind: 'invalid_type' });
   });

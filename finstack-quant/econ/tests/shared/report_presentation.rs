@@ -142,15 +142,21 @@ fn long_tables_identify_axes_measures_and_coverage_metadata() {
     let out = report(&system()).unwrap();
     let coefficients = out.to_table().unwrap();
     let predictions = out.to_prediction_table().unwrap();
-    assert_eq!(coefficients.metadata["source"], "econ.report.coefficients");
-    assert_eq!(predictions.metadata["source"], "econ.report.predictions");
+    assert_eq!(
+        coefficients.get_metadata()["source"],
+        "econ.report.coefficients"
+    );
+    assert_eq!(
+        predictions.get_metadata()["source"],
+        "econ.report.predictions"
+    );
     assert_eq!(
         coefficients.column("term").unwrap().role,
         Some(Role::Dimension)
     );
     assert_eq!(predictions.column("step").unwrap().role, Some(Role::Index));
     for table in [coefficients, predictions] {
-        assert_eq!(table.metadata["layout"], "long");
+        assert_eq!(table.get_metadata()["layout"], "long");
         assert_eq!(
             table.column("equation").unwrap().role,
             Some(Role::Dimension)

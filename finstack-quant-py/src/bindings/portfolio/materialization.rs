@@ -81,7 +81,7 @@ impl PyMaterializationReport {
 }
 
 py_getters!(PyMaterializationReport("MaterializationReport", module = "finstack_quant.portfolio._materialization") |s| {
-    truncated -> bool = s.inner.report.truncated;
+    truncated -> bool = s.inner.report.truncated();
     unique_instruments -> usize = s.inner.unique_instruments;
     positions -> usize = s.inner.positions;
     dependencies -> usize = s.inner.dependencies;

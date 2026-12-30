@@ -10,9 +10,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         elementary,
-        special_functions::{
-            logistic_tails, norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf,
-        },
+        special_functions::{logistic_tails, norm_cdf, norm_pdf, standard_normal_inv_cdf},
         summation::{neumaier_sum, scaled_dot},
     },
 };
@@ -41,11 +39,7 @@ fn tails(model: ChoiceModel, z: f64) -> Result<(f64, f64, f64)> {
         let (lo, hi) = logistic_tails(z)?;
         Ok((lo, hi, lo * hi))
     } else {
-        Ok((
-            norm_cdf_unchecked(z),
-            norm_cdf_unchecked(-z),
-            norm_pdf_unchecked(z),
-        ))
+        Ok((norm_cdf(z)?, norm_cdf(-z)?, norm_pdf(z)?))
     }
 }
 

@@ -34,6 +34,7 @@ import type {
   HazardCalibrationRecipe,
   InflationExpectedRelease,
   InflationObservation,
+  InflationSeries,
   MarketDataHierarchy,
   MarketScalar,
   OvernightProjection,
@@ -170,7 +171,6 @@ import type {
   ScenarioTable,
   TrancheCashflows,
   TrancheMetrics,
-  ToleranceConfig,
   ValidationReport,
 } from '../types/generated/valuations/index.js';
 import type {
@@ -333,13 +333,13 @@ export type CollateralEntry = Omit<
 export type {
   InflationExpectedRelease,
   InflationObservation,
+  InflationSeries,
   MarketDataHierarchy,
   MarketScalar,
   OvernightProjection,
   PeriodPlan,
   ScheduleSpec,
   ScorecardScale,
-  ToleranceConfig,
 };
 export type { Period, RatingLevel, RatingScaleEntry } from '../types/generated/core/index.js';
 export type {
@@ -956,7 +956,11 @@ export type TableColumnData =
 /** A native typed table column, preserving literal string values and metadata. */
 export type TableColumn = WithFields<generated.core.TableColumn, { data: TableColumnData }>;
 
-/** A native column-oriented table with numeric float64 results and shared row count. */
+/**
+ * A native column-oriented table with numeric float64 results and a shared row count.
+ * Native int64 cells use safe integer numbers. An export outside that range throws.
+ * Pass original wire JSON text to table inputs for full-width signed integers.
+ */
 export type TableEnvelope = WithFields<generated.core.TableEnvelope, { columns: TableColumn[] }>;
 
 /** Monte Carlo output with its optional nested path table in native numeric form. */
@@ -1548,6 +1552,8 @@ export interface CalendarSource {
  * Named options for constructing an `InflationCurve`; unknown keys are rejected.
  */
 export interface InflationCurveOptions {
+  /** Publication identity and vintage shared by projections and observed records. */
+  series: InflationSeries;
   /**
    * Curve identifier; the lookup key inside a `MarketContext`.
    */
@@ -1737,10 +1743,10 @@ export type MarketContextCurve =
 
 /**
  * Rendering of a published JSON Schema: the validation contract, the same
- * contract bundled with every referenced document, or the self-contained
- * projection for structured-output generation.
+ * contract bundled with every referenced document, or the compact view
+ * with shortened descriptions.
  */
-export type SchemaProfile = 'canonical' | 'bundled' | 'llm';
+export type SchemaProfile = 'canonical' | 'bundled' | 'compact';
 
 /**
  * One published JSON Schema, as listed by a `schema.index()` call.
@@ -1794,26 +1800,30 @@ export interface SchemaIndex {
   schema_index_version: number;
 }
 
-/**
- * One failure reported by a `schema.validate()` call.
- */
-export interface SchemaValidationFailure {
-  /**
-   * JSON Pointer into the payload naming the value that failed; empty for the document root.
-   */
-  pointer: string;
-  /**
-   * What was wrong with that value.
-   */
-  message: string;
-}
-
 // --- analytics ------------------------------------------------------------
 
 /**
  * JavaScript `number[]` or `Float64Array` accepted by numeric WASM entry points.
  */
 export type NumericArray = number[] | Float64Array;
+
+/** Complete chronological price bars on one adjustment basis, with explicit estimation controls. */
+export interface OhlcParams {
+  /** Opening prices, one positive finite value per bar. */
+  open: NumericArray;
+  /** Highs at or above both open and close. */
+  high: NumericArray;
+  /** Positive lows at or below both open and close. */
+  low: NumericArray;
+  /** Closing prices, one positive finite value per bar. */
+  close: NumericArray;
+  /** Estimator applied to all complete bars. */
+  method: 'close_to_close' | 'parkinson' | 'garman_klass' | 'rogers_satchell' | 'yang_zhang';
+  /** Positive finite number of bars per year. */
+  annualizationFactor: number;
+  /** Positive close immediately before bar zero for close-to-close or Yang–Zhang, null otherwise. */
+  previousClose: number | null;
+}
 /**
  * Nested numeric arrays represented as an outer collection of numeric vectors.
  * Each API specifies the semantic meaning and required length of the outer and inner dimensions.

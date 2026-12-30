@@ -35,7 +35,7 @@
         false
       ],
       "cluster_count": 4,
-      "estimate": 1.54761904762,
+      "estimate": 1.5476190476190472,
       "exceedances": [
         2,
         2,
@@ -62,13 +62,13 @@
       "restricted": true,
       "seed": null,
       "statistics": [
-        7.06208222116,
-        2.4988906321,
-        0.217294837574,
-        -0.695343480237,
-        -2.06430095695
+        7.062082221157259,
+        2.498890632101798,
+        0.21729483757406776,
+        -0.6953434802370242,
+        -2.0643009569536623
       ],
-      "std_error": 0.219144863958,
+      "std_error": 0.21914486395847144,
       "term": "x",
       "warnings": [
         "Only 4 clusters. Small-sample inference may be unreliable."

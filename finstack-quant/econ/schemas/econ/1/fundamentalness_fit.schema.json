@@ -42,13 +42,13 @@
   "description": "Upper-tail asymptotic normal p-value and centered spectral statistic for fundamentalness under independent non-Gaussian shocks. When factors are present, also returns one joint F test of all lagged factor coefficients per innovation, in column order. Rejection indicates remaining predictability.",
   "examples": [
     {
-      "centering": 0.105877312257,
-      "distance": 0.726015855475,
+      "centering": 0.10587731225674124,
+      "distance": 0.7260158554747973,
       "information": [],
       "n_obs": 8,
-      "p_value": 0.0000172426597039,
-      "statistic": 4.14162543266,
-      "variance": 0.0224200105014
+      "p_value": 0.00001724265970385238,
+      "statistic": 4.141625432664064,
+      "variance": 0.022420010501422994
     }
   ],
   "properties": {

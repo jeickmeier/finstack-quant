@@ -1307,9 +1307,14 @@
       "type": "object"
     },
     "FactorModelConfigSchema": {
-      "const": "finstack_quant.factor_model_config/1",
       "description": "Exact schema marker accepted by [`FactorModelConfigEnvelope`].",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "finstack_quant.factor_model_config/1",
+          "description": "The sole supported factor-model configuration contract.",
+          "type": "string"
+        }
+      ]
     },
     "FactorNode": {
       "additionalProperties": false,

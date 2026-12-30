@@ -90,7 +90,8 @@ pub use ranks::{
     midrank_bucket, open_percentile,
 };
 pub use realized::{
-    RealizedVarMethod, log_returns, realized_variance, realized_variance_ohlc, simple_returns,
+    OhlcParams, RealizedVarMethod, log_returns, realized_variance, realized_variance_ohlc,
+    simple_returns,
 };
 pub use risk_ratios::{
     ScaledRatioOutcome, downside_deviation_and_ratio, downside_deviation_scaled,

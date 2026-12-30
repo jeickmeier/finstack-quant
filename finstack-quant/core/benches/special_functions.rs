@@ -7,10 +7,10 @@
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::math::distributions::chi_squared_quantile;
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
-use finstack_quant_core::math::random::poisson_inverse_cdf;
+use finstack_quant_core::math::random::poisson_quantile;
 use finstack_quant_core::math::special_functions::{
-    erf, ln_gamma, log_norm_cdf, norm_cdf, norm_cdf_unchecked, norm_pdf, standard_normal_inv_cdf,
-    student_t_cdf, student_t_inv_cdf,
+    erf, ln_gamma, log_norm_cdf, norm_cdf, norm_pdf, standard_normal_inv_cdf, student_t_cdf,
+    student_t_inv_cdf,
 };
 
 use std::hint::black_box;
@@ -32,15 +32,6 @@ fn bench_normal_scalar(c: &mut Criterion) {
         let expected = 0.7733726476231317;
         assert_close(actual, expected, 1e-14, "norm_cdf");
         b.iter(|| black_box(norm_cdf(black_box(x)).expect("norm_cdf")));
-    });
-
-    group.bench_function("norm_cdf_unchecked", |b| {
-        let x = 0.75;
-        let actual = norm_cdf_unchecked(x);
-        let checked = norm_cdf(x).expect("norm_cdf");
-        assert_eq!(actual.to_bits(), checked.to_bits());
-        assert_close(actual, 0.7733726476231317, 1e-14, "unchecked CDF");
-        b.iter(|| black_box(norm_cdf_unchecked(black_box(x))));
     });
 
     group.bench_function("norm_pdf", |b| {
@@ -134,26 +125,6 @@ fn bench_normal_batch_1024(c: &mut Criterion) {
         b.iter(|| {
             for (dst, &x) in out.iter_mut().zip(black_box(xs.as_slice())) {
                 *dst = norm_cdf(x).expect("norm_cdf batch");
-            }
-            black_box(out.as_slice());
-        });
-    });
-
-    group.bench_function("norm_cdf_unchecked", |b| {
-        let xs: Vec<f64> = (0..N)
-            .map(|i| -4.0 + 8.0 * (i as f64 + 0.5) / N as f64)
-            .collect();
-        let mut out = vec![0.0; N];
-        for (dst, &x) in out.iter_mut().zip(&xs) {
-            *dst = norm_cdf_unchecked(x);
-        }
-        for (i, &v) in out.iter().enumerate() {
-            assert_eq!(v.to_bits(), norm_cdf(xs[i]).expect("ref").to_bits());
-            assert_close(v, reference[i][0], 1e-13, "unchecked batch CDF");
-        }
-        b.iter(|| {
-            for (dst, &x) in out.iter_mut().zip(black_box(xs.as_slice())) {
-                *dst = norm_cdf_unchecked(x);
             }
             black_box(out.as_slice());
         });
@@ -313,15 +284,15 @@ fn bench_chi_squared_quantile(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_poisson_inverse_cdf(c: &mut Criterion) {
-    let mut group = c.benchmark_group("poisson_inverse_cdf");
+fn bench_poisson_quantile(c: &mut Criterion) {
+    let mut group = c.benchmark_group("poisson_quantile");
 
     for (regime, u, cases) in [
         (
             "lower_u04",
             0.4_f64,
             [
-                ("lambda_0.05", 0.05_f64, 0usize, 0usize),
+                ("lambda_0.05", 0.05_f64, 0u64, 0u64),
                 ("lambda_10", 10.0, 9, 9),
                 ("lambda_1000", 1000.0, 990, 995),
             ],
@@ -330,7 +301,7 @@ fn bench_poisson_inverse_cdf(c: &mut Criterion) {
             "upper_u99",
             0.99_f64,
             [
-                ("lambda_0.05", 0.05_f64, 1usize, 1usize),
+                ("lambda_0.05", 0.05_f64, 1u64, 1u64),
                 ("lambda_10", 10.0, 18, 18),
                 ("lambda_1000", 1000.0, 1070, 1080),
             ],
@@ -341,15 +312,15 @@ fn bench_poisson_inverse_cdf(c: &mut Criterion) {
                 BenchmarkId::new(regime, label),
                 &(lambda, u),
                 |b, &(lambda, u)| {
-                    let k = poisson_inverse_cdf(lambda, u).expect("poisson_inverse_cdf");
+                    let k = poisson_quantile(lambda, u).expect("poisson_quantile");
                     assert!(
                         (min_k..=max_k).contains(&k),
                         "{regime}/{label}: k={k} outside [{min_k}, {max_k}]"
                     );
                     b.iter(|| {
                         black_box(
-                            poisson_inverse_cdf(black_box(lambda), black_box(u))
-                                .expect("poisson_inverse_cdf"),
+                            poisson_quantile(black_box(lambda), black_box(u))
+                                .expect("poisson_quantile"),
                         )
                     });
                 },
@@ -427,7 +398,7 @@ criterion_group!(
     bench_erf_and_gamma,
     bench_student_t,
     bench_chi_squared_quantile,
-    bench_poisson_inverse_cdf,
+    bench_poisson_quantile,
     bench_piecewise_integrate,
 );
 criterion_main!(benches);

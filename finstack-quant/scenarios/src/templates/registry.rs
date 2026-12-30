@@ -443,7 +443,7 @@ mod tests {
     fn builtin_table_has_one_row_per_listed_template() {
         let listed = super::list_builtin_template_metadata().expect("builtins");
         let table = super::builtin_template_table().expect("table");
-        assert_eq!(table.row_count, listed.len());
+        assert_eq!(table.get_row_count(), listed.len());
         assert_eq!(
             table.column("id").map(|column| &column.data),
             Some(&finstack_quant_core::table::TableColumnData::String(

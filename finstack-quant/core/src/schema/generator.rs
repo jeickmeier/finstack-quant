@@ -2,6 +2,7 @@
 //! deterministic byte rendering.
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use super::registry::*;
@@ -65,6 +66,9 @@ impl SchemaGenerationCommand {
                     let path = arguments.next().ok_or_else(|| {
                         Error::Validation("--output-root requires a path".to_string())
                     })?;
+                    if path.is_empty() || path.starts_with("--") {
+                        return Err(Error::Validation("--output-root requires a path".into()));
+                    }
                     if output_root.replace(PathBuf::from(path)).is_some() {
                         return Err(Error::Validation(
                             "--output-root may be supplied only once".to_string(),
@@ -120,7 +124,35 @@ pub fn run_schema_generator(
     index_relative_path: Option<&Path>,
     command: &SchemaGenerationCommand,
 ) -> Result<()> {
-    let roots: Vec<&Path> = owned_roots.iter().map(Path::new).collect();
+    run_schema_publication(
+        manifest_dir,
+        owned_roots,
+        artifacts,
+        index_relative_path,
+        command,
+        None,
+    )
+}
+
+/// Publish schema artifacts and selected fixtures from the same example snapshot.
+///
+/// # Arguments
+///
+/// * `manifest_dir` - Base directory used when the command has no output override.
+/// * `owned_roots` - Non-overlapping schema directories owned by this generator.
+/// * `artifacts` - Complete owner registry, including the source of each fixture.
+/// * `index_relative_path` - Optional relative JSON index path below the schemas directory.
+/// * `command` - List, check or write command with optional existing output base.
+/// * `fixtures` - Optional owner directory and map of schema IDs to relative JSON fixture paths.
+pub fn run_schema_publication(
+    manifest_dir: &Path,
+    owned_roots: &[&str],
+    artifacts: &[SchemaArtifact],
+    index_relative_path: Option<&Path>,
+    command: &SchemaGenerationCommand,
+    fixtures: Option<(&Path, &BTreeMap<&str, &str>)>,
+) -> Result<()> {
+    let mut roots: Vec<&Path> = owned_roots.iter().map(Path::new).collect();
     for (index, root) in roots.iter().enumerate() {
         validate_owned_root(root)?;
         if roots[..index]
@@ -136,6 +168,7 @@ pub fn run_schema_generator(
     let mut paths = BTreeSet::new();
     let mut ids = BTreeSet::new();
     for artifact in artifacts {
+        artifact.validate_metadata()?;
         let path = Path::new(artifact.relative_path);
         let root = roots
             .iter()
@@ -162,12 +195,37 @@ pub fn run_schema_generator(
     }
     if let Some(index_path) = index_relative_path {
         validate_relative_path(index_path, "schema index path")?;
-        if paths.contains(index_path) {
+        if !index_path.starts_with("schemas")
+            || index_path.extension().is_none_or(|ext| ext != "json")
+            || index_path.to_string_lossy().ends_with(".schema.json")
+            || roots
+                .iter()
+                .any(|root| root.starts_with(index_path) || index_path.starts_with(root))
+            || paths.contains(index_path)
+        {
             return Err(Error::Validation(
                 "schema index overlaps an artifact path".to_string(),
             ));
         }
     }
+    if let Some((fixture_root, entries)) = fixtures {
+        validate_relative_path(fixture_root, "fixture root")?;
+        if fixture_root.starts_with("schemas") {
+            return Err(Error::Validation(
+                "fixtures must be outside schema roots".into(),
+            ));
+        }
+        for (id, relative) in entries {
+            let path = Path::new(relative);
+            validate_generated_path(path, fixture_root, ".json", "fixture")?;
+            if !ids.contains(id) || !paths.insert(path.to_owned()) {
+                return Err(Error::Validation(format!(
+                    "unknown or duplicate fixture: {relative}"
+                )));
+            }
+        }
+    }
+    validate_output_paths(&paths)?;
     if command.mode == SchemaGenerationMode::List {
         for path in paths {
             println!("{}", path.display());
@@ -175,11 +233,32 @@ pub fn run_schema_generator(
         return Ok(());
     }
 
+    let base = &resolve_base(base)?;
     let mut expected = BTreeMap::new();
     let mut rows = BTreeMap::new();
+    let documents = artifacts
+        .iter()
+        .map(|artifact| Ok((artifact.id, std::sync::Arc::new(artifact.capture()?))))
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    super::validator::validate_publication(&documents)?;
     for artifact in artifacts {
-        let document = artifact.generate()?;
-        let bytes = deterministic_json_bytes(&document)?;
+        let document = &documents[artifact.id];
+        if let Some((_, entries)) = fixtures
+            && let Some(path) = entries.get(artifact.id)
+        {
+            let Some([example]) = document
+                .get("examples")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+            else {
+                return Err(Error::Validation(format!(
+                    "{} requires exactly one fixture",
+                    artifact.id
+                )));
+            };
+            expected.insert(PathBuf::from(path), deterministic_json_bytes(example)?);
+        }
+        let bytes = deterministic_json_bytes(document)?;
         if index_relative_path.is_some() {
             rows.insert(
                 artifact.relative_path,
@@ -202,26 +281,28 @@ pub fn run_schema_generator(
                 .filter(|path| !expected.contains_key(path)),
         );
     }
+    if let Some((root, _)) = fixtures {
+        roots.push(root);
+        extra.extend(
+            generated_files(&base.join(root), base, ".json")?
+                .into_iter()
+                .filter(|path| !expected.contains_key(path)),
+        );
+    }
     sync_outputs(
         base,
         &expected,
         &extra.into_iter().collect::<Vec<_>>(),
         "schema",
         command.mode,
-    )?;
-    if command.mode == SchemaGenerationMode::Write {
-        for root in roots {
-            let directory = base.join(root);
-            remove_empty_directories(&directory, &directory)?;
-        }
-    }
-    Ok(())
+        index_relative_path,
+        &roots,
+    )
 }
 
 /// Synchronize one owned directory of generated files with their expected bytes.
 ///
-/// The shared check/write/list loop behind every schema generator and the
-/// valuations instrument-fixture generator. List mode prints the expected
+/// List mode prints the expected
 /// paths. Check mode is non-mutating and reports missing, changed, and extra
 /// files. Write mode rewrites only changed files, removes extras below
 /// `owned_root`, and prunes the directories that become empty.
@@ -251,10 +332,15 @@ pub fn sync_generated_files(
     label: &str,
     mode: SchemaGenerationMode,
 ) -> Result<()> {
+    if suffix.is_empty() {
+        return Err(Error::Validation("empty generated-file suffix".into()));
+    }
     validate_relative_path(owned_root, &format!("owned {label} root"))?;
     for relative_path in expected.keys() {
         validate_generated_path(relative_path, owned_root, suffix, label)?;
     }
+    let expected_paths = expected.keys().cloned().collect::<BTreeSet<_>>();
+    validate_output_paths(&expected_paths)?;
     if mode == SchemaGenerationMode::List {
         for path in expected.keys() {
             println!("{}", path.display());
@@ -262,88 +348,163 @@ pub fn sync_generated_files(
         return Ok(());
     }
 
+    let base = &resolve_base(base)?;
     let owned_directory = base.join(owned_root);
     let actual = generated_files(&owned_directory, base, suffix)?;
-    let expected_paths = expected.keys().cloned().collect::<BTreeSet<_>>();
     let extra = actual
         .difference(&expected_paths)
         .cloned()
         .collect::<Vec<_>>();
 
-    sync_outputs(base, expected, &extra, label, mode)?;
-    if mode == SchemaGenerationMode::Write {
-        remove_empty_directories(&owned_directory, &owned_directory)?;
+    sync_outputs(base, expected, &extra, label, mode, None, &[owned_root])
+}
+
+fn resolve_base(base: &Path) -> Result<PathBuf> {
+    let base = std::fs::canonicalize(base).map_err(|e| io_failure("resolve", base, e))?;
+    if !std::fs::metadata(&base)
+        .map_err(|e| io_failure("inspect", &base, e))?
+        .is_dir()
+    {
+        return Err(Error::Validation(format!(
+            "not an output directory: {}",
+            base.display()
+        )));
+    }
+    Ok(base)
+}
+
+fn io_failure(action: &str, path: &Path, error: std::io::Error) -> Error {
+    Error::Internal(format!("{action} {}: {error}", path.display()))
+}
+
+// The selected base is resolved once. The caller must keep the tree quiescent.
+fn inspect(base: &Path, relative: &Path, directory: bool) -> Result<Option<std::fs::Metadata>> {
+    let mut path = base.to_owned();
+    let mut parts = relative.components().peekable();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(io_failure("inspect", &path, e)),
+        };
+        if directory || parts.peek().is_some() {
+            if !meta.is_dir() {
+                return Err(Error::Validation(format!(
+                    "expected directory: {}",
+                    path.display()
+                )));
+            }
+        } else if !meta.is_file() {
+            return Err(Error::Validation(format!(
+                "expected regular file: {}",
+                path.display()
+            )));
+        }
+        if parts.peek().is_none() {
+            return Ok(Some(meta));
+        }
+    }
+    Err(Error::Validation("empty output path".into()))
+}
+
+fn validate_output_paths(paths: &BTreeSet<PathBuf>) -> Result<()> {
+    for relative in paths {
+        if relative.ancestors().skip(1).any(|p| paths.contains(p)) {
+            return Err(Error::Validation(format!(
+                "output is also a directory: {}",
+                relative.display()
+            )));
+        }
     }
     Ok(())
 }
 
-/// Compare or write an already validated file set and remove only known extras.
 fn sync_outputs(
     base: &Path,
     expected: &BTreeMap<PathBuf, Vec<u8>>,
     extra: &[PathBuf],
     label: &str,
     mode: SchemaGenerationMode,
+    index: Option<&Path>,
+    roots: &[&Path],
 ) -> Result<()> {
-    match mode {
-        SchemaGenerationMode::Check => {
-            let mut drift = Vec::new();
-            for (relative_path, rendered) in expected {
-                let path = base.join(relative_path);
-                match std::fs::read(&path) {
-                    Ok(actual) if actual == *rendered => {}
-                    Ok(_) => drift.push(format!("changed {}", relative_path.display())),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        drift.push(format!("missing {}", relative_path.display()));
-                    }
-                    Err(error) => {
-                        return Err(Error::Internal(format!(
-                            "read {label} {}: {error}",
-                            path.display()
-                        )));
-                    }
-                }
+    let mut drift = Vec::new();
+    let mut changed = Vec::new();
+    for (relative, bytes) in expected {
+        let path = base.join(relative);
+        let meta = inspect(base, relative, false)?;
+        if meta.is_some() {
+            if std::fs::read(&path).map_err(|e| io_failure("read", &path, e))? == *bytes {
+                continue;
             }
-            drift.extend(extra.iter().map(|path| format!("extra {}", path.display())));
-            if drift.is_empty() {
-                Ok(())
-            } else {
-                Err(Error::Validation(format!(
-                    "{label} artifacts are not current:\n{}",
-                    drift.join("\n")
-                )))
-            }
+            drift.push(format!("changed {}", relative.display()));
+        } else {
+            drift.push(format!("missing {}", relative.display()));
         }
-        SchemaGenerationMode::Write => {
-            for (relative_path, rendered) in expected {
-                let path = base.join(relative_path);
-                if std::fs::read(&path).ok().as_deref() == Some(rendered.as_slice()) {
-                    continue;
-                }
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| {
-                        Error::Internal(format!(
-                            "create {label} directory {}: {error}",
-                            parent.display()
-                        ))
-                    })?;
-                }
-                std::fs::write(&path, rendered).map_err(|error| {
-                    Error::Internal(format!("write {label} {}: {error}", path.display()))
-                })?;
-                println!("updated {}", path.display());
-            }
-            for relative_path in extra {
-                let path = base.join(relative_path);
-                std::fs::remove_file(&path).map_err(|error| {
-                    Error::Internal(format!("remove stale {label} {}: {error}", path.display()))
-                })?;
-                println!("removed stale {}", path.display());
-            }
-            Ok(())
-        }
-        SchemaGenerationMode::List => Ok(()),
+        changed.push((path, bytes, meta, Some(relative.as_path()) == index));
     }
+    drift.extend(extra.iter().map(|p| format!("extra {}", p.display())));
+    if mode != SchemaGenerationMode::Write {
+        return if drift.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Validation(format!(
+                "{label} artifacts are not current:\n{}",
+                drift.join("\n")
+            )))
+        };
+    }
+    let mut staged = Vec::new();
+    let mut last = None;
+    for (path, bytes, meta, is_index) in changed {
+        let parent = path
+            .parent()
+            .ok_or_else(|| Error::Validation("output requires a parent".into()))?;
+        std::fs::create_dir_all(parent).map_err(|e| io_failure("create directory", parent, e))?;
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(".finstack-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(std::fs::Permissions::from_mode(0o666));
+        }
+        let mut file = builder
+            .tempfile_in(parent)
+            .map_err(|e| io_failure("stage", &path, e))?;
+        file.write_all(bytes)
+            .map_err(|e| io_failure("write", &path, e))?;
+        file.flush().map_err(|e| io_failure("flush", &path, e))?;
+        if let Some(meta) = meta {
+            file.as_file()
+                .set_permissions(meta.permissions())
+                .map_err(|e| io_failure("set permissions", &path, e))?;
+        }
+        // Keep the staged path, not an open file descriptor per artifact.
+        let file = file.into_temp_path();
+        if is_index {
+            last = Some((path, file));
+        } else {
+            staged.push((path, file));
+        }
+    }
+    for (path, file) in staged {
+        file.persist(&path)
+            .map_err(|e| io_failure("publish", &path, e.error))?;
+    }
+    for relative in extra {
+        let path = base.join(relative);
+        std::fs::remove_file(&path).map_err(|e| io_failure("remove stale", &path, e))?;
+    }
+    for root in roots {
+        let directory = base.join(root);
+        remove_empty_directories(&directory, &directory)?;
+    }
+    if let Some((path, file)) = last {
+        file.persist(&path)
+            .map_err(|e| io_failure("publish index", &path, e.error))?;
+    }
+    Ok(())
 }
 
 /// Version stamped into every generated schema index.
@@ -369,7 +530,14 @@ pub fn build_schema_index<'a>(
     rendered: impl IntoIterator<Item = (&'a SchemaArtifact, &'a Value)>,
 ) -> Result<Value> {
     let mut rows = BTreeMap::new();
+    let mut ids = BTreeSet::new();
     for (artifact, document) in rendered {
+        if !ids.insert(artifact.id) {
+            return Err(Error::Validation(format!(
+                "duplicate schema id: {}",
+                artifact.id
+            )));
+        }
         let row = schema_index_row(artifact, document)?;
         if rows
             .insert(artifact.relative_path, Value::Object(row))
@@ -413,6 +581,16 @@ fn index_document(rows: BTreeMap<&str, Value>) -> Value {
 ///
 /// Returns an error if the schema cannot be encoded as JSON.
 pub fn schema_index_row(artifact: &SchemaArtifact, rendered: &Value) -> Result<Map<String, Value>> {
+    artifact.validate_metadata()?;
+    if rendered.get("$id").and_then(Value::as_str) != Some(artifact.id)
+        || rendered.get("$schema").and_then(Value::as_str) != Some(JSON_SCHEMA_DIALECT)
+    {
+        return Err(Error::Validation(format!(
+            "schema index identity mismatch: {}",
+            artifact.id
+        )));
+    }
+    super::compact::check_source(rendered)?;
     let bytes = deterministic_json_bytes(rendered)?;
     Ok(index_row(artifact, bytes.len()))
 }
@@ -468,6 +646,9 @@ pub fn deterministic_json_bytes(value: &Value) -> Result<Vec<u8>> {
 pub(super) fn validate_relative_path(path: &Path, label: &str) -> Result<()> {
     if path.as_os_str().is_empty()
         || path.is_absolute()
+        || path.to_str().is_none_or(|raw| {
+            raw.contains([':', '\\']) || raw.split('/').any(|s| matches!(s, "" | "." | ".."))
+        })
         || path
             .components()
             .any(|component| !matches!(component, Component::Normal(_)))
@@ -500,7 +681,8 @@ fn validate_generated_path(
     label: &str,
 ) -> Result<()> {
     validate_relative_path(path, &format!("{label} artifact path"))?;
-    if !path.starts_with(owned_root)
+    if path == owned_root
+        || !path.starts_with(owned_root)
         || !path
             .file_name()
             .and_then(|name| name.to_str())
@@ -517,7 +699,15 @@ fn validate_generated_path(
 
 fn generated_files(directory: &Path, base: &Path, suffix: &str) -> Result<BTreeSet<PathBuf>> {
     let mut files = BTreeSet::new();
-    if !directory.exists() {
+    if inspect(
+        base,
+        directory
+            .strip_prefix(base)
+            .map_err(|_| Error::Validation("outside base".into()))?,
+        true,
+    )?
+    .is_none()
+    {
         return Ok(files);
     }
     collect_generated_files(directory, base, suffix, &mut files)?;
@@ -544,7 +734,16 @@ fn collect_generated_files(
             ))
         })?;
         let path = entry.path();
-        if path.is_dir() {
+        let kind = entry
+            .file_type()
+            .map_err(|e| io_failure("inspect", &path, e))?;
+        if !kind.is_dir() && !kind.is_file() {
+            return Err(Error::Validation(format!(
+                "invalid owned entry: {}",
+                path.display()
+            )));
+        }
+        if kind.is_dir() {
             collect_generated_files(&path, base, suffix, files)?;
         } else if path
             .file_name()
@@ -561,43 +760,26 @@ fn collect_generated_files(
 }
 
 fn remove_empty_directories(directory: &Path, owned_root: &Path) -> Result<bool> {
-    if !directory.exists() {
+    if !directory
+        .try_exists()
+        .map_err(|e| io_failure("inspect", directory, e))?
+    {
         return Ok(true);
     }
-    for entry in std::fs::read_dir(directory).map_err(|error| {
-        Error::Internal(format!(
-            "read schema directory {}: {error}",
-            directory.display()
-        ))
-    })? {
-        let path = entry
-            .map_err(|error| {
-                Error::Internal(format!(
-                    "read schema entry in {}: {error}",
-                    directory.display()
-                ))
-            })?
-            .path();
-        if path.is_dir() {
-            remove_empty_directories(&path, owned_root)?;
+    let mut empty = true;
+    let entries = std::fs::read_dir(directory).map_err(|e| io_failure("read", directory, e))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| io_failure("read entry", directory, e))?;
+        let path = entry.path();
+        let kind = entry
+            .file_type()
+            .map_err(|e| io_failure("inspect", &path, e))?;
+        if !kind.is_dir() || !remove_empty_directories(&path, owned_root)? {
+            empty = false;
         }
     }
-    let empty = std::fs::read_dir(directory)
-        .map_err(|error| {
-            Error::Internal(format!(
-                "read schema directory {}: {error}",
-                directory.display()
-            ))
-        })?
-        .next()
-        .is_none();
     if empty && directory != owned_root {
-        std::fs::remove_dir(directory).map_err(|error| {
-            Error::Internal(format!(
-                "remove empty schema directory {}: {error}",
-                directory.display()
-            ))
-        })?;
+        std::fs::remove_dir(directory).map_err(|e| io_failure("prune", directory, e))?;
     }
     Ok(empty)
 }

@@ -57,7 +57,7 @@ fn bench_forward_curve(c: &mut Criterion) {
         base_date,
         index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
         discount_curve_id: "USD-OIS".into(),
-        interpolation: Default::default(),
+        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
         extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
         conventions: Default::default(),
     };

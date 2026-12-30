@@ -52,6 +52,7 @@ pub fn sample_tips() -> InflationLinkedBond {
         .stub(StubKind::ShortBack)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .inflation_index_id(CurveId::new("US-CPI-U"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .attributes(Attributes::new())
         .build()
         .unwrap();
@@ -81,6 +82,15 @@ pub fn sample_uk_linker() -> InflationLinkedBond {
         .stub(StubKind::ShortBack)
         .discount_curve_id(CurveId::new("GBP-NOMINAL"))
         .inflation_index_id(CurveId::new("UK-RPI"))
+        .inflation_series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "UK-RPI",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::GBP,
+                "first",
+            ),
+        )
         .attributes(Attributes::new())
         .build()
         .unwrap();
@@ -114,10 +124,15 @@ pub fn market_context_with_index() -> (MarketContext, InflationIndex) {
     let cutoff = d(2025, 1, 2);
     let levels = monthly_observations(d(2019, 10, 1), include_str!("us_cpi_u.json"));
     let observations = levels[..64].to_vec();
-    let index = fixing_snapshot("US-CPI-U", observations, Currency::USD, cutoff)
-        .unwrap()
-        .with_expected_releases(future_releases(cutoff))
-        .unwrap();
+    let index = fixing_snapshot(
+        "US-CPI-U",
+        observations,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
+        cutoff,
+    )
+    .unwrap()
+    .with_expected_releases(future_releases(cutoff))
+    .unwrap();
 
     let ctx = MarketContext::new()
         .insert_surface(zero_floor_vol())
@@ -150,6 +165,7 @@ pub fn market_context_with_curve() -> (MarketContext, InflationCurve) {
 
     let inflation_base = d(2025, 1, 2);
     let curve = InflationCurve::builder("US-CPI-U")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(inflation_base)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -183,6 +199,7 @@ pub fn market_context_with_curve() -> (MarketContext, InflationCurve) {
     (
         ctx,
         InflationCurve::builder("US-CPI-U")
+            .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
             .base_date(inflation_base)
             .day_count(DayCount::Act365F)
             .interp(InterpStyle::LogLinear)
@@ -221,10 +238,21 @@ pub fn uk_market_context() -> (MarketContext, InflationIndex) {
     let cutoff = d(2025, 1, 2);
     let levels = monthly_observations(d(2019, 7, 1), include_str!("uk_rpi.json"));
     let observations = levels[..67].to_vec();
-    let index = fixing_snapshot("UK-RPI", observations, Currency::GBP, cutoff)
-        .unwrap()
-        .with_expected_releases(future_releases(cutoff))
-        .unwrap();
+    let index = fixing_snapshot(
+        "UK-RPI",
+        observations,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "UK-RPI",
+            "fixture=100",
+            false,
+            finstack_quant_core::currency::Currency::GBP,
+            "first",
+        ),
+        cutoff,
+    )
+    .unwrap()
+    .with_expected_releases(future_releases(cutoff))
+    .unwrap();
 
     let ctx = MarketContext::new()
         .insert_surface(zero_floor_vol())
@@ -270,7 +298,7 @@ pub fn zero_floor_vol() -> finstack_quant_core::market_data::surfaces::VolSurfac
 // explicitly available historical months.
 fn index_projection(index: &InflationIndex, levels: &[(Date, f64)]) -> InflationCurve {
     InflationCurve::from_dates(
-        index.id(),
+        (index.id(), index.get_series().clone()),
         levels[0].0,
         levels,
         DayCount::Act365F,
@@ -285,7 +313,7 @@ fn index_projection(index: &InflationIndex, levels: &[(Date, f64)]) -> Inflation
 pub fn fixing_snapshot(
     id: &str,
     observations: Vec<(Date, f64)>,
-    currency: Currency,
+    series: finstack_quant_core::market_data::scalars::InflationSeries,
     knowledge_date: Date,
 ) -> finstack_quant_core::Result<InflationIndex> {
     InflationIndex::new(
@@ -298,7 +326,7 @@ pub fn fixing_snapshot(
                 available_on: knowledge_date,
             })
             .collect(),
-        currency,
+        series,
         knowledge_date,
     )
 }

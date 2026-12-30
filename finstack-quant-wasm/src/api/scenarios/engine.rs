@@ -25,7 +25,7 @@ fn extract_instruments(
 /// contexts as objects, not JSON strings), and a canonical `report` with `operations_applied`,
 /// `user_operations`, `expanded_operations`, `changes` (a
 /// `ScenarioChangeManifest`), `warnings`, `meta` (a `ResultsMeta` audit stamp
-/// carrying the numeric mode, rounding context, and FX policy; omitted when
+/// carrying the numeric profile and known execution facts; omitted when
 /// absent), and `time_roll` (a `RollForwardReport`, only present when the
 /// scenario contained a `time_roll_forward` operation).
 ///
@@ -38,7 +38,7 @@ fn extract_instruments(
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
 /// @param modelJson - Optional `FinancialModelSpec` object or JSON text. A forecast seed is a decimal string. Omit for market-only scenarios.
 /// @param instrumentsJson - Optional array (or JSON text array) of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
-/// @param configJson - Optional `FinstackConfig` object or JSON text; its rounding policy is stamped into `meta`. Omit for the library default.
+/// @param configJson - Optional `FinstackConfig` object or JSON text; requested policies do not establish applied rounding. Omit for the library default.
 /// @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.
 /// @throws FinstackError for a malformed or invalid scenario (checked before the market is parsed), malformed market, model, instrument, or configuration JSON, instrument-scoped operations without `instrumentsJson`, a model that fails semantic validation (`FinancialModelSpec::from_json`), an invalid ISO `asOf` date, an invalid scenario operation, missing market objects or hierarchy context, a statement operation or rate binding without a model or naming a missing node or curve, a forecast shock with no forecast period to change, or serialization failure. An equity id or instrument filter that resolves to nothing is an `unresolved_target` warning, not an error.
 #[wasm_bindgen(js_name = applyScenario, unchecked_return_type = "ApplicationEnvelope")]

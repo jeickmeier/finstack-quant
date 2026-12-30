@@ -8,7 +8,7 @@
 //! second is always the first standard normal the generator consumes for that
 //! step, which is independent of everything generated before the step.
 
-use super::{MAX_STORED_VALUES, TimeGridSpec};
+use super::MAX_STORED_VALUES;
 use crate::monte_carlo::rng::fbm::{
     CholeskyFbm, FractionalNoiseGenerator, WindowedConditionalFbm, WindowedConditionalFbmConfig,
 };
@@ -89,16 +89,8 @@ pub(super) struct FractionalNoise {
 
 impl FractionalNoise {
     /// Build the generator `fbm` for `time_grid` and Hurst exponent `hurst`.
-    ///
-    /// `grid_spec` is the specification `time_grid` was built from; a uniform
-    /// specification passes its `expiry` to the Volterra generator unchanged.
-    pub(super) fn new(
-        fbm: FbmSpec,
-        hurst: f64,
-        grid_spec: &TimeGridSpec,
-        time_grid: &TimeGrid,
-    ) -> Result<Self> {
-        let num_steps = time_grid.num_steps();
+    pub(super) fn new(fbm: FbmSpec, hurst: f64, time_grid: &TimeGrid) -> Result<Self> {
+        let num_steps = time_grid.get_num_steps();
         let bounded = |window: usize| {
             num_steps
                 .checked_mul(window)
@@ -114,29 +106,21 @@ impl FractionalNoise {
         };
         let generator: Box<dyn FractionalNoiseGenerator> = match fbm {
             FbmSpec::Volterra {} => {
-                let expiry = match grid_spec {
-                    TimeGridSpec::Uniform { expiry, .. } => *expiry,
-                    TimeGridSpec::Times { .. } if time_grid.is_uniform() => time_grid.t_max(),
-                    TimeGridSpec::Times { .. } => {
-                        return Err(Error::Validation(
-                            "fbm 'volterra' needs an equally spaced time grid; use a uniform \
-                             grid, or fbm 'cholesky' or 'windowed_conditional'"
-                                .to_string(),
-                        ));
-                    }
-                };
-                Box::new(RiemannLiouvilleVolterra::new(expiry, num_steps, hurst)?)
+                let generator =
+                    RiemannLiouvilleVolterra::new(time_grid.get_t_max(), num_steps, hurst)?;
+                generator.validate_grid(time_grid)?;
+                Box::new(generator)
             }
             FbmSpec::Cholesky {} => {
                 bounded(num_steps)?;
-                Box::new(CholeskyFbm::new(time_grid.times(), hurst)?)
+                Box::new(CholeskyFbm::new(time_grid.get_times(), hurst)?)
             }
             FbmSpec::WindowedConditional { near_field_size } => {
                 // The generator caps the window at the number of steps; its
                 // automatic choice is at most 50.
                 bounded(near_field_size.unwrap_or(50).min(num_steps))?;
                 Box::new(WindowedConditionalFbm::new(
-                    time_grid.times(),
+                    time_grid.get_times(),
                     hurst,
                     WindowedConditionalFbmConfig { near_field_size },
                 )?)

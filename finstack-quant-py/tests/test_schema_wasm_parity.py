@@ -89,7 +89,7 @@ def _cases(instrument_json: str) -> dict[str, Any]:
             "selector": selector,
             "index": _index(module.index()),
             "canonical": _summary(module.get(selector)),
-            "llm": _summary(module.get(selector, "llm")),
+            "compact": _summary(module.get(selector, "compact")),
             "report": json.loads(module.validate(selector, INVALID_PAYLOAD)),
         }
     cashflow_ids = [row["$id"] for row in json.loads(cashflows.schema.index())["artifacts"]]
@@ -113,7 +113,7 @@ def test_python_matches_the_cross_host_fixture() -> None:
     assert json.loads(instrument_json) == bond
     actual = _cases(instrument_json)
     for path, case in actual["registries"].items():
-        assert case["report"], f"{path} accepted the invalid payload"
+        assert case["report"]["has_errors"], f"{path} accepted the invalid payload"
     assert actual == parity
 
 
@@ -130,8 +130,8 @@ def test_domains_come_from_the_rust_registry() -> None:
 
     selector = "almgren_chriss_model.schema.json"
     params = {"gamma": 0, "eta": 1e-5, "delta": 1}
-    assert json.loads(schema.validate(selector, json.dumps(params))) == []
-    failures = json.loads(schema.validate(selector, json.dumps({**params, "delta": 0})))
+    assert not json.loads(schema.validate(selector, json.dumps(params)))["has_errors"]
+    failures = json.loads(schema.validate(selector, json.dumps({**params, "delta": 0})))["diagnostics"]
     assert [failure["pointer"] for failure in failures] == ["/delta"]
 
 

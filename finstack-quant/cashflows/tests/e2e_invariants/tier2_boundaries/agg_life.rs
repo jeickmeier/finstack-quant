@@ -455,8 +455,8 @@ proptest! {
         }
 
         prop_assert_eq!(
-            agg_orig.to_table().expect("table").row_count,
-            agg_perm.to_table().expect("permuted").row_count
+            agg_orig.to_table().expect("table").get_row_count(),
+            agg_perm.to_table().expect("permuted").get_row_count()
         );
     }
 }

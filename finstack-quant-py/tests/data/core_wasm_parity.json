@@ -196,9 +196,6 @@
           "JPY": 2
         }
       }
-    },
-    "tolerances": {
-      "generic_epsilon": 1e-10
     }
   },
   "finstack_config_scales": [
@@ -230,6 +227,13 @@
     "day_count": "act_365f",
     "extrapolation": "flat",
     "id": "US-CPI",
+    "series": {
+      "currency": "USD",
+      "reference_base": "fixture=100",
+      "seasonally_adjusted": false,
+      "selection": "first",
+      "series_id": "US-CPI-U"
+    },
     "interp_style": "log_linear",
     "knot_points": [
       [
@@ -248,7 +252,13 @@
     0.019985069629570616
   ],
   "inflation_index": {
-    "currency": "USD",
+    "series": {
+      "currency": "USD",
+      "reference_base": "fixture=100",
+      "seasonally_adjusted": false,
+      "selection": "first",
+      "series_id": "US-CPI-U"
+    },
     "id": "US-CPI-U",
     "knowledge_date": "2025-01-15",
     "observations": [
@@ -273,7 +283,13 @@
     [],
     null,
     {
-      "currency": "USD",
+      "series": {
+        "currency": "USD",
+        "reference_base": "fixture=100",
+        "seasonally_adjusted": false,
+        "selection": "first",
+        "series_id": "US-CPI-U"
+      },
       "id": "US-CPI-U",
       "knowledge_date": "2025-01-15",
       "observations": [
@@ -347,13 +363,13 @@
     "credit_indices": [
       {
         "base_correlation_curve_id": "CDX-IG",
+        "composition": {
+          "mode": "homogeneous",
+          "num_constituents": 125,
+          "recovery_rate": 0.4
+        },
         "id": "CDX-IG-43",
-        "index_credit_curve_id": "CDX-IG-HZD",
-        "issuer_credit_curve_ids": null,
-        "issuer_recovery_rates": null,
-        "issuer_weights": null,
-        "num_constituents": 125,
-        "recovery_rate": 0.4
+        "index_credit_curve_id": "CDX-IG-HZD"
       }
     ],
     "curves": [
@@ -392,6 +408,13 @@
         "day_count": "act_365f",
         "extrapolation": "flat",
         "id": "US-CPI",
+        "series": {
+          "currency": "USD",
+          "reference_base": "fixture=100",
+          "seasonally_adjusted": false,
+          "selection": "first",
+          "series_id": "US-CPI-U"
+        },
         "interp_style": "log_linear",
         "knot_points": [
           [
@@ -471,7 +494,13 @@
     "hierarchy": null,
     "inflation_indices": [
       {
-        "currency": "USD",
+        "series": {
+          "currency": "USD",
+          "reference_base": "fixture=100",
+          "seasonally_adjusted": false,
+          "selection": "first",
+          "series_id": "US-CPI-U"
+        },
         "id": "US-CPI-U",
         "knowledge_date": "2025-01-15",
         "observations": [
@@ -916,14 +945,6 @@
     0.16666666666666666,
     0.08333333333333333,
     0.07777777777777778
-  ],
-  "tolerance_config_new": [
-    {
-      "generic_epsilon": 1e-10
-    },
-    {
-      "generic_epsilon": 1e-08
-    }
   ],
   "vol_cube_expiry_slice": {
     "expiry": 1.0,

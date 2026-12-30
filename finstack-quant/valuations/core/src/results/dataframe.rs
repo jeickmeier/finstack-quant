@@ -355,7 +355,7 @@ mod tests {
 
         assert_eq!(
             table
-                .columns
+                .get_columns()
                 .iter()
                 .map(|column| column.name.as_str())
                 .collect::<Vec<_>>(),

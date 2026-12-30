@@ -95,10 +95,10 @@
         "central_pd": 0.01,
         "grade": "BB",
         "grade_index": 4,
-        "input_pd": 0.00607598949702
+        "input_pd": 0.006075989497021209
       },
       "result": {
-        "implied_pd": 0.00607598949702,
+        "implied_pd": 0.006075989497021209,
         "model": "Zmijewski Probit (1984)",
         "score": -2.5077,
         "zone": "safe"

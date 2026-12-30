@@ -218,6 +218,7 @@ impl ImProjectionBasis {
 pub struct ImProfile {
     /// Reporting date and first observation.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
     pub as_of: Date,
     /// Currency of the opening and every projected amount.
     pub currency: Currency,
@@ -225,6 +226,7 @@ pub struct ImProfile {
     pub basis: ImProjectionBasis,
     /// Calendar observations starting with the valuation date and ending at the horizon.
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_dates")]
     pub dates: Vec<Date>,
     /// Expected posted IM in major units of the calculation currency, nonnegative.
     pub im_values: Vec<f64>,
@@ -322,6 +324,7 @@ fn runoff_date(as_of: Date, horizon_date: Date, maturity_years: f64) -> Option<D
 pub struct ImProjectionSpec {
     /// Day on which opening SIMM and the projected profile are measured.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
     pub as_of: Date,
     /// Currency for aggregation and all values in the projection.
     pub currency: Currency,
@@ -331,6 +334,7 @@ pub struct ImProjectionSpec {
     pub scope_source: String,
     /// Dated projection grid starting at valuation and ending at the horizon; any within-horizon runoff date is inserted automatically if absent.
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_dates")]
     pub dates: Vec<Date>,
     /// Explicitly elected deterministic margin runoff approximation.
     pub decay: ImDecayProfile,
@@ -578,6 +582,7 @@ fn dated_interpolate(knots: &[(Date, f64)], date: Date) -> finstack_quant_core::
 pub struct MvaPoint {
     /// Calendar date at which each curve is sampled on its own clock.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
     pub date: Date,
     /// Expected posted IM in major units of the result currency.
     pub expected_im: f64,

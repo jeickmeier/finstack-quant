@@ -58,7 +58,7 @@ fn financial_model_examples() -> finstack_quant_core::Result<Vec<Value>> {
     builder.compute("gross_profit", "revenue * 0.4")?;
     let model = builder.build()?;
 
-    let value = serde_json::to_value(&model).map_err(|error| {
+    let value = finstack_quant_core::schema::example_value(&model).map_err(|error| {
         finstack_quant_core::Error::Internal(format!("serialize financial model example: {error}"))
     })?;
     Ok(vec![value])
@@ -110,7 +110,7 @@ fn normalization_examples() -> finstack_quant_core::Result<Vec<Value>> {
         basket_caps: Vec::new(),
     };
 
-    let value = serde_json::to_value(&config).map_err(|error| {
+    let value = finstack_quant_core::schema::example_value(&config).map_err(|error| {
         finstack_quant_core::Error::Internal(format!("serialize normalization example: {error}"))
     })?;
     Ok(vec![value])
@@ -463,7 +463,7 @@ fn monte_carlo_results_examples() -> finstack_quant_core::Result<Vec<Value>> {
     let model = builder.build()?;
     let config = MonteCarloConfig::new(4, 42, ["revenue"]);
     let results = crate::evaluator::Evaluator::new().evaluate_monte_carlo(&model, &config, None)?;
-    let value = serde_json::to_value(results).map_err(|error| {
+    let value = finstack_quant_core::schema::example_value(results).map_err(|error| {
         finstack_quant_core::Error::Internal(format!(
             "serialize Monte Carlo results example: {error}"
         ))

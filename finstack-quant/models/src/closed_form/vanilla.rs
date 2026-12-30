@@ -44,8 +44,8 @@
 //!
 
 use super::black::{D1D2Terms, discounted_leg};
-use crate::gaussian::{norm_cdf_or_nan, norm_pdf_or_nan};
 use crate::types::{OptionMarketParams, OptionType};
+use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
 use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 use finstack_quant_core::validation::{
     validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
@@ -479,9 +479,9 @@ impl<'a> BsTerms<'a> {
             OptionType::Call => 1.0,
             OptionType::Put => -1.0,
         };
-        let pdf = norm_pdf_or_nan(d1);
-        let p1 = norm_cdf_or_nan(sign * d1);
-        let p2 = norm_cdf_or_nan(sign * d2);
+        let pdf = norm_pdf(d1)?;
+        let p1 = norm_cdf(sign * d1)?;
+        let p2 = norm_cdf(sign * d2)?;
         let delta = sign * exp_q_t * p1;
         // Preserve the multiplication order for ordinary sensitivities.
         let gamma = exp_q_t * pdf / (spot * vol * sqrt_t);

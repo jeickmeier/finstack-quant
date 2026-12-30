@@ -33,6 +33,7 @@ fn reference_cpi(index: &InflationIndex, date: Date) -> f64 {
     finstack_quant_valuations_core::instruments::pricing::inflation::resolve_reference_inflation(
         &market,
         "US-CPI-U",
+        index.get_series(),
         date,
         index.knowledge_date(),
         InflationLag::months(3),
@@ -72,7 +73,7 @@ fn test_index_ratio_with_3month_lag() {
     let index = fixing_snapshot(
         "US-CPI-U",
         observations,
-        finstack_quant_core::currency::Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2025, 4, 1),
     )
     .unwrap();
@@ -100,7 +101,13 @@ fn test_index_ratio_with_8month_lag_uk() {
     let index = fixing_snapshot(
         "UK-RPI",
         observations,
-        finstack_quant_core::currency::Currency::GBP,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "UK-RPI",
+            "fixture=100",
+            false,
+            finstack_quant_core::currency::Currency::GBP,
+            "first",
+        ),
         d(2025, 10, 1),
     )
     .unwrap();
@@ -124,7 +131,7 @@ fn cpi_2019_index() -> finstack_quant_core::market_data::scalars::InflationIndex
     fixing_snapshot(
         "US-CPI-U",
         observations,
-        finstack_quant_core::currency::Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2019, 6, 1),
     )
     .unwrap()
@@ -206,7 +213,7 @@ fn test_index_ratio_no_deflation_protection() {
     let index = fixing_snapshot(
         "US-CPI-U",
         observations,
-        finstack_quant_core::currency::Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2025, 1, 1),
     )
     .unwrap();
@@ -241,7 +248,7 @@ fn test_index_ratio_maturity_only_deflation_protection() {
     let index = fixing_snapshot(
         "US-CPI-U",
         observations,
-        finstack_quant_core::currency::Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2025, 1, 15),
     )
     .unwrap();
@@ -279,7 +286,7 @@ fn test_index_ratio_all_payments_deflation_protection() {
     let index = fixing_snapshot(
         "US-CPI-U",
         observations,
-        finstack_quant_core::currency::Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2025, 1, 1),
     )
     .unwrap();
@@ -409,7 +416,7 @@ fn test_index_ratio_tips_requires_matching_reference_month() {
     let index = fixing_snapshot(
         "US-CPI-U",
         observations,
-        finstack_quant_core::currency::Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2025, 1, 1),
     )
     .unwrap();
@@ -429,7 +436,13 @@ fn test_index_ratio_uk_requires_matching_reference_month() {
     let index = fixing_snapshot(
         "UK-RPI",
         observations,
-        finstack_quant_core::currency::Currency::GBP,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "UK-RPI",
+            "fixture=100",
+            false,
+            finstack_quant_core::currency::Currency::GBP,
+            "first",
+        ),
         d(2025, 1, 1),
     )
     .unwrap();
@@ -449,7 +462,13 @@ fn test_index_ratio_requires_matching_index_identity() {
     let index = fixing_snapshot(
         "CA-CPI",
         observations,
-        finstack_quant_core::currency::Currency::CAD,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "CA-CPI",
+            "fixture=100",
+            false,
+            finstack_quant_core::currency::Currency::CAD,
+            "first",
+        ),
         d(2025, 1, 1),
     )
     .unwrap();
@@ -499,7 +518,7 @@ fn test_index_ratio_extreme_inflation() {
     let index = fixing_snapshot(
         "US-CPI-U",
         observations,
-        finstack_quant_core::currency::Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2025, 1, 1),
     )
     .unwrap();
@@ -552,7 +571,7 @@ fn test_index_ratio_time_series() {
     let index = fixing_snapshot(
         "US-CPI-U",
         observations,
-        finstack_quant_core::currency::Currency::USD,
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
         d(2025, 7, 1),
     )
     .unwrap();

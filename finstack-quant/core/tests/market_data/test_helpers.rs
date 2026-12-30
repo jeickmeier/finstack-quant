@@ -48,8 +48,19 @@ pub(crate) fn sample_hazard_curve(id: &str) -> HazardCurve {
         .unwrap()
 }
 
+pub(crate) fn sample_cpi_series() -> finstack_quant_core::market_data::scalars::InflationSeries {
+    finstack_quant_core::market_data::scalars::InflationSeries::new(
+        "US-CPI-U",
+        "fixture=100",
+        false,
+        finstack_quant_core::currency::Currency::USD,
+        "first",
+    )
+}
+
 pub(crate) fn sample_inflation_curve(id: &str) -> InflationCurve {
     InflationCurve::builder(id)
+        .series(sample_cpi_series())
         .base_date(sample_base_date())
         .day_count(DayCount::Act365F)
         .knots([(0.0, 100.0), (1.0, 102.0), (2.0, 104.0)])

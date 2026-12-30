@@ -3,8 +3,6 @@ use crate::{
     ApplicationEnvelope, HorizonBreakeven, HorizonResult, HorizonSummary, ScenarioSpec,
     ScenarioValidationReport, TemplateMetadata,
 };
-use finstack_quant_core::schema::{ExternalSchemaDefinition, externalize_schema_definitions};
-use finstack_quant_statements::types::FinancialModelSpec;
 
 /// Canonical title of the published scenario specification schema.
 pub const SCENARIO_SCHEMA_TITLE: &str = "Finstack Quant Scenario Specification";
@@ -52,22 +50,12 @@ fn template_metadata_examples() -> finstack_quant_core::Result<Vec<serde_json::V
     finstack_quant_core::schema::example(metadata)
 }
 
-fn package_application_envelope(schema: &mut serde_json::Value) -> finstack_quant_core::Result<()> {
-    externalize_schema_definitions(
-        schema,
-        &[ExternalSchemaDefinition::new::<FinancialModelSpec>(
-            "FinancialModelSpec",
-            finstack_quant_statements::statements_schema_id!("financial_model_spec.schema.json"),
-        )],
-    )
-}
-
 /// One applied operation against an otherwise empty market.
 ///
 /// Small on purpose: it shows the report keys a caller reads back without
 /// carrying a calibrated market snapshot.
 fn application_envelope_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let market = serde_json::to_value(
+    let market = finstack_quant_core::schema::example_value(
         finstack_quant_core::market_data::context::MarketContextState::try_from(
             &finstack_quant_core::market_data::context::MarketContext::new(),
         )?,
@@ -86,9 +74,7 @@ fn application_envelope_examples() -> finstack_quant_core::Result<Vec<serde_json
             changes: Default::default(),
             applied_shocks: Vec::new(),
             warnings: Vec::new(),
-            meta: Some(finstack_quant_core::config::results_meta(
-                &finstack_quant_core::config::FinstackConfig::default(),
-            )),
+            meta: Some(finstack_quant_core::config::results_meta()),
             time_roll: None,
         },
     })
@@ -187,8 +173,7 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Output,
         "Scenario application result: mutated market, model and instruments with the report."
     )
-    .with_examples(application_envelope_examples)
-    .with_packager(package_application_envelope),
+    .with_examples(application_envelope_examples),
     finstack_quant_core::schema_artifact!(
         HorizonResult,
         "scenarios",

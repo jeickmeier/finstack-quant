@@ -1,7 +1,7 @@
 # CORE-CONVENTIONS-009: Unadjusted roll dates and product expiry boundaries
 
 - Decision status: **Accepted — complete roll-date package, 2026-11-07**.
-- Implementation status: **Observed; reconciliation pending**, scoped to roll-date functions in `dates/imm.rs`. Item 7 (generic IMM option-expiry removal) is reconciled as of 2026-11-08 and item 10 (the `imm_on_or_after`/`imm_on_or_before` schedule searches removed with 008's strict anchors) as of 2026-11-11; the other items remain pending.
+- Implementation status at the November audit: **Observed**, scoped to roll-date functions in `dates/imm.rs`. Item 7 (generic IMM option-expiry removal) is reconciled as of 2026-11-08 and item 10 (the `imm_on_or_after`/`imm_on_or_before` schedule searches removed with 008's strict anchors) as of 2026-11-11; the other items were outside the November review.
 - Validation status: **Independently qualified 2026-12-28** for third weekdays, IMM and CDS lattices, equality, year transitions, membership, finite exhaustion, Good-Friday raw dates and host conversions: 98 QuantLib 1.44.1 cases and 56 cited-formula cases. Product expiry and cutoff dates remain with their owners. See [independent qualification](#independent-qualification-2026-12-28).
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
@@ -12,8 +12,7 @@ Shared helpers compute unadjusted Gregorian dates. Some source names and descrip
 ## Accepted decision: unadjusted roll dates and product boundaries
 
 Accepted on **2026-11-07** after whole-record review. This is the complete
-roll-date package; runtime reconciliation and independent qualification remain
-open. Inherit the accepted
+roll-date package. Inherit the accepted
 [004 calendar-data](004-holiday-engine.md#accepted-decision-holiday-engine-and-data-boundaries),
 [006 adjustment](006-business-day-adjustments.md#accepted-decision-rolling-and-joint-calendar-conventions),
 [007 date-arithmetic](007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions)
@@ -153,9 +152,7 @@ boundaries. The observed implementation remains separately described below.
     year transitions, selected lattice membership and all host errors;
     qualify actual product dates against the applicable dated rulebook or
     contract at their owner. SIFMA functions sharing `imm.rs` retain
-    [010](010-sifma-settlement.md)'s separate scope. Runtime work and
-    independent qualification belong to the
-    [existing follow-ups](../FOLLOW_UPS.md#core-conventions).
+    [010](010-sifma-settlement.md)'s separate scope.
 
 ## Boundary examples for the accepted package
 
@@ -243,11 +240,6 @@ Qualified for this record:
 - **Good-Friday raw dates.** `third_friday(April, 2014)`, `third_friday(April, 2025)` and four `next_third_friday` cases return 18 April, Good Friday. The runner also checks that the registered `nyse` calendar is closed on each of those dates, as QuantLib's NYSE calendar is.
 - **Host conversions.** [`test_dates_imm.py`](../../../../finstack-quant-py/tests/test_dates_imm.py) checks that Python raises `TypeError` for fractional, NaN, infinite, Boolean and text months or years passed to `third_wednesday` and `third_friday`, and `ValueError` for month 0 or 13 and for years outside the date range. [`core_parity.test.mjs`](../../../../finstack-quant-wasm/tests/facade/core_parity.test.mjs) checks that WASM throws `invalid_type` for the same non-integer inputs and for `null`, and `validation` for month 13 and year 1e9.
 
-Remains open:
+**Limits of the December qualification**
 
 - **Product dates.** Actual product expiry, cutoff and session dates are qualified by their product owners against the applicable dated rulebook. CDS calibration composition stays in the CDS product-boundary follow-up.
-
-## Follow-up tracking
-
-Implementation reconciliation and independent qualification are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

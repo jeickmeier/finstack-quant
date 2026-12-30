@@ -454,3 +454,83 @@ fn test_hazard_curve_serde_round_trip() {
         assert!((orig_surv - deser_surv).abs() < 1e-12);
     }
 }
+
+#[test]
+fn ending_knots_and_conditioning_preserve_local_probabilities() {
+    // CORE-MARKET-04. Decimal integration of the right-closed intensity
+    // intervals gives 0.16 on [0.5,4] with preceding hazard 0.01.
+    let curve = HazardCurve::builder("LOCAL")
+        .base_date(base_date())
+        .day_count(DayCount::Act365F)
+        .knots([(1.0, 0.02), (3.0, 0.05)])
+        .recovery_rate(0.4)
+        .build()
+        .unwrap();
+    assert_eq!(curve.hazard_rate(1.0).unwrap(), 0.02);
+    assert_eq!(curve.hazard_rate(1.0000000000000002).unwrap(), 0.05);
+    assert!((curve.integrated_hazard(0.5, 4.0).unwrap() - 0.16).abs() < 1e-16);
+    assert!(
+        (curve.conditional_default_prob(0.5, 4.0).unwrap() - 0.14785621103378865).abs() < 1e-16
+    );
+    assert!((curve.default_prob(0.5, 4.0).unwrap() - 0.14638501715278437).abs() < 1e-16);
+
+    // US 30/360 coordinates measured from January 29 are 1/360 and 2/360.
+    // Re-anchoring at January 30 instead would incorrectly collapse the dates.
+    let base = Date::from_calendar_date(2025, Month::January, 29).unwrap();
+    let start = Date::from_calendar_date(2025, Month::January, 30).unwrap();
+    let end = Date::from_calendar_date(2025, Month::January, 31).unwrap();
+    let source = HazardCurve::flat("DATED", base, 0.02, 0.4, DayCount::Thirty360).unwrap();
+    let conditioned = source.condition(start).unwrap();
+    assert!(
+        (source.default_prob_on_dates(start, end).unwrap() - 5.55509261259657e-5).abs() < 2e-20
+    );
+    assert!(
+        (conditioned.default_prob_on_dates(start, end).unwrap() - 5.555401237425658e-5).abs()
+            < 2e-20
+    );
+    assert!(
+        (conditioned
+            .conditional_default_prob_on_dates(start, end)
+            .unwrap()
+            - 5.555401237425658e-5)
+            .abs()
+            < 2e-20
+    );
+}
+
+#[test]
+fn conditional_default_survives_absolute_survival_underflow() {
+    // 900-digit Decimal reference exp(-history)*(1-exp(-local)), rounded
+    // once. At history 745 the rounded survival would double-round the mass
+    // upward. At 744 it would double-round it down to zero.
+    let start = Date::from_calendar_date(2026, Month::January, 1).unwrap();
+    let end = Date::from_calendar_date(2027, Month::January, 1).unwrap();
+    for (history, local, conditional, unconditional) in [
+        (700.0, 1e-18, 1e-18, 1e-322),
+        (744.0, 0.4, 0.3296799539643607, 5e-324),
+        (745.0, 0.7, 0.5034146962085905, 0.0),
+        (1000.0, 0.02, 0.0198013266932447, 0.0),
+    ] {
+        let curve = HazardCurve::builder("TAIL")
+            .base_date(base_date())
+            .day_count(DayCount::Act365F)
+            .knots([(1.0, history), (2.0, local)])
+            .recovery_rate(0.4)
+            .build()
+            .unwrap();
+        assert_eq!(curve.default_prob(1.0, 2.0).unwrap(), unconditional);
+        assert_eq!(
+            curve.default_prob_on_dates(start, end).unwrap(),
+            unconditional
+        );
+        assert!(
+            (curve.conditional_default_prob(1.0, 2.0).unwrap() - conditional).abs()
+                <= conditional * 3e-16
+        );
+        let view = curve.condition(start).unwrap();
+        assert!(
+            (view.default_prob_on_dates(start, end).unwrap() - conditional).abs()
+                <= conditional * 3e-16
+        );
+    }
+}

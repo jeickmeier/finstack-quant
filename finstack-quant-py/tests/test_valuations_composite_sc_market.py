@@ -193,7 +193,10 @@ def test_composite_wire_methods_preserve_bytes_errors_and_pickle(kind: str) -> N
     assert pickle.loads(pickle.dumps(value)).to_json() == wire  # noqa: S301
     with pytest.raises(ValueError, match=f"invalid {cls.__name__} JSON") as error:
         cls.from_json("{")
-    assert str(error.value) == f"invalid {cls.__name__} JSON: EOF while parsing an object at line 1 column 1"
+    assert str(error.value) == (
+        f"Validation error: invalid {cls.__name__} JSON: JSON parse error at line 1, column 1: "
+        "EOF while parsing an object at line 1 column 1"
+    )
     if kind == "weighting":
         assert wire == '{"kind":"fixed_quantity"}'
 

@@ -68,6 +68,11 @@
         "is_ctd"
       ],
       "type": "object"
+    },
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/results/1/bond_future_basis.schema.json",
@@ -79,39 +84,39 @@
       "as_of": "2025-07-15",
       "ctd_bond_id": "91282CHT1",
       "delivery_date": "2025-09-22",
-      "futures_price": 113.631962866,
+      "futures_price": 113.6319628662075,
       "instrument_id": "TYU5",
       "rows": [
         {
           "bond_id": "91282CHT1",
-          "carry": -0.022747420556,
-          "clean_price": 98.8143338805,
+          "carry": -0.022747420556044062,
+          "clean_price": 98.81433388047124,
           "conversion_factor": 0.8698,
-          "dirty_price": 100.430701284,
-          "gross_basis": -0.022747420556,
-          "implied_repo": 0.0396475862766,
-          "invoice_price": 99.2372171706,
+          "dirty_price": 100.43070128378616,
+          "gross_basis": -0.022747420556044062,
+          "implied_repo": 0.03964758627660714,
+          "invoice_price": 99.2372171705925,
           "is_ctd": true,
           "net_basis": 0.0
         },
         {
           "bond_id": "91282CJJ1",
-          "carry": 0.0533289909296,
-          "clean_price": 103.155307727,
+          "carry": 0.053328990929585984,
+          "clean_price": 103.15530772719625,
           "conversion_factor": 0.9058,
-          "dirty_price": 103.913459901,
-          "gross_basis": 0.227475762985,
-          "implied_repo": 0.0307745547592,
-          "invoice_price": 104.517505877,
+          "dirty_price": 103.91345990110928,
+          "gross_basis": 0.22747576298547756,
+          "implied_repo": 0.030774554759193832,
+          "invoice_price": 104.51750587725425,
           "is_ctd": false,
-          "net_basis": 0.174146772056
+          "net_basis": 0.17414677205589157
         }
       ]
     }
   ],
   "properties": {
     "as_of": {
-      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "$ref": "#/$defs/DateWire",
       "description": "Valuation date."
     },
     "ctd_bond_id": {
@@ -119,7 +124,7 @@
       "type": "string"
     },
     "delivery_date": {
-      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "$ref": "#/$defs/DateWire",
       "description": "Delivery date every row is carried to: the first delivery date, or\n`as_of` once the delivery window is open."
     },
     "futures_price": {

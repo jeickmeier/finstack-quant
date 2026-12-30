@@ -1,8 +1,8 @@
 # CORE-NUMERICS-23: Explicit rounding configuration, local tolerances and truthful result metadata
 
 - Decision status: **Accepted — complete rounding/configuration/metadata package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent exact Decimal/key-grammar examples and read-only configuration/registry/metadata/caller reviews were completed on 2026-11-08; these do not certify production consumption, replay or financial accuracy.
+- Implementation status: **Reviewed 2026-12-30**. Version 2 snapshots separate ingest rounding from display. Exact cash, signed scenario changes and percentage errors use their respective zero rules. CDS integration handles cancellation in dimensionless window time. [Implementation and checks](../../../../finstack-quant/core/src/config.rs).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent exact Decimal/key-grammar examples and read-only configuration/registry/metadata/caller reviews were completed on 2026-11-08; these do not certify production consumption, replay or financial accuracy.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -11,9 +11,7 @@
 
 ## Accepted decision: explicit rounding config, local tolerances and producer metadata
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller/host/schema reconciliation and independent numerical/financial/provenance
-qualification remain pending; observed behavior is retained below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Apply already accepted monetary rounding authority without reopening it.**
    Inherit [012](../core-conventions/012-money-decimal-precision.md#accepted-decision-monetary-precision-rounding-and-currency-identity)
@@ -257,10 +255,10 @@ Currency-specific scale override versus ISO defaults and explicit registry overr
   quantum limits. Separate bounded examples checked absolute-versus-relative
   epsilon units, exact extension-key grammar and duplicate raw key rejection.
   These did not call production config/registry/metadata or host APIs.
-- Actual zero consumers include [revolving-credit cashflow generation](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine.rs),
-  [attribution results](../../../../finstack-quant/attribution/src/result.rs),
+- Actual zero consumers include [revolving-credit cashflow generation](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine.rs),
+  [attribution results](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/attribution/src/result.rs),
   [convexity filtering](../../../../finstack-quant/attribution/src/metrics_based/rates.rs)
-  and [portfolio attribution](../../../../finstack-quant/portfolio/src/attribution.rs).
+  and [portfolio attribution](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/portfolio/src/attribution.rs).
   Generic source units differ; existing reporting/financial ownership cannot be
   replaced by one exact-zero or epsilon recipe. The cash suppression and unit
   concerns are static findings, not executed financial impact reproductions.
@@ -268,16 +266,16 @@ Currency-specific scale override versus ISO defaults and explicit registry overr
   [statements evaluation](../../../../finstack-quant/statements/src/evaluator/formula.rs),
   [statements backtesting](../../../../finstack-quant/statements-analytics/src/analysis/backtesting.rs),
   [CDS pricing](../../../../finstack-quant/valuations/credit/src/cds/pricing/engine.rs),
-  [CDS-option quadrature](../../../../finstack-quant/valuations/credit/src/cds_option/bloomberg_quadrature.rs)
+  [CDS-option quadrature](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/credit/src/cds_option/bloomberg_quadrature.rs)
   and [bond quote conversion](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/compute.rs),
   alongside other forecast/vintage/scenario and inflation consumers. These links
   locate owner review work, not newly selected equality or pricing thresholds.
-- [Valuation registry stamping](../../../../finstack-quant/valuations/core/src/pricer/registry.rs)
+- [Valuation registry stamping](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/core/src/pricer/registry.rs)
   computes before applying request metadata; actual policy consumption must be
   reconciled. [Ratings](../core-conventions/019-credit-ratings.md)
   already retires the only production generic config-override loader consumer.
   [Margin registry](../../../../finstack-quant/margin/src/registry/mod.rs) and
-  [sensitivity settings](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/config.rs)
+  [sensitivity settings](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/core/src/metrics/sensitivities/config.rs)
   have separate owner merge policies. Existing
   [Python](../../../../finstack-quant-py/src/bindings/core/config.rs),
   [WASM](../../../../finstack-quant-wasm/src/api/core/config.rs) and
@@ -286,8 +284,3 @@ Currency-specific scale override versus ISO defaults and explicit registry overr
 
 Configuration and metadata presence are declarations or producer claims,
 not universal numerical accuracy, source authority or complete replay proof.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

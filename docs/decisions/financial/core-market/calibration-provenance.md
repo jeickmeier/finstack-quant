@@ -1,8 +1,8 @@
 # CORE-MARKET-06: Lossless construction records and qualified calibration replay
 
 - Decision status: **Accepted — complete construction-record/replay package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths identified below; complete recipe and request-time qualification reconciliation remain unimplemented.
-- Validation status: **Source/reference evidence and independent recipe/lifecycle/consumer reviews inspected; standalone exact/high-precision evaluator/clock counterexamples executed 2026-11-08; production qualification pending.** Structural counterexamples below are source-inspected, not production validator tests. No replay/calibration or Rust/host suite was run.
+- Implementation status: **Reviewed 2026-12-30**. Calibration history distinguishes benchmark transcriptions from executed fits. A fitted record identifies its inputs, dependencies and quote residuals. A transcribed benchmark makes no successful replay claim. [Implementation and checks](../../../../finstack-quant/calibration/src/targets/curve_record.rs).
+- Validation status at the November audit: **Source/reference evidence and independent recipe/lifecycle/consumer reviews inspected; standalone exact/high-precision evaluator/clock counterexamples executed 2026-11-08.** Structural counterexamples below are source-inspected, not production validator tests. No replay/calibration or Rust/host suite was run.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -44,8 +44,7 @@ recalibrated source. This requires one explicit fidelity and qualification contr
 ## Accepted decision: lossless construction records and request-time replay qualification
 
 Accepted on **2026-11-08** after independent recipe, lifecycle and consumer
-review. Runtime/caller/host reconciliation and independent production
-qualification remain pending; observed implementation evidence stays separate below.
+review.
 
 1. **Use immutable construction history and qualified replay as separate facts.**
    Retain one immutable construction record for a calibrated source, containing
@@ -206,8 +205,7 @@ qualification remain pending; observed implementation evidence stays separate be
     transforms, scenario quote actions, CS01 availability checks, schema,
     Python/WASM getters/input docs and parity in coherent slices. Getters expose
     provenance/replay-input availability, not a promise of complete current fit
-    or independent qualification. Runtime and independent numerical/financial
-    qualification remain pending after methodology adoption.
+    or independent qualification.
 
 ## Rationale and alternatives
 
@@ -250,7 +248,7 @@ Owning code: [rate recipe](../../../../finstack-quant/core/src/market_data/term_
 | --- | --- |
 | [Core rate recipe](../../../../finstack-quant/core/src/market_data/term_structures/rate_calibration.rs), [hazard recipe](../../../../finstack-quant/core/src/market_data/term_structures/hazard_calibration.rs) | Replace incomplete duplicate rate quote state with calibration-owned complete payloads; strict immutable transport and atomic CDS bindings without restore sorting/ID-only pairing. |
 | [Rate recipe adapter](../../../../finstack-quant/calibration/src/targets/rate_recipe.rs), [hazard target bindings](../../../../finstack-quant/calibration/src/targets/hazard.rs) | Preserve original IDs/effective config and resolved reference data; remove regenerated IDs, absent-convexity-to0, current-registry dependence and independent-view identity checks. |
-| [Rate replay](../../../../finstack-quant/calibration/src/recalibration/rates.rs), [hazard replay](../../../../finstack-quant/calibration/src/recalibration/hazard.rs) | Original-source zero-shock gates, complete source contract and explicit policies; no current-default config, approximate quote targets, overlays or invalid-factor ratio substitutions. |
+| [Rate replay](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/recalibration/rates.rs), [hazard replay](../../../../finstack-quant/calibration/src/recalibration/hazard.rs) | Original-source zero-shock gates, complete source contract and explicit policies; no current-default config, approximate quote targets, overlays or invalid-factor ratio substitutions. |
 | [Provider](../../../../finstack-quant/calibration/src/recalibration/provider.rs), [fit gate](../../../../finstack-quant/calibration/src/recalibration/mod.rs), [cache](../../../../finstack-quant/calibration/src/recalibration/cache.rs) | Every action binds source versus target snapshots; unsuccessful exploratory reports do not qualify replay; bind complete immutable requests and cache only accepted results. |
 | [Discount rebuild](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/curve.rs), [forward transforms](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/transform.rs), [hazard transforms](../../../../finstack-quant/core/src/market_data/term_structures/hazard_curve/transform.rs) | Uniform history retention versus recomputed current-source replay qualification; retain accepted source/view semantics. |
 | [CS01](../../../../finstack-quant/valuations/core/src/metrics/sensitivities/cs01.rs), [scenario adapters](../../../../finstack-quant/scenarios/src/adapters/curves.rs) | Recipe presence is input availability only; exact bindings and checked provider qualification remain required, including zero actions. |
@@ -299,8 +297,3 @@ Independent qualification must cover:
 - Actual accepted replay output versus removed overlays, cache isolation across
   request changes, uncached failures, atomic source preservation and actual
   metric/scenario/host availability/error behavior.
-
-## Follow-up tracking
-
-Pending decisions, implementation reconciliation and validation work are tracked in the
-[core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

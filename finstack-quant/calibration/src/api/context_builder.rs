@@ -300,14 +300,14 @@ mod tests {
         ];
         let mut state = CreditIndexState {
             id: "CDX".to_string(),
-            num_constituents: 0,
-            recovery_rate: 0.4,
+            composition:
+                finstack_quant_core::market_data::context::CreditCompositionState::Homogeneous {
+                    num_constituents: 0,
+                    recovery_rate: 0.4,
+                },
             index_credit_curve_id: "CDX-HAZARD".to_string(),
             correlation_bindings: Vec::new(),
             base_correlation_curve_id: "CDX-CORRELATION".to_string(),
-            issuer_credit_curve_ids: None,
-            issuer_recovery_rates: None,
-            issuer_weights: None,
         };
 
         let error = build_initial_context(
@@ -321,18 +321,31 @@ mod tests {
             "{error}"
         );
 
-        state.num_constituents = 2;
+        use finstack_quant_core::market_data::context::{
+            CreditCompositionState, CreditMemberState,
+        };
+        state.composition = CreditCompositionState::Homogeneous {
+            num_constituents: 2,
+            recovery_rate: 0.4,
+        };
         for heterogeneous in [false, true] {
             if heterogeneous {
-                state.issuer_credit_curve_ids = Some(
-                    [
-                        ("A".into(), "CDX-HAZARD".into()),
-                        ("B".into(), "CDX-HAZARD".into()),
-                    ]
-                    .into(),
-                );
-                state.issuer_recovery_rates = Some([("A".into(), 0.3)].into());
-                state.issuer_weights = Some([("A".into(), 0.25), ("B".into(), 0.75)].into());
+                state.composition = CreditCompositionState::Named {
+                    members: vec![
+                        CreditMemberState {
+                            issuer_id: "A".into(),
+                            credit_curve_id: "CDX-HAZARD".into(),
+                            recovery_rate: 0.3,
+                            weight: 0.25,
+                        },
+                        CreditMemberState {
+                            issuer_id: "B".into(),
+                            credit_curve_id: "CDX-HAZARD".into(),
+                            recovery_rate: 0.4,
+                            weight: 0.75,
+                        },
+                    ],
+                };
             }
             let ctx = build_initial_context(
                 &prior,

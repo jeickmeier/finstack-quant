@@ -1,8 +1,8 @@
 # CORE-NUMERICS-06: Damped nonlinear least squares and termination reporting
 
 - Decision status: **Accepted — complete damped least-squares package, 2026-11-07**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Source inspected; independent mathematical/QR reference examples and semantic reviews passed**. Production solver and consumer qualification remain pending; this record is not a correctness certification.
+- Implementation status: **Reviewed 2026-12-30**. The QR tests cover ill-conditioned columns, termination on the final allowed step and first-error propagation. Calibration checks residuals separately from solver termination. [Implementation and checks](../../../../finstack-quant/core/tests/math/solver_multi.rs).
+- Validation status at the November audit: **Source inspected; independent mathematical/QR reference examples and semantic reviews passed**. Production solver and consumer qualification were outside the November review; this record is not a correctness certification.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -16,9 +16,7 @@ this package does not adopt record 07's general linear-algebra catalogue.
 
 ## Accepted decision: checked damped least squares and outcomes
 
-Accepted on **2026-11-07** after whole-record review. Runtime,
-caller/host reconciliation and independent numerical qualification remain pending;
-observed source behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Retain one dense local damped least-squares method.** The mathematical
    objective is to reduce ||r(p)||₂, equivalently one half its squared norm,
@@ -236,10 +234,10 @@ Analytic and finite-difference Jacobians are both supported. QR/SVD least square
 
 - [Owning implementation](../../../../finstack-quant/core/src/math/solver_multi.rs), including `solve_lm_core_with_stats` and `solve_normal_equations_into`.
 - Inline `test_lm_solution_is_invariant_to_uniform_residual_scale`: linear root across 1e-12,1,1e12 scales with scaled tolerance; `test_lm_stats_reports_max_iterations`: explicitly expects Ok with `MaxIterations`; overdetermined Jacobian tests and final accepted-step regression are located implementation evidence, not external numerical qualification or a production pass.
-- [Global calibration](../../../../finstack-quant/calibration/src/solver/global.rs)
+- [Global calibration](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/solver/global.rs)
   uses trial penalties and provider errors mapped to None, but independently
   rebuilds/reprices and checks final quote errors while reporting LM status.
-  [SABR](../../../../finstack-quant/models/src/volatility/sabr/calibration.rs)
+  [SABR](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/volatility/sabr/calibration.rs)
   has a finite final residual gate and per-quote checks.
   [SVI](../../../../finstack-quant/models/src/volatility/svi.rs)
   validates transformed parameters and applies an RMSE gate; its comparison
@@ -280,10 +278,5 @@ range or a financial calibration. Independent semantic reviews passed.
 
 Production Rust/host/model tests were located or inspected, not executed.
 Callback/resource/work-limit handling, derivative/conditioning/range and
-financial consumer qualification remain pending. Acceptance is not runtime
+financial consumer qualification were outside the November review. Acceptance is not runtime
 execution or a calibration accuracy/identification certificate.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

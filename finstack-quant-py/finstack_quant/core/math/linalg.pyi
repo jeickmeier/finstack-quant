@@ -146,10 +146,8 @@ def cholesky_decomposition(
     Compute the Cholesky decomposition L of a symmetric positive-definite
     matrix such that A = L L^T.
 
-    Rust normalizes the matrix before factorization and restores the
-    factor's units afterwards. Numerical singularity is measured relative
-    to the square root of the largest input diagonal magnitude. Uniformly
-    scaling A by a positive constant scales L by its square root.
+    Every computed Schur pivot must be strictly positive. A small positive
+    pivot does not establish good conditioning.
 
     Parameters
     ----------
@@ -194,7 +192,7 @@ def cholesky_solve(chol: MatrixInput, b: VectorInput) -> list[float]:
     Solve a symmetric positive-definite linear system A x = b given
     the Cholesky factor L of A (where A = L L^T).
 
-    The singularity threshold is relative to the largest factor diagonal.
+    Every supplied factor diagonal must be nonzero. Either sign is valid.
     Uniformly scaling A and b preserves x when L is scaled by the square
     root of the same positive constant.
 
@@ -215,11 +213,10 @@ def cholesky_solve(chol: MatrixInput, b: VectorInput) -> list[float]:
     Raises
     ------
     ValueError
-        On dimension mismatch, a non-square factor, a diagonal too close
-        to zero relative to the largest diagonal magnitude, non-finite
-        lower-triangle or right-hand-side entries, or a non-finite
-        substitution result (including overflow). ``CholeskyError`` is
-        reserved for ``cholesky_decomposition``.
+        On dimension mismatch, a non-square factor, a zero diagonal, or
+        non-finite entries in the consumed lower triangle or right-hand side.
+    RuntimeError
+        If a substitution result cannot be represented.
     TypeError
         If ``b`` contains values that cannot be converted to float.
 
@@ -236,6 +233,8 @@ def cholesky_solve(chol: MatrixInput, b: VectorInput) -> list[float]:
 
 def symmetric_eigen(
     matrix: MatrixInput,
+    epsilon: float,
+    max_iterations: int,
 ) -> tuple[list[float], list[list[float]]]:
     """
     Symmetric eigendecomposition of a square matrix.
@@ -243,33 +242,37 @@ def symmetric_eigen(
     Parameters
     ----------
     matrix : Sequence[Sequence[float]] or numpy.ndarray or DataFrame or Arrow table
-        Finite symmetric square matrix in logical row and column order.
+        Finite exactly symmetric square matrix in logical row and column order.
+    epsilon : float
+        Finite QR deflation threshold strictly between zero and one.
+    max_iterations : int
+        Positive QR iteration budget.
 
     Returns
     -------
     tuple[list[float], list[list[float]]]
         ``(eigenvalues, eigenvectors)`` where ``eigenvectors[i][k]`` is
         the ``i``-th component of the ``k``-th eigenvector (eigenvectors
-        are the columns). Eigenvalues are not sorted. Every returned
+        are the columns). Eigenvalues are in ascending order. Every returned
         eigenvalue and eigenvector entry is finite.
 
     Raises
     ------
     CholeskyError
-        If the matrix is not symmetric within relative tolerance or contains
+        If the matrix is asymmetric, the controls are invalid or the matrix contains
         non-finite entries.
     TypeError
         If ``matrix`` is not a numeric sequence/array or contains ``bool`` values.
     ValueError
         If the input is not a square nested list / 2-D array.
     RuntimeError
-        If the decomposition exceeds 1,000 total QR iterations or an eigenvalue
+        If the decomposition exhausts its QR iteration budget or an eigenvalue
         or eigenvector entry is non-finite, including overflow from finite input.
 
     Examples
     --------
     >>> from finstack_quant.core.math import linalg
-    >>> values, _ = linalg.symmetric_eigen([[2.0, 0.0], [0.0, 5.0]])
+    >>> values, _ = linalg.symmetric_eigen([[2.0, 0.0], [0.0, 5.0]], 1e-15, 1000)
     >>> assert len(values) == 2
     >>> assert abs(min(values) - 2.0) < 1e-12
     >>> assert abs(max(values) - 5.0) < 1e-12

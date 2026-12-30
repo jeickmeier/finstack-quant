@@ -17,7 +17,11 @@ fn validation_message<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
 }
 
 fn names(table: &TableEnvelope) -> Vec<&str> {
-    table.columns.iter().map(|c| c.name.as_str()).collect()
+    table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect()
 }
 
 #[test]
@@ -30,7 +34,7 @@ fn new_derives_row_count_and_validate_names_the_failure() {
         IndexMap::new(),
     )
     .expect("valid table");
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     assert!(!table.is_empty());
     assert_eq!(
         table.column("value").map(|c| &c.data),
@@ -66,14 +70,12 @@ fn new_derives_row_count_and_validate_names_the_failure() {
         "column names must not be blank"
     );
 
-    let columnless = TableEnvelope {
-        row_count: 3,
-        columns: Vec::new(),
-        metadata: IndexMap::new(),
-    };
-    assert_eq!(
-        validation_message(columnless.validate()),
-        "a table without columns must have zero rows"
+    let error = serde_json::from_value::<TableEnvelope>(json!({"row_count":3, "columns":[]}))
+        .expect_err("columnless table cannot contain rows");
+    assert!(
+        error
+            .to_string()
+            .contains("a table without columns must have zero rows")
     );
 }
 
@@ -307,8 +309,8 @@ fn from_json_rows_projects_declared_then_inferred_columns() {
             "id", "declared", "blank", "count", "flag", "mixed", "ratio", "text", "extra"
         ]
     );
-    assert_eq!(table.row_count, 3);
-    assert!(table.metadata.is_empty());
+    assert_eq!(table.get_row_count(), 3);
+    assert!(table.get_metadata().is_empty());
     let column = |name: &str| &table.column(name).expect("column").data;
     assert_eq!(
         column("id"),
@@ -398,11 +400,31 @@ fn serialization_and_restoration_enforce_the_envelope_contract() {
     unknown_column_field["columns"][0]["unit"] = json!("bp");
     assert!(serde_json::from_value::<TableEnvelope>(unknown_column_field).is_err());
 
-    let blank = TableEnvelope {
-        row_count: 0,
-        columns: vec![TableColumn::new("", TableColumnData::Boolean(Vec::new()))],
-        metadata: IndexMap::new(),
-    };
-    let error = serde_json::to_value(&blank).expect_err("blank names do not serialize");
+    let error = serde_json::from_value::<TableEnvelope>(json!({
+        "row_count":0,
+        "columns":[{"name":"","data":{"type":"boolean","values":[]}}]
+    }))
+    .expect_err("blank column names cannot be restored");
     assert!(error.to_string().contains("column names must not be blank"));
+}
+
+#[test]
+fn exact_i64_wire_and_checked_reconstruction() {
+    let table = TableEnvelope::new(
+        vec![TableColumn::new(
+            " count ",
+            TableColumnData::NullableInt64(vec![Some(i64::MIN), None, Some(i64::MAX)]),
+        )],
+        Default::default(),
+    )
+    .expect("full width integers");
+    let wire = serde_json::to_string(&table).expect("wire");
+    assert!(wire.contains("[-9223372036854775808,null,9223372036854775807]"));
+    let restored: TableEnvelope = serde_json::from_str(&wire).expect("full width integer tokens");
+    assert_eq!(restored, table);
+    assert!(restored.column("count").is_none());
+    assert!(restored.column(" count ").is_some());
+    let (mut columns, metadata) = restored.into_parts();
+    columns.push(TableColumn::new("other", TableColumnData::UInt32(vec![1])));
+    assert!(TableEnvelope::new(columns, metadata).is_err());
 }

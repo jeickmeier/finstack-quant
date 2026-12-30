@@ -8,7 +8,9 @@ use crate::{AdfRegression, HacKernel, series::correlogram::long_run};
 use finstack_quant_core::{
     Error, Result,
     math::{
-        linalg::{cholesky_decomposition, cholesky_solve_many},
+        linalg::{
+            CholeskyError, cholesky_decomposition, cholesky_solve_many, covariance_to_correlation,
+        },
         random::Pcg64Rng,
         stats::{LeastSquares, mean},
     },
@@ -202,11 +204,27 @@ pub(super) fn inverse(m: &Mat) -> Result<Mat> {
     if scales.iter().any(|s| !s.is_finite() || *s <= 0.) {
         return Err(invalid("nonpositive cointegration covariance"));
     }
-    let scaled = Mat::from_fn(k, k, |i, j| m[(i, j)] / scales[i] / scales[j]);
-    let l = cholesky_decomposition(scaled.as_slice(), k)
-        .map_err(|_| invalid("singular cointegration covariance"))?;
+    // A symmetric matrix has the same row-major and column-major storage.
+    // Standardize each pair once so opposite division orders cannot split it.
+    let scaled = covariance_to_correlation(m.as_slice(), k)?
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| invalid("nonpositive cointegration covariance"))?;
+    let l = cholesky_decomposition(&scaled, k).map_err(|err| match err {
+        CholeskyError::NotPositiveDefinite { .. } => invalid("singular cointegration covariance"),
+        _ => err.into(),
+    })?;
     let inv = cholesky_solve_many(&l, k, Mat::identity(k, k).as_slice())?;
-    let result = Mat::from_fn(k, k, |i, j| inv[i * k + j] / scales[i] / scales[j]);
+    // The precision matrix is itself a covariance input for pooled estimates.
+    // Recover each unique pair from one solved column in the original units.
+    let mut result = Mat::zeros(k, k);
+    for i in 0..k {
+        for j in 0..=i {
+            let value = inv[i * k + j] / scales[i] / scales[j];
+            result[(i, j)] = value;
+            result[(j, i)] = value;
+        }
+    }
     crate::check_finite(result.iter())?;
     Ok(result)
 }

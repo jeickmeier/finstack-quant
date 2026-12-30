@@ -500,7 +500,7 @@
         "markups": null,
         "max_iterations": 200,
         "productivity": [
-          0.0953101798043
+          0.09531017980432493
         ],
         "solver": "newton",
         "table": {

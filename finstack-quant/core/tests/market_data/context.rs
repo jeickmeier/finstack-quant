@@ -221,7 +221,7 @@ fn market_context_manages_fx_and_scalars() {
                 available_on: Date::from_calendar_date(2024, Month::March, 12).unwrap(),
             },
         ],
-        Currency::USD,
+        super::test_helpers::sample_cpi_series(),
         Date::from_calendar_date(2024, Month::April, 1).unwrap(),
     )
     .unwrap();
@@ -243,8 +243,7 @@ fn market_context_manages_fx_and_scalars() {
     )
     .expect("valid dividend schedule");
     let credit_index = CreditIndexData::builder()
-        .num_constituents(1)
-        .recovery_rate(0.4)
+        .homogeneous(1, 0.4)
         .index_credit_curve(Arc::new(sample_hazard_curve("CDX")))
         .base_correlation_curve(Arc::new(sample_base_correlation_curve("CDX-BC")))
         .build()
@@ -413,8 +412,7 @@ fn market_context_roll_forward_keeps_credit_index_curves_consistent() {
     let hazard = sample_hazard_curve("CDX");
     let base_corr = sample_base_correlation_curve("CDX-BC");
     let credit_index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.4)
+        .homogeneous(125, 0.4)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(base_corr.clone()))
         .build()
@@ -444,8 +442,7 @@ fn generic_curve_replace_rebinds_credit_index_dependencies() {
     let original_hazard = sample_hazard_curve("CDX");
     let base_corr = sample_base_correlation_curve("CDX-BC");
     let credit_index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.4)
+        .homogeneous(125, 0.4)
         .index_credit_curve(Arc::new(original_hazard.clone()))
         .base_correlation_curve(Arc::new(base_corr.clone()))
         .build()
@@ -483,8 +480,7 @@ fn generic_cross_type_curve_replacement_is_rejected_and_preserves_credit_index()
     let hazard = sample_hazard_curve("CDX");
     let correlation = sample_base_correlation_curve("CDX-BC");
     let index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.4)
+        .homogeneous(125, 0.4)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(correlation.clone()))
         .build()
@@ -528,14 +524,12 @@ fn credit_index_insert_uses_canonical_dependencies_before_roundtrip_or_other_ins
             .expect("stale correlation"),
     );
     let index = CreditIndexData::builder()
-        .num_constituents(1)
-        .recovery_rate(0.4)
         .index_credit_curve(hazard("INDEX-HAZ", 0.1))
         .base_correlation_curve(stale_correlation)
-        .issuer_curves(BTreeMap::from([(
-            "ISSUER".to_owned(),
-            hazard("ISSUER-HAZ", 0.2),
-        )]))
+        .equal_weighted(
+            BTreeMap::from([("ISSUER".to_owned(), hazard("ISSUER-HAZ", 0.2))]),
+            0.31,
+        )
         .build()
         .expect("index");
     let context = MarketContext::new()
@@ -554,7 +548,7 @@ fn credit_index_insert_uses_canonical_dependencies_before_roundtrip_or_other_ins
         &canonical_correlation
     ));
     assert!(Arc::ptr_eq(
-        &index.issuer_credit_curves().expect("issuer curves")["ISSUER"],
+        index.get_issuer_curve("ISSUER").unwrap(),
         &canonical_issuer,
     ));
 
@@ -565,8 +559,18 @@ fn credit_index_insert_uses_canonical_dependencies_before_roundtrip_or_other_ins
         .clone()
         .insert(sample_discount_curve("UNRELATED"))
         .expect("insert market curve");
-    for market in [&context, &restored, &unrelated] {
+    let replaced = context
+        .clone()
+        .insert(hazard("ISSUER-HAZ", 0.08))
+        .expect("replace issuer hazard");
+    for market in [&context, &restored, &unrelated, &replaced] {
         let index = market.get_credit_index("INDEX").expect("index");
+        assert!(Arc::ptr_eq(
+            index.get_issuer_curve("ISSUER").unwrap(),
+            &market.get_hazard("ISSUER-HAZ").unwrap()
+        ));
+        assert_eq!(index.get_issuer_recovery("ISSUER").unwrap(), 0.31);
+        assert_eq!(index.get_issuer_weight("ISSUER").unwrap(), 1.0);
         assert!(
             (index.index_credit_curve().sp(5.0).expect("sp") - 0.9048374180359596).abs() < 1e-14
         );
@@ -590,8 +594,7 @@ fn credit_index_insert_rejects_missing_or_wrong_type_dependencies_atomically() {
     let hazard = Arc::new(sample_hazard_curve("CDX"));
     let correlation = Arc::new(sample_base_correlation_curve("CDX-BC"));
     let index = CreditIndexData::builder()
-        .num_constituents(1)
-        .recovery_rate(0.4)
+        .homogeneous(1, 0.4)
         .index_credit_curve(Arc::clone(&hazard))
         .base_correlation_curve(Arc::clone(&correlation))
         .build()
@@ -626,10 +629,13 @@ fn credit_index_insert_rejects_missing_or_wrong_type_dependencies_atomically() {
     let original = context.get_credit_index("INDEX").expect("original index");
     let missing_issuer = index
         .to_builder()
-        .issuer_curves(BTreeMap::from([(
-            "ISSUER".to_owned(),
-            Arc::new(sample_hazard_curve("MISSING-ISSUER")),
-        )]))
+        .equal_weighted(
+            BTreeMap::from([(
+                "ISSUER".to_owned(),
+                Arc::new(sample_hazard_curve("MISSING-ISSUER")),
+            )]),
+            0.4,
+        )
         .build()
         .expect("valid index with issuer curve");
     assert!(
@@ -650,45 +656,23 @@ fn credit_index_to_builder_revalidates_modified_fields() {
     let hazard = Arc::new(sample_hazard_curve("HAZ"));
     let correlation = Arc::new(sample_base_correlation_curve("CORR"));
     let index = CreditIndexData::builder()
-        .num_constituents(2)
-        .recovery_rate(0.4)
         .index_credit_curve(Arc::clone(&hazard))
         .base_correlation_curve(Arc::clone(&correlation))
-        .issuer_curves(BTreeMap::from([
-            ("A".to_owned(), Arc::clone(&hazard)),
-            ("B".to_owned(), Arc::clone(&hazard)),
-        ]))
-        .issuer_weights(BTreeMap::from([
-            ("A".to_owned(), 0.5),
-            ("B".to_owned(), 0.5),
-        ]))
+        .equal_weighted(
+            BTreeMap::from([
+                ("A".to_owned(), Arc::clone(&hazard)),
+                ("B".to_owned(), Arc::clone(&hazard)),
+            ]),
+            0.4,
+        )
         .build()
-        .expect("valid aggregate");
-    assert!(index.to_builder().num_constituents(0).build().is_err());
-    assert!(index.to_builder().num_constituents(3).build().is_err());
-    assert!(index.to_builder().recovery_rate(f64::NAN).build().is_err());
-    assert!(index.to_builder().recovery_rate(-0.1).build().is_err());
-    assert!(
-        index
-            .to_builder()
-            .issuer_curves(BTreeMap::from([("A".to_owned(), Arc::clone(&hazard))]))
-            .build()
-            .is_err()
-    );
-    assert!(
-        index
-            .to_builder()
-            .issuer_weights(BTreeMap::from([("A".to_owned(), 1.0)]))
-            .build()
-            .is_err()
-    );
-    assert!(
-        index
-            .to_builder()
-            .issuer_recovery_rates(BTreeMap::from([("UNKNOWN".to_owned(), 0.4)]))
-            .build()
-            .is_err()
-    );
+        .unwrap();
+    assert!(index.to_builder().homogeneous(0, 0.4).build().is_err());
+    assert!(index.to_builder().homogeneous(3, f64::NAN).build().is_err());
+    assert!(index.to_builder().named([]).build().is_err());
+    let mut members = index.members().unwrap().clone();
+    members.get_mut("A").unwrap().weight = 1.0;
+    assert!(index.to_builder().named(members).build().is_err());
 }
 
 #[test]
@@ -699,11 +683,12 @@ fn retaining_curves_removes_dangling_indices() {
     let issuer = Arc::new(sample_hazard_curve("ISSUER-HAZ"));
     let correlation = Arc::new(sample_base_correlation_curve("CORR"));
     let index = CreditIndexData::builder()
-        .num_constituents(1)
-        .recovery_rate(0.4)
         .index_credit_curve(Arc::clone(&hazard))
         .base_correlation_curve(Arc::clone(&correlation))
-        .issuer_curves(BTreeMap::from([("ISSUER".to_owned(), Arc::clone(&issuer))]))
+        .equal_weighted(
+            BTreeMap::from([("ISSUER".to_owned(), Arc::clone(&issuer))]),
+            0.4,
+        )
         .build()
         .expect("index");
     let curves_only = MarketContext::new()
@@ -778,8 +763,7 @@ fn cross_type_curve_replacement_rejects_atomically_and_preserves_credit_index() 
     let replacement_discount = sample_discount_curve("CDX");
     let base_corr = sample_base_correlation_curve("CDX-BC");
     let credit_index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.4)
+        .homogeneous(125, 0.4)
         .index_credit_curve(Arc::new(original_hazard.clone()))
         .base_correlation_curve(Arc::new(base_corr.clone()))
         .build()
@@ -820,7 +804,7 @@ fn insert_inflation_index_uses_embedded_id_and_replaces_existing_index() {
                 available_on: Date::from_calendar_date(2024, Month::March, 12).unwrap(),
             },
         ],
-        Currency::USD,
+        super::test_helpers::sample_cpi_series(),
         Date::from_calendar_date(2024, Month::April, 1).unwrap(),
     )
     .unwrap();
@@ -845,6 +829,7 @@ fn insert_inflation_index_uses_embedded_id_and_replaces_existing_index() {
 fn inflation_key_rate_bump_preserves_curve_metadata() {
     let curve =
         finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI")
+            .series(super::test_helpers::sample_cpi_series())
             .base_date(sample_base_date())
             .day_count(finstack_quant_core::dates::DayCount::Act360)
             .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
@@ -900,8 +885,7 @@ fn market_context_update_and_bump_failures() {
     let base_corr = Arc::new(sample_base_correlation_curve("CDX-BC"));
     let hazard = Arc::new(sample_hazard_curve("CDX"));
     let credit_index = CreditIndexData::builder()
-        .num_constituents(1)
-        .recovery_rate(0.4)
+        .homogeneous(1, 0.4)
         .index_credit_curve(Arc::clone(&hazard))
         .base_correlation_curve(Arc::clone(&base_corr))
         .build()
@@ -926,8 +910,7 @@ fn market_context_mutations_preserve_and_report_credit_index_rebind_status() {
     let hazard = sample_hazard_curve("CDX");
     let base_corr = sample_base_correlation_curve("CDX-BC");
     let credit_index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.4)
+        .homogeneous(125, 0.4)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(base_corr.clone()))
         .build()
@@ -1026,7 +1009,7 @@ fn market_context_snapshot_restore_mutators_drop_and_replace_owned_families() {
                 available_on: sample_base_date() + time::Duration::days(70),
             },
         ],
-        Currency::USD,
+        super::test_helpers::sample_cpi_series(),
         sample_base_date() + time::Duration::days(90),
     )
     .unwrap();
@@ -1499,8 +1482,7 @@ fn market_context_insert_and_stats_setters_cover_remaining_paths() {
     let hazard = Arc::new(sample_hazard_curve("CDX"));
     let base_corr = Arc::new(sample_base_correlation_curve("CDX-BC"));
     let credit_index = CreditIndexData::builder()
-        .num_constituents(2)
-        .recovery_rate(0.4)
+        .homogeneous(2, 0.4)
         .index_credit_curve(hazard)
         .base_correlation_curve(base_corr)
         .build()
@@ -1544,7 +1526,7 @@ fn market_context_insert_and_stats_setters_cover_remaining_paths() {
                 value: 100.0,
                 available_on: date + time::Duration::days(40),
             }],
-            Currency::USD,
+            super::test_helpers::sample_cpi_series(),
             date + time::Duration::days(60),
         )
         .unwrap(),
@@ -1896,6 +1878,7 @@ fn inflation_bumps_match_direct_curve_and_context_entry_points() {
     use finstack_quant_core::market_data::bumps::{BumpMode, BumpType, BumpUnits, Bumpable};
     use finstack_quant_core::market_data::term_structures::InflationCurve;
     let curve = InflationCurve::builder("CPI")
+        .series(super::test_helpers::sample_cpi_series())
         .base_date(sample_base_date())
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots([
@@ -2079,7 +2062,7 @@ fn overnight_replacement_respects_explicit_and_conditioned_roles() {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .knots([(0., 1.), (5., 0.8)])
             .rate_calibration(RateCalibrationRecipe {
-                execution: None,
+                execution: finstack_quant_core::market_data::term_structures::RateCalibrationOrigin::Benchmark,
                 currency: Currency::USD,
                 method: RateCalibrationMethod::Bootstrap,
                 curve_day_count: DayCount::Act365F,

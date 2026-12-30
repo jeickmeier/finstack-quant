@@ -174,7 +174,7 @@ fn discount_envelope(
                     currency: Currency::USD,
                     base_date: base,
                     method,
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     overnight_projection: Some(
                         finstack_quant_core::market_data::term_structures::OvernightProjection {
@@ -228,7 +228,7 @@ fn hazard_envelope(
                         currency,
                         base_date: base,
                         method: CalibrationMethod::Bootstrap,
-                        interpolation: Default::default(),
+                        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                         extrapolation: ExtrapolationPolicy::Extend,
                         overnight_projection: Some(finstack_quant_core::market_data::term_structures::OvernightProjection { index_id: "USD-OIS".into(), projection_curve_id: disc_curve.clone() }),
                         pricing_forward_id: None,

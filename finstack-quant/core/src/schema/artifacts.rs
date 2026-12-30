@@ -89,7 +89,7 @@ fn market_context_state_examples() -> Result<Vec<Value>> {
     let state = crate::market_data::context::MarketContextState::try_from(
         &crate::market_data::context::MarketContext::new(),
     )?;
-    let value = serde_json::to_value(&state)
+    let value = crate::schema::example_value(&state)
         .map_err(|error| Error::Internal(format!("serialize market context example: {error}")))?;
     Ok(vec![value])
 }
@@ -207,11 +207,8 @@ fn ols_result_examples() -> Result<Vec<Value>> {
 /// because each one is validated by the crate that owns its key.
 fn finstack_config_examples() -> Result<Vec<Value>> {
     let mut config = FinstackConfig::default();
-    config.rounding.mode = Some(crate::config::RoundingMode::Bankers);
-    config
-        .rounding
-        .output_scale
-        .set_scale(crate::currency::Currency::JPY, 0)?;
+    config = config.with_rounding_mode(Some(crate::config::RoundingMode::Bankers))?;
+    config = config.with_output_scale(crate::currency::Currency::JPY, 0)?;
     example(&config)
 }
 

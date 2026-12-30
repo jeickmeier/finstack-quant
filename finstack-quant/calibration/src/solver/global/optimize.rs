@@ -505,12 +505,12 @@ where
         report = report.with_diagnostics(diagnostics);
     }
     if config.explain.enabled {
-        let mut trace = ExplanationTrace::new("global_fit");
-        trace.push(
-            TraceEntry::ComputationStep {
-                name: "global_solve".to_string(),
-                description: format!("{:?}", stats.termination_reason),
-                metadata: Some(serde_json::json!({
+        let mut trace = ExplanationTrace::new("global_fit", config.explain.max_entries)?;
+        trace.push(|| {
+            TraceEntry::step(
+                "global_solve",
+                format!("{:?}", stats.termination_reason),
+                Some(serde_json::json!({
                     "times": times,
                     "solved_params": solved_params,
                     "iterations": stats.iterations,
@@ -519,9 +519,8 @@ where
                     "weighted_residual_l2_norm": weighted_l2_norm,
                     "max_abs_residual": max_abs_residual,
                 })),
-            },
-            config.explain.max_entries,
-        );
+            )
+        })?;
         report = report.with_explanation(trace);
     }
 

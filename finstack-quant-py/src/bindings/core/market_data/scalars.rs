@@ -294,18 +294,23 @@ impl PyInflationIndex {
 
 #[pymethods]
 impl PyInflationIndex {
+    #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationIndex.get_series")]
+    fn get_series<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, self.inner.get_series())
+    }
+
     #[doc = pydoc!("finstack_quant.core.market_data._scalars", "InflationIndex.__init__")]
     #[new]
     fn new(
         id: &str,
         observations: Vec<PyRef<'_, PyInflationObservation>>,
-        currency: &Bound<'_, PyAny>,
+        series: &Bound<'_, PyAny>,
         knowledge_date: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         InflationIndex::new(
             id,
             observations.into_iter().map(|obs| obs.inner).collect(),
-            extract_currency(currency)?,
+            crate::bindings::json_bridge::py_to_serde(series.py(), series, "series")?,
             py_to_date(knowledge_date)?,
         )
         .map(|inner| Self::from_inner(Arc::new(inner)))

@@ -9,6 +9,7 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::closed_form::{AsianPriceParams, AsianProjection, asian_option_price};
+use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 use finstack_quant_models::monte_carlo::process::gbm::DriftSchedule;
 
 /// Exact simulation grid and one event index for every future fixing.
@@ -24,7 +25,7 @@ impl FixingGrid {
     pub(super) fn future_times(&self) -> Vec<f64> {
         self.fixing_steps
             .iter()
-            .map(|&step| self.time_grid.times()[step])
+            .map(|&step| self.time_grid.get_times()[step])
             .collect()
     }
 }
@@ -36,18 +37,14 @@ pub(in crate::exotics::asian_option) fn map_fixings_to_steps(
     day_count: finstack_quant_core::dates::DayCount,
     as_of: Date,
     t: f64,
-    base_num_steps: usize,
+    config: &PathDependentPricerConfig,
 ) -> finstack_quant_core::Result<FixingGrid> {
     let fixing_times = fixing_dates
         .iter()
         .filter(|&&date| date > as_of)
         .map(|&date| day_count.year_fraction(as_of, date, DayCountContext::default()))
         .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-    let time_grid = finstack_quant_core::math::time_grid::TimeGrid::uniform_with_required_times(
-        t,
-        base_num_steps,
-        &fixing_times,
-    )?;
+    let time_grid = config.build_time_grid(t, &fixing_times)?;
     let fixing_steps = fixing_times
         .iter()
         .map(|&time| time_grid.get_index(time))

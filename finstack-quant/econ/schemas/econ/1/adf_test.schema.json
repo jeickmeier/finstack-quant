@@ -27,14 +27,14 @@
   "description": "Unit-root statistic, asymptotic probability and finite-sample critical values.",
   "examples": [
     {
-      "critical_10pct": -2.62117111111,
-      "critical_1pct": -3.66991974074,
-      "critical_5pct": -2.96407074074,
+      "critical_10pct": -2.621171111111111,
+      "critical_1pct": -3.6699197407407405,
+      "critical_5pct": -2.9640707407407407,
       "lags": 1,
       "n_obs": 30,
-      "p_value": 0.105786644836,
+      "p_value": 0.10578664483635289,
       "regression": "constant",
-      "statistic": -2.54112232897
+      "statistic": -2.541122328965123
     }
   ],
   "properties": {

@@ -904,16 +904,16 @@
       "spread": {
         "closing": {
           "basis": "USD-OIS:Z:ACT365:MATURITY",
-          "rate": 0.013
+          "rate": 0.013000000000000001
         },
-        "duration": 5.4,
+        "duration": 5.3999999999999995,
         "opening": {
           "basis": "USD-OIS:Z:ACT365:MATURITY",
           "rate": 0.012
         },
         "sensitivity_basis": "USD-OIS:Z:ACT365:MATURITY"
       },
-      "total_return": 0.0042,
+      "total_return": 0.0042000000000000015,
       "treasury": {
         "closing": {
           "basis": "UST:5Y:PAR",

@@ -72,11 +72,11 @@ fn test_exercise_aligned_grid() {
     let exercise_times = vec![1.0, 2.0, 3.0];
     let (grid, indices) =
         build_exercise_aligned_grid(&exercise_times, &test_lmm_params(), 4).expect("ok");
-    assert!(grid.num_steps() >= 4);
+    assert!(grid.get_num_steps() >= 4);
     assert_eq!(indices.len(), 3);
     // Every exercise time is an exact critical grid point.
     for (i, &idx) in indices.iter().enumerate() {
-        assert_eq!(grid.time(idx), exercise_times[i]);
+        assert_eq!(grid.get_time(idx).unwrap(), exercise_times[i]);
     }
 }
 
@@ -124,10 +124,13 @@ fn lmm_grid_includes_unexercised_fixings_and_volatility_knots() {
     let (grid, indices) =
         build_exercise_aligned_grid(&[0.7, 2.7], &params, 1).expect("aligned grid");
     for time in [0.31, 0.7, 1.13, 1.6, 2.7] {
-        assert!(grid.times().contains(&time), "missing model time {time}");
+        assert!(
+            grid.get_times().contains(&time),
+            "missing model time {time}"
+        );
     }
-    assert_eq!(grid.time(indices[0]), 0.7);
-    assert_eq!(grid.time(indices[1]), 2.7);
+    assert_eq!(grid.get_time(indices[0]).unwrap(), 0.7);
+    assert_eq!(grid.get_time(indices[1]).unwrap(), 2.7);
     assert!(LmmProcess::new(params).validate_time_grid(&grid).is_ok());
 }
 
@@ -138,9 +141,9 @@ fn near_tenor_exercise_times_use_canonical_model_nodes() {
         params.tenors[1] = 1.0 + offset;
         let (grid, indices) = build_exercise_aligned_grid(&[1.0, 2.0], &params, 1)
             .expect("near-tenor exercise must not introduce a tiny interval");
-        assert_eq!(grid.time(indices[0]), params.tenors[1]);
-        assert_eq!(grid.time(indices[1]), 2.0);
-        assert!(!grid.times().contains(&1.0));
+        assert_eq!(grid.get_time(indices[0]).unwrap(), params.tenors[1]);
+        assert_eq!(grid.get_time(indices[1]).unwrap(), 2.0);
+        assert!(!grid.get_times().contains(&1.0));
         assert!(LmmProcess::new(params).validate_time_grid(&grid).is_ok());
     }
 }

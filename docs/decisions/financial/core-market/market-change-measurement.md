@@ -1,8 +1,8 @@
 # CORE-MARKET-22: Explicit market-change quantities, coordinates and risk pairing
 
 - Decision status: **Accepted — complete comparison quantity/coordinate/aggregation package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted typed measurements, strict comparability, numerical and caller/host reconciliation are unimplemented.
-- Validation status: **Primary/source evidence and independent basis, credit/inflation, numerical and consumer/host reviews inspected; 30 standalone rational/140-digit Decimal/binary64/domain examples executed 2026-11-08; production qualification pending.** Existing tests were inspected or located, not executed. Formula examples do not certify pricing, calibration, attribution accuracy or complete financial replay.
+- Implementation status: **Reviewed 2026-12-30**. Market changes use source-aware comparisons and native units. Attribution checks CPI identity and clock compatibility before combining shifts. [Implementation and checks](../../../../finstack-quant/attribution/src/metrics_based/shifts.rs).
+- Validation status at the November audit: **Primary/source evidence and independent basis, credit/inflation, numerical and consumer/host reviews inspected; 30 standalone rational/140-digit Decimal/binary64/domain examples executed 2026-11-08.** Existing tests were inspected or located, not executed. Formula examples do not certify pricing, calibration, attribution accuracy or complete financial replay.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -54,9 +54,7 @@ valuations or attribution.
 ## Accepted decision: explicit comparable quantities and ordered measurement rows
 
 The complete package was accepted on **2026-11-08** following independent
-basis, credit/inflation, numerical and consumer/host reviews. Runtime/caller/host
-reconciliation and independent financial qualification remain pending;
-acceptance does not certify the observed implementation.
+basis, credit/inflation, numerical and consumer/host reviews.
 
 1. **Select the quantity and both sources explicitly.** Use small family-owned
    Rust queries/params and ordered result rows, reusing accepted20's exact typed
@@ -361,8 +359,8 @@ Owners: [core diff and inline tests](../../../../finstack-quant/core/src/market_
 [FX allocation](../../../../finstack-quant/attribution/src/metrics_based/fx.rs),
 [inflation allocation](../../../../finstack-quant/attribution/src/metrics_based/inflation.rs),
 [credit cascade](../../../../finstack-quant/attribution/src/credit_cascade.rs),
-[Taylor](../../../../finstack-quant/attribution/src/taylor.rs),
-[missing-measurement handling](../../../../finstack-quant/attribution/src/helpers.rs),
+[Taylor](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/attribution/src/taylor.rs),
+[missing-measurement handling](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/attribution/src/helpers.rs),
 [Python attribution](../../../../finstack-quant-py/src/bindings/attribution/entry.rs)
 and [WASM attribution](../../../../finstack-quant-wasm/src/api/attribution/mod.rs).
 Existing [metric attribution tests](../../../../finstack-quant/attribution/src/metrics_based/tests.rs)
@@ -383,8 +381,3 @@ strict row failure and equal-weight diagnostic summaries are this contract's
 design choices. Rolling-horizon reports, full quote repricing, risk-weighted
 movements and portfolio attribution retain their actual owners; they are not
 silently inferred from stored IDs, default tenors or successful arithmetic.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification remain pending and are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

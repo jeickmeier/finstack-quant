@@ -28,8 +28,7 @@ fn flat_correlation_market(level: f64) -> finstack_quant_core::market_data::cont
         .build()
         .unwrap();
     let index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(std::sync::Arc::new(standard_hazard_curve()))
         .base_correlation_curve(std::sync::Arc::new(corr_curve))
         .build()
@@ -185,8 +184,7 @@ fn test_extreme_low_correlation_pricing() {
         .unwrap();
 
     let test_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::new(low_corr_curve))
         .build()
@@ -226,8 +224,7 @@ fn test_extreme_high_correlation_pricing() {
         .unwrap();
 
     let test_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::new(high_corr_curve))
         .build()
@@ -262,8 +259,7 @@ fn test_pricing_with_zero_recovery_rate() {
     // Create index with zero recovery
     let zero_recovery_index =
         finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.0)
+            .homogeneous(125, 0.0)
             .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
             .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
             .build()
@@ -298,8 +294,7 @@ fn test_pricing_with_high_recovery_rate() {
     // Create index with very high recovery
     let high_recovery_index =
         finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.90)
+            .homogeneous(125, 0.90)
             .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
             .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
             .build()
@@ -345,8 +340,7 @@ fn test_pricing_with_near_zero_default_probability() {
     let index_data = base_market.get_credit_index("CDX.NA.IG.42").unwrap();
     let low_hazard_index =
         finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.40)
+            .homogeneous(125, 0.40)
             .index_credit_curve(std::sync::Arc::new(low_hazard_curve))
             .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
             .build()
@@ -387,8 +381,7 @@ fn test_very_small_portfolio() {
 
     // Create index with only 5 constituents
     let small_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-        .num_constituents(5)
-        .recovery_rate(0.40)
+        .homogeneous(5, 0.40)
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
         .build()
@@ -419,8 +412,7 @@ fn test_very_large_portfolio() {
 
     // Create index with 500 constituents
     let large_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-        .num_constituents(500)
-        .recovery_rate(0.40)
+        .homogeneous(500, 0.40)
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
         .build()

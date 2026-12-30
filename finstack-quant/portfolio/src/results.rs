@@ -2,7 +2,7 @@
 
 use crate::metrics::{PortfolioMetrics, aggregate_metrics};
 use crate::valuation::PortfolioValuation;
-use finstack_quant_core::config::{FinstackConfig, ResultsMeta, results_meta};
+use finstack_quant_core::config::{ResultsMeta, results_meta};
 use finstack_quant_core::wire::SchemaVersion;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -30,8 +30,7 @@ impl PortfolioResult {
     /// Assemble a result envelope and stamp its metadata from the valuation.
     ///
     /// The `meta` stamp is derived here rather than supplied by the caller:
-    /// the numeric mode, rounding context and library version come from
-    /// `config`, and `fx_policy_applied` records the valuation's
+    /// the numeric mode and library version come from the producer, and `fx_policy_applied` records the valuation's
     /// [`fx_collapse_policy`](PortfolioValuation::fx_collapse_policy), so the
     /// envelope always names the FX strategy that produced its base-currency
     /// totals.
@@ -40,8 +39,6 @@ impl PortfolioResult {
     ///
     /// * `valuation` - Portfolio valuation component; its FX collapse policy is
     ///   stamped into `meta.fx_policy_applied` (e.g. `"cashflow_date"`).
-    /// * `config` - Library configuration whose rounding context is recorded
-    ///   in `meta.rounding`.
     /// * `timestamp` - Optional UTC audit timestamp for `meta.timestamp`. Pass
     ///   `None` for deterministic output: identical inputs then serialize
     ///   identically.
@@ -56,13 +53,14 @@ impl PortfolioResult {
     /// or contains a monetary response that cannot be reported.
     pub fn new(
         valuation: PortfolioValuation,
-        config: &FinstackConfig,
         timestamp: Option<OffsetDateTime>,
     ) -> crate::Result<Self> {
         let metrics = aggregate_metrics(&valuation)?;
-        let mut meta = results_meta(config);
-        meta.timestamp = timestamp;
-        meta.fx_policy_applied = Some(valuation.fx_collapse_policy.to_string());
+        let mut meta = results_meta();
+        if let Some(stamp) = timestamp {
+            meta.set_timestamp(stamp)?;
+        }
+        meta.set_fx_policy_applied(valuation.fx_collapse_policy.to_string())?;
         Ok(Self {
             schema_version: SchemaVersion::CURRENT,
             valuation,
@@ -86,7 +84,7 @@ impl<'de> Deserialize<'de> for PortfolioResult {
         }
         let wire = Wire::deserialize(deserializer)?;
         let policy = wire.valuation.fx_collapse_policy.to_string();
-        if wire.meta.fx_policy_applied.as_deref() != Some(policy.as_str()) {
+        if wire.meta.get_fx_policy_applied() != Some(policy.as_str()) {
             return Err(serde::de::Error::custom(
                 "portfolio reporting FX policy differs from valuation",
             ));
@@ -114,6 +112,7 @@ mod tests {
     use crate::test_utils::market_with_usd;
     use crate::types::Entity;
     use crate::valuation::value_portfolio;
+    use finstack_quant_core::config::FinstackConfig;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations::instruments::rates::deposit::Deposit;
@@ -160,23 +159,23 @@ mod tests {
 
         let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())
             .expect("test should succeed");
-        let results = PortfolioResult::new(valuation.clone(), &config, None).unwrap();
+        let results = PortfolioResult::new(valuation.clone(), None).unwrap();
 
         // The meta stamp names the valuation's FX policy and, without a
         // timestamp, two envelopes from identical inputs serialize identically.
         assert_eq!(
-            results.meta.fx_policy_applied.as_deref(),
+            results.meta.get_fx_policy_applied(),
             Some(valuation.fx_collapse_policy.to_string().as_str())
         );
-        assert_eq!(results.meta.timestamp, None);
-        let again = PortfolioResult::new(valuation.clone(), &config, None).unwrap();
+        assert_eq!(results.meta.get_timestamp(), None);
+        let again = PortfolioResult::new(valuation.clone(), None).unwrap();
         assert_eq!(
             serde_json::to_string(&results).expect("serialize"),
             serde_json::to_string(&again).expect("serialize")
         );
         let stamp = time::macros::datetime!(2024-01-01 12:00 UTC);
-        let stamped = PortfolioResult::new(valuation, &config, Some(stamp)).unwrap();
-        assert_eq!(stamped.meta.timestamp, Some(stamp));
+        let stamped = PortfolioResult::new(valuation, Some(stamp)).unwrap();
+        assert_eq!(stamped.meta.get_timestamp(), Some(stamp));
 
         let mut persisted = serde_json::to_value(&results).unwrap();
         let restored: PortfolioResult = serde_json::from_value(persisted.clone()).unwrap();

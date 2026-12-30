@@ -10,6 +10,7 @@
 use crate::error::{Error, Result};
 use finstack_quant_core::math::random::Pcg64Rng;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 /// Version of the mapping from a stream key to a generator stream.
 pub(crate) const STREAM_VERSION: u32 = 1;
@@ -63,16 +64,21 @@ impl StreamKey<'_> {
             run_seed: self.path.map(|path| path.run_seed.to_string()),
             path: self.path.map(|path| path.path.to_string()),
         };
-        let hash = finstack_quant_core::canonical::content_hash(&document)
+        // STATEMENTS-EVALUATION-007 fixes these domain bytes and the first
+        // two big-endian words as part of the version 1 random stream. Keep
+        // draws independent of the active artifact identity version.
+        const STREAM_V1_DOMAIN: &[u8] = b"finstack-canon/c1\0";
+        let bytes = finstack_quant_core::canonical::to_canonical_bytes(&document)
             .map_err(|error| Error::forecast(format!("cannot derive a random stream: {error}")))?;
-        let digits = hash.trim_start_matches("sha256:");
-        let word = |range: std::ops::Range<usize>| {
-            digits
-                .get(range)
-                .and_then(|digits| u64::from_str_radix(digits, 16).ok())
-                .ok_or_else(|| Error::forecast("cannot derive a random stream: malformed hash"))
-        };
-        Ok((word(0..16)?, word(16..32)?))
+        let digest = Sha256::new()
+            .chain_update(STREAM_V1_DOMAIN)
+            .chain_update(bytes)
+            .finalize();
+        let mut state = [0; 8];
+        let mut stream = [0; 8];
+        state.copy_from_slice(&digest[..8]);
+        stream.copy_from_slice(&digest[8..16]);
+        Ok((u64::from_be_bytes(state), u64::from_be_bytes(stream)))
     }
 
     /// The generator positioned at the start of this key's stream.

@@ -73,7 +73,7 @@ fn bond_position_from_json_spec_matches_typed_pricing() {
 }
 
 #[test]
-fn portfolio_valuation_stamps_caller_config() {
+fn portfolio_valuation_does_not_claim_unapplied_rounding() {
     let as_of = base_date();
     let market = market_with_usd();
     let bond = Bond::fixed(
@@ -103,10 +103,8 @@ fn portfolio_valuation_stamps_caller_config() {
         .build()
         .expect("portfolio");
     let mut config = FinstackConfig::default();
-    config
-        .rounding
-        .output_scale
-        .set_scale(Currency::USD, 4)
+    config = config
+        .with_output_scale(Currency::USD, 4)
         .expect("valid decimal scale");
 
     let valuation = finstack_quant_portfolio::valuation::value_portfolio(
@@ -121,10 +119,9 @@ fn portfolio_valuation_stamps_caller_config() {
         .and_then(|value| value.valuation_result.as_ref())
         .expect("position valuation result");
 
-    assert_eq!(
-        result.meta.rounding.output_scale(Currency::USD),
-        4,
-        "portfolio pricing must propagate the caller's FinstackConfig",
+    assert!(
+        result.meta.get_rounding_applied().is_none(),
+        "requested rounding alone does not establish application"
     );
 }
 

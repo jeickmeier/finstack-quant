@@ -210,7 +210,10 @@ fn strict_instrument_loader_requires_envelope_and_reports_schema_failures() {
     let ContractError::Report(report) = error else {
         panic!("expected structured report");
     };
-    assert_eq!(report.diagnostics[0].code, "contract/structure-invalid");
+    assert_eq!(
+        report.get_diagnostics()[0].code,
+        "contract/structure-invalid"
+    );
 
     for schema in [
         "finstack_quant.instrument/0",
@@ -229,13 +232,13 @@ fn strict_instrument_loader_requires_envelope_and_reports_schema_failures() {
         };
         assert!(
             matches!(
-                report.diagnostics[0].code.as_str(),
+                report.get_diagnostics()[0].code.as_str(),
                 "contract/version-unsupported"
                     | "contract/schema-malformed"
                     | "contract/structure-invalid"
             ),
             "precise schema diagnostic expected: {:?}",
-            report.diagnostics[0]
+            report.get_diagnostics()[0]
         );
     }
 }
@@ -811,7 +814,7 @@ fn test_instrument_schema_union_parity() {
                 let failures = schema::validate(selector, &envelope)
                     .unwrap_or_else(|err| panic!("{} schema {selector}: {err}", entry.tag));
                 assert!(
-                    failures.is_empty(),
+                    !failures.has_errors(),
                     "{} schema {selector}: {failures:?}",
                     entry.tag
                 );

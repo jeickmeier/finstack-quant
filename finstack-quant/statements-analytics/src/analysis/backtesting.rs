@@ -3,7 +3,6 @@
 //! This module provides tools to evaluate forecast accuracy by comparing
 //! predicted values against actual outcomes using standard error metrics.
 
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use finstack_quant_statements::{Error, Result};
 
@@ -47,7 +46,7 @@ pub struct ForecastMetrics {
     ///
     /// Interpretation: Average error as a percentage. Scale-independent.
     /// Be cautious when actual values are near zero (can produce extreme values).
-    /// The implementation treats `|actual| < ZERO_TOLERANCE` as a zero-weight
+    /// The implementation treats `actual == 0` as a zero-weight
     /// term and excludes that sample from both the numerator and the count;
     /// [`ForecastMetrics::mape_effective_n`] records how many samples were
     /// used so callers can tell a low MAPE from a MAPE that was computed on
@@ -58,7 +57,7 @@ pub struct ForecastMetrics {
     pub mape: Option<f64>,
 
     /// Number of samples that actually contributed to MAPE (i.e. had
-    /// `|actual| >= ZERO_TOLERANCE`). Always `<= n`.
+    /// `actual != 0`). Always `<= n`.
     pub mape_effective_n: usize,
 
     /// Symmetric Mean Absolute Percentage Error:
@@ -66,8 +65,8 @@ pub struct ForecastMetrics {
     ///
     /// Bounded in `[0, 200]` for available observations. Preferred over MAPE
     /// when the actual series contains zeros or near-zeros. Terms whose
-    /// denominator is below `ZERO_TOLERANCE` are skipped. Returns `None` when
-    /// every denominator is below that threshold.
+    /// denominator is exactly zero are skipped. Returns `None` when
+    /// every denominator is zero.
     pub smape: Option<f64>,
 
     /// Root Mean Squared Error: sqrt(average((actual - forecast)²))
@@ -155,7 +154,7 @@ impl ForecastMetrics {
 /// # Arguments
 ///
 /// * `actual` - Non-empty finite observed values in consistent units. Negative
-///   observations are accepted; near-zero values do not contribute to MAPE.
+///   observations are accepted; only exact zeros do not contribute to MAPE.
 /// * `forecast` - Finite predictions in the same units, aligned one-for-one with
 ///   `actual` and of equal length.
 ///
@@ -223,13 +222,13 @@ pub fn backtest_forecast(actual: &[f64], forecast: &[f64]) -> Result<ForecastMet
         .map_err(|_| Error::forecast("Forecast metric arithmetic overflowed"))?
         .unwrap_or(0.0);
 
-    // Mean Absolute Percentage Error (excludes near-zero actuals).
+    // Mean Absolute Percentage Error (excludes exact-zero actuals).
     let (mape_sum, mape_effective_n) =
         actual
             .iter()
             .zip(forecast.iter())
             .fold((0.0_f64, 0_usize), |(sum, count), (a, f)| {
-                if a.abs() < ZERO_TOLERANCE {
+                if *a == 0.0 {
                     (sum, count)
                 } else {
                     (sum + ((a - f).abs() / a.abs()) * 100.0, count + 1)
@@ -239,17 +238,19 @@ pub fn backtest_forecast(actual: &[f64], forecast: &[f64]) -> Result<ForecastMet
 
     // Symmetric MAPE: well-defined even when some `a` are zero, so we
     // report it alongside MAPE as a second-line defence. Skip terms
-    // where both `a` and `f` are effectively zero (no information).
+    // where both `a` and `f` are exactly zero (no information).
     let (smape_sum, smape_count) =
         actual
             .iter()
             .zip(forecast.iter())
             .fold((0.0_f64, 0_usize), |(sum, count), (a, f)| {
-                let denom = a.abs() * 0.5 + f.abs() * 0.5;
-                if denom < ZERO_TOLERANCE {
+                let scale = a.abs().max(f.abs());
+                if scale == 0.0 {
                     (sum, count)
                 } else {
-                    (sum + ((a - f).abs() / denom) * 100.0, count + 1)
+                    // Scale first so even half a subnormal magnitude is retained.
+                    let denom = a.abs() / scale + f.abs() / scale;
+                    (sum + ((a - f).abs() / scale / denom) * 200.0, count + 1)
                 }
             });
     let smape = (smape_count > 0).then(|| smape_sum / smape_count as f64);
@@ -367,6 +368,15 @@ mod tests {
 
         // MAPE: (10/100 + 20/200) * 100 / 2 = (0.1 + 0.1) * 100 / 2 = 10.0
         assert!((metrics.mape.expect("MAPE available") - 10.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn percentages_retain_subnormal_actuals() {
+        let tiny = f64::from_bits(1);
+        let metrics = backtest_forecast(&[tiny, 0.0], &[0.0, 0.0]).expect("finite errors");
+        assert_eq!(metrics.mape_effective_n, 1);
+        assert_eq!(metrics.mape, Some(100.0));
+        assert_eq!(metrics.smape, Some(200.0));
     }
 
     #[test]

@@ -5,7 +5,6 @@
 //! validating `Constraint` exposure shorthands return the constraint's wire
 //! object.
 
-use crate::api::core::config::js_opt_finstack_config;
 use crate::utils::input::{from_js_json, js_f64, js_json_value, js_opt_string, js_string};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_portfolio::attribution::PortfolioAttribution;
@@ -21,22 +20,18 @@ use wasm_bindgen::prelude::*;
 /// # Arguments
 ///
 /// * `valuation` - Portfolio valuation object or canonical JSON, including the conversion rates used for pricing.
-/// * `config` - Optional configuration for the rounding metadata. Omit for the default configuration.
 /// * `timestamp` - Optional RFC 3339 timestamp with an explicit offset. Omit for deterministic metadata.
 ///
 /// @param valuation - Portfolio valuation returned by `valuePortfolio`, or its canonical JSON.
-/// @param config - Optional `FinstackConfig` for the rounding stamp. Omit for default rounding.
 /// @param timestamp - Optional RFC 3339 timestamp with a UTC offset, such as `2025-01-15T17:30:00Z`. Omit to leave the stamp undated.
 /// @returns A portfolio result with the original valuation, derived metrics and calculation metadata.
 /// @throws A `TypeError` for a mistyped argument or a `FinstackError` if the valuation, timestamp, theta horizon or amount is invalid, or required FX is unavailable.
 #[wasm_bindgen(js_name = portfolioResultNew, unchecked_return_type = "PortfolioResult")]
 pub fn portfolio_result_new(
     #[wasm_bindgen(unchecked_param_type = "PortfolioValuation | string")] valuation: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "FinstackConfig")] config: Option<JsValue>,
     #[wasm_bindgen(unchecked_optional_param_type = "string")] timestamp: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let valuation = from_js_json(&valuation, "valuation")?;
-    let config = js_opt_finstack_config(config.as_ref(), "config")?.unwrap_or_default();
     let timestamp = js_opt_string(timestamp.as_ref(), "timestamp")?
         .map(|value| {
             time::OffsetDateTime::parse(&value, &time::format_description::well_known::Rfc3339)
@@ -47,8 +42,8 @@ pub fn portfolio_result_new(
                 "timestamp: {err}"
             )))
         })?;
-    let result = finstack_quant_portfolio::PortfolioResult::new(valuation, &config, timestamp)
-        .map_err(to_js_err)?;
+    let result =
+        finstack_quant_portfolio::PortfolioResult::new(valuation, timestamp).map_err(to_js_err)?;
     to_js_value(&result)
 }
 
@@ -79,7 +74,7 @@ pub fn portfolio_attribution_explain_text(
 /// `PortfolioAttribution::pct_of_total`): `amount / total_pnl * 100`.
 /// @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
 /// @param amount - Signed P&L amount in the base currency of `total_pnl`.
-/// @returns Signed percentage points, or `undefined` when `total_pnl` is effectively zero.
+/// @returns Signed percentage points, or `undefined` when `total_pnl` is exactly zero.
 /// @throws `TypeError` (kind `invalid_type`) if `attribution` is not a JSON string or plain object or `amount` is not a number, and `FinstackError` (kind `validation`) if `attribution` does not match the `PortfolioAttribution` schema.
 #[wasm_bindgen(js_name = portfolioAttributionPctOfTotal)]
 pub fn portfolio_attribution_pct_of_total(
@@ -96,7 +91,7 @@ pub fn portfolio_attribution_pct_of_total(
 /// Free-function twin of Python `PortfolioAttribution.explained_pct_of_total`
 /// (Rust `PortfolioAttribution::explained_pct_of_total`).
 /// @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
-/// @returns Signed percentage of `total_pnl` explained by the twelve buckets, or `undefined` when `result_invalid` is true, `total_pnl` is effectively zero, or any bucket is non-finite.
+/// @returns Signed percentage of `total_pnl` explained by the twelve buckets, or `undefined` when `result_invalid` is true, `total_pnl` is exactly zero, or any bucket is non-finite.
 /// @throws `TypeError` (kind `invalid_type`) if `attribution` is not a JSON string or plain object, and `FinstackError` (kind `validation`) if `attribution` does not match the `PortfolioAttribution` schema.
 #[wasm_bindgen(js_name = portfolioAttributionExplainedPctOfTotal)]
 pub fn portfolio_attribution_explained_pct_of_total(
@@ -114,7 +109,7 @@ pub fn portfolio_attribution_explained_pct_of_total(
 /// field order, the amounts `portfolioAttributionReconciliationCheck` adds up, so
 /// a report reads the buckets from Rust instead of naming them.
 /// @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
-/// @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the base currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is effectively zero.
+/// @returns One `PnlBucketShare` per bucket: the attribute's wire `field`, its `amount` in the base currency and `pct_of_total` in signed percentage points, `null` when `total_pnl` is exactly zero.
 ///
 /// # Errors
 ///

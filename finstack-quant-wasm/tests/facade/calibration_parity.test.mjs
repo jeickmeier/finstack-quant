@@ -453,11 +453,17 @@ test('discount curve restoration preserves executed quote bindings and fit polic
   const state = calibration.calibrate(PARITY.envelope).result.final_market;
   const recipe = state.curves.find((curve) => curve.id === 'USD-OIS').rate_calibration;
   assert.deepEqual(
-    recipe.execution.bindings.map((input) => input.quote_id).sort(),
+    recipe.execution.fit.bindings.map((input) => input.quote_id).sort(),
     [...PARITY.envelope.plan.quote_sets['USD-OIS']].sort()
   );
-  assert.ok(recipe.execution.bindings.every((input) => input.pillar_time > 0));
-  assert.ok(recipe.execution.calibration_config.solver);
+  assert.ok(recipe.execution.fit.bindings.every((input) => input.pillar_time > 0));
+  assert.ok(recipe.execution.fit.calibration_config.solver);
+  assert.equal(recipe.execution.fit.outcome.accepted, true);
+  assert.equal(recipe.execution.fit.outcome.output.id, 'USD-OIS');
+  assert.deepEqual(
+    Object.keys(recipe.execution.fit.outcome.residuals_per_unit).sort(),
+    recipe.execution.fit.bindings.map((input) => input.quote_id).sort()
+  );
   const restored = core.MarketContext.fromJson(JSON.stringify(state));
   try {
     const snapshot = JSON.parse(restored.toJson());
@@ -843,7 +849,7 @@ for (const [enabled, limit] of [
   [false, 1],
   [true, 0],
   [true, 1],
-  [true, null],
+  [true, 1000],
 ]) {
   test(`explanation options reach step report: enabled=${enabled}, limit=${limit}`, () => {
     const envelope = structuredClone(PARITY.envelope);
@@ -854,11 +860,8 @@ for (const [enabled, limit] of [
     );
     if (enabled) {
       const count = PARITY.step_report.residual_ids.length;
-      assert.equal(
-        report.explanation.entries.length,
-        limit === null ? count : Math.min(count, limit)
-      );
-      assert.equal(report.explanation.truncated ?? false, limit !== null && count > limit);
+      assert.equal(report.explanation.entries.length, Math.min(count, limit));
+      assert.equal(report.explanation.truncated, count > limit);
     } else {
       assert.equal(report.explanation, undefined);
     }

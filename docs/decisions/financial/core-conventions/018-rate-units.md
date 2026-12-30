@@ -2,7 +2,7 @@
 
 - Decision status: **Accepted — complete Rate/Bps package, 2026-11-07**.
 - Implementation status: **Reconciled 2026-11-08** for `types/rates.rs`, the Python/WASM Rate surface and the term-loan covenant step-up consumer (item 11: finite nonnegative fractional-bp increases through checked Decimal, no whole-bp rounding). Former discrepancies have been removed from the follow-up register.
-- Validation status: **Evidence inspected; independent conversion/arithmetic examples passed; production qualification pending**. Exact unit/text grammar, numeric-versus-text rounding, normal/subnormal/MAX, integer and underflow examples passed. Linked Rust/host tests were located or inspected, not run; these checks do not certify current parser, arithmetic or host behavior.
+- Validation status at the November review: **Evidence inspected; independent conversion/arithmetic examples passed**. Exact unit/text grammar, numeric-versus-text rounding, normal/subnormal/MAX, integer and underflow examples passed. Linked Rust/host tests were located or inspected, not run; these checks do not certify current parser, arithmetic or host behavior.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -17,9 +17,7 @@ not select a coupon basis, curve, risk-bump role or product eligibility.
 
 ## Accepted decision: Rate and Bps units, admission and precision
 
-Accepted on **2026-11-07** after whole-record review. Runtime implementation
-and independent production/host qualification remain pending;
-observed source behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Keep Rate as a finite signed binary64 decimal model value.** Decimal here
    names the unit, not Decimal storage: `0.05=5%=500bp`, `1bp=0.0001` decimal
@@ -235,8 +233,3 @@ versus absolute shifts. Those examples qualify the chosen boundaries, not the
 current Rust implementation, codecs, host parity or instrument rounding policy.
 No runtime source/tests/fixtures were changed and no production Rust/host test
 or build pass was run.
-
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

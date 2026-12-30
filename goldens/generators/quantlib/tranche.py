@@ -73,13 +73,9 @@ def _market(plan_id: str) -> dict[str, Any]:
                 {
                     "kind": "credit_index",
                     "id": "QL.POOL",
-                    "num_constituents": NAMES,
-                    "recovery_rate": RECOVERY,
+                    "composition": {"mode": "homogeneous", "num_constituents": NAMES, "recovery_rate": RECOVERY},
                     "index_credit_curve_id": "QL-HAZ",
                     "base_correlation_curve_id": "QL-BC",
-                    "issuer_credit_curve_ids": None,
-                    "issuer_recovery_rates": None,
-                    "issuer_weights": None,
                 }
             ],
             "prior_market": [

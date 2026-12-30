@@ -176,9 +176,8 @@ fn column_to_arrow(column: &TableColumn) -> Result<(Field, ArrayRef)> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::Validation`] if metadata cannot be serialized or the
-/// batch fails Arrow-side construction (should not happen for a valid
-/// envelope, whose column lengths are already validated).
+/// Returns [`Error::Validation`] if envelope validation, metadata serialization
+/// or Arrow record batch construction fails.
 ///
 /// # Examples
 ///
@@ -194,23 +193,24 @@ fn column_to_arrow(column: &TableColumn) -> Result<(Field, ArrayRef)> {
 /// assert_eq!(to_record_batch(&table).unwrap().num_rows(), 2);
 /// ```
 pub fn to_record_batch(table: &TableEnvelope) -> Result<RecordBatch> {
-    let mut fields = Vec::with_capacity(table.columns.len());
-    let mut arrays: Vec<ArrayRef> = Vec::with_capacity(table.columns.len());
-    for column in &table.columns {
+    table.validate()?;
+    let mut fields = Vec::with_capacity(table.get_columns().len());
+    let mut arrays: Vec<ArrayRef> = Vec::with_capacity(table.get_columns().len());
+    for column in table.get_columns() {
         let (field, array) = column_to_arrow(column)?;
         fields.push(field);
         arrays.push(array);
     }
 
     let mut schema_metadata = HashMap::new();
-    if !table.metadata.is_empty() {
-        let json = serde_json::to_string(&table.metadata)
+    if !table.get_metadata().is_empty() {
+        let json = serde_json::to_string(table.get_metadata())
             .map_err(|e| Error::Validation(format!("table metadata serialization failed: {e}")))?;
         schema_metadata.insert(METADATA_KEY.to_string(), json);
     }
 
     let schema = Arc::new(Schema::new_with_metadata(fields, schema_metadata));
-    let options = RecordBatchOptions::new().with_row_count(Some(table.row_count));
+    let options = RecordBatchOptions::new().with_row_count(Some(table.get_row_count()));
     RecordBatch::try_new_with_options(schema, arrays, &options)
         .map_err(|e| Error::Validation(format!("arrow record batch construction: {e}")))
 }
@@ -344,6 +344,60 @@ mod tests {
             .downcast_ref::<Date32Array>()
             .unwrap();
         assert_eq!(date_opt.iter().collect::<Vec<_>>(), vec![None, Some(0)]);
+    }
+
+    #[test]
+    fn arrow_preserves_full_signed_counts_and_distinguishes_nan_from_null() {
+        use arrow::array::{Array, Float64Array, Int64Array};
+        let table = TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "count",
+                    TableColumnData::NullableInt64(vec![Some(i64::MIN), None, Some(i64::MAX)]),
+                ),
+                TableColumn::new(
+                    "value",
+                    TableColumnData::NullableFloat64(vec![Some(f64::NAN), None, Some(-0.0)]),
+                ),
+            ],
+            Default::default(),
+        )
+        .unwrap();
+        let batch = to_record_batch(&table).unwrap();
+        let counts = batch
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .unwrap();
+        assert_eq!(
+            counts.iter().collect::<Vec<_>>(),
+            [Some(i64::MIN), None, Some(i64::MAX)]
+        );
+        let values = batch
+            .column(1)
+            .as_any()
+            .downcast_ref::<Float64Array>()
+            .unwrap();
+        assert!(values.is_valid(0) && values.value(0).is_nan());
+        assert!(values.is_null(1));
+        assert_eq!(values.value(2).to_bits(), (-0.0_f64).to_bits());
+    }
+
+    #[test]
+    fn typed_empty_table_keeps_its_field() {
+        let table = TableEnvelope::new(
+            vec![TableColumn::new("count", TableColumnData::Int64(vec![]))],
+            Default::default(),
+        )
+        .expect("typed empty");
+        let batch = to_record_batch(&table).expect("empty batch");
+        assert_eq!(batch.num_rows(), 0);
+        assert_eq!(batch.num_columns(), 1);
+        assert_eq!(batch.schema().field(0).name(), "count");
+        assert_eq!(
+            batch.schema().field(0).data_type(),
+            &arrow::datatypes::DataType::Int64
+        );
     }
 
     #[test]

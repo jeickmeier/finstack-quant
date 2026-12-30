@@ -332,8 +332,8 @@ fn bench_lmm_case(b: &mut criterion::Bencher<'_>, forwards: usize, steps: usize)
             scheme
                 .step(
                     &process,
-                    grid.time(step),
-                    grid.dt(step),
+                    grid.get_time(step).unwrap(),
+                    grid.get_dt(step).unwrap(),
                     &mut x,
                     black_box(&z),
                     &mut work,
@@ -412,12 +412,12 @@ fn scaling_lmm_controls(c: &mut Criterion) {
             let path = |work: &mut [f64]| {
                 let mut state = process.params().initial_forwards.clone();
                 work.fill(0.0);
-                for step in 0..grid.num_steps() {
+                for step in 0..grid.get_num_steps() {
                     scheme
                         .step(
                             &process,
-                            grid.time(step),
-                            grid.dt(step),
+                            grid.get_time(step).unwrap(),
+                            grid.get_dt(step).unwrap(),
                             &mut state,
                             black_box(&z[..factors]),
                             work,
@@ -463,13 +463,13 @@ fn run_lmm_paths(params: &LmmParams, grid: &TimeGrid) -> OnlineStats {
         let mut rng = root_rng.substream(path_id);
         state.copy_from_slice(&params.initial_forwards);
         work.fill(0.0);
-        for step in 0..grid.num_steps() {
+        for step in 0..grid.get_num_steps() {
             rng.fill_std_normals(&mut z).expect("normal draws");
             scheme
                 .step(
                     &process,
-                    grid.time(step),
-                    grid.dt(step),
+                    grid.get_time(step).unwrap(),
+                    grid.get_dt(step).unwrap(),
                     &mut state,
                     &z,
                     &mut work,

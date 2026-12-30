@@ -579,6 +579,15 @@ fn native_hazard_spike_and_finite_cpi_support() {
         .expect_err("cap applies on (0.1, 0.2]");
     assert!(error.to_string().contains("segment ending at 0.2"));
     let cpi = InflationCurve::builder("CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(origin)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -598,6 +607,15 @@ fn test_inflation_curve_hyperinflation_rejected() {
     let config = ValidationConfig::default();
 
     let curve = InflationCurve::builder("TEST-INFL-HYPER")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base_date)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)

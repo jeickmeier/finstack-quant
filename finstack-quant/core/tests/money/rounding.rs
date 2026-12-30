@@ -1,21 +1,17 @@
 //! Tests for the surrounding crate component and its documented behavior.
 //!
-use finstack_quant_core::config::{CurrencyScalePolicy, FinstackConfig, RoundingMode};
+use finstack_quant_core::config::{FinstackConfig, RoundingMode};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::{FormatOpts, Money};
 
 #[test]
 fn money_preserves_nonzero_amount_at_maximum_configured_scale() {
     let mut cfg = FinstackConfig::default();
-    cfg.rounding.mode = Some(RoundingMode::Bankers);
-    cfg.rounding
-        .ingest_scale
-        .set_scale(Currency::USD, 28)
-        .unwrap();
-    cfg.rounding
-        .output_scale
-        .set_scale(Currency::USD, 28)
-        .unwrap();
+    cfg = cfg
+        .with_rounding_mode(Some(RoundingMode::Bankers))
+        .expect("valid mode");
+    cfg = cfg.with_ingest_scale(Currency::USD, 28).unwrap();
+    cfg = cfg.with_output_scale(Currency::USD, 28).unwrap();
     let exact_amount = rust_decimal::Decimal::new(1, 28);
     let money = Money::from_decimal_with_config(exact_amount, Currency::USD, &cfg)
         .expect("configured ingest");
@@ -23,44 +19,33 @@ fn money_preserves_nonzero_amount_at_maximum_configured_scale() {
     assert_eq!(
         money.format_with(
             FormatOpts::new(
-                Some(cfg.output_scale(Currency::USD) as usize),
+                Some(cfg.get_output_scale(Currency::USD) as usize),
                 Some(true),
                 None,
-                cfg.rounding.mode,
+                cfg.get_rounding_mode(),
             )
             .expect("valid format options")
         ),
         "USD 0.0000000000000000000000000001"
     );
-    assert!(
-        !finstack_quant_core::config::RoundingContext::from(&cfg).is_effectively_zero(
-            money.amount(),
-            finstack_quant_core::config::ZeroKind::Money(Currency::USD)
-        )
-    );
+    assert_ne!(money, Money::zero(Currency::USD));
 }
 
 #[test]
 fn money_display_respects_output_scale() {
     let mut cfg = FinstackConfig::default();
-    cfg.rounding.mode = Some(RoundingMode::MidpointAwayFromZero);
-    // Keep ingest high so display rounding is the observable effect
-    cfg.rounding.ingest_scale = CurrencyScalePolicy::default();
-    cfg.rounding.output_scale = CurrencyScalePolicy::default();
+    cfg = cfg
+        .with_rounding_mode(Some(RoundingMode::MidpointAwayFromZero))
+        .expect("valid mode");
     let m = Money::new_with_config(1.23456, Currency::USD, &cfg).expect("valid money fixture");
     // default USD decimals is 2 by ISO; override output to 3 for the test
-    let mut cfg = FinstackConfig::default();
-    cfg.rounding.mode = Some(RoundingMode::MidpointAwayFromZero);
-    cfg.rounding.ingest_scale = CurrencyScalePolicy::default();
-    cfg.rounding.output_scale =
-        CurrencyScalePolicy::new(std::collections::BTreeMap::from([(Currency::USD, 3)]))
-            .expect("supported decimal scale");
+    let cfg = cfg.with_output_scale(Currency::USD, 3).unwrap();
     let s = m.format_with(
         FormatOpts::new(
-            Some(cfg.output_scale(Currency::USD) as usize),
+            Some(cfg.get_output_scale(Currency::USD) as usize),
             Some(true),
             None,
-            cfg.rounding.mode,
+            cfg.get_rounding_mode(),
         )
         .expect("valid format options"),
     );
@@ -151,10 +136,11 @@ fn money_integer_tuple_conversion_is_exact_above_2_pow_53() {
 fn configured_decimal_ingestion_preserves_precision() {
     let amount = "9007199254740993.125".parse().unwrap();
     let mut cfg = FinstackConfig::default();
-    cfg.rounding.mode = Some(RoundingMode::Floor);
-    cfg.rounding
-        .ingest_scale
-        .set_scale(Currency::USD, 2)
+    cfg = cfg
+        .with_rounding_mode(Some(RoundingMode::Floor))
+        .expect("valid mode");
+    cfg = cfg
+        .with_ingest_scale(Currency::USD, 2)
         .expect("valid decimal scale");
     let money =
         Money::from_decimal_with_config(amount, Currency::USD, &cfg).expect("configured ingest");

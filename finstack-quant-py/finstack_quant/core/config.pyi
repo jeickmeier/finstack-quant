@@ -1,9 +1,8 @@
 """
-Configuration types from ``finstack-quant-core``: rounding, tolerances, and global config.
+Configuration types from ``finstack-quant-core``: rounding and global config.
 
-Provides :class:`RoundingMode`, :class:`ToleranceConfig`, and
-:class:`FinstackConfig` for controlling rounding behaviour and
-numerical tolerance thresholds across the library.
+Provides :class:`RoundingMode` and
+:class:`FinstackConfig` for controlling rounding and versioned extensions.
 
 Examples
 --------
@@ -22,7 +21,6 @@ from finstack_quant.core.currency import Currency
 
 __all__ = [
     "RoundingMode",
-    "ToleranceConfig",
     "FinstackConfig",
 ]
 
@@ -167,140 +165,10 @@ class RoundingMode(_FactoryOnly):
         """
         ...
 
-class ToleranceConfig:
-    """
-    Numerical tolerance settings for generic floating-point comparisons.
-
-    Parameters
-    ----------
-    generic_epsilon : float | None
-        Epsilon for generic floating-point comparisons. If ``None``,
-        the library default is used.
-
-    Examples
-    --------
-    >>> from finstack_quant.core.config import ToleranceConfig
-    >>> ToleranceConfig(generic_epsilon=1e-12).generic_epsilon
-    1e-12
-
-    """
-
-    def __init__(
-        self,
-        generic_epsilon: Optional[float] = None,
-    ) -> None:
-        """
-        Create tolerance settings, optionally overriding the default epsilon.
-
-        Parameters
-        ----------
-        generic_epsilon : float | None
-            Epsilon for generic floating-point comparisons.
-
-        Raises
-        ------
-        TypeError
-            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
-        ValueError
-            If the supplied epsilon is non-finite or not strictly positive.
-
-        """
-        ...
-
-    @property
-    def generic_epsilon(self) -> float:
-        """
-        Epsilon used for generic floating-point comparisons.
-
-        Returns
-        -------
-        float
-
-            Epsilon used for generic floating-point comparisons.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    def __repr__(self) -> str:
-        """Return a debug representation of this tolerance config.
-
-        Returns
-        -------
-        str
-        """
-        ...
-    def __eq__(self, other: object) -> bool:
-        """Return whether the epsilons are equal.
-
-        Returns
-        -------
-        bool
-        """
-        ...
-
-    def to_json(self) -> str:
-        """
-        Serialize to JSON ``{"generic_epsilon": ...}``.
-
-        Returns
-        -------
-        str
-            JSON object text.
-
-        Raises
-        ------
-        ValueError
-            If serialization fails (cannot happen for a valid config).
-        """
-        ...
-
-    @staticmethod
-    def from_json(json: str) -> ToleranceConfig:
-        """
-        Deserialize from JSON; the epsilon is re-validated.
-
-        Parameters
-        ----------
-        json : str
-            JSON object text.
-
-        Returns
-        -------
-        ToleranceConfig
-            Parsed tolerances.
-
-        Raises
-        ------
-        ValueError
-            If *json* is malformed or the epsilon is non-finite or not
-            strictly positive.
-
-        Examples
-        --------
-        >>> from finstack_quant.core.config import ToleranceConfig
-        >>> t = ToleranceConfig(generic_epsilon=1e-9)
-        >>> ToleranceConfig.from_json(t.to_json()) == t
-        True
-        """
-        ...
-
-    def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
-
-        Returns
-        -------
-        tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
-        """
-        ...
-
 class FinstackConfig:
     """
     Top-level library configuration: rounding policy, per-currency scale
-    overrides, comparison tolerances and versioned extensions.
+    overrides and versioned extensions.
 
     Parameters
     ----------
@@ -309,9 +177,6 @@ class FinstackConfig:
         If ``None``, no mode is selected: there is no default financial
         mode, and configured construction with an ingest scale override then
         raises ``ValueError``.
-    tolerances : ToleranceConfig | None
-        Tolerance configuration override. If ``None``, the library default
-        is used.
 
     Raises
     ------
@@ -323,19 +188,19 @@ class FinstackConfig:
     >>> from finstack_quant.core.config import FinstackConfig
     >>> config = FinstackConfig()
     >>> config.set_extension("example.settings.v1", {"enabled": True})
-    >>> (config.output_scale("USD"), config.ingest_scale("JPY"), config.extension_keys())
+    >>> (config.get_output_scale("USD"), config.get_ingest_scale("JPY"), config.extension_keys())
     (2, None, ['example.settings.v1'])
-    >>> config.rounding_mode is None
+    >>> config.get_rounding_mode() is None
     True
     >>> config.get_extension("example.settings.v1")
     {'enabled': True}
     >>> (config.remove_extension("example.settings.v1"), config.get_extension("example.settings.v1"))
     (True, None)
-    >>> FinstackConfig.from_json(config.to_json()).output_scale("USD")
+    >>> FinstackConfig.from_json(config.to_json()).get_output_scale("USD")
     2
     >>> cfg = FinstackConfig(rounding_mode="floor")
     >>> cfg = cfg.with_output_scale("JPY", 2)
-    >>> (str(cfg.rounding_mode), cfg.output_scale("JPY"), cfg.output_scale_overrides())
+    >>> (str(cfg.get_rounding_mode()), cfg.get_output_scale("JPY"), cfg.output_scale_overrides())
     ('floor', 2, {'JPY': 2})
 
     """
@@ -343,18 +208,15 @@ class FinstackConfig:
     def __init__(
         self,
         rounding_mode: Union[RoundingMode, str, None] = None,
-        tolerances: Optional[ToleranceConfig] = None,
     ) -> None:
         """
-        Create a configuration, optionally overriding rounding mode and tolerances.
+        Create a configuration, optionally overriding rounding mode.
 
         Parameters
         ----------
         rounding_mode : RoundingMode | str | None
             Rounding mode object or its exact lowercase name; ``None``
             selects no mode.
-        tolerances : ToleranceConfig | None
-            Tolerance configuration.
 
         Raises
         ------
@@ -365,8 +227,7 @@ class FinstackConfig:
         """
         ...
 
-    @property
-    def rounding_mode(self) -> Optional[RoundingMode]:
+    def get_rounding_mode(self) -> Optional[RoundingMode]:
         """
         Explicitly selected rounding mode.
 
@@ -382,23 +243,7 @@ class FinstackConfig:
         """
         ...
 
-    @property
-    def tolerances(self) -> ToleranceConfig:
-        """
-        Comparison tolerances.
-
-        Returns
-        -------
-        ToleranceConfig
-            The configured tolerances.
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
-    def output_scale(self, currency: Union[Currency, str]) -> int:
+    def get_output_scale(self, currency: Union[Currency, str]) -> int:
         """
         Effective output decimal scale for a currency.
 
@@ -421,7 +266,7 @@ class FinstackConfig:
         """
         ...
 
-    def ingest_scale(self, currency: Union[Currency, str]) -> Optional[int]:
+    def get_ingest_scale(self, currency: Union[Currency, str]) -> Optional[int]:
         """
         Configured ingest decimal scale for a currency.
 
@@ -462,7 +307,7 @@ class FinstackConfig:
         Raises
         ------
         ValueError
-            If the label is unknown.
+            If the label is unknown or clearing the mode would leave ingest overrides.
         TypeError
             If mode has an incompatible Python type.
         """
@@ -504,8 +349,7 @@ class FinstackConfig:
             Currency object or its ISO-4217 code.
         scale : int
             Integer from 0 through 28 giving the ingest decimal places.
-            Booleans are rejected. Applying this override requires that the
-            completed configuration selects a rounding mode.
+            Booleans are rejected. Select the rounding mode before adding an override.
 
         Returns
         -------
@@ -515,7 +359,7 @@ class FinstackConfig:
         Raises
         ------
         ValueError
-            If the currency code is unknown or the scale is outside 0 through 28.
+            If the currency code is unknown, the scale is outside 0 through 28, or no mode is selected.
         TypeError
             If an argument has an incompatible type or scale is a boolean.
         OverflowError
@@ -693,7 +537,7 @@ class FinstackConfig:
         Examples
         --------
         >>> from finstack_quant.core.config import FinstackConfig
-        >>> FinstackConfig.from_json(FinstackConfig().to_json()).output_scale("USD")
+        >>> FinstackConfig.from_json(FinstackConfig().to_json()).get_output_scale("USD")
         2
 
         """

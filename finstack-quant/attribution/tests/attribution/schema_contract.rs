@@ -60,7 +60,7 @@ fn validate_fixture(schema: &Value, fixture: &Value) {
 #[test]
 fn checked_in_attribution_schemas_match_derived_types() {
     // Render through the registry, not `generated_schema`: only the registry
-    // path applies the packager, the single-branch-union collapse and examples,
+    // path assigns the registered metadata and examples,
     // which is what the checked-in bytes contain.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for artifact in finstack_quant_attribution::schema::ARTIFACTS {
@@ -182,10 +182,8 @@ fn attribution_schemas_keep_meaningful_nested_payloads() {
             .is_some_and(Value::is_object),
         "optional credit-factor model must retain its typed schema"
     );
-    // One-variant marker enums lose schemars' single-branch `oneOf` wrapper in
-    // the emitter, so the `const` sits directly on the definition.
     assert!(
-        spec.pointer("/$defs/CreditFactorModelSchema/const")
+        spec.pointer("/$defs/CreditFactorModelSchema/oneOf/0/const")
             .is_some(),
         "credit-factor model schema must retain its exact version marker"
     );
@@ -211,10 +209,14 @@ fn attribution_schemas_apply_canonical_decimal_and_date_normalization() {
         schema.pointer("/$defs/DecimalWire/pattern"),
         Some(&json!(CANONICAL_DECIMAL_PATTERN))
     );
-    assert_eq!(
-        schema.pointer("/$defs/DateWire/format"),
-        Some(&json!("date"))
-    );
+    let date = jsonschema::options()
+        .should_validate_formats(true)
+        .build(&schema["$defs"]["DateWire"])
+        .expect("canonical date schema compiles");
+    assert!(date.is_valid(&json!("-0001-01-01")));
+    assert!(date.is_valid(&json!("0000-01-01")));
+    assert!(!date.is_valid(&json!("-0000-01-01")));
+    assert!(!date.is_valid(&json!("2025-13-31")));
 }
 
 #[test]

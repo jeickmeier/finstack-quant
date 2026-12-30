@@ -116,11 +116,11 @@
   "examples": [
     {
       "coefficients": [
-        1.61538461538
+        1.6153846153846154
       ],
       "covariance": [
         [
-          0.125730891775
+          0.12573089177549812
         ]
       ],
       "entities": [
@@ -130,15 +130,15 @@
       ],
       "first_stage": [
         {
-          "partial_r_squared": 0.862244897959,
+          "partial_r_squared": 0.8622448979591836,
           "test": {
             "denominator_df": null,
             "df": 1,
             "law": "chi_squared",
             "n_obs": 3,
             "null": null,
-            "p_value": 5.62395775668e-7,
-            "statistic": 25.037037037,
+            "p_value": 5.623957756679257e-7,
+            "statistic": 25.03703703703703,
             "unavailable": null
           },
           "treatment": "x"
@@ -158,9 +158,9 @@
         1
       ],
       "residuals": [
-        -0.230769230769,
-        1.38461538462,
-        -0.846153846154
+        -0.23076923076923084,
+        1.3846153846153846,
+        -0.8461538461538467
       ],
       "rows": [
         1,

@@ -4,7 +4,7 @@
 
 use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_wasm::api::models::correlation::*;
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_test::*;
 
 #[wasm_bindgen_test]
@@ -15,7 +15,14 @@ fn validate_correlation_matrix_accepts_valid_and_rejects_invalid() {
         0.5, 1.0, 0.4,
         0.3, 0.4, 1.0,
     ];
-    assert!(validate_correlation_matrix(JsValue::from(good.to_vec()), JsValue::from(3)).is_ok());
+    assert!(
+        validate_correlation_matrix(
+            JsValue::from(good.to_vec()),
+            JsValue::from(3),
+            JsValue::from(1e-10)
+        )
+        .is_ok()
+    );
 
     // Off-diagonal outside [-1, 1] must be rejected.
     #[rustfmt::skip]
@@ -23,10 +30,24 @@ fn validate_correlation_matrix_accepts_valid_and_rejects_invalid() {
         1.0, 1.5,
         1.5, 1.0,
     ];
-    assert!(validate_correlation_matrix(JsValue::from(bad.to_vec()), JsValue::from(2)).is_err());
+    assert!(
+        validate_correlation_matrix(
+            JsValue::from(bad.to_vec()),
+            JsValue::from(2),
+            JsValue::from(1e-10)
+        )
+        .is_err()
+    );
 
     // Length / dimension mismatch must be rejected, not panic.
-    assert!(validate_correlation_matrix(JsValue::from(good.to_vec()), JsValue::from(2)).is_err());
+    assert!(
+        validate_correlation_matrix(
+            JsValue::from(good.to_vec()),
+            JsValue::from(2),
+            JsValue::from(1e-10)
+        )
+        .is_err()
+    );
 }
 
 #[wasm_bindgen_test]
@@ -38,7 +59,7 @@ fn nearest_correlation_repairs_near_psd_input() {
         0.5, 1.0, 0.4,
         0.3, 0.4, 1.0,
     ];
-    let out = nearest_correlation(JsValue::from(good), JsValue::from(3), None, None)
+    let out = nearest_correlation(JsValue::from(good), JsValue::from(3), js_sys::JSON::parse(r#"{"tolerance":1e-12,"maxIterations":200,"eigenEpsilon":1e-15,"eigenMaxIterations":1000,"pivotTolerance":1e-10,"maxDistance":0.25}"#).unwrap())
         .expect("good matrix should project");
     let rows: Vec<Vec<f64>> = serde_wasm_bindgen::from_value(out).expect("rows");
     assert_eq!(rows.len(), 3);
@@ -256,8 +277,10 @@ fn wasm_recovery_spec_market_correlated_validates_inputs() {
 #[wasm_bindgen_test]
 fn correlation_bounds_ordered() {
     let b = correlation_bounds(JsValue::from(0.05), JsValue::from(0.10)).expect("valid marginals");
-    assert_eq!(b.len(), 2);
-    assert!(b[0] <= b[1]);
+    assert!(b.is_instance_of::<js_sys::Float64Array>());
+    let bounds = js_sys::Float64Array::new(&b);
+    assert_eq!(bounds.length(), 2);
+    assert!(bounds.get_index(0) <= bounds.get_index(1));
 }
 
 #[wasm_bindgen_test]
@@ -265,7 +288,7 @@ fn joint_probabilities_match_each_outcome() {
     let j =
         JsCorrelatedBernoulli::new(JsValue::from(0.05), JsValue::from(0.10), JsValue::from(0.3))
             .expect("valid inputs")
-            .joint_probabilities();
+            .get_joint();
     assert_eq!(j.len(), 4);
     // Independent Bernoulli contingency table for marginals 5%, 10% and
     // correlation 0.30, in outcome order 11, 10, 01, 00.

@@ -85,7 +85,7 @@ impl ExactGbmWithDividends {
 impl Discretization<GbmWithDividends> for ExactGbmWithDividends {
     fn prepare(&mut self, _process: &GbmWithDividends, time_grid: &TimeGrid) {
         // The stored right knot can differ from t + (right - t) by one ulp.
-        self.times = time_grid.times().to_vec();
+        self.times = time_grid.get_times().to_vec();
     }
 
     fn step_at(

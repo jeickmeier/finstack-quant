@@ -79,7 +79,7 @@ fn risk_decomposition(scale: f64) -> Value {
 
 pub(super) fn materialization_report() -> Result<Vec<Value>> {
     example_from_json::<crate::materialization::MaterializationReport>(json!({
-        "report": {"diagnostics": [], "truncated": false},
+        "report": {"diagnostics": [], "truncated": false, "max_diagnostics": 256, "has_errors": false},
         "unique_instruments": 1,
         "positions": 1,
         "dependencies": 1,
@@ -642,7 +642,7 @@ pub(super) fn portfolio_result() -> Result<Vec<Value>> {
         ValuationResult::stamped("DEP_1M", source.as_of, deposit.value_native)
             .with_measures([(MetricId::Dv01, -8.5)].into())?,
     ));
-    let report = crate::PortfolioResult::new(source, &Default::default(), None).map_err(|e| {
+    let report = crate::PortfolioResult::new(source, None).map_err(|e| {
         finstack_quant_core::Error::Internal(format!("example portfolio result: {e}"))
     })?;
     example(&report)
@@ -722,10 +722,12 @@ pub(super) fn portfolio_margin_result() -> Result<Vec<Value>> {
 
 /// Maximize value-weighted PV over the example portfolio, fully invested.
 pub(super) fn portfolio_optimization_spec() -> Result<Vec<Value>> {
-    let portfolio =
-        serde_json::to_value(super::example_portfolio()?.to_spec()).map_err(|error| {
-            finstack_quant_core::Error::Internal(format!("serialize example portfolio: {error}"))
-        })?;
+    let portfolio = finstack_quant_core::schema::example_value(
+        super::example_portfolio()?.to_spec(),
+    )
+    .map_err(|error| {
+        finstack_quant_core::Error::Internal(format!("serialize example portfolio: {error}"))
+    })?;
     example_from_json::<crate::optimization::PortfolioOptimizationSpec>(json!({
         "portfolio": portfolio,
         "objective": {"maximize": {"weighted_sum": {"metric": "pv_base"}}},

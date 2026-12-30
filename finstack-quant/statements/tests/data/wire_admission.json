@@ -3,7 +3,7 @@
     {
       "document": "{\"id\":\"wire\",\"nodes\":{\"profit\":{\"formula_text\":\"revenue * 0.4\",\"node_id\":\"profit\",\"node_type\":\"calculated\",\"value_type\":{\"currency\":\"USD\",\"type\":\"monetary\"}},\"revenue\":{\"node_id\":\"revenue\",\"node_type\":\"value\",\"value_type\":{\"currency\":\"USD\",\"type\":\"monetary\"},\"values\":{\"2025Q1\":{\"amount\":\"100\",\"currency\":\"USD\"},\"2025Q2\":{\"amount\":\"110\",\"currency\":\"USD\"}}}},\"periods\":{\"calendar\":\"gregorian\",\"periods\":[{\"end\":\"2025-04-01\",\"id\":\"2025Q1\",\"is_actual\":false,\"start\":\"2025-01-01\"},{\"end\":\"2025-07-01\",\"id\":\"2025Q2\",\"is_actual\":false,\"start\":\"2025-04-01\"}]},\"schema_version\":1}",
       "expect": {
-        "content_hash": "sha256:ad1d56f187ddc6a232b6bd1ea7ce4aa55c35f3198762989102dfc9eef3fe1558"
+        "content_hash": "sha256:d2ef34feb986e8ddea09a5819cfc85ff154adfc1875769daaf6e8c20d1622c3b"
       },
       "name": "valid"
     },

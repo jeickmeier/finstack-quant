@@ -737,6 +737,24 @@ mod tests {
     }
 
     #[test]
+    fn integer_offsets_require_exact_binary64_representation() {
+        // Above 2^53 the representable integers are spaced two apart.
+        assert_eq!(
+            super::exact_time(9_007_199_254_740_994).expect("even"),
+            9_007_199_254_740_994.0
+        );
+        assert!(super::exact_time(9_007_199_254_740_993).is_err());
+        assert!(super::exact_time(u64::MAX).is_err());
+    }
+
+    #[test]
+    fn largest_finite_rate_is_an_admissible_endpoint_only_for_a_root() {
+        // The exact one-period returns round to MAX and exceed MAX, respectively.
+        assert_eq!(irr(&[-1.0, f64::MAX]).expect("finite endpoint"), f64::MAX);
+        assert!(irr(&[-0.5, f64::MAX]).is_err());
+    }
+
+    #[test]
     fn returned_zero_rate_is_unsigned() {
         let rate = irr(&[-100.0, 100.0]).expect("zero return");
         assert!(rate.abs() < 1e-12);

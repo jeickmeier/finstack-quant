@@ -251,15 +251,15 @@ pub(super) fn merton_grid(
     steps_per_year: usize,
     coupons: impl ExactSizeIterator<Item = f64>,
 ) -> Result<TimeGrid> {
-    let steps = (horizon * steps_per_year as f64).ceil() as usize;
-    let capacity = steps
-        .checked_add(1)
-        .and_then(|n| n.checked_add(coupons.len()));
-    if steps == 0 || capacity.is_none_or(|n| n > MAX_WORKSPACE_BYTES / (4 * size_of::<f64>())) {
+    let count = (horizon * steps_per_year as f64).ceil();
+    let max_nodes = MAX_WORKSPACE_BYTES / (4 * size_of::<f64>());
+    let max_steps = max_nodes.saturating_sub(coupons.len()).saturating_sub(1);
+    if !(1.0..=max_steps as f64).contains(&count) {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Merton requires a positive step count with an event grid within {MAX_WORKSPACE_BYTES} bytes"
         )));
     }
+    let steps = count as usize;
     let events: Vec<_> = coupons.collect();
     if events.first().is_some_and(|&t| t <= 0.0) || events.windows(2).any(|w| w[0] > w[1]) {
         return Err(finstack_quant_core::Error::Validation(
@@ -285,12 +285,12 @@ pub(crate) fn bond_cashflow_dfs_on_model_grid(
     )?;
     let curve = ModelDiscountCurve::new(disc, as_of)?;
     let mut dfs = Vec::new();
-    dfs.try_reserve_exact(grid.num_steps()).map_err(|err| {
+    dfs.try_reserve_exact(grid.get_num_steps()).map_err(|err| {
         finstack_quant_core::Error::Validation(format!(
             "cannot allocate Merton discount knots: {err}"
         ))
     })?;
-    for &t in &grid.times()[1..] {
+    for &t in &grid.get_times()[1..] {
         dfs.push((t, curve.get_df(t)?));
     }
     Ok(dfs)
@@ -364,7 +364,7 @@ mod tests {
     fn merton_event_union_preserves_adjacent_coupon_times() {
         let adjacent = 0.5_f64.next_up();
         let grid = merton_grid(1.0, 2, [0.5, adjacent, 1.0].into_iter()).unwrap();
-        assert_eq!(grid.times(), &[0.0, 0.5, adjacent, 1.0]);
+        assert_eq!(grid.get_times(), &[0.0, 0.5, adjacent, 1.0]);
         assert!(merton_grid(1.0, 2, [adjacent, 0.5].into_iter()).is_err());
     }
 

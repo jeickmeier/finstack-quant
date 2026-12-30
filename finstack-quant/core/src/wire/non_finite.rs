@@ -71,11 +71,12 @@ pub mod non_finite_f64 {
         D: serde::Deserializer<'de>,
     {
         match Wire::deserialize(deserializer)? {
-            Wire::Number(value) => Ok(value),
+            Wire::Number(value) if value.is_finite() => Ok(value),
+            Wire::Number(_) => Err(serde::de::Error::custom("expected a finite numeric token")),
             Wire::Sentinel(text) => parse_sentinel(&text).ok_or_else(|| {
                 serde::de::Error::custom(format!(
                     "expected a number or one of \"inf\", \"-inf\", \"nan\"; got {:?}",
-                    text.trim().to_ascii_lowercase()
+                    text
                 ))
             }),
         }
@@ -89,8 +90,7 @@ pub mod non_finite_f64 {
     ///
     /// # Arguments
     ///
-    /// * `text` - Candidate sentinel. Matching ignores surrounding whitespace
-    ///   and ASCII case; `"inf"` maps to `+∞`, `"-inf"` to `-∞`, and `"nan"`
+    /// * `text` - Candidate sentinel. Matching is exact and case-sensitive; `"inf"` maps to `+∞`, `"-inf"` to `-∞`, and `"nan"`
     ///   to `NaN`. Other spellings are rejected.
     ///
     /// # Returns
@@ -98,17 +98,76 @@ pub mod non_finite_f64 {
     /// The decoded value, or `None` when `text` is not a recognized sentinel.
     #[must_use]
     pub fn parse_sentinel(text: &str) -> Option<f64> {
-        let trimmed = text.trim();
-        if trimmed.eq_ignore_ascii_case("inf") {
-            Some(f64::INFINITY)
-        } else if trimmed.eq_ignore_ascii_case("-inf") {
-            Some(f64::NEG_INFINITY)
-        } else if trimmed.eq_ignore_ascii_case("nan") {
-            Some(f64::NAN)
-        } else {
-            None
+        match text {
+            "inf" => Some(f64::INFINITY),
+            "-inf" => Some(f64::NEG_INFINITY),
+            "nan" => Some(f64::NAN),
+            _ => None,
         }
     }
+}
+
+/// Scalar types permitted in a finite arm. This private module seals the set.
+pub trait FiniteNumber: Copy {
+    /// Return the represented binary64 value for the finite-token check.
+    fn number(self) -> f64;
+}
+
+impl FiniteNumber for f64 {
+    fn number(self) -> f64 {
+        self
+    }
+}
+
+macro_rules! finite_number {
+    ($($name:ident),+) => {$(
+        impl FiniteNumber for super::$name {
+            fn number(self) -> f64 { self.into_inner() }
+        }
+    )+};
+}
+
+finite_number!(
+    PositiveF64Wire,
+    NonNegativeF64Wire,
+    ClosedUnitIntervalF64Wire,
+    OpenUnitIntervalF64Wire,
+    CorrelationWire,
+    PercentageQuantityWire
+);
+
+fn serialize_finite<S: serde::Serializer, T: FiniteNumber>(
+    value: &T,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let number = value.number();
+    if !number.is_finite() {
+        return Err(serde::ser::Error::custom("expected a finite numeric token"));
+    }
+    serializer.serialize_f64(number)
+}
+
+fn deserialize_finite<
+    'de,
+    D: serde::Deserializer<'de>,
+    T: FiniteNumber + serde::Deserialize<'de>,
+>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    let value = T::deserialize(deserializer)?;
+    if !value.number().is_finite() {
+        return Err(serde::de::Error::custom("expected a finite numeric token"));
+    }
+    Ok(value)
+}
+
+// Serde also accepts externally tagged unit variants via maps. These
+// sentinels must be scalar strings, even inside an untagged enum.
+fn deserialize_sentinel<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+    T::deserialize(serde::de::value::StrDeserializer::<D::Error>::new(&text))
 }
 
 /// An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,
@@ -118,13 +177,19 @@ pub mod non_finite_f64 {
 /// `#[serde(with = "finstack_quant_core::wire::non_finite_f64")]` and name this
 /// type in `#[schemars(with = ...)]`, so the generated schema describes the
 /// sentinel strings the serializer actually writes.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum NonFiniteF64Wire {
     /// A finite value, written as a JSON number.
-    Finite(f64),
+    Finite(
+        #[serde(
+            serialize_with = "serialize_finite",
+            deserialize_with = "deserialize_finite"
+        )]
+        f64,
+    ),
     /// A non-finite value, written as its sentinel string.
-    NonFinite(NonFiniteSentinel),
+    NonFinite(#[serde(deserialize_with = "deserialize_sentinel")] NonFiniteSentinel),
 }
 
 /// A finite numeric representation or the undefined-result sentinel `"nan"`.
@@ -135,11 +200,18 @@ pub enum NonFiniteF64Wire {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[schemars(rename = "FiniteOrNanWireFor{T}")]
 #[serde(untagged)]
-pub enum FiniteOrNanWire<T = f64> {
+#[serde(bound(deserialize = "T: serde::Deserialize<'de>"))]
+pub enum FiniteOrNanWire<T: FiniteNumber = f64> {
     /// A JSON number in the domain of the selected numeric representation.
-    Finite(T),
+    Finite(
+        #[serde(
+            serialize_with = "serialize_finite",
+            deserialize_with = "deserialize_finite"
+        )]
+        T,
+    ),
     /// An unavailable result, written as `"nan"`.
-    Undefined(NanSentinel),
+    Undefined(#[serde(deserialize_with = "deserialize_sentinel")] NanSentinel),
 }
 
 /// The undefined-result token accepted by [`FiniteOrNanWire`].
@@ -153,7 +225,9 @@ pub enum NanSentinel {
 }
 
 /// Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum NonFiniteSentinel {
     /// `+∞`, written as `"inf"`.

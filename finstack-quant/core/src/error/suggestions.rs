@@ -38,7 +38,8 @@ pub(crate) fn format_suggestions(suggestions: &[String]) -> String {
 /// # Returns
 ///
 /// A vector of up to 3 matching identifiers, sorted by edit distance
-/// (best match first). Returns an empty vector if no matches found.
+/// and then by exact spelling. Blank requests and searches exceeding a
+/// million dynamic-programming cells return no suggestions.
 ///
 /// # Complexity
 ///
@@ -50,27 +51,35 @@ pub(crate) fn fuzzy_suggestions<'a>(
     requested: &str,
     available: impl Iterator<Item = &'a str>,
 ) -> Vec<String> {
+    if requested.trim().is_empty() {
+        return Vec::new();
+    }
     let requested_lower = requested.to_lowercase();
     let requested_chars: Vec<char> = requested_lower.chars().collect();
-
-    let mut scored: Vec<(String, usize)> = available
-        .filter_map(|id| {
-            let id_lower = id.to_lowercase();
-            let dist = edit_distance(&requested_chars, &id_lower);
-            if id_lower.contains(&requested_lower)
-                || requested_lower.contains(&id_lower)
-                || dist <= 2
-            {
-                Some((id.to_string(), dist))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    scored.sort_by_key(|&(_, dist)| dist);
-    scored.truncate(3);
-    scored.into_iter().map(|(s, _)| s).collect()
+    let mut remaining = 1_000_000usize;
+    let mut scored = Vec::new();
+    for id in available {
+        let id_lower = id.to_lowercase();
+        let Some(rest) = requested_chars
+            .len()
+            .checked_mul(id_lower.chars().count())
+            .and_then(|cells| remaining.checked_sub(cells))
+        else {
+            return Vec::new();
+        };
+        remaining = rest;
+        let dist = edit_distance(&requested_chars, &id_lower);
+        if id_lower.contains(&requested_lower) || requested_lower.contains(&id_lower) || dist <= 2 {
+            scored.push((dist, id));
+        }
+    }
+    scored.sort_unstable();
+    scored.dedup();
+    scored
+        .into_iter()
+        .take(3)
+        .map(|(_, id)| id.to_owned())
+        .collect()
 }
 
 /// Simple Levenshtein edit distance for fuzzy matching.
@@ -194,6 +203,16 @@ mod tests {
         let available = vec!["USD_OIS", "EUR_OIS", "GBP_OIS"];
         let suggestions = fuzzy_suggestions("USD_OS", available.into_iter());
         assert!(suggestions.contains(&"USD_OIS".to_string()));
+    }
+
+    #[test]
+    fn fuzzy_hints_are_order_independent_and_fail_closed_on_budget_exhaustion() {
+        for ids in [["z", "b", "A", "b", "a"], ["a", "A", "b", "b", "z"]] {
+            assert_eq!(fuzzy_suggestions("x", ids.into_iter()), ["A", "a", "b"]);
+        }
+        assert!(fuzzy_suggestions("  ", ["a"].into_iter()).is_empty());
+        let oversized = "x".repeat(500_001);
+        assert!(fuzzy_suggestions("xx", ["xx", &oversized].into_iter()).is_empty());
     }
 
     #[test]

@@ -5,6 +5,10 @@ export type {
   AblBalanceUpdate,
   AblCollateralCategory,
   AblReserve,
+  Adjustment,
+  AdjustmentBasketCap,
+  AdjustmentCap,
+  AdjustmentValue,
   AllNodes,
   AmortizationSpec,
   AmountOrScalar,
@@ -13,6 +17,7 @@ export type {
   Attributes,
   BalanceSheetArticulation,
   BarrierCrossing,
+  BasketSelector,
   Bond,
   BondQuoteInput,
   BondRiskBasis,
@@ -30,8 +35,14 @@ export type {
   CallPut,
   CallPutSchedule,
   CallRateModel,
+  CapBaseMode,
   CapFloor,
   CapFloorVolType,
+  CapitalFxPolicy,
+  CapitalStructureCashflows,
+  CapitalStructureCovenantsSpec,
+  CapitalStructureSpec,
+  CapitalStructureWarning,
   CashFlow,
   CashFlowAccrual,
   CashFlowMeta,
@@ -39,9 +50,13 @@ export type {
   CashReconciliation,
   CashSettlementMethod,
   CashSweepEvent,
+  CashTrapSpec,
+  CashTrapTrigger,
+  CashflowBreakdown,
   CashflowRepresentation,
   CashflowSpec,
   CellSource,
+  CellStatus,
   CheckCategory,
   CheckComparison,
   CheckConfig,
@@ -92,8 +107,12 @@ export type {
   DayCount,
   DayCountContextState,
   DdtlSpec,
+  DebtInstrumentSpec,
   DecimalWire,
+  DefaultRateSpec,
   DilutionEvent,
+  DistressCashflow,
+  DistributionGateSpec,
   DistributionParams,
   DividendAdjustment,
   DrawEvent,
@@ -101,12 +120,20 @@ export type {
   DrawRepaySpec,
   DynamicRecoveryModel,
   DynamicRecoverySpec,
+  EcfStepDownSpec,
+  EcfSweepSpec,
+  EcfSweepTier,
+  EcfTerm,
   EligibleCollateralSchedule,
   EndogenousHazardSpec,
   EquityComparison,
+  EvalWarning,
+  FacilitySelection,
   FadeToTargetParams,
   FeeStep,
   FeeTier,
+  FinancialModelSpec,
+  FinancialStatementInstrument,
   FiscalConfig,
   FixedCouponSpec,
   FixedLegSpec,
@@ -139,6 +166,8 @@ export type {
   LoanCall,
   LoanCallSchedule,
   LoanCallType,
+  LoanPricingChange,
+  LoanPricingSource,
   MakeWholeSpec,
   MarginStep,
   MarginTenor,
@@ -153,15 +182,18 @@ export type {
   MertonMcConfig,
   MertonModel,
   MetricPricingOverrides,
+  MissingMetric,
   MissingValueCheck,
   ModelConfig,
   Money,
   NodeSelection,
+  NodeSpec,
   NodeType,
   NodeValueType,
   NonFiniteCheck,
   NonFiniteF64Wire,
   NonFiniteSentinel,
+  NormalizationConfig,
   Notional,
   ObservationCutoff,
   OidEirSpec,
@@ -175,6 +207,8 @@ export type {
   OvernightSpreadCompounding,
   OverrideParams,
   PayReceive,
+  PaymentClassSpec,
+  PaymentPriority,
   Period,
   PeriodCalendar,
   PeriodId,
@@ -182,12 +216,20 @@ export type {
   PeriodPlan,
   PeriodScope,
   PiecewiseConstantCurve,
+  PikElectionSpec,
   PikMode,
   PikSchedule,
   PikToggle,
+  PikToggleSpec,
   PoolGranularity,
+  PreSweepLeverageSpec,
   PrepaymentApplicationOrder,
+  PrepaymentOutcome,
+  PrepaymentPrice,
+  PrepaymentSpec,
   PriceTrigger,
+  PricingGridSpec,
+  PricingTier,
   ProceedsEvent,
   ProceedsSource,
   ProceedsSweepRule,
@@ -196,13 +238,24 @@ export type {
   RateConflictRule,
   RateOptionType,
   RateSpec,
+  RefinancingGate,
+  RefinancingLimit,
+  RefinancingOutcome,
+  RefinancingSpec,
+  RefinancingStatus,
+  ReserveSpec,
+  ReserveTargetSpec,
+  ResultCell,
   RetainedEarningsReconciliation,
   ReturnFloorKind,
   ReturnFloorSpec,
+  RevolverLiquiditySpec,
   RevolverTermOutSpec,
   RevolvingCredit,
   RevolvingCreditFees,
   RollRule,
+  RollupMethod,
+  RollupProvenance,
   RoughHestonControls,
   RoundingMode,
   RunProvenance,
@@ -222,6 +275,9 @@ export type {
   SimmCreditClassification,
   SimmCreditSector,
   SpringingCondition,
+  StatementEvalStats,
+  StatementProceedsSweepSpec,
+  StatementResult,
   StepUpCouponSpec,
   StochasticToggle,
   StochasticUtilizationSpec,
@@ -245,6 +301,7 @@ export type {
   ThresholdToggle,
   TimeSeriesParams,
   ToggleExerciseModel,
+  UnavailableReason,
   UpfrontFee,
   UtilizationProcess,
   VarConfig,
@@ -252,329 +309,14 @@ export type {
   VmParameters,
   VolSurfaceExtrapolation,
   VolatilityModel,
+  WaterfallSpec,
   YieldBasis,
 } from '../_common.js';
 
 /**
- * A cap on the magnitude of one adjustment. The adjustment keeps its sign.
- * Each cap applies to its own adjustment only; it is not a shared basket.
- */
-export type AdjustmentCap =
-  | {
-      /**
-       * Non-negative limit: a scalar for a scalar target, money in the
-       * target's currency for a monetary one.
-       */
-      amount: _common.AmountOrScalar;
-      type: "absolute";
-    }
-  | {
-      /**
-       * When `base_node` is the target: size the cap against its reported
-       * value (the default) or against the reported value plus every
-       * earlier applied adjustment. Any other base node is always read at
-       * its reported value.
-       */
-      base_mode?: CapBaseMode;
-      /**
-       * Node the cap is sized against; it must share the target's units.
-       */
-      base_node: string;
-      /**
-       * Non-negative decimal fraction of the base (0.30 for 30%). It may
-       * exceed 1.
-       */
-      fraction: number;
-      type: "reference";
-    };
-/**
- * How a self-referential cap base (where `base_node == target_node`) is
- * resolved each period.
- */
-export type CapBaseMode = "reported" | "progressive";
-/**
- * Defines how an adjustment value is derived.
- */
-export type AdjustmentValue =
-  | {
-      /**
-       * Map of period_id -> signed amount
-       */
-      amounts: {
-        [k: string]: _common.AmountOrScalar;
-      };
-      type: "fixed";
-    }
-  | {
-      /**
-       * Signed decimal fraction to apply (0.05 for 5%)
-       */
-      fraction: number;
-      /**
-       * Node ID to reference (e.g., "revenue")
-       */
-      node_id: string;
-      type: "fraction_of_node";
-    };
-/**
- * Selects which adjustments share an aggregate cap basket.
- */
-export type BasketSelector =
-  | {
-      /**
-       * Identifiers matching [`Adjustment::id`].
-       */
-      ids: string[];
-      type: "adjustment_ids";
-    }
-  | {
-      /**
-       * Category labels matched against [`Adjustment::category`].
-       */
-      categories: string[];
-      type: "categories";
-    };
-/**
  * Direction of a Monte Carlo threshold breach test.
  */
 export type BreachDirection = "above" | "below";
-/**
- * How capital-structure totals are converted into the reporting currency.
- *
- * Period-close conversion is the only supported policy. It must still be
- * chosen explicitly before instruments of more than one currency are
- * consolidated.
- */
-export type CapitalFxPolicy = "period_end";
-/**
- * Payment priority levels in the waterfall.
- */
-export type PaymentPriority =
-  | "fees"
-  | "interest"
-  | "amortization"
-  | "reserve"
-  | "mandatory_prepayment"
-  | "voluntary_prepayment"
-  | "sweep"
-  | "equity";
-/**
- * What moved a facility's pricing.
- */
-export type LoanPricingSource = "pricing_grid" | "default_interest" | "covenant";
-/**
- * Whether a refinancing happened, and why not.
- */
-export type RefinancingStatus =
-  "issued" | "gate_failed" | "gate_unavailable" | "maximum_too_small" | "not_callable" | "nothing_to_retire";
-/**
- * The facilities a prepayment may repay.
- *
- * Eligibility is elected, never implied: either every eligible facility of
- * the structure (its term loans and revolvers), or the named ones.
- */
-export type FacilitySelection =
-  | "all_eligible"
-  | {
-      named: string[];
-    };
-/**
- * Instruments supported by company financial statement capital structures.
- *
- * This intentionally smaller union keeps the financial statement schema
- * focused on debt and its common interest-rate hedges. The payloads are
- * converted to the canonical valuations registry only when a model is
- * evaluated.
- */
-export type FinancialStatementInstrument =
-  | {
-      spec: _common.Bond;
-      type: "bond";
-    }
-  | {
-      spec: _common.ConvertibleBond;
-      type: "convertible_bond";
-    }
-  | {
-      spec: _common.RevolvingCredit;
-      type: "revolving_credit";
-    }
-  | {
-      spec: _common.TermLoan;
-      type: "term_loan";
-    }
-  | {
-      spec: _common.InterestRateSwap;
-      type: "interest_rate_swap";
-    }
-  | {
-      spec: _common.CapFloor;
-      type: "cap_floor";
-    }
-  | {
-      spec: _common.Swaption;
-      type: "swaption";
-    };
-/**
- * Pricing when the metric of a [`PricingGridSpec`] has no value.
- */
-export type MissingMetric = "error" | "highest_tier";
-/**
- * Limit of a [`RefinancingGate`]. A metric exactly on the limit passes.
- */
-export type RefinancingLimit =
-  | {
-      at_most: number;
-    }
-  | {
-      at_least: number;
-    };
-/**
- * What a prepayment costs the borrower.
- */
-export type PrepaymentPrice = "at_par" | "call_schedule";
-/**
- * One elected deduction from, or credit to, the excess-cash-flow measure.
- */
-export type EcfTerm =
-  | {
-      /**
-       * Node id or formula.
-       */
-      expression: string;
-      type: "input";
-    }
-  | {
-      type: "paid_cash_interest";
-    }
-  | {
-      type: "paid_fees";
-    }
-  | {
-      type: "paid_scheduled_principal";
-    }
-  | {
-      type: "paid_voluntary_prepayment";
-    };
-/**
- * Trigger condition for an inline reserve cash trap.
- */
-export type CashTrapTrigger =
-  | {
-      /**
-       * Pre-waterfall CFADS/cash-measure node or formula in the waterfall currency.
-       */
-      cash_measure: string;
-      /**
-       * Minimum DSCR required to keep distributions open (positive finite turns).
-       */
-      threshold: number;
-      type: "min_paid_dscr";
-    }
-  | {
-      /**
-       * Strict Boolean DSL expression (may not read same-period `cs.*`).
-       */
-      condition: string;
-      type: "expression";
-    };
-/**
- * Target balance rule for a waterfall reserve account (such as a DSRA).
- */
-export type ReserveTargetSpec =
-  | {
-      /**
-       * Non-negative target amount.
-       */
-      amount: _common.Money;
-      type: "fixed";
-    }
-  | {
-      /**
-       * Node id or formula evaluating to a non-negative amount in waterfall currency.
-       */
-      expression: string;
-      type: "expression";
-    }
-  | {
-      /**
-       * Number of months of scheduled debt service to hold (e.g. `6` for a 6-month DSRA).
-       */
-      months: number;
-      type: "months_of_debt_service";
-    };
-/**
- * Typed reason for a capital-structure evaluation warning.
- */
-export type CapitalStructureWarning =
-  | {
-      /**
-       * Negative amount that was floored, in the waterfall currency.
-       */
-      amount: number;
-      kind: "negative_available_cash_floored";
-      /**
-       * Statement node supplying the available-cash amount.
-       */
-      node_id: string;
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Unpaid amount in the waterfall currency.
-       */
-      amount: number;
-      /**
-       * Instrument carrying the unpaid claim forward.
-       */
-      instrument_id: string;
-      kind: "interest_shortfall";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Unpaid amount in the waterfall currency.
-       */
-      amount: number;
-      /**
-       * Instrument carrying the unpaid claim forward.
-       */
-      instrument_id: string;
-      kind: "fee_shortfall";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Unpaid amount in the waterfall currency.
-       */
-      amount: number;
-      /**
-       * Instrument carrying the unpaid claim forward.
-       */
-      instrument_id: string;
-      kind: "principal_shortfall";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Blocked cash amount in the waterfall currency (retained or swept).
-       */
-      amount: number;
-      kind: "distribution_blocked";
-      [k: string]: unknown;
-    }
-  | {
-      kind: "revolver_exhausted";
-      /**
-       * Remaining uncovered cash deficit in the waterfall currency.
-       */
-      shortfall: number;
-      [k: string]: unknown;
-    };
-/**
- * Whether a cell has a value, and if not, which kind of absence it is.
- */
-export type CellStatus = "value" | "missing" | "masked" | "unavailable";
 /**
  * What the figures of a period column cover.
  */
@@ -583,118 +325,6 @@ export type ColumnBasis = "period" | "ytd" | "ltm";
  * What a text cell holding only a dash means.
  */
 export type DashMeaning = "zero" | "missing";
-/**
- * Why a cell has no value although its node and period are valid.
- *
- * An unavailable cell is not an error: the model is well formed and the run
- * continues. Invalid arithmetic, an invalid mask and unrepresentable money
- * are errors instead and fail the run.
- */
-export type UnavailableReason =
-  | "missing_mask"
-  | "hidden_by_cutoff"
-  | "missing_input"
-  | "undefined_base"
-  | "missing_forecast_base"
-  | "missing_peer_shock"
-  | "missing_fx_quote";
-/**
- * Warning emitted during evaluation.
- */
-export type EvalWarning =
-  | {
-      division_by_zero: {
-        /**
-         * Identifier of the node that triggered the warning.
-         */
-        node_id: string;
-        /**
-         * Period in which the warning occurred.
-         */
-        period: string;
-        [k: string]: unknown;
-      };
-    }
-  | {
-      non_finite_value: {
-        /**
-         * Identifier of the node that produced the non-finite value.
-         */
-        node_id: string;
-        /**
-         * Period in which the warning occurred.
-         */
-        period: string;
-        /**
-         * The actual non-finite value, encoded as `"nan"`, `"inf"`, or `"-inf"`.
-         */
-        value: _common.NonFiniteF64Wire;
-        [k: string]: unknown;
-      };
-    }
-  | {
-      capital_structure: {
-        /**
-         * Period in which the warning was raised.
-         */
-        period: string;
-        /**
-         * Typed reason and associated diagnostic values.
-         */
-        warning: CapitalStructureWarning;
-        [k: string]: unknown;
-      };
-    }
-  | {
-      forecast_clipped: {
-        /**
-         * Identifier of the forecast node.
-         */
-        node_id: string;
-        /**
-         * Period whose published level was clipped.
-         */
-        period: string;
-        /**
-         * Level published after the bound, in the node's units.
-         */
-        published: number;
-        /**
-         * Level the forecast generated, in the node's units.
-         */
-        raw: number;
-        [k: string]: unknown;
-      };
-    }
-  | {
-      gapped_sample: {
-        /**
-         * Name of the statistic.
-         */
-        function: string;
-        /**
-         * Identifier of the node whose statistic has gaps.
-         */
-        node_id: string;
-        /**
-         * Observations that had a value.
-         */
-        observations: number;
-        /**
-         * Period the statistic was computed for.
-         */
-        period: string;
-        /**
-         * Plan slots from the model start through the period.
-         */
-        slots: number;
-        [k: string]: unknown;
-      };
-    };
-/**
- * How one node's values combine over the source periods of a target period.
- */
-export type RollupMethod = "sum" | "period_end" | "formula";
 /**
  * Kind of a [`MappingFinding`].
  */
@@ -754,14 +384,14 @@ export type ModelEdit =
       /**
        * Complete node to add under its own `node_id`.
        */
-      node: NodeSpec;
+      node: _common.NodeSpec;
     }
   | {
       edit: "replace_node";
       /**
        * Complete replacement, stored in the original node's position.
        */
-      node: NodeSpec;
+      node: _common.NodeSpec;
     }
   | {
       edit: "remove_node";
@@ -877,52 +507,6 @@ export type SourceCell = number | string;
 export type Statement = "income" | "balance" | "cash_flow" | "debt_service";
 
 /**
- * Specification for a single adjustment (add-back or deduction).
- */
-export interface Adjustment {
-  /**
-   * Optional cap on the adjustment amount
-   */
-  cap?: AdjustmentCap | null;
-  /**
-   * Category for grouping (optional)
-   */
-  category?: string | null;
-  /**
-   * Unique identifier for this adjustment
-   */
-  id: string;
-  /**
-   * Human-readable name (e.g., "Synergies", "Management Fees")
-   */
-  name: string;
-  /**
-   * How the adjustment value is calculated
-   */
-  value: AdjustmentValue;
-}
-/**
- * Shared aggregate cap across a group of adjustments.
- */
-export interface AdjustmentBasketCap {
-  /**
-   * Aggregate limit on the summed magnitudes of member adjustments.
-   */
-  cap: AdjustmentCap;
-  /**
-   * Unique identifier for the shared basket.
-   */
-  id: string;
-  /**
-   * Human-readable label shown in the normalization bridge.
-   */
-  name: string;
-  /**
-   * Which adjustments share this basket's cap headroom.
-   */
-  selector: BasketSelector;
-}
-/**
  * One row of a normalization bridge.
  */
 export interface AppliedAdjustment {
@@ -1002,1312 +586,6 @@ export interface AppliedBasketCap {
   raw_total: _common.AmountOrScalar;
 }
 /**
- * Aggregated cashflows from capital structure instruments by period.
- *
- * Instances of this type are produced by the evaluator and exposed to the DSL
- * via the `cs.*` namespace. It keeps both per-instrument details and totals so
- * that downstream consumers can drill down or report aggregates.
- *
- * Monetary fields are stored as [`Money`] to preserve currency identity. The
- * component accessor returns raw `f64` amounts in the instrument's native
- * currency or the reporting currency for totals. Callers that need currency
- * metadata should inspect the underlying maps directly.
- */
-export interface CapitalStructureCashflows {
-  /**
-   * Cash the waterfall had to allocate in each period: the value of
-   * `WaterfallSpec.available_cash_node`, floored at zero (a negative pool
-   * is reported as a `NegativeAvailableCashFloored` warning), in the
-   * waterfall's currency.
-   *
-   * Only populated for periods in which a waterfall ran; empty for models
-   * without a waterfall and for JSON written before this field existed.
-   * Reconciles the period's uses:
-   * `fees + cash interest + principal + prepayment premium + reserve funding +
-   * equity_distribution + retained_cash == available_cash`.
-   */
-  available_cash?: {
-    [k: string]: _common.Money;
-  };
-  /**
-   * Map of instrument_id → (period_id → cashflow_type → amount)
-   */
-  by_instrument: {
-    [k: string]: {
-      [k: string]: CashflowBreakdown;
-    };
-  };
-  /**
-   * Why a period has no consolidated `totals`, when consolidation was
-   * requested and could not be completed (for example a missing FX quote).
-   * Per-instrument and native-currency values of the period are
-   * unaffected.
-   */
-  consolidation_unavailable?: {
-    [k: string]: string;
-  };
-  /**
-   * Covenant breach snapshots recorded at the close of each evaluated period
-   * when `CapitalStructureSpec::covenants` is configured.
-   */
-  covenant_breaches?: {
-    [k: string]: _common.CovenantBreach[];
-  };
-  /**
-   * Distress cash by period: recoveries, accrual paid on default and
-   * protection payments, each with its instrument, native currency and
-   * actual payment date, in schedule order.
-   *
-   * These amounts are outside scheduled debt service: they are no
-   * interest, principal or fee amount and no waterfall claim, and they
-   * change no principal. Their signed sum per instrument and period is the
-   * breakdown's `distress_cash`, which the native-currency and reporting
-   * totals carry. Only periods with a distress row have an entry.
-   */
-  distress_cash?: {
-    [k: string]: DistressCashflow[];
-  };
-  /**
-   * Residual cash distributed to equity per period: the cash left after
-   * fees, interest and principal when `Equity` is the waterfall's terminal
-   * priority, and zero when it is not.
-   *
-   * Only populated for periods in which a waterfall ran. With the
-   * per-period allocations,
-   * `fees + cash interest + principal + prepayment premium + reserve funding +
-   * equity + retained == available cash` exactly.
-   */
-  equity_distribution?: {
-    [k: string]: _common.Money;
-  };
-  /**
-   * Every FX conversion applied to form the consolidated `totals`, by
-   * period: the currency pair, the rate, the date it was read on and how
-   * it was obtained. Empty when every instrument is in the reporting
-   * currency.
-   */
-  fx_conversions?: {
-    [k: string]: _common.FxConversionRecord[];
-  };
-  /**
-   * What each configured prepayment requested, paid and left unpaid in
-   * each period, in the waterfall's priority order.
-   *
-   * Only populated for periods in which a waterfall with a prepayment
-   * priority ran. An unpaid amount is not carried forward: a prepayment
-   * request is not a dated contractual obligation.
-   */
-  prepayments?: {
-    [k: string]: PrepaymentOutcome[];
-  };
-  /**
-   * Loan pricing changes decided at the close of each period: pricing-grid
-   * tiers, default interest and covenant rate increases. Each takes effect
-   * on its own later date. Only periods with a change have an entry.
-   */
-  pricing_changes?: {
-    [k: string]: LoanPricingChange[];
-  };
-  /**
-   * What became of each refinancing, in the period that contains its date.
-   */
-  refinancings?: {
-    [k: string]: RefinancingOutcome[];
-  };
-  /**
-   * Reporting currency used for `totals` (if populated)
-   */
-  reporting_currency?: _common.Currency | null;
-  /**
-   * Closing reserve account balances by reserve id and period (for example
-   * `"dsra"`). Populated only when `WaterfallSpec::reserves` is non-empty.
-   */
-  reserve_balances?: {
-    [k: string]: {
-      [k: string]: _common.Money;
-    };
-  };
-  /**
-   * Total cash deposited into reserve accounts (replenishment plus trapped
-   * cash retained in reserves) in each period, in the waterfall currency.
-   */
-  reserve_funding?: {
-    [k: string]: _common.Money;
-  };
-  /**
-   * Total cash released from reserve accounts (debt-service draws plus
-   * excess releases) in each period, in the waterfall currency.
-   */
-  reserve_release?: {
-    [k: string]: _common.Money;
-  };
-  /**
-   * Residual cash the company retains per period: the cash left after the
-   * payment stack when `Equity` is not a priority, and zero when it is.
-   *
-   * Only populated for periods in which a waterfall ran.
-   */
-  retained_cash?: {
-    [k: string]: _common.Money;
-  };
-  /**
-   * Total dynamic revolving-credit liquidity draws funded by the waterfall
-   * in each period, in the waterfall currency.
-   *
-   * Populated only for periods in which a waterfall with
-   * `revolver_liquidity` ran; zero when no draw was needed.
-   */
-  revolver_draws?: {
-    [k: string]: _common.Money;
-  };
-  /**
-   * Total cashflows across all instruments in the reporting currency (if available)
-   */
-  totals?: {
-    [k: string]: CashflowBreakdown;
-  };
-  /**
-   * Totals bucketed by native instrument currency
-   */
-  totals_by_currency?: {
-    [k: string]: {
-      [k: string]: CashflowBreakdown;
-    };
-  };
-}
-/**
- * Breakdown of cashflows by type for a single period.
- *
- * Outflow-like fields such as interest, fees, and principal payments are
- * stored as positive amounts representing debt service paid or accrued during
- * the period.
- *
- * Interest expense is split into cash and PIK components for visibility
- * into non-cash interest accrual. Use `interest_expense_total()` for the
- * combined value. All monetary fields use the Money type for currency safety.
- *
- * Interest *expense* and interest *income* are tracked separately rather than
- * as one signed field: a two-leg instrument (an interest-rate swap) can net to
- * a receipt in a period — a pay-fixed hedge is in the money whenever the
- * floating leg exceeds the fixed leg — and a receipt is not debt service. The
- * waterfall allocates cash against expense claims, so folding a receipt into
- * `interest_expense_cash` as a negative claim would corrupt pro-rata
- * allocation. See [`Self::net_interest_expense_cash`] for the combined view.
- */
-export interface CashflowBreakdown {
-  /**
-   * Contractual cash interest earned through the period close and due
-   * after it (liability), from the instrument's own earning terms. Interest
-   * already due and unpaid is `interest_arrears`, not part of this amount.
-   * Hedge-leg accrual valuation is outside the debt-service contract and is zero.
-   */
-  accrued_interest: _common.Money;
-  /**
-   * Revolving-credit facility commitment in force at the period close
-   * (`0` before issue or on/after maturity). `Some` on evaluator-produced
-   * breakdowns of a revolving credit facility.
-   */
-  commitment?: _common.Money | null;
-  /**
-   * Outstanding debt balance at period end
-   */
-  debt_balance: _common.Money;
-  /**
-   * Signed distress cash that settled in the period: recoveries, accrual
-   * paid on default and protection payments, in the company's cash
-   * perspective (a receipt positive, a payment negative). It is outside
-   * scheduled debt service: it is no interest, principal or fee amount,
-   * no waterfall claim, and changes no principal. The dated rows are in
-   * [`CapitalStructureCashflows::distress_cash`]. `Some` on
-   * evaluator-produced breakdowns.
-   */
-  distress_cash?: _common.Money | null;
-  /**
-   * Fee cash the company received in the period: a rebate of a fee it
-   * paid. A receipt, reported apart from `fees` and never a waterfall
-   * claim. Positive amount in the breakdown's currency; `Some` on
-   * evaluator-produced breakdowns.
-   */
-  fee_rebates?: _common.Money | null;
-  /**
-   * Fees (commitment fees, etc.)
-   */
-  fees: _common.Money;
-  /**
-   * Principal established by funding that took effect in the period:
-   * draws and issuance at their explicit principal effect, whatever cash
-   * was received. `Some` on evaluator-produced breakdowns of a borrowing.
-   */
-  funding_principal?: _common.Money | null;
-  /**
-   * Signed company cash of the funding rows that settled in the period:
-   * positive for proceeds received (net of any discount), negative for
-   * cash paid. It is the cash, not the principal it establishes. `Some`
-   * on evaluator-produced breakdowns of a borrowing.
-   */
-  funding_proceeds?: _common.Money | null;
-  /**
-   * Cash interest already due and still unpaid at the period close:
-   * overdue arrears carried as a claim into the next period. It is separate
-   * from `accrued_interest`, which is interest earned but not yet due.
-   * Positive amount in the breakdown's currency. Always `Some` on
-   * breakdowns produced by the evaluator or the waterfall; `None` on
-   * hand-built breakdowns.
-   */
-  interest_arrears?: _common.Money | null;
-  /**
-   * Cash interest payments (coupons, floating resets)
-   */
-  interest_expense_cash: _common.Money;
-  /**
-   * PIK (payment-in-kind) interest accrued but not paid in cash
-   */
-  interest_expense_pik: _common.Money;
-  /**
-   * Net cash interest **received** during the period.
-   *
-   * Includes net hedge receipts and receipts from negative-rate debt coupons.
-   * Stored as a positive amount, like the
-   * outflow-oriented fields, and reported through the `cs.interest_income`
-   * namespace.
-   *
-   * `None` means that no income leg applies. Read it via
-   * [`Self::interest_income_cash_or_zero`] when a currency-preserving zero
-   * is more convenient than an optional value.
-   */
-  interest_income_cash?: _common.Money | null;
-  /**
-   * Letters of credit outstanding at the period close on a revolving
-   * credit facility. `Some` on evaluator-produced breakdowns of a
-   * revolving credit facility.
-   */
-  lc_outstanding?: _common.Money | null;
-  /**
-   * Part of `principal_payment` paid at the waterfall's
-   * `MandatoryPrepayment` priority (`WaterfallSpec.mandatory_prepayment`).
-   * Zero when no waterfall ran. Same sign, currency and absence rule as
-   * [`Self::scheduled_principal`].
-   */
-  mandatory_prepayment?: _common.Money | null;
-  /**
-   * Original issue discount and upfront fees amortized in the period, a
-   * non-cash financing cost apart from `interest_expense_cash` and
-   * `interest_expense_pik`. Term loans follow the effective-interest method;
-   * a revolver spreads its upfront fee evenly over the commitment. Outside
-   * the waterfall. `Some` on evaluator-produced breakdowns of a term loan or
-   * revolver.
-   */
-  oid_amortization?: _common.Money | null;
-  /**
-   * Unamortized discount and upfront fees written off in the period because
-   * a term loan was prepaid or either facility ended early. Non-cash. A part
-   * prepayment writes off the share of principal it repaid. With
-   * `prepayment_premium` it is the loss on extinguishment. `Some` as for
-   * `oid_amortization`.
-   */
-  oid_write_off?: _common.Money | null;
-  /**
-   * Outstanding debt balance at period start, before this period's draws,
-   * repayments and PIK capitalization. Positive amount in the breakdown's
-   * currency. On `totals` it is the sum across instruments.
-   *
-   * Always `Some` on breakdowns produced by the evaluator. `None` on
-   * hand-built breakdowns and on JSON written before this field existed.
-   */
-  opening_balance?: _common.Money | null;
-  /**
-   * Call premium paid in cash with the period's prepayments, above the
-   * principal they repaid. It is part of neither `principal_payment` nor
-   * interest expense. Zero when no premium was owed, and negative when a
-   * refinancing called the debt below par. Same currency and absence rule as
-   * [`Self::scheduled_principal`].
-   */
-  prepayment_premium?: _common.Money | null;
-  /**
-   * Face already paid for whose reduction takes effect after the period
-   * close. It is still part of `debt_balance` and is reserved from further
-   * prepayment until then. Positive amount in the breakdown's currency;
-   * `Some` on evaluator-produced breakdowns.
-   */
-  principal_advance_reserve?: _common.Money | null;
-  /**
-   * Scheduled principal cash due and still unpaid at the period close,
-   * carried as a claim into the next period. It is a cash obligation
-   * separate from `debt_balance`, which follows the contract's effective
-   * dates whether or not the cash was paid. Positive amount in the
-   * breakdown's currency; `Some` on evaluator-produced breakdowns.
-   */
-  principal_arrears?: _common.Money | null;
-  /**
-   * Principal repayments (amortization, maturity)
-   */
-  principal_payment: _common.Money;
-  /**
-   * Scheduled principal cash whose face reduction is already effective
-   * and whose payment falls due after the period close: owed, not yet
-   * due. `debt_balance` is already net of that face. Positive amount in
-   * the breakdown's currency; `Some` on evaluator-produced breakdowns.
-   */
-  principal_pending?: _common.Money | null;
-  /**
-   * Principal cash the company received back in the period: a refund of a
-   * repayment. A receipt, reported apart from `principal_payment`; the
-   * balance moves only through the row's explicit principal effect.
-   * Positive amount in the breakdown's currency; `Some` on
-   * evaluator-produced breakdowns.
-   */
-  repayment_refunds?: _common.Money | null;
-  /**
-   * Dynamic liquidity draw funded by the waterfall on a revolving credit
-   * facility in this period (`0` when no dynamic draw occurred). `Some` on
-   * evaluator-produced breakdowns of a revolving credit facility.
-   */
-  revolver_draw?: _common.Money | null;
-  /**
-   * Scheduled cash interest that fell due in the period under the
-   * borrowing's contractual schedule, recognized once on its due date
-   * whether or not it was paid. It excludes PIK, fees, arrears settled
-   * from an earlier period and hedge flows. Positive amount in the
-   * breakdown's currency. `Some` on evaluator-produced breakdowns of a
-   * borrowing; `None` for a hedge and on hand-built breakdowns.
-   */
-  scheduled_cash_interest_due?: _common.Money | null;
-  /**
-   * Part of `principal_payment` paid against the instrument's own
-   * contractual schedule: amortization, maturity redemption,
-   * schedule-embedded prepayments and revolver repayments, including
-   * scheduled principal carried in arrears from an earlier period. Under a
-   * waterfall this is the cash allocated at the `Amortization` priority.
-   * Positive amount in the breakdown's currency.
-   *
-   * The four principal components
-   * (`scheduled_principal`, `mandatory_prepayment`, `sweep_prepayment`,
-   * `voluntary_prepayment`) sum to `principal_payment`. Always `Some` on
-   * breakdowns produced by the evaluator or the waterfall; `None` on
-   * hand-built breakdowns and on JSON written before this field existed.
-   */
-  scheduled_principal?: _common.Money | null;
-  /**
-   * Scheduled principal that fell due in the period under the borrowing's
-   * contractual schedule (amortization and maturity), recognized once on
-   * its due date whether or not it was paid. It excludes prepayments,
-   * sweeps, arrears settled from an earlier period and advance payments.
-   * Same sign, currency and absence rule as
-   * [`Self::scheduled_cash_interest_due`].
-   */
-  scheduled_principal_due?: _common.Money | null;
-  /**
-   * Part of `principal_payment` paid by the excess-cash-flow sweep at the
-   * waterfall's `Sweep` priority. Zero when no waterfall ran. Same sign,
-   * currency and absence rule as [`Self::scheduled_principal`].
-   */
-  sweep_prepayment?: _common.Money | null;
-  /**
-   * Discount and upfront fees not yet amortized or written off at the period
-   * close: the amount by which the carrying value of the debt is below
-   * `debt_balance`. `Some` as for `oid_amortization`.
-   */
-  unamortized_oid?: _common.Money | null;
-  /**
-   * Undrawn borrowing capacity at the period close:
-   * `max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on
-   * evaluator-produced breakdowns of a revolving credit facility.
-   */
-  undrawn_capacity?: _common.Money | null;
-  /**
-   * Part of `principal_payment` paid at the waterfall's
-   * `VoluntaryPrepayment` priority (`WaterfallSpec.voluntary_prepayment`).
-   * Zero when no waterfall ran. Same sign, currency and absence rule as
-   * [`Self::scheduled_principal`].
-   */
-  voluntary_prepayment?: _common.Money | null;
-}
-/**
- * One distress cash amount of a capital-structure instrument.
- *
- * Distress cash is a recovery, an accrual paid on default or a protection
- * payment. It is reported separately from scheduled debt service.
- */
-export interface DistressCashflow {
-  /**
-   * Signed cash in the company's perspective and the instrument's native
-   * currency: a receipt is positive and a payment is negative.
-   */
-  amount: _common.Money;
-  /**
-   * Capital-structure identifier of the instrument.
-   */
-  instrument_id: string;
-  /**
-   * The cashflow kind: `recovery`, `accrued_on_default` or
-   * `protection_payment`.
-   */
-  kind: _common.CFKind;
-  /**
-   * Actual payment date of the cash.
-   */
-  payment_date: _common.DateWire;
-}
-/**
- * What one prepayment priority requested and paid in a period.
- */
-export interface PrepaymentOutcome {
-  /**
-   * The part of `unpaid` carried as arrears into the next period: all of
-   * it for a sweep with a dated payment obligation, zero otherwise (an
-   * unpaid amount without one is reported, not carried).
-   */
-  carried: _common.Money;
-  /**
-   * The prepayment priority: mandatory prepayment, voluntary prepayment
-   * or sweep.
-   */
-  kind: PaymentPriority;
-  /**
-   * Elected loans with principal outstanding that were skipped because their
-   * call schedule has no provision in force on the payment date.
-   */
-  not_callable?: string[];
-  /**
-   * Principal repaid: the request limited by the eligible principal net of
-   * reserves and by the cash the earlier priorities left, which must also
-   * pay `premium`.
-   */
-  paid: _common.Money;
-  /**
-   * Call premium paid in cash on top of `paid`, each loan's rounded to the
-   * currency's minor unit. Zero for a prepayment at par.
-   */
-  premium: _common.Money;
-  /**
-   * Principal the priority requested: the mandatory or voluntary amount, or
-   * the sweep fraction of positive excess cash flow.
-   */
-  requested: _common.Money;
-  /**
-   * `requested - paid`.
-   */
-  unpaid: _common.Money;
-}
-/**
- * Pricing one source sets on a facility from a date, until its next change.
- *
- * The amounts of different sources add up.
- */
-export interface LoanPricingChange {
-  /**
-   * Commitment fee this source adds to a revolver's own, in basis points.
-   */
-  commitment_fee_delta_bp: _common.DecimalWire;
-  /**
-   * First day of the new pricing.
-   */
-  effective_date: _common.DateWire;
-  /**
-   * Capital-structure identifier of the facility.
-   */
-  instrument_id: string;
-  /**
-   * Margin this source adds to the loan's own, in basis points. Zero once the
-   * source no longer applies.
-   */
-  margin_delta_bp: _common.DecimalWire;
-  /**
-   * What moved the pricing.
-   */
-  source: LoanPricingSource;
-}
-/**
- * What became of one refinancing on its date.
- *
- * The amounts are zero unless the status says that the replacement was issued.
- */
-export interface RefinancingOutcome {
-  /**
-   * Refinancing date: the replacement's issue date.
-   */
-  date: _common.DateWire;
-  /**
-   * Upfront fees of the replacement, paid from the proceeds.
-   */
-  fees: _common.Money;
-  /**
-   * Gate metric at the previous close, when there is a gate and a value.
-   */
-  gate_value?: number | null;
-  /**
-   * Principal of the replacement.
-   */
-  issued: _common.Money;
-  /**
-   * Proceeds left for the company: the new money, and any part of a cent by
-   * which the issue was rounded up.
-   */
-  new_money: _common.Money;
-  /**
-   * Call premium paid from the proceeds, negative for a call below par.
-   */
-  premium: _common.Money;
-  /**
-   * Principal of the retired debt paid from the proceeds.
-   */
-  principal_repaid: _common.Money;
-  /**
-   * Cash raised, after the replacement's discount and before its upfront fees.
-   */
-  proceeds: _common.Money;
-  /**
-   * Id of the replacement.
-   */
-  replacement: string;
-  /**
-   * Id of the retired debt.
-   */
-  retires: string;
-  /**
-   * Whether it happened.
-   */
-  status: RefinancingStatus;
-  /**
-   * Principal due on the date that the proceeds did not cover. It stays an
-   * ordinary claim on the company's cash.
-   */
-  uncovered: _common.Money;
-}
-/**
- * Closed-loop maintenance covenant package attached to a [`CapitalStructureSpec`](crate::types::CapitalStructureSpec).
- *
- * Each period is evaluated in two DAG-safe passes (pre-waterfall, waterfall,
- * post-waterfall); after Pass 2 completes and all statement and `cs.*` metrics
- * are final, the engine evaluates maintenance covenants at period close.
- * Uncured breaches past their cure deadline apply their contractual
- * consequences starting in the next period without creating
- * any same-period circularity.
- */
-export interface CapitalStructureCovenantsSpec {
-  /**
-   * Explicit statement node bindings for every metric, denominator, and
-   * springing condition referenced by `specs`.
-   */
-  bindings: {
-    [k: string]: _common.CovenantObservationBinding;
-  };
-  /**
-   * Agreement-specified policy governing competing breach consequences.
-   */
-  conflict_policy: _common.ConsequenceConflictPolicy;
-  /**
-   * Eligible facilities (term loans and/or revolvers) that receive
-   * instrument-level consequences (`RateIncrease`, `DrawStop`,
-   * `AccelerateMaturity`, `Default`).
-   */
-  consequence_targets: FacilitySelection;
-  /**
-   * Whether uncured breaches automatically enforce their consequences on
-   * subsequent periods. Defaults to `true`.
-   */
-  enforce_consequences?: boolean;
-  /**
-   * Financial and operational covenant specifications tested each period.
-   */
-  specs: _common.CovenantSpec[];
-  /**
-   * Optional lender waivers and threshold amendments.
-   */
-  waivers?: _common.CovenantWaiver[];
-}
-/**
- * Capital structure specification.
- */
-export interface CapitalStructureSpec {
-  /**
-   * Optional closed-loop maintenance covenant package evaluated at period close
-   */
-  covenants?: CapitalStructureCovenantsSpec | null;
-  /**
-   * Debt instruments (bonds, loans, swaps)
-   */
-  debt_instruments?: DebtInstrumentSpec[];
-  /**
-   * Optional extra margin while a facility is in default.
-   */
-  default_rate?: DefaultRateSpec | null;
-  /**
-   * Optional FX conversion policy override.
-   *
-   * Required to consolidate instruments of more than one currency: there
-   * is no default. `period_end` converts each period's native-currency
-   * totals on the inclusive period-close date.
-   */
-  fx_policy?: CapitalFxPolicy | null;
-  /**
-   * Additional metadata
-   */
-  meta?: {
-    [k: string]: unknown;
-  };
-  /**
-   * Margin grids that reprice loans on a metric of the borrower, read at each
-   * period close. A facility can be in one grid only.
-   */
-  pricing_grids?: PricingGridSpec[];
-  /**
-   * New debt that retires old debt on a date. The replacement is one of
-   * `debt_instruments` and is issued only if its refinancing goes ahead.
-   */
-  refinancings?: RefinancingSpec[];
-  /**
-   * Optional reporting currency override for capital structure totals
-   */
-  reporting_currency?: _common.Currency | null;
-  /**
-   * Optional waterfall specification for dynamic cash flow allocation
-   */
-  waterfall?: WaterfallSpec | null;
-}
-/**
- * Debt instrument specification.
- *
- * An identifier paired with a supported financial-statement instrument.
- */
-export interface DebtInstrumentSpec {
-  /**
-   * Instrument identifier (key within the capital structure).
-   */
-  id: string;
-  /**
-   * Tagged instrument payload: `{"type": "...", "spec": {...}}`.
-   */
-  spec: FinancialStatementInstrument;
-}
-/**
- * Extra margin while a facility is in default.
- *
- * A facility is in default at a period close when the waterfall leaves fees,
- * interest or principal of its own due and unpaid, or, if elected, when an
- * uncured covenant breach has the `default` consequence. The margin applies to
- * the whole principal from the next day and ends the day after a close at which
- * the default is cured. On a term loan each change waits for the next interest
- * period. It adds to a pricing grid and to a covenant's rate increase.
- */
-export interface DefaultRateSpec {
-  /**
-   * Term loans and deterministic revolvers that charge default interest.
-   */
-  facilities: FacilitySelection;
-  /**
-   * Extra margin in basis points, positive (`200` is 2%).
-   */
-  margin_step_bp: _common.DecimalWire;
-  /**
-   * Whether an uncured breach with the `default` consequence also charges it.
-   * Needs covenants that enforce their consequences on the facility.
-   */
-  on_covenant_default?: boolean;
-}
-/**
- * Margin and commitment fee that follow a metric of the borrower, such as its
- * leverage.
- *
- * The metric is read at each period close. The first tier with
- * `metric <= max_threshold` applies, so a metric exactly on a threshold gets
- * that threshold's tier. The new pricing starts with the first interest period
- * that begins after the close and at least `delivery_days` after it, and holds
- * until a later close selects another tier.
- *
- * A tier takes effect only on a date in the forecast. Interest of actual periods
- * follows the loan's own terms.
- */
-export interface PricingGridSpec {
-  /**
-   * Calendar days from the last day of the period until the borrower delivers its
-   * compliance certificate. The new tier cannot start earlier.
-   */
-  delivery_days?: number;
-  /**
-   * Term loans and deterministic revolvers the grid prices. A facility can be
-   * in one grid only.
-   */
-  facilities: FacilitySelection;
-  /**
-   * Node or formula, in the units of the thresholds (for example `4.2` for 4.2x
-   * leverage). It may read this period's `cs.*` amounts. A ratio written with
-   * `ratio(...)` has no value for a non-positive denominator; one written with
-   * `/` turns negative and selects the lowest tier.
-   */
-  metric: string;
-  /**
-   * What to do when the metric has no value at a close.
-   */
-  missing_metric?: MissingMetric;
-  /**
-   * Tiers in ascending order of `max_threshold`. The last tier has no
-   * threshold and takes every higher value.
-   *
-   * @minItems 1
-   */
-  tiers: [PricingTier, ...PricingTier[]];
-}
-/**
- * One tier of a [`PricingGridSpec`].
- */
-export interface PricingTier {
-  /**
-   * Change to a revolver's commitment fee on undrawn amounts, in basis points
-   * per annum. The resulting fee is floored at zero. Term loans ignore it.
-   */
-  commitment_fee_delta_bp?: _common.DecimalWire;
-  /**
-   * Change to the margin the loan states, in basis points (`-25` is 0.25% less).
-   * It is measured against the loan's own margin, not the previous tier.
-   */
-  margin_delta_bp: _common.DecimalWire;
-  /**
-   * Highest metric value of the tier, inclusive. `None` on the last tier only.
-   */
-  max_threshold?: number | null;
-}
-/**
- * New debt that retires one old debt in full, if the borrower qualifies.
- *
- * The replacement is an ordinary debt instrument of the capital structure,
- * written in full. Its issue date is the refinancing date and its principal is a
- * maximum: the engine issues only what is needed, and nothing before that date or
- * when the refinancing does not happen.
- *
- * On the retired debt's maturity the replacement pays the final principal. On an
- * earlier date the retired debt ends there: its remaining principal, its call
- * premium and the interest earned so far fall due. The replacement pays the
- * principal and the premium, and the company pays the interest from its own cash.
- */
-export interface RefinancingSpec {
-  /**
-   * Test the borrower must pass. Without one the refinancing always goes ahead.
-   */
-  gate?: RefinancingGate | null;
-  /**
-   * Cash to raise on top of the refinancing, in the replacement's currency. It
-   * joins the period's cash pool.
-   */
-  new_money?: _common.Money | null;
-  /**
-   * Id of the new debt: a bond, or a term loan funded in one draw. It is in the
-   * currency of the retired debt.
-   */
-  replacement: string;
-  /**
-   * Id of the debt to repay: a term loan, a bond or a deterministic revolver.
-   */
-  retires: string;
-}
-/**
- * The test a borrower must pass to refinance.
- */
-export interface RefinancingGate {
-  /**
-   * Limit in the units of `metric`.
-   */
-  limit: RefinancingLimit;
-  /**
-   * Node or formula read at the close of the period before the refinancing. It
-   * may read that period's `cs.*` amounts.
-   */
-  metric: string;
-}
-/**
- * Waterfall specification for dynamic cash flow allocation.
- *
- * Defines the priority of payments and sweep mechanics for capital structure.
- *
- * Payment priorities and optional sweep / PIK controls model common leveraged
- * finance behavior where scheduled debt service, excess cash flow sweeps, and
- * equity leakage compete for the same cash pool.
- *
- * # Limitations
- *
- * - **Payment classes.** When `payment_classes` is empty, allocation within a
- *   category is single-class pro-rata (today's behavior). When classes are
- *   set, each category walks unique ranks and allocates pro-rata inside a
- *   class before the next class sees remaining cash.
- * - **Original issue discount (OID) accretion is not modeled.** A prepayment
- *   is made at par or at the loan's call price, as [`PrepaymentPrice`] elects.
- */
-export interface WaterfallSpec {
-  /**
-   * Formula or node reference for the cash available to allocate.
-   *
-   * This is the cash pool **before debt service**: cash before the fees,
-   * interest, amortization and prepayments this waterfall allocates. Point
-   * it at a standalone cash or free-cash-flow node (`cash`,
-   * `cash_available`, `free_cash_flow`). It may not depend on any
-   * same-period `cs` component, directly or through the formulas and masks
-   * of the nodes it names: every such component is an output of this
-   * waterfall. A prior period read with `lag(...)` is allowed.
-   *
-   * A negative pool is a funding shortfall: it is reported and nothing is
-   * allocated. The cash left after the payment stack is an equity
-   * distribution when `Equity` is the terminal priority and retained cash
-   * when `Equity` is absent.
-   */
-  available_cash_node: string;
-  /**
-   * Optional boolean gate controlling whether residual cash may be
-   * distributed to equity. Requires `Equity` in `priority_of_payments`.
-   */
-  distribution_gate?: DistributionGateSpec | null;
-  /**
-   * Excess Cash Flow (ECF) sweep specification.
-   * This specification and the `Sweep` payment priority must be supplied together.
-   */
-  ecf_sweep?: EcfSweepSpec | null;
-  /**
-   * The mandatory prepayment: its amount, eligible facilities and price.
-   *
-   * Supplied together with `MandatoryPrepayment` in
-   * `priority_of_payments`: neither is valid without the other.
-   */
-  mandatory_prepayment?: PrepaymentSpec | null;
-  /**
-   * Optional minimum cash reserve held before prepayments, sweeps, and
-   * equity distributions: a node ID or inline formula in the waterfall
-   * currency. Must be finite and non-negative and may not depend on a
-   * same-period `cs` component.
-   */
-  minimum_cash_node?: string | null;
-  /**
-   * Payment classes for intra-category seniority (e.g. 1L then 2L).
-   *
-   * Empty means one implicit class: today's single-class pro-rata. When
-   * non-empty, every contractual instrument must appear in exactly one
-   * class, ranks and ids must be unique, and allocation walks rank order.
-   */
-  payment_classes?: PaymentClassSpec[];
-  /**
-   * PIK toggle specification for switching between cash and PIK interest
-   */
-  pik_toggle?: PikToggleSpec | null;
-  /**
-   * Priority order of payments (default: Fees > Interest > Amortization > Equity).
-   * Include each prepayment priority explicitly alongside its sizing configuration.
-   */
-  priority_of_payments?: PaymentPriority[];
-  /**
-   * Event-driven mandatory proceeds sweeps (asset sales, debt/equity
-   * issuance, insurance/condemnation recoveries, extraordinary receipts)
-   * executed at [`PaymentPriority::MandatoryPrepayment`] alongside (or
-   * instead of) [`mandatory_prepayment`](Self::mandatory_prepayment).
-   */
-  proceeds_sweeps?: StatementProceedsSweepSpec[];
-  /**
-   * Reserve accounts (e.g. DSRA, cash-trap accounts) funded, drawn, or
-   * released at the `Reserve` priority rung.
-   *
-   * Supplied together with `PaymentPriority::Reserve` in
-   * `priority_of_payments`: neither is valid without the other.
-   */
-  reserves?: ReserveSpec[];
-  /**
-   * Optional dynamic revolving-credit liquidity plug that auto-draws to
-   * cover cash shortfalls / minimum-cash deficits and auto-repays drawn
-   * revolvers from excess cash above `minimum_cash_node`.
-   */
-  revolver_liquidity?: RevolverLiquiditySpec | null;
-  /**
-   * The voluntary prepayment: its amount, eligible facilities and price.
-   *
-   * Supplied together with `VoluntaryPrepayment` in
-   * `priority_of_payments`: neither is valid without the other.
-   */
-  voluntary_prepayment?: PrepaymentSpec | null;
-}
-/**
- * Conditional gate controlling whether residual cash may be distributed to equity.
- *
- * In each period with residual cash after the payment stack, `condition` is
- * evaluated as a strict Boolean expression (truthiness is never inferred).
- * When `true`, residual cash flows to `Equity`; when `false`, distributions
- * are blocked and residual cash is either swept to `trap_sweep_facilities`
- * (if set) or retained on the balance sheet in `retained_cash`.
- */
-export interface DistributionGateSpec {
-  /**
-   * Strict Boolean DSL expression (e.g., `"lag(dscr, 1) >= 1.25"`).
-   * May not depend on a same-period `cs` component.
-   */
-  condition: string;
-  /**
-   * Optional facilities to sweep trapped cash into when the gate is closed.
-   * When `None`, trapped cash stays in `retained_cash`.
-   */
-  trap_sweep_facilities?: FacilitySelection | null;
-  /**
-   * What a loan repaid from blocked cash costs. The premium comes out of the
-   * blocked cash. Required when an elected term loan has a call schedule and
-   * invalid without `trap_sweep_facilities`.
-   */
-  trap_sweep_price?: PrepaymentPrice | null;
-}
-/**
- * Excess Cash Flow (ECF) sweep specification.
- *
- * The agreement's formula is elected in full: a cash measure, each
- * deduction and each credit. Nothing is deducted automatically.
- *
- * ```text
- * ECF     = cash_measure - Σ deductions + Σ credits
- * request = sweep_fraction × ECF   when ECF is positive, otherwise zero
- * ```
- *
- * The request is principal, paid from the cash the earlier priorities left, up
- * to the eligible principal net of reserves. `price` elects whether a call
- * premium is paid on top. It is sized, paid and applied
- * to principal in the same reporting period.
- *
- * # References
- *
- * - Fixed-income and leverage context: `docs/REFERENCES.md#tuckman-serrat-fixed-income`
- */
-export interface EcfSweepSpec {
-  /**
-   * Formula or node for the agreement's cash measure before deductions
-   * (for example `ebitda`), in the waterfall currency. Signed and finite.
-   * It may not depend on a same-period `cs` component.
-   */
-  cash_measure: string;
-  /**
-   * Amounts added to the cash measure, each elected explicitly.
-   */
-  credits?: EcfTerm[];
-  /**
-   * Amounts subtracted from the cash measure, each elected explicitly.
-   */
-  deductions?: EcfTerm[];
-  /**
-   * The facilities the sweep may repay.
-   */
-  facilities: FacilitySelection;
-  /**
-   * Days from the close of the measured period to the date the sweep is
-   * due. When set, the amount measured in a period is a dated obligation:
-   * it is paid in the period that contains its due date, and what cash or
-   * eligible principal cannot pay is carried as arrears and paid first at
-   * the next sweep. `0` is due at the close of the measured period. When
-   * omitted the sweep is paid in the period it is measured and an unpaid
-   * amount is reported, not carried.
-   */
-  payment_lag_days?: number | null;
-  /**
-   * What a repaid loan costs. Required when an elected term loan has a call
-   * schedule; a loan without one, and a revolver, is repaid at par either way.
-   */
-  price?: PrepaymentPrice | null;
-  /**
-   * Optional metric-driven step-down schedule (for example 50% sweep
-   * stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
-   * matching tier's fraction overrides `sweep_fraction`; values above
-   * every tier keep `sweep_fraction`.
-   */
-  step_down?: EcfStepDownSpec | null;
-  /**
-   * Fraction of positive ECF to sweep: a decimal in `[0, 1]` (0.5 for 50%).
-   */
-  sweep_fraction: number;
-}
-/**
- * Metric-driven step-down schedule for an excess-cash-flow sweep.
- *
- * The step-down metric (either an explicit pre-waterfall `metric` expression
- * or the built-in DAG-safe `pre_sweep_leverage` ratio) is evaluated each
- * period and compared against `tiers` in ascending `max_threshold` order. The
- * first tier satisfying `metric <= tier.max_threshold` supplies the effective
- * sweep fraction; values strictly above the highest tier use
- * [`EcfSweepSpec::sweep_fraction`].
- */
-export interface EcfStepDownSpec {
-  /**
-   * Node reference or formula (for example `"lag(first_lien_net_leverage, 1)"`).
-   * Must evaluate to a finite number and may not depend on a same-period `cs`
-   * component. Required unless `pre_sweep_leverage` is set; must be empty
-   * when `pre_sweep_leverage` is set.
-   */
-  metric?: string;
-  /**
-   * Built-in DAG-safe pre-sweep leverage metric evaluated inline at the
-   * `Sweep` rung. Mutually exclusive with `metric`.
-   */
-  pre_sweep_leverage?: PreSweepLeverageSpec | null;
-  /**
-   * Non-empty tiers ordered strictly ascending by `max_threshold`.
-   *
-   * @minItems 1
-   */
-  tiers: [EcfSweepTier, ...EcfSweepTier[]];
-}
-/**
- * Built-in DAG-safe pre-sweep leverage ratio (`pre_sweep_debt / eval(denominator)`).
- *
- * Evaluated inline at the `Sweep` rung from each selected facility's remaining
- * economic principal prior to the sweep divided by `denominator`, avoiding
- * same-period circularity in the statement graph.
- */
-export interface PreSweepLeverageSpec {
-  /**
-   * Node reference or formula for the denominator (for example `"ebitda"` or
-   * `"ltm_ebitda"`), in the waterfall currency. May not depend on a
-   * same-period `cs` component.
-   */
-  denominator: string;
-  /**
-   * Facilities whose pre-sweep economic principal balance forms the numerator.
-   */
-  facilities: FacilitySelection;
-}
-/**
- * One threshold rung of an excess-cash-flow step-down schedule.
- */
-export interface EcfSweepTier {
-  /**
-   * Inclusive upper bound on the step-down metric (e.g. `3.5` for 3.5x
-   * leverage). Tiers must be strictly ascending.
-   */
-  max_threshold: number;
-  /**
-   * Fraction of positive ECF to sweep when this tier matches: a decimal
-   * in `[0, 1]` (`0.25` for 25%).
-   */
-  sweep_fraction: number;
-}
-/**
- * A mandatory or voluntary prepayment.
- */
-export interface PrepaymentSpec {
-  /**
-   * Formula or node for the principal requested in the period, in the
-   * waterfall currency. It must be finite and non-negative: a negative
-   * request is an error, not zero. It may not depend on a same-period
-   * `cs` component. A call premium is paid on top of it.
-   */
-  amount: string;
-  /**
-   * The facilities the prepayment may repay.
-   */
-  facilities: FacilitySelection;
-  /**
-   * What a repaid loan costs. Required when an elected term loan has a call
-   * schedule; a loan without one, and a revolver, is repaid at par either way.
-   */
-  price?: PrepaymentPrice | null;
-}
-/**
- * A seniority class for intra-category waterfall allocation.
- */
-export interface PaymentClassSpec {
-  /**
-   * Class identifier (e.g. `"1L"`).
-   */
-  id: string;
-  /**
-   * Instrument ids that belong to this class. Each instrument may appear
-   * in at most one class.
-   */
-  instrument_ids: string[];
-  /**
-   * Seniority rank; `0` is most senior. Ranks must be unique.
-   */
-  rank: number;
-}
-/**
- * PIK toggle: the modeled exercise of a borrower's PIK election.
- *
- * In each forecast period the liquidity metric is compared with the
- * threshold. A metric below the threshold requests PIK and a metric at or
- * above it requests the loan's base coupon terms. The request takes effect
- * at the start of each listed loan's next coupon period after the period
- * close, never on a coupon already running, and is applied through the
- * loan's own coupon terms: the elected share of each covered coupon is zero
- * cash and capitalizes once, on the coupon date. Overdue cash interest and
- * fees stay cash claims and are never capitalized by an election.
- *
- * Actual periods are not exercised: record a historical election on the
- * loan itself (`covenants.pik_toggles`).
- *
- * The threshold is in the units of `liquidity_metric`.
- */
-export interface PikToggleSpec {
-  /**
-   * The loans authorized to elect PIK, one entry each. Must not be empty.
-   *
-   * @minItems 1
-   */
-  elections: [PikElectionSpec, ...PikElectionSpec[]];
-  /**
-   * Node reference or formula for the liquidity metric (for example
-   * `"cash_balance"` or `"ebitda / interest_expense"`). It must evaluate to
-   * a finite number in every forecast period.
-   */
-  liquidity_metric: string;
-  /**
-   * Finite threshold in the metric's units: a metric below it requests
-   * PIK, a metric at or above it requests the base coupon terms.
-   */
-  threshold: number;
-}
-/**
- * One loan's PIK authorization under a [`PikToggleSpec`].
- */
-export interface PikElectionSpec {
-  /**
-   * Term loan authorized to elect PIK.
-   */
-  instrument_id: string;
-  /**
-   * Minimum number of consecutive coupon periods a PIK election lasts,
-   * counting the first elected period. With `0` a request for cash before
-   * the election starts withdraws it; with `1` an election, once made,
-   * covers its first coupon period.
-   */
-  min_coupon_periods?: number;
-  /**
-   * Days of notice an election needs: it takes effect at the first coupon
-   * period that starts at least this many days after the close of the
-   * period that observed the metric. `0` is the next coupon period.
-   */
-  notice_days?: number;
-  /**
-   * Share of each elected coupon that capitalizes, a decimal in `(0, 1]`
-   * (`0.4` capitalizes 40% and pays 60% in cash; `1` is full PIK).
-   */
-  pik_fraction: _common.DecimalWire;
-  /**
-   * Optional interest-rate margin step-up in basis points applied while the
-   * PIK election is active (for example `75` for +75 bp during PIK, stepped
-   * back down when reverting to cash). Defaults to `0`.
-   */
-  pik_margin_step_bp?: _common.DecimalWire;
-}
-/**
- * Statement-level event-driven mandatory proceeds sweep specification.
- *
- * Evaluated at [`PaymentPriority::MandatoryPrepayment`] alongside (or instead
- * of) [`WaterfallSpec::mandatory_prepayment`]. Reads `proceeds_expression`
- * (and optional `reinvestment_expression`) per period and applies [`rule`](Self::rule)
- * (`de_minimis_threshold`, `sweep_fraction`, `reinvestment_window_days`).
- * When `rule.reinvestment_window_days` is set, un-reinvested proceeds become
- * dated obligations due `close + window_days`, paid in the period containing
- * their due date with unpaid arrears carried forward.
- */
-export interface StatementProceedsSweepSpec {
-  /**
-   * Eligible borrowing facilities that receive the mandatory prepayment.
-   */
-  facilities: FacilitySelection;
-  /**
-   * What a repaid loan costs. Required when an elected term loan has a call
-   * schedule; a loan without one, and a revolver, is repaid at par either way.
-   */
-  price?: PrepaymentPrice | null;
-  /**
-   * Pre-waterfall node or formula yielding non-negative net proceeds for
-   * the period in the waterfall currency (zero in periods with no event).
-   */
-  proceeds_expression: string;
-  /**
-   * Optional pre-waterfall node or formula yielding the reinvested portion
-   * of proceeds in the waterfall currency (`0 <= reinvested <= proceeds`).
-   */
-  reinvestment_expression?: string | null;
-  /**
-   * Contractual proceeds sweep rule (source, sweep fraction, optional
-   * de-minimis threshold, optional reinvestment window, optional order).
-   */
-  rule: _common.ProceedsSweepRule;
-}
-/**
- * Multi-period waterfall reserve account (for example a DSRA or cash-trap account).
- */
-export interface ReserveSpec {
-  /**
-   * Allow drawing this reserve to cover scheduled debt service (`Fees`,
-   * `Interest`, `Amortization`) before shortfalls or revolver draws occur.
-   * Defaults to `true`.
-   */
-  allow_debt_service_draw?: boolean;
-  /**
-   * Optional inline cash-trap trigger trapping excess cash into this account.
-   */
-  cash_trap?: CashTrapSpec | null;
-  /**
-   * Unique non-empty reserve account identifier (for example `"dsra"`).
-   */
-  id: string;
-  /**
-   * Opening balance carried into the first period of the model (non-negative).
-   */
-  opening_balance: _common.Money;
-  /**
-   * Release balance above `target` back into waterfall cash when no cash
-   * trap is active. Defaults to `true`.
-   */
-  release_excess?: boolean;
-  /**
-   * What a loan repaid from trapped cash costs. The premium comes out of the
-   * trapped cash. Required when an elected term loan has a call schedule and
-   * invalid without `sweep_trapped_to`.
-   */
-  sweep_trapped_price?: PrepaymentPrice | null;
-  /**
-   * Optional facilities to sweep trapped cash into instead of retaining it
-   * in the reserve balance.
-   */
-  sweep_trapped_to?: FacilitySelection | null;
-  /**
-   * Target balance rule evaluated each period at the `Reserve` rung.
-   */
-  target: ReserveTargetSpec;
-}
-/**
- * Cash-trap trigger attached to a waterfall reserve account.
- */
-export interface CashTrapSpec {
-  /**
-   * Fraction of remaining excess cash to trap while triggered, in `(0, 1]`.
-   * Defaults to `1.0`.
-   */
-  trap_fraction?: number;
-  /**
-   * Trigger condition that activates cash trapping.
-   */
-  trigger: CashTrapTrigger;
-}
-/**
- * Dynamic revolving-credit liquidity plug for the waterfall.
- *
- * In forecast periods, `auto_draw` draws listed revolvers (in order, up to
- * each facility's period-close undrawn commitment) whenever pre-debt-service
- * cash is below scheduled debt service plus `minimum_cash_node`. Excess cash
- * above `minimum_cash_node` automatically repays drawn balances on listed
- * revolvers ahead of other prepayments when `auto_repay` is enabled. Actual
- * periods are never modified.
- */
-export interface RevolverLiquiditySpec {
-  /**
-   * Automatically draw available commitment to cover operating shortfalls,
-   * scheduled debt service, and `minimum_cash_node`. Defaults to `true`.
-   */
-  auto_draw?: boolean;
-  /**
-   * Automatically repay drawn balances on `facility_ids` from excess cash
-   * above `minimum_cash_node`. Defaults to `true`.
-   */
-  auto_repay?: boolean;
-  /**
-   * Non-empty, unique list of revolving-credit facility IDs in draw order.
-   *
-   * @minItems 1
-   */
-  facility_ids: [string, ...string[]];
-}
-/**
  * One period of a dated statement export: the anchor date, the period and its typed cell.
  */
 export interface DatedCell {
@@ -2315,7 +593,7 @@ export interface DatedCell {
    * The typed cell: an exact amount or scalar, or its missing, masked or
    * unavailable state.
    */
-  cell: ResultCell;
+  cell: _common.ResultCell;
   /**
    * Anchor date selected by the export's [`PeriodDateConvention`].
    */
@@ -2324,152 +602,6 @@ export interface DatedCell {
    * Period the cell belongs to.
    */
   period_id: _common.PeriodId;
-}
-/**
- * One published cell: a node in a period.
- *
- * A `value` cell carries a finite scalar or an exact [`Money`]; every other
- * status carries no value. An `unavailable` cell carries its reason.
- */
-export interface ResultCell {
-  /**
-   * Why an `unavailable` cell has no value. Absent otherwise.
-   */
-  reason?: UnavailableReason | null;
-  /**
-   * The value source selected for the cell. Absent for a masked cell, a
-   * missing cell, a cell left unavailable before a source was selected,
-   * and cells of hand-built results.
-   */
-  source?: _common.CellSource | null;
-  /**
-   * Whether the cell has a value.
-   */
-  status: CellStatus;
-  /**
-   * The value of a `value` cell: a finite number for a scalar node, or
-   * exact tagged money for a monetary node. Absent otherwise.
-   */
-  value?: _common.AmountOrScalar | null;
-}
-/**
- * Versioned financial statement model specification.
- */
-export interface FinancialModelSpec {
-  /**
-   * Capital structure specification (optional)
-   */
-  capital_structure?: CapitalStructureSpec | null;
-  /**
-   * Unique model identifier
-   */
-  id: string;
-  /**
-   * Additional metadata
-   */
-  meta?: {
-    [k: string]: unknown;
-  };
-  /**
-   * Map of node_id → NodeSpec
-   */
-  nodes: {
-    [k: string]: NodeSpec;
-  };
-  /**
-   * Period plan: the ordered periods (quarters, months, etc.) with the
-   * calendar context they belong to, retained once (record
-   * CORE-CONVENTIONS-014 #4).
-   *
-   * Evaluation follows this order end-to-end (dependency resolution and time-series
-   * helpers assume a single coherent timeline).
-   */
-  periods: _common.PeriodPlan;
-  /**
-   * Required schema version. Only version `1` is accepted.
-   */
-  schema_version: _common.SchemaVersion;
-  /**
-   * Identity of the source snapshot the explicit observations were taken
-   * from, for example `"FY2025-10K-original"`.
-   *
-   * Required for an evaluation with an observation cutoff. Keep a revised
-   * set of observations in a model with a different snapshot identity, so
-   * a dated evaluation can replay the information set of its day.
-   */
-  source_snapshot?: string | null;
-}
-/**
- * Specification for a single node (metric/line item) in the financial model.
- *
- * A node can be:
- * - **Value**: Explicit values only
- * - **Calculated**: Formula-derived only
- * - **Mixed**: Value OR Forecast OR Formula (precedence: Value > Forecast > Formula)
- */
-export interface NodeSpec {
-  /**
-   * Publication date of each explicit period value.
-   *
-   * An evaluation with an observation cutoff reads an observation only
-   * when this date is on or before the cutoff, and needs a date for every
-   * observation in an actual period. An explicit value in a forecast
-   * period without a date is a forecast assumption, not a published
-   * observation, and is always visible.
-   */
-  availability_dates?: {
-    [k: string]: _common.DateWire;
-  };
-  /**
-   * Forecast specification (for Mixed nodes)
-   */
-  forecast?: _common.ForecastSpec | null;
-  /**
-   * Formula text (for Calculated and Mixed nodes)
-   */
-  formula_text?: string | null;
-  /**
-   * Additional metadata
-   */
-  meta?: {
-    [k: string]: unknown;
-  };
-  /**
-   * Human-readable name (optional)
-   */
-  name?: string | null;
-  /**
-   * Unique identifier for this node
-   */
-  node_id: _common.Id;
-  /**
-   * Node computation type
-   */
-  node_type: _common.NodeType;
-  /**
-   * How this line rolls up to a coarser reporting frequency. A rollup uses
-   * its own per-line method first, then this; a line with neither fails
-   * the rollup. Tags never choose a method.
-   */
-  rollup?: RollupMethod | null;
-  /**
-   * Tags for grouping/filtering
-   */
-  tags?: string[];
-  /**
-   * Value type (monetary with currency or scalar)
-   */
-  value_type?: _common.NodeValueType | null;
-  /**
-   * Explicit values per period (for Value and Mixed nodes)
-   */
-  values?: {
-    [k: string]: _common.AmountOrScalar;
-  } | null;
-  /**
-   * Where clause for conditional evaluation (optional)
-   */
-  where_text?: string | null;
 }
 /**
  * Where the figures of one taxonomy item come from.
@@ -2887,7 +1019,7 @@ export interface MetricDefinition {
    * `sum`; a metric that leaves this unset needs a method in the rollup
    * request.
    */
-  rollup?: RollupMethod | null;
+  rollup?: _common.RollupMethod | null;
   /**
    * Tags for filtering/searching
    */
@@ -3106,7 +1238,7 @@ export interface MonteCarloResults {
    * order. Warnings in actual periods are omitted: those periods are not
    * simulated and every path repeats the deterministic evaluation's.
    */
-  warnings?: EvalWarning[];
+  warnings?: _common.EvalWarning[];
   [k: string]: unknown;
 }
 /**
@@ -3144,34 +1276,6 @@ export interface PercentileSeries {
     [k: string]: [number, number][];
   };
   [k: string]: unknown;
-}
-/**
- * Financial statement normalization policy and adjustment catalog.
- */
-export interface NormalizationConfig {
-  /**
-   * Adjustments, applied in this order
-   */
-  adjustments?: Adjustment[];
-  /**
-   * Optional shared aggregate cap baskets constraining groups of adjustments
-   * (for example a combined 25% of EBITDA basket for synergies and
-   * restructuring). Each adjustment may belong to at most one basket, and
-   * basket headroom is consumed in adjustment declaration order after any
-   * per-adjustment cap.
-   */
-  basket_caps?: AdjustmentBasketCap[];
-  /**
-   * The new node the adjusted metric is published under (e.g.,
-   * "adjusted_ebitda"). It must differ from `target_node` and from every
-   * node the result already holds.
-   */
-  output_node: string;
-  /**
-   * The reported node the bridge starts from (e.g., "ebitda"). It is never
-   * modified.
-   */
-  target_node: string;
 }
 /**
  * Per-period normalization outcome: base value, applied adjustments and final value.
@@ -3226,7 +1330,7 @@ export interface NormalizationResult {
    * reference or a cap base is missing, masked or unavailable. Absent
    * when the period has a value.
    */
-  unavailable?: UnavailableReason | null;
+  unavailable?: _common.UnavailableReason | null;
   /**
    * Unit and currency shared by the base, adjustments, and final value.
    */
@@ -3258,35 +1362,6 @@ export interface PricingFlowSelection {
   sign: FlowSign;
 }
 /**
- * How a rolled-up result was produced.
- */
-export interface RollupProvenance {
-  /**
-   * Target frequency of the rollup.
-   */
-  frequency: _common.PeriodKind;
-  /**
-   * The method used for every node, in model order: the request's entry
-   * where it had one, the node's declaration otherwise.
-   */
-  methods: {
-    [k: string]: RollupMethod;
-  };
-  /**
-   * The source periods combined into each target period, in timeline
-   * order.
-   */
-  source_periods: {
-    [k: string]: _common.PeriodId[];
-  };
-  /**
-   * The evaluation run the source result came from. Its diagnostics,
-   * check report and capital-structure cashflows stay on that run, keyed
-   * by the source periods.
-   */
-  source_run: _common.RunProvenance;
-}
-/**
  * Target frequency and per-node methods for rolling statement results up to coarser periods.
  */
 export interface RollupSpec {
@@ -3305,7 +1380,7 @@ export interface RollupSpec {
    * [`NodeSpec::rollup`]: crate::types::NodeSpec::rollup
    */
   methods?: {
-    [k: string]: RollupMethod;
+    [k: string]: _common.RollupMethod;
   };
 }
 /**
@@ -3514,102 +1589,6 @@ export interface SourceTable {
    * after [`fold_label`].
    */
   sections: SourceSection[];
-}
-/**
- * Execution statistics for a statement-model evaluation.
- *
- * Distinct from [`finstack_quant_core::config::ResultsMeta`], which is the
- * workspace-wide *audit* stamp (numeric mode, rounding context, FX policy).
- * This type records how the evaluation *ran* — timing, graph size, warnings.
- */
-export interface StatementEvalStats {
-  /**
-   * Evaluation time in milliseconds
-   */
-  eval_time_ms?: number | null;
-  /**
-   * Number of nodes evaluated
-   */
-  num_nodes: number;
-  /**
-   * Number of periods evaluated
-   */
-  num_periods: number;
-  /**
-   * Whether parallel evaluation was used
-   */
-  parallel?: boolean;
-  /**
-   * Warnings encountered during evaluation (division by zero, NaN propagation, etc.)
-   */
-  warnings?: EvalWarning[];
-}
-/**
- * Versioned financial statement evaluation result.
- */
-export interface StatementResult {
-  /**
-   * Map of node_id → (period_id → [`ResultCell`]): the typed result.
-   *
-   * Every evaluated node has a cell for every period of the plan.
-   */
-  cells: {
-    [k: string]: {
-      [k: string]: ResultCell;
-    };
-  };
-  /**
-   * Check report from inline validation (None if no checks configured)
-   */
-  check_report?: _common.CheckReport | null;
-  /**
-   * Capital structure cashflows (populated when model has a capital_structure)
-   */
-  cs_cashflows?: CapitalStructureCashflows | null;
-  /**
-   * Metadata about the evaluation
-   */
-  meta: StatementEvalStats;
-  /**
-   * Units of each node: scalar, or monetary in one currency.
-   */
-  node_value_types?: {
-    [k: string]: _common.NodeValueType;
-  };
-  /**
-   * The ordered configuration of every adjusted metric published into
-   * this result, by its output node id
-   * ([`merge_into_results`](crate::adjustments::merge_into_results)). The
-   * source run is this result's own `provenance` or `rollup_provenance`.
-   */
-  normalizations?: {
-    [k: string]: NormalizationConfig;
-  };
-  /**
-   * The period plan `cells` is keyed by: the periods in timeline order,
-   * with their dates and actual/forecast split, and their calendar context.
-   *
-   * [`Evaluator`](crate::evaluator::Evaluator) records the model's plan and
-   * [`rollup`](Self::rollup) records its target periods in the model's
-   * calendar, where a target is actual only when every source period is.
-   * `None` only for hand-built results, such as [`new`](Self::new).
-   */
-  periods?: _common.PeriodPlan | null;
-  /**
-   * What was evaluated: the model, its source snapshot, the observation
-   * cutoff and the run. `None` only for hand-built results.
-   */
-  provenance?: _common.RunProvenance | null;
-  /**
-   * How a rolled-up result was produced: the source run, the method used
-   * for each node and the source periods of each target period. `None`
-   * for every result that [`rollup`](Self::rollup) did not produce.
-   */
-  rollup_provenance?: RollupProvenance | null;
-  /**
-   * Required wire-format schema version. Only numeric `1` is accepted.
-   */
-  schema_version: _common.SchemaVersion;
 }
 /**
  * Standard line items of one statement layout: statement, flow or balance, aliases and derivations.

@@ -232,7 +232,7 @@ fn every_registered_instrument_satisfies_persistence_contract() {
                     finstack_quant_valuations::schema::validate(selector, &fixture)
                         .unwrap_or_else(|error| panic!("{tag}: schema {selector}: {error}"));
                 assert!(
-                    schema_failures.is_empty(),
+                    !schema_failures.has_errors(),
                     "{tag}: schema {selector}: {schema_failures:?}"
                 );
             }
@@ -241,9 +241,9 @@ fn every_registered_instrument_satisfies_persistence_contract() {
                 InstrumentEnvelope::from_slice_strict(&bytes, &limits)
                     .unwrap_or_else(|error| panic!("{tag}: strict fixture decode failed: {error}"));
             assert!(
-                first_report.diagnostics.is_empty(),
+                first_report.get_diagnostics().is_empty(),
                 "{tag}: current fixture emitted strict-load diagnostics: {:?}",
-                first_report.diagnostics
+                first_report.get_diagnostics()
             );
             first_runtime
                 .validate_for_pricing()
@@ -273,9 +273,9 @@ fn every_registered_instrument_satisfies_persistence_contract() {
                 InstrumentEnvelope::from_slice_strict(&first_canonical, &limits)
                     .unwrap_or_else(|error| panic!("{tag}: second strict decode failed: {error}"));
             assert!(
-                second_report.diagnostics.is_empty(),
+                second_report.get_diagnostics().is_empty(),
                 "{tag}: canonical payload emitted strict-load diagnostics: {:?}",
-                second_report.diagnostics
+                second_report.get_diagnostics()
             );
             second_runtime
                 .validate_for_pricing()

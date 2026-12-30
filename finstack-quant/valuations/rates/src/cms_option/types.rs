@@ -128,7 +128,7 @@ impl CmsOption {
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         finstack_quant_core::validation::validate_money_gt(
             self.notional,
-            0.0,
+            0.into(),
             "CmsOption notional",
         )?;
         crate::cms_common::cms_tenor_months(self.cms_tenor, "CmsOption cms_tenor")?;

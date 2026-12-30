@@ -7,7 +7,7 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{ScalarTimeSeries, SeriesAuthority};
 use finstack_quant_core::math::stats::{
-    RealizedVarMethod, realized_variance, realized_variance_ohlc,
+    OhlcParams, RealizedVarMethod, realized_variance, realized_variance_ohlc,
 };
 use finstack_quant_core::{Error, Result};
 
@@ -622,7 +622,7 @@ pub fn evaluate_realized_variance(
 ) -> finstack_quant_core::Result<Option<f64>> {
     match (method, input) {
         (RealizedVarMethod::CloseToClose, VarianceObservationInput::Close(closes)) => {
-            realized_variance(closes, Some(annualization_factor))
+            realized_variance(closes, annualization_factor)
         }
         (
             _,
@@ -630,15 +630,15 @@ pub fn evaluate_realized_variance(
                 history,
                 previous_close,
             },
-        ) => realized_variance_ohlc(
-            &history.open,
-            &history.high,
-            &history.low,
-            &history.close,
-            Some(method),
-            Some(annualization_factor),
+        ) => realized_variance_ohlc(OhlcParams {
+            open: &history.open,
+            high: &history.high,
+            low: &history.low,
+            close: &history.close,
+            method,
+            annualization_factor,
             previous_close,
-        ),
+        }),
         (_, VarianceObservationInput::Close(_)) => Err(finstack_quant_core::Error::Validation(
             format!("realized variance method {method} requires OHLC observations"),
         )),

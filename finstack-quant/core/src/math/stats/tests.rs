@@ -25,19 +25,28 @@ fn range_estimators_use_each_observed_bar_from_the_first() {
         ),
     ] {
         assert_eq!(
-            realized_variance_ohlc(&[], &[], &[], &[], Some(method), Some(252.0), None).unwrap(),
+            realized_variance_ohlc(OhlcParams {
+                open: &[],
+                high: &[],
+                low: &[],
+                close: &[],
+                method,
+                annualization_factor: 252.0,
+                previous_close: None
+            })
+            .unwrap(),
             None
         );
         for (n, expected) in (1..=3).zip(reference) {
-            let actual = realized_variance_ohlc(
-                &open[..n],
-                &high[..n],
-                &low[..n],
-                &close[..n],
-                Some(method),
-                Some(252.0),
-                None,
-            )
+            let actual = realized_variance_ohlc(OhlcParams {
+                open: &open[..n],
+                high: &high[..n],
+                low: &low[..n],
+                close: &close[..n],
+                method,
+                annualization_factor: 252.0,
+                previous_close: None,
+            })
             .unwrap()
             .unwrap();
             assert!((actual - expected).abs() < 1e-12);
@@ -49,34 +58,42 @@ fn range_estimators_use_each_observed_bar_from_the_first() {
         RealizedVarMethod::CloseToClose,
         RealizedVarMethod::YangZhang,
     ] {
-        let estimate = realized_variance_ohlc(
-            &flat,
-            &flat,
-            &flat,
-            &flat,
-            Some(method),
-            Some(252.0),
-            Some(100.0),
-        )
+        let estimate = realized_variance_ohlc(OhlcParams {
+            open: &flat,
+            high: &flat,
+            low: &flat,
+            close: &flat,
+            method,
+            annualization_factor: 252.0,
+            previous_close: Some(100.0),
+        })
         .unwrap()
         .unwrap();
         let expected = 0.763058551443951;
         assert!((estimate - expected).abs() < 1e-12);
         assert!(
-            realized_variance_ohlc(&flat, &flat, &flat, &flat, Some(method), Some(252.0), None)
-                .is_err()
+            realized_variance_ohlc(OhlcParams {
+                open: &flat,
+                high: &flat,
+                low: &flat,
+                close: &flat,
+                method,
+                annualization_factor: 252.0,
+                previous_close: None
+            })
+            .is_err()
         );
     }
     assert_eq!(
-        realized_variance_ohlc(
-            &open[..1],
-            &high[..1],
-            &low[..1],
-            &close[..1],
-            Some(RealizedVarMethod::YangZhang),
-            Some(252.0),
-            Some(100.0)
-        )
+        realized_variance_ohlc(OhlcParams {
+            open: &open[..1],
+            high: &high[..1],
+            low: &low[..1],
+            close: &close[..1],
+            method: RealizedVarMethod::YangZhang,
+            annualization_factor: 252.0,
+            previous_close: Some(100.0)
+        })
         .unwrap(),
         None
     );
@@ -603,78 +620,78 @@ fn realized_variance_rejects_invalid_ohlc_and_annualization() {
     let low = [99.0, 100.0];
     let close = [101.0, 102.0];
     assert!(
-        realized_variance_ohlc(
-            &open,
-            &high,
-            &[0.0, 100.0],
-            &close,
-            Some(RealizedVarMethod::Parkinson),
-            Some(252.0),
-            None,
-        )
+        realized_variance_ohlc(OhlcParams {
+            open: &open,
+            high: &high,
+            low: &[0.0, 100.0],
+            close: &close,
+            method: RealizedVarMethod::Parkinson,
+            annualization_factor: 252.0,
+            previous_close: None
+        })
         .is_err()
     );
     assert!(
-        realized_variance_ohlc(
-            &[f64::NAN, 101.0],
-            &high,
-            &low,
-            &close,
-            Some(RealizedVarMethod::GarmanKlass),
-            Some(252.0),
-            None,
-        )
+        realized_variance_ohlc(OhlcParams {
+            open: &[f64::NAN, 101.0],
+            high: &high,
+            low: &low,
+            close: &close,
+            method: RealizedVarMethod::GarmanKlass,
+            annualization_factor: 252.0,
+            previous_close: None
+        })
         .is_err()
     );
     assert!(
-        realized_variance_ohlc(
-            &open,
-            &[98.0, 103.0],
-            &low,
-            &close,
-            Some(RealizedVarMethod::RogersSatchell),
-            Some(252.0),
-            None,
-        )
+        realized_variance_ohlc(OhlcParams {
+            open: &open,
+            high: &[98.0, 103.0],
+            low: &low,
+            close: &close,
+            method: RealizedVarMethod::RogersSatchell,
+            annualization_factor: 252.0,
+            previous_close: None
+        })
         .is_err()
     );
     assert!(
-        realized_variance_ohlc(
-            &open,
-            &high,
-            &low,
-            &close,
-            Some(RealizedVarMethod::YangZhang),
-            Some(f64::INFINITY),
-            Some(100.0),
-        )
+        realized_variance_ohlc(OhlcParams {
+            open: &open,
+            high: &high,
+            low: &low,
+            close: &close,
+            method: RealizedVarMethod::YangZhang,
+            annualization_factor: f64::INFINITY,
+            previous_close: Some(100.0)
+        })
         .is_err()
     );
-    assert!(realized_variance(&close, Some(-1.0)).is_err());
+    assert!(realized_variance(&close, -1.0).is_err());
 }
 
 #[test]
 fn ohlc_estimators_support_wide_prices_and_positive_subnormal_variance() {
     use super::{RealizedVarMethod, realized_variance, realized_variance_ohlc};
     let smallest = f64::from_bits(1);
-    let tiny = realized_variance(&[1.0, 16.0, 16.0, 16.0, 16.0], Some(smallest)).unwrap();
+    let tiny = realized_variance(&[1.0, 16.0, 16.0, 16.0, 16.0], smallest).unwrap();
     assert_eq!(tiny, Some(f64::from_bits(2)));
-    assert!(realized_variance(&[1.0, 1.0001], Some(smallest)).is_err());
+    assert!(realized_variance(&[1.0, 1.0001], smallest).is_err());
     // Independent Decimal controls for the extreme 600-decade range.
     for (method, expected) in [
         (RealizedVarMethod::GarmanKlass, 217028.05629450874),
         (RealizedVarMethod::RogersSatchell, 0.0),
         (RealizedVarMethod::Parkinson, 688411.9900157176),
     ] {
-        let value = realized_variance_ohlc(
-            &[1e-300],
-            &[1e300],
-            &[1e-300],
-            &[1e300],
-            Some(method),
-            Some(1.0),
-            None,
-        )
+        let value = realized_variance_ohlc(OhlcParams {
+            open: &[1e-300],
+            high: &[1e300],
+            low: &[1e-300],
+            close: &[1e300],
+            method,
+            annualization_factor: 1.0,
+            previous_close: None,
+        })
         .unwrap()
         .unwrap();
         assert!((value - expected).abs() <= 1e-14 * expected);
@@ -682,38 +699,23 @@ fn ohlc_estimators_support_wide_prices_and_positive_subnormal_variance() {
 }
 
 #[test]
-fn realized_variance_defaults_are_rust_owned() {
-    use super::{RealizedVarMethod, realized_variance, realized_variance_ohlc};
-
-    let open = [100.0, 101.5, 100.8, 102.0];
-    let high = [102.0, 103.0, 102.5, 103.5];
-    let low = [99.0, 100.2, 99.9, 101.0];
-    let close = [101.0, 102.0, 101.5, 103.0];
-    let daily = f64::from(crate::dates::PeriodKind::Daily.annualization_factor());
-    assert_eq!(daily, 252.0);
-
-    assert_eq!(
-        realized_variance(&close, None).expect("defaults"),
-        realized_variance(&close, Some(daily)).expect("explicit"),
-    );
-    assert_eq!(
-        RealizedVarMethod::OHLC_DEFAULT,
-        RealizedVarMethod::YangZhang
-    );
-    assert_eq!(
-        realized_variance_ohlc(&open, &high, &low, &close, None, None, Some(100.0))
-            .expect("defaults"),
-        realized_variance_ohlc(
-            &open,
-            &high,
-            &low,
-            &close,
-            Some(RealizedVarMethod::YangZhang),
-            Some(daily),
-            Some(100.0),
-        )
-        .expect("explicit"),
-    );
+fn realized_variance_combines_scaling_before_rounding() {
+    // CORE-NUMERICS-10: MAX * ln(2)^2 and eta * 4 ln(2) respectively.
+    let annual = realized_variance(&[1., 4., 4., 4., 4.], f64::MAX)
+        .unwrap()
+        .unwrap();
+    assert!((annual - 8.637070847446593e307).abs() < 2e292);
+    let range = realized_variance_ohlc(OhlcParams {
+        open: &[1.],
+        high: &[16.],
+        low: &[1.],
+        close: &[16.],
+        method: RealizedVarMethod::Parkinson,
+        annualization_factor: f64::from_bits(1),
+        previous_close: None,
+    })
+    .unwrap();
+    assert_eq!(range, Some(f64::from_bits(3)));
 }
 
 #[test]

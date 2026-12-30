@@ -457,11 +457,11 @@ fn paths_table_empty_schema_matches_populated_schema() {
     let full = populated.paths_table().expect("populated paths table");
     let empty = omitted.paths_table().expect("empty paths table");
 
-    assert!(full.row_count > 0);
-    assert_eq!(empty.row_count, 0);
-    assert_eq!(empty.metadata, full.metadata);
-    assert_eq!(empty.columns.len(), full.columns.len());
-    for (e_col, f_col) in empty.columns.iter().zip(&full.columns) {
+    assert!(full.get_row_count() > 0);
+    assert_eq!(empty.get_row_count(), 0);
+    assert_eq!(empty.get_metadata(), full.get_metadata());
+    assert_eq!(empty.get_columns().len(), full.get_columns().len());
+    for (e_col, f_col) in empty.get_columns().iter().zip(full.get_columns()) {
         assert_eq!(e_col.name, f_col.name);
         assert_eq!(e_col.role, f_col.role);
         assert_eq!(

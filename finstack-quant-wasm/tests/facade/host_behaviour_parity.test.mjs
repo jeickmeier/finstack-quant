@@ -74,6 +74,21 @@ test('compoundingPeriodic validates positive integers and emits wire form', () =
   throwsKind(() => core.compoundingPeriodic(-1), 'invalid_type');
 });
 
+test('compounding admission and range errors match Python', () => {
+  // Exact binary64 denominator 2^-54. Offline Decimal log quote.
+  assert.equal(core.compoundingDfFromRate('simple', -3, 0.3333333333333333), 18014398509481984);
+  const quote = core.compoundingConvertRate('simple', -3, 0.3333333333333333, 'continuous');
+  assert.ok(Math.abs(quote - -112.28984325071114) < 5e-14);
+  assert.deepEqual(core.compoundingPeriodic(4294967295), { periodic: 4294967295 });
+  for (const invalid of [2.5, 4294967296, NaN, Infinity]) {
+    throwsKind(() => core.compoundingPeriodic(invalid), 'invalid_type');
+  }
+  throwsKind(() => core.compoundingDfFromRate('simple', -3, 0.33333333333333337), 'validation');
+  throwsKind(() => core.compoundingDfFromRate('continuous', 800, 1), 'computation');
+  throwsKind(() => core.compoundingRateFromDf('simple', 1e150, 1), 'computation');
+  throwsKind(() => core.compoundingConvertRate('semi_annual', -1.99, 100, 'simple'), 'computation');
+});
+
 test('compounding conversions match Python', () => {
   const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-14, `${actual}`);
   // Offline Decimal values for 5% over two years.
@@ -82,6 +97,26 @@ test('compounding conversions match Python', () => {
   close(core.compoundingRateFromDf('simple', 0.9090909090909091, 2), 0.05);
   close(core.compoundingConvertRate('semi_annual', 0.05, 2, core.compoundingPeriodic(1)), 0.050625);
   throwsKind(() => core.compoundingRateFromDf('simple', 0.9, 0), 'validation');
+});
+
+test('discount interval resolution and signed tails match Python', () => {
+  // CORE-MARKET-01, offline Decimal with exact binary64 factors.
+  const curve = new core.DiscountCurve({
+    id: 'CLOSE',
+    baseDate: '2025-01-01',
+    knots: [0, 1, 1, 0.1, 2, 0.10000000000000002],
+    interp: 'log_linear',
+    extrapolation: 'error',
+    dayCount: 'act_365f',
+  });
+  assert.ok(Math.abs(curve.forward(1, 2) - -1.3877787807814454e-16) < 5e-32);
+  throwsKind(() => curve.df(-0.25), 'validation');
+  throwsKind(() => curve.forward(1, 2.1), 'validation');
+  throwsKind(() => curve.zeroRate(0, 'continuous'), 'validation');
+  const extend = core.DiscountCurve.flat('EXTEND', '2025-01-01', 0.04, 'act_365f');
+  assert.ok(Math.abs(extend.df(-1) - 1.0408107741923882) < 5e-16);
+  curve.free();
+  extend.free();
 });
 
 test('rateTable and overnight fixings match Python', () => {

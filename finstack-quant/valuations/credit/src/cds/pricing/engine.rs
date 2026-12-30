@@ -11,7 +11,6 @@ use crate::constants::credit;
 use finstack_quant_core::dates::{Date, DayCountContext, HolidayCalendar};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
@@ -235,8 +234,6 @@ struct AodScale {
     t_accrual_start: f64,
     tau_per_haz: f64,
     accrual_bias: f64,
-    accrual_period_length_haz: f64,
-    tau_remaining: f64,
 }
 
 pub(super) fn aod_tau_remaining(
@@ -287,36 +284,52 @@ fn exp_neg_cached(exp_cache: &mut [(u64, f64); 32], h: f64) -> f64 {
     }
 }
 
+// Integrals of exp(-k t) and t exp(-k t) over the window. The switch is
+// dimensionless and controls cancellation, never admission of a cashflow.
+impl IsdaWindow {
+    fn integral(self) -> f64 {
+        let x = (self.hazard_rate + self.interest_rate) * self.dt;
+        if x == 0.0 {
+            self.dt
+        } else if x.abs() <= 0.125 {
+            self.dt * (-finstack_quant_core::math::elementary::expm1(-x) / x)
+        } else {
+            self.dt * ((1.0 - self.exp_term) / x)
+        }
+    }
+
+    fn first_moment(self) -> f64 {
+        let x = (self.hazard_rate + self.interest_rate) * self.dt;
+        let normalized = if x.abs() <= 0.125 {
+            // Integral on [0,1] of u exp(-xu). First omitted term
+            // at |x| = 1/8 is below 3e-19.
+            let mut term = 1.0;
+            let mut sum = 0.5;
+            for n in 1..=10 {
+                term *= -x / f64::from(n);
+                sum += term / f64::from(n + 2);
+            }
+            sum
+        } else {
+            ((1.0 - self.exp_term) / x - self.exp_term) / x
+        };
+        self.dt * self.dt * normalized
+    }
+}
+
 #[inline]
 fn prot_window_contribution(w: IsdaWindow) -> f64 {
-    // ISDA Standard Model analytical integration
-    let lambda_plus_r = w.hazard_rate + w.interest_rate;
-    if lambda_plus_r.abs() > ZERO_TOLERANCE {
-        w.df1 * w.sp1 * (w.hazard_rate / lambda_plus_r) * (1.0 - w.exp_term)
-    } else {
-        w.df1 * w.sp1 * w.hazard_rate * w.dt
-    }
+    w.df1 * w.sp1 * w.hazard_rate * w.integral()
 }
 
 #[inline]
 fn aod_window_contribution(spread: f64, w: IsdaWindow, scale: AodScale) -> f64 {
     let tau_at_t1 = (w.t1 - scale.t_accrual_start) * scale.tau_per_haz + scale.accrual_bias;
-    // Analytical integration for
-    //   ∫ spread * (τ_at_t1 + (t - t1) * tau_per_haz) * λ * S(t1) * D(t1)
-    //     * exp(-(λ + r)(t - t1)) dt
-    let k = w.hazard_rate + w.interest_rate;
-    if k.abs() > ZERO_TOLERANCE {
-        let exp_term = w.exp_term;
-        let i0 = (1.0 - exp_term) / k;
-        let i1 = (1.0 - exp_term * (1.0 + k * w.dt)) / (k * k);
-        spread * w.df1 * w.sp1 * w.hazard_rate * (tau_at_t1 * i0 + scale.tau_per_haz * i1)
-    } else {
-        let t_mid = (w.t1 + w.t2) * 0.5;
-        let position =
-            ((t_mid - scale.t_accrual_start) / scale.accrual_period_length_haz).clamp(0.0, 1.0);
-        let accrued_tau = scale.tau_remaining * position + scale.accrual_bias;
-        spread * accrued_tau * (w.sp1 - w.sp2) * w.df1
-    }
+    spread
+        * w.df1
+        * w.sp1
+        * w.hazard_rate
+        * (tau_at_t1 * w.integral() + scale.tau_per_haz * w.first_moment())
 }
 
 /// ISDA Standard Model AoD: analytical integration over piecewise-constant
@@ -357,8 +370,6 @@ pub(super) fn accrual_on_default_isda_standard_model_cond(inp: AodInputs<'_>) ->
         t_accrual_start,
         tau_per_haz: tau_remaining / accrual_period_length_haz,
         accrual_bias: aod_accrual_bias(inp.cds),
-        accrual_period_length_haz,
-        tau_remaining,
     };
 
     let grid = IsdaGrid {
@@ -589,7 +600,7 @@ impl PreparedCds {
                             k_prot += 1;
                         }
                         let dt = w.dt;
-                        if dt <= ZERO_TOLERANCE {
+                        if dt <= 0.0 {
                             sp1 = p.sp_cond(w.t2, sp_asof)?;
                             continue;
                         }
@@ -603,7 +614,7 @@ impl PreparedCds {
                         }
                         let exp_neg_h = exp_neg_cached(&mut exp_cache, h);
                         let sp2 = sp1 * exp_neg_h;
-                        if sp1 > sp2 {
+                        if h > 0.0 && sp1 > 0.0 {
                             let hazard_rate = h / dt;
                             let exp_term = if w.has_pos_dfs {
                                 exp_neg_h * w.df_ratio
@@ -615,7 +626,6 @@ impl PreparedCds {
                                 t2: w.t2,
                                 dt,
                                 sp1,
-                                sp2,
                                 hazard_rate,
                                 df1: w.df1,
                                 interest_rate: w.interest_rate,
@@ -733,13 +743,11 @@ impl PreparedCds {
                             t_accrual_start: fp.t_accrual_start,
                             tau_per_haz: fp.tau_per_haz,
                             accrual_bias: fp.accrual_bias,
-                            accrual_period_length_haz: fp.accrual_period_length_haz,
-                            tau_remaining: fp.tau_remaining,
                         };
                         let mut sp1 = p.sp_cond_one_seq(&mut aod_sp_seg, wins[0].t1)?;
                         for w in wins {
                             let dt = w.dt;
-                            if dt <= ZERO_TOLERANCE {
+                            if dt <= 0.0 {
                                 sp1 = p.sp_cond_one_seq(&mut aod_sp_seg, w.t2)?;
                                 continue;
                             }
@@ -757,7 +765,7 @@ impl PreparedCds {
                             }
                             let exp_neg_h = exp_neg_cached(&mut exp_cache, h);
                             let sp2 = sp1 * exp_neg_h;
-                            if sp1 > sp2 {
+                            if h > 0.0 && sp1 > 0.0 {
                                 let exp_term = if w.has_pos_dfs {
                                     exp_neg_h * w.df_ratio
                                 } else {
@@ -770,7 +778,6 @@ impl PreparedCds {
                                         t2: w.t2,
                                         dt,
                                         sp1,
-                                        sp2,
                                         hazard_rate: h / dt,
                                         df1: w.df1,
                                         interest_rate: w.interest_rate,
@@ -823,8 +830,6 @@ impl PreparedCds {
                         t_accrual_start: aod.t_accrual_start,
                         tau_per_haz: aod.tau_per_haz,
                         accrual_bias: aod.accrual_bias,
-                        accrual_period_length_haz: aod.accrual_period_length_haz,
-                        tau_remaining: aod.tau_remaining,
                     };
                     let mut accrual_pv = NeumaierAccumulator::new();
                     let mut accum_err = None;
@@ -975,14 +980,12 @@ pub(super) struct IsdaGrid<'a> {
 pub(super) struct IsdaWindow {
     /// Window start (hazard-curve years).
     pub(super) t1: f64,
-    /// Window end (hazard-curve years).
+    /// Exact end coordinate used to place hazard-curve checkpoints.
     pub(super) t2: f64,
     /// Window length `t2 - t1`.
     pub(super) dt: f64,
     /// Conditional survival at `t1`.
     pub(super) sp1: f64,
-    /// Conditional survival at `t2`.
-    pub(super) sp2: f64,
     /// Piecewise-constant hazard rate `λ` over the window.
     pub(super) hazard_rate: f64,
     /// Relative discount factor from `as_of` to the settlement of a default at `t1`.
@@ -1057,7 +1060,7 @@ impl IsdaGrid<'_> {
     }
 
     /// Visit every window of the knot grid that carries default probability
-    /// (`sp1 > sp2` and `sp1 > 0`).
+    /// (`h > 0` and `sp1 > 0`).
     pub(super) fn for_each_window(&self, mut visit: impl FnMut(IsdaWindow)) -> Result<()> {
         let prepared = self.grid_cache.map(|cache| cache.get(self)).transpose()?;
         let owned;
@@ -1105,7 +1108,7 @@ impl IsdaGrid<'_> {
             let t1 = window[0];
             let t2 = window[1];
             let dt = t2 - t1;
-            if dt <= ZERO_TOLERANCE {
+            if dt <= 0.0 {
                 sp1 = eval_sp_cond(plain.as_ref(), self.surv, t2, self.sp_asof)?;
                 continue;
             }
@@ -1115,7 +1118,7 @@ impl IsdaGrid<'_> {
             }
             let exp_neg_h = exp_neg_cached(&mut exp_cache, h);
             let sp2 = sp1 * exp_neg_h;
-            if sp1 > sp2 {
+            if h > 0.0 && sp1 > 0.0 {
                 let win = self.discount_window(t1, t2, dt)?;
                 let exp_term = if win.has_pos_dfs {
                     exp_neg_h * win.df_ratio
@@ -1127,7 +1130,6 @@ impl IsdaGrid<'_> {
                     t2,
                     dt,
                     sp1,
-                    sp2,
                     hazard_rate: h / dt,
                     df1: win.df1,
                     interest_rate: win.interest_rate,
@@ -1182,8 +1184,8 @@ fn single_segment_integral(lam: f64, width: f64) -> Option<f64> {
 }
 
 #[inline]
-fn integral_to_cond_surv(integral: f64) -> f64 {
-    1.0 - (-(-integral).exp_m1()).clamp(0.0, 1.0)
+fn integral_to_cond_surv(integral: f64) -> Result<f64> {
+    Ok(1.0 - finstack_quant_core::math::probability::hazard_to_pd(integral)?)
 }
 
 struct PlainHazard<'a> {
@@ -1303,7 +1305,7 @@ impl<'a> PlainHazard<'a> {
             }
             self.tail_integral_from_prefix(*seg, end_t)
         };
-        Ok(integral.map(integral_to_cond_surv))
+        integral.map(integral_to_cond_surv).transpose()
     }
 
     #[inline]
@@ -1355,7 +1357,7 @@ impl<'a> PlainHazard<'a> {
                 .filter(|t| t.is_finite())
                 .map(|t| t.max(0.0))
         };
-        Ok(integral.map(integral_to_cond_surv))
+        integral.map(integral_to_cond_surv).transpose()
     }
 }
 
@@ -1461,7 +1463,7 @@ fn for_each_grid_window_range(
         let t1 = window[0];
         let t2 = window[1];
         let dt = t2 - t1;
-        if dt <= ZERO_TOLERANCE {
+        if dt <= 0.0 {
             sp1 = eval_sp_cond(ctx.plain, ctx.surv, t2, ctx.sp_asof)?;
             continue;
         }
@@ -1471,7 +1473,7 @@ fn for_each_grid_window_range(
         }
         let exp_neg_h = exp_neg_cached(ctx.exp_cache, h);
         let sp2 = sp1 * exp_neg_h;
-        if sp1 > sp2 {
+        if h > 0.0 && sp1 > 0.0 {
             let win = match discounts {
                 super::grid_cache::GridDiscounts::AllOk(ok_wins) => ok_wins[index],
                 super::grid_cache::GridDiscounts::Mixed(mixed_wins) => mixed_wins[index].clone()?,
@@ -1488,7 +1490,6 @@ fn for_each_grid_window_range(
                     t2,
                     dt,
                     sp1,
-                    sp2,
                     hazard_rate: h / dt,
                     df1: win.df1,
                     interest_rate: win.interest_rate,
@@ -1927,6 +1928,29 @@ mod prepared_cds_tests {
 
 #[cfg(test)]
 mod cds_review_regression_tests {
+    #[test]
+    fn exact_cancellation_has_constant_discounted_default_density() {
+        // Over two years the discounted density is exactly 1/8 throughout.
+        // Its mass and first moment are both 1/4.
+        let w = super::IsdaWindow {
+            t1: 0.0,
+            t2: 2.0,
+            dt: 2.0,
+            sp1: 1.0,
+            hazard_rate: 0.125,
+            df1: 1.0,
+            interest_rate: -0.125,
+            exp_term: 1.0,
+        };
+        let scale = super::AodScale {
+            t_accrual_start: 0.0,
+            tau_per_haz: 1.0,
+            accrual_bias: 0.0,
+        };
+        assert_eq!(super::prot_window_contribution(w), 0.25);
+        assert_eq!(super::aod_window_contribution(1.0, w, scale), 0.25);
+    }
+
     use super::super::metrics::{
         clean_quote_accrual_fraction, coupon_accrual, coupon_periods, npv_full,
         par_spread_denominator, premium_leg_annuity, risky_annuity,

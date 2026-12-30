@@ -21,7 +21,7 @@ Examples
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import numpy as np
 import numpy.typing as npt
@@ -282,7 +282,7 @@ def log_returns(prices: SeriesInput) -> list[float]:
 
 def realized_variance(
     prices: SeriesInput,
-    annualization_factor: float | None = None,
+    annualization_factor: float,
 ) -> float | None:
     """
     Annualized realized variance of a close price series.
@@ -294,9 +294,8 @@ def realized_variance(
     ----------
     prices : Sequence[float] or numpy.ndarray
         Finite, strictly positive close prices in time order.
-    annualization_factor : float or None
-        Positive observations-per-year scaling factor. ``None`` selects
-        the Rust daily convention (``PeriodKind::Daily``, 252).
+    annualization_factor : float
+        Finite positive number of return intervals per year.
 
     Returns
     -------
@@ -325,70 +324,59 @@ def realized_variance(
     """
     ...
 
-def realized_variance_ohlc(
-    open: SeriesInput,
-    high: SeriesInput,
-    low: SeriesInput,
-    close: SeriesInput,
-    method: Literal["close_to_close", "parkinson", "garman_klass", "rogers_satchell", "yang_zhang"] | None = None,
-    annualization_factor: float | None = None,
-    previous_close: float | None = None,
-) -> float | None:
+class _OhlcParams(TypedDict):
+    open: SeriesInput
+    high: SeriesInput
+    low: SeriesInput
+    close: SeriesInput
+    method: Literal["close_to_close", "parkinson", "garman_klass", "rogers_satchell", "yang_zhang"]
+    annualization_factor: float
+    previous_close: float | None
+
+def realized_variance_ohlc(params: _OhlcParams) -> float | None:
     """
-    Annualized realized variance from OHLC bars.
+    Estimate annualized decimal variance over all complete OHLC bars.
 
     Parameters
     ----------
-    open : Sequence[float] or numpy.ndarray
-        Bar opening prices in time order, strictly positive and finite,
-        in the same price units as the other three series.
-    high : Sequence[float] or numpy.ndarray
-        Bar high prices, same length and ordering as *open*; each value
-        must be at least the corresponding low.
-    low : Sequence[float] or numpy.ndarray
-        Bar low prices, same length and ordering as *open*, strictly
-        positive.
-    close : Sequence[float] or numpy.ndarray
-        Bar closing prices, same length and ordering as *open*; the
-        close-to-close estimator uses only this series.
-    previous_close : float, optional
-        Positive finite close preceding the first target bar. Required for close-to-close and Yang-Zhang and omitted for range estimators.
-    method : str or None
-        ``"close_to_close"``, ``"parkinson"``, ``"garman_klass"``,
-        ``"rogers_satchell"`` or ``"yang_zhang"``. ``None`` selects the
-        Rust OHLC default (``RealizedVarMethod::OHLC_DEFAULT``, Yang-Zhang).
-    annualization_factor : float or None
-        Positive bars-per-year scaling factor. ``None`` selects the Rust
-        daily convention (``PeriodKind::Daily``, 252).
+    params : dict
+        Supply exactly seven fields. The open, high, low and close series
+        have equal length, price basis and chronological order. Prices are
+        finite and positive, and the open and close lie inside each range.
+        Select method from "close_to_close", "parkinson", "garman_klass",
+        "rogers_satchell" and "yang_zhang". The annualization_factor is a
+        finite positive number of bars per year. Set previous_close to the
+        positive close immediately before the first bar for close-to-close
+        and Yang–Zhang, or None for the other estimators.
 
     Returns
     -------
     float or None
-        Annualized variance over every target bar. No value is available for an empty window or fewer than two Yang–Zhang bars.
+        Annualized variance, or None for empty bars or fewer than two
+        Yang–Zhang bars.
 
     Raises
     ------
-    RuntimeError
-        If the annual variance cannot be represented as a finite float.
     ValueError
-        If the four series differ in length, *method* is unknown, prices
-        are invalid, the preceding close is missing or inappropriate, or *annualization_factor* is not positive.
+        For missing or extra keys, invalid prices, unequal series lengths,
+        inconsistent bars, unknown method, wrong anchor or invalid annualization.
     TypeError
-        Boolean values, including NumPy booleans, are invalid for real numeric inputs.
-        If a series is not one-dimensional or contains values that cannot
-        be converted to float.
+        For mistyped controls, boolean inputs or nonnumeric or multidimensional series.
+    RuntimeError
+        If the annualized estimate cannot be represented.
 
     Examples
     --------
     >>> from finstack_quant.core.math import stats
-    >>> v = stats.realized_variance_ohlc(
-    ...     [100.0, 101.0],
-    ...     [102.0, 103.0],
-    ...     [99.0, 100.0],
-    ...     [101.0, 102.0],
-    ...     method="parkinson",
-    ...     annualization_factor=1.0,
-    ... )
+    >>> v = stats.realized_variance_ohlc({
+    ...     "open": [100.0, 101.0],
+    ...     "high": [102.0, 103.0],
+    ...     "low": [99.0, 100.0],
+    ...     "close": [101.0, 102.0],
+    ...     "method": "parkinson",
+    ...     "annualization_factor": 1.0,
+    ...     "previous_close": None,
+    ... })
     >>> assert v is not None
     >>> # Two-bar Parkinson reference evaluated at 48 decimal digits.
     >>> assert abs(v - 0.0003182805629652121) < 1e-15

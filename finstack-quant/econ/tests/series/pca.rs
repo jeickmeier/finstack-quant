@@ -23,7 +23,7 @@ fn spec(names: &[&str], k: usize) -> PcaSpec {
 }
 
 #[test]
-fn published_pca_fit_projects_and_reconstructs_after_schema_rounding() {
+fn published_pca_fit_projects_and_reconstructs_from_schema_example() {
     use finstack_quant_core::schema::{ValidatorCache, find_schema_artifact};
     use finstack_quant_econ::schema::ARTIFACTS;
 
@@ -33,7 +33,7 @@ fn published_pca_fit_projects_and_reconstructs_after_schema_rounding() {
     let errors = ValidatorCache::new(ARTIFACTS)
         .validate_artifact(artifact, example)
         .unwrap();
-    assert!(errors.is_empty(), "{errors:?}");
+    assert!(!errors.has_errors(), "{errors:?}");
     let fit: PcaFit = serde_json::from_value(example.clone()).unwrap();
     let scores = project_pca(&fit, &[3., 4.], &fit.names).unwrap();
     compare(&scores[0], &[3.]);

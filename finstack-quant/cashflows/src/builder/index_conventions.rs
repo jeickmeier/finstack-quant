@@ -69,47 +69,49 @@ impl ResolvedIndex {
 
 pub(crate) fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
     static DATA: EmbeddedJsonRegistry<FxHashMap<String, ResolvedIndex>, Registry> =
-        EmbeddedJsonRegistry::new(RATE_INDEX_CONVENTIONS_JSON, "rate index");
-    Ok(DATA
-        .load(|registry| {
-            let mut out = FxHashMap::default();
-            for entry in registry.entries {
-                let record = entry.record;
-                let tenor = record.tenor.as_deref().map(Tenor::parse).transpose()?;
-                let publication_calendar_id = record
-                    .publication_calendar_id
-                    .unwrap_or_else(|| record.market_calendar_id.clone());
-                let publication_calendar = calendar_by_id_strict(&publication_calendar_id)?;
-                let index_calendar_id = record
-                    .index_calendar_id
-                    .as_deref()
-                    .unwrap_or(&record.market_calendar_id);
-                let index_calendar = if index_calendar_id == publication_calendar_id {
-                    publication_calendar
-                } else {
-                    calendar_by_id_strict(index_calendar_id)?
-                };
-                let resolved = ResolvedIndex {
-                    tenor,
-                    day_count: record.day_count,
-                    market_business_day_convention: record.market_business_day_convention,
-                    index_settlement_days: record.index_settlement_days,
-                    index_calendar,
-                    index_business_eom: record.index_business_eom,
-                    publication_lag_days: record.publication_lag_days,
-                    fixing_calendar_id: record.fixing_calendar_id,
-                    publication_calendar_id,
-                    publication_calendar,
-                };
-                for alias in entry.ids {
-                    if out.insert(alias.clone(), resolved.clone()).is_some() {
-                        return Err(Error::Validation(format!("duplicate rate index {alias}")));
+        EmbeddedJsonRegistry::new(
+            RATE_INDEX_CONVENTIONS_JSON,
+            "rate index",
+            |registry: Registry| {
+                let mut out = FxHashMap::default();
+                for entry in registry.entries {
+                    let record = entry.record;
+                    let tenor = record.tenor.as_deref().map(Tenor::parse).transpose()?;
+                    let publication_calendar_id = record
+                        .publication_calendar_id
+                        .unwrap_or_else(|| record.market_calendar_id.clone());
+                    let publication_calendar = calendar_by_id_strict(&publication_calendar_id)?;
+                    let index_calendar_id = record
+                        .index_calendar_id
+                        .as_deref()
+                        .unwrap_or(&record.market_calendar_id);
+                    let index_calendar = if index_calendar_id == publication_calendar_id {
+                        publication_calendar
+                    } else {
+                        calendar_by_id_strict(index_calendar_id)?
+                    };
+                    let resolved = ResolvedIndex {
+                        tenor,
+                        day_count: record.day_count,
+                        market_business_day_convention: record.market_business_day_convention,
+                        index_settlement_days: record.index_settlement_days,
+                        index_calendar,
+                        index_business_eom: record.index_business_eom,
+                        publication_lag_days: record.publication_lag_days,
+                        fixing_calendar_id: record.fixing_calendar_id,
+                        publication_calendar_id,
+                        publication_calendar,
+                    };
+                    for alias in entry.ids {
+                        if out.insert(alias.clone(), resolved.clone()).is_some() {
+                            return Err(Error::Validation(format!("duplicate rate index {alias}")));
+                        }
                     }
                 }
-            }
-            Ok(out)
-        })?
-        .get(id))
+                Ok(out)
+            },
+        );
+    Ok(DATA.load()?.get(id))
 }
 
 /// Whether `id` is a registered overnight index, which fixes daily and has no

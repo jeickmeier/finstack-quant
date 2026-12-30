@@ -345,3 +345,25 @@ fn materialized_fx_grid_applies_the_selected_interpolation() {
         assert!((vol - expected).abs() < 1e-14);
     }
 }
+
+#[test]
+fn delivery_forward_reconstructs_asymmetric_eurusd_delta_wings() {
+    // CORE-MARKET-15. Spot 1.20, delivery DFs EUR 0.985 / USD 0.97.
+    // Offline Decimal and NormalDist references use premium-unadjusted
+    // forward deltas, a delta-neutral ATM strike, RR 0.02 and BF 0.005.
+    let surface = build_surface_3pt("EURUSD", &[1.0], &[0.12], &[0.02], &[0.005]);
+    let forward = 1.2185567010309278;
+    let vols = get_fx_delta_pillar_vols(&surface, 0).unwrap();
+    assert_eq!(vols.len(), 3);
+    for (actual, expected) in vols.iter().zip([0.12, 0.115, 0.135]) {
+        assert!((actual - expected).abs() < 1e-14);
+    }
+    for (strike, expected) in [
+        (1.1350915462799133, 0.115),
+        (1.2273619702086604, 0.12),
+        (1.3469405249548698, 0.135),
+    ] {
+        let sigma = get_fx_delta_vol(&surface, 1.0, strike, forward).unwrap();
+        assert!((sigma - expected).abs() < 1e-12);
+    }
+}

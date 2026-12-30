@@ -29,19 +29,19 @@
   "description": "Selection-adjusted evidence for a strategy’s Sharpe ratio.",
   "examples": [
     {
-      "kurtosis": 1.7919550173,
+      "kurtosis": 1.791955017301038,
       "n_obs": 6,
-      "p_value": 0.27414307052,
-      "probability": 0.72585692948,
-      "sharpe": 0.44280744277,
-      "skewness": -0.20508527117,
+      "p_value": 0.27414307052015696,
+      "probability": 0.725856929479843,
+      "sharpe": 0.4428074427700477,
+      "skewness": -0.20508527117042882,
       "spec": {
         "effective_trials": 10,
         "trial_std_dev": 0.1
       },
-      "statistic": 0.600330282144,
-      "std_error": 0.475317706141,
-      "threshold": 0.157459830135
+      "statistic": 0.6003302821439743,
+      "std_error": 0.47531770614069935,
+      "threshold": 0.157459830134575
     }
   ],
   "properties": {

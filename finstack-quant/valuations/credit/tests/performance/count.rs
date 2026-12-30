@@ -161,6 +161,11 @@ fn count_storage_work_and_overflow_are_preflighted() {
 }
 
 fn index(survival: &[f64], weights: &[f64], recoveries: &[f64]) -> Result<CreditIndexData> {
+    if weights.len() != survival.len() || recoveries.len() != survival.len() {
+        return Err(finstack_quant_core::Error::Validation(
+            "incomplete test inputs".into(),
+        ));
+    }
     let curves: Vec<_> = survival
         .iter()
         .enumerate()
@@ -176,27 +181,22 @@ fn index(survival: &[f64], weights: &[f64], recoveries: &[f64]) -> Result<Credit
         })
         .collect::<Result<_>>()?;
     CreditIndexData::builder()
-        .num_constituents(survival.len() as u16)
-        .recovery_rate(0.4)
         .index_credit_curve(Arc::clone(&curves[0].1))
         .base_correlation_curve(Arc::new(
             BaseCorrelationCurve::builder("COUNT-BC")
                 .knots([(3.0, 0.25), (100.0, 0.25)])
                 .build()?,
         ))
-        .issuer_curves(curves)
-        .issuer_weights(
-            weights
-                .iter()
-                .enumerate()
-                .map(|(i, weight)| (format!("NAME-{i:05}"), *weight)),
-        )
-        .issuer_recovery_rates(
-            recoveries
-                .iter()
-                .enumerate()
-                .map(|(i, recovery)| (format!("NAME-{i:05}"), *recovery)),
-        )
+        .named(curves.into_iter().enumerate().map(|(i, (id, curve))| {
+            (
+                id,
+                finstack_quant_core::market_data::term_structures::CreditMember {
+                    curve,
+                    recovery_rate: recoveries[i],
+                    weight: weights[i],
+                },
+            )
+        }))
         .build()
 }
 
@@ -253,10 +253,8 @@ fn full_pool_preserves_each_authored_pd_even_below_the_old_homogeneity_tolerance
 #[test]
 fn count_candidate_preserves_invalid_input_and_old_work_rejections() {
     let valid = index(&[0.95, 0.4], &[0.5; 2], &[0.4; 2]).expect("valid pool");
-    assert!(valid.to_builder().num_constituents(0).build().is_err());
-    assert!(valid.to_builder().num_constituents(3).build().is_err());
+    assert!(valid.to_builder().named([]).build().is_err());
     for weights in [
-        vec![0.5],
         vec![0.0, 0.0],
         vec![0.5 + 2e-10; 2],
         vec![-0.1, 1.1],
@@ -289,7 +287,15 @@ fn count_candidate_preserves_invalid_input_and_old_work_rejections() {
     for (recovery, exposure) in [(0.0, PoolExposure::Recovery), (1.0, PoolExposure::Loss)] {
         let zero_exposure = large
             .to_builder()
-            .issuer_recovery_rates((0..3000).map(|i| (format!("NAME-{i:05}"), recovery)))
+            .named(large.members().unwrap().iter().map(|(id, m)| {
+                (
+                    id.clone(),
+                    finstack_quant_core::market_data::term_structures::CreditMember {
+                        recovery_rate: recovery,
+                        ..m.clone()
+                    },
+                )
+            }))
             .build()
             .expect("zero-exposure pool");
         assert_eq!(capped(&zero_exposure, exposure), 0.0);

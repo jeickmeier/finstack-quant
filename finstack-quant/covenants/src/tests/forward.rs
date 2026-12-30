@@ -671,5 +671,5 @@ fn forecast_to_table_rejects_misaligned_columns() {
         Some(CovenantValue::Scalar(3.5)),
     ];
     let table = fc.to_table().expect("aligned forecast exports");
-    assert_eq!(table.columns.len(), 10);
+    assert_eq!(table.get_columns().len(), 10);
 }

@@ -8,6 +8,7 @@ use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::elementary::{exp, expm1};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError, Result};
@@ -347,10 +348,14 @@ impl CdsTranchePricer {
             )));
         }
         if as_of < tranche.maturity
-            && let Some(issuer_curves) = index_data_arc.issuer_credit_curves()
+            && let Some(issuer_curves) = index_data_arc.members()
         {
             let exited = tranche.exited_issuers();
-            for (issuer_id, curve) in issuer_curves {
+            for (issuer_id, member) in issuer_curves {
+                if member.weight == 0.0 {
+                    continue;
+                }
+                let curve = &member.curve;
                 if !exited.contains(issuer_id.as_str()) && curve.base_date() != as_of {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "CDS tranche '{}' requires issuer credit curve '{}' to be based on valuation date {}; got {}. Rebase the curve or provide a conditionally rebased credit index.",
@@ -378,40 +383,17 @@ impl CdsTranchePricer {
         for period in &periods {
             let period_start = period.accrual_start;
             let protection_start = period_start.max(as_of).min(period.accrual_end);
-            let prior_time = if protection_start <= as_of {
-                0.0
-            } else {
-                self.years_from_base(index_data_arc.as_ref(), protection_start)?
-            };
-            let payment_time = if period.accrual_end <= as_of {
-                0.0
-            } else {
-                self.years_from_base(index_data_arc.as_ref(), period.accrual_end)?
-            };
             let remaining_accrual = tranche.day_count.year_fraction(
                 protection_start,
                 period.accrual_end,
                 finstack_quant_core::dates::DayCountContext::default(),
             )?;
 
-            // Survival-weighted mean within-period default fraction.
-            //
-            // A name that defaults at τ ∈ [t_{i-1}, t_i] pays accrued premium
-            // only over [t_{i-1}, τ] and triggers the loss at τ. Both the
-            // accrual-on-default adjustment (Item 5) and the mid-period
-            // protection timing (Item 6) need E[(τ − t_{i-1}) / period | τ in
-            // period]. Default timing is NOT uniform — it follows the index
-            // hazard, so the survival-weighted mean is < 0.5 for a positive
-            // hazard. `within_period_default_fraction` integrates the
-            // piecewise-constant-hazard default density over the period,
-            // which is the discrete-model analogue of the single-name CDS
-            // pricer's analytic accrual-on-default integral. It degrades
-            // gracefully to 0.5 (the uniform limit) when λΔ → 0.
             let default_fraction = self.within_period_default_fraction(
                 index_data_arc.as_ref(),
-                prior_time,
-                payment_time,
-            );
+                protection_start,
+                period.accrual_end,
+            )?;
 
             timing.push(PeriodTiming {
                 protection_start,
@@ -440,9 +422,8 @@ impl CdsTranchePricer {
     ///
     /// # Method
     ///
-    /// Over `[t₀, t₁]` the index survival is approximated by a piecewise-
-    /// constant hazard `λ = −ln(S(t₁)/S(t₀)) / (t₁ − t₀)`, exact for the
-    /// hazard curves used here (piecewise-constant or log-linear survival).
+    /// Approximate each period by its constant effective hazard, retaining the
+    /// source curve's exact dated integral H = λΔ even after conditioning.
     /// The default-time density is `f(t) ∝ −S'(t) = λ·S(t₀)·e^{−λ(t−t₀)}`, so
     ///
     /// ```text
@@ -454,54 +435,26 @@ impl CdsTranchePricer {
     /// It is bounded in `(0, 0.5]` for `λ ≥ 0` and tends to `0.5` — the
     /// uniform-default limit — as `λΔ → 0`.
     ///
-    /// Degenerate inputs (non-positive period, non-finite or non-positive
-    /// survival, `λ ≤ 0`) fall back to the `0.5` midpoint so the caller never
-    /// sees a NaN or an out-of-range fraction.
+    /// A closed period has no remaining default exposure. The uniform limit
+    /// is exact there and for zero intensity. Invalid source evaluations fail.
     pub(super) fn within_period_default_fraction(
         &self,
         index_data: &finstack_quant_core::market_data::term_structures::CreditIndexData,
-        t_start: f64,
-        t_end: f64,
-    ) -> f64 {
-        const UNIFORM_MIDPOINT: f64 = 0.5;
-        // `x` is a finite, strictly-positive number (NaN/∞/≤0 are rejected).
-        // Used in place of negated `>` comparisons so the NaN handling is
-        // explicit (and clippy-clean).
-        let is_finite_positive = |x: f64| x.is_finite() && x > 0.0;
-
-        let dt = t_end - t_start;
-        if !is_finite_positive(dt) {
-            return UNIFORM_MIDPOINT;
+        start: Date,
+        end: Date,
+    ) -> Result<f64> {
+        if start == end {
+            return Ok(0.5);
         }
-        let curve = index_data.index_credit_curve();
-        let Ok(s0) = curve.sp(t_start.max(0.0)) else {
-            return UNIFORM_MIDPOINT;
-        };
-        let Ok(s1) = curve.sp(t_end) else {
-            return UNIFORM_MIDPOINT;
-        };
-        // Need a genuine, ordered survival drop to define a hazard:
-        // `s1 > s0` or NaN inputs all fall back to the uniform midpoint.
-        let ordered_drop = is_finite_positive(s0) && is_finite_positive(s1) && s1 < s0;
-        if !ordered_drop {
-            return UNIFORM_MIDPOINT;
+        let h = index_data
+            .index_credit_curve()
+            .integrated_hazard_between_dates(start, end)?;
+        // Conditional mean 1/H - 1/expm1(H). The Taylor branch avoids
+        // cancellation and the negative exponent avoids overflow in the tail.
+        if h < 0.01 {
+            let h2 = h * h;
+            return Ok(0.5 - h * (1.0 / 12.0 - h2 * (1.0 / 720.0 - h2 / 30240.0)));
         }
-        // Piecewise-constant hazard over the period.
-        let lambda = -(s1 / s0).ln() / dt;
-        if !is_finite_positive(lambda) {
-            return UNIFORM_MIDPOINT;
-        }
-        let lambda_dt = lambda * dt;
-        // Small-λΔ guard: the closed form is 0/0 as λΔ→0; the Taylor limit
-        // is exactly 0.5, and for tiny λΔ the direct formula loses precision.
-        if lambda_dt < 1e-8 {
-            return UNIFORM_MIDPOINT;
-        }
-        let exp_neg = (-lambda_dt).exp();
-        // E[τ−t₀] = 1/λ − Δ·e^{−λΔ}/(1−e^{−λΔ}); fraction = that / Δ.
-        let mean_offset = (1.0 / lambda) - dt * exp_neg / (1.0 - exp_neg);
-        let fraction = mean_offset / dt;
-        // Analytically `fraction ∈ (0, 0.5)`; clamp to absorb fp residue.
-        fraction.clamp(0.0, UNIFORM_MIDPOINT)
+        Ok(h.recip() + exp(-h) / expm1(-h))
     }
 }

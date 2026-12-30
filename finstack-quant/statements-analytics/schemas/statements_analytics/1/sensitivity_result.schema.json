@@ -1,5 +1,3275 @@
 {
   "$defs": {
+    "Adjustment": {
+      "additionalProperties": false,
+      "description": "Specification for a single adjustment (add-back or deduction).",
+      "properties": {
+        "cap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AdjustmentCap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional cap on the adjustment amount"
+        },
+        "category": {
+          "description": "Category for grouping (optional)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Unique identifier for this adjustment",
+          "type": "string"
+        },
+        "name": {
+          "description": "Human-readable name (e.g., \"Synergies\", \"Management Fees\")",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/AdjustmentValue",
+          "description": "How the adjustment value is calculated"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "AdjustmentBasketCap": {
+      "additionalProperties": false,
+      "description": "Shared aggregate cap across a group of adjustments.",
+      "properties": {
+        "cap": {
+          "$ref": "#/$defs/AdjustmentCap",
+          "description": "Aggregate limit on the summed magnitudes of member adjustments."
+        },
+        "id": {
+          "description": "Unique identifier for the shared basket.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Human-readable label shown in the normalization bridge.",
+          "type": "string"
+        },
+        "selector": {
+          "$ref": "#/$defs/BasketSelector",
+          "description": "Which adjustments share this basket's cap headroom."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "selector",
+        "cap"
+      ],
+      "type": "object"
+    },
+    "AdjustmentCap": {
+      "description": "A cap on the magnitude of one adjustment. The adjustment keeps its sign.\nEach cap applies to its own adjustment only; it is not a shared basket.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A fixed limit in the target's units.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/AmountOrScalar",
+              "description": "Non-negative limit: a scalar for a scalar target, money in the\ntarget's currency for a monetary one."
+            },
+            "type": {
+              "const": "absolute",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A limit of `fraction` times the positive part of a base node's value\nin the same period. A negative base gives no cap room.",
+          "properties": {
+            "base_mode": {
+              "$ref": "#/$defs/CapBaseMode",
+              "default": "reported",
+              "description": "When `base_node` is the target: size the cap against its reported\nvalue (the default) or against the reported value plus every\nearlier applied adjustment. Any other base node is always read at\nits reported value."
+            },
+            "base_node": {
+              "description": "Node the cap is sized against; it must share the target's units.",
+              "type": "string"
+            },
+            "fraction": {
+              "description": "Non-negative decimal fraction of the base (0.30 for 30%). It may\nexceed 1.",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "reference",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "base_node",
+            "fraction"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AdjustmentValue": {
+      "description": "Defines how an adjustment value is derived.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Signed fixed amount per period, in the target's units: a scalar for a\nscalar target, money in the target's currency for a monetary one. A\nperiod of the plan that is not listed adjusts by zero; a period\noutside the plan is rejected.",
+          "properties": {
+            "amounts": {
+              "additionalProperties": {
+                "$ref": "#/$defs/AmountOrScalar"
+              },
+              "description": "Map of period_id -> signed amount",
+              "type": "object"
+            },
+            "type": {
+              "const": "fixed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "amounts"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Signed decimal fraction of a reference node's reported value in the\nsame period. The reference must share the target's units.",
+          "properties": {
+            "fraction": {
+              "description": "Signed decimal fraction to apply (0.05 for 5%)",
+              "format": "double",
+              "type": "number"
+            },
+            "node_id": {
+              "description": "Node ID to reference (e.g., \"revenue\")",
+              "type": "string"
+            },
+            "type": {
+              "const": "fraction_of_node",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "node_id",
+            "fraction"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AmountOrScalar": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money",
+          "description": "Currency-aware amount"
+        },
+        {
+          "description": "Unitless scalar (ratio, percentage, count, etc.)",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Value that can be currency-aware or unitless.\n\nUsed for node values that can represent:\n- **Amount**: Currency-aware monetary values (e.g., USD 1,000,000)\n- **Scalar**: Unitless values (e.g., ratios, percentages, counts)"
+    },
+    "BasketSelector": {
+      "description": "Selects which adjustments share an aggregate cap basket.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Explicit adjustment IDs sharing this basket (non-empty, unique).",
+          "properties": {
+            "ids": {
+              "description": "Identifiers matching [`Adjustment::id`].",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "adjustment_ids",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "ids"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Every adjustment whose [`Adjustment::category`] matches one of these\nlabels (non-empty, unique).",
+          "properties": {
+            "categories": {
+              "description": "Category labels matched against [`Adjustment::category`].",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "categories",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "categories"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BoundKind": {
+      "description": "Direction of inequality for numeric covenants.",
+      "oneOf": [
+        {
+          "const": "at_most",
+          "description": "Covenant passes when the metric is less than or equal to the threshold.",
+          "type": "string"
+        },
+        {
+          "const": "at_least",
+          "description": "Covenant passes when the metric is greater than or equal to the threshold.",
+          "type": "string"
+        }
+      ]
+    },
+    "CFKind": {
+      "description": "Enumeration of cash-flow kinds for classification and ordering.\n\nUsed to distinguish between different types of cashflows for\nproper sequencing, risk calculation, and accounting treatment.\n\n# Sign Convention\n\nThe enum itself is **view agnostic**: individual instruments are\nresponsible for mapping these kinds into a holder or issuer view.\nBy convention in this crate:\n\n| Kind | Holder View (Long) | Issuer View (Short) |\n|------|-------------------|---------------------|\n| Interest (Fixed/Float) | Positive (receive) | Negative (pay) |\n| Notional (initial) | Negative (pay) | Positive (receive) |\n| Notional (final) | Positive (receive) | Negative (pay) |\n| Amortization | Positive (receive) | Negative (pay) |\n| PIK | Increases notional | Increases liability |\n| Fee | Negative (pay) | Positive (receive) |\n\nWhen constructing cashflow schedules, instruments should apply the appropriate\nsign based on the economic perspective being represented.\n\n# Cashflow Categories\n\nVariants are grouped by category:\n- **Interest**: `Fixed`, `Floating`, `Stub`\n- **Inflation**: `InflationCoupon`\n- **Fees**: `Fee`, `CommitmentFee`, `UsageFee`, `FacilityFee`, `LcFee`, `FrontingFee`\n- **Principal**: `Notional`, `PIK`, `Amortization`, `PrePayment`\n- **Revolving**: `RevolvingDraw`, `RevolvingRepayment`\n- **Credit Events**: `DefaultedNotional`, `Recovery`\n- **Margin/Collateral**: `InitialMarginPost`, `VariationMarginPay`, etc.\n\n# Labels\n\n`Display`, `FromStr`, and serde share one snake_case label per kind\n(`\"fixed\"`, `\"floating\"`, `\"pre_payment\"`). `FromStr` is ASCII\ncase-insensitive and ignores surrounding whitespace; serde accepts only\nthe canonical label.",
+      "oneOf": [
+        {
+          "const": "fixed",
+          "description": "Fixed-rate coupon cash-flow.\n\nPeriodic interest payment calculated as: `notional × rate × accrual_factor`.\nThe `rate` field on [`CashFlow`] stores the coupon rate used.",
+          "type": "string"
+        },
+        {
+          "const": "floating",
+          "description": "Floating-rate coupon cash settlement.\n\nInterest payment based on a reference rate (e.g., SOFR, EURIBOR) plus\nspread; never a standalone fixing event. The `reset_date` field on\n[`CashFlow`] is the index observation date (metadata, not the payment\ndate). The `rate` field stores the all-in rate (index + spread) if known.",
+          "type": "string"
+        },
+        {
+          "const": "inflation_coupon",
+          "description": "Inflation-linked coupon cash-flow.\n\nPeriodic coupon payment on an inflation-linked bond or swap leg where the\nreal coupon is multiplied by an index ratio (e.g., CPI / base CPI).\nThe `rate` field stores the real coupon rate when known.",
+          "type": "string"
+        },
+        {
+          "const": "fee",
+          "description": "Up-front fee or cost paid at inception.\n\nOne-time fee paid at trade date or settlement date, such as origination fees,\narrangement fees, or underwriting fees.",
+          "type": "string"
+        },
+        {
+          "const": "commitment_fee",
+          "description": "Commitment fee on undrawn balance.\n\nPeriodic fee charged on the undrawn portion of a revolving facility.\nTypically quoted in basis points per annum on the unused commitment.",
+          "type": "string"
+        },
+        {
+          "const": "usage_fee",
+          "description": "Usage fee on drawn balance.\n\nAdditional fee charged when facility utilization exceeds a threshold,\ncommon in leveraged loan facilities.",
+          "type": "string"
+        },
+        {
+          "const": "facility_fee",
+          "description": "Facility fee on total commitment.\n\nFee charged on the entire committed amount regardless of utilization,\ncovering the lender's cost of keeping the facility available.",
+          "type": "string"
+        },
+        {
+          "const": "lc_fee",
+          "description": "Letter-of-credit fee.\n\nPeriodic fee on the face of letters of credit issued under a revolving\nfacility's LC sublimit, typically at the drawn margin.",
+          "type": "string"
+        },
+        {
+          "const": "fronting_fee",
+          "description": "Fronting fee.\n\nPeriodic fee paid to the issuing bank on the face of letters of credit\noutstanding under a revolving facility.",
+          "type": "string"
+        },
+        {
+          "const": "notional",
+          "description": "Principal exchange or notional flow.\n\nUsed for initial notional payment (at inception), final notional repayment\n(at maturity), or intermediate notional exchanges in cross-currency swaps.\nFor bonds: initial = purchase price, final = par redemption.",
+          "type": "string"
+        },
+        {
+          "const": "pik",
+          "description": "Payment-in-kind interest capitalization.\n\nInterest that is added to the outstanding principal rather than paid in cash.\nCreates a new notional amount: `new_notional = old_notional + PIK_interest`.\nThe amount field represents the interest capitalized.",
+          "type": "string"
+        },
+        {
+          "const": "amortization",
+          "description": "Scheduled amortization (principal repayment).\n\nReduces the outstanding principal per the amortization schedule.\nAmount is positive from holder perspective (principal returned).\nAfter amortization: `remaining_notional = previous_notional - amortization`.",
+          "type": "string"
+        },
+        {
+          "const": "pre_payment",
+          "description": "Prepayment of principal (unscheduled early repayment).\n\nVoluntary or mandatory early return of principal, common in:\n- Mortgage-backed securities (borrower refinancing)\n- CLO/CDO structures (collateral prepayments)\n- Callable bonds (issuer exercise)",
+          "type": "string"
+        },
+        {
+          "const": "revolving_draw",
+          "description": "Revolving facility draw (borrowing).\n\nIncrease in outstanding principal when borrower draws on a revolving facility.\nFrom holder (lender) view: negative (cash out to borrower).\nIncreases the drawn balance used for interest calculations.",
+          "type": "string"
+        },
+        {
+          "const": "revolving_repayment",
+          "description": "Revolving facility repayment.\n\nDecrease in outstanding principal when borrower repays revolving facility.\nFrom holder (lender) view: positive (cash in from borrower).\nRestores availability under the commitment.",
+          "type": "string"
+        },
+        {
+          "const": "defaulted_notional",
+          "description": "Defaulted notional (principal written down due to credit event).\n\nRepresents the portion of principal that has experienced a credit event\n(failure to pay, bankruptcy, restructuring). Amount reflects the\nwrite-down from par.",
+          "type": "string"
+        },
+        {
+          "const": "recovery",
+          "description": "Recovery cashflow from defaulted principal.\n\nAmount recovered through workout, liquidation, or settlement of defaulted\ndebt. Typically expressed as a percentage of defaulted notional\n(recovery rate × defaulted amount).",
+          "type": "string"
+        },
+        {
+          "const": "accrued_on_default",
+          "description": "Accrued-on-default interest (ISDA standard for CDS).\n\nInterest accrued but unpaid at the time of a credit event.\nUnder ISDA standard conventions, the protection buyer pays\nthe accrued premium from the last payment date to the default date.",
+          "type": "string"
+        },
+        {
+          "const": "protection_payment",
+          "description": "Credit protection payment.\n\nActual cash paid by the protection seller on a credit event (for\nexample a CDS default leg settlement). Distinct from asset recovery\ncash ([`Self::Recovery`]) and from a noncash principal write-down\n([`Self::DefaultedNotional`]).",
+          "type": "string"
+        },
+        {
+          "const": "stub",
+          "description": "Irregular stub period interest.\n\nInterest payment for a non-standard accrual period at the beginning (front stub)\nor end (back stub) of a schedule. May be short stub (< regular period) or\nlong stub (> regular period). Accrual factor reflects actual period length.",
+          "type": "string"
+        },
+        {
+          "const": "initial_margin_post",
+          "description": "Initial margin posting (collateral transfer out to counterparty).\n\nRepresents the posting of initial margin collateral under CSA or clearing\nhouse rules. The amount is typically calculated using SIMM, schedule-based,\nor haircut methodologies.",
+          "type": "string"
+        },
+        {
+          "const": "initial_margin_return",
+          "description": "Initial margin return (collateral returned from counterparty).\n\nRepresents the return of previously posted initial margin when exposure\ndecreases or trade is terminated.",
+          "type": "string"
+        },
+        {
+          "const": "variation_margin_receive",
+          "description": "Variation margin received (positive VM payment to us).\n\nDaily or periodic mark-to-market payment received when exposure moves\nin our favor. Governed by CSA threshold, MTA, and rounding rules.",
+          "type": "string"
+        },
+        {
+          "const": "variation_margin_pay",
+          "description": "Variation margin paid (negative VM payment from us).\n\nDaily or periodic mark-to-market payment made when exposure moves\nagainst us. Governed by CSA threshold, MTA, and rounding rules.",
+          "type": "string"
+        },
+        {
+          "const": "margin_interest",
+          "description": "Interest accrued on posted margin collateral.\n\nRepresents interest paid or received on cash collateral posted as margin.\nRate typically defined in CSA (e.g., Fed Funds, EONIA, SONIA).",
+          "type": "string"
+        },
+        {
+          "const": "collateral_substitution_in",
+          "description": "Collateral substitution inflow (replacement collateral received).\n\nWhen a counterparty substitutes one form of eligible collateral for another,\nthis represents the incoming replacement asset.",
+          "type": "string"
+        },
+        {
+          "const": "collateral_substitution_out",
+          "description": "Collateral substitution outflow (original collateral returned).\n\nWhen a counterparty substitutes collateral, this represents the return\nof the original collateral being replaced.",
+          "type": "string"
+        },
+        {
+          "const": "derivative_settlement",
+          "description": "Net contractual derivative payoff settled in cash without exchanging principal.",
+          "type": "string"
+        }
+      ]
+    },
+    "CapBaseMode": {
+      "description": "How a self-referential cap base (where `base_node == target_node`) is\nresolved each period.",
+      "oneOf": [
+        {
+          "const": "reported",
+          "description": "Cap against the **reported** (pre-adjustment) value of the base node.\nThis is the standard credit-agreement convention — e.g., \"add-backs\ncapped at 25% of reported EBITDA\" uses a fixed denominator that does\nnot widen as earlier add-backs are applied.",
+          "type": "string"
+        },
+        {
+          "const": "progressive",
+          "description": "Cap against the **progressively adjusted** value\n(`base_value + running_total_of_earlier_adjustments`). Earlier\nadjustments widen the cap room for later ones. Use this only when a\ndocument explicitly caps against \"adjusted\" EBITDA at each step.",
+          "type": "string"
+        }
+      ]
+    },
+    "CapitalStructureCashflows": {
+      "additionalProperties": false,
+      "description": "Aggregated cashflows from capital structure instruments by period.\n\nInstances of this type are produced by the evaluator and exposed to the DSL\nvia the `cs.*` namespace. It keeps both per-instrument details and totals so\nthat downstream consumers can drill down or report aggregates.\n\nMonetary fields are stored as [`Money`] to preserve currency identity. The\ncomponent accessor returns raw `f64` amounts in the instrument's native\ncurrency or the reporting currency for totals. Callers that need currency\nmetadata should inspect the underlying maps directly.\n\n# Example\n\n```rust\n# use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};\n# use finstack_quant_core::dates::PeriodId;\n# use finstack_quant_core::money::Money;\n# use finstack_quant_core::currency::Currency;\nlet mut cs = CapitalStructureCashflows::new();\nlet period = PeriodId::quarter(2025, 1).expect(\"valid period fixture\");\ncs.by_instrument\n    .entry(\"BOND-1\".into())\n    .or_default()\n    .insert(period, CashflowBreakdown {\n        interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n        interest_income_cash: None,\n        interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n        principal_payment: Money::from((100_000_i64, Currency::USD)),\n        fees: Money::from((0_i64, Currency::USD)),\n        debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n        accrued_interest: Money::from((5_000_i64, Currency::USD)),\n        opening_balance: None,\n        scheduled_principal: None,\n        mandatory_prepayment: None,\n        sweep_prepayment: None,\n        voluntary_prepayment: None,\n        prepayment_premium: None,\n        interest_arrears: None,\n        principal_pending: None,\n        principal_arrears: None,\n        principal_advance_reserve: None,\n        fee_rebates: None,\n        repayment_refunds: None,\n        funding_proceeds: None,\n        funding_principal: None,\n        scheduled_cash_interest_due: None,\n        scheduled_principal_due: None,\n        commitment: None,\n        lc_outstanding: None,\n        undrawn_capacity: None,\n        revolver_draw: None,\n        distress_cash: None,\n        oid_amortization: None,\n        oid_write_off: None,\n        unamortized_oid: None,\n    });\ncs.totals.insert(period, CashflowBreakdown {\n    interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n    interest_income_cash: None,\n    interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n    principal_payment: Money::from((100_000_i64, Currency::USD)),\n    fees: Money::from((0_i64, Currency::USD)),\n    debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n    accrued_interest: Money::from((5_000_i64, Currency::USD)),\n    opening_balance: None,\n    scheduled_principal: None,\n    mandatory_prepayment: None,\n    sweep_prepayment: None,\n    voluntary_prepayment: None,\n    prepayment_premium: None,\n    interest_arrears: None,\n    principal_pending: None,\n    principal_arrears: None,\n    principal_advance_reserve: None,\n    fee_rebates: None,\n    repayment_refunds: None,\n    funding_proceeds: None,\n    funding_principal: None,\n    scheduled_cash_interest_due: None,\n    scheduled_principal_due: None,\n    commitment: None,\n    lc_outstanding: None,\n    undrawn_capacity: None,\n    revolver_draw: None,\n    distress_cash: None,\n    oid_amortization: None,\n    oid_write_off: None,\n    unamortized_oid: None,\n});\n\nassert_eq!(cs.get_component(\"interest_expense\", \"total\", &period).unwrap(), 12_500.0);\n```",
+      "properties": {
+        "available_cash": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Cash the waterfall had to allocate in each period: the value of\n`WaterfallSpec.available_cash_node`, floored at zero (a negative pool\nis reported as a `NegativeAvailableCashFloored` warning), in the\nwaterfall's currency.\n\nOnly populated for periods in which a waterfall ran; empty for models\nwithout a waterfall and for JSON written before this field existed.\nReconciles the period's uses:\n`fees + cash interest + principal + prepayment premium + reserve funding +\nequity_distribution + retained_cash == available_cash`.",
+          "type": "object"
+        },
+        "by_instrument": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/CashflowBreakdown"
+            },
+            "type": "object"
+          },
+          "description": "Map of instrument_id → (period_id → cashflow_type → amount)",
+          "type": "object"
+        },
+        "consolidation_unavailable": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Why a period has no consolidated `totals`, when consolidation was\nrequested and could not be completed (for example a missing FX quote).\nPer-instrument and native-currency values of the period are\nunaffected.",
+          "type": "object"
+        },
+        "covenant_breaches": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/CovenantBreach"
+            },
+            "type": "array"
+          },
+          "description": "Covenant breach snapshots recorded at the close of each evaluated period\nwhen `CapitalStructureSpec::covenants` is configured.",
+          "type": "object"
+        },
+        "distress_cash": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/DistressCashflow"
+            },
+            "type": "array"
+          },
+          "description": "Distress cash by period: recoveries, accrual paid on default and\nprotection payments, each with its instrument, native currency and\nactual payment date, in schedule order.\n\nThese amounts are outside scheduled debt service: they are no\ninterest, principal or fee amount and no waterfall claim, and they\nchange no principal. Their signed sum per instrument and period is the\nbreakdown's `distress_cash`, which the native-currency and reporting\ntotals carry. Only periods with a distress row have an entry.",
+          "type": "object"
+        },
+        "equity_distribution": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Residual cash distributed to equity per period: the cash left after\nfees, interest and principal when `Equity` is the waterfall's terminal\npriority, and zero when it is not.\n\nOnly populated for periods in which a waterfall ran. With the\nper-period allocations,\n`fees + cash interest + principal + prepayment premium + reserve funding +\nequity + retained == available cash` exactly.",
+          "type": "object"
+        },
+        "fx_conversions": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/FxConversionRecord"
+            },
+            "type": "array"
+          },
+          "description": "Every FX conversion applied to form the consolidated `totals`, by\nperiod: the currency pair, the rate, the date it was read on and how\nit was obtained. Empty when every instrument is in the reporting\ncurrency.",
+          "type": "object"
+        },
+        "prepayments": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/PrepaymentOutcome"
+            },
+            "type": "array"
+          },
+          "description": "What each configured prepayment requested, paid and left unpaid in\neach period, in the waterfall's priority order.\n\nOnly populated for periods in which a waterfall with a prepayment\npriority ran. An unpaid amount is not carried forward: a prepayment\nrequest is not a dated contractual obligation.",
+          "type": "object"
+        },
+        "pricing_changes": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/LoanPricingChange"
+            },
+            "type": "array"
+          },
+          "description": "Loan pricing changes decided at the close of each period: pricing-grid\ntiers, default interest and covenant rate increases. Each takes effect\non its own later date. Only periods with a change have an entry.",
+          "type": "object"
+        },
+        "refinancings": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/RefinancingOutcome"
+            },
+            "type": "array"
+          },
+          "description": "What became of each refinancing, in the period that contains its date.",
+          "type": "object"
+        },
+        "reporting_currency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Currency"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Reporting currency used for `totals` (if populated)"
+        },
+        "reserve_balances": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Money"
+            },
+            "type": "object"
+          },
+          "description": "Closing reserve account balances by reserve id and period (for example\n`\"dsra\"`). Populated only when `WaterfallSpec::reserves` is non-empty.",
+          "type": "object"
+        },
+        "reserve_funding": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Total cash deposited into reserve accounts (replenishment plus trapped\ncash retained in reserves) in each period, in the waterfall currency.",
+          "type": "object"
+        },
+        "reserve_release": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Total cash released from reserve accounts (debt-service draws plus\nexcess releases) in each period, in the waterfall currency.",
+          "type": "object"
+        },
+        "retained_cash": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Residual cash the company retains per period: the cash left after the\npayment stack when `Equity` is not a priority, and zero when it is.\n\nOnly populated for periods in which a waterfall ran.",
+          "type": "object"
+        },
+        "revolver_draws": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Money"
+          },
+          "description": "Total dynamic revolving-credit liquidity draws funded by the waterfall\nin each period, in the waterfall currency.\n\nPopulated only for periods in which a waterfall with\n`revolver_liquidity` ran; zero when no draw was needed.",
+          "type": "object"
+        },
+        "totals": {
+          "additionalProperties": {
+            "$ref": "#/$defs/CashflowBreakdown"
+          },
+          "description": "Total cashflows across all instruments in the reporting currency (if available)",
+          "type": "object"
+        },
+        "totals_by_currency": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/CashflowBreakdown"
+            },
+            "type": "object"
+          },
+          "description": "Totals bucketed by native instrument currency",
+          "type": "object"
+        }
+      },
+      "required": [
+        "by_instrument"
+      ],
+      "type": "object"
+    },
+    "CapitalStructureWarning": {
+      "description": "Typed reason for a capital-structure evaluation warning.",
+      "oneOf": [
+        {
+          "description": "A negative available-cash pool was floored to zero before allocation.",
+          "properties": {
+            "amount": {
+              "description": "Negative amount that was floored, in the waterfall currency.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "negative_available_cash_floored",
+              "type": "string"
+            },
+            "node_id": {
+              "description": "Statement node supplying the available-cash amount.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node_id",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Available cash was insufficient to pay a cash-interest claim.",
+          "properties": {
+            "amount": {
+              "description": "Unpaid amount in the waterfall currency.",
+              "format": "double",
+              "type": "number"
+            },
+            "instrument_id": {
+              "description": "Instrument carrying the unpaid claim forward.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "interest_shortfall",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "instrument_id",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Available cash was insufficient to pay a fee claim.",
+          "properties": {
+            "amount": {
+              "description": "Unpaid amount in the waterfall currency.",
+              "format": "double",
+              "type": "number"
+            },
+            "instrument_id": {
+              "description": "Instrument carrying the unpaid claim forward.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "fee_shortfall",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "instrument_id",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Available cash was insufficient to pay scheduled principal.",
+          "properties": {
+            "amount": {
+              "description": "Unpaid amount in the waterfall currency.",
+              "format": "double",
+              "type": "number"
+            },
+            "instrument_id": {
+              "description": "Instrument carrying the unpaid claim forward.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "principal_shortfall",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "instrument_id",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Residual cash was blocked from distribution to equity by\n`WaterfallSpec::distribution_gate`.",
+          "properties": {
+            "amount": {
+              "description": "Blocked cash amount in the waterfall currency (retained or swept).",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "distribution_blocked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Dynamic revolver liquidity facilities were exhausted before covering\nthe period's cash deficit and minimum cash reserve.",
+          "properties": {
+            "kind": {
+              "const": "revolver_exhausted",
+              "type": "string"
+            },
+            "shortfall": {
+              "description": "Remaining uncovered cash deficit in the waterfall currency.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "shortfall"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CashflowBreakdown": {
+      "additionalProperties": false,
+      "description": "Breakdown of cashflows by type for a single period.\n\nOutflow-like fields such as interest, fees, and principal payments are\nstored as positive amounts representing debt service paid or accrued during\nthe period.\n\nInterest expense is split into cash and PIK components for visibility\ninto non-cash interest accrual. Use `interest_expense_total()` for the\ncombined value. All monetary fields use the Money type for currency safety.\n\nInterest *expense* and interest *income* are tracked separately rather than\nas one signed field: a two-leg instrument (an interest-rate swap) can net to\na receipt in a period — a pay-fixed hedge is in the money whenever the\nfloating leg exceeds the fixed leg — and a receipt is not debt service. The\nwaterfall allocates cash against expense claims, so folding a receipt into\n`interest_expense_cash` as a negative claim would corrupt pro-rata\nallocation. See [`Self::net_interest_expense_cash`] for the combined view.",
+      "properties": {
+        "accrued_interest": {
+          "$ref": "#/$defs/Money",
+          "description": "Contractual cash interest earned through the period close and due\nafter it (liability), from the instrument's own earning terms. Interest\nalready due and unpaid is `interest_arrears`, not part of this amount.\nHedge-leg accrual valuation is outside the debt-service contract and is zero."
+        },
+        "commitment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Revolving-credit facility commitment in force at the period close\n(`0` before issue or on/after maturity). `Some` on evaluator-produced\nbreakdowns of a revolving credit facility."
+        },
+        "debt_balance": {
+          "$ref": "#/$defs/Money",
+          "description": "Outstanding debt balance at period end"
+        },
+        "distress_cash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Signed distress cash that settled in the period: recoveries, accrual\npaid on default and protection payments, in the company's cash\nperspective (a receipt positive, a payment negative). It is outside\nscheduled debt service: it is no interest, principal or fee amount,\nno waterfall claim, and changes no principal. The dated rows are in\n[`CapitalStructureCashflows::distress_cash`]. `Some` on\nevaluator-produced breakdowns."
+        },
+        "fee_rebates": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fee cash the company received in the period: a rebate of a fee it\npaid. A receipt, reported apart from `fees` and never a waterfall\nclaim. Positive amount in the breakdown's currency; `Some` on\nevaluator-produced breakdowns."
+        },
+        "fees": {
+          "$ref": "#/$defs/Money",
+          "description": "Fees (commitment fees, etc.)"
+        },
+        "funding_principal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Principal established by funding that took effect in the period:\ndraws and issuance at their explicit principal effect, whatever cash\nwas received. `Some` on evaluator-produced breakdowns of a borrowing."
+        },
+        "funding_proceeds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Signed company cash of the funding rows that settled in the period:\npositive for proceeds received (net of any discount), negative for\ncash paid. It is the cash, not the principal it establishes. `Some`\non evaluator-produced breakdowns of a borrowing."
+        },
+        "interest_arrears": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cash interest already due and still unpaid at the period close:\noverdue arrears carried as a claim into the next period. It is separate\nfrom `accrued_interest`, which is interest earned but not yet due.\nPositive amount in the breakdown's currency. Always `Some` on\nbreakdowns produced by the evaluator or the waterfall; `None` on\nhand-built breakdowns."
+        },
+        "interest_expense_cash": {
+          "$ref": "#/$defs/Money",
+          "description": "Cash interest payments (coupons, floating resets)"
+        },
+        "interest_expense_pik": {
+          "$ref": "#/$defs/Money",
+          "description": "PIK (payment-in-kind) interest accrued but not paid in cash"
+        },
+        "interest_income_cash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Net cash interest **received** during the period.\n\nIncludes net hedge receipts and receipts from negative-rate debt coupons.\nStored as a positive amount, like the\noutflow-oriented fields, and reported through the `cs.interest_income`\nnamespace.\n\n`None` means that no income leg applies. Read it via\n[`Self::interest_income_cash_or_zero`] when a currency-preserving zero\nis more convenient than an optional value."
+        },
+        "lc_outstanding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Letters of credit outstanding at the period close on a revolving\ncredit facility. `Some` on evaluator-produced breakdowns of a\nrevolving credit facility."
+        },
+        "mandatory_prepayment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Part of `principal_payment` paid at the waterfall's\n`MandatoryPrepayment` priority (`WaterfallSpec.mandatory_prepayment`).\nZero when no waterfall ran. Same sign, currency and absence rule as\n[`Self::scheduled_principal`]."
+        },
+        "oid_amortization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Original issue discount and upfront fees amortized in the period, a\nnon-cash financing cost apart from `interest_expense_cash` and\n`interest_expense_pik`. Term loans follow the effective-interest method;\na revolver spreads its upfront fee evenly over the commitment. Outside\nthe waterfall. `Some` on evaluator-produced breakdowns of a term loan or\nrevolver."
+        },
+        "oid_write_off": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Unamortized discount and upfront fees written off in the period because\na term loan was prepaid or either facility ended early. Non-cash. A part\nprepayment writes off the share of principal it repaid. With\n`prepayment_premium` it is the loss on extinguishment. `Some` as for\n`oid_amortization`."
+        },
+        "opening_balance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Outstanding debt balance at period start, before this period's draws,\nrepayments and PIK capitalization. Positive amount in the breakdown's\ncurrency. On `totals` it is the sum across instruments.\n\nAlways `Some` on breakdowns produced by the evaluator. `None` on\nhand-built breakdowns and on JSON written before this field existed."
+        },
+        "prepayment_premium": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Call premium paid in cash with the period's prepayments, above the\nprincipal they repaid. It is part of neither `principal_payment` nor\ninterest expense. Zero when no premium was owed, and negative when a\nrefinancing called the debt below par. Same currency and absence rule as\n[`Self::scheduled_principal`]."
+        },
+        "principal_advance_reserve": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Face already paid for whose reduction takes effect after the period\nclose. It is still part of `debt_balance` and is reserved from further\nprepayment until then. Positive amount in the breakdown's currency;\n`Some` on evaluator-produced breakdowns."
+        },
+        "principal_arrears": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Scheduled principal cash due and still unpaid at the period close,\ncarried as a claim into the next period. It is a cash obligation\nseparate from `debt_balance`, which follows the contract's effective\ndates whether or not the cash was paid. Positive amount in the\nbreakdown's currency; `Some` on evaluator-produced breakdowns."
+        },
+        "principal_payment": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal repayments (amortization, maturity)"
+        },
+        "principal_pending": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Scheduled principal cash whose face reduction is already effective\nand whose payment falls due after the period close: owed, not yet\ndue. `debt_balance` is already net of that face. Positive amount in\nthe breakdown's currency; `Some` on evaluator-produced breakdowns."
+        },
+        "repayment_refunds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Principal cash the company received back in the period: a refund of a\nrepayment. A receipt, reported apart from `principal_payment`; the\nbalance moves only through the row's explicit principal effect.\nPositive amount in the breakdown's currency; `Some` on\nevaluator-produced breakdowns."
+        },
+        "revolver_draw": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dynamic liquidity draw funded by the waterfall on a revolving credit\nfacility in this period (`0` when no dynamic draw occurred). `Some` on\nevaluator-produced breakdowns of a revolving credit facility."
+        },
+        "scheduled_cash_interest_due": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Scheduled cash interest that fell due in the period under the\nborrowing's contractual schedule, recognized once on its due date\nwhether or not it was paid. It excludes PIK, fees, arrears settled\nfrom an earlier period and hedge flows. Positive amount in the\nbreakdown's currency. `Some` on evaluator-produced breakdowns of a\nborrowing; `None` for a hedge and on hand-built breakdowns."
+        },
+        "scheduled_principal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Part of `principal_payment` paid against the instrument's own\ncontractual schedule: amortization, maturity redemption,\nschedule-embedded prepayments and revolver repayments, including\nscheduled principal carried in arrears from an earlier period. Under a\nwaterfall this is the cash allocated at the `Amortization` priority.\nPositive amount in the breakdown's currency.\n\nThe four principal components\n(`scheduled_principal`, `mandatory_prepayment`, `sweep_prepayment`,\n`voluntary_prepayment`) sum to `principal_payment`. Always `Some` on\nbreakdowns produced by the evaluator or the waterfall; `None` on\nhand-built breakdowns and on JSON written before this field existed."
+        },
+        "scheduled_principal_due": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Scheduled principal that fell due in the period under the borrowing's\ncontractual schedule (amortization and maturity), recognized once on\nits due date whether or not it was paid. It excludes prepayments,\nsweeps, arrears settled from an earlier period and advance payments.\nSame sign, currency and absence rule as\n[`Self::scheduled_cash_interest_due`]."
+        },
+        "sweep_prepayment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Part of `principal_payment` paid by the excess-cash-flow sweep at the\nwaterfall's `Sweep` priority. Zero when no waterfall ran. Same sign,\ncurrency and absence rule as [`Self::scheduled_principal`]."
+        },
+        "unamortized_oid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Discount and upfront fees not yet amortized or written off at the period\nclose: the amount by which the carrying value of the debt is below\n`debt_balance`. `Some` as for `oid_amortization`."
+        },
+        "undrawn_capacity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Undrawn borrowing capacity at the period close:\n`max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on\nevaluator-produced breakdowns of a revolving credit facility."
+        },
+        "voluntary_prepayment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Part of `principal_payment` paid at the waterfall's\n`VoluntaryPrepayment` priority (`WaterfallSpec.voluntary_prepayment`).\nZero when no waterfall ran. Same sign, currency and absence rule as\n[`Self::scheduled_principal`]."
+        }
+      },
+      "required": [
+        "interest_expense_cash",
+        "interest_expense_pik",
+        "principal_payment",
+        "fees",
+        "debt_balance",
+        "accrued_interest"
+      ],
+      "type": "object"
+    },
+    "CellSource": {
+      "description": "Which value source produced a statement cell (one node in one period).\n\nThe evaluator resolves every unmasked cell by the precedence\n`Value > Forecast > Formula`. The selected source is recorded on the cell,\nincluding when that source's result is unavailable.",
+      "oneOf": [
+        {
+          "const": "value",
+          "description": "The explicit observation stored on the node for this period (and\nvisible under the observation cutoff).",
+          "type": "string"
+        },
+        {
+          "const": "forecast",
+          "description": "The node's forecast method (forecast periods only).",
+          "type": "string"
+        },
+        {
+          "const": "formula",
+          "description": "The node's formula.",
+          "type": "string"
+        }
+      ]
+    },
+    "CellStatus": {
+      "description": "Whether a cell has a value, and if not, which kind of absence it is.",
+      "oneOf": [
+        {
+          "const": "value",
+          "description": "The cell has a value, which may be a known zero.",
+          "type": "string"
+        },
+        {
+          "const": "missing",
+          "description": "No observation, forecast or formula supplies the period.",
+          "type": "string"
+        },
+        {
+          "const": "masked",
+          "description": "The node's `where` predicate is false for the period.",
+          "type": "string"
+        },
+        {
+          "const": "unavailable",
+          "description": "The cell has no value for the reason the cell states.",
+          "type": "string"
+        }
+      ]
+    },
+    "CheckCategory": {
+      "description": "Category that groups related checks together.",
+      "oneOf": [
+        {
+          "const": "accounting_identity",
+          "description": "Balance sheet balances, retained earnings flow-through, cash ties",
+          "type": "string"
+        },
+        {
+          "const": "cross_statement_reconciliation",
+          "description": "Depreciation ties to PP&E, interest ties to debt schedule, etc.",
+          "type": "string"
+        },
+        {
+          "const": "internal_consistency",
+          "description": "Growth rate plausibility, effective tax rate range, WC consistency",
+          "type": "string"
+        },
+        {
+          "const": "credit_reasonableness",
+          "description": "Leverage ranges, coverage floors, FCF sign, liquidity runway",
+          "type": "string"
+        },
+        {
+          "const": "data_quality",
+          "description": "Missing values, NaN/Inf, sign conventions",
+          "type": "string"
+        }
+      ]
+    },
+    "CheckComparison": {
+      "description": "The two values a check compared, their difference and the tolerance it\nallowed.\n\nRecorded for every numeric comparison a check performs, whether it passed\nor failed, so the verdict can be reconstructed from exported data: the\ncomparison fails exactly when `|difference| > tolerance`.\n\nEvery value is typed in the units of the compared nodes: exact money in\ntheir currency, or a scalar. `difference` is the one exact residual the\ncheck computed (an exact sum for money), not a difference of the two\nrecorded sides; `tolerance` is an absolute amount in the same units.",
+      "properties": {
+        "actual": {
+          "$ref": "#/$defs/AmountOrScalar",
+          "description": "Observed (left-hand) value, in the compared nodes' units."
+        },
+        "difference": {
+          "$ref": "#/$defs/AmountOrScalar",
+          "description": "Signed residual `actual - expected`, in the same units."
+        },
+        "expected": {
+          "$ref": "#/$defs/AmountOrScalar",
+          "description": "Value the identity requires (right-hand side), in the same units."
+        },
+        "identity": {
+          "description": "Stable snake_case name of the identity that was tested (for example\n`\"balance_sheet_articulation\"` or `\"cash_flow_components\"`); a check\nthat tests several identities per period uses a distinct label for each.",
+          "type": "string"
+        },
+        "period": {
+          "description": "Period the comparison was evaluated for, if it is period-specific.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tolerance": {
+          "$ref": "#/$defs/AmountOrScalar",
+          "description": "Absolute tolerance applied to `|difference|`, in the same units. This\nis the effective tolerance: the per-check override when one is\nconfigured, otherwise\n`max(default_tolerance, default_relative_tolerance * |reference|)`."
+        }
+      },
+      "required": [
+        "identity",
+        "actual",
+        "expected",
+        "difference",
+        "tolerance"
+      ],
+      "type": "object"
+    },
+    "CheckFinding": {
+      "description": "A single finding produced by a check for a specific period or node.",
+      "properties": {
+        "check_id": {
+          "description": "Identifier of the check that produced this finding.",
+          "type": "string"
+        },
+        "comparison": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckComparison"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The failed numeric comparison behind this finding (actual, expected and\ntolerance). `None` for findings that do not compare two numbers:\nskipped periods, missing or non-finite inputs, sign-convention\nwarnings, and formula checks without a tolerance (a formula check\nwith a tolerance compares its value against zero)."
+        },
+        "coverage": {
+          "description": "True for a coverage finding: required data was missing or unavailable,\nso the check could not evaluate the period or cell it names. A\ncoverage finding makes its check incomplete and is never removed by\nthe reporting filters.",
+          "type": "boolean"
+        },
+        "materiality": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Materiality"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Materiality context, if applicable."
+        },
+        "message": {
+          "description": "Human-readable description of the issue.",
+          "type": "string"
+        },
+        "nodes": {
+          "description": "Node identifiers involved in the finding.",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "type": "array"
+        },
+        "period": {
+          "description": "Period the finding relates to, if applicable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "severity": {
+          "$ref": "#/$defs/CheckSeverity",
+          "description": "Severity of the finding."
+        }
+      },
+      "required": [
+        "check_id",
+        "severity",
+        "message"
+      ],
+      "type": "object"
+    },
+    "CheckOutcome": {
+      "description": "Verdict of a check, or of a whole report, decided from every outcome\nbefore any reporting filter is applied.",
+      "oneOf": [
+        {
+          "const": "pass",
+          "description": "Work was evaluated, required coverage was complete and nothing failed.",
+          "type": "string"
+        },
+        {
+          "const": "fail",
+          "description": "At least one error-severity finding.",
+          "type": "string"
+        },
+        {
+          "const": "incomplete",
+          "description": "Nothing failed, but required data was missing or unavailable for at\nleast one period or cell.",
+          "type": "string"
+        },
+        {
+          "const": "unevaluated",
+          "description": "Nothing was evaluated: an empty suite, or a check with no applicable\nperiod or cell.",
+          "type": "string"
+        }
+      ]
+    },
+    "CheckReport": {
+      "description": "Full report aggregating all [`CheckResult`]s from a check run.",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/CheckOutcome",
+          "description": "Verdict of the suite from the unfiltered check outcomes: `fail` when\nany check failed, else `incomplete` when any check is incomplete,\nelse `pass` when at least one check passed, else `unevaluated` (an\nempty suite, or one with no applicable check)."
+        },
+        "results": {
+          "description": "Individual results for each check, in declared order.",
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "$ref": "#/$defs/CheckSummary",
+          "description": "Aggregate summary."
+        }
+      },
+      "required": [
+        "outcome",
+        "results",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "CheckResult": {
+      "description": "Outcome of a single check execution.",
+      "properties": {
+        "category": {
+          "$ref": "#/$defs/CheckCategory",
+          "description": "Category this check belongs to."
+        },
+        "check_id": {
+          "description": "Identifier of the check.",
+          "type": "string"
+        },
+        "check_name": {
+          "description": "Human-readable name of the check.",
+          "type": "string"
+        },
+        "comparisons": {
+          "description": "Every numeric comparison the check evaluated, passing and failing\nalike, in evaluation order. A passing check therefore still reports\nthe actual value, expected value and tolerance it was judged on.\nUnlike `findings`, this list is not reduced by the suite's\n`min_severity` / `materiality_threshold` reporting filters. Empty for\nchecks that do not compare two numbers, for periods a check skipped,\nand for reports serialized before this field existed.",
+          "items": {
+            "$ref": "#/$defs/CheckComparison"
+          },
+          "type": "array"
+        },
+        "evaluated": {
+          "description": "Number of periods or cells the check examined.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "findings": {
+          "description": "Findings produced by the check. The suite's `min_severity` and\n`materiality_threshold` filters remove advisory findings only: an\nerror-severity or coverage finding is always retained.",
+          "items": {
+            "$ref": "#/$defs/CheckFinding"
+          },
+          "type": "array"
+        },
+        "outcome": {
+          "$ref": "#/$defs/CheckOutcome",
+          "description": "Verdict of the check, decided from all of its findings before the\nsuite's reporting filters: `fail` on an error-severity finding, else\n`incomplete` on a coverage finding, else `unevaluated` when\n`evaluated` is zero, else `pass`."
+        }
+      },
+      "required": [
+        "check_id",
+        "check_name",
+        "category",
+        "outcome",
+        "evaluated",
+        "findings"
+      ],
+      "type": "object"
+    },
+    "CheckSeverity": {
+      "description": "Severity level for a check finding, ordered from least to most severe.",
+      "oneOf": [
+        {
+          "const": "info",
+          "description": "Informational finding — no action required.",
+          "type": "string"
+        },
+        {
+          "const": "warning",
+          "description": "Warning — review recommended.",
+          "type": "string"
+        },
+        {
+          "const": "error",
+          "description": "Error — indicates a likely problem that should be addressed.",
+          "type": "string"
+        }
+      ]
+    },
+    "CheckSummary": {
+      "description": "Aggregate counts for a completed check run.",
+      "properties": {
+        "errors": {
+          "description": "Total number of error-severity findings across all checks.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed": {
+          "description": "Number of checks whose outcome is `fail` (an error-severity finding).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "incomplete": {
+          "description": "Number of checks whose outcome is `incomplete` (a coverage finding).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "infos": {
+          "description": "Total number of info-severity findings across all checks.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "passed": {
+          "description": "Number of checks whose outcome is `pass`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_checks": {
+          "description": "Total number of checks executed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unevaluated": {
+          "description": "Number of checks whose outcome is `unevaluated` (nothing examined).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warnings": {
+          "description": "Total number of warning-severity findings across all checks.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total_checks",
+        "passed",
+        "failed",
+        "incomplete",
+        "unevaluated",
+        "errors",
+        "warnings",
+        "infos"
+      ],
+      "type": "object"
+    },
+    "ComparisonRounding": {
+      "additionalProperties": false,
+      "description": "Agreement-specified rounding applied before covenant compliance comparison.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/RoundingMode",
+          "description": "Rounding mode specified by the credit agreement."
+        },
+        "scale": {
+          "description": "Decimal places to round to (`0..=28`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scale",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ConsequenceApplication": {
+      "additionalProperties": false,
+      "description": "Immutable dated record of a committed consequence application.",
+      "properties": {
+        "action_index": {
+          "description": "Zero-based position in `CovenantBreach::consequences`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "applied_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date on which the consequence was committed."
+        },
+        "consequence": {
+          "$ref": "#/$defs/CovenantConsequence",
+          "description": "Consequence action executed."
+        },
+        "episode_id": {
+          "description": "Stable breach episode identifier.",
+          "type": "string"
+        },
+        "instrument_id": {
+          "description": "Target instrument or facility identifier.",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ConsequenceApplicationOutcome",
+          "description": "Recorded outcome (`Applied` for committed prefix entries)."
+        }
+      },
+      "required": [
+        "episode_id",
+        "action_index",
+        "instrument_id",
+        "applied_date",
+        "consequence",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "ConsequenceApplicationOutcome": {
+      "description": "Outcome of attempting one captured consequence action against a target.",
+      "oneOf": [
+        {
+          "const": "applied",
+          "description": "Action committed successfully to the target and episode history.",
+          "type": "string"
+        },
+        {
+          "const": "deferred_missing_input",
+          "description": "Target lacked required typed inputs; action remains outstanding.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Action failed against the target; action remains outstanding.",
+          "type": "string"
+        }
+      ]
+    },
+    "CovenantBreach": {
+      "additionalProperties": false,
+      "description": "Immutable captured breach episode and its cure and consequence progress.",
+      "properties": {
+        "action_id": {
+          "description": "Completed action ID for incurrence breaches; `None` for maintenance.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actual_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Actual value that caused the breach (`None` for indeterminate breaches)."
+        },
+        "applied_rounding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComparisonRounding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Agreement rounding actually applied when the breach was assessed."
+        },
+        "bound_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inequality direction captured at breach (used for numerical recovery)."
+        },
+        "breach_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date of the first confirmed breach."
+        },
+        "consequence_applications": {
+          "default": [],
+          "description": "Dated applied prefix of `consequences` for a single target `instrument_id`; retries resume at `len()`.",
+          "items": {
+            "$ref": "#/$defs/ConsequenceApplication"
+          },
+          "type": "array"
+        },
+        "consequences": {
+          "description": "Consequences captured immutably from the effective specification at breach.",
+          "items": {
+            "$ref": "#/$defs/CovenantConsequence"
+          },
+          "type": "array"
+        },
+        "covenant_id": {
+          "description": "Stable covenant instance identifier matching `Covenant::label`.",
+          "type": "string"
+        },
+        "covenant_type": {
+          "description": "Human-readable description aligned with the effective threshold at breach.",
+          "type": "string"
+        },
+        "cure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CureRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dated cure evidence when the episode has been cured."
+        },
+        "cure_rule": {
+          "$ref": "#/$defs/CureRule",
+          "description": "Captured cure rule governing whether and when numerical recovery may close this episode."
+        },
+        "episode_id": {
+          "description": "Stable episode identifier unique across `breach_history`.",
+          "type": "string"
+        },
+        "indeterminate_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IndeterminateReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Indeterminate reason when a contractual-breach election triggered this episode."
+        },
+        "scope": {
+          "$ref": "#/$defs/CovenantScope",
+          "description": "Scope of the breached covenant."
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Effective threshold captured at breach."
+        },
+        "threshold_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThresholdSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Source of the captured threshold."
+        }
+      },
+      "required": [
+        "episode_id",
+        "covenant_id",
+        "scope",
+        "covenant_type",
+        "breach_date",
+        "cure_rule",
+        "consequences"
+      ],
+      "type": "object"
+    },
+    "CovenantConsequence": {
+      "description": "Consequence of a covenant breach.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Event of default.",
+          "properties": {
+            "kind": {
+              "const": "default",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Interest rate margin increase in exact basis points.",
+          "properties": {
+            "bp_increase": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact non-negative increase in basis points (for example `\"200\"` or `\"12.5\"`)."
+            },
+            "kind": {
+              "const": "rate_increase",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bp_increase"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mandatory cash sweep of excess cash flow.",
+          "properties": {
+            "kind": {
+              "const": "cash_sweep",
+              "type": "string"
+            },
+            "sweep_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact decimal fraction of excess cash flow to sweep, in `[0, 1]`."
+            }
+          },
+          "required": [
+            "kind",
+            "sweep_fraction"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Block distributions to equity holders.",
+          "properties": {
+            "kind": {
+              "const": "block_distributions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Require additional collateral (record-only unless target supports typed collateral).",
+          "properties": {
+            "description": {
+              "description": "Non-blank description of the collateral requirement.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "require_collateral",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "description"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Accelerate loan maturity date.",
+          "properties": {
+            "kind": {
+              "const": "accelerate_maturity",
+              "type": "string"
+            },
+            "new_maturity": {
+              "$ref": "#/$defs/DateWire",
+              "description": "New accelerated maturity date; must be `>= execution_date` and earlier than current maturity."
+            }
+          },
+          "required": [
+            "kind",
+            "new_maturity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured.",
+          "properties": {
+            "kind": {
+              "const": "draw_stop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.",
+          "properties": {
+            "kind": {
+              "const": "cash_trap",
+              "type": "string"
+            },
+            "reserve_id": {
+              "description": "Optional reserve account ID in a waterfall; falls back to retained cash when omitted.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trap_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Explicit exact fraction of distributable cash to trap, in `(0, 1]`."
+            }
+          },
+          "required": [
+            "kind",
+            "trap_fraction"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CovenantScope": {
+      "description": "Whether a covenant is tested periodically or only upon an action.",
+      "oneOf": [
+        {
+          "const": "maintenance",
+          "description": "Tested on a schedule (e.g., quarterly leverage tests).",
+          "type": "string"
+        },
+        {
+          "const": "incurrence",
+          "description": "Tested only upon specific completed actions (e.g., incurrence of debt).",
+          "type": "string"
+        }
+      ]
+    },
+    "CovenantValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money",
+          "description": "Exact currency-tagged monetary amount."
+        },
+        {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact dimensionless decimal amount or threshold."
+        },
+        {
+          "description": "Floating-point scalar (typically a ratio in turns or a decimal fraction).",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Typed value carried by covenant thresholds, observations, and headroom.\n\nThe three wire representations are disjoint JSON tokens:\n- `Money`: JSON object `{\"amount\": \"<decimal>\", \"currency\": \"<ISO>\"}`\n- `Decimal`: JSON string `\"<decimal>\"` (exact via [`finstack_quant_core::wire::DecimalWire`])\n- `Scalar`: finite JSON number (ratios in turns, fractions, or dimensionless scalars)"
+    },
+    "CureBasis": {
+      "description": "Basis under which a breach episode was cured.",
+      "oneOf": [
+        {
+          "const": "numerical_recovery",
+          "description": "Passing reassessment against the captured breach threshold within the cure window.",
+          "type": "string"
+        },
+        {
+          "const": "documented_cure",
+          "description": "Documented external cure (for example sponsor notice or lender confirmation).",
+          "type": "string"
+        }
+      ]
+    },
+    "CureRecord": {
+      "additionalProperties": false,
+      "description": "Dated evidence recording how and when a breach episode cured.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/CureBasis",
+          "description": "Permitted cure basis."
+        },
+        "cured_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Calendar date on which cure occurred."
+        },
+        "evidence": {
+          "description": "Non-blank description or reference for the cure evidence.",
+          "type": "string"
+        },
+        "observed_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Observed value demonstrating numerical recovery when applicable."
+        }
+      },
+      "required": [
+        "cured_date",
+        "basis",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "CureRule": {
+      "description": "Cure rule captured immutably when a breach episode opens.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Explicit choice of no cure period: immediate consequence eligibility and\nno automatic numerical recovery.",
+          "properties": {
+            "kind": {
+              "const": "no_cure_period",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Inclusive calendar-day cure window allowing numerical recovery against\nthe captured breach threshold through `deadline`.",
+          "properties": {
+            "cure_period_days": {
+              "description": "Captured non-negative cure period in calendar days.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "deadline": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Inclusive last date on which numerical recovery cures the episode."
+            },
+            "kind": {
+              "const": "numerical_recovery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cure_period_days",
+            "deadline"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Currency": {
+      "description": "ISO 4217 currency enumeration",
+      "oneOf": [
+        {
+          "const": "AED",
+          "description": "UAE Dirham (784)",
+          "type": "string"
+        },
+        {
+          "const": "AFN",
+          "description": "Afghani (971)",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Lek (8)",
+          "type": "string"
+        },
+        {
+          "const": "AMD",
+          "description": "Armenian Dram (51)",
+          "type": "string"
+        },
+        {
+          "const": "ANG",
+          "description": "Netherlands Antillean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "AOA",
+          "description": "Kwanza (973)",
+          "type": "string"
+        },
+        {
+          "const": "ARS",
+          "description": "Argentine Peso (32)",
+          "type": "string"
+        },
+        {
+          "const": "AUD",
+          "description": "Australian Dollar (36)",
+          "type": "string"
+        },
+        {
+          "const": "AWG",
+          "description": "Aruban Florin (533)",
+          "type": "string"
+        },
+        {
+          "const": "AZN",
+          "description": "Azerbaijan Manat (944)",
+          "type": "string"
+        },
+        {
+          "const": "BAM",
+          "description": "Convertible Mark (977)",
+          "type": "string"
+        },
+        {
+          "const": "BBD",
+          "description": "Barbados Dollar (52)",
+          "type": "string"
+        },
+        {
+          "const": "BDT",
+          "description": "Taka (50)",
+          "type": "string"
+        },
+        {
+          "const": "BGN",
+          "description": "Bulgarian Lev (975)",
+          "type": "string"
+        },
+        {
+          "const": "BHD",
+          "description": "Bahraini Dinar (48)",
+          "type": "string"
+        },
+        {
+          "const": "BIF",
+          "description": "Burundi Franc (108)",
+          "type": "string"
+        },
+        {
+          "const": "BMD",
+          "description": "Bermudian Dollar (60)",
+          "type": "string"
+        },
+        {
+          "const": "BND",
+          "description": "Brunei Dollar (96)",
+          "type": "string"
+        },
+        {
+          "const": "BOB",
+          "description": "Boliviano (68)",
+          "type": "string"
+        },
+        {
+          "const": "BRL",
+          "description": "Brazilian Real (986)",
+          "type": "string"
+        },
+        {
+          "const": "BSD",
+          "description": "Bahamian Dollar (44)",
+          "type": "string"
+        },
+        {
+          "const": "BTN",
+          "description": "Ngultrum (64)",
+          "type": "string"
+        },
+        {
+          "const": "BWP",
+          "description": "Pula (72)",
+          "type": "string"
+        },
+        {
+          "const": "BYN",
+          "description": "Belarusian Ruble (933)",
+          "type": "string"
+        },
+        {
+          "const": "BZD",
+          "description": "Belize Dollar (84)",
+          "type": "string"
+        },
+        {
+          "const": "CAD",
+          "description": "Canadian Dollar (124)",
+          "type": "string"
+        },
+        {
+          "const": "CDF",
+          "description": "Congolese Franc (976)",
+          "type": "string"
+        },
+        {
+          "const": "CHF",
+          "description": "Swiss Franc (756)",
+          "type": "string"
+        },
+        {
+          "const": "CLF",
+          "description": "Unidad de Fomento (990)",
+          "type": "string"
+        },
+        {
+          "const": "CLP",
+          "description": "Chilean Peso (152)",
+          "type": "string"
+        },
+        {
+          "const": "CNY",
+          "description": "Yuan Renminbi (156)",
+          "type": "string"
+        },
+        {
+          "const": "COP",
+          "description": "Colombian Peso (170)",
+          "type": "string"
+        },
+        {
+          "const": "CRC",
+          "description": "Costa Rican Colon (188)",
+          "type": "string"
+        },
+        {
+          "const": "CUC",
+          "description": "Peso Convertible (931)",
+          "type": "string"
+        },
+        {
+          "const": "CUP",
+          "description": "Cuban Peso (192)",
+          "type": "string"
+        },
+        {
+          "const": "CVE",
+          "description": "Cabo Verde Escudo (132)",
+          "type": "string"
+        },
+        {
+          "const": "CZK",
+          "description": "Czech Koruna (203)",
+          "type": "string"
+        },
+        {
+          "const": "DJF",
+          "description": "Djibouti Franc (262)",
+          "type": "string"
+        },
+        {
+          "const": "DKK",
+          "description": "Danish Krone (208)",
+          "type": "string"
+        },
+        {
+          "const": "DOP",
+          "description": "Dominican Peso (214)",
+          "type": "string"
+        },
+        {
+          "const": "DZD",
+          "description": "Algerian Dinar (12)",
+          "type": "string"
+        },
+        {
+          "const": "EGP",
+          "description": "Egyptian Pound (818)",
+          "type": "string"
+        },
+        {
+          "const": "ERN",
+          "description": "Nakfa (232)",
+          "type": "string"
+        },
+        {
+          "const": "ETB",
+          "description": "Ethiopian Birr (230)",
+          "type": "string"
+        },
+        {
+          "const": "EUR",
+          "description": "Euro (978)",
+          "type": "string"
+        },
+        {
+          "const": "FJD",
+          "description": "Fiji Dollar (242)",
+          "type": "string"
+        },
+        {
+          "const": "FKP",
+          "description": "Falkland Islands Pound (238)",
+          "type": "string"
+        },
+        {
+          "const": "GBP",
+          "description": "Pound Sterling (826)",
+          "type": "string"
+        },
+        {
+          "const": "GEL",
+          "description": "Lari (981)",
+          "type": "string"
+        },
+        {
+          "const": "GHS",
+          "description": "Ghana Cedi (936)",
+          "type": "string"
+        },
+        {
+          "const": "GIP",
+          "description": "Gibraltar Pound (292)",
+          "type": "string"
+        },
+        {
+          "const": "GMD",
+          "description": "Dalasi (270)",
+          "type": "string"
+        },
+        {
+          "const": "GNF",
+          "description": "Guinean Franc (324)",
+          "type": "string"
+        },
+        {
+          "const": "GTQ",
+          "description": "Quetzal (320)",
+          "type": "string"
+        },
+        {
+          "const": "GYD",
+          "description": "Guyana Dollar (328)",
+          "type": "string"
+        },
+        {
+          "const": "HKD",
+          "description": "Hong Kong Dollar (344)",
+          "type": "string"
+        },
+        {
+          "const": "HNL",
+          "description": "Lempira (340)",
+          "type": "string"
+        },
+        {
+          "const": "HRK",
+          "description": "Kuna (191)",
+          "type": "string"
+        },
+        {
+          "const": "HTG",
+          "description": "Gourde (332)",
+          "type": "string"
+        },
+        {
+          "const": "HUF",
+          "description": "Forint (348)",
+          "type": "string"
+        },
+        {
+          "const": "IDR",
+          "description": "Rupiah (360)",
+          "type": "string"
+        },
+        {
+          "const": "ILS",
+          "description": "New Israeli Sheqel (376)",
+          "type": "string"
+        },
+        {
+          "const": "INR",
+          "description": "Indian Rupee (356)",
+          "type": "string"
+        },
+        {
+          "const": "IQD",
+          "description": "Iraqi Dinar (368)",
+          "type": "string"
+        },
+        {
+          "const": "IRR",
+          "description": "Iranian Rial (364)",
+          "type": "string"
+        },
+        {
+          "const": "ISK",
+          "description": "Iceland Krona (352)",
+          "type": "string"
+        },
+        {
+          "const": "JMD",
+          "description": "Jamaican Dollar (388)",
+          "type": "string"
+        },
+        {
+          "const": "JOD",
+          "description": "Jordanian Dinar (400)",
+          "type": "string"
+        },
+        {
+          "const": "JPY",
+          "description": "Yen (392)",
+          "type": "string"
+        },
+        {
+          "const": "KES",
+          "description": "Kenyan Shilling (404)",
+          "type": "string"
+        },
+        {
+          "const": "KGS",
+          "description": "Som (417)",
+          "type": "string"
+        },
+        {
+          "const": "KHR",
+          "description": "Riel (116)",
+          "type": "string"
+        },
+        {
+          "const": "KMF",
+          "description": "Comorian Franc (174)",
+          "type": "string"
+        },
+        {
+          "const": "KPW",
+          "description": "North Korean Won (408)",
+          "type": "string"
+        },
+        {
+          "const": "KRW",
+          "description": "Won (410)",
+          "type": "string"
+        },
+        {
+          "const": "KWD",
+          "description": "Kuwaiti Dinar (414)",
+          "type": "string"
+        },
+        {
+          "const": "KYD",
+          "description": "Cayman Islands Dollar (136)",
+          "type": "string"
+        },
+        {
+          "const": "KZT",
+          "description": "Tenge (398)",
+          "type": "string"
+        },
+        {
+          "const": "LAK",
+          "description": "Lao Kip (418)",
+          "type": "string"
+        },
+        {
+          "const": "LBP",
+          "description": "Lebanese Pound (422)",
+          "type": "string"
+        },
+        {
+          "const": "LKR",
+          "description": "Sri Lanka Rupee (144)",
+          "type": "string"
+        },
+        {
+          "const": "LRD",
+          "description": "Liberian Dollar (430)",
+          "type": "string"
+        },
+        {
+          "const": "LSL",
+          "description": "Loti (426)",
+          "type": "string"
+        },
+        {
+          "const": "LYD",
+          "description": "Libyan Dinar (434)",
+          "type": "string"
+        },
+        {
+          "const": "MAD",
+          "description": "Moroccan Dirham (504)",
+          "type": "string"
+        },
+        {
+          "const": "MDL",
+          "description": "Moldovan Leu (498)",
+          "type": "string"
+        },
+        {
+          "const": "MGA",
+          "description": "Malagasy Ariary (969)",
+          "type": "string"
+        },
+        {
+          "const": "MKD",
+          "description": "Denar (807)",
+          "type": "string"
+        },
+        {
+          "const": "MMK",
+          "description": "Kyat (104)",
+          "type": "string"
+        },
+        {
+          "const": "MNT",
+          "description": "Tugrik (496)",
+          "type": "string"
+        },
+        {
+          "const": "MOP",
+          "description": "Pataca (446)",
+          "type": "string"
+        },
+        {
+          "const": "MRU",
+          "description": "Ouguiya (929)",
+          "type": "string"
+        },
+        {
+          "const": "MUR",
+          "description": "Mauritius Rupee (480)",
+          "type": "string"
+        },
+        {
+          "const": "MVR",
+          "description": "Rufiyaa (462)",
+          "type": "string"
+        },
+        {
+          "const": "MWK",
+          "description": "Malawi Kwacha (454)",
+          "type": "string"
+        },
+        {
+          "const": "MXN",
+          "description": "Mexican Peso (484)",
+          "type": "string"
+        },
+        {
+          "const": "MYR",
+          "description": "Malaysian Ringgit (458)",
+          "type": "string"
+        },
+        {
+          "const": "MZN",
+          "description": "Mozambique Metical (943)",
+          "type": "string"
+        },
+        {
+          "const": "NAD",
+          "description": "Namibia Dollar (516)",
+          "type": "string"
+        },
+        {
+          "const": "NGN",
+          "description": "Naira (566)",
+          "type": "string"
+        },
+        {
+          "const": "NIO",
+          "description": "Cordoba Oro (558)",
+          "type": "string"
+        },
+        {
+          "const": "NOK",
+          "description": "Norwegian Krone (578)",
+          "type": "string"
+        },
+        {
+          "const": "NPR",
+          "description": "Nepalese Rupee (524)",
+          "type": "string"
+        },
+        {
+          "const": "NZD",
+          "description": "New Zealand Dollar (554)",
+          "type": "string"
+        },
+        {
+          "const": "OMR",
+          "description": "Rial Omani (512)",
+          "type": "string"
+        },
+        {
+          "const": "PAB",
+          "description": "Balboa (590)",
+          "type": "string"
+        },
+        {
+          "const": "PEN",
+          "description": "Sol (604)",
+          "type": "string"
+        },
+        {
+          "const": "PGK",
+          "description": "Kina (598)",
+          "type": "string"
+        },
+        {
+          "const": "PHP",
+          "description": "Philippine Peso (608)",
+          "type": "string"
+        },
+        {
+          "const": "PKR",
+          "description": "Pakistan Rupee (586)",
+          "type": "string"
+        },
+        {
+          "const": "PLN",
+          "description": "Zloty (985)",
+          "type": "string"
+        },
+        {
+          "const": "PYG",
+          "description": "Guarani (600)",
+          "type": "string"
+        },
+        {
+          "const": "QAR",
+          "description": "Qatari Rial (634)",
+          "type": "string"
+        },
+        {
+          "const": "RON",
+          "description": "Romanian Leu (946)",
+          "type": "string"
+        },
+        {
+          "const": "RSD",
+          "description": "Serbian Dinar (941)",
+          "type": "string"
+        },
+        {
+          "const": "RUB",
+          "description": "Russian Ruble (643)",
+          "type": "string"
+        },
+        {
+          "const": "RWF",
+          "description": "Rwanda Franc (646)",
+          "type": "string"
+        },
+        {
+          "const": "SAR",
+          "description": "Saudi Riyal (682)",
+          "type": "string"
+        },
+        {
+          "const": "SBD",
+          "description": "Solomon Islands Dollar (90)",
+          "type": "string"
+        },
+        {
+          "const": "SCR",
+          "description": "Seychelles Rupee (690)",
+          "type": "string"
+        },
+        {
+          "const": "SDG",
+          "description": "Sudanese Pound (938)",
+          "type": "string"
+        },
+        {
+          "const": "SEK",
+          "description": "Swedish Krona (752)",
+          "type": "string"
+        },
+        {
+          "const": "SGD",
+          "description": "Singapore Dollar (702)",
+          "type": "string"
+        },
+        {
+          "const": "SHP",
+          "description": "Saint Helena Pound (654)",
+          "type": "string"
+        },
+        {
+          "const": "SLE",
+          "description": "Leone (925)",
+          "type": "string"
+        },
+        {
+          "const": "SLL",
+          "description": "Leone (694)",
+          "type": "string"
+        },
+        {
+          "const": "SOS",
+          "description": "Somali Shilling (706)",
+          "type": "string"
+        },
+        {
+          "const": "SRD",
+          "description": "Surinam Dollar (968)",
+          "type": "string"
+        },
+        {
+          "const": "SSP",
+          "description": "South Sudanese Pound (728)",
+          "type": "string"
+        },
+        {
+          "const": "STN",
+          "description": "Dobra (930)",
+          "type": "string"
+        },
+        {
+          "const": "SYP",
+          "description": "Syrian Pound (760)",
+          "type": "string"
+        },
+        {
+          "const": "SZL",
+          "description": "Lilangeni (748)",
+          "type": "string"
+        },
+        {
+          "const": "THB",
+          "description": "Baht (764)",
+          "type": "string"
+        },
+        {
+          "const": "TJS",
+          "description": "Somoni (972)",
+          "type": "string"
+        },
+        {
+          "const": "TMT",
+          "description": "Turkmenistan New Manat (934)",
+          "type": "string"
+        },
+        {
+          "const": "TND",
+          "description": "Tunisian Dinar (788)",
+          "type": "string"
+        },
+        {
+          "const": "TOP",
+          "description": "Pa'anga (776)",
+          "type": "string"
+        },
+        {
+          "const": "TRY",
+          "description": "Turkish Lira (949)",
+          "type": "string"
+        },
+        {
+          "const": "TTD",
+          "description": "Trinidad and Tobago Dollar (780)",
+          "type": "string"
+        },
+        {
+          "const": "TWD",
+          "description": "New Taiwan Dollar (901)",
+          "type": "string"
+        },
+        {
+          "const": "TZS",
+          "description": "Tanzanian Shilling (834)",
+          "type": "string"
+        },
+        {
+          "const": "UAH",
+          "description": "Hryvnia (980)",
+          "type": "string"
+        },
+        {
+          "const": "UGX",
+          "description": "Uganda Shilling (800)",
+          "type": "string"
+        },
+        {
+          "const": "USD",
+          "description": "US Dollar (840)",
+          "type": "string"
+        },
+        {
+          "const": "UYU",
+          "description": "Peso Uruguayo (858)",
+          "type": "string"
+        },
+        {
+          "const": "UZS",
+          "description": "Uzbekistan Sum (860)",
+          "type": "string"
+        },
+        {
+          "const": "VED",
+          "description": "Bolívar Soberano (926)",
+          "type": "string"
+        },
+        {
+          "const": "VES",
+          "description": "Bolívar Soberano (928)",
+          "type": "string"
+        },
+        {
+          "const": "VND",
+          "description": "Dong (704)",
+          "type": "string"
+        },
+        {
+          "const": "VUV",
+          "description": "Vatu (548)",
+          "type": "string"
+        },
+        {
+          "const": "WST",
+          "description": "Tala (882)",
+          "type": "string"
+        },
+        {
+          "const": "XAF",
+          "description": "CFA Franc BEAC (950)",
+          "type": "string"
+        },
+        {
+          "const": "XCD",
+          "description": "East Caribbean Dollar (951)",
+          "type": "string"
+        },
+        {
+          "const": "XCG",
+          "description": "Caribbean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "XOF",
+          "description": "CFA Franc BCEAO (952)",
+          "type": "string"
+        },
+        {
+          "const": "XPF",
+          "description": "CFP Franc (953)",
+          "type": "string"
+        },
+        {
+          "const": "YER",
+          "description": "Yemeni Rial (886)",
+          "type": "string"
+        },
+        {
+          "const": "ZAR",
+          "description": "Rand (710)",
+          "type": "string"
+        },
+        {
+          "const": "ZMW",
+          "description": "Zambian Kwacha (967)",
+          "type": "string"
+        },
+        {
+          "const": "ZWG",
+          "description": "Zimbabwe Gold (924)",
+          "type": "string"
+        },
+        {
+          "const": "ZWL",
+          "description": "Zimbabwe Dollar (932)",
+          "type": "string"
+        }
+      ]
+    },
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    },
+    "DistressCashflow": {
+      "additionalProperties": false,
+      "description": "One distress cash amount of a capital-structure instrument.\n\nDistress cash is a recovery, an accrual paid on default or a protection\npayment. It is reported separately from scheduled debt service.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Signed cash in the company's perspective and the instrument's native\ncurrency: a receipt is positive and a payment is negative."
+        },
+        "instrument_id": {
+          "description": "Capital-structure identifier of the instrument.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/CFKind",
+          "description": "The cashflow kind: `recovery`, `accrued_on_default` or\n`protection_payment`."
+        },
+        "payment_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Actual payment date of the cash."
+        }
+      },
+      "required": [
+        "instrument_id",
+        "payment_date",
+        "kind",
+        "amount"
+      ],
+      "type": "object"
+    },
+    "EvalWarning": {
+      "description": "Warning emitted during evaluation.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A percentage change or growth rate was measured from a zero base, so\nits cell is unavailable. A division by zero in a formula is an error,\nnot this warning.",
+          "properties": {
+            "division_by_zero": {
+              "properties": {
+                "node_id": {
+                  "description": "Identifier of the node that triggered the warning.",
+                  "type": "string"
+                },
+                "period": {
+                  "description": "Period in which the warning occurred.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "node_id",
+                "period"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "division_by_zero"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Non-finite value (NaN, Inf, -Inf) detected when storing a node result.\n\nThis warning is emitted by the finiteness validation pipeline so that\nconsumers can identify which node/period introduced bad values.",
+          "properties": {
+            "non_finite_value": {
+              "properties": {
+                "node_id": {
+                  "description": "Identifier of the node that produced the non-finite value.",
+                  "type": "string"
+                },
+                "period": {
+                  "description": "Period in which the warning occurred.",
+                  "type": "string"
+                },
+                "value": {
+                  "$ref": "#/$defs/NonFiniteF64Wire",
+                  "description": "The actual non-finite value, encoded as `\"nan\"`, `\"inf\"`, or `\"-inf\"`."
+                }
+              },
+              "required": [
+                "node_id",
+                "period",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "non_finite_value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Capital-structure extraction or waterfall processing required a guarded fallback.",
+          "properties": {
+            "capital_structure": {
+              "properties": {
+                "period": {
+                  "description": "Period in which the warning was raised.",
+                  "type": "string"
+                },
+                "warning": {
+                  "$ref": "#/$defs/CapitalStructureWarning",
+                  "description": "Typed reason and associated diagnostic values."
+                }
+              },
+              "required": [
+                "period",
+                "warning"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "capital_structure"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A forecast's published level was clipped to its `min` / `max` bound.\nThe raw level still drives the forecast's later steps.",
+          "properties": {
+            "forecast_clipped": {
+              "properties": {
+                "node_id": {
+                  "description": "Identifier of the forecast node.",
+                  "type": "string"
+                },
+                "period": {
+                  "description": "Period whose published level was clipped.",
+                  "type": "string"
+                },
+                "published": {
+                  "description": "Level published after the bound, in the node's units.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "raw": {
+                  "description": "Level the forecast generated, in the node's units.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "node_id",
+                "period",
+                "raw",
+                "published"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "forecast_clipped"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A full-history statistic (`std`, `var`, `median`) was computed over a\nhistory with gaps, so its sample is smaller than its slot count.",
+          "properties": {
+            "gapped_sample": {
+              "properties": {
+                "function": {
+                  "description": "Name of the statistic.",
+                  "type": "string"
+                },
+                "node_id": {
+                  "description": "Identifier of the node whose statistic has gaps.",
+                  "type": "string"
+                },
+                "observations": {
+                  "description": "Observations that had a value.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "period": {
+                  "description": "Period the statistic was computed for.",
+                  "type": "string"
+                },
+                "slots": {
+                  "description": "Plan slots from the model start through the period.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "node_id",
+                "period",
+                "function",
+                "observations",
+                "slots"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "gapped_sample"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FiscalConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for fiscal year periods.\n\nAlways holds a start month in `1..=12` and a start day in `1..=31`;\ndeserialization applies the same validation as [`FiscalConfig::new`].",
+      "properties": {
+        "start_day": {
+          "format": "uint8",
+          "maximum": 31,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "start_month": {
+          "format": "uint8",
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start_month",
+        "start_day"
+      ],
+      "type": "object"
+    },
+    "ForecastStream": {
+      "additionalProperties": false,
+      "description": "Replay provenance of one stochastic forecast node in a single run.\n\nThe generator is the shared PCG64 started at `state` on stream `stream`\n(`Pcg64Rng::new_with_stream(state, stream)`). Both are derived from the\nversioned key: the key version, the configured seed, the node and the\nsingle-run mode. Unsigned 64-bit values are decimal strings in JSON.",
+      "properties": {
+        "node_id": {
+          "description": "The stochastic forecast node.",
+          "type": "string"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "The forecast method's exact configured seed."
+        },
+        "state": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Effective PCG64 starting state."
+        },
+        "stream": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Effective PCG64 stream selector."
+        },
+        "stream_version": {
+          "description": "Version of the mapping from the key to the stream.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "node_id",
+        "stream_version",
+        "seed",
+        "state",
+        "stream"
+      ],
+      "type": "object"
+    },
+    "FxConversionRecord": {
+      "additionalProperties": false,
+      "description": "One FX conversion applied to consolidate capital-structure totals.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Inclusive period-close date the rate was read on."
+        },
+        "from": {
+          "$ref": "#/$defs/Currency",
+          "description": "Native currency converted from."
+        },
+        "rate": {
+          "description": "Units of `to` per unit of `from` (1.20 converts EUR 1 to USD 1.20).",
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "description": "How the rate was obtained: `direct` for a quoted pair, `triangulated`\nwhen it was built through the FX matrix's pivot currency.",
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/Currency",
+          "description": "Reporting currency converted to."
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "rate",
+        "date",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Id": {
+      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
+      "type": "string"
+    },
+    "IndeterminateReason": {
+      "description": "Reason a built-in ratio covenant could not be meaningfully assessed.",
+      "oneOf": [
+        {
+          "const": "non_positive_denominator",
+          "description": "Supplied denominator metric was zero or negative.",
+          "type": "string"
+        },
+        {
+          "const": "negative_gross_leverage",
+          "description": "Supplied gross leverage ratio was strictly negative.",
+          "type": "string"
+        },
+        {
+          "const": "negative_gross_leverage_and_non_positive_denominator",
+          "description": "Supplied gross leverage ratio was negative and denominator was non-positive.",
+          "type": "string"
+        }
+      ]
+    },
+    "LoanPricingChange": {
+      "additionalProperties": false,
+      "description": "Pricing one source sets on a facility from a date, until its next change.\n\nThe amounts of different sources add up.",
+      "properties": {
+        "commitment_fee_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Commitment fee this source adds to a revolver's own, in basis points."
+        },
+        "effective_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First day of the new pricing."
+        },
+        "instrument_id": {
+          "description": "Capital-structure identifier of the facility.",
+          "type": "string"
+        },
+        "margin_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Margin this source adds to the loan's own, in basis points. Zero once the\nsource no longer applies."
+        },
+        "source": {
+          "$ref": "#/$defs/LoanPricingSource",
+          "description": "What moved the pricing."
+        }
+      },
+      "required": [
+        "instrument_id",
+        "source",
+        "effective_date",
+        "margin_delta_bp",
+        "commitment_fee_delta_bp"
+      ],
+      "type": "object"
+    },
+    "LoanPricingSource": {
+      "description": "What moved a facility's pricing.",
+      "oneOf": [
+        {
+          "const": "pricing_grid",
+          "description": "A [`PricingGridSpec`] tier.",
+          "type": "string"
+        },
+        {
+          "const": "default_interest",
+          "description": "Default interest under a [`DefaultRateSpec`].",
+          "type": "string"
+        },
+        {
+          "const": "covenant",
+          "description": "The `rate_increase` consequence of a covenant breach.",
+          "type": "string"
+        }
+      ]
+    },
+    "Materiality": {
+      "description": "Materiality context attached to a finding, describing its quantitative\nsignificance.",
+      "properties": {
+        "absolute": {
+          "description": "Absolute amount of the discrepancy.",
+          "format": "double",
+          "type": "number"
+        },
+        "reference_label": {
+          "description": "Human-readable label for the reference (e.g. \"total_assets\").",
+          "type": "string"
+        },
+        "reference_value": {
+          "description": "The reference (denominator) value used when computing `relative`.",
+          "format": "double",
+          "type": "number"
+        },
+        "relative": {
+          "description": "Discrepancy as a decimal fraction of the reference value (0.025 is 2.5%);\n`None` when the fraction is undefined (a zero reference) or does not apply.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "absolute",
+        "reference_value",
+        "reference_label"
+      ],
+      "type": "object"
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion."
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "NodeValueType": {
+      "description": "Node value type classification.\n\nDetermines whether a node represents monetary values (with a specific currency)\nor scalar values (ratios, percentages, counts, etc.).",
+      "oneOf": [
+        {
+          "description": "Monetary value with a specific currency (e.g., revenue, costs, balance sheet items)",
+          "properties": {
+            "currency": {
+              "$ref": "#/$defs/Currency",
+              "description": "Currency of the monetary value"
+            },
+            "type": {
+              "const": "monetary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "currency"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Unitless scalar value (e.g., ratios, percentages, counts)",
+          "properties": {
+            "type": {
+              "const": "scalar",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NonFiniteF64Wire": {
+      "anyOf": [
+        {
+          "description": "A finite value, written as a JSON number.",
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/NonFiniteSentinel",
+          "description": "A non-finite value, written as its sentinel string."
+        }
+      ],
+      "description": "An `f64` in the [`non_finite_f64`] wire form: a JSON number when finite,\notherwise one of the strings `\"inf\"`, `\"-inf\"` or `\"nan\"`.\n\nContract types store plain `f64` fields with\n`#[serde(with = \"finstack_quant_core::wire::non_finite_f64\")]` and name this\ntype in `#[schemars(with = ...)]`, so the generated schema describes the\nsentinel strings the serializer actually writes."
+    },
+    "NonFiniteSentinel": {
+      "description": "Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.",
+      "oneOf": [
+        {
+          "const": "inf",
+          "description": "`+∞`, written as `\"inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "-inf",
+          "description": "`-∞`, written as `\"-inf\"`.",
+          "type": "string"
+        },
+        {
+          "const": "nan",
+          "description": "`NaN`, written as `\"nan\"`.",
+          "type": "string"
+        }
+      ]
+    },
+    "NormalizationConfig": {
+      "additionalProperties": false,
+      "description": "An ordered bridge from a reported metric to a separately named adjusted\nmetric (for example reported EBITDA to adjusted EBITDA).",
+      "properties": {
+        "adjustments": {
+          "description": "Adjustments, applied in this order",
+          "items": {
+            "$ref": "#/$defs/Adjustment"
+          },
+          "type": "array"
+        },
+        "basket_caps": {
+          "description": "Optional shared aggregate cap baskets constraining groups of adjustments\n(for example a combined 25% of EBITDA basket for synergies and\nrestructuring). Each adjustment may belong to at most one basket, and\nbasket headroom is consumed in adjustment declaration order after any\nper-adjustment cap.",
+          "items": {
+            "$ref": "#/$defs/AdjustmentBasketCap"
+          },
+          "type": "array"
+        },
+        "output_node": {
+          "description": "The new node the adjusted metric is published under (e.g.,\n\"adjusted_ebitda\"). It must differ from `target_node` and from every\nnode the result already holds.",
+          "type": "string"
+        },
+        "target_node": {
+          "description": "The reported node the bridge starts from (e.g., \"ebitda\"). It is never\nmodified.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_node",
+        "output_node"
+      ],
+      "type": "object"
+    },
+    "ObservationCutoff": {
+      "description": "Which explicit observations an evaluation may read.\n\nOn the wire: `\"full_snapshot\"`, or `{\"through\": \"2025-04-25\"}`.",
+      "oneOf": [
+        {
+          "const": "full_snapshot",
+          "description": "Read every observation in the model's snapshot, with no publication\ncutoff.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read an observation only when its availability date is on or before\nthis date, inclusive through the end of the day.",
+          "properties": {
+            "through": {
+              "$ref": "#/$defs/DateWire"
+            }
+          },
+          "required": [
+            "through"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ParameterSpec": {
       "additionalProperties": false,
       "description": "Parameter to vary in sensitivity analysis.\n\nThe wire form carries `target` plus exactly one of `perturbations` (direct\nshock values in the target's units) or `pct_range` (relative percent moves\nof a single cell's nonzero `base_value`). Serialization preserves the choice\nso every run can check the base against the evaluated model.",
@@ -64,9 +3334,209 @@
         }
       ]
     },
+    "PaymentPriority": {
+      "description": "Payment priority levels in the waterfall.",
+      "oneOf": [
+        {
+          "const": "fees",
+          "description": "Fees (commitment fees, facility fees, etc.)",
+          "type": "string"
+        },
+        {
+          "const": "interest",
+          "description": "Cash interest payments",
+          "type": "string"
+        },
+        {
+          "const": "amortization",
+          "description": "Scheduled amortization",
+          "type": "string"
+        },
+        {
+          "const": "reserve",
+          "description": "Reserve account replenishment, release, and cash trapping (e.g. DSRA)",
+          "type": "string"
+        },
+        {
+          "const": "mandatory_prepayment",
+          "description": "Mandatory prepayments",
+          "type": "string"
+        },
+        {
+          "const": "voluntary_prepayment",
+          "description": "Voluntary prepayments",
+          "type": "string"
+        },
+        {
+          "const": "sweep",
+          "description": "Excess cash flow sweep",
+          "type": "string"
+        },
+        {
+          "const": "equity",
+          "description": "Equity distributions",
+          "type": "string"
+        }
+      ]
+    },
+    "Period": {
+      "additionalProperties": false,
+      "description": "A concrete period with start/end dates and actual/forecast flag.",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Exclusive end date."
+        },
+        "id": {
+          "$ref": "#/$defs/PeriodId",
+          "description": "Identifier of this period."
+        },
+        "is_actual": {
+          "description": "True when this period is part of the \"actuals\" subset.",
+          "type": "boolean"
+        },
+        "start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Inclusive start date."
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "end",
+        "is_actual"
+      ],
+      "type": "object"
+    },
+    "PeriodCalendar": {
+      "description": "Calendar context that bounds and steps period identifiers.\n\nAn unprefixed identifier belongs to `Gregorian`, an `FY` identifier to\n`Fiscal(config)`. A [`PeriodPlan`] retains its calendar once; operations\nthat resolve or step an identifier take this context explicitly (record\nCORE-CONVENTIONS-014 #4).",
+      "oneOf": [
+        {
+          "const": "gregorian",
+          "description": "Gregorian years with ISO 8601 weeks.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fiscal years opening on the configured month and day.",
+          "properties": {
+            "fiscal": {
+              "$ref": "#/$defs/FiscalConfig"
+            }
+          },
+          "required": [
+            "fiscal"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "PeriodId": {
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
       "type": "string"
+    },
+    "PeriodKind": {
+      "description": "Period frequency type.\n\nDefines the frequency of periodic schedules (cashflow rolls, return-series\nresampling, statement reporting). Two different yearly counts exist:\n[`PeriodKind::annualization_factor`] is the conventional statistical\nfactor for explicitly selected observations (daily trading 252), and\n[`PeriodKind::slots_per_year`] is the calendar partition count, defined\nonly for the month-block kinds (record CORE-CONVENTIONS-014 #9).\n\nParses only the canonical snake_case wire values via [`std::str::FromStr`]:\n`daily`, `weekly`, `monthly`, `quarterly`, `semi_annual`, and `annual`.\nAliases, whitespace padding and case variants are rejected.\n\nOrdering is daily, weekly, monthly, quarterly, semi-annual, annual. It is a\ndeterministic key order, not a chronology.",
+      "oneOf": [
+        {
+          "const": "daily",
+          "description": "Daily periods (252 trading days per year by convention)",
+          "type": "string"
+        },
+        {
+          "const": "quarterly",
+          "description": "Quarterly periods (4 per year)",
+          "type": "string"
+        },
+        {
+          "const": "monthly",
+          "description": "Monthly periods (12 per year)",
+          "type": "string"
+        },
+        {
+          "const": "weekly",
+          "description": "Weekly periods (ISO 8601 week-year, typically 52 or 53 per year)",
+          "type": "string"
+        },
+        {
+          "const": "semi_annual",
+          "description": "Semi-annual periods (2 per year)",
+          "type": "string"
+        },
+        {
+          "const": "annual",
+          "description": "Annual periods (1 per year)",
+          "type": "string"
+        }
+      ]
+    },
+    "PeriodPlan": {
+      "additionalProperties": false,
+      "description": "Builder/plan for a contiguous sequence of periods and their actual/forecast split.\n\nPeriods are returned in ascending order and are intended to form a contiguous\nrun of model periods. Each [`Period`] uses the crate-wide `[start, end)`\ninterval convention, so the `end` of one period naturally aligns with the\n`start` of the next.",
+      "properties": {
+        "calendar": {
+          "$ref": "#/$defs/PeriodCalendar",
+          "description": "Calendar context of every period in the plan, retained once."
+        },
+        "periods": {
+          "description": "Chronologically ordered reporting periods, with optional gaps.",
+          "items": {
+            "$ref": "#/$defs/Period"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "calendar",
+        "periods"
+      ],
+      "type": "object"
+    },
+    "PrepaymentOutcome": {
+      "additionalProperties": false,
+      "description": "What one prepayment priority requested and paid in a period.",
+      "properties": {
+        "carried": {
+          "$ref": "#/$defs/Money",
+          "description": "The part of `unpaid` carried as arrears into the next period: all of\nit for a sweep with a dated payment obligation, zero otherwise (an\nunpaid amount without one is reported, not carried)."
+        },
+        "kind": {
+          "$ref": "#/$defs/PaymentPriority",
+          "description": "The prepayment priority: mandatory prepayment, voluntary prepayment\nor sweep."
+        },
+        "not_callable": {
+          "description": "Elected loans with principal outstanding that were skipped because their\ncall schedule has no provision in force on the payment date.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "paid": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal repaid: the request limited by the eligible principal net of\nreserves and by the cash the earlier priorities left, which must also\npay `premium`."
+        },
+        "premium": {
+          "$ref": "#/$defs/Money",
+          "description": "Call premium paid in cash on top of `paid`, each loan's rounded to the\ncurrency's minor unit. Zero for a prepayment at par."
+        },
+        "requested": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal the priority requested: the mandatory or voluntary amount, or\nthe sweep fraction of positive excess cash flow."
+        },
+        "unpaid": {
+          "$ref": "#/$defs/Money",
+          "description": "`requested - paid`."
+        }
+      },
+      "required": [
+        "kind",
+        "requested",
+        "paid",
+        "premium",
+        "unpaid",
+        "carried"
+      ],
+      "type": "object"
     },
     "RateShockCurveKind": {
       "description": "Interest-rate curve family targeted by a parallel rate shock.",
@@ -82,6 +3552,321 @@
           "type": "string"
         }
       ]
+    },
+    "RefinancingOutcome": {
+      "additionalProperties": false,
+      "description": "What became of one refinancing on its date.\n\nThe amounts are zero unless the status says that the replacement was issued.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Refinancing date: the replacement's issue date."
+        },
+        "fees": {
+          "$ref": "#/$defs/Money",
+          "description": "Upfront fees of the replacement, paid from the proceeds."
+        },
+        "gate_value": {
+          "description": "Gate metric at the previous close, when there is a gate and a value.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "issued": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal of the replacement."
+        },
+        "new_money": {
+          "$ref": "#/$defs/Money",
+          "description": "Proceeds left for the company: the new money, and any part of a cent by\nwhich the issue was rounded up."
+        },
+        "premium": {
+          "$ref": "#/$defs/Money",
+          "description": "Call premium paid from the proceeds, negative for a call below par."
+        },
+        "principal_repaid": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal of the retired debt paid from the proceeds."
+        },
+        "proceeds": {
+          "$ref": "#/$defs/Money",
+          "description": "Cash raised, after the replacement's discount and before its upfront fees."
+        },
+        "replacement": {
+          "description": "Id of the replacement.",
+          "type": "string"
+        },
+        "retires": {
+          "description": "Id of the retired debt.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RefinancingStatus",
+          "description": "Whether it happened."
+        },
+        "uncovered": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal due on the date that the proceeds did not cover. It stays an\nordinary claim on the company's cash."
+        }
+      },
+      "required": [
+        "retires",
+        "replacement",
+        "date",
+        "status",
+        "issued",
+        "proceeds",
+        "fees",
+        "principal_repaid",
+        "premium",
+        "uncovered",
+        "new_money"
+      ],
+      "type": "object"
+    },
+    "RefinancingStatus": {
+      "description": "Whether a refinancing happened, and why not.",
+      "oneOf": [
+        {
+          "const": "issued",
+          "description": "The replacement was issued.",
+          "type": "string"
+        },
+        {
+          "const": "gate_failed",
+          "description": "The gate metric was on the wrong side of its limit.",
+          "type": "string"
+        },
+        {
+          "const": "gate_unavailable",
+          "description": "The gate metric had no value at the previous close, or there was no\nprevious period.",
+          "type": "string"
+        },
+        {
+          "const": "maximum_too_small",
+          "description": "An early refinancing needed more than the replacement's maximum. At\nmaturity the maximum is issued instead and `uncovered` is the rest.",
+          "type": "string"
+        },
+        {
+          "const": "not_callable",
+          "description": "The retired debt could not be called on the date.",
+          "type": "string"
+        },
+        {
+          "const": "nothing_to_retire",
+          "description": "The retired debt had no principal left.",
+          "type": "string"
+        }
+      ]
+    },
+    "ResultCell": {
+      "additionalProperties": false,
+      "description": "One published cell: a node in a period.\n\nA `value` cell carries a finite scalar or an exact [`Money`]; every other\nstatus carries no value. An `unavailable` cell carries its reason.",
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnavailableReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why an `unavailable` cell has no value. Absent otherwise."
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The value source selected for the cell. Absent for a masked cell, a\nmissing cell, a cell left unavailable before a source was selected,\nand cells of hand-built results."
+        },
+        "status": {
+          "$ref": "#/$defs/CellStatus",
+          "description": "Whether the cell has a value."
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AmountOrScalar"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The value of a `value` cell: a finite number for a scalar node, or\nexact tagged money for a monetary node. Absent otherwise."
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "RollupMethod": {
+      "description": "How one node's values combine over the source periods of a target period.",
+      "oneOf": [
+        {
+          "const": "sum",
+          "description": "Sum the source periods: flows such as revenue, expenses and cash flows.\nMoney is summed exactly and scalars with a compensated sum. A source\ncell without a value leaves the target unavailable.",
+          "type": "string"
+        },
+        {
+          "const": "period_end",
+          "description": "Copy the last source period's cell with its status: balances such as\ncash, debt and equity, and trailing metrics such as last-twelve-month\nEBITDA.",
+          "type": "string"
+        },
+        {
+          "const": "formula",
+          "description": "Re-evaluate the node's formula (and `where` clause) on the rolled-up\nvalues: ratios such as margins, leverage and coverage. Time-series\nfunctions then run at the target frequency, so `lag(x, 1)` is the\nprior target period.",
+          "type": "string"
+        }
+      ]
+    },
+    "RollupProvenance": {
+      "additionalProperties": false,
+      "description": "How a rolled-up result was produced.",
+      "properties": {
+        "frequency": {
+          "$ref": "#/$defs/PeriodKind",
+          "description": "Target frequency of the rollup."
+        },
+        "methods": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RollupMethod"
+          },
+          "description": "The method used for every node, in model order: the request's entry\nwhere it had one, the node's declaration otherwise.",
+          "type": "object"
+        },
+        "source_periods": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/PeriodId"
+            },
+            "type": "array"
+          },
+          "description": "The source periods combined into each target period, in timeline\norder.",
+          "type": "object"
+        },
+        "source_run": {
+          "$ref": "#/$defs/RunProvenance",
+          "description": "The evaluation run the source result came from. Its diagnostics,\ncheck report and capital-structure cashflows stay on that run, keyed\nby the source periods."
+        }
+      },
+      "required": [
+        "source_run",
+        "frequency",
+        "methods",
+        "source_periods"
+      ],
+      "type": "object"
+    },
+    "RoundingMode": {
+      "description": "Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).\n\nThere is no default mode: every financial rounding names one explicitly.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{FinstackConfig, RoundingMode};\n\nlet mut cfg = FinstackConfig::default();\nassert_eq!(cfg.get_rounding_mode(), None);\ncfg = cfg.with_rounding_mode(Some(RoundingMode::TowardZero)).expect(\"valid mode\");\nassert_eq!(cfg.get_rounding_mode(), Some(RoundingMode::TowardZero));\n```",
+      "oneOf": [
+        {
+          "const": "bankers",
+          "description": "Nearest; an exact midpoint goes to the even coefficient.",
+          "type": "string"
+        },
+        {
+          "const": "midpoint_away_from_zero",
+          "description": "Nearest; an exact midpoint increases absolute magnitude. Other\nfractions round to nearest (`1.1` -> `1`), not away from zero.",
+          "type": "string"
+        },
+        {
+          "const": "toward_zero",
+          "description": "Round toward zero (truncate).",
+          "type": "string"
+        },
+        {
+          "const": "floor",
+          "description": "Round toward negative infinity.",
+          "type": "string"
+        },
+        {
+          "const": "ceil",
+          "description": "Round toward positive infinity.",
+          "type": "string"
+        }
+      ]
+    },
+    "RunProvenance": {
+      "additionalProperties": false,
+      "description": "What a result was evaluated from.\n\nA consumer that is handed a result checks this against the model, period\nplan and run it expects before trusting the cells.",
+      "properties": {
+        "forecast_streams": {
+          "description": "The random stream of every stochastic forecast node in a single run,\nin model node order: enough to replay its draws.",
+          "items": {
+            "$ref": "#/$defs/ForecastStream"
+          },
+          "type": "array"
+        },
+        "market_content_hash": {
+          "description": "Canonical snapshot hash of the market held for an explicitly priced run.\nAbsent if the supplied provider cannot furnish a coherent capture.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_content_hash": {
+          "description": "Canonical content hash of the evaluated model\n([`FinancialModelSpec::content_hash`](crate::types::FinancialModelSpec::content_hash)).",
+          "type": "string"
+        },
+        "model_id": {
+          "description": "Identifier of the evaluated model.",
+          "type": "string"
+        },
+        "observation_cutoff": {
+          "$ref": "#/$defs/ObservationCutoff",
+          "description": "Observations the run was allowed to read."
+        },
+        "run_id": {
+          "description": "Identity of this evaluation run: the canonical content hash of the\nfields above, including the market snapshot identity when it was supplied.",
+          "type": "string"
+        },
+        "source_snapshot": {
+          "description": "Identity of the source snapshot the model's observations came from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "valuation_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Valuation date the capital structure was priced at, when the run used\na market."
+        }
+      },
+      "required": [
+        "model_id",
+        "model_content_hash",
+        "observation_cutoff",
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "SchemaVersion": {
+      "description": "Numeric schema revision for contracts whose sole supported revision is v1.",
+      "format": "uint32",
+      "maximum": 1,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "SeedWire": {
+      "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
     },
     "SensitivityConfig": {
       "additionalProperties": false,
@@ -145,7 +3930,7 @@
           "type": "object"
         },
         "results": {
-          "$ref": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
+          "$ref": "#/$defs/StatementResult",
           "description": "Full evaluation results"
         }
       },
@@ -229,6 +4014,209 @@
             "curve_kind"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "StatementEvalStats": {
+      "additionalProperties": false,
+      "description": "Execution statistics for a statement-model evaluation.\n\nDistinct from [`finstack_quant_core::config::ResultsMeta`], which is the\nworkspace-wide *audit* stamp (numeric mode, rounding context, FX policy).\nThis type records how the evaluation *ran* — timing, graph size, warnings.",
+      "properties": {
+        "eval_time_ms": {
+          "description": "Evaluation time in milliseconds",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "num_nodes": {
+          "description": "Number of nodes evaluated",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "num_periods": {
+          "description": "Number of periods evaluated",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parallel": {
+          "default": false,
+          "description": "Whether parallel evaluation was used",
+          "type": "boolean"
+        },
+        "warnings": {
+          "description": "Warnings encountered during evaluation (division by zero, NaN propagation, etc.)",
+          "items": {
+            "$ref": "#/$defs/EvalWarning"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "num_nodes",
+        "num_periods"
+      ],
+      "type": "object"
+    },
+    "StatementResult": {
+      "additionalProperties": false,
+      "description": "Results from evaluating a financial model.\n\n[`cells`](Self::cells) is the authoritative typed result: one\n[`ResultCell`] per node and period, in declaration and timeline order. A\ncell is a finite scalar, an exact currency-tagged [`Money`], or a cell\nwithout a value that says whether it is missing, masked or unavailable and\nwhy. A zero is a value; a cell without a value is never a zero.\n\n# Example\n\n```rust\n# use finstack_quant_statements::builder::ModelBuilder;\n# use finstack_quant_statements::evaluator::Evaluator;\n# use finstack_quant_core::dates::PeriodId;\n# fn main() -> Result<(), Box<dyn std::error::Error>> {\nlet model = {\n    let mut model_builder = ModelBuilder::new(\"demo\");\n    model_builder.periods(\"2025Q1..Q2\", None)?;\n    model_builder.value(\"revenue\", &[\n        (PeriodId::quarter(2025, 1).expect(\"valid period fixture\"), 100_000.0.into()),\n        (PeriodId::quarter(2025, 2).expect(\"valid period fixture\"), 105_000.0.into()),\n    ]);\n    model_builder.compute(\"gross_profit\", \"revenue * 0.6\")?;\n    model_builder.build()?\n};\n\nlet mut evaluator = Evaluator::new();\nlet result = evaluator.evaluate(&model)?;\nassert_eq!(result.get(\"gross_profit\", &PeriodId::quarter(2025, 1).expect(\"quarter\")), Some(60000.0));\nassert_eq!(result.get(\"gross_profit\", &PeriodId::quarter(2025, 2).expect(\"quarter\")), Some(63000.0));\n# Ok(())\n# }\n```",
+      "properties": {
+        "cells": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/ResultCell"
+            },
+            "type": "object"
+          },
+          "description": "Map of node_id → (period_id → [`ResultCell`]): the typed result.\n\nEvery evaluated node has a cell for every period of the plan.",
+          "type": "object"
+        },
+        "check_report": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Check report from inline validation (None if no checks configured)"
+        },
+        "cs_cashflows": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CapitalStructureCashflows"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Capital structure cashflows (populated when model has a capital_structure)"
+        },
+        "meta": {
+          "$ref": "#/$defs/StatementEvalStats",
+          "description": "Metadata about the evaluation"
+        },
+        "node_value_types": {
+          "additionalProperties": {
+            "$ref": "#/$defs/NodeValueType"
+          },
+          "description": "Units of each node: scalar, or monetary in one currency.",
+          "type": "object"
+        },
+        "normalizations": {
+          "additionalProperties": {
+            "$ref": "#/$defs/NormalizationConfig"
+          },
+          "description": "The ordered configuration of every adjusted metric published into\nthis result, by its output node id\n([`merge_into_results`](crate::adjustments::merge_into_results)). The\nsource run is this result's own `provenance` or `rollup_provenance`.",
+          "type": "object"
+        },
+        "periods": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PeriodPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The period plan `cells` is keyed by: the periods in timeline order,\nwith their dates and actual/forecast split, and their calendar context.\n\n[`Evaluator`](crate::evaluator::Evaluator) records the model's plan and\n[`rollup`](Self::rollup) records its target periods in the model's\ncalendar, where a target is actual only when every source period is.\n`None` only for hand-built results, such as [`new`](Self::new)."
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What was evaluated: the model, its source snapshot, the observation\ncutoff and the run. `None` only for hand-built results."
+        },
+        "rollup_provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RollupProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a rolled-up result was produced: the source run, the method used\nfor each node and the source periods of each target period. `None`\nfor every result that [`rollup`](Self::rollup) did not produce."
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion",
+          "description": "Required wire-format schema version. Only numeric `1` is accepted."
+        }
+      },
+      "required": [
+        "schema_version",
+        "cells",
+        "meta"
+      ],
+      "type": "object"
+    },
+    "ThresholdSource": {
+      "description": "Source that produced the effective covenant threshold on a test date.",
+      "oneOf": [
+        {
+          "const": "static",
+          "description": "Static threshold declared directly on `CovenantType`.",
+          "type": "string"
+        },
+        {
+          "const": "schedule",
+          "description": "Scheduled threshold from `CovenantSpec::threshold_schedule`.",
+          "type": "string"
+        },
+        {
+          "const": "amendment",
+          "description": "Lender threshold amendment from an active `CovenantWaiver`.",
+          "type": "string"
+        }
+      ]
+    },
+    "UnavailableReason": {
+      "description": "Why a cell has no value although its node and period are valid.\n\nAn unavailable cell is not an error: the model is well formed and the run\ncontinues. Invalid arithmetic, an invalid mask and unrepresentable money\nare errors instead and fail the run.",
+      "oneOf": [
+        {
+          "const": "missing_mask",
+          "description": "The node's `where` predicate had no value for the period, so whether\nthe cell is masked is unknown.",
+          "type": "string"
+        },
+        {
+          "const": "hidden_by_cutoff",
+          "description": "The explicit observation was published after the observation cutoff\nand the node has no forecast or formula for the period.",
+          "type": "string"
+        },
+        {
+          "const": "missing_input",
+          "description": "The formula or forecast that supplies the cell had no defined result,\nbecause an input it needs is missing, masked or itself unavailable.",
+          "type": "string"
+        },
+        {
+          "const": "undefined_base",
+          "description": "A change, growth rate or ratio has no defined value for its base: an\nexactly zero base for a percentage change, a non-positive base or a\nnegative ending value for a growth rate, and a non-positive base for\n`ratio`.",
+          "type": "string"
+        },
+        {
+          "const": "missing_forecast_base",
+          "description": "A forecast has no base: no start level is selected and the slot\nimmediately before the forecast suffix has no value.",
+          "type": "string"
+        },
+        {
+          "const": "missing_peer_shock",
+          "description": "A correlated forecast needs the shocks of a peer whose forecast was\nitself unavailable on the path.",
+          "type": "string"
+        },
+        {
+          "const": "missing_fx_quote",
+          "description": "A consolidated capital-structure value needs a period-close FX quote\nthat the market does not hold. Native-currency values are unaffected.",
+          "type": "string"
         }
       ]
     }
@@ -328,10 +4316,10 @@
           ]
         },
         "provenance": {
-          "model_content_hash": "sha256:4bfd361f7737445513d3a1f8347da8f86811ef4e9d2b7719ffc94351ca7a11b3",
+          "model_content_hash": "sha256:cf26fe85180ab3c0c0538a85e2c1b73d45d8a0b8806bbf447d1bb815b2b04140",
           "model_id": "growth-example",
           "observation_cutoff": "full_snapshot",
-          "run_id": "sha256:9e0d05e0401de3658d58af6266d05fae99accf689c745475102503aad2e4e230"
+          "run_id": "sha256:d94e8db973feb78b1e1ab39f814774fe6dbd4bc2382d4adc76bd95084654174a"
         },
         "schema_version": 1
       },
@@ -450,10 +4438,10 @@
               ]
             },
             "provenance": {
-              "model_content_hash": "sha256:344c2f3675b2f3e68489763c0c88a7e084b76ae308418903c620663e675aa47a",
+              "model_content_hash": "sha256:57c6ea0bc17c45292417b50fd967cc13184d225d939780a73bbd51d3e5568df7",
               "model_id": "growth-example",
               "observation_cutoff": "full_snapshot",
-              "run_id": "sha256:946f0c565a1be59f61a761e20440b8e2606bbad2c01a576272ed6f98a4e9eeeb"
+              "run_id": "sha256:457d2324a1df548b75a177b3a3a2e9699adaabc74b349254ca7b20bea72f4774"
             },
             "schema_version": 1
           }
@@ -552,10 +4540,10 @@
               ]
             },
             "provenance": {
-              "model_content_hash": "sha256:ec8b5a60e06e677c20ff3e61e789d13d1b4dc7fc8161eea5f5c4e5b3a8624044",
+              "model_content_hash": "sha256:9cb949f2b026e56c9634f3b6e4dd2e87a48377e321a75b449d97c9760b73ee3c",
               "model_id": "growth-example",
               "observation_cutoff": "full_snapshot",
-              "run_id": "sha256:c963169cc4d2ff2cddf1d7284e6d6cf677b2c9421c8c5135989c7f245ba8ec12"
+              "run_id": "sha256:490786f277286b2e91190b67d1e6e27a779c08d88ae07803f9299555bde62cfd"
             },
             "schema_version": 1
           }
@@ -567,7 +4555,7 @@
     "baseline": {
       "anyOf": [
         {
-          "$ref": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json"
+          "$ref": "#/$defs/StatementResult"
         },
         {
           "type": "null"

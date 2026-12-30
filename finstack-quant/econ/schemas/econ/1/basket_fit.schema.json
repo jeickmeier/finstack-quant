@@ -10,7 +10,7 @@
       ],
       "feasible": 2,
       "legs": 3,
-      "lower_bound": 0.0000565646925012,
+      "lower_bound": 0.00005656469250115522,
       "n_obs": 11,
       "names": [
         "a",
@@ -18,8 +18,8 @@
         "c"
       ],
       "net_units": 0,
-      "predictability": 0.176222518785,
-      "spread_std": 1.94022236095,
+      "predictability": 0.17622251878464334,
+      "spread_std": 1.9402223609466402,
       "turnover_units": 2,
       "units": [
         2,

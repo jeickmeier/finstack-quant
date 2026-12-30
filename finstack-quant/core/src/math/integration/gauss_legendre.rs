@@ -7,8 +7,10 @@ use crate::math::summation::NeumaierAccumulator;
 
 /// Return Gauss–Legendre nodes and weights for supported orders.
 pub(super) fn gl_nodes_weights(order: usize) -> Result<(&'static [f64], &'static [f64]), Error> {
-    // Nodes/weights for symmetric [-1,1] intervals
-    // Orders supported: 2, 4, 8, 16
+    // Unit weight on [-1,1]. Reproducible offline derivation in 100-digit
+    // Decimal arithmetic: P0=1, P1=x, (k+1) P(k+1)=(2k+1)x Pk-k P(k-1).
+    // Locate sign changes of Pn with step .01, then bisect 300 times. At
+    // root x use weight 2(1-x²)/(n P(n-1)(x))². Round once to binary64.
     match order {
         2 => Ok((
             &[-0.577_350_269_189_625_7, 0.577_350_269_189_625_7],
@@ -17,8 +19,8 @@ pub(super) fn gl_nodes_weights(order: usize) -> Result<(&'static [f64], &'static
         4 => Ok((
             &[
                 -0.861_136_311_594_052_6,
-                -0.339_981_043_584_856_3,
-                0.339_981_043_584_856_3,
+                -0.33998104358485626,
+                0.33998104358485626,
                 0.861_136_311_594_052_6,
             ],
             &[
@@ -43,8 +45,8 @@ pub(super) fn gl_nodes_weights(order: usize) -> Result<(&'static [f64], &'static
                 0.101_228_536_290_376_26,
                 0.222_381_034_453_374_48,
                 0.313_706_645_877_887_27,
-                0.362_683_783_378_361_96,
-                0.362_683_783_378_361_96,
+                0.362683783378362,
+                0.362683783378362,
                 0.313_706_645_877_887_27,
                 0.222_381_034_453_374_48,
                 0.101_228_536_290_376_26,

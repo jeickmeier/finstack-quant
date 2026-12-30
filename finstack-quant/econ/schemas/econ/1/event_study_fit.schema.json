@@ -86,13 +86,13 @@
         {
           "abnormal": [
             0.01,
-            0.02,
+            0.019999999999999997,
             0.03
           ],
           "car": 0.06,
           "coefficients": [
             0.0,
-            2.0
+            2.0000000000000004
           ],
           "estimation_sessions": [
             0,
@@ -124,13 +124,13 @@
           "unavailable": null
         }
       ],
-      "lower": -0.488248189447,
+      "lower": -0.4882481894469879,
       "matched": 2,
-      "mean_car": 0.02,
-      "p_value": 0.704832764699,
+      "mean_car": 0.019999999999999997,
+      "p_value": 0.7048327646991335,
       "std_error": 0.04,
       "unavailable": null,
-      "upper": 0.528248189447,
+      "upper": 0.5282481894469879,
       "warnings": [
         "Only 2 clusters. Small-sample inference may be unreliable."
       ]

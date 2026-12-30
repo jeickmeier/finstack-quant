@@ -125,6 +125,8 @@ impl From<&RateQuote> for RateCalibrationQuote {
 /// * `quotes` - Rate quotes the curve was calibrated to.
 /// * `config` - Executed numerical solver settings and residual acceptance policy.
 /// * `report` - Fit outcome for the curve actually adopted by the target.
+/// * `curve` - Fitted output evaluator before recipe attachment.
+/// * `context` - Source market holding any independent pricing curve.
 ///
 /// # Errors
 ///
@@ -136,6 +138,8 @@ pub(crate) fn rate_calibration_recipe(
     quotes: &[crate::build::prepared::PreparedQuote<RateQuote>],
     config: &crate::CalibrationConfig,
     report: &crate::CalibrationReport,
+    curve: &impl serde::Serialize,
+    context: &finstack_quant_core::market_data::context::MarketContext,
 ) -> Result<RateCalibrationRecipe> {
     use crate::api::schema::StepParams;
     use finstack_quant_core::market_data::term_structures::RateCalibrationCurveRole;
@@ -180,31 +184,48 @@ pub(crate) fn rate_calibration_recipe(
     // not affect its evaluator and must not change the curve's identity.
     let mut replay_config = config.clone();
     replay_config.use_parallel = false;
+    use super::curve_record;
+    let dependency = match &step {
+        StepParams::Discount(params) => match &params.pricing_forward_id {
+            Some(id) if id != &params.curve_id => Some((
+                id,
+                curve_record::evaluator(context.get_forward(id)?.as_ref())?,
+            )),
+            _ => None,
+        },
+        StepParams::Forward(params) => Some((
+            &params.discount_curve_id,
+            curve_record::discount(context, &params.discount_curve_id)?,
+        )),
+        _ => None,
+    };
     Ok(RateCalibrationRecipe {
-        execution: Some(
-            finstack_quant_core::market_data::term_structures::RateCalibrationExecution {
-                accepted: report.success,
-                step_params: serde_json::to_value(&step).map_err(|error| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "cannot record executed rates evaluator: {error}"
-                    ))
-                })?,
-                bindings: quotes
-                    .iter()
-                    .map(|prepared| {
-                        finstack_quant_core::market_data::term_structures::RateQuoteBinding {
-                            quote_id: prepared.quote.id().as_str().to_owned(),
-                            pillar_date: prepared.pillar_date,
-                            pillar_time: prepared.pillar_time,
-                        }
-                    })
-                    .collect(),
-                calibration_config: serde_json::to_value(replay_config).map_err(|error| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "cannot record rates calibration configuration: {error}"
-                    ))
-                })?,
-            },
+        execution: finstack_quant_core::market_data::term_structures::RateCalibrationOrigin::Fit(
+            Box::new(
+                finstack_quant_core::market_data::term_structures::RateCalibrationExecution {
+                    outcome: curve_record::outcome(curve, dependency, report)?,
+                    step_params: serde_json::to_value(&step).map_err(|error| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "cannot record executed rates evaluator: {error}"
+                        ))
+                    })?,
+                    bindings: quotes
+                        .iter()
+                        .map(|prepared| {
+                            finstack_quant_core::market_data::term_structures::RateQuoteBinding {
+                                quote_id: prepared.quote.id().as_str().to_owned(),
+                                pillar_date: prepared.pillar_date,
+                                pillar_time: prepared.pillar_time,
+                            }
+                        })
+                        .collect(),
+                    calibration_config: serde_json::to_value(replay_config).map_err(|error| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "cannot record rates calibration configuration: {error}"
+                        ))
+                    })?,
+                },
+            ),
         ),
         currency,
         method: (&method).into(),
@@ -266,8 +287,8 @@ pub(crate) fn original_execution(
 > {
     recipe
         .execution
-        .as_ref()
-        .filter(|execution| execution.accepted)
+        .fit()
+        .filter(|execution| execution.outcome.accepted)
         .ok_or_else(|| {
             finstack_quant_core::Error::Validation(
                 "rate quote replay requires an accepted source calibration".into(),
@@ -340,7 +361,9 @@ pub(crate) fn rate_quotes_from_recipe(
                     contract: IrFutureContractId::new(contract.as_str()),
                     expiry: *expiry,
                     price: *price,
-                    convexity_adjustment: convexity_adjustment.unwrap_or(0.0),
+                    convexity_adjustment: convexity_adjustment.ok_or_else(|| finstack_quant_core::Error::Validation(
+                        format!("curve {curve_id} has a missing executed futures convexity adjustment")
+                    ))?,
                 },
                 RateCalibrationQuote::Swap {
                     index_id,

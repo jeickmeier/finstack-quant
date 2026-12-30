@@ -10,7 +10,9 @@ use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
-        linalg::{CholeskyError, cholesky_pivoted, solve_lower_triangular},
+        linalg::{
+            CholeskyError, cholesky_pivoted, covariance_to_correlation, solve_lower_triangular,
+        },
         special_functions::{chi_squared_survival, f_survival},
         summation::{NeumaierAccumulator, neumaier_sum, scaled_dot},
     },
@@ -68,13 +70,15 @@ pub(crate) fn quadratic(delta: &[f64], covariance: &[Vec<f64>]) -> Result<Option
     if se.iter().any(|&x| x == 0. || !x.is_finite()) {
         return Ok(None);
     }
-    let mut correlation = Vec::with_capacity(q * q);
-    for (i, row) in covariance.iter().enumerate() {
-        for (j, &value) in row.iter().enumerate() {
-            correlation.push(value / se[i] / se[j]);
-        }
-    }
-    let factor = match cholesky_pivoted(&correlation, q) {
+    // Validate the covariance before normalizing each pair once. Dividing
+    // the two triangles in opposite orders can round them differently.
+    let flat: Vec<_> = covariance.iter().flatten().copied().collect();
+    let correlation: Vec<_> = match covariance_to_correlation(&flat, q) {
+        Ok(entries) => entries.into_iter().map(Option::unwrap_or_default).collect(),
+        Err(Error::Validation(_)) => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let factor = match cholesky_pivoted(&correlation, q, 8.0 * f64::EPSILON * q as f64) {
         Ok(factor) => factor,
         Err(CholeskyError::NotPositiveDefinite { .. } | CholeskyError::Singular { .. }) => {
             return Ok(None);
@@ -85,12 +89,7 @@ pub(crate) fn quadratic(delta: &[f64], covariance: &[Vec<f64>]) -> Result<Option
             )));
         }
     };
-    if factor.rank < q
-        || factor
-            .pivots
-            .iter()
-            .any(|&p| p <= 8.0 * f64::EPSILON * q as f64)
-    {
+    if factor.rank < q {
         return Ok(None);
     }
     let ordered: Vec<_> = factor.order.iter().map(|&i| delta[i] / se[i]).collect();
@@ -610,7 +609,7 @@ pub(crate) fn cusum_from_residuals(residuals: &[f64], residual_df: usize) -> Res
     let denominator = (rss * (n as f64 / residual_df as f64)).sqrt();
     // The fitted intercept pins the bridge endpoint to zero. Check in
     // statistic units, allowing for solve noise and independent rounding
-    // of each residual to 12 significant digits in published fit examples.
+    // of each residual to 12 significant digits in input data.
     let tolerance = f64::EPSILON.sqrt() + 5e-12 * (n as f64).sqrt();
     if sum.get_total()?.abs() > tolerance * denominator {
         return Err(Error::Validation(
@@ -694,4 +693,17 @@ pub(crate) fn bridge_survival(x: f64) -> f64 {
             .sum::<f64>()
     };
     value.clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn wald_normalizes_unequal_scales_symmetrically() {
+        // The inverse sends (3, 7) to (1, 1), giving a joint statistic
+        // of 10. Sequential divisions by √2 and √6 differ by one ulp
+        // when their order is reversed.
+        let covariance = [vec![2., 1.], vec![1., 6.]];
+        let value = super::quadratic(&[3., 7.], &covariance).unwrap().unwrap();
+        assert!((value - 10.0).abs() < 1e-13);
+    }
 }

@@ -251,10 +251,10 @@
     {
       "calibration": {
         "at_floor": false,
-        "critical_5pct": -2.36655353075,
+        "critical_5pct": -2.3665535307472543,
         "exceedances": 11,
-        "null_mean": -1.40810430809,
-        "null_std": 0.518473200104,
+        "null_mean": -1.4081043080863818,
+        "null_std": 0.5184732001037908,
         "reference": "independent_walks",
         "replications": 39,
         "resolution": 0.025,
@@ -289,14 +289,14 @@
         12
       ],
       "regression": "constant",
-      "standardized": -0.517364124094,
-      "statistic": -1.67634374112,
+      "standardized": -0.517364124093917,
+      "statistic": -1.6763437411242497,
       "tail": "lower",
       "unit_statistics": [
-        -1.01152849664,
-        -2.00302384691,
-        -1.85396303139,
-        -1.83685958955
+        -1.011528496637853,
+        -2.0030238469132606,
+        -1.8539630313933253,
+        -1.8368595895525595
       ]
     }
   ],

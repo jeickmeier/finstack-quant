@@ -1242,3 +1242,37 @@ fn mixed_beta_nodes_preserve_endpoints_and_reject_midpoint_queries() {
         |tenor| get_cube_vol(&cube, 1.0, tenor, 0.04, VolatilityConvention::Lognormal).unwrap();
     assert!((vol(7.5) - vol(7.50000001)).abs() < 1e-8);
 }
+
+#[test]
+fn black_limit_expiry_slice_preserves_the_selected_interpolation_law() {
+    use finstack_quant_models::volatility::{
+        VolatilityConvention, get_cube_expiry_slice_vol, get_cube_vol,
+        materialize_cube_expiry_slice,
+    };
+    // CORE-MARKET-16. At beta=1 and nu=0, Black sigma equals alpha.
+    // Independent midpoint references are the arithmetic mean and sqrt(0.07).
+    let low = SabrParameterData::new(0.1, 1.0, 0.0, 0.0, None).unwrap();
+    let high = SabrParameterData::new(0.3, 1.0, 0.0, 0.0, None).unwrap();
+    let cube = VolCube::from_grid(
+        "BLACK",
+        &[1.0, 3.0],
+        &[1.0, 5.0],
+        &[low, low, high, high],
+        &[0.03; 4],
+    )
+    .unwrap();
+    for (mode, expected) in [
+        (VolInterpolationMode::Vol, 0.2),
+        (VolInterpolationMode::TotalVariance, 0.2645751311064591),
+    ] {
+        let cube = cube.clone().with_interpolation_mode(mode);
+        let convention = VolatilityConvention::Lognormal;
+        let sigma = get_cube_vol(&cube, 2.0, 3.0, 0.03, convention).unwrap();
+        assert!((sigma - expected).abs() < 1e-14);
+        let slice = materialize_cube_expiry_slice(&cube, 2.0, &[0.03], convention).unwrap();
+        for tenor in [1.0, 3.0, 5.0] {
+            let value = get_cube_expiry_slice_vol(&slice, tenor, 0.03).unwrap();
+            assert!((value - expected).abs() < 1e-14);
+        }
+    }
+}

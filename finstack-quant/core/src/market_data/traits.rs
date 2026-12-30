@@ -98,6 +98,30 @@ pub trait Discounting: Send + Sync {
         DayCountContext::default()
     }
 
+    /// Signed elapsed years on the source axis of a relative discount factor.
+    ///
+    /// Measuring both endpoints from the original source preserves nonadditive
+    /// day counts after conditioning and uses the curve's own calendar.
+    ///
+    /// # Arguments
+    ///
+    /// * `from` - Settlement or valuation date anchoring the relative factor.
+    /// * `to` - Payment date, possibly on the same source-time plateau.
+    ///
+    /// # Errors
+    ///
+    /// Propagates failures mapping either endpoint with the curve's day count.
+    fn time_between_dates(&self, from: Date, to: Date) -> crate::Result<f64> {
+        let coordinate = |date| {
+            self.day_count().signed_year_fraction(
+                self.source_base_date(),
+                date,
+                self.day_count_context(),
+            )
+        };
+        Ok(coordinate(to)? - coordinate(from)?)
+    }
+
     /// Discount factor on a specific calendar date using the curve's clock.
     ///
     /// Conditioned views override this method to map `date` on their retained
@@ -240,6 +264,21 @@ mod tests {
     use time::macros::date;
 
     const BASE: Date = date!(2025 - 01 - 01);
+
+    #[test]
+    fn compounding_time_retains_source_clock_after_conditioning() {
+        // 30/360 from Jan 1 to Jan 30 and Jan 31 gives 29 and 30 days.
+        // Re-anchoring at Jan 30 instead maps Jan 31 onto the same day.
+        let settlement = date!(2025 - 01 - 30);
+        let curve = DiscountCurve::flat("USD", BASE, 0.04, DayCount::Thirty360)
+            .expect("curve")
+            .condition(settlement)
+            .expect("condition");
+        let time = curve
+            .time_between_dates(settlement, date!(2025 - 01 - 31))
+            .expect("elapsed");
+        assert!((time - 0.002777777777777778).abs() < 2e-17);
+    }
 
     #[test]
     fn discounting_trait_prices_flat_curve() {

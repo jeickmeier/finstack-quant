@@ -27,8 +27,8 @@ pub const MAX_JSON_BYTES: usize = 16 * 1024 * 1024; // 16 MiB
 #[must_use]
 pub fn instrument_load_error(error: ContractError) -> finstack_quant_core::Error {
     let message = match error {
-        ContractError::Report(report) if !report.diagnostics.is_empty() => report
-            .diagnostics
+        ContractError::Report(report) if !report.get_diagnostics().is_empty() => report
+            .get_diagnostics()
             .iter()
             .map(|diagnostic| match diagnostic.pointer.as_deref() {
                 Some(pointer) if !pointer.is_empty() => {

@@ -5,7 +5,7 @@
 //! Dates are ISO-8601 strings (`"YYYY-MM-DD"`), as for the curves.
 
 use crate::api::core::currency::JsCurrency;
-use crate::utils::input::{from_js_json, js_currency, js_int, js_opt_currency, js_string, js_uint};
+use crate::utils::input::{from_js_json, js_int, js_opt_currency, js_string, js_uint};
 use crate::utils::wire::{js_date, js_dated_values, js_parse};
 use crate::utils::{date_to_iso, to_js_err, to_js_value};
 use finstack_quant_core::dates::Date;
@@ -168,7 +168,7 @@ json_round_trip!(JsScalarTimeSeries, ScalarTimeSeries);
 ///     { reference_month: "2024-10-01", value: 315.664, available_on: "2024-11-13" },
 ///     { reference_month: "2024-11-01", value: 315.493, available_on: "2024-12-11" },
 ///   ],
-///   "USD",
+///   { series_id: "US-CPI-U", reference_base: "1982-84=100", seasonally_adjusted: false, currency: "USD", selection: "first" },
 ///   "2025-01-02",
 /// );
 /// index.getObservation("2024-10-01").value; // 315.664
@@ -204,6 +204,14 @@ wasm_getters!(JsInflationIndex, InflationIndex |s| {
 
 #[wasm_bindgen(js_class = InflationIndex)]
 impl JsInflationIndex {
+    /// Read the exact publication identity and fixing selection.
+    /// @returns Publisher series identifier, index scale, seasonal basis, currency and release version.
+    /// @throws FinstackError if the publication identity cannot be serialized.
+    #[wasm_bindgen(js_name = getSeries, unchecked_return_type = "InflationSeries")]
+    pub fn get_series(&self) -> Result<JsValue, JsValue> {
+        crate::utils::to_js_value(self.inner.get_series())
+    }
+
     /// Construct an index from monthly CPI fixing records.
     ///
     /// @returns The validated `InflationIndex`.
@@ -213,24 +221,24 @@ impl JsInflationIndex {
     /// interval, or an unknown currency. Empty histories are valid.
     /// @param id - Index identifier, the `MarketContext` lookup key.
     /// @param observations - Monthly records (or their JSON text) with snake_case fields and ISO-8601 dates: strictly ascending, unique first-of-month `reference_month`, finite positive `value`, and `available_on` on or before `knowledgeDate`. No lag or interpolation is applied.
-    /// @param currency - ISO-4217 code of the index's currency.
+    /// @param series - Publisher series, scale, seasonal basis, currency and selected fixing vintage.
     /// @param knowledgeDate - Inclusive ISO-8601 snapshot cutoff date.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
         #[wasm_bindgen(unchecked_param_type = "readonly InflationObservation[] | string")]
         observations: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "InflationSeries")] series: JsValue,
         #[wasm_bindgen(js_name = "knowledgeDate", unchecked_param_type = "string")] knowledge_date: JsValue,
     ) -> Result<JsInflationIndex, JsValue> {
         let id = js_string(&id, "id")?;
         let observations =
             from_js_json::<Vec<InflationObservation>>(&observations, "observations")?;
-        let currency = js_currency(&currency, "currency")?;
+        let series = from_js_json(&series, "series")?;
         let inner = RustInflationIndex::new(
             id,
             observations,
-            currency,
+            series,
             js_date(&knowledge_date, "knowledgeDate")?,
         )
         .map_err(to_js_err)?;

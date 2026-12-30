@@ -327,7 +327,7 @@ impl AsianOptionMcPricer {
             {
                 use finstack_quant_models::types::OptionType;
 
-                let num_steps = fixing_grid.time_grid.num_steps();
+                let num_steps = fixing_grid.time_grid.get_num_steps();
                 let mut stack_weights = [(0usize, 0.0_f64, 0.0_f64); 65];
                 let mut heap_weights = if num_steps > 64 {
                     vec![(0usize, 0.0_f64, 0.0_f64); num_steps + 1]
@@ -365,10 +365,11 @@ impl AsianOptionMcPricer {
                 };
                 let half_sig2 = 0.5 * sigma * sigma;
                 for step in 0..num_steps {
-                    let t_step = fixing_grid.time_grid.time(step);
-                    let dt = fixing_grid.time_grid.dt(step);
+                    let t_step = fixing_grid.time_grid.get_time(step)?;
+                    let dt = fixing_grid.time_grid.get_dt(step)?;
                     let sqrt_dt = dt.sqrt();
-                    let drift_inc = drift_schedule.log_drift_increment(t_step, t_step + dt);
+                    let drift_inc = drift_schedule
+                        .log_drift_increment(t_step, fixing_grid.time_grid.get_time(step + 1)?);
                     let d = drift_inc - half_sig2 * dt;
                     let v = sigma * sqrt_dt;
                     if num_steps <= 64 {
@@ -900,7 +901,7 @@ pub(crate) fn compute_mc_fd_greeks(
     let inv_total_fixings = 1.0 / total_fixings_f64;
     let future_count_f64 = future_count as f64;
 
-    let num_steps = fixing_grid.time_grid.num_steps();
+    let num_steps = fixing_grid.time_grid.get_num_steps();
     let mut stack_weights = [(0usize, 0.0_f64, 0.0_f64); 65];
     let mut heap_weights = Vec::new();
     let (step_weights, all_unit_weights): (&[(usize, f64, f64)], bool) = if let Some(s) = seed
@@ -965,10 +966,11 @@ pub(crate) fn compute_mc_fd_greeks(
         }
     } else {
         for step in 0..num_steps {
-            let t_step = fixing_grid.time_grid.time(step);
-            let dt = fixing_grid.time_grid.dt(step);
+            let t_step = fixing_grid.time_grid.get_time(step)?;
+            let dt = fixing_grid.time_grid.get_dt(step)?;
             let sqrt_dt = dt.sqrt();
-            let drift_inc = drift.log_drift_increment(t_step, t_step + dt);
+            let drift_inc =
+                drift.log_drift_increment(t_step, fixing_grid.time_grid.get_time(step + 1)?);
             push_tri(step, drift_inc, dt, sqrt_dt);
         }
     }

@@ -371,3 +371,25 @@ fn test_lm_converges_on_final_accepted_step() {
     // One damped linear step at lambda 0.001, allowing for the FD slope.
     assert!((solution.params[0] - 1.998001998001998).abs() < 1e-9);
 }
+
+#[test]
+fn a_failed_probe_stops_before_the_opposite_side() {
+    let solver = LevenbergMarquardtSolver::new(1e-9, 1e-12, 10).expect("controls");
+    let mut calls = 0;
+    let failed = solver.solve_least_squares(
+        |params, residual| {
+            calls += 1;
+            if params[0] != 0.0 {
+                return Err(Error::Computation("outside objective domain".into()));
+            }
+            residual[0] = 1.0;
+            Ok(())
+        },
+        &[0.0],
+        1,
+    );
+    assert!(
+        matches!(failed, Err(Error::Computation(message)) if message == "outside objective domain")
+    );
+    assert_eq!(calls, 2);
+}

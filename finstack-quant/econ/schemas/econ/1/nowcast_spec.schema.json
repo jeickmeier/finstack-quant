@@ -441,7 +441,7 @@
           "name": "output",
           "period": 5,
           "period_end": 450,
-          "value": 2.9
+          "value": 2.9000000000000004
         },
         {
           "available": 550,

@@ -1,8 +1,8 @@
 # CORE-MARKET-18: Explicit base-correlation sources and bounded parameter shocks
 
 - Decision status: **Accepted — complete base-correlation source/shock package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted admission, query, diagnostic, shock and consumer reconciliation is unimplemented.
-- Validation status: **Primary/source evidence and independent source/shock, credit-model and consumer/host reviews inspected; standalone rational/high-precision/binary64 examples executed 2026-11-08; production qualification pending.** Existing tests were inspected or located, not executed. Examples do not certify loss-model pricing, calibration, risk or arbitrage freedom.
+- Implementation status: **Reviewed 2026-12-30**. Correlation bindings identify the source pool and maturity. Detachment bounds and exact shock coordinates are exercised separately. [Implementation and checks](../../../../finstack-quant/core/tests/market_data/curves/base_correlation.rs).
+- Validation status at the November audit: **Primary/source evidence and independent source/shock, credit-model and consumer/host reviews inspected; standalone rational/high-precision/binary64 examples executed 2026-11-08.** Existing tests were inspected or located, not executed. Examples do not certify loss-model pricing, calibration, risk or arbitrage freedom.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -50,8 +50,7 @@ correlation curve establishes consistent tranche expected losses.
 ## Accepted decision: exact base-correlation sources and unclipped native shocks
 
 Accepted on **2026-11-08** after independent source/shock, credit-model
-and consumer/host reviews. Runtime/caller/host reconciliation and independent
-financial qualification remain pending.
+and consumer/host reviews.
 
 1. **Keep base-correlation meaning and financial association explicit.** A node
    rho(K) is the selected model parameter for the base-equity tranche [0,K].
@@ -312,8 +311,3 @@ repository's pricing, risk, fit budgets or this record's architectural choices.
 Transformed shocks, monotone/loss-space projections, term surfaces, bespoke-pool
 mapping and alternative copula recalibration retain explicit financial owners
 rather than becoming hidden source clipping, defaults or fallback models.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification remain pending and are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

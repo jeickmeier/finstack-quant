@@ -393,6 +393,22 @@ impl JsMarketContext {
         Ok(())
     }
 
+    /// Resolve the named or homogeneous pool and its curves before replacing the stored index.
+    ///
+    /// @param state - Credit index ID, curve IDs and composition. Named members supply fractional recoveries and weights.
+    /// @returns The updated context for chaining.
+    /// @throws FinstackError for invalid composition, missing or mismatched curve references, or conflicting correlation bindings.
+    #[wasm_bindgen(js_name = insertCreditIndexState)]
+    pub fn insert_credit_index_state(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.core.CreditIndexState")] state: JsValue,
+    ) -> Result<(), JsValue> {
+        let state = from_js_json(&state, "state")?;
+        self.context_mut()
+            .insert_credit_index_state(&state)
+            .map_err(to_js_err)
+    }
+
     /// Store credit-index market data (Rust `MarketContext::insert_credit_index_mut`).
     ///
     /// @returns This context, updated in place, so calls can be chained.

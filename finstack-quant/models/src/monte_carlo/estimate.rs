@@ -456,6 +456,10 @@ mod tests {
         let est = acc.finish_estimate().unwrap();
         assert_eq!(est.mean, 2.0);
         assert_eq!(est.stderr, 1.0);
+        // Student-t with one degree of freedom is Cauchy. The independent
+        // 97.5th percentile is 12.706204736174703 for the two pair means.
+        assert!((est.ci_95.0 - (-10.706_204_736_174_703)).abs() < 1e-10);
+        assert!((est.ci_95.1 - 14.706_204_736_174_703).abs() < 1e-10);
         assert_eq!(est.num_paths, 2);
         assert_eq!(est.num_simulated_paths, 4);
 

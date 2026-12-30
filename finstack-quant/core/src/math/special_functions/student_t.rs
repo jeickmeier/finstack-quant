@@ -8,7 +8,7 @@
 
 use super::beta::{HALF_LOG_2PI, inverse_beta, ln_beta_half, log_regularized_beta};
 use super::logistic::softplus_unchecked as softplus;
-use super::{norm_cdf_unchecked, standard_normal_inv_cdf};
+use super::{norm_cdf, standard_normal_inv_cdf};
 use crate::math::elementary;
 use crate::{Error, Result};
 use std::f64::consts::LN_2;
@@ -35,8 +35,7 @@ fn cornish_fisher_t_from_z(z: f64, df: f64) -> f64 {
 }
 
 /// Invert `cornish_fisher_t_from_z(z, df) == t` to machine precision via Newton
-/// iteration so `student_t_cdf` and `student_t_inv_cdf` are exact mutual inverses
-/// in the large-`df` asymptotic regime.
+/// iteration in the large-`df` asymptotic regime.
 #[inline]
 fn cornish_fisher_z_from_t(t: f64, df: f64) -> f64 {
     let inv = df.recip();
@@ -76,12 +75,12 @@ fn cornish_fisher_z_from_t(t: f64, df: f64) -> f64 {
 ///
 /// # Arguments
 ///
-/// * `x` - Input value (any real number)
-/// * `df` - Degrees of freedom (must be > 0)
+/// * `x` - Centered, unit-scale variate including either infinity. NaN is invalid.
+/// * `df` - Finite positive degrees of freedom.
 ///
 /// # Returns
 ///
-/// Cumulative probability F(x; df) ∈ (0, 1)
+/// Probability in [0, 1]. A finite variate can round to either endpoint.
 ///
 /// # Use Cases
 ///
@@ -127,8 +126,16 @@ pub fn student_t_cdf(x: f64, df: f64) -> Result<f64> {
         return Ok(f64::from(x.is_sign_positive()));
     }
     if df >= LARGE_DF_THRESHOLD && x.abs() / df.sqrt() <= ASYMPTOTIC_RATIO_LIMIT.sqrt() {
+        // For T=Z/sqrt(W/df), W chi-squared, averaging the Gaussian
+        // Chernoff bound gives P(T>|x|) <= (1+x²/df)^(-df/2).
+        // Here x²/df <= 0.001, so log1p(r) >= r/(1+r) bounds this
+        // by exp(-x²/2.002). At |x| >= 40 even half a subnormal unit
+        // exceeds that bound. Avoid overflowing the polynomial powers.
+        if x.abs() >= 40.0 {
+            return Ok(f64::from(x.is_sign_positive()));
+        }
         let z = cornish_fisher_z_from_t(x, df);
-        return Ok(norm_cdf_unchecked(z));
+        return norm_cdf(z);
     }
     let shape = checked_shape(df)?;
     let log_odds = 2.0 * elementary::log(x.abs()) - elementary::log(df);
@@ -423,6 +430,15 @@ fn computation_error(message: &str) -> Error {
 mod tests {
     use super::*;
     use std::f64::consts::PI;
+
+    #[test]
+    fn large_df_extreme_variates_round_only_below_the_tail_bound() {
+        // The chi-squared mixing bound is below exp(-799) here.
+        for x in [40.0, 1e100, 1e150] {
+            assert_eq!(student_t_cdf(-x, f64::MAX).unwrap(), 0.0);
+            assert_eq!(student_t_cdf(x, f64::MAX).unwrap(), 1.0);
+        }
+    }
 
     #[test]
     fn cauchy_tail_stays_positive_past_square_overflow() {

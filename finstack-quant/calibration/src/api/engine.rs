@@ -338,32 +338,18 @@ fn execute_steps(
 fn merge_step_traces(
     step_reports: &BTreeMap<String, CalibrationReport>,
     config: &CalibrationConfig,
-) -> Option<ExplanationTrace> {
+) -> finstack_quant_core::Result<Option<ExplanationTrace>> {
     if !config.explain.enabled {
-        return None;
+        return Ok(None);
     }
-
-    let mut merged = ExplanationTrace::new("calibration_plan");
+    let mut merged = ExplanationTrace::new("calibration_plan", config.explain.max_entries)?;
     for (step_id, report) in step_reports {
-        merged.push(
-            TraceEntry::ComputationStep {
-                name: format!("step:{step_id}"),
-                description: "Begin step trace".to_string(),
-                metadata: None,
-            },
-            config.explain.max_entries,
-        );
-
+        merged.push(|| TraceEntry::step(format!("step:{step_id}"), "Begin step trace", None))?;
         if let Some(step_trace) = report.explanation.as_ref() {
-            for entry in &step_trace.entries {
-                merged.push(entry.clone(), config.explain.max_entries);
-            }
-            if step_trace.is_truncated() {
-                merged.truncated = Some(true);
-            }
+            merged.merge(step_trace)?;
         }
     }
-    Some(merged)
+    Ok(Some(merged))
 }
 
 /// Aggregates per-step reports into a single plan execution report.
@@ -428,7 +414,9 @@ fn aggregate_plan_report(
         report = report.with_validation_result(false, Some(failures.join("; ")));
     }
 
-    if let Some(trace) = merge_step_traces(step_reports, config) {
+    if let Some(trace) = merge_step_traces(step_reports, config)
+        .map_err(|e| ExecuteError::other(ExecutionStage::Solver, None, e))?
+    {
         report = report.with_explanation(trace);
     }
 
@@ -542,9 +530,7 @@ pub fn calibrate(
             .map_err(|error| ExecuteError::other(ExecutionStage::Context, None, error))?,
         report: aggregated_report,
         step_reports,
-        results_meta: finstack_quant_core::config::results_meta(
-            &finstack_quant_core::config::FinstackConfig::default(),
-        ),
+        results_meta: finstack_quant_core::config::results_meta(),
     };
 
     Ok(CalibrationResultEnvelope::new(result))
@@ -654,14 +640,11 @@ mod tests {
         let mut step_reports = BTreeMap::new();
         let mut r1 =
             CalibrationReport::new(BTreeMap::new(), 0, true, "ok").with_success_tolerance(1e-8);
-        r1.explanation = Some(ExplanationTrace {
-            entries: vec![TraceEntry::ComputationStep {
-                name: "inner".to_string(),
-                description: "inner step".to_string(),
-                metadata: None,
-            }],
-            ..ExplanationTrace::new("calibration")
-        });
+        let mut trace = ExplanationTrace::new("calibration", 1000).unwrap();
+        trace
+            .push(|| TraceEntry::step("inner", "inner step", None))
+            .unwrap();
+        r1.explanation = Some(trace);
         step_reports.insert("s1".to_string(), r1);
 
         let cfg = crate::config::CalibrationConfig {
@@ -672,9 +655,9 @@ mod tests {
         let trace = report.explanation.expect("merged explanation");
         assert!(
             trace
-                .entries
+                .get_entries()
                 .iter()
-                .any(|e| matches!(e, TraceEntry::ComputationStep { name, .. } if name == "inner")),
+                .any(|e| matches!(e.get_step(), Some(("inner", _, _)))),
             "expected merged trace to contain the step's entries"
         );
     }

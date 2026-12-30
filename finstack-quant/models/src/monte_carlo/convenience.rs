@@ -126,7 +126,7 @@ pub(in crate::monte_carlo) fn pricing_grid(
     };
     check_pricing_work(
         groups,
-        spec.num_steps(),
+        spec.get_num_steps(),
         paired,
         factors,
         false,

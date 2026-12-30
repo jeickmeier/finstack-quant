@@ -522,7 +522,7 @@ fn tier3_float_margin_steps_pik_split_normalize_public_and_table_roundtrip() {
 
     // Table export + CashFlowSchedule::from_rows round-trip!
     let tbl = seasoned.to_table(true).expect("to_table(true)");
-    assert_eq!(tbl.columns.len(), 12);
+    assert_eq!(tbl.get_columns().len(), 12);
     let rows = rows_from_schedule_table(&tbl);
     let rebuilt = CashFlowSchedule::from_rows(
         &rows,
@@ -966,7 +966,7 @@ fn tier3_merge_schedules_materialize_fixings_aggregate_by_period_and_ladder() {
         assert!((lb.principal_cash.amount() - la.principal_cash.amount()).abs() < 1e-4);
     }
     let ladder_tbl = calendar_year_ladder_table(&ladder_after).expect("ladder table");
-    assert_eq!(ladder_tbl.row_count, ladder_after.len());
+    assert_eq!(ladder_tbl.get_row_count(), ladder_after.len());
 }
 
 #[test]
@@ -1317,6 +1317,6 @@ fn tier3_json_spec_fixed_to_float_split_prepayment_and_table_lifecycle() {
     assert_eq!(life(&from_tbl).to_bits(), wal.to_bits());
     let ladder = sched.calendar_year_ladder().expect("ladder");
     let ladder_tbl = calendar_year_ladder_table(&ladder).expect("ladder table");
-    assert_eq!(ladder_tbl.columns.len(), 4);
-    assert!(ladder_tbl.row_count >= 4);
+    assert_eq!(ladder_tbl.get_columns().len(), 4);
+    assert!(ladder_tbl.get_row_count() >= 4);
 }

@@ -85,17 +85,28 @@ pub(super) fn index(as_of: Date) -> InflationIndex {
             available_on: as_of,
         })
         .collect();
-    InflationIndex::new("US-CPI-U", observations, Currency::USD, as_of)
-        .expect("inflation index")
-        .with_expected_releases(
-            finstack_quant_valuations_test_support::inflation::simple_index(
-                "US-CPI-U",
-                as_of,
-                300.0,
-                Currency::USD,
-            )
-            .get_expected_releases()
-            .to_vec(),
+    InflationIndex::new(
+        "US-CPI-U",
+        observations,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ),
+        as_of,
+    )
+    .expect("inflation index")
+    .with_expected_releases(
+        finstack_quant_valuations_test_support::inflation::simple_index(
+            "US-CPI-U",
+            as_of,
+            300.0,
+            Currency::USD,
         )
-        .expect("explicit releases")
+        .get_expected_releases()
+        .to_vec(),
+    )
+    .expect("explicit releases")
 }

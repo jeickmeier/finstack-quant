@@ -2382,9 +2382,14 @@
       ]
     },
     "AttributionSchema": {
-      "const": "finstack_quant.attribution/1",
       "description": "Exact schema marker accepted by attribution envelopes.",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "finstack_quant.attribution/1",
+          "description": "The sole supported attribution contract.",
+          "type": "string"
+        }
+      ]
     },
     "AttributionSpec": {
       "additionalProperties": false,
@@ -2868,7 +2873,7 @@
           "description": "Contractual monitoring: continuous or an explicit, strictly increasing\nset of observation dates no later than expiry. Discrete pricing does not\ninterpolate hits between those dates."
         },
         "observed_barrier_breached": {
-          "description": "Observed barrier state for expired options.\n\nHistorical barrier monitoring must be supplied explicitly for expired\noptions because terminal spot alone does not reveal whether the barrier\nwas breached intralife and then reversed.",
+          "description": "Processed monitoring history before the current spot observation.\n\nA recorded hit activates a knock-in or ends a knock-out. The latter\nassumes any at-hit rebate has settled. An unpaid at-hit receivable\nmust be tracked separately. An at-expiry rebate remains due.\nSupply history after a past discrete observation and at expiry.\nContinuous monitoring has no start date on this contract. Supply\nknown history explicitly for a seasoned continuous position.",
           "type": [
             "boolean",
             "null"
@@ -4356,6 +4361,44 @@
           "type": "string"
         }
       ]
+    },
+    "CalibrationOutcome": {
+      "additionalProperties": false,
+      "description": "The outcome of one calibration, independent of any later transformations.",
+      "properties": {
+        "accepted": {
+          "description": "Whether the original fit passed its recorded acceptance policy.",
+          "type": "boolean"
+        },
+        "dependencies": {
+          "additionalProperties": true,
+          "description": "Required external evaluators keyed by curve ID, excluding their recipe sidecars.",
+          "type": "object"
+        },
+        "output": {
+          "description": "Original evaluator, excluding the recipe itself and post-fit FX policy."
+        },
+        "producer": {
+          "description": "Implementation and release that produced this record.",
+          "type": "string"
+        },
+        "residuals_per_unit": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Signed quote residuals in present value per unit of notional.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "producer",
+        "output",
+        "dependencies",
+        "residuals_per_unit",
+        "accepted"
+      ],
+      "type": "object"
     },
     "CalibrationParameter": {
       "description": "Which structural parameter to calibrate in the MC engine.",
@@ -9654,6 +9697,61 @@
       ],
       "type": "object"
     },
+    "CreditCompositionState": {
+      "description": "Required credit pool composition. Named entries remain a list until duplicate checks.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Anonymous equally weighted names with a common hazard and recovery.",
+          "properties": {
+            "mode": {
+              "const": "homogeneous",
+              "type": "string"
+            },
+            "num_constituents": {
+              "description": "Positive original pool size.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "recovery_rate": {
+              "description": "Future cash recovery fraction.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "mode",
+            "num_constituents",
+            "recovery_rate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exact identified exposures.",
+          "properties": {
+            "members": {
+              "description": "One complete entry per issuer, including zero-weight names.",
+              "items": {
+                "$ref": "#/$defs/CreditMemberState"
+              },
+              "type": "array"
+            },
+            "mode": {
+              "const": "named",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "members"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "CreditDefaultSwap": {
       "additionalProperties": false,
       "description": "Credit Default Swap instrument.\n\n# Market Standards & Citations (Week 5)\n\n## ISDA Standards\n\nThis implementation follows the **ISDA 2014 Credit Derivatives Definitions**:\n- **Section 1.1:** General Terms and Credit Events\n- **Section 3.2:** Fixed Payments (Premium Leg)\n- **Section 3.3:** Floating Payments (Protection Leg)\n- **Section 7.1:** Settlement Terms\n\n## ISDA CDS Standard Model\n\nThe pricing engine implements the **ISDA CDS Standard Model (2009)**:\n- Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)\n- ACT/360 day count\n- Business-day rule and payment calendar from the region's record in the\n  CDS convention registry (North America: Following on `usny`)\n- Accrual-on-default included in premium leg\n- Standard spot cash settles at T+3 business days and protection pays at default.\n\n## Integration Method\n\nThe standard clean model integrates default and accrual together over\ncivil days, splitting at intensity changes and interpolating log discount\nfactors. Explicit payment delays shift default-contingent cash flows\nby the requested number of business days.\n\n## References\n\n- ISDA 2014 Credit Derivatives Definitions `docs/REFERENCES.md#isda-2014-credit-definitions`\n- \"Modelling Single-name and Multi-name Credit Derivatives\" by O'Kane (2008) `docs/REFERENCES.md#o-kane-2008`\n- ISDA CDS Standard Model Implementation (Markit, 2009) `docs/REFERENCES.md#isda-cds-standard-model`\n- Bloomberg CDSW / *The Bloomberg CDS Model* (DOCS 2057273)\n  `docs/REFERENCES.md#bloomberg-cds-model`\n\nSee unit tests and `examples/` for usage.",
@@ -9891,9 +9989,14 @@
       "type": "object"
     },
     "CreditFactorModelSchema": {
-      "const": "finstack_quant.credit_factor_model/1",
       "description": "Sole supported credit-factor-model contract marker.",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "finstack_quant.credit_factor_model/1",
+          "description": "Canonical v1 credit factor model.",
+          "type": "string"
+        }
+      ]
     },
     "CreditHierarchicalConfig": {
       "additionalProperties": false,
@@ -9963,6 +10066,10 @@
           "description": "ID of the base correlation curve (must exist in context curves)",
           "type": "string"
         },
+        "composition": {
+          "$ref": "#/$defs/CreditCompositionState",
+          "description": "Explicit anonymous or named exposure inputs."
+        },
         "correlation_bindings": {
           "description": "Exact dated correlation sources for calibrated tranches of this index.",
           "items": {
@@ -9977,61 +10084,44 @@
         "index_credit_curve_id": {
           "description": "ID of the index hazard curve (must exist in context curves)",
           "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "composition",
+        "index_credit_curve_id",
+        "base_correlation_curve_id"
+      ],
+      "type": "object"
+    },
+    "CreditMemberState": {
+      "additionalProperties": false,
+      "description": "Complete future cash inputs and hazard reference for one identified exposure.",
+      "properties": {
+        "credit_curve_id": {
+          "description": "ID of a hazard curve in the same market.",
+          "type": "string"
         },
-        "issuer_credit_curve_ids": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "default": null,
-          "description": "Optional map of issuer ID → hazard curve ID",
-          "type": [
-            "object",
-            "null"
-          ]
-        },
-        "issuer_recovery_rates": {
-          "additionalProperties": {
-            "format": "double",
-            "type": "number"
-          },
-          "default": null,
-          "description": "Optional map of issuer ID → recovery rate",
-          "type": [
-            "object",
-            "null"
-          ]
-        },
-        "issuer_weights": {
-          "additionalProperties": {
-            "format": "double",
-            "type": "number"
-          },
-          "default": null,
-          "description": "Optional map of issuer ID → weight",
-          "type": [
-            "object",
-            "null"
-          ]
-        },
-        "num_constituents": {
-          "description": "Number of constituents",
-          "format": "uint16",
-          "maximum": 65535,
-          "minimum": 0,
-          "type": "integer"
+        "issuer_id": {
+          "description": "Exact issuer identifier, independent of the hazard ID.",
+          "type": "string"
         },
         "recovery_rate": {
-          "description": "Recovery rate",
+          "description": "Future cash recovery fraction.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "description": "Fraction of original pool notional.",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
-        "id",
-        "num_constituents",
+        "issuer_id",
+        "credit_curve_id",
         "recovery_rate",
-        "index_credit_curve_id",
-        "base_correlation_curve_id"
+        "weight"
       ],
       "type": "object"
     },
@@ -11655,14 +11745,7 @@
               "type": "array"
             },
             "series": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/InflationSeries"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "$ref": "#/$defs/InflationSeries"
             },
             "type": {
               "const": "inflation",
@@ -11671,6 +11754,7 @@
           },
           "required": [
             "type",
+            "series",
             "id",
             "base_date",
             "day_count",
@@ -11900,8 +11984,8 @@
       "type": "object"
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DayCount": {
@@ -17081,7 +17165,7 @@
                 "$ref": "#/$defs/Currency"
               },
               {
-                "type": "string"
+                "$ref": "#/$defs/DateWire"
               },
               {
                 "$ref": "#/$defs/FxConversionPolicy"
@@ -17108,7 +17192,7 @@
                 "$ref": "#/$defs/Currency"
               },
               {
-                "type": "string"
+                "$ref": "#/$defs/DateWire"
               },
               {
                 "$ref": "#/$defs/FxConversionPolicy"
@@ -17667,7 +17751,7 @@
           "description": "First date on which barrier monitoring is active. When set, a live\nvaluation after this date requires `observed_barrier_breached`."
         },
         "observed_barrier_breached": {
-          "description": "Observed barrier event state for expired valuations.\n\n`Some(true)` means the barrier was touched during the option life,\n`Some(false)` means it was observed not to have touched, and `None`\nmeans the historical touch state is unavailable.\n\nThis is only required once the option has expired. Without it, a\ntouched-and-reverted path cannot be distinguished from an untouched path\nusing the terminal spot alone.",
+          "description": "Processed touch state required after monitoring starts and at expiry.\n\n`Some(true)` means the barrier was touched during the option life,\n`Some(false)` means it was observed not to have touched, and `None`\nmeans the historical touch state is unavailable.\n\nA recorded touch assumes at-hit cash has settled. Track any unpaid\nat-hit receivable separately. A one-touch paid at expiry retains\nits payout after a recorded hit.",
           "type": [
             "boolean",
             "null"
@@ -17846,8 +17930,7 @@
         },
         "realized_var_method": {
           "$ref": "#/$defs/RealizedVarMethod",
-          "default": "close_to_close",
-          "description": "Method for calculating realized variance (defaults to CloseToClose)"
+          "description": "Contractual estimator for annualized realized variance."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -17906,6 +17989,7 @@
         "observation_frequency",
         "base_calendar_id",
         "quote_calendar_id",
+        "realized_var_method",
         "side",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
@@ -17980,6 +18064,29 @@
       ],
       "type": "object"
     },
+    "HazardCalibrationOrigin": {
+      "description": "Provenance of a hazard curve's CDS bindings.",
+      "oneOf": [
+        {
+          "const": "benchmark",
+          "description": "Transcribed quotes, with no claim that the source was calibrated to them.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Historical fit evidence, requalified on every distinct source request.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/CalibrationOutcome"
+            }
+          },
+          "required": [
+            "fit"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "HazardCalibrationRecipe": {
       "additionalProperties": false,
       "description": "Exact valuation-layer inputs required to replay a hazard-curve calibration.\n\nThe core market-data crate stores these payloads without interpreting them;\nthe calibration crate deserializes them back into its canonical\n`HazardCurveParams`, typed CDS quotes, and `CalibrationConfig`. Keeping the\ncomplete serde payloads avoids replacing date pillars with rounded tenors or\nsilently substituting current defaults for the original solver policy.",
@@ -17994,6 +18101,10 @@
           },
           "type": "array"
         },
+        "execution": {
+          "$ref": "#/$defs/HazardCalibrationOrigin",
+          "description": "Origin of the stored quotes and any recorded fit evidence."
+        },
         "hazard_params": {
           "description": "Exact serialized `HazardCurveParams` used for the original solve."
         },
@@ -18006,6 +18117,7 @@
         }
       },
       "required": [
+        "execution",
         "hazard_params",
         "calibration_inputs",
         "spread_risk_inputs",
@@ -18424,6 +18536,10 @@
           "$ref": "#/$defs/Id",
           "description": "Inflation index/curve identifier (e.g., US-CPI-U)."
         },
+        "inflation_series": {
+          "$ref": "#/$defs/InflationSeries",
+          "description": "Contractual monthly publication, index base, seasonal basis, currency and release version."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -18503,6 +18619,7 @@
         "frequency",
         "day_count",
         "inflation_index_id",
+        "inflation_series",
         "discount_curve_id",
         "vol_surface_id",
         "attributes"
@@ -18535,12 +18652,8 @@
     },
     "InflationIndex": {
       "additionalProperties": false,
-      "description": "Immutable monthly CPI/RPI observation snapshot at an explicit knowledge date `K`.\n\nStores strictly ordered, unique first-of-month [`InflationObservation`] records\nwhose `available_on` satisfies `reference_month <= available_on <= knowledge_date`,\ntogether with distinct [`InflationExpectedRelease`] assumptions (`known_on <= knowledge_date`).\nEmpty histories are valid (allowing projection-only markets with release metadata).\n\nLookups ([`get_observation`](Self::get_observation) and\n[`qualified_monthly_observation`](Self::qualified_monthly_observation)) are exact\nby canonical first-of-month key and perform no lag, interpolation, carry, or\nseasonal adjustment.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::scalars::{InflationIndex, InflationObservation};\nuse time::macros::date;\n\nlet obs = vec![\n    InflationObservation {\n        reference_month: date!(2024 - 01 - 01),\n        value: 300.0,\n        available_on: date!(2024 - 02 - 13),\n    },\n    InflationObservation {\n        reference_month: date!(2024 - 02 - 01),\n        value: 302.0,\n        available_on: date!(2024 - 03 - 12),\n    },\n];\nlet index = InflationIndex::new(\"US-CPI-U\", obs, Currency::USD, date!(2024 - 04 - 01))\n    .expect(\"valid fixing snapshot\");\nassert_eq!(\n    index\n        .get_observation(date!(2024 - 02 - 01))\n        .expect(\"observation exists\")\n        .value,\n    302.0\n);\n```",
+      "description": "Immutable monthly CPI/RPI observation snapshot at an explicit knowledge date `K`.\n\nStores strictly ordered, unique first-of-month [`InflationObservation`] records\nwhose `available_on` satisfies `reference_month <= available_on <= knowledge_date`,\ntogether with distinct [`InflationExpectedRelease`] assumptions (`known_on <= knowledge_date`).\nEmpty histories are valid (allowing projection-only markets with release metadata).\n\nLookups ([`get_observation`](Self::get_observation) and\n[`qualified_monthly_observation`](Self::qualified_monthly_observation)) are exact\nby canonical first-of-month key and perform no lag, interpolation, carry, or\nseasonal adjustment.\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::market_data::scalars::{InflationIndex, InflationObservation};\nuse time::macros::date;\n\nlet obs = vec![\n    InflationObservation {\n        reference_month: date!(2024 - 01 - 01),\n        value: 300.0,\n        available_on: date!(2024 - 02 - 13),\n    },\n    InflationObservation {\n        reference_month: date!(2024 - 02 - 01),\n        value: 302.0,\n        available_on: date!(2024 - 03 - 12),\n    },\n];\nlet series = finstack_quant_core::market_data::scalars::InflationSeries::new(\n    \"US-CPI-U\", \"1982-84=100\", false, Currency::USD, \"first\",\n);\nlet index = InflationIndex::new(\"US-CPI-U\", obs, series, date!(2024 - 04 - 01))\n    .expect(\"valid fixing snapshot\");\nassert_eq!(\n    index\n        .get_observation(date!(2024 - 02 - 01))\n        .expect(\"observation exists\")\n        .value,\n    302.0\n);\n```",
       "properties": {
-        "currency": {
-          "$ref": "#/$defs/Currency",
-          "description": "Reporting currency association."
-        },
         "expected_releases": {
           "description": "Distinct strictly ascending monthly expected-release schedule assumptions.",
           "items": {
@@ -18564,19 +18677,12 @@
           "type": "array"
         },
         "series": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/InflationSeries"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/InflationSeries"
         }
       },
       "required": [
+        "series",
         "id",
-        "currency",
         "knowledge_date",
         "observations"
       ],
@@ -18696,6 +18802,10 @@
           "$ref": "#/$defs/Id",
           "description": "Inflation index identifier"
         },
+        "inflation_series": {
+          "$ref": "#/$defs/InflationSeries",
+          "description": "Contractual monthly publication, index base, seasonal basis, currency and release version."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -18749,6 +18859,7 @@
         "deflation_protection",
         "discount_curve_id",
         "inflation_index_id",
+        "inflation_series",
         "attributes"
       ],
       "type": "object"
@@ -18782,6 +18893,10 @@
       "additionalProperties": false,
       "description": "Publication identity and units of an observed or projected inflation level.",
       "properties": {
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Currency of contracts referencing this index."
+        },
         "reference_base": {
           "description": "Published reference period and index scale, for example `1982-84=100`.",
           "type": "string"
@@ -18789,6 +18904,10 @@
         "seasonally_adjusted": {
           "description": "True for seasonally adjusted levels and false for unadjusted levels.",
           "type": "boolean"
+        },
+        "selection": {
+          "description": "Publisher release or contract-frozen vintage required for this series.",
+          "type": "string"
         },
         "series_id": {
           "description": "Publisher-qualified identifier of the statistical series.",
@@ -18798,7 +18917,9 @@
       "required": [
         "series_id",
         "reference_base",
-        "seasonally_adjusted"
+        "seasonally_adjusted",
+        "currency",
+        "selection"
       ],
       "type": "object"
     },
@@ -18853,6 +18974,10 @@
         "inflation_index_id": {
           "$ref": "#/$defs/Id",
           "description": "Inflation index identifier (e.g., US-CPI-U)"
+        },
+        "inflation_series": {
+          "$ref": "#/$defs/InflationSeries",
+          "description": "Contractual monthly publication, index base, seasonal basis, currency and release version."
         },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
@@ -18912,6 +19037,7 @@
         "maturity",
         "fixed_rate",
         "inflation_index_id",
+        "inflation_series",
         "discount_curve_id",
         "day_count",
         "side",
@@ -20631,45 +20757,50 @@
       "type": "object"
     },
     "InterestRateProcessSpec": {
-      "additionalProperties": false,
       "description": "Interest rate process specification (for floating rates).",
-      "properties": {
-        "hull_white_1f": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Hull-White 1-factor model for short rate.\n\nModels short rate as: dr_t = κ[θ(t) - r_t]dt + σ dW_t\n\nTwo calibration modes, selected by `hw1f_sigma`:\n- `hw1f_sigma > 0` (stochastic): the pricer fits a time-dependent θ(t)\n  to the facility's discount curve and reads the initial short rate\n  from that curve; the supplied `initial`/`theta` are ignored.\n- `hw1f_sigma == 0` (deterministic parity mode): the supplied constant\n  `initial` and `theta` are used verbatim, with no curve fitting.\n\nConsequently the σ → 0 limit of the stochastic mode does **not**\nconverge to the σ = 0 branch unless the supplied `initial`/`theta`\nare themselves curve-consistent. When running a volatility ladder\ndown to zero, keep σ strictly positive for curve-fitted dynamics.",
           "properties": {
-            "hw1f_mean_reversion": {
-              "description": "Hull-White 1F mean reversion speed κ, per year.",
-              "format": "double",
-              "type": "number"
-            },
-            "hw1f_sigma": {
-              "description": "Hull-White 1F short-rate volatility σ, absolute annual decimal\n(`0.01` = 100 bp).",
-              "format": "double",
-              "type": "number"
-            },
-            "initial": {
-              "description": "Initial short rate used only when `hw1f_sigma == 0`. For a stochastic\nprocess, the pricer derives the initial rate from the facility's\ndiscount curve at the valuation anchor.",
-              "format": "double",
-              "type": "number"
-            },
-            "theta": {
-              "description": "Constant mean reversion level used only when `hw1f_sigma == 0`. For a\nstochastic process, the pricer fits a time-dependent θ(t) to the\nfacility's discount curve.",
-              "format": "double",
-              "type": "number"
+            "hull_white_1f": {
+              "properties": {
+                "hw1f_mean_reversion": {
+                  "description": "Hull-White 1F mean reversion speed κ, per year.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "hw1f_sigma": {
+                  "description": "Hull-White 1F short-rate volatility σ, absolute annual decimal\n(`0.01` = 100 bp).",
+                  "format": "double",
+                  "type": "number"
+                },
+                "initial": {
+                  "description": "Initial short rate used only when `hw1f_sigma == 0`. For a stochastic\nprocess, the pricer derives the initial rate from the facility's\ndiscount curve at the valuation anchor.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "theta": {
+                  "description": "Constant mean reversion level used only when `hw1f_sigma == 0`. For a\nstochastic process, the pricer fits a time-dependent θ(t) to the\nfacility's discount curve.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "hw1f_mean_reversion",
+                "hw1f_sigma",
+                "initial",
+                "theta"
+              ],
+              "type": "object"
             }
           },
           "required": [
-            "hw1f_mean_reversion",
-            "hw1f_sigma",
-            "initial",
-            "theta"
+            "hull_white_1f"
           ],
           "type": "object"
         }
-      },
-      "required": [
-        "hull_white_1f"
-      ],
-      "type": "object"
+      ]
     },
     "InterestRateSwap": {
       "additionalProperties": false,
@@ -20744,7 +20875,7 @@
       "type": "object"
     },
     "InterpStyle": {
-      "description": "Enum of supported interpolation styles. The default is `Linear`.",
+      "description": "Enum of supported interpolation styles.",
       "oneOf": [
         {
           "const": "linear",
@@ -26709,10 +26840,6 @@
       "additionalProperties": false,
       "description": "Executed evaluator, resolved instruments and original outcome of a rate calibration.",
       "properties": {
-        "accepted": {
-          "description": "Whether the original fit passed its recorded acceptance policy.",
-          "type": "boolean"
-        },
         "bindings": {
           "description": "Resolved quote identities and maturities, in input order.",
           "items": {
@@ -26723,6 +26850,10 @@
         "calibration_config": {
           "description": "Solver controls and residual acceptance thresholds used by the evaluator."
         },
+        "outcome": {
+          "$ref": "#/$defs/CalibrationOutcome",
+          "description": "Bound source state, external dependencies and original residual report."
+        },
         "step_params": {
           "description": "Discount or projection evaluator parameters, including pricing dependencies."
         }
@@ -26731,7 +26862,7 @@
         "bindings",
         "step_params",
         "calibration_config",
-        "accepted"
+        "outcome"
       ],
       "type": "object"
     },
@@ -26844,6 +26975,29 @@
           },
           "required": [
             "compounded_with_rate_cutoff"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RateCalibrationOrigin": {
+      "description": "Provenance of the benchmark list attached to a rate curve.",
+      "oneOf": [
+        {
+          "const": "benchmark",
+          "description": "Transcribed observations with no executed solve. Ineligible for automatic replay.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A historical calibration requiring source qualification before replay.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/RateCalibrationExecution"
+            }
+          },
+          "required": [
+            "fit"
           ],
           "type": "object"
         }
@@ -27089,14 +27243,7 @@
           "description": "Day count used for the curve's time axis."
         },
         "execution": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RateCalibrationExecution"
-            },
-            {
-              "type": "null"
-            }
-          ],
+          "$ref": "#/$defs/RateCalibrationOrigin",
           "description": "Original execution evidence. A transcribed benchmark list has no qualified replay."
         },
         "method": {
@@ -27127,6 +27274,7 @@
         }
       },
       "required": [
+        "execution",
         "currency",
         "method",
         "curve_day_count",
@@ -27567,7 +27715,7 @@
       "oneOf": [
         {
           "const": "close_to_close",
-          "description": "Standard close-to-close returns (market standard default)",
+          "description": "Uncentered second moment of close-to-close returns.",
           "type": "string"
         },
         {
@@ -32172,46 +32320,51 @@
       ]
     },
     "UtilizationProcess": {
-      "additionalProperties": false,
       "description": "Utilization process for stochastic draws/repayments.\n\nFor the 80/20 implementation, we support a single mean-reverting process.\nThis can be extended in the future to support other processes (jump-diffusion,\nregime-switching, etc.).",
-      "properties": {
-        "mean_reverting": {
+      "oneOf": [
+        {
           "additionalProperties": false,
+          "description": "Mean-reverting utilization rate process.\n\nModels utilization as reverting to a long-run level `theta` at speed\n`kappa` with volatility `sigma`. Uses Ornstein-Uhlenbeck dynamics:\ndU(t) = kappa * (theta - U(t)) * dt + sigma * dW(t)\n\nThe simulated process is a **clamped** OU: each step uses the exact OU\ntransition and is then clamped to `[0, 1]`. When `theta` is well\ninside the interval and `sigma` is moderate the clamp fires only\non rare tail excursions, but with `theta` near 0 or 1 and/or\nhigh `sigma` the clamp binds frequently and biases the simulated\nmean toward the interior. Keep the stationary standard deviation\n`sigma / sqrt(2 * kappa)` small relative to the distance from\n`theta` to the nearest boundary.",
           "properties": {
-            "kappa": {
-              "description": "Mean-reversion speed κ, per year.",
-              "format": "double",
-              "type": "number"
-            },
-            "sigma": {
-              "description": "Utilization volatility σ, annualized (absolute utilization units).",
-              "format": "double",
-              "type": "number"
-            },
-            "spread_sensitivity": {
-              "default": 0.0,
-              "description": "Sensitivity of the utilization target to the simulated credit\nspread (adverse selection), as a decimal per unit of relative\nspread change.\n\nThe target used by the OU step becomes\n`θ(t) = clamp(theta + spread_sensitivity · (s(t) / s(0) − 1), 0, 1)`\nwhere `s(t)` is the simulated spread and `s(0)` its initial level,\nso a spread that doubles raises the target by `spread_sensitivity`.\nDefaults to `0.0` (no link); the utilization/credit shock\ncorrelation in `McConfig` applies on top of it. Ignored when the\nfacility has no credit-spread process.",
-              "format": "double",
-              "type": "number"
-            },
-            "theta": {
-              "description": "Long-run utilization level θ, as a fraction in `[0, 1]`.",
-              "format": "double",
-              "type": "number"
+            "mean_reverting": {
+              "additionalProperties": false,
+              "properties": {
+                "kappa": {
+                  "description": "Mean-reversion speed κ, per year.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "sigma": {
+                  "description": "Utilization volatility σ, annualized (absolute utilization units).",
+                  "format": "double",
+                  "type": "number"
+                },
+                "spread_sensitivity": {
+                  "default": 0.0,
+                  "description": "Sensitivity of the utilization target to the simulated credit\nspread (adverse selection), as a decimal per unit of relative\nspread change.\n\nThe target used by the OU step becomes\n`θ(t) = clamp(theta + spread_sensitivity · (s(t) / s(0) − 1), 0, 1)`\nwhere `s(t)` is the simulated spread and `s(0)` its initial level,\nso a spread that doubles raises the target by `spread_sensitivity`.\nDefaults to `0.0` (no link); the utilization/credit shock\ncorrelation in `McConfig` applies on top of it. Ignored when the\nfacility has no credit-spread process.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "theta": {
+                  "description": "Long-run utilization level θ, as a fraction in `[0, 1]`.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "theta",
+                "kappa",
+                "sigma"
+              ],
+              "type": "object"
             }
           },
           "required": [
-            "theta",
-            "kappa",
-            "sigma"
+            "mean_reverting"
           ],
           "type": "object"
         }
-      },
-      "required": [
-        "mean_reverting"
-      ],
-      "type": "object"
+      ]
     },
     "ValuationDiscounts": {
       "additionalProperties": false,
@@ -32523,8 +32676,7 @@
         },
         "realized_var_method": {
           "$ref": "#/$defs/RealizedVarMethod",
-          "default": "close_to_close",
-          "description": "Method for calculating realized variance (defaults to CloseToClose)"
+          "description": "Contractual estimator for annualized realized variance."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -32580,6 +32732,7 @@
         "payment",
         "observation_frequency",
         "observation_calendar_id",
+        "realized_var_method",
         "side",
         "discount_curve_id",
         "day_count",
@@ -33580,6 +33733,10 @@
           "$ref": "#/$defs/Id",
           "description": "Inflation index identifier (e.g., US-CPI-U)"
         },
+        "inflation_series": {
+          "$ref": "#/$defs/InflationSeries",
+          "description": "Contractual monthly publication, index base, seasonal basis, currency and release version."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -33639,6 +33796,7 @@
         "fixed_rate",
         "frequency",
         "inflation_index_id",
+        "inflation_series",
         "discount_curve_id",
         "day_count",
         "side",

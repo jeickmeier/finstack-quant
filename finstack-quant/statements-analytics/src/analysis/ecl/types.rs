@@ -10,7 +10,7 @@
 //! - [`RawPdCurve`] -- user-supplied PD term structure with linear interpolation
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::interp::{ExtrapolationPolicy, Interpolator, LinearStrategy};
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle, Interpolator};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_models::credit::lgd::{CreditConversionFactor, EadCalculator};
@@ -347,6 +347,10 @@ impl Exposure {
                 self.id, self.remaining_maturity_years
             )));
         }
+        self.validate_schedule()
+    }
+
+    fn validate_schedule(&self) -> Result<()> {
         if let Some(schedule) = &self.ead_schedule {
             if schedule.is_empty() {
                 return Err(Error::Validation(format!(
@@ -379,16 +383,40 @@ impl Exposure {
                 }
                 prev_t = t;
             }
-            if schedule.len() >= 2 {
+        }
+        Ok(())
+    }
+
+    /// Prepare one checked drawn-balance curve for the exposure's measurement
+    /// buckets. An explicitly supplied single balance is constant at every time.
+    pub(super) fn ead_projection(&self) -> Result<impl Fn(f64) -> Result<f64> + '_> {
+        self.validate_schedule()?;
+        let (constant, curve) = match self.ead_schedule.as_deref() {
+            None => (self.ead, None),
+            Some([(_, balance)]) => (*balance, None),
+            Some(schedule) => {
                 let (times, eads): (Vec<f64>, Vec<f64>) = schedule.iter().copied().unzip();
-                Interpolator::<LinearStrategy>::new(
+                let curve = Interpolator::new(
+                    InterpStyle::Linear,
                     times.into_boxed_slice(),
                     eads.into_boxed_slice(),
                     ExtrapolationPolicy::Flat,
                 )?;
+                (self.ead, Some(curve))
             }
-        }
-        Ok(())
+        };
+        Ok(move |t: f64| {
+            if !t.is_finite() || t < 0.0 {
+                return Err(Error::Validation(
+                    "EAD time must be finite and nonnegative".into(),
+                ));
+            }
+            let drawn = match &curve {
+                Some(interp) => interp.interp(t)?,
+                None => constant,
+            };
+            self.ead_from_drawn(drawn)
+        })
     }
 
     /// EAD at time `t` (years from the reporting date).
@@ -411,23 +439,7 @@ impl Exposure {
     /// violate the core `EadCalculator` invariants (non-finite or negative
     /// amounts, CCF outside `[0, 1]`) or the projected EAD is unrepresentable.
     pub(crate) fn ead_at(&self, t: f64) -> Result<f64> {
-        let drawn = match &self.ead_schedule {
-            Some(schedule) if !schedule.is_empty() => {
-                if schedule.len() == 1 {
-                    schedule[0].1
-                } else {
-                    let (times, eads): (Vec<f64>, Vec<f64>) = schedule.iter().copied().unzip();
-                    let interp = Interpolator::<LinearStrategy>::new(
-                        times.into_boxed_slice(),
-                        eads.into_boxed_slice(),
-                        ExtrapolationPolicy::Flat,
-                    )?;
-                    interp.interp(t)?
-                }
-            }
-            _ => self.ead,
-        };
-        self.ead_from_drawn(drawn)
+        self.ead_projection()?(t)
     }
 
     pub(super) fn ead_from_drawn(&self, drawn: f64) -> Result<f64> {
@@ -566,7 +578,7 @@ pub struct RawPdCurve {
     /// Pre-validated flat-extrapolated linear interpolator over `knots`.
     #[serde(skip)]
     #[schemars(skip)]
-    interp: Interpolator<LinearStrategy>,
+    interp: Interpolator,
 }
 
 /// Serde shadow type that routes `RawPdCurve` deserialization through
@@ -634,7 +646,8 @@ impl RawPdCurve {
             }
         }
         let (times, pds): (Vec<f64>, Vec<f64>) = knots.iter().copied().unzip();
-        let interp = Interpolator::<LinearStrategy>::new(
+        let interp = Interpolator::new(
+            InterpStyle::Linear,
             times.into_boxed_slice(),
             pds.into_boxed_slice(),
             ExtrapolationPolicy::Flat,
@@ -851,6 +864,10 @@ mod tests {
         assert!((exposure.ead_at(1.0).unwrap() - 50.0).abs() < 1e-12);
         assert!((exposure.ead_at(5.0).unwrap() - 0.0).abs() < 1e-12); // flat extrapolation
 
+        exposure.ead_schedule = Some(vec![(1.0, 75.0)]);
+        assert_eq!(exposure.ead_at(3.0).unwrap(), 75.0);
+        assert!(exposure.ead_at(f64::NAN).is_err());
+
         // Non-increasing times rejected.
         exposure.ead_schedule = Some(vec![(1.0, 100.0), (1.0, 50.0)]);
         assert!(exposure.validate().is_err());
@@ -862,6 +879,7 @@ mod tests {
         // Empty schedule rejected.
         exposure.ead_schedule = Some(vec![]);
         assert!(exposure.validate().is_err());
+        assert!(exposure.ead_at(1.0).is_err());
         exposure.ead_schedule = None;
 
         exposure.undrawn = -1.0;

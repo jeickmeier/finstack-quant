@@ -157,7 +157,7 @@ pub(super) fn rate_recorder(
         config.num_paths
     };
     let legs = estimators * config.split().multiplicity;
-    request.storage_bytes_for_run(legs, grid.num_steps(), 2, false, config.antithetic)?;
+    request.storage_bytes_for_run(legs, grid.get_num_steps(), 2, false, config.antithetic)?;
     let mut recorder = PathRecorder::new(
         request,
         legs,
@@ -182,7 +182,7 @@ fn rate_run(config: &Hw1fMcConfig, grid: &TimeGrid) -> RunMetadata {
         use_parallel: false,
         antithetic: config.antithetic,
         chunk_size: 1,
-        num_steps: grid.num_steps(),
+        num_steps: grid.get_num_steps(),
     }
 }
 
@@ -383,7 +383,7 @@ impl Hw1fPaths<'_> {
                     }
 
                     while self.event_step_indices.get(next_event) == Some(&node) {
-                        state.set_step_time(node, self.grid.time(node));
+                        state.set_step_time(node, self.grid.get_time(node)?);
                         state.set(StateKey::ShortRate, r);
                         state.set(StateKey::BankAccount, bank);
                         payoff.on_event(&mut state)?;
@@ -427,7 +427,7 @@ impl Hw1fPaths<'_> {
                             } else {
                                 &[]
                             };
-                            leg.path.point(self.grid.time(node), raw, snapshot);
+                            leg.path.point(self.grid.get_time(node)?, raw, snapshot);
                         }
                         // A fixing alone does not end exposure. Keep observations through
                         // the payment node, then continue the pricing simulation unaltered.
@@ -657,8 +657,8 @@ mod tests {
             let model = test_model(case.kappa, case.sigma, case.df10);
             let empty = TimeGrid::from_times(vec![0.0]).expect("zero-step grid");
             let grid = TimeGrid::from_times(case.grid.clone()).expect("trace grid");
-            let all_events: Vec<_> = (1..=grid.num_steps()).collect();
-            let sparse_events = [1, 1, grid.num_steps()];
+            let all_events: Vec<_> = (1..=grid.get_num_steps()).collect();
+            let sparse_events = [1, 1, grid.get_num_steps()];
             for (grid, event_steps) in [
                 (&empty, &[][..]),
                 (&grid, &all_events[..]),
@@ -854,7 +854,7 @@ mod tests {
     fn event_grid_preserves_ties_origin_and_exact_terminal() {
         let end = 1.0_f64.next_up();
         let (grid, indices) = build_event_aligned_grid(&[0.0, 1.0, 1.0], end, &[0.5]).unwrap();
-        assert_eq!(grid.times(), &[0.0, 0.5, 1.0, end]);
+        assert_eq!(grid.get_times(), &[0.0, 0.5, 1.0, end]);
         assert_eq!(indices, [0, 2, 2]);
         for invalid in [0.5, f64::NAN, f64::INFINITY] {
             assert!(build_event_aligned_grid(&[1.0], invalid, &[]).is_err());
@@ -930,7 +930,7 @@ mod tests {
         assert_eq!(idx.len(), 3);
         for (i, &step) in idx.iter().enumerate() {
             let expected = [1.0, 2.0, 3.0][i];
-            assert!((grid.time(step) - expected).abs() < 1e-10);
+            assert!((grid.get_time(step).unwrap() - expected).abs() < 1e-10);
         }
     }
 

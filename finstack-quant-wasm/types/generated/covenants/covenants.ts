@@ -34,7 +34,6 @@ export type {
   MaturityConflictRule,
   Money,
   MonteCarloSamplingMeta,
-  PositiveF64Wire,
   RateConflictRule,
   ReportCureStatus,
   ResultsMeta,
@@ -49,7 +48,6 @@ export type {
   ThresholdSchedule,
   ThresholdSource,
   ThresholdTest,
-  ToleranceConfig,
 } from '../_common.js';
 
 /**

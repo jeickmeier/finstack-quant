@@ -199,7 +199,7 @@ impl StochasticProcess for LocalVolProcess {
             .surface
             .tenor_knots()
             .iter()
-            .take_while(|t| **t < time_grid.t_max())
+            .take_while(|t| **t < time_grid.get_t_max())
         {
             time_grid.get_index(knot).map_err(|_| {
                 finstack_quant_core::Error::Validation(format!(

@@ -102,11 +102,12 @@ fn test_hetero_matches_homogeneous_when_issuers_identical() {
 
     let hetero_index =
         finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-            .num_constituents(10)
-            .recovery_rate(index_data.recovery_rate())
             .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
             .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
-            .issuer_curves(issuer_curves)
+            .equal_weighted(
+                issuer_curves,
+                index_data.recovery_rate().expect("homogeneous"),
+            )
             .build()
             .unwrap();
 
@@ -116,8 +117,7 @@ fn test_hetero_matches_homogeneous_when_issuers_identical() {
         .expect("identical issuer curves reference the existing index hazard");
     // Same ten-name pool without issuer curves: the homogeneous path.
     let homo_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-        .num_constituents(10)
-        .recovery_rate(index_data.recovery_rate())
+        .homogeneous(10, index_data.recovery_rate().expect("homogeneous"))
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
         .build()

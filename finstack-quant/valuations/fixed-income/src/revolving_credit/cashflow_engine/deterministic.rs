@@ -11,7 +11,6 @@ use finstack_quant_cashflows::builder::{
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-use finstack_quant_core::config::{RoundingContext, ZeroKind};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::money::Money;
@@ -194,7 +193,6 @@ impl<'a> CashflowEngine<'a> {
         step_dates.sort_unstable();
         step_dates.dedup();
         let mut flows = Vec::new();
-        let rc = RoundingContext::default();
 
         // Add initial draw at issue_date (from lender perspective: negative cashflow)
         if self.facility.issue_date > self.as_of && !self.facility.drawn.amount_decimal().is_zero()
@@ -500,12 +498,8 @@ impl<'a> CashflowEngine<'a> {
                 // negative-rate segments reduce the net payment to zero.
                 let overnight =
                     matches!(&self.facility.rate, RateSpec::Floating(_)) && !slice_on_resets;
-                could_have_earned_interest |= (overnight
-                    && !current_balance.amount_decimal().is_zero())
-                    || !rc.is_effectively_zero(
-                        current_balance.amount() * interest_rate * dt,
-                        ZeroKind::Money(ccy),
-                    );
+                could_have_earned_interest |= !current_balance.amount_decimal().is_zero()
+                    && (overnight || (interest_rate != 0.0 && dt != 0.0));
                 weighted_interest_rate += interest_rate * dt;
 
                 fees.accrue(
@@ -562,7 +556,6 @@ impl<'a> CashflowEngine<'a> {
                                     .subperiod(stretch_start, sub_end)?
                                     .with_coupon_period(&original)?,
                                 could_have_earned_interest,
-                                rc: &rc,
                             },
                         )?;
                         emitted = (total_interest, total_accrual, weighted_interest_rate);
@@ -590,10 +583,9 @@ impl<'a> CashflowEngine<'a> {
                             .subperiod(stretch_start, period_end)?
                             .with_coupon_period(&original)?,
                         could_have_earned_interest,
-                        rc: &rc,
                     },
                 )?;
-                fees.emit(&mut flows, payment_date, total_accrual, &rc)?;
+                fees.emit(&mut flows, payment_date, total_accrual)?;
                 continue;
             }
 
@@ -612,11 +604,10 @@ impl<'a> CashflowEngine<'a> {
                     weighted_rate: weighted_interest_rate,
                     accrual_spec: original,
                     could_have_earned_interest,
-                    rc: &rc,
                 },
             )?;
 
-            fees.emit(&mut flows, payment_date, total_accrual, &rc)?;
+            fees.emit(&mut flows, payment_date, total_accrual)?;
         }
 
         // A posting is a zero-cash principal row: its cash settled outside
@@ -703,7 +694,6 @@ impl<'a> CashflowEngine<'a> {
         projected_fixings: &mut Vec<finstack_quant_cashflows::fixings::ProjectedFixing>,
     ) -> Result<()> {
         let ccy = self.facility.commitment.currency();
-        let rc = RoundingContext::default();
         let conversion = term_out.conversion_date;
 
         if converted_balance.amount_decimal().is_zero() {
@@ -718,7 +708,7 @@ impl<'a> CashflowEngine<'a> {
         })?;
         if conversion > self.as_of && fee_bp > 0.0 {
             let fee = Money::new(converted_balance.amount() * fee_bp * 1e-4, ccy)?;
-            if !rc.is_effectively_zero(fee.amount(), ZeroKind::Money(ccy)) {
+            if !fee.amount_decimal().is_zero() {
                 flows.push(
                     CashFlowParams::new(conversion, None, fee, CFKind::Fee, 0.0, None).build()?,
                 );
@@ -817,7 +807,7 @@ impl<'a> CashflowEngine<'a> {
     }
 }
 
-struct InterestRow<'a> {
+struct InterestRow {
     payment_date: Date,
     reset_date: Option<Date>,
     interest: Money,
@@ -826,19 +816,13 @@ struct InterestRow<'a> {
     weighted_rate: f64,
     accrual_spec: finstack_quant_core::cashflow::CashFlowAccrual,
     could_have_earned_interest: bool,
-    rc: &'a RoundingContext,
 }
 
 fn emit_interest_row(
     flows: &mut Vec<finstack_quant_core::cashflow::CashFlow>,
-    row: InterestRow<'_>,
+    row: InterestRow,
 ) -> Result<()> {
-    let ccy = row.interest.currency();
-    if row.could_have_earned_interest
-        || !row
-            .rc
-            .is_effectively_zero(row.interest.amount(), ZeroKind::Money(ccy))
-    {
+    if row.could_have_earned_interest || !row.interest.amount_decimal().is_zero() {
         flows.push(
             CashFlowParams::new(
                 row.payment_date,

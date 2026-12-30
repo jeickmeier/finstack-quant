@@ -1,0 +1,51 @@
+{
+  "eigenvalues": [
+    0.5495771546514375,
+    0.06843634984430884
+  ],
+  "max_eigen_rank": 0,
+  "n_obs": 10,
+  "spec": {
+    "lags": 2,
+    "names": [
+      "a",
+      "b"
+    ],
+    "regression": "constant"
+  },
+  "tests": [
+    {
+      "max_eigen": 7.975684810882791,
+      "max_eigen_critical_10pct": 12.2971,
+      "max_eigen_critical_1pct": 18.52,
+      "max_eigen_critical_5pct": 14.2639,
+      "rank": 0,
+      "trace": 8.684592415465866,
+      "trace_critical_10pct": 13.4294,
+      "trace_critical_1pct": 19.9349,
+      "trace_critical_5pct": 15.4943
+    },
+    {
+      "max_eigen": 0.7089076045830747,
+      "max_eigen_critical_10pct": 2.7055,
+      "max_eigen_critical_1pct": 6.6349,
+      "max_eigen_critical_5pct": 3.8415,
+      "rank": 1,
+      "trace": 0.7089076045830747,
+      "trace_critical_10pct": 2.7055,
+      "trace_critical_1pct": 6.6349,
+      "trace_critical_5pct": 3.8415
+    }
+  ],
+  "trace_rank": 0,
+  "vectors": [
+    [
+      -0.735362366161535,
+      1.0
+    ],
+    [
+      1.0,
+      -0.2770823059436148
+    ]
+  ]
+}

@@ -622,7 +622,7 @@ class Portfolio(_FactoryOnly):
             If ``bundle`` is not ``str``, ``bytes``, or ``bytearray``.
         ContractValidationError
             If JSON parsing or structured contract validation fails. The
-            exception's ``report`` attribute contains diagnostic dictionaries.
+            exception's ``report`` includes fatal status and retained diagnostics.
         ContractLimitExceededError
             If the bundle exceeds a configured resource bound.
         PortfolioError
@@ -675,7 +675,8 @@ class Portfolio(_FactoryOnly):
             (the same object WASM returns): a ``dict`` with ``diagnostics``
             (list of diagnostic dicts carrying ``code``, ``phase``,
             ``severity``, ``pointer``, ``message`` and the optional context
-            keys) and ``truncated`` (bool).
+            keys), ``max_diagnostics`` (retention cap), ``truncated`` (omissions)
+            and ``has_errors`` (including any omitted errors).
 
         Raises
         ------

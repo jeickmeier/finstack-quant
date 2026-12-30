@@ -79,9 +79,9 @@ impl StochasticProcess for PiecewiseGbmProcess {
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) -> Result<()> {
         for &knot in &self.times[..self.times.len() - 1] {
-            if knot < grid.t_max()
+            if knot < grid.get_t_max()
                 && grid
-                    .times()
+                    .get_times()
                     .binary_search_by(|t| t.total_cmp(&knot))
                     .is_err()
             {

@@ -221,9 +221,7 @@ impl FrtbSbaEngine {
             binding_scenario: best_scenario,
             scenario_charges,
             scenario_breakdown,
-            meta: finstack_quant_core::config::results_meta(
-                &finstack_quant_core::config::FinstackConfig::default(),
-            ),
+            meta: finstack_quant_core::config::results_meta(),
         })
     }
 }

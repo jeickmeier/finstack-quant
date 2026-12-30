@@ -9,7 +9,7 @@ use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCur
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::integration::gauss_legendre_integrate_adaptive;
 use finstack_quant_core::math::solver::BrentSolver;
-use finstack_quant_core::math::special_functions::norm_pdf_unchecked;
+use finstack_quant_core::math::special_functions::norm_pdf;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
@@ -526,7 +526,7 @@ fn expectation(bound: f64, splits: &[f64], value: impl Fn(f64) -> Result<f64>) -
     for right in splits.iter().copied().chain([LIMIT]) {
         let budget = INTEGRATION_BUDGET * (right - left) / (2.0 * LIMIT);
         sum.add(gauss_legendre_integrate_adaptive(
-            |z| Ok((value(z)? / bound) * norm_pdf_unchecked(z)),
+            |z| Ok((value(z)? / bound) * norm_pdf(z)?),
             left,
             right,
             16,
@@ -698,7 +698,7 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
     else {
         return Ok(None);
     };
-    let eval_moments = |log_m: f64| -> (f64, f64, f64) {
+    let eval_moments = |log_m: f64| -> Result<(f64, f64, f64)> {
         let location = log_m - 0.5 * width * width;
         let inv_w = 1.0 / width;
         let mut norm = 0.0;
@@ -709,18 +709,18 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
             if z.abs() > LIMIT {
                 continue;
             }
-            let w_pdf = node.weight_d_lns_dx * inv_w * norm_pdf_unchecked(z);
+            let w_pdf = node.weight_d_lns_dx * inv_w * norm_pdf(z)?;
             norm += w_pdf;
             let contrib = w_pdf * node.swap_value;
             val += contrib;
             dval += contrib * z * inv_w;
         }
-        (norm, val, dval)
+        Ok((norm, val, dval))
     };
     let mut log_m = guess_log_m;
     let mut converged = false;
     for _ in 0..25 {
-        let (norm, val, dval) = eval_moments(log_m);
+        let (norm, val, dval) = eval_moments(log_m)?;
         if (norm - 1.0).abs() > 1e-12 || !val.is_finite() || !dval.is_finite() {
             return Ok(None);
         }
@@ -747,7 +747,7 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
     if !m.is_finite() || m <= 0.0 {
         return Ok(None);
     }
-    let (norm, val, _) = eval_moments(log_m);
+    let (norm, val, _) = eval_moments(log_m)?;
     if (norm - 1.0).abs() > 1e-12
         || ((val - target) / scale).abs() + INTEGRATION_BUDGET + TAIL > FIT_BUDGET
     {
@@ -845,7 +845,7 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
                 let payoff = ctx
                     .intrinsic((jac.spread - ctx.coupon) * jac.annuity)
                     .max(0.0);
-                Ok((payoff / bound) * jac.d_lns_dx * inv_w * norm_pdf_unchecked(z))
+                Ok((payoff / bound) * jac.d_lns_dx * inv_w * norm_pdf(z)?)
             },
             left,
             right,

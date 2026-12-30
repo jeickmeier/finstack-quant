@@ -166,7 +166,7 @@ impl CmsSpreadOption {
     /// - Expiry date is before or on payment date
     /// - Correlation is in [-1, 1]
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        validation::validate_money_gt(self.notional, 0.0, "CmsSpreadOption notional")?;
+        validation::validate_money_gt(self.notional, 0.into(), "CmsSpreadOption notional")?;
         let long_months = crate::cms_common::cms_tenor_months(
             self.long_cms_tenor,
             "CmsSpreadOption long_cms_tenor",

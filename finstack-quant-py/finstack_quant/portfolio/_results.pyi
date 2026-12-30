@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
-from finstack_quant.core.config import FinstackConfig
 from finstack_quant.portfolio._metrics import PortfolioMetrics
 from finstack_quant.portfolio._valuation import PortfolioValuation
 
@@ -26,18 +25,11 @@ class PortfolioResult:
     ...     "by_entity": {},
     ...     "fx_collapse_policy": "cashflow_date",
     ... }
-    >>> rounding = {
-    ...     "mode": "bankers",
-    ...     "ingest_scale_by_currency": {},
-    ...     "output_scale_by_currency": {},
-    ...     "tolerances": {"generic_epsilon": 1e-10},
-    ...     "version": 1,
-    ... }
     >>> doc = {
     ...     "schema_version": 1,
     ...     "valuation": valuation,
     ...     "metrics": {"aggregated": {}, "by_position": {}},
-    ...     "meta": {"numeric_mode": "f64", "rounding": rounding, "fx_policy_applied": "cashflow_date"},
+    ...     "meta": {"numeric_mode": "f64", "fx_policy_applied": "cashflow_date"},
     ... }
     >>> PortfolioResult.from_json(json.dumps(doc)).valuation.total_value
     0.0
@@ -46,14 +38,12 @@ class PortfolioResult:
     def __init__(
         self,
         valuation: PortfolioValuation,
-        config: FinstackConfig | None = None,
         timestamp: datetime.datetime | None = None,
     ) -> None:
         """
         Build a result envelope and derive totals from the valuation’s frozen FX and risk bases.
 
-        The ``meta`` stamp is built in Rust: the numeric mode, rounding context
-        and library version come from ``config``, and
+        The ``meta`` stamp is built in Rust: the numeric mode and library version come from the producer, and
         ``meta["fx_policy_applied"]`` records the valuation's
         ``fx_collapse_policy`` (e.g. ``"cashflow_date"``).
 
@@ -61,9 +51,6 @@ class PortfolioResult:
         ----------
         valuation : PortfolioValuation
             Output of :func:`value_portfolio`.
-        config : FinstackConfig, optional
-            Configuration whose rounding context is stamped into ``meta``.
-            ``None`` uses the default ``FinstackConfig``.
         timestamp : datetime.datetime, optional
             Timezone-aware audit timestamp for ``meta["timestamp"]``. ``None``
             (the default) omits it, so identical inputs serialize identically.
@@ -142,7 +129,7 @@ class PortfolioResult:
         Returns
         -------
         dict[str, Any]
-            Numeric mode, rounding context and library version.
+            Numeric mode, library version and known execution facts.
 
         Notes
         -----
@@ -182,18 +169,11 @@ class PortfolioResult:
         ...     "by_entity": {},
         ...     "fx_collapse_policy": "cashflow_date",
         ... }
-        >>> rounding = {
-        ...     "mode": "bankers",
-        ...     "ingest_scale_by_currency": {},
-        ...     "output_scale_by_currency": {},
-        ...     "tolerances": {"generic_epsilon": 1e-10},
-        ...     "version": 1,
-        ... }
         >>> doc = {
         ...     "schema_version": 1,
         ...     "valuation": valuation,
         ...     "metrics": {"aggregated": {}, "by_position": {}},
-        ...     "meta": {"numeric_mode": "f64", "rounding": rounding, "fx_policy_applied": "cashflow_date"},
+        ...     "meta": {"numeric_mode": "f64", "fx_policy_applied": "cashflow_date"},
         ... }
         >>> PortfolioResult.from_json(json.dumps(doc)).valuation.total_value
         0.0

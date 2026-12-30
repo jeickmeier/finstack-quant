@@ -58,7 +58,7 @@
           "description": "Period identifier (e.g. `\"2025Q1\"`)."
         },
         "variance_fraction": {
-          "description": "Relative variance as a decimal fraction (`abs_var / baseline`).\nWhen the baseline is effectively zero the wire field is omitted\nand the corresponding table cell is null.",
+          "description": "Relative variance as a decimal fraction (`abs_var / baseline`).\nWhen the baseline is exactly zero the wire field is omitted\nand the corresponding table cell is null.",
           "format": "double",
           "type": [
             "number",

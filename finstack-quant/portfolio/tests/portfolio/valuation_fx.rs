@@ -76,7 +76,7 @@ fn cross_currency_conversion_uses_fx_matrix() {
         &Default::default(),
     )
     .unwrap();
-    let report = finstack_quant_portfolio::PortfolioResult::new(foreign, &config, None).unwrap();
+    let report = finstack_quant_portfolio::PortfolioResult::new(foreign, None).unwrap();
     let restored: finstack_quant_portfolio::PortfolioResult =
         serde_json::from_str(&serde_json::to_string(&report).unwrap()).unwrap();
     assert_eq!(restored.metrics, report.metrics);

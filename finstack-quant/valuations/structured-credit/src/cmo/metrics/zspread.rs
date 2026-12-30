@@ -13,8 +13,8 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::solver::BrentSolver;
-use finstack_quant_core::math::{Compounding, z_spread_discount_factor};
 use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::quote_basis_pool;
 
 /// Calculate the static semiannual Z-spread for a CMO tranche.
@@ -72,7 +72,7 @@ pub(crate) fn calculate_tranche_zspread(
         let mut pv = 0.0;
         for &(years, base_df, total) in &cached_flows {
             pv +=
-                total * z_spread_discount_factor(base_df, years, spread, Compounding::SEMI_ANNUAL)?;
+                total * Compounding::SEMI_ANNUAL.spread_discount_factor(base_df, years, spread)?;
         }
         Ok(pv - market_price)
     };

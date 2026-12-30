@@ -165,7 +165,7 @@ class TestValuationAndResult:
         assert result.valuation.total_value == pytest.approx(1_071_479.758325571, abs=1e-6)
         assert isinstance(result.valuation, PortfolioValuation)
         assert isinstance(result.metrics, PortfolioMetrics)
-        assert "rounding" in result.meta
+        assert "rounding_applied" not in result.meta
         assert metrics.get_total("dv01") == pytest.approx(-796.1139061841716, abs=1e-6)
         assert result.metrics.require_total("dv01") == pytest.approx(-796.1139061841716, abs=1e-6)
 
@@ -366,12 +366,6 @@ class TestOptimizationAndResultsAudit:
         wire = {
             "meta": {
                 "numeric_mode": "f64",
-                "rounding": {
-                    "mode": "bankers",
-                    "ingest_scale_by_currency": {},
-                    "output_scale_by_currency": {},
-                    "version": 1,
-                },
             },
             "schema_version": 1,
             "status": "optimal",
@@ -447,7 +441,6 @@ class TestOptimizationAndResultsAudit:
 
     def test_portfolio_result_meta_is_derived_from_the_valuation(self) -> None:
         # PORT-027: meta used a wall-clock timestamp and fx_policy_applied=None.
-        from finstack_quant.core.config import FinstackConfig
 
         valuation = value_portfolio(_portfolio(), _market())
         first = PortfolioResult(valuation)
@@ -456,8 +449,8 @@ class TestOptimizationAndResultsAudit:
         assert first.to_json() == PortfolioResult(valuation).to_json()
 
         stamp = dt.datetime(2025, 1, 15, 17, 30, tzinfo=dt.UTC)
-        stamped = PortfolioResult(valuation, config=FinstackConfig(rounding_mode="floor"), timestamp=stamp)
-        assert stamped.meta["rounding"]["mode"] == "floor"
+        stamped = PortfolioResult(valuation, timestamp=stamp)
+        assert "rounding_applied" not in stamped.meta
         assert stamped.meta["timestamp"].endswith("2025-01-15T17:30:00.000000000Z")
         assert PortfolioResult.from_json(stamped.to_json()).to_json() == stamped.to_json()
         with pytest.raises(TypeError):

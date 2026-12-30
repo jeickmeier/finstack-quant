@@ -11,7 +11,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         elementary::{cbrt, exp, log, log1p, powi},
-        special_functions::{ln_gamma, norm_cdf_unchecked, softplus},
+        special_functions::{ln_gamma, norm_cdf, softplus},
         summation::scaled_dot,
     },
 };
@@ -108,9 +108,12 @@ fn dispersion(y: &[f64], mu: &[f64]) -> Result<Option<DispersionTest>> {
         .map(|(v, m)| powi(v - slope * m, 2))
         .sum::<f64>();
     let statistic = slope * (xx * (y.len() - 1) as f64 / rss).sqrt();
-    Ok(statistic.is_finite().then(|| DispersionTest {
+    if !statistic.is_finite() {
+        return Ok(None);
+    }
+    Ok(Some(DispersionTest {
         statistic,
-        p_value: norm_cdf_unchecked(-statistic),
+        p_value: norm_cdf(-statistic)?,
     }))
 }
 
@@ -314,7 +317,7 @@ pub fn count_regression(spec: &CountSpec) -> Result<CountFit> {
         let statistic = 2. * (poisson_cost - fit.value);
         Some(DispersionTest {
             statistic,
-            p_value: norm_cdf_unchecked(-statistic.sqrt()),
+            p_value: norm_cdf(-statistic.sqrt())?,
         })
     } else {
         dispersion(&spec.y, &fitted)?

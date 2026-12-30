@@ -56,34 +56,35 @@
       ],
       "type": "object"
     },
-    "PositiveF64Wire": {
-      "description": "Finite JSON number that is strictly greater than zero.\n\nThis type is used by serde field adapters so runtime deserialization and\ngenerated schemas enforce the same positive-number contract.",
-      "exclusiveMinimum": 0.0,
-      "format": "double",
-      "type": "number"
-    },
     "ResultsMeta": {
-      "description": "Metadata bundle that accompanies valuation outputs.\n\nThe metadata is intentionally small so it can be attached to reports and\ndownstream data stores for reproducibility and audit trails.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{results_meta, FinstackConfig, NUMERIC_MODE_F64};\n\nlet meta = results_meta(&FinstackConfig::default());\nassert_eq!(meta.numeric_mode, NUMERIC_MODE_F64);\nassert!(meta.timestamp.is_none()); // deterministic by default\n```",
+      "additionalProperties": false,
+      "description": "Execution facts supplied by the producer. Omitted facts are unknown.",
       "properties": {
         "fx_policy_applied": {
-          "default": null,
-          "description": "Optional FX policy applied by the computing layer (human-readable key).",
           "type": [
             "string",
             "null"
           ]
         },
         "numeric_mode": {
-          "description": "Numeric engine mode used to produce the results.\n\nAlways [`NUMERIC_MODE_F64`] today; a plain string so result\nenvelopes stay wire-compatible across host languages.",
+          "const": "f64",
           "type": "string"
         },
         "parallel": {
-          "description": "Whether the producing computation ran in parallel.\n\nSerial results omit the field entirely so existing payloads and saved\nfiles stay byte-identical.",
-          "type": "boolean"
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
-        "rounding": {
-          "$ref": "#/$defs/RoundingContext",
-          "description": "Rounding context snapshot applied to IO boundaries."
+        "rounding_applied": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoundingContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "timestamp": {
           "description": "Timestamp when result was computed (ISO 8601 format).\nUseful for audit trails and reproducibility.",
@@ -93,7 +94,6 @@
           ]
         },
         "version": {
-          "description": "Finstack Quant library version used to produce the result.",
           "type": [
             "string",
             "null"
@@ -101,13 +101,13 @@
         }
       },
       "required": [
-        "numeric_mode",
-        "rounding"
+        "numeric_mode"
       ],
       "type": "object"
     },
     "RoundingContext": {
-      "description": "Snapshot of active rounding settings used for result stamping.\n\nInstances are produced from a [`FinstackConfig`] via `RoundingContext::from` and persisted\nalongside valuation results.",
+      "additionalProperties": false,
+      "description": "Immutable version 2 snapshot of declared IO controls.",
       "properties": {
         "ingest_scale_by_currency": {
           "additionalProperties": {
@@ -138,15 +138,8 @@
           "description": "Validated output scale snapshot by currency code, with values in `0..=28`.",
           "type": "object"
         },
-        "tolerances": {
-          "$ref": "#/$defs/ToleranceConfig",
-          "default": {
-            "generic_epsilon": 1e-10
-          },
-          "description": "Tolerance settings snapshot for floating-point comparisons."
-        },
         "version": {
-          "description": "Schema version for forward compatibility.",
+          "const": 2,
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -160,7 +153,7 @@
       "type": "object"
     },
     "RoundingMode": {
-      "description": "Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).\n\nThere is no default mode: every financial rounding names one explicitly.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{FinstackConfig, RoundingMode};\n\nlet mut cfg = FinstackConfig::default();\nassert_eq!(cfg.rounding.mode, None);\ncfg.rounding.mode = Some(RoundingMode::TowardZero);\nassert_eq!(cfg.rounding.mode, Some(RoundingMode::TowardZero));\n```",
+      "description": "Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).\n\nThere is no default mode: every financial rounding names one explicitly.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{FinstackConfig, RoundingMode};\n\nlet mut cfg = FinstackConfig::default();\nassert_eq!(cfg.get_rounding_mode(), None);\ncfg = cfg.with_rounding_mode(Some(RoundingMode::TowardZero)).expect(\"valid mode\");\nassert_eq!(cfg.get_rounding_mode(), Some(RoundingMode::TowardZero));\n```",
       "oneOf": [
         {
           "const": "bankers",
@@ -188,18 +181,6 @@
           "type": "string"
         }
       ]
-    },
-    "ToleranceConfig": {
-      "additionalProperties": false,
-      "description": "Numerical tolerance configuration for floating-point comparisons.\n\nProvides the configurable epsilon for generic floating-point zero-checks.\nThe default is chosen to balance numerical stability with practical\nprecision requirements.\n\n# Examples\n```rust\nuse finstack_quant_core::config::ToleranceConfig;\n\nlet mut tol = ToleranceConfig::default();\nassert_eq!(tol.generic_epsilon, 1e-10);\n\n// Customize for stricter comparisons\ntol.generic_epsilon = 1e-12;\n```",
-      "properties": {
-        "generic_epsilon": {
-          "$ref": "#/$defs/PositiveF64Wire",
-          "default": 1e-10,
-          "description": "Epsilon for generic floating-point comparisons (default: 1e-10).\n\nUsed for general numerical comparisons where higher tolerance is acceptable."
-        }
-      },
-      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/margin/1/frtb_sba_result.schema.json",
@@ -213,20 +194,11 @@
       "delta_by_risk_class": {
         "equity": 125000.0,
         "fx": 60000.0,
-        "girr": 6229.5153714
+        "girr": 6229.5153714010585
       },
       "drc": 0.0,
       "meta": {
-        "fx_policy_applied": null,
         "numeric_mode": "f64",
-        "rounding": {
-          "ingest_scale_by_currency": {},
-          "output_scale_by_currency": {},
-          "tolerances": {
-            "generic_epsilon": 1e-10
-          },
-          "version": 1
-        },
         "version": "0.11.0"
       },
       "rrao": 0.0,
@@ -236,7 +208,7 @@
           "delta_by_risk_class": {
             "equity": 125000.0,
             "fx": 60000.0,
-            "girr": 4950.0
+            "girr": 4950.000000000002
           },
           "vega_by_risk_class": {}
         },
@@ -245,7 +217,7 @@
           "delta_by_risk_class": {
             "equity": 125000.0,
             "fx": 60000.0,
-            "girr": 6229.5153714
+            "girr": 6229.5153714010585
           },
           "vega_by_risk_class": {}
         },
@@ -254,17 +226,17 @@
           "delta_by_risk_class": {
             "equity": 125000.0,
             "fx": 60000.0,
-            "girr": 5626.24927294
+            "girr": 5626.249272940281
           },
           "vega_by_risk_class": {}
         }
       },
       "scenario_charges": {
         "high": 189950.0,
-        "low": 191229.515371,
-        "medium": 190626.249273
+        "low": 191229.51537140107,
+        "medium": 190626.24927294027
       },
-      "total": 191229.515371,
+      "total": 191229.51537140107,
       "vega_by_risk_class": {}
     }
   ],
@@ -297,16 +269,7 @@
     "meta": {
       "$ref": "#/$defs/ResultsMeta",
       "default": {
-        "fx_policy_applied": null,
         "numeric_mode": "f64",
-        "rounding": {
-          "ingest_scale_by_currency": {},
-          "output_scale_by_currency": {},
-          "tolerances": {
-            "generic_epsilon": 1e-10
-          },
-          "version": 1
-        },
         "version": "0.11.0"
       },
       "description": "Policy metadata stamped by the computing layer: numeric mode, active\nrounding context, any applied FX policy, and the parallel-execution\nflag."

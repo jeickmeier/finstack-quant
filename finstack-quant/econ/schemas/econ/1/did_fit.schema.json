@@ -164,10 +164,10 @@
           "cohort": 1,
           "effect": {
             "estimate": 2.0,
-            "lower": 0.0400360154599,
+            "lower": 0.04003601545994595,
             "std_error": 1.0,
             "unavailable": null,
-            "upper": 3.95996398454
+            "upper": 3.959963984540054
           },
           "event_time": 0,
           "event_weight": 1.0,
@@ -232,10 +232,10 @@
           "cohorts": 1,
           "effect": {
             "estimate": 2.0,
-            "lower": 0.0400360154599,
+            "lower": 0.04003601545994595,
             "std_error": 1.0,
             "unavailable": null,
-            "upper": 3.95996398454
+            "upper": 3.959963984540054
           },
           "event_time": 0,
           "units": 2
@@ -252,10 +252,10 @@
       "observations": 8,
       "simple": {
         "estimate": 2.0,
-        "lower": 0.0400360154599,
+        "lower": 0.04003601545994595,
         "std_error": 1.0,
         "unavailable": null,
-        "upper": 3.95996398454
+        "upper": 3.959963984540054
       },
       "units": 4
     }

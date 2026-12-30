@@ -29,6 +29,10 @@ pub(crate) fn validate_books<'a>(
     let issue = |code, message, pointer| {
         Diagnostic::new(code, LoadPhase::Semantic, Severity::Error, message).with_pointer(pointer)
     };
+    let book_path = |id: &BookId| {
+        let key = id.as_str().replace('~', "~0").replace('/', "~1");
+        format!("/portfolio/books/{key}")
+    };
     let mut memberships = FxHashMap::default();
     if books.len() > MAX_BOOKS {
         emit(issue(
@@ -50,7 +54,7 @@ pub(crate) fn validate_books<'a>(
                     "book map key '{book_id}' does not match embedded id '{}'",
                     book.id
                 ),
-                format!("/portfolio/books/{book_id}/id"),
+                format!("{}/id", book_path(book_id)),
             ));
         }
         if let Some(parent_id) = &book.parent_id
@@ -59,11 +63,11 @@ pub(crate) fn validate_books<'a>(
             emit(issue(
                 "portfolio/book-missing-parent",
                 format!("book '{book_id}' references missing parent '{parent_id}'"),
-                format!("/portfolio/books/{book_id}/parent_id"),
+                format!("{}/parent_id", book_path(book_id)),
             ));
         }
         for (index, position_id) in book.position_ids.iter().enumerate() {
-            let pointer = format!("/portfolio/books/{book_id}/position_ids/{index}");
+            let pointer = format!("{}/position_ids/{index}", book_path(book_id));
             if !positions.contains(position_id) {
                 emit(
                     issue(
@@ -85,7 +89,7 @@ pub(crate) fn validate_books<'a>(
             }
         }
         for (index, child_id) in book.child_book_ids.iter().enumerate() {
-            let pointer = format!("/portfolio/books/{book_id}/child_book_ids/{index}");
+            let pointer = format!("{}/child_book_ids/{index}", book_path(book_id));
             let Some(child) = books.get(child_id) else {
                 emit(issue(
                     "portfolio/book-missing-child",
@@ -125,7 +129,7 @@ pub(crate) fn validate_books<'a>(
                 format!(
                     "book '{book_id}' names parent '{parent_id}', but the parent does not list it as a child"
                 ),
-                format!("/portfolio/books/{book_id}/parent_id"),
+                format!("{}/parent_id", book_path(book_id)),
             ));
         }
     }
@@ -149,7 +153,7 @@ pub(crate) fn validate_books<'a>(
                 emit(issue(
                     "portfolio/book-cycle",
                     format!("Cycle detected in book hierarchy at book '{id}'"),
-                    format!("/portfolio/books/{id}/parent_id"),
+                    format!("{}/parent_id", book_path(id)),
                 ));
                 break;
             }
@@ -167,7 +171,7 @@ pub(crate) fn validate_books<'a>(
                 emit(issue(
                     "portfolio/book-depth-limit",
                     format!("Book '{id}' exceeds maximum hierarchy depth of {MAX_BOOK_DEPTH}"),
-                    format!("/portfolio/books/{id}/parent_id"),
+                    format!("{}/parent_id", book_path(id)),
                 ));
             }
         }

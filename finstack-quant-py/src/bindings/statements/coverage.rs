@@ -52,13 +52,23 @@ impl PyMappingReport {
     #[doc = pydoc!("finstack_quant.statements._coverage", "MappingReport.to_items_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_items_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_items_table())
+        PyArrowTable::from_envelope(
+            &self
+                .inner
+                .to_items_table()
+                .map_err(crate::errors::core_to_py)?,
+        )
     }
 
     #[doc = pydoc!("finstack_quant.statements._coverage", "MappingReport.to_metrics_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_metrics_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_metrics_table())
+        PyArrowTable::from_envelope(
+            &self
+                .inner
+                .to_metrics_table()
+                .map_err(crate::errors::core_to_py)?,
+        )
     }
 
     #[doc = pydoc!("finstack_quant.statements._coverage", "MappingReport.to_unmapped_table")]
@@ -70,7 +80,12 @@ impl PyMappingReport {
     #[doc = pydoc!("finstack_quant.statements._coverage", "MappingReport.to_findings_table")]
     #[pyo3(text_signature = "($self)")]
     fn to_findings_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_findings_table())
+        PyArrowTable::from_envelope(
+            &self
+                .inner
+                .to_findings_table()
+                .map_err(crate::errors::core_to_py)?,
+        )
     }
 
     fn __repr__(&self) -> String {

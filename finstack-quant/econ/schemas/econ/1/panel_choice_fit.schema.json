@@ -6,14 +6,14 @@
   "examples": [
     {
       "coefficients": [
-        1.09861228867
+        1.0986122886681098
       ],
       "dropped_entities": [
         5
       ],
       "effect_std_errors": null,
       "iterations": 0,
-      "log_likelihood": -2.24934057848,
+      "log_likelihood": -2.249340578475234,
       "marginal_effects": null,
       "names": [
         "x"
@@ -31,7 +31,7 @@
       ],
       "sigma": null,
       "std_errors": [
-        1.15470056212
+        1.1547005621190032
       ]
     }
   ],

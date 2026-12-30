@@ -849,7 +849,7 @@
         "amount": "1080",
         "currency": "USD"
       },
-      "funded_irr": 0.285346096817,
+      "funded_irr": 0.28534609681709033,
       "funded_moic": 2.125,
       "net_debt": {
         "amount": "400",
@@ -859,7 +859,7 @@
         "amount": "0",
         "currency": "USD"
       },
-      "sized_irr": 0.285346096817,
+      "sized_irr": 0.28534609681709033,
       "sized_moic": 2.125,
       "sponsor_proceeds": {
         "amount": "680",

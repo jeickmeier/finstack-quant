@@ -220,3 +220,36 @@ fn computation_error_display_kind_and_context() {
     assert_eq!(err.kind(), ErrorKind::Computation);
     assert_eq!(err.clone(), err);
 }
+
+#[test]
+fn bounded_chain_marks_cycles_and_utf8_truncation() {
+    #[derive(Debug)]
+    struct Cycle;
+    impl std::fmt::Display for Cycle {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("cycle")
+        }
+    }
+    impl std::error::Error for Cycle {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(self)
+        }
+    }
+    assert_eq!(format_chain(&Cycle), "cycle … [truncated]");
+    let large = format_chain(&Error::Validation("界".repeat(8000)));
+    assert!(large.len() <= 16384);
+    assert!(large.ends_with("… [truncated]"));
+}
+
+#[test]
+fn contract_codes_preserve_the_domain_failure_category() {
+    use crate::contract::ContractError;
+    let missing = ContractError::MissingVersion {
+        contract: "test".into(),
+    };
+    assert_eq!(missing.kind(), ErrorKind::Validation);
+    assert_eq!(missing.code(), Some("missing_version"));
+    let cause = ContractError::Core(InputError::NotFound { id: "curve".into() }.into());
+    assert_eq!(cause.kind(), ErrorKind::NotFound);
+    assert_eq!(cause.code(), None);
+}

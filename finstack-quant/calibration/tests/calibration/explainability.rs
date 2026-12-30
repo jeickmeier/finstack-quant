@@ -14,7 +14,6 @@ use finstack_quant_calibration::quotes::{Pillar, QuoteId};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::create_date;
-use finstack_quant_core::explain::TraceEntry;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
@@ -85,7 +84,7 @@ fn explanation_not_computed_by_default() {
                 base_date,
                 index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
                 discount_curve_id: CurveId::from("USD-OIS"),
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
                 conventions: Default::default(),
             }),
@@ -122,11 +121,11 @@ fn explanation_is_present_when_enabled() {
 
     // The wire form is how hosts enable tracing: a JSON plan setting.
     let settings: CalibrationConfig = serde_json::from_value(serde_json::json!({
-        "explain": {"enabled": true},
+        "explain": {"enabled": true,"max_entries":1000},
         "compute_diagnostics": true,
     }))
     .expect("explain is a wire setting");
-    assert!(settings.explain.enabled && settings.explain.max_entries.is_none());
+    assert!(settings.explain.enabled && settings.explain.max_entries == 1000);
 
     let plan = CalibrationPlan {
         id: "plan".to_string(),
@@ -142,7 +141,7 @@ fn explanation_is_present_when_enabled() {
                 base_date,
                 index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
                 discount_curve_id: CurveId::from("USD-OIS"),
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
                 conventions: Default::default(),
             }),
@@ -163,9 +162,7 @@ fn explanation_is_present_when_enabled() {
 
     assert!(step.success);
     let trace = step.explanation.as_ref().expect("step trace");
-    let TraceEntry::ComputationStep { name, metadata, .. } = &trace.entries[0] else {
-        panic!("unexpected entry {:?}", trace.entries[0]);
-    };
+    let (name, _, metadata) = trace.get_entries()[0].get_step().expect("global solve");
     assert_eq!(name, "global_solve");
     let metadata = metadata.as_ref().expect("solve metadata");
     assert_eq!(
@@ -180,9 +177,12 @@ fn explanation_is_present_when_enabled() {
         .explanation
         .as_ref()
         .expect("plan trace");
-    assert!(plan_trace.entries.iter().any(
-        |entry| matches!(entry, TraceEntry::ComputationStep { name, .. } if name == "global_solve")
-    ));
+    assert!(
+        plan_trace
+            .get_entries()
+            .iter()
+            .any(|entry| matches!(entry.get_step(), Some(("global_solve", _, _))))
+    );
 
     // Per-quote rows carry the market quote next to the residual.
     let rows = step.quote_rows();

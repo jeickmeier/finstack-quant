@@ -35,61 +35,93 @@ pub struct PyCorrelatedBernoulli {
 impl PyCorrelatedBernoulli {
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.__init__")]
     #[new]
-    #[pyo3(text_signature = "(p1, p2, correlation)")]
-    fn new(p1: f64, p2: f64, correlation: f64) -> PyResult<Self> {
+    #[pyo3(signature = (p1, p2, correlation))]
+    fn new(p1: f64, p2: f64, correlation: Option<f64>) -> PyResult<Self> {
         Ok(Self {
             inner: CorrelatedBernoulli::new(p1, p2, correlation).map_err(core_to_py)?,
         })
     }
 
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.__reduce__")]
-    fn __reduce__<'py>(&self, py: Python<'py>) -> (Bound<'py, PyType>, (f64, f64, f64)) {
+    fn __reduce__<'py>(&self, py: Python<'py>) -> (Bound<'py, PyType>, (f64, f64, Option<f64>)) {
         (
             py.get_type::<Self>(),
-            (self.inner.p1(), self.inner.p2(), self.inner.correlation()),
+            (
+                self.inner.get_p1(),
+                self.inner.get_p2(),
+                self.inner.get_correlation(),
+            ),
         )
     }
 
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.joint_probabilities")]
-    fn joint_probabilities(&self) -> (f64, f64, f64, f64) {
-        self.inner.joint_probabilities()
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_joint")]
+    fn get_joint(&self) -> (f64, f64, f64, f64) {
+        self.inner.get_joint()
     }
 
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.conditional_p2_given_x1")]
-    fn conditional_p2_given_x1(&self) -> f64 {
-        self.inner.conditional_p2_given_x1()
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_p2_given_x1")]
+    fn get_p2_given_x1(&self) -> PyResult<Option<f64>> {
+        self.inner.get_p2_given_x1().map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.conditional_p1_given_x2")]
-    fn conditional_p1_given_x2(&self) -> f64 {
-        self.inner.conditional_p1_given_x2()
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_p1_given_x2")]
+    fn get_p1_given_x2(&self) -> PyResult<Option<f64>> {
+        self.inner.get_p1_given_x2().map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.sample_from_uniform")]
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.sample")]
     #[pyo3(text_signature = "($self, u)")]
-    fn sample_from_uniform(&self, u: f64) -> PyResult<(u8, u8)> {
-        self.inner.sample_from_uniform(u).map_err(core_to_py)
+    fn sample(&self, u: f64) -> PyResult<(u8, u8)> {
+        self.inner.sample(u).map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_p1")]
+    fn get_p1(&self) -> f64 {
+        self.inner.get_p1()
+    }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_p2")]
+    fn get_p2(&self) -> f64 {
+        self.inner.get_p2()
+    }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_correlation")]
+    fn get_correlation(&self) -> Option<f64> {
+        self.inner.get_correlation()
+    }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_p11")]
+    fn get_p11(&self) -> f64 {
+        self.inner.get_p11()
+    }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_p10")]
+    fn get_p10(&self) -> f64 {
+        self.inner.get_p10()
+    }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_p01")]
+    fn get_p01(&self) -> f64 {
+        self.inner.get_p01()
+    }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CorrelatedBernoulli.get_p00")]
+    fn get_p00(&self) -> f64 {
+        self.inner.get_p00()
     }
 
     fn __repr__(&self) -> String {
+        let correlation = self
+            .inner
+            .get_correlation()
+            .map_or_else(|| "None".to_string(), |rho| rho.to_string());
         format!(
-            "CorrelatedBernoulli(p1={:.4}, p2={:.4}, corr={:.4})",
-            self.inner.p1(),
-            self.inner.p2(),
-            self.inner.correlation()
+            "CorrelatedBernoulli(p1={}, p2={}, correlation={correlation})",
+            self.inner.get_p1(),
+            self.inner.get_p2(),
         )
     }
 }
-
-py_getters!(PyCorrelatedBernoulli("CorrelatedBernoulli", module = "finstack_quant.models.correlation._matrix") |s| {
-    p1 -> f64 = s.inner.p1();
-    p2 -> f64 = s.inner.p2();
-    correlation -> f64 = s.inner.correlation();
-    joint_p11 -> f64 = s.inner.joint_p11();
-    joint_p10 -> f64 = s.inner.joint_p10();
-    joint_p01 -> f64 = s.inner.joint_p01();
-    joint_p00 -> f64 = s.inner.joint_p00();
-});
 
 #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure")]
 #[pyclass(
@@ -368,41 +400,64 @@ pub(super) fn simulate_portfolio_loss(
 #[doc = pydoc!("finstack_quant.models.correlation._matrix", "correlation_bounds")]
 #[pyfunction]
 #[pyo3(text_signature = "(p1, p2)")]
-pub(super) fn correlation_bounds(p1: f64, p2: f64) -> PyResult<(f64, f64)> {
+pub(super) fn correlation_bounds(p1: f64, p2: f64) -> PyResult<Option<(f64, f64)>> {
     probability::correlation_bounds(p1, p2).map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.correlation._matrix", "validate_correlation_matrix")]
 #[pyfunction]
-#[pyo3(text_signature = "(matrix, n)")]
+#[pyo3(text_signature = "(matrix, n, pivot_tolerance)")]
 pub(super) fn validate_correlation_matrix(
     py: Python<'_>,
     matrix: &Bound<'_, PyAny>,
     n: usize,
+    pivot_tolerance: f64,
 ) -> PyResult<()> {
     let matrix = extract_flat_or_square_matrix(py, matrix, n, "matrix")?;
-    py.detach(|| linalg::validate_correlation_matrix(&matrix, n))
+    py.detach(|| linalg::validate_correlation_matrix(&matrix, n, pivot_tolerance))
         .map_err(|err| correlation_to_py(corr::Error::from(err)))
 }
 
 #[doc = pydoc!("finstack_quant.models.correlation._matrix", "nearest_correlation")]
 #[pyfunction]
-#[pyo3(signature = (matrix, n, max_iter=None, tol=None))]
+#[pyo3(text_signature = "(matrix, n, options)")]
 pub(super) fn nearest_correlation(
     py: Python<'_>,
     matrix: &Bound<'_, PyAny>,
     n: usize,
-    max_iter: Option<usize>,
-    tol: Option<f64>,
+    options: &Bound<'_, pyo3::types::PyMapping>,
 ) -> PyResult<Vec<Vec<f64>>> {
+    use pyo3::exceptions::{PyTypeError, PyValueError};
+    use pyo3::types::{PyBool, PyMappingMethods};
     let matrix = extract_flat_or_square_matrix(py, matrix, n, "matrix")?;
-    // Single source of truth for the defaults: the Rust
-    // `NearestCorrelationOpts::default()` (max_iter = 200, tol = 1e-10).
-    let defaults = linalg::NearestCorrelationOpts::default();
-    let opts = linalg::NearestCorrelationOpts {
-        max_iter: max_iter.unwrap_or(defaults.max_iter),
-        tol: tol.unwrap_or(defaults.tol),
+    if options.len()? != 6 {
+        return Err(PyValueError::new_err(
+            "expected exactly six nearest-correlation controls",
+        ));
+    }
+    let field = |key: &str| -> PyResult<Bound<'_, PyAny>> {
+        if !options.contains(key)? {
+            return Err(PyValueError::new_err(format!(
+                "missing nearest-correlation option {key}"
+            )));
+        }
+        let val = options.get_item(key)?;
+        if val.is_instance_of::<PyBool>() {
+            return Err(PyTypeError::new_err(format!(
+                "{key} must be numeric, not bool"
+            )));
+        }
+        Ok(val)
     };
+    let opts = linalg::NearestCorrelationOpts::new(
+        field("tolerance")?.extract()?,
+        field("max_iterations")?.extract()?,
+        field("eigen_epsilon")?.extract()?,
+        field("eigen_max_iterations")?.extract()?,
+        field("pivot_tolerance")?.extract()?,
+        field("max_distance")?.extract()?,
+    )
+    .map_err(|err| correlation_to_py(err.into()))?;
     let flat = py
         .detach(|| linalg::nearest_correlation(&matrix, n, opts))
         .map_err(|err| correlation_to_py(corr::Error::from(err)))?;
@@ -415,10 +470,10 @@ fn rows(flat: &[f64], n: usize) -> PyResult<Vec<Vec<f64>>> {
         .map_err(|err| crate::errors::core_to_py(finstack_quant_core::Error::from(err)))
 }
 
-#[doc = pydoc!("finstack_quant.models.correlation._matrix", "cholesky_correlation")]
+#[doc = pydoc!("finstack_quant.models.correlation._matrix", "cholesky_psd")]
 #[pyfunction]
 #[pyo3(text_signature = "(matrix, n, pivot_tolerance)")]
-pub(super) fn cholesky_correlation(
+pub(super) fn cholesky_psd(
     py: Python<'_>,
     matrix: &Bound<'_, PyAny>,
     n: usize,
@@ -427,8 +482,8 @@ pub(super) fn cholesky_correlation(
     let matrix = extract_flat_or_square_matrix(py, matrix, n, "matrix")?;
     let flat = py
         .detach(|| {
-            finstack_quant_core::math::linalg::cholesky_correlation(&matrix, n, pivot_tolerance)
-                .map(|f| f.factor_matrix().to_vec())
+            finstack_quant_core::math::linalg::cholesky_psd(&matrix, n, pivot_tolerance)
+                .map(|f| f.get_factor().to_vec())
         })
         .map_err(|e| correlation_to_py(corr::Error::from(e)))?;
     rows(&flat, n)

@@ -287,7 +287,17 @@ fn ivx(
     // Center before taking cross products to avoid subtracting two large
     // raw moments when the fully modified variance is near the OLS variance.
     let meat = zk.tr_mul(&zk) * variance + (&means * means.transpose()) * (m as f64 * adjustment);
-    let covariance = rows_of(&(&map * meat * map.transpose()));
+    // Each pair has one covariance. Evaluating both parenthesizations
+    // independently can leave different final bits across the diagonal.
+    let projected = &map * meat;
+    let mut covariance = vec![vec![0.; p]; p];
+    for i in 0..p {
+        for j in 0..=i {
+            let value = projected.row(i).dot(&map.row(j));
+            covariance[i][j] = value;
+            covariance[j][i] = value;
+        }
+    }
     let Some(wald) = quadratic(beta.as_slice(), &covariance)? else {
         result.unavailable = Some("Singular IVX slope covariance".into());
         return Ok(());

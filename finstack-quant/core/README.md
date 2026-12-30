@@ -121,8 +121,8 @@ want it; domain-specific numerics (stochastic processes, payoffs) belong in
 | `math::stats` | `mean`, `variance`, `population_variance`, `std_dev`, `mean_var`, `correlation`, `covariance`, `quantile`, `median`, `finite_min`/`finite_max`/`finite_count`, streaming `OnlineStats`/`OnlineCovariance`, realized-variance estimators. |
 | `math::summation` | Compensated sums with `kahan_sum`, `neumaier_sum` and `NeumaierAccumulator`. Use `scaled_dot` for aligned slices, `scaled_dot_pairs` for products with offsets or shocks, and `log_add_exp` or `log_sum_exp` for addition in log space. |
 | `math::special_functions` | `norm_cdf`, `norm_pdf`, `erf`, `ln_gamma`, `standard_normal_inv_cdf`, Student-t CDF/inverse. |
-| `math::linalg` | Cholesky (`cholesky_decomposition`, `cholesky_correlation`), `symmetric_eigen`, correlation-matrix construction and validation. |
-| `math::interp` | `Interpolator`, `InterpStyle`, `ExtrapolationPolicy` and the strategies (`LinearStrategy`, `LogLinearStrategy`, `CubicHermiteStrategy`, `MonotoneConvexStrategy`, `PiecewiseQuadraticForwardStrategy`). |
+| `math::linalg` | Cholesky (`cholesky_decomposition`, `cholesky_psd`), `symmetric_eigen`, correlation-matrix construction and validation. |
+| `math::interp` | `Interpolator`, `InterpStyle`, `ExtrapolationPolicy` with explicit linear, log-linear, PCHIP, Hagan-West or natural log-discount spline selection. |
 | `math::solver` / `math::solver_multi` | `BrentSolver` and `LevenbergMarquardtSolver` for root finding and least-squares calibration. |
 | `math::integration` | Gauss-Legendre (fixed, composite, adaptive), Gauss-Hermite. |
 | `math::random` | `Pcg64Rng`, `SobolRng` (up to `MAX_SOBOL_DIMENSION` = 40), Poisson inversion, `box_muller`. |
@@ -139,10 +139,10 @@ want it; domain-specific numerics (stochastic processes, payoffs) belong in
 | `types::CreditRating` | Neutral rating enum, parsing, ordering, and stable labels. Rating-factor calculations live in `finstack-quant-models`. |
 | `types::{Attributes, BarrierType}` | Attribute bags for matching/metadata; barrier taxonomy. |
 | `{Error, ErrorKind, InputError, NonFiniteKind, Result, format_chain}` (crate root) | The unified error type, re-exported at the crate root. `Error` and `InputError` are `#[non_exhaustive]`; match with a wildcard arm. |
-| `config::{FinstackConfig, RoundingMode, RoundingPolicy, CurrencyScalePolicy, ToleranceConfig, ConfigExtensions}` | Explicit, caller-supplied configuration — there is no global state. |
-| `config::{RoundingContext, ZeroKind, ResultsMeta, NUMERIC_MODE_F64, results_meta}` | Policy stamps attached to result envelopes. |
+| `config::{FinstackConfig, RoundingMode, RoundingPolicy, CurrencyScalePolicy, ConfigExtensions}` | Explicit, caller-supplied configuration — there is no global state. |
+| `config::{RoundingContext, ResultsMeta, NUMERIC_MODE_F64, results_meta}` | Policy stamps attached to result envelopes. |
 | `validation::{require_or, require_with, validate_*}` | Convention-agnostic invariant checks returning `Result`. |
-| `explain::{ExplainOpts, ExplanationTrace, TraceEntry}` | Opt-in computation tracing, off and zero-cost by default. |
+| `explain::{ExplainOpts, ExplanationTrace, TraceEntry}` | Opt-in computation tracing with a fixed entry budget and explicit truncation. |
 
 `rating_scales` holds the caller-supplied scorecard-scale registry: no scale
 is embedded, every registry is supplied directly or through the
@@ -171,7 +171,7 @@ composite instrument.
 | `table::{TableEnvelope, TableColumn, TableColumnData, TableColumnRole}` | The canonical columnar interchange type. |
 | `canonical::{to_canonical_bytes, content_hash, CANONICAL_VERSION}` | Deterministic JSON bytes (recursively key-sorted, array order preserved, non-finite floats rejected) and versioned content hashes. |
 | `contract::{ContractDescriptor, LoadLimits, Diagnostic, Severity, LoadPhase, ValidationReport, ContractError}` | Shared vocabulary for loading persisted artifacts under resource limits. |
-| `schema` | Deterministic JSON Schema assembly: `SerdeSchema`, `SchemaArtifact`, `ARTIFACTS`, `COMMON_SCHEMA_DEFINITIONS`, `run_schema_generator`, `project_llm`. |
+| `schema` | Deterministic JSON Schema assembly: `SerdeSchema`, `SchemaArtifact`, `ARTIFACTS`, `run_schema_generator`, `compact_schema`. |
 | `wire` | Canonical serde representations for types whose storage form cannot describe its own JSON contract to `schemars`. |
 | `serde_guard::UnknownFieldGuard` | Restores `deny_unknown_fields` strictness for structs that use `#[serde(flatten)]`, which serde cannot do natively. |
 
@@ -241,8 +241,8 @@ make the preceding arithmetic Decimal-exact. See
 [INVARIANTS.md §1](../../INVARIANTS.md).
 
 **Money construction does not round.** `Money::new` preserves the raw
-finite amount; ISO 4217 minor-unit quantization must be asked for explicitly via
-`Money::new_with_config` or a `RoundingContext`.
+finite amount. `Money::new_with_config` rounds only for currencies with an explicit
+ingest scale and a selected mode. `RoundingContext` records the policy.
 Construction returns `Result`; non-finite and unrepresentable amounts are rejected.
 
 **Currency safety.** `Money` arithmetic is fallible and refuses mixed
@@ -334,7 +334,7 @@ produced by the `gen_core_schemas` binary. Regenerate with
 ## Cargo features
 
 The crate has no Cargo features. `schemars` derives, the `schema` generation
-module and the `jsonschema` validator behind `schema::diagnostics` always
+module and the `jsonschema` validator behind `schema::ValidatorCache` always
 compile. Serde and tracing hooks compile unconditionally; there is no `std`/`no_std`
 split (the crate uses the standard library). Test helpers live in
 `finstack-quant-test-utils`, not behind a feature here.

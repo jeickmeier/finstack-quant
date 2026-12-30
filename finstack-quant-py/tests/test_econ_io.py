@@ -50,10 +50,10 @@ def test_io_schema_replay_and_invalid_options(method: str, schema: str) -> None:
     run = getattr(econ, method)
     selector = f"{schema}_spec.schema.json"
     spec = json.loads(econ.schema.get(selector))["examples"][0]
-    assert json.loads(econ.schema.validate(selector, json.dumps(spec, allow_nan=False))) == []
+    assert not json.loads(econ.schema.validate(selector, json.dumps(spec, allow_nan=False)))["has_errors"]
     fit = run(spec)
     payload = fit.to_json() if isinstance(fit, econ.DecompositionFit) else json.dumps(fit, allow_nan=False)
-    assert json.loads(econ.schema.validate(f"{schema}_fit.schema.json", payload)) == []
+    assert not json.loads(econ.schema.validate(f"{schema}_fit.schema.json", payload))["has_errors"]
     with pytest.raises(ValueError, match="unknown_setting"):
         run({**spec, "unknown_setting": True})
     with pytest.raises(TypeError):
@@ -281,7 +281,9 @@ def test_inspection_preserves_signed_flows_and_negative_derived_value_added() ->
     assert report["table"]["value_added"] == [-1, 1]
     assert report["purchase_output"] is None
     assert "national" not in report
-    assert json.loads(econ.schema.validate("io_inspection.schema.json", json.dumps(report, allow_nan=False))) == []
+    assert not json.loads(econ.schema.validate("io_inspection.schema.json", json.dumps(report, allow_nan=False)))[
+        "has_errors"
+    ]
     with pytest.raises(ValueError, match="nonnegative"):
         econ.read_io(spec)
     with pytest.raises(ValueError, match="invalid number"):

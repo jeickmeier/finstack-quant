@@ -488,7 +488,8 @@ fn rough_heston_streams_match_the_engine() {
     s.num_paths = 8;
     let process = RoughHestonProcess::new(rough_heston_params());
     let grid = s.time_grid.build().unwrap();
-    let scheme = RoughHestonHybrid::new(grid.times(), process.params().hurst.get_value()).unwrap();
+    let scheme =
+        RoughHestonHybrid::new(grid.get_times(), process.params().hurst.get_value()).unwrap();
     assert_eq!(
         simulate_paths(&s).unwrap().values,
         engine_states(&process, &scheme, &[100.0, 0.04], 8)
@@ -686,6 +687,13 @@ fn volterra_needs_a_uniform_grid_and_the_exact_generators_do_not() {
         times: vec![0.0, 0.25, 0.5, 0.75, 1.0],
     };
     assert_eq!(simulate_paths(&s).unwrap().times.len(), 5);
+    // The canonical two-step layout has widths of two and one minimum
+    // subnormals, unsuitable for the uniform near-field covariance.
+    s.time_grid = TimeGridSpec::Uniform {
+        expiry: f64::from_bits(3),
+        num_steps: 2,
+    };
+    assert!(error_message(&s).contains("normal positive time step"));
 }
 
 #[test]

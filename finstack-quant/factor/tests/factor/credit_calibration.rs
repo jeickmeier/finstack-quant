@@ -527,6 +527,14 @@ fn ledoit_wolf_covariance_is_independent_of_vol_model() {
             .unwrap();
         let diagnostics = model.diagnostics.covariance.as_ref().unwrap();
         assert_eq!(diagnostics.vol_model, vol_model);
+        assert_eq!(diagnostics.strategy, "ledoit_wolf");
+        assert_eq!(diagnostics.observation_count, 4);
+        assert_eq!(diagnostics.annualization_factor, 12.0);
+        assert_eq!(model.config.factors[0].id.as_str(), "credit::generic");
+        assert_eq!(
+            model.config.factors[1].id.as_str(),
+            "credit::level0::Rating::IG"
+        );
         assert!((diagnostics.shrinkage_intensity.unwrap() - 0.9444444444444444).abs() < 1e-12);
         assert!(!diagnostics.repair_applied);
         assert_eq!(model.vol_state.factors.len(), 2);

@@ -125,7 +125,7 @@ impl CmsSpreadOptionPricer {
             },
         )?;
 
-        let expected_payoff = if time_to_expiry <= 0.0 {
+        let expected_payoff = if long_leg.time_to_expiry <= 0.0 && short_leg.time_to_expiry <= 0.0 {
             cms_spread_payoff(
                 long_leg.forward_rate,
                 short_leg.forward_rate,
@@ -161,7 +161,8 @@ impl CmsSpreadOptionPricer {
         // never re-project from the live curve, which books phantom P&L. The
         // rate is known, so there is no convexity adjustment and the payoff
         // collapses to intrinsic on the observed rates.
-        if inst.expiry < as_of {
+        if crate::cms_common::cms_fixing_published(market, as_of, inst.expiry, leg.fixing_index_id)
+        {
             let observed = crate::cms_common::historical_cms_fixing(
                 market,
                 leg.fixing_index_id,

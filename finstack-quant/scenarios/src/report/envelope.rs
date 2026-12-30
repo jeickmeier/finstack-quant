@@ -1,7 +1,7 @@
 //! Typed outcome of a scenario application and its JSON envelope.
 
 use super::application::ApplicationReport;
-use finstack_quant_core::contract::ContractError;
+use finstack_quant_core::contract::{ContractError, ValidationReport};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_valuations::instruments::Instrument;
@@ -141,12 +141,30 @@ impl ApplicationResult {
     /// contract validation.
     pub fn from_json(json: &str) -> Result<Self, ApplicationEnvelopeError> {
         let limits = finstack_quant_core::contract::LoadLimits::default();
-        finstack_quant_core::contract::check_json_limits(json.as_bytes(), &limits)
-            .map_err(<serde_json::Error as serde::de::Error>::custom)?;
+        finstack_quant_core::contract::check_json_collections(
+            json.as_bytes(),
+            &limits,
+            &[("/instruments", "artifacts", limits.max_artifacts)],
+        )
+        .map_err(|error| {
+            // The envelope preflight stops at the first duplicate. A finding
+            // inside the model belongs to its contract, with a model-relative
+            // pointer just like a finding from decode_application_model.
+            if let ContractError::Report(report) = &error
+                && let [finding] = report.get_diagnostics()
+                && let Some(pointer) = finding
+                    .pointer
+                    .as_deref()
+                    .and_then(|p| p.strip_prefix("/model/"))
+            {
+                let mut model = ValidationReport::new(&limits);
+                model.push(finding.clone().with_pointer(format!("/{pointer}")));
+                return ApplicationEnvelopeError::Model(model.into_error());
+            }
+            ApplicationEnvelopeError::Json(<serde_json::Error as serde::de::Error>::custom(error))
+        })?;
         let wire: ApplicationEnvelopeWire<'_> = serde_json::from_str(json)?;
         let model = decode_application_model(wire.model)?;
-        finstack_quant_core::contract::parse_json_value(json.as_bytes(), &limits)
-            .map_err(<serde_json::Error as serde::de::Error>::custom)?;
         let instruments = wire
             .instruments
             .map(|items| {
@@ -218,7 +236,7 @@ mod tests {
         assert!(matches!(
             ApplicationResult::from_json(&json),
             Err(ApplicationEnvelopeError::Model(ContractError::Report(report)))
-                if report.diagnostics.iter().any(|diagnostic| {
+                if report.get_diagnostics().iter().any(|diagnostic| {
                     diagnostic.code == "contract/version-missing"
                         && diagnostic.pointer.as_deref() == Some("/schema_version")
                 })
@@ -244,6 +262,16 @@ mod tests {
             time_roll: None,
         })
         .expect("serializable report");
+        let duplicate_model_id = format!(
+            r#"{{"market":{{}},"model":{{"id":"one","id":"two"}},"report":{report_json}}}"#
+        );
+        assert!(matches!(
+            ApplicationResult::from_json(&duplicate_model_id),
+            Err(ApplicationEnvelopeError::Model(ContractError::Report(report)))
+                if report.get_diagnostics().iter().any(|finding| {
+                    finding.code == "contract/parse-error" && finding.pointer.as_deref() == Some("/id")
+                })
+        ));
         for json in [
             format!(r#"{{"market":{{}},"market":{{}},"report":{report_json}}}"#),
             format!(r#"{{"market":{{"prices":{{"SPY":1,"SPY":2}}}},"report":{report_json}}}"#),

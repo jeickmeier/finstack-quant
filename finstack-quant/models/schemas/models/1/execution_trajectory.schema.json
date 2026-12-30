@@ -5,7 +5,7 @@
   "description": "Bucketed inventory, execution costs and variance.",
   "examples": [
     {
-      "cost_variance": 266666666.667,
+      "cost_variance": 266666666.6666667,
       "expected_cost": 550.0,
       "quantities": [
         5000.0,

@@ -285,7 +285,9 @@ impl CorrelationStructure {
                         }
                     }
                 }
-                finstack_quant_core::math::linalg::validate_correlation_matrix(&new_corrs, n)?;
+                finstack_quant_core::math::linalg::validate_correlation_matrix(
+                    &new_corrs, n, 1e-10,
+                )?;
                 Ok(CorrelationStructure::Matrix {
                     correlations: new_corrs,
                     labels: labels.clone(),
@@ -330,6 +332,7 @@ impl CorrelationStructure {
             } => finstack_quant_core::math::linalg::validate_correlation_matrix(
                 correlations,
                 labels.len(),
+                1e-10,
             )
             .map_err(Into::into),
         }

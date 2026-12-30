@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/attribution_period_config.schema.json",
-      "bytes": 22340,
+      "bytes": 22594,
       "kind": "input",
       "path": "schemas/portfolio/1/attribution_period_config.schema.json",
       "summary": "Period dates, reporting currency, and basis for single-period Brinson-Fachler and grid attribution.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/brinson_attribution_source.schema.json",
-      "bytes": 25562,
+      "bytes": 25816,
       "kind": "input",
       "path": "schemas/portfolio/1/brinson_attribution_source.schema.json",
       "summary": "Period config and sector weights/returns for Brinson-Fachler attribution.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/carino_linked_attribution.schema.json",
-      "bytes": 34037,
+      "bytes": 34646,
       "kind": "output",
       "path": "schemas/portfolio/1/carino_linked_attribution.schema.json",
       "summary": "Compounded portfolio vs. benchmark return and Carino-linked effects across multiple periods.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_allocation.schema.json",
-      "bytes": 31964,
+      "bytes": 32224,
       "kind": "output",
       "path": "schemas/portfolio/1/credit_allocation.schema.json",
       "summary": "Single credit ticket and independently checked post-trade balances.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_allocation_spec.schema.json",
-      "bytes": 28414,
+      "bytes": 28668,
       "kind": "input",
       "path": "schemas/portfolio/1/credit_allocation_spec.schema.json",
       "summary": "Dated funded credit book, eligible facilities and hard allocation limits.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_policies.schema.json",
-      "bytes": 34729,
+      "bytes": 35003,
       "kind": "output",
       "path": "schemas/portfolio/1/credit_policies.schema.json",
       "summary": "The recommended credit ticket beside no trade, equal amounts and the incumbent policy.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_policies_spec.schema.json",
-      "bytes": 30127,
+      "bytes": 30381,
       "kind": "input",
       "path": "schemas/portfolio/1/credit_policies_spec.schema.json",
       "summary": "One credit opportunity set with an optional incumbent policy and realized returns.",
@@ -92,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/csr_quote_classification.schema.json",
-      "bytes": 22146,
+      "bytes": 22400,
       "kind": "input",
       "path": "schemas/portfolio/1/csr_quote_classification.schema.json",
       "summary": "Dated issuer identity and approved ordinary CSR risk bucket.",
@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/csr_quote_delta.schema.json",
-      "bytes": 58180,
+      "bytes": 58434,
       "kind": "output",
       "path": "schemas/portfolio/1/csr_quote_delta.schema.json",
       "summary": "Ordinary non-securitisation CSR sensitivities and signed issuer CDS quote reprices.",
@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/csr_quote_source.schema.json",
-      "bytes": 25749,
+      "bytes": 26003,
       "kind": "input",
       "path": "schemas/portfolio/1/csr_quote_source.schema.json",
       "summary": "Qualified issuer curve and binding for each of five non-securitisation CSR vertices.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/dated_cashflow.schema.json",
-      "bytes": 1015,
+      "bytes": 1269,
       "kind": "input",
       "path": "schemas/portfolio/1/dated_cashflow.schema.json",
       "summary": "A dated cashflow amount for money-weighted return calculations.",
@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/duration_cell_table.schema.json",
-      "bytes": 4913,
+      "bytes": 4935,
       "kind": "output",
       "path": "schemas/portfolio/1/duration_cell_table.schema.json",
       "summary": "A full duration-cell base-return curve built from a reference universe.",
@@ -146,7 +146,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/excess_return_result.schema.json",
-      "bytes": 3990,
+      "bytes": 4028,
       "kind": "output",
       "path": "schemas/portfolio/1/excess_return_result.schema.json",
       "summary": "Per-position and portfolio-level duration-matched credit excess return result, produced by `excess_returns`.",
@@ -164,7 +164,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_simulation_config.schema.json",
-      "bytes": 94540,
+      "bytes": 94794,
       "kind": "input",
       "path": "schemas/portfolio/1/exposure_simulation_config.schema.json",
       "summary": "Dated simulated market states, factor mappings, legal scope and optional cash collateral.",
@@ -191,7 +191,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/factor_brinson_result.schema.json",
-      "bytes": 4647,
+      "bytes": 4796,
       "kind": "output",
       "path": "schemas/portfolio/1/factor_brinson_result.schema.json",
       "summary": "Factor-Brinson unified attribution result.",
@@ -209,7 +209,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/fi_attribution_config.schema.json",
-      "bytes": 22671,
+      "bytes": 22925,
       "kind": "input",
       "path": "schemas/portfolio/1/fi_attribution_config.schema.json",
       "summary": "Configuration for `campisi_attribution`.",
@@ -218,7 +218,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/fi_carino_linked_result.schema.json",
-      "bytes": 55400,
+      "bytes": 56397,
       "kind": "output",
       "path": "schemas/portfolio/1/fi_carino_linked_result.schema.json",
       "summary": "Multi-period Carino-linked Campisi attribution.",
@@ -227,7 +227,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/fi_position_snapshot.schema.json",
-      "bytes": 25861,
+      "bytes": 25906,
       "kind": "input",
       "path": "schemas/portfolio/1/fi_position_snapshot.schema.json",
       "summary": "Dated position inputs with exact signed weight and matched Campisi quote experiments.",
@@ -236,7 +236,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/girr_quote_delta.schema.json",
-      "bytes": 70192,
+      "bytes": 70446,
       "kind": "output",
       "path": "schemas/portfolio/1/girr_quote_delta.schema.json",
       "summary": "Ordinary GIRR regulatory inputs and their signed position-level quote reprices.",
@@ -245,7 +245,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/girr_quote_target.schema.json",
-      "bytes": 25223,
+      "bytes": 25477,
       "kind": "input",
       "path": "schemas/portfolio/1/girr_quote_target.schema.json",
       "summary": "Exact ordinary GIRR quote mapping at one regulatory vertex.",
@@ -254,7 +254,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_attribution_source.schema.json",
-      "bytes": 25917,
+      "bytes": 26186,
       "kind": "input",
       "path": "schemas/portfolio/1/grid_attribution_source.schema.json",
       "summary": "Period config and portfolio/benchmark positions for hierarchical grid attribution.",
@@ -263,7 +263,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_carino_linked_result.schema.json",
-      "bytes": 36882,
+      "bytes": 37446,
       "kind": "output",
       "path": "schemas/portfolio/1/grid_carino_linked_result.schema.json",
       "summary": "Multi-period Carino-linked hierarchical grid attribution.",
@@ -281,7 +281,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/linked_return.schema.json",
-      "bytes": 2483,
+      "bytes": 2742,
       "kind": "output",
       "path": "schemas/portfolio/1/linked_return.schema.json",
       "summary": "Result of geometrically linking sub-period returns.",
@@ -299,7 +299,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/materialization_report.schema.json",
-      "bytes": 9260,
+      "bytes": 9576,
       "kind": "output",
       "path": "schemas/portfolio/1/materialization_report.schema.json",
       "summary": "Retained diagnostics, bundle counts and phase timings from a portfolio load.",
@@ -317,7 +317,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_cashflows.schema.json",
-      "bytes": 56108,
+      "bytes": 56745,
       "kind": "component",
       "path": "schemas/portfolio/1/portfolio_cashflows.schema.json",
       "summary": "Rich portfolio cashflow ladder preserving event classifications.",
@@ -326,7 +326,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_frtb_config.schema.json",
-      "bytes": 33291,
+      "bytes": 33545,
       "kind": "input",
       "path": "schemas/portfolio/1/portfolio_frtb_config.schema.json",
       "summary": "Exact sources for ordinary portfolio GIRR yield and single-name CDS CSR delta.",
@@ -335,7 +335,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_frtb_sensitivities_result.schema.json",
-      "bytes": 89941,
+      "bytes": 90195,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_frtb_sensitivities_result.schema.json",
       "summary": "Qualified ordinary portfolio delta grids, evidence and position coverage.",
@@ -344,7 +344,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json",
-      "bytes": 46363,
+      "bytes": 46617,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_margin_result.schema.json",
       "summary": "Portfolio-wide margin calculation results.",
@@ -353,7 +353,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_materialization.schema.json",
-      "bytes": 40944,
+      "bytes": 1160724,
       "kind": "input",
       "path": "schemas/portfolio/1/portfolio_materialization.schema.json",
       "summary": "Positions, books and their instruments as one content-addressed bundle.",
@@ -362,7 +362,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_result.schema.json",
-      "bytes": 20563,
+      "bytes": 17888,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_optimization_result.schema.json",
       "summary": "Optimizer weights and diagnostics.",
@@ -371,7 +371,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_spec.schema.json",
-      "bytes": 60426,
+      "bytes": 1179376,
       "kind": "input",
       "path": "schemas/portfolio/1/portfolio_optimization_spec.schema.json",
       "summary": "JSON-serializable specification for a portfolio optimization problem.",
@@ -389,7 +389,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
-      "bytes": 61953,
+      "bytes": 252976,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_result.schema.json",
       "summary": "Complete results from portfolio evaluation.",
@@ -398,7 +398,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_spec.schema.json",
-      "bytes": 33240,
+      "bytes": 1152542,
       "kind": "input",
       "path": "schemas/portfolio/1/portfolio_spec.schema.json",
       "summary": "Entities and positions with their instruments, as the bare document a portfolio is loaded from.",
@@ -443,7 +443,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
-      "bytes": 100174,
+      "bytes": 303503,
       "kind": "output",
       "path": "schemas/portfolio/1/replay_result.schema.json",
       "summary": "Full output of a replay run.",
@@ -461,7 +461,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
-      "bytes": 149504,
+      "bytes": 350571,
       "kind": "output",
       "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
       "summary": "Ordered portfolio scenario attribution and stressed revaluation.",
@@ -470,7 +470,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
-      "bytes": 81684,
+      "bytes": 79514,
       "kind": "output",
       "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
       "summary": "One scenario's P&L with its provenance: one entry of `scenario_pnl`.",
@@ -479,7 +479,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
-      "bytes": 91795,
+      "bytes": 293148,
       "kind": "output",
       "path": "schemas/portfolio/1/scenario_revalue_view.schema.json",
       "summary": "Scenario-and-revalue view returned by binding surfaces.",
@@ -506,7 +506,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/stress_result.schema.json",
-      "bytes": 17403,
+      "bytes": 17460,
       "kind": "output",
       "path": "schemas/portfolio/1/stress_result.schema.json",
       "summary": "Result of a factor-stress scenario.",
@@ -515,7 +515,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/twrr_period.schema.json",
-      "bytes": 2758,
+      "bytes": 3012,
       "kind": "input",
       "path": "schemas/portfolio/1/twrr_period.schema.json",
       "summary": "A single sub-period of a portfolio, with the information needed to compute a Modified-Dietz return.",
@@ -524,7 +524,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/weight_allocation_result.schema.json",
-      "bytes": 19951,
+      "bytes": 20222,
       "kind": "output",
       "path": "schemas/portfolio/1/weight_allocation_result.schema.json",
       "summary": "Strategy allocation result.",
@@ -533,7 +533,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/weight_allocation_spec.schema.json",
-      "bytes": 9735,
+      "bytes": 9989,
       "kind": "input",
       "path": "schemas/portfolio/1/weight_allocation_spec.schema.json",
       "summary": "JSON specification for strategy-level allocation.",

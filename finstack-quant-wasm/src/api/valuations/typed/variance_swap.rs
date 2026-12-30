@@ -92,7 +92,7 @@ getters!(JsVarianceSwap, "VarianceSwap", |i| {
     /// @returns Preserve month-end rolls for month/year observation frequencies.
     observation_end_of_month as observationEndOfMonth: "boolean" => json(i.observation_end_of_month),
     /// Read the contract's realized var method.
-    /// @returns Method for calculating realized variance (defaults to CloseToClose)
+    /// @returns Required estimator for annualized realized variance.
     realized_var_method as realizedVarMethod: "generated.valuations.VarianceSwap['realized_var_method']" => json(i.realized_var_method),
     /// Read the contract's trading days per year.
     /// @returns Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to 252 trading days per year.
@@ -230,7 +230,7 @@ setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     observation_end_of_month as observationEndOfMonth: "boolean" => js_bool,
     /// Set the contract's realized var method.
-    /// @param value - Method for calculating realized variance (defaults to CloseToClose)
+    /// @param value - Required estimator for annualized realized variance.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     realized_var_method as realizedVarMethod: "generated.valuations.VarianceSwap['realized_var_method']" => js_wire,

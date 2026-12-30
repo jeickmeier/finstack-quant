@@ -5,11 +5,11 @@
   "description": "One-sided densities and right-minus-left difference per score unit with delete-one jackknife standard error and two-sided normal probability when defined.",
   "examples": [
     {
-      "jump": 4.16333634234e-17,
-      "left": 0.1,
-      "p_value": 1.0,
-      "right": 0.1,
-      "std_error": 0.07027642215
+      "jump": 4.163336342344337e-17,
+      "left": 0.09999999999999998,
+      "p_value": 0.9999999999999996,
+      "right": 0.10000000000000002,
+      "std_error": 0.07027642214999336
     }
   ],
   "properties": {

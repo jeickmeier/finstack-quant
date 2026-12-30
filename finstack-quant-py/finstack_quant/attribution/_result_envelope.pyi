@@ -94,7 +94,7 @@ class AttributionResultEnvelope(_FactoryOnly):
     @property
     def results_meta(self) -> dict[str, Any]:
         """
-        Result-policy audit stamp: numeric mode, rounding context, FX policy.
+        Producer facts including numeric profile and optional applied policies.
 
         Returns
         -------

@@ -6,7 +6,7 @@ use crate::metrics::MetricId;
 use crate::pricer::enrichment::{EnrichmentRequest, enrich};
 use crate::pricer::{InstrumentType, ModelKey, PricerKey, PricingError, PricingErrorContext};
 use crate::results::ValuationResult;
-use finstack_quant_core::config::{FinstackConfig, results_meta};
+use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::capture::{with_capture, with_capture_leg, without_capture};
 use std::collections::{BTreeMap, BTreeSet};
@@ -169,19 +169,19 @@ impl PricerRegistry {
 // Market, registry, configuration and history are immutable for this
 // request. Repeated definitions have identical contractual cash and scenario
 // controls. Date, selected model, menu and inherited settings are path-specific.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct LegKey {
-    id: String,
+#[derive(serde::Serialize)]
+struct LegKey<'a> {
+    id: &'a str,
     as_of: finstack_quant_core::dates::Date,
     model: ModelKey,
-    metrics: Vec<MetricId>,
-    overrides: String,
+    metrics: &'a [MetricId],
+    overrides: Option<&'a crate::instruments::pricing_overrides::MetricPricingOverrides>,
 }
 
 #[derive(Default)]
 struct LegPrices {
     repeated: Option<BTreeSet<String>>,
-    results: BTreeMap<LegKey, ValuationResult>,
+    results: BTreeMap<Vec<u8>, ValuationResult>,
 }
 
 struct PricingRequest<'a> {
@@ -311,20 +311,15 @@ impl CompositePricing<'_> {
             .as_ref()
             .is_some_and(|ids| ids.contains(instrument.id()))
         {
-            let overrides = instrument
-                .get_metric_pricing_overrides()
-                .filter(|overrides| !overrides.is_empty())
-                .map(serde_json::to_string)
-                .transpose()
-                .map_err(|error| finstack_quant_core::Error::Internal(error.to_string()))?
-                .unwrap_or_default();
-            let key = LegKey {
-                id: instrument.id().to_owned(),
+            // Compare complete canonical bytes. This cache lives only for the
+            // current request and cannot be restored under another version.
+            let key = finstack_quant_core::canonical::to_canonical_bytes(&LegKey {
+                id: instrument.id(),
                 as_of: self.as_of,
                 model: instrument.default_model(),
-                metrics: metrics.to_vec(),
-                overrides,
-            };
+                metrics,
+                overrides: instrument.get_metric_pricing_overrides(),
+            })?;
             if let Some(result) = self.prices.results.get(&key) {
                 return Ok(result.clone());
             }
@@ -353,7 +348,6 @@ impl CompositePricing<'_> {
                         &lifecycle,
                         BaseResultContext {
                             model,
-                            market: self.market,
                             requested_as_of,
                             effective_as_of,
                             cfg: self.options.config.as_deref(),
@@ -396,7 +390,6 @@ impl CompositePricing<'_> {
                 &lifecycle,
                 BaseResultContext {
                     model,
-                    market: self.market,
                     requested_as_of: self.as_of,
                     effective_as_of,
                     cfg: self.options.config.as_deref(),
@@ -1130,7 +1123,6 @@ impl PricerRegistry {
             lifecycle,
             BaseResultContext {
                 model,
-                market,
                 requested_as_of,
                 effective_as_of,
                 cfg: cfg.as_deref(),
@@ -1147,7 +1139,7 @@ impl PricerRegistry {
                     &base_result,
                     explain,
                 )
-            }));
+            })?);
         }
 
         let shared_market = if !metrics.is_empty()
@@ -1203,7 +1195,6 @@ impl PricerRegistry {
 
 struct BaseResultContext<'a> {
     model: ModelKey,
-    market: &'a MarketContext,
     requested_as_of: finstack_quant_core::dates::Date,
     effective_as_of: finstack_quant_core::dates::Date,
     cfg: Option<&'a FinstackConfig>,
@@ -1213,8 +1204,7 @@ struct BaseResultContext<'a> {
 
 /// Finalize a model-produced base result at the valuation boundary.
 ///
-/// The lifecycle owns date resolution and scenario price adjustments; metadata
-/// and provenance are stamped once from the effective request config and
+/// The lifecycle owns date resolution and scenario price adjustments; request choices are stamped once from the effective request config and
 /// declared market dependencies.
 fn finalize_base_result(
     base_result: &mut ValuationResult,
@@ -1224,7 +1214,6 @@ fn finalize_base_result(
     let instrument = lifecycle.instrument();
     let err_ctx = || PricingErrorContext::from_instrument(instrument).model(ctx.model);
     base_result.as_of = ctx.effective_as_of;
-    let is_default_cfg = ctx.cfg.is_none();
     let default_cfg;
     let effective_cfg = match ctx.cfg {
         Some(c) => c,
@@ -1233,13 +1222,8 @@ fn finalize_base_result(
             default_cfg.as_ref()
         }
     };
-    stamp_results_meta(
-        effective_cfg,
-        is_default_cfg,
-        &ctx.deps,
-        ctx.market,
-        base_result,
-    );
+    // Neither request configuration nor dependent curves establish which
+    // IO or FX policies the pricer applied. Preserve its own execution facts.
     base_result.value = lifecycle
         .apply_value(base_result.value)
         .map_err(|error| PricingError::from_core(error, err_ctx()))?;
@@ -1287,99 +1271,4 @@ fn valuation_provenance(
             .and_then(|overrides| overrides.scenario_price_shock_decimal),
         sensitivity_bumps,
     })
-}
-
-/// Apply request-owned metadata while preserving model-owned audit fields.
-///
-/// Numeric mode and rounding come from the effective request config. Existing
-/// model timestamps and version stamps are retained, with request defaults used
-/// only when the model omitted them.
-///
-/// FX policy precedence (highest to lowest):
-/// 1. A policy already set on `result.meta.fx_policy_applied` by the pricer.
-/// 2. The `fx_policy` field on any curve the instrument depends on.
-/// 3. `None`.
-///
-/// Multi-curve aggregation: when more than one dependent curve carries a
-/// policy stamp, they are joined with ` | ` so the audit trail records every
-/// policy that fed into the valuation. Single-stamp results return the
-/// policy verbatim.
-fn stamp_results_meta(
-    cfg: &FinstackConfig,
-    is_default_cfg: bool,
-    deps: &crate::instruments::MarketDependencies,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    result: &mut crate::results::ValuationResult,
-) {
-    let fx_policy = || {
-        if deps.curves.is_empty() {
-            None
-        } else {
-            collect_fx_policy_from_curves(deps, market)
-        }
-    };
-    if is_default_cfg {
-        let default = crate::results::ValuationResult::default_meta();
-        if result.meta.numeric_mode == default.numeric_mode
-            && result.meta.rounding == default.rounding
-            && result.meta.timestamp.is_none()
-            && result.meta.version == default.version
-            && !result.meta.parallel
-        {
-            if result.meta.fx_policy_applied.is_none() {
-                result.meta.fx_policy_applied = fx_policy();
-            }
-            return;
-        }
-        let mut previous = std::mem::take(&mut result.meta);
-        previous.fx_policy_applied = previous.fx_policy_applied.or_else(fx_policy);
-        result.meta = previous.overlay_request(default.clone());
-        return;
-    }
-    let mut previous = std::mem::take(&mut result.meta);
-    previous.fx_policy_applied = previous.fx_policy_applied.or_else(fx_policy);
-    result.meta = previous.overlay_request(results_meta(cfg));
-}
-
-/// Walk an instrument's declared curve dependencies and join any `fx_policy`
-/// stamps the curves carry into a single result envelope value.
-///
-/// Returns `None` when the instrument has no curve dependencies or no dependent
-/// curve carries a stamp. Stamps are de-duplicated in source order.
-fn collect_fx_policy_from_curves(
-    deps: &crate::instruments::MarketDependencies,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-) -> Option<String> {
-    if market.is_empty() {
-        return None;
-    }
-    let mut policies: Vec<String> = Vec::new();
-    let mut push = |policy: Option<&str>| {
-        if let Some(p) = policy
-            && !p.is_empty()
-            && !policies.iter().any(|existing| existing == p)
-        {
-            policies.push(p.to_string());
-        }
-    };
-    for id in &deps.curves.discount_curves {
-        if let Some(curve) = market.curve(id.as_str()).and_then(|s| s.discount()) {
-            push(curve.fx_policy());
-        }
-    }
-    for id in &deps.curves.forward_curves {
-        if let Some(curve) = market.curve(id.as_str()).and_then(|s| s.forward()) {
-            push(curve.fx_policy());
-        }
-    }
-    for id in &deps.curves.credit_curves {
-        if let Some(curve) = market.curve(id.as_str()).and_then(|s| s.hazard()) {
-            push(curve.fx_policy());
-        }
-    }
-    if policies.is_empty() {
-        None
-    } else {
-        Some(policies.join(" | "))
-    }
 }

@@ -383,7 +383,7 @@ impl MarketContext {
     /// # let index = InflationIndex::new(
     /// #     "US-CPI",
     /// #     observations,
-    /// #     Currency::USD,
+    /// #     finstack_quant_core::market_data::scalars::InflationSeries::new("US-CPI-U", "fixture=100", false, Currency::USD, "first"),
     /// #     Date::from_calendar_date(2024, Month::April, 1).expect("Valid date"),
     /// # )
     /// #     .expect("... creation should succeed");
@@ -453,8 +453,7 @@ impl MarketContext {
     /// #     .build()
     /// #     .expect("... creation should succeed"));
     /// # let data = CreditIndexData::builder()
-    /// #     .num_constituents(125)
-    /// #     .recovery_rate(0.4)
+    /// #     .homogeneous(125, 0.4)
     /// #     .index_credit_curve(Arc::clone(&hazard))
     /// #     .base_correlation_curve(Arc::clone(&base_corr))
     /// #     .build()

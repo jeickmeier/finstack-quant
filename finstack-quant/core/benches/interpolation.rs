@@ -4,10 +4,7 @@
 //! continuously compounded 4% pillars permit independent scalar references.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_core::math::interp::{
-    CubicHermiteStrategy, ExtrapolationPolicy, Interpolator, LinearStrategy, LogLinearStrategy,
-    MonotoneConvexStrategy, PiecewiseQuadraticForwardStrategy,
-};
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle, Interpolator};
 use std::hint::black_box;
 
 #[derive(Clone, Copy)]
@@ -25,9 +22,9 @@ fn create_test_curve(num_points: usize) -> (Box<[f64]>, Box<[f64]>) {
 }
 
 macro_rules! create_interp {
-    ($strategy:ty, $num_points:expr) => {{
+    ($strategy:expr, $num_points:expr) => {{
         let (knots, dfs) = create_test_curve($num_points);
-        Interpolator::<$strategy>::new(knots, dfs, ExtrapolationPolicy::Flat)
+        Interpolator::new($strategy, knots, dfs, ExtrapolationPolicy::Flat)
             .expect("valid positive, increasing interpolation fixture")
     }};
 }
@@ -55,7 +52,7 @@ macro_rules! check_queries {
 }
 
 macro_rules! bench_strategy {
-    ($c:expr, $strategy:ty, $name:expr, $reference:expr) => {{
+    ($c:expr, $strategy:expr, $name:expr, $reference:expr) => {{
         $c.bench_function(&format!("interp_{}_single", $name), |b| {
             let interp = create_interp!($strategy, 20);
             assert_close(interp.interp(2.5).expect("single"), 0.904_837_418_035_959_5);
@@ -81,19 +78,29 @@ macro_rules! bench_strategy {
 }
 
 fn bench_scalar_and_batch(c: &mut Criterion) {
-    bench_strategy!(c, LinearStrategy, "linear", Reference::Linear);
-    bench_strategy!(c, LogLinearStrategy, "log_linear", Reference::FlatForward);
-    bench_strategy!(c, CubicHermiteStrategy, "cubic_hermite", Reference::Hermite);
+    bench_strategy!(c, InterpStyle::Linear, "linear", Reference::Linear);
     bench_strategy!(
         c,
-        MonotoneConvexStrategy,
+        InterpStyle::LogLinear,
+        "log_linear",
+        Reference::FlatForward
+    );
+    bench_strategy!(
+        c,
+        InterpStyle::CubicHermite,
+        "cubic_hermite",
+        Reference::Hermite
+    );
+    bench_strategy!(
+        c,
+        InterpStyle::MonotoneConvex,
         "monotone_convex",
         Reference::FlatForward
     );
 }
 
 macro_rules! bench_comparison {
-    ($group:expr, $strategy:ty, $name:expr, $reference:expr) => {{
+    ($group:expr, $strategy:expr, $name:expr, $reference:expr) => {{
         $group.bench_function($name, |b| {
             let interp = create_interp!($strategy, 50);
             let times: Vec<f64> = (0..100).map(|i| i as f64 * 0.05).collect();
@@ -111,28 +118,28 @@ macro_rules! bench_comparison {
 
 fn bench_interp_comparison(c: &mut Criterion) {
     let mut group = c.benchmark_group("interp_comparison");
-    bench_comparison!(&mut group, LinearStrategy, "linear", Reference::Linear);
+    bench_comparison!(&mut group, InterpStyle::Linear, "linear", Reference::Linear);
     bench_comparison!(
         &mut group,
-        LogLinearStrategy,
+        InterpStyle::LogLinear,
         "log_linear",
         Reference::FlatForward
     );
     bench_comparison!(
         &mut group,
-        CubicHermiteStrategy,
+        InterpStyle::CubicHermite,
         "CubicHermite",
         Reference::Hermite
     );
     bench_comparison!(
         &mut group,
-        MonotoneConvexStrategy,
+        InterpStyle::MonotoneConvex,
         "MonotoneConvex",
         Reference::FlatForward
     );
     bench_comparison!(
         &mut group,
-        PiecewiseQuadraticForwardStrategy,
+        InterpStyle::PiecewiseQuadraticForward,
         "PiecewiseQuadraticForward",
         Reference::FlatForward
     );
@@ -171,7 +178,7 @@ fn bench_interp_extrapolation(c: &mut Criterion) {
                 "interp_extrap_flat_fwd_right" => -2.387583101582143,
                 _ => unreachable!(),
             };
-            let interp = Interpolator::<LinearStrategy>::new(knots, dfs, policy)
+            let interp = Interpolator::new(InterpStyle::Linear, knots, dfs, policy)
                 .expect("valid extrapolation fixture");
             assert_close(interp.interp(time).expect("valid query"), expected);
             b.iter(|| black_box(black_box(&interp).interp(black_box(time))));

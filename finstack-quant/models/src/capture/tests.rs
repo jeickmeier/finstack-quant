@@ -155,8 +155,8 @@ fn capture_streams_120000_legs_in_order_with_outcomes_only() -> Result<()> {
             assert!(!chunk.paths.is_empty());
             assert!(chunk.paths.len() <= CaptureBudget::MAX_PATHS);
             let outcomes = chunk.outcomes_table()?;
-            assert_eq!(outcomes.row_count, chunk.paths.len());
-            assert_eq!(outcomes.metadata["chunk_start"], received.get());
+            assert_eq!(outcomes.get_row_count(), chunk.paths.len());
+            assert_eq!(outcomes.get_metadata()["chunk_start"], received.get());
             assert!(chunk.points_table()?.is_empty());
             for path in chunk.paths {
                 let id = received.get();

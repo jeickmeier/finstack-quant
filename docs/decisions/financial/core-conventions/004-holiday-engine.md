@@ -226,9 +226,7 @@ maintenance paths are recorded separately below.
     forms, metadata and consuming calculations. Jurisdiction delegates must
     obey the same closure/error boundary; their legal contents are reviewed
     in 005. No new calendar registry, automatic data service, compatibility
-    layer or market-wide session engine is adopted. Methodology agreement
-   does not implement or independently qualify these changes; the
-    [existing follow-ups](../FOLLOW_UPS.md#core-conventions) own that work.
+    layer or market-wide session engine is adopted.
 
 ## Boundary examples for the accepted package
 
@@ -288,8 +286,3 @@ An algorithmic Easter rule, bounded tabular lunar/equinox dates and published ex
 [Rule engine](../../../../finstack-quant/core/src/dates/calendar/rule.rs), [computus and nth weekday](../../../../finstack-quant/core/src/dates/calendar/algo.rs), [cache](../../../../finstack-quant/core/src/dates/calendar/year_cache.rs), [calendar predicate](../../../../finstack-quant/core/src/dates/calendar/types.rs), [generator](../../../../finstack-quant/core/build/generate_reference_data.py). [Rule tests](../../../../finstack-quant/core/src/dates/calendar/tests/rule.rs) include hand-specified dates and a 1990–2040 golden digest pinned from earlier implementation behavior; the digest is a regression invariant, not independent market evidence. [Coverage tests](../../../../finstack-quant/core/src/dates/calendar/tests/rule_coverage.rs) cover span offsets, observation modes, out-of-range tables and weekday arithmetic. Cache tests compare production rule scanning with cache results. [Meeus](../../../REFERENCES.md#meeus-1991) supplies background, not certification of the maintained CSV dates.
 
 The renderer's `--check` was executed successfully only as a source-artifact consistency check; the lunar generator and Rust tests were not run. [Renderer tests](../../../../scripts/tests/test_generate_core_reference_data.py) exercise malformed/missing data, drift detection and isolated idempotent output; they were inspected, not executed, and do not independently test lunar/solar calculations. The 1970–2150 cache/table range must not be described as full published-holiday validation.
-
-## Follow-up tracking
-
-Implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

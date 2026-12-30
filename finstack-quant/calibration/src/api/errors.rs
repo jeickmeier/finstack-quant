@@ -83,7 +83,7 @@ impl EnvelopeError {
         match error {
             ContractError::Report(report) => {
                 let diagnostics: Vec<StrictLoadDiagnostic> = report
-                    .diagnostics
+                    .get_diagnostics()
                     .iter()
                     .map(StrictLoadDiagnostic::from_contract)
                     .collect();
@@ -95,7 +95,7 @@ impl EnvelopeError {
                     let pointer = diagnostic.pointer.as_deref().unwrap_or("/");
                     message.push_str(&format!("\n  {pointer}: {}", diagnostic.message));
                 }
-                if report.truncated {
+                if report.truncated() {
                     message.push_str("\n  (further diagnostics truncated by load limits)");
                 }
                 Self::StrictLoad {

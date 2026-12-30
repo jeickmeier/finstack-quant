@@ -1,8 +1,8 @@
 # CORE-CONVENTIONS-011: Explicit FX quote metadata and value-date conventions
 
 - Decision status: **Accepted — complete FX quote/date package, 2026-11-07**.
-- Implementation status: **Runtime reconciled 2026-11-13** (status F5): explicit validated `FxPairConvention(base, quote, pip_size)`; `FxQuoteConvention`, `fx_pair_convention`, `fx_spot_date`, `fx_standard_settlement_days` and `add_fx_standard_tenor` removed in Rust, Python and WASM; `fx_forward_date(spot, tenor, bdc, preserve_business_eom, calendar)` implements #7–#10; FX spot/forward/swap/NDF and XCCY calibration own an explicit joint-calendar spot rule (stated lag and calendars, no inference); `with_forward_pips` takes the matching convention. Forward value dates, quote units and reciprocals independently qualified 2026-12-28 (see [Independent qualification](#independent-qualification-2026-12-28)); product callers and host errors remain.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent quote/unit/reciprocal/calendar examples passed; production Rust/host tests, pricing and current pair/venue qualification were not executed for this review.
+- Implementation status: **Runtime reconciled 2026-11-13** (status F5): explicit validated `FxPairConvention(base, quote, pip_size)`; `FxQuoteConvention`, `fx_pair_convention`, `fx_spot_date`, `fx_standard_settlement_days` and `add_fx_standard_tenor` removed in Rust, Python and WASM; `fx_forward_date(spot, tenor, bdc, preserve_business_eom, calendar)` implements #7–#10; FX spot/forward/swap/NDF and XCCY calibration own an explicit joint-calendar spot rule (stated lag and calendars, no inference); `with_forward_pips` takes the matching convention. Forward value dates, quote units and reciprocals independently qualified 2026-12-28 (see [Independent qualification](#independent-qualification-2026-12-28)). Product-specific spot rules and host error coverage are described below.
+- Validation status at the November review: **Evidence inspected/located**. Documentation and independent quote/unit/reciprocal/calendar examples passed; production Rust/host tests, pricing and current pair/venue qualification were not executed for this review.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -11,9 +11,7 @@ The observed metadata infers pair orientation, pip size and spot lag; the spot-d
 
 ## Accepted decision: explicit FX quote metadata and value dates
 
-Accepted on **2026-11-07** after whole-record review. This complete FX
-quote/date package requires runtime/caller reconciliation and independent
-qualification. Inherit the accepted
+Accepted on **2026-11-07** after whole-record review. Inherit the accepted
 [004 calendar-data](004-holiday-engine.md#accepted-decision-holiday-engine-and-data-boundaries),
 [005 calendar-purpose](005-jurisdiction-calendars.md#accepted-decision-jurisdiction-calendar-purposes-and-coverage),
 [006 adjustment/error](006-business-day-adjustments.md#accepted-decision-rolling-and-joint-calendar-conventions)
@@ -162,10 +160,8 @@ contracts. The observations below remain separate from these accepted choices.
     errors. Use existing error mapping and calendar identity/edition rules.
     Product convention provenance identifies applicable pair, product/venue,
     source/version, dates and purpose; a dated venue PDF is not a universal
-    currency-default pin. Independent quote/unit/reciprocal, calendar/EOM,
-    caller and host qualification remain with the
-    [existing follow-ups](../FOLLOW_UPS.md#core-conventions). Runtime changes
-    and independent current-market qualification remain pending.
+    currency-default pin. The qualification section below describes the scope
+    of the quote, reciprocal, calendar, caller and host checks.
 
 ## Boundary examples for the accepted package
 
@@ -222,7 +218,7 @@ and [fx_quote_units.rs](../../../../goldens/rust/tests/core/fx_quote_units.rs).
   - Same-currency and non-positive or non-finite pip sizes are rejected with validation errors, as are non-finite or overflowing rate points.
   - `invert_fx_rate` gives a validation error for zero, a negative rate, and 5e-324, whose reciprocal overflows. It gives `InputError::NonFiniteValue` for NaN and infinity.
 
-Remaining:
+**Limits of the December qualification**
 
 - `fx_forward_date` has no Python or WASM binding, so its host errors cannot be checked there. Host errors for `FxPairConvention` and `invert_fx_rate` are asserted by existing host tests (`test_core_parity.py`, `test_error_kinds.py`, `core_namespace.test.mjs`) but have no independent fixture.
 - The product callers (FX spot/forward/swap/NDF, XCCY) and their spot-lag policies are not checked against a current pair, product or venue source.
@@ -270,11 +266,6 @@ uses reordered convention metadata for the instrument's stored pair. The same
 file's trade-date parameter payload and the [spot](../../../../finstack-quant/valuations/fx/src/fx_spot/types.rs),
 [swap](../../../../finstack-quant/valuations/fx/src/fx_swap/types.rs),
 [NDF](../../../../finstack-quant/valuations/fx/src/ndf/types.rs) and
-[XCCY builder](../../../../finstack-quant/calibration/src/build/xccy.rs)
+[XCCY builder](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/build/xccy.rs)
 are material caller/default reconciliation surfaces. These source observations
 are not executed pricing-defect reproductions or approval of their product rules.
-
-## Follow-up tracking
-
-Implementation/caller reconciliation and independent qualification are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

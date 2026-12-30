@@ -153,7 +153,7 @@ pub(crate) fn barrier_payoff(
         option_type: inst.option_type,
         rebate: inst.rebate,
         notional: inst.quantity,
-        maturity_step: time_grid.num_steps(),
+        maturity_step: time_grid.get_num_steps(),
         bridge,
         time_grid,
         monitoring,

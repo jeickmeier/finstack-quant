@@ -554,7 +554,7 @@ class FxVarianceSwap(_FactoryOnly):
         Returns
         -------
         dict[str, object] | str
-            Method for calculating realized variance (defaults to CloseToClose)
+            Required estimator for annualized realized variance.
 
         Notes
         -----
@@ -1101,7 +1101,7 @@ class FxVarianceSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : dict[str, object] | str
-            Method for calculating realized variance (defaults to CloseToClose)
+            Required estimator for annualized realized variance.
 
         Returns
         -------

@@ -42,8 +42,8 @@ Examples
 >>> fit.plot(ax=ax) is ax
 True
 >>> import json
->>> json.loads(econ.schema.validate("linear_spec.schema.json", json.dumps(spec)))
-[]
+>>> json.loads(econ.schema.validate("linear_spec.schema.json", json.dumps(spec)))["has_errors"]
+False
 """
 
 from __future__ import annotations

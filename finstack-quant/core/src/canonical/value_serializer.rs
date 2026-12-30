@@ -16,16 +16,14 @@ use serde::{Serialize, Serializer};
 
 use crate::NonFiniteKind;
 
-// RawValue advertises this pseudo-struct to serializers. Delegate that complete
-// pseudo-struct to serde_json's public Value serializer so serde_json, rather
-// than this module, owns the embedded-JSON decoding behavior.
-const SERDE_JSON_RAW_VALUE_TOKEN: &str = "$serde_json::private::RawValue";
+const MAX_DEPTH: usize = 96;
 
 pub(super) fn to_canonical_bytes<T: ?Sized + Serialize>(
     value: &T,
 ) -> Result<Vec<u8>, CanonicalValueError> {
     let mut state = CanonicalState {
-        buf: Vec::with_capacity(256),
+        buf: Vec::new(),
+        depth: 0,
         tmp: Vec::new(),
         entries: Vec::new(),
         key_buf: String::new(),
@@ -38,6 +36,7 @@ pub(super) fn to_canonical_bytes<T: ?Sized + Serialize>(
 #[derive(Debug)]
 pub(super) enum CanonicalValueError {
     NonFinite(NonFiniteKind),
+    Invalid(&'static str),
     Custom(String),
 }
 
@@ -45,6 +44,7 @@ impl std::fmt::Display for CanonicalValueError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NonFinite(kind) => write!(formatter, "non-finite value: {kind}"),
+            Self::Invalid(message) => formatter.write_str(message),
             Self::Custom(message) => formatter.write_str(message),
         }
     }
@@ -58,7 +58,25 @@ impl ser::Error for CanonicalValueError {
     }
 }
 
-#[derive(Clone)]
+impl From<std::collections::TryReserveError> for CanonicalValueError {
+    fn from(error: std::collections::TryReserveError) -> Self {
+        Self::Custom(error.to_string())
+    }
+}
+
+impl CanonicalState {
+    fn enter(&mut self, levels: usize) -> Result<(), CanonicalValueError> {
+        if levels > MAX_DEPTH - self.depth {
+            return Err(CanonicalValueError::Invalid(
+                "canonical JSON depth exceeds 96",
+            ));
+        }
+        self.depth += levels;
+        self.buf.try_reserve(4)?;
+        Ok(())
+    }
+}
+
 enum KeyRef {
     Static(&'static str),
     Arena(Range<usize>),
@@ -75,6 +93,7 @@ impl KeyRef {
 }
 
 struct CanonicalState {
+    depth: usize,
     buf: Vec<u8>,
     tmp: Vec<u8>,
     entries: Vec<(KeyRef, Range<usize>)>,
@@ -89,12 +108,21 @@ fn write_json_str_vec(buf: &mut Vec<u8>, s: &str) -> Result<(), CanonicalValueEr
         .iter()
         .any(|&b| b < 0x20 || b == b'"' || b == b'\\')
     {
-        buf.reserve(s.len() + 2);
+        buf.try_reserve(s.len() + 2)?;
         buf.push(b'"');
         buf.extend_from_slice(s.as_bytes());
         buf.push(b'"');
         Ok(())
     } else {
+        // Allow six bytes per escaped control character plus quotes.
+        let needed = s
+            .len()
+            .checked_mul(6)
+            .and_then(|n| n.checked_add(2))
+            .ok_or(CanonicalValueError::Invalid(
+                "canonical string size overflow",
+            ))?;
+        buf.try_reserve(needed)?;
         serde_json::to_writer(buf, s)
             .map_err(|error| CanonicalValueError::Custom(error.to_string()))
     }
@@ -112,10 +140,11 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
     type SerializeTupleStruct = SequenceSerializer<'a>;
     type SerializeTupleVariant = TupleVariantSerializer<'a>;
     type SerializeMap = MapSerializer<'a>;
-    type SerializeStruct = StructSerializer<'a>;
+    type SerializeStruct = MapSerializer<'a>;
     type SerializeStructVariant = StructVariantSerializer<'a>;
 
     fn serialize_bool(self, value: bool) -> Result<(), Self::Error> {
+        self.state.buf.try_reserve(5)?;
         self.state
             .buf
             .extend_from_slice(if value { b"true" } else { b"false" });
@@ -135,6 +164,7 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
     }
 
     fn serialize_i64(self, value: i64) -> Result<(), Self::Error> {
+        self.state.buf.try_reserve(32)?;
         serde_json::to_writer(&mut self.state.buf, &value)
             .map_err(|error| CanonicalValueError::Custom(error.to_string()))
     }
@@ -145,8 +175,8 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
         } else if let Ok(signed) = i64::try_from(value) {
             self.serialize_i64(signed)
         } else {
-            Err(CanonicalValueError::Custom(
-                "JSON number is outside the supported integer range".to_string(),
+            Err(CanonicalValueError::Invalid(
+                "JSON number is outside the supported integer range",
             ))
         }
     }
@@ -164,6 +194,7 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
     }
 
     fn serialize_u64(self, value: u64) -> Result<(), Self::Error> {
+        self.state.buf.try_reserve(32)?;
         serde_json::to_writer(&mut self.state.buf, &value)
             .map_err(|error| CanonicalValueError::Custom(error.to_string()))
     }
@@ -171,8 +202,8 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
     fn serialize_u128(self, value: u128) -> Result<(), Self::Error> {
         u64::try_from(value).map_or_else(
             |_| {
-                Err(CanonicalValueError::Custom(
-                    "JSON number is outside the supported integer range".to_string(),
+                Err(CanonicalValueError::Invalid(
+                    "JSON number is outside the supported integer range",
                 ))
             },
             |unsigned| self.serialize_u64(unsigned),
@@ -190,6 +221,7 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
                 value,
             )));
         }
+        self.state.buf.try_reserve(32)?;
         serde_json::to_writer(&mut self.state.buf, &value)
             .map_err(|error| CanonicalValueError::Custom(error.to_string()))
     }
@@ -204,16 +236,7 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
     }
 
     fn serialize_bytes(self, value: &[u8]) -> Result<(), Self::Error> {
-        self.state.buf.push(b'[');
-        for (i, &byte) in value.iter().enumerate() {
-            if i > 0 {
-                self.state.buf.push(b',');
-            }
-            serde_json::to_writer(&mut self.state.buf, &byte)
-                .map_err(|error| CanonicalValueError::Custom(error.to_string()))?;
-        }
-        self.state.buf.push(b']');
-        Ok(())
+        self.collect_seq(value)
     }
 
     fn serialize_none(self) -> Result<(), Self::Error> {
@@ -225,6 +248,7 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
     }
 
     fn serialize_unit(self) -> Result<(), Self::Error> {
+        self.state.buf.try_reserve(4)?;
         self.state.buf.extend_from_slice(b"null");
         Ok(())
     }
@@ -257,15 +281,20 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
         variant: &'static str,
         value: &T,
     ) -> Result<(), Self::Error> {
+        self.state.enter(1)?;
         self.state.buf.push(b'{');
         write_json_str_vec(&mut self.state.buf, variant)?;
+        self.state.buf.try_reserve(2)?;
         self.state.buf.push(b':');
         value.serialize(CanonicalSerializer { state: self.state })?;
+        self.state.depth -= 1;
+        self.state.buf.try_reserve(1)?;
         self.state.buf.push(b'}');
         Ok(())
     }
 
     fn serialize_seq(self, _len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
+        self.state.enter(1)?;
         self.state.buf.push(b'[');
         Ok(SequenceSerializer {
             state: self.state,
@@ -292,8 +321,10 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
         variant: &'static str,
         _len: usize,
     ) -> Result<Self::SerializeTupleVariant, Self::Error> {
+        self.state.enter(2)?;
         self.state.buf.push(b'{');
         write_json_str_vec(&mut self.state.buf, variant)?;
+        self.state.buf.try_reserve(2)?;
         self.state.buf.extend_from_slice(b":[");
         Ok(TupleVariantSerializer {
             state: self.state,
@@ -302,25 +333,23 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
     }
 
     fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
-        Ok(MapSerializer::new(self.state))
+        MapSerializer::new(self.state)
     }
 
     fn serialize_struct(
         self,
         name: &'static str,
-        len: usize,
+        _len: usize,
     ) -> Result<Self::SerializeStruct, Self::Error> {
-        if name == SERDE_JSON_RAW_VALUE_TOKEN {
-            let inner = serde_json::value::Serializer
-                .serialize_struct(name, len)
-                .map_err(|error| CanonicalValueError::Custom(error.to_string()))?;
-            Ok(StructSerializer::RawValue {
-                state: self.state,
-                inner,
-            })
-        } else {
-            Ok(StructSerializer::Canonical(MapSerializer::new(self.state)))
+        if matches!(
+            name,
+            "$serde_json::private::RawValue" | "$serde_json::private::Number"
+        ) {
+            return Err(CanonicalValueError::Invalid(
+                "reserved serde_json representation",
+            ));
         }
+        MapSerializer::new(self.state)
     }
 
     fn serialize_struct_variant(
@@ -330,11 +359,13 @@ impl<'a> Serializer for CanonicalSerializer<'a> {
         variant: &'static str,
         _len: usize,
     ) -> Result<Self::SerializeStructVariant, Self::Error> {
+        self.state.enter(1)?;
         self.state.buf.push(b'{');
         write_json_str_vec(&mut self.state.buf, variant)?;
+        self.state.buf.try_reserve(2)?;
         self.state.buf.push(b':');
         Ok(StructVariantSerializer {
-            map: MapSerializer::new(self.state),
+            map: MapSerializer::new(self.state)?,
         })
     }
 
@@ -361,6 +392,7 @@ impl SerializeSeq for SequenceSerializer<'_> {
 
     fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
         if !self.first {
+            self.state.buf.try_reserve(1)?;
             self.state.buf.push(b',');
         }
         self.first = false;
@@ -368,6 +400,8 @@ impl SerializeSeq for SequenceSerializer<'_> {
     }
 
     fn end(self) -> Result<(), Self::Error> {
+        self.state.depth -= 1;
+        self.state.buf.try_reserve(1)?;
         self.state.buf.push(b']');
         Ok(())
     }
@@ -410,6 +444,7 @@ impl SerializeTupleVariant for TupleVariantSerializer<'_> {
 
     fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
         if !self.first {
+            self.state.buf.try_reserve(1)?;
             self.state.buf.push(b',');
         }
         self.first = false;
@@ -417,6 +452,8 @@ impl SerializeTupleVariant for TupleVariantSerializer<'_> {
     }
 
     fn end(self) -> Result<(), Self::Error> {
+        self.state.depth -= 2;
+        self.state.buf.try_reserve(2)?;
         self.state.buf.extend_from_slice(b"]}");
         Ok(())
     }
@@ -431,21 +468,23 @@ struct MapSerializer<'a> {
 }
 
 impl<'a> MapSerializer<'a> {
-    fn new(state: &'a mut CanonicalState) -> Self {
+    fn new(state: &'a mut CanonicalState) -> Result<Self, CanonicalValueError> {
+        state.enter(1)?;
         let buf_mark = state.buf.len();
         let entries_mark = state.entries.len();
         let key_mark = state.key_buf.len();
-        Self {
+        Ok(Self {
             state,
             buf_mark,
             entries_mark,
             key_mark,
             next_key: None,
-        }
+        })
     }
 
     fn finish(self) -> Result<&'a mut CanonicalState, CanonicalValueError> {
         let state = self.state;
+        state.depth -= 1;
         let entries_mark = self.entries_mark;
         let key_mark = self.key_mark;
         let buf_mark = self.buf_mark;
@@ -459,40 +498,31 @@ impl<'a> MapSerializer<'a> {
         }
 
         let key_buf = &state.key_buf;
-        if entries.len() > 1
-            && entries
-                .windows(2)
-                .any(|w| w[0].0.as_str(key_buf) > w[1].0.as_str(key_buf))
-        {
-            // Stable sort preserves emission order so last-wins deduplication matches BTreeMap::insert.
-            entries.sort_by(|a, b| a.0.as_str(key_buf).cmp(b.0.as_str(key_buf)));
-        }
-
-        let len = entries.len();
+        // Sort the decoded UTF-8 keys directly, independently of serde_json map features.
+        entries.sort_unstable_by(|a, b| a.0.as_str(key_buf).cmp(b.0.as_str(key_buf)));
         state.tmp.clear();
-        let val_bytes = state.buf.len().saturating_sub(buf_mark);
-        state.tmp.reserve(val_bytes + len * 16 + 2);
+        state.tmp.try_reserve(state.buf.len() - buf_mark + 2)?;
         state.tmp.push(b'{');
-        let mut emitted = false;
-        for i in 0..len {
-            let key = entries[i].0.as_str(key_buf);
-            if i + 1 < len && key == entries[i + 1].0.as_str(key_buf) {
-                continue;
+        let mut previous = None;
+        for (key_ref, range) in entries {
+            let key = key_ref.as_str(key_buf);
+            if previous == Some(key) {
+                return Err(CanonicalValueError::Invalid("duplicate canonical JSON key"));
             }
-            if emitted {
+            state.tmp.try_reserve(1)?;
+            if previous.is_some() {
                 state.tmp.push(b',');
             }
-            emitted = true;
+            previous = Some(key);
             write_json_str_vec(&mut state.tmp, key)?;
+            state.tmp.try_reserve(range.len() + 1)?;
             state.tmp.push(b':');
-            let range = &entries[i].1;
-            state
-                .tmp
-                .extend_from_slice(&state.buf[range.start..range.end]);
+            state.tmp.extend_from_slice(&state.buf[range.clone()]);
         }
+        state.tmp.try_reserve(1)?;
         state.tmp.push(b'}');
-
         state.buf.truncate(buf_mark);
+        state.buf.try_reserve(state.tmp.len())?;
         state.buf.extend_from_slice(&state.tmp);
 
         state.entries.truncate(entries_mark);
@@ -501,52 +531,16 @@ impl<'a> MapSerializer<'a> {
     }
 }
 
-type SerdeJsonStructSerializer = <serde_json::value::Serializer as Serializer>::SerializeStruct;
-
-enum StructSerializer<'a> {
-    Canonical(MapSerializer<'a>),
-    RawValue {
-        state: &'a mut CanonicalState,
-        inner: SerdeJsonStructSerializer,
-    },
-}
-
-impl SerializeStruct for StructSerializer<'_> {
-    type Ok = ();
-    type Error = CanonicalValueError;
-
-    fn serialize_field<T: ?Sized + Serialize>(
-        &mut self,
-        key: &'static str,
-        value: &T,
-    ) -> Result<(), Self::Error> {
-        match self {
-            Self::Canonical(serializer) => serializer.serialize_field(key, value),
-            Self::RawValue { inner, .. } => inner
-                .serialize_field(key, value)
-                .map_err(|error| CanonicalValueError::Custom(error.to_string())),
-        }
-    }
-
-    fn end(self) -> Result<(), Self::Error> {
-        match self {
-            Self::Canonical(serializer) => SerializeStruct::end(serializer),
-            Self::RawValue { state, inner } => {
-                let mut val = SerializeStruct::end(inner)
-                    .map_err(|error| CanonicalValueError::Custom(error.to_string()))?;
-                val.sort_all_objects();
-                serde_json::to_writer(&mut state.buf, &val)
-                    .map_err(|error| CanonicalValueError::Custom(error.to_string()))
-            }
-        }
-    }
-}
-
 impl SerializeMap for MapSerializer<'_> {
     type Ok = ();
     type Error = CanonicalValueError;
 
     fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Result<(), Self::Error> {
+        if self.next_key.is_some() {
+            return Err(CanonicalValueError::Custom(
+                "serialize_key called twice without a value".into(),
+            ));
+        }
         let key_ref = key.serialize(MapKeySerializer {
             key_buf: &mut self.state.key_buf,
         })?;
@@ -563,6 +557,7 @@ impl SerializeMap for MapSerializer<'_> {
         let val_start = self.state.buf.len();
         value.serialize(CanonicalSerializer { state: self.state })?;
         let val_end = self.state.buf.len();
+        self.state.entries.try_reserve(1)?;
         self.state.entries.push((key, val_start..val_end));
         Ok(())
     }
@@ -590,6 +585,7 @@ impl SerializeStruct for MapSerializer<'_> {
         let val_start = self.state.buf.len();
         value.serialize(CanonicalSerializer { state: self.state })?;
         let val_end = self.state.buf.len();
+        self.state.entries.try_reserve(1)?;
         self.state
             .entries
             .push((KeyRef::Static(key), val_start..val_end));
@@ -620,6 +616,8 @@ impl SerializeStructVariant for StructVariantSerializer<'_> {
 
     fn end(self) -> Result<(), Self::Error> {
         let state = self.map.finish()?;
+        state.depth -= 1;
+        state.buf.try_reserve(1)?;
         state.buf.push(b'}');
         Ok(())
     }
@@ -635,6 +633,7 @@ impl MapKeySerializer<'_> {
         value: &T,
     ) -> Result<KeyRef, CanonicalValueError> {
         let start = self.key_buf.len();
+        self.key_buf.try_reserve(40)?;
         write!(self.key_buf, "{value}")
             .map_err(|error| CanonicalValueError::Custom(error.to_string()))?;
         let end = self.key_buf.len();
@@ -699,7 +698,7 @@ impl Serializer for MapKeySerializer<'_> {
 
     fn serialize_f32(self, value: f32) -> Result<Self::Ok, Self::Error> {
         if value.is_finite() {
-            self.write_display(&value)
+            Err(key_must_be_string())
         } else {
             Err(CanonicalValueError::NonFinite(NonFiniteKind::classify(
                 f64::from(value),
@@ -709,7 +708,7 @@ impl Serializer for MapKeySerializer<'_> {
 
     fn serialize_f64(self, value: f64) -> Result<Self::Ok, Self::Error> {
         if value.is_finite() {
-            self.write_display(&value)
+            Err(key_must_be_string())
         } else {
             Err(CanonicalValueError::NonFinite(NonFiniteKind::classify(
                 value,
@@ -719,6 +718,7 @@ impl Serializer for MapKeySerializer<'_> {
 
     fn serialize_char(self, value: char) -> Result<Self::Ok, Self::Error> {
         let start = self.key_buf.len();
+        self.key_buf.try_reserve(value.len_utf8())?;
         self.key_buf.push(value);
         let end = self.key_buf.len();
         Ok(KeyRef::Arena(start..end))
@@ -726,6 +726,7 @@ impl Serializer for MapKeySerializer<'_> {
 
     fn serialize_str(self, value: &str) -> Result<Self::Ok, Self::Error> {
         let start = self.key_buf.len();
+        self.key_buf.try_reserve(value.len())?;
         self.key_buf.push_str(value);
         let end = self.key_buf.len();
         Ok(KeyRef::Arena(start..end))
@@ -839,5 +840,5 @@ impl Serializer for MapKeySerializer<'_> {
 }
 
 fn key_must_be_string() -> CanonicalValueError {
-    CanonicalValueError::Custom("JSON object key must serialize as a string".to_string())
+    CanonicalValueError::Invalid("unsupported canonical JSON object key")
 }

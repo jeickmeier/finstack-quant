@@ -959,6 +959,7 @@ mod tests {
             cds_valuation_convention: None,
         };
         let recipe = HazardCalibrationRecipe::new(
+            finstack_quant_core::market_data::term_structures::HazardCalibrationOrigin::Benchmark,
             serde_json::to_value(params).expect("params json"),
             inputs.clone(),
             inputs,

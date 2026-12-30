@@ -780,10 +780,9 @@ fn failed_result(
     decision_items: &[DecisionItem],
     current_weights: IndexMap<PositionId, f64>,
     status: OptimizationStatus,
-    config: &FinstackConfig,
 ) -> PortfolioOptimizationResult {
     PortfolioOptimizationResult {
-        meta: finstack_quant_core::config::results_meta(config),
+        meta: finstack_quant_core::config::results_meta(),
         schema_version: SchemaVersion::CURRENT,
         status,
         objective_value: f64::NAN,
@@ -1178,7 +1177,6 @@ fn reconstruct_result(
     denominators: OptimizationDenominators,
     rows: &LpRows,
     model: &AssembledModel,
-    config: &FinstackConfig,
 ) -> Result<PortfolioOptimizationResult> {
     let AssembledModel { solution, w_vars } = model;
     let solution = solution.as_ref();
@@ -1248,7 +1246,6 @@ fn reconstruct_result(
                 decision_items,
                 current_weights,
                 OptimizationStatus::Error { message },
-                config,
             ));
         }
     };
@@ -1282,7 +1279,6 @@ fn reconstruct_result(
                 decision_items,
                 current_weights,
                 OptimizationStatus::Error { message },
-                config,
             ));
         }
     };
@@ -1298,7 +1294,7 @@ fn reconstruct_result(
         binding_constraint_names(&mut constraint_slacks, &constraint_tolerances);
 
     Ok(PortfolioOptimizationResult {
-        meta: finstack_quant_core::config::results_meta(config),
+        meta: finstack_quant_core::config::results_meta(),
         schema_version: SchemaVersion::CURRENT,
         status: OptimizationStatus::Optimal,
         objective_value,
@@ -1325,8 +1321,7 @@ fn reconstruct_result(
 ///   optimize.
 /// * `market` - Market snapshot used to price the per-position metrics the
 ///   objective and constraints reference.
-/// * `config` - Library configuration forwarded to pricing and stamped on
-///   the result metadata.
+/// * `config` - Library configuration forwarded to pricing.
 ///
 /// # Errors
 ///
@@ -1533,7 +1528,6 @@ pub fn optimize(
                 &decision_items,
                 current_weights,
                 status,
-                config,
             ));
         }
     };
@@ -1545,7 +1539,6 @@ pub fn optimize(
         denominators,
         &rows,
         &model,
-        config,
     )
 }
 

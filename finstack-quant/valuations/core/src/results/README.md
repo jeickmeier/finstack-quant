@@ -17,7 +17,7 @@ an optional explanation trace.
 | `value` | `Money` | PV in the instrument's native currency. Never present in `measures` |
 | `measures` | `IndexMap<MetricId, f64>` | Requested metrics, in request order. Units follow the `MetricId` contract |
 | `details` | `Option<ValuationDetails>` | Model-specific detail for FX, credit derivatives, composite instruments, structured-credit stochastic runs, and Monte Carlo valuations |
-| `meta` | `ResultsMeta` | Re-exported from `finstack_quant_core::config`: numeric mode, rounding context, FX policy, timing |
+| `meta` | `ResultsMeta` | Re-exported from `finstack_quant_core::config`: numeric profile, version and optional execution facts |
 | `explanation` | `Option<ExplanationTrace>` | Step trace, enabled via `ExplainOpts` |
 
 `ValuationRow` ([`dataframe.rs`](dataframe.rs)) is the flat export row:
@@ -55,8 +55,8 @@ Constructors and builders:
 
 | Method | Use |
 |--------|-----|
-| `stamped(instrument_id, as_of, value)` | Default config metadata |
-| `stamped_with_meta(...)` | Stamp from an explicit config: build `ResultsMeta` once per batch with `finstack_quant_core::config::results_meta(&config)` to avoid re-deriving config per instrument |
+| `stamped(instrument_id, as_of, value)` | Compiled non-monetary profile and version |
+| `stamped_with_meta(...)` | Use `finstack_quant_core::config::results_meta()` and record only the execution facts known to the producer |
 | `with_measures`, `with_details`, `with_explanation` | Attach payloads |
 
 `with_measures` and `set_measure` reject non-finite numbers before publication.

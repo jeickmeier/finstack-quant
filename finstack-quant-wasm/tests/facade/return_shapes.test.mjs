@@ -204,7 +204,7 @@ test('prose-returning exports are named Text', () => {
 test('numeric vector exports declare Float64Array', () => {
   for (const key of [
     'correlationBounds',
-    'CorrelatedBernoulli#jointProbabilities',
+    'CorrelatedBernoulli#getJoint',
     'SabrSmile#generateSmile',
     'imProfileTimes',
   ])

@@ -288,7 +288,11 @@ impl CmsSwap {
 
     /// Validate CMS and funding leg schedule vectors.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        finstack_quant_core::validation::validate_money_gt(self.notional, 0.0, "CmsSwap notional")?;
+        finstack_quant_core::validation::validate_money_gt(
+            self.notional,
+            0.into(),
+            "CmsSwap notional",
+        )?;
         crate::cms_common::cms_tenor_months(self.cms_tenor, "CmsSwap cms_tenor")?;
         if self.fixing_dates.len() != self.payment_dates.len()
             || self.fixing_dates.len() != self.accrual_fractions.len()
@@ -847,7 +851,14 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
         let mut projected_fixings = Vec::new();
         if let Some(fixing_id) = &self.cms_fixing_index_id {
             for &fixing_date in &self.fixing_dates {
-                if fixing_date > as_of {
+                if fixing_date > as_of
+                    && !crate::cms_common::cms_fixing_published(
+                        market,
+                        as_of,
+                        fixing_date,
+                        Some(fixing_id),
+                    )
+                {
                     projected_fixings.push(finstack_quant_cashflows::fixings::ProjectedFixing {
                         series_id: finstack_quant_core::market_data::fixings::fixing_series_id(
                             fixing_id.as_str(),

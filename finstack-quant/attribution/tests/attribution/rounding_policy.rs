@@ -19,15 +19,13 @@ fn parallel_stamps_configured_rounding_context() {
     let market_t1 = forward_market(as_of_t1, 1.15);
 
     let mut config = FinstackConfig::default();
-    config
-        .rounding
-        .output_scale
-        .set_scale(Currency::USD, 4)
+    config = config
+        .with_output_scale(Currency::USD, 4)
         .expect("valid decimal scale");
-    config
-        .rounding
-        .ingest_scale
-        .set_scale(Currency::USD, 4)
+    config = config
+        .with_rounding_mode(Some(finstack_quant_core::config::RoundingMode::Bankers))
+        .unwrap()
+        .with_ingest_scale(Currency::USD, 4)
         .expect("valid decimal scale");
 
     let attribution = attribute_pnl(
@@ -49,7 +47,7 @@ fn parallel_stamps_configured_rounding_context() {
     assert!((attribution.total_pnl.amount() - 50_000.0).abs() < 1e-6);
     let rounding = attribution.meta.rounding;
     assert_eq!(
-        rounding.output_scale(Currency::USD),
+        rounding.get_output_scale(Currency::USD),
         4,
         "Output scale for USD should reflect configured rounding"
     );
@@ -61,7 +59,7 @@ fn parallel_stamps_configured_rounding_context() {
 }
 
 #[test]
-fn explain_uses_stamped_rounding_context() {
+fn explain_includes_nonzero_components() {
     // Build attribution with explicit rounding context and ensure explain() runs without
     // falling back to default rounding.
     let as_of_t0 = date!(2025 - 01 - 01);
@@ -92,9 +90,7 @@ fn explain_uses_stamped_rounding_context() {
     );
 }
 
-/// Quant review minor (tests-10): the rounding-context stamp is a workspace
-/// invariant for ALL result envelopes, so pin it for every method, not just
-/// Parallel.
+/// Attribution retains request settings separately from producer metadata.
 #[test]
 fn all_methods_stamp_configured_rounding_context() {
     use finstack_quant_attribution::{
@@ -109,22 +105,20 @@ fn all_methods_stamp_configured_rounding_context() {
     let closing = forward_market(as_of_t1, 1.15);
 
     let mut config = FinstackConfig::default();
-    config
-        .rounding
-        .output_scale
-        .set_scale(Currency::USD, 4)
+    config = config
+        .with_output_scale(Currency::USD, 4)
         .expect("valid decimal scale");
-    config
-        .rounding
-        .ingest_scale
-        .set_scale(Currency::USD, 4)
+    config = config
+        .with_rounding_mode(Some(finstack_quant_core::config::RoundingMode::Bankers))
+        .unwrap()
+        .with_ingest_scale(Currency::USD, 4)
         .expect("valid decimal scale");
 
     let assert_stamp = |attr: &PnlAttribution, method: &str| {
         // EUR 1m purchased forward, spot moves 1.10 to 1.15 at zero rates.
         assert!((attr.total_pnl.amount() - 50_000.0).abs() < 1e-6);
         assert_eq!(
-            attr.meta.rounding.output_scale(Currency::USD),
+            attr.meta.rounding.get_output_scale(Currency::USD),
             4,
             "{method}: output scale must reflect the configured rounding"
         );
@@ -176,4 +170,26 @@ fn all_methods_stamp_configured_rounding_context() {
         metrics_based.meta.rounding, default_rounding,
         "metrics-based must stamp the default rounding context"
     );
+}
+
+#[test]
+fn subcent_cash_retains_its_percentage_at_both_display_scales() {
+    for scale in [2, 3] {
+        let config = FinstackConfig::default()
+            .with_output_scale(Currency::USD, scale)
+            .unwrap();
+        let mut attr = PnlAttribution::new(
+            Money::from_decimal_str("0.004", Currency::USD).unwrap(),
+            "SMALL",
+            date!(2025 - 01 - 01),
+            date!(2025 - 01 - 02),
+            AttributionMethod::Parallel,
+        );
+        attr.meta.rounding = finstack_quant_core::config::RoundingContext::from(&config);
+        attr.carry = Money::from_decimal_str("0.001", Currency::USD).unwrap();
+        attr.compute_residual().unwrap();
+        assert_eq!(attr.pct_of_total(0.001), Some(25.0));
+        assert_eq!(attr.meta.residual_pct, Some(75.0));
+        assert!(attr.explain(false).contains("25.0%"));
+    }
 }

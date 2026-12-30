@@ -582,12 +582,13 @@ impl MarketContext {
         rebuilt.index_credit_curve = self.get_hazard(rebuilt.index_credit_curve.id().as_str())?;
         rebuilt.base_correlation_curve =
             self.get_base_correlation(rebuilt.base_correlation_curve.id().as_str())?;
-        if let Some(issuer_curves) = rebuilt.issuer_credit_curves.as_mut() {
-            for curve in issuer_curves.values_mut() {
-                *curve = self.get_hazard(curve.id().as_str())?;
+        if let crate::market_data::term_structures::Composition::Named(members) =
+            &mut rebuilt.composition
+        {
+            for member in members.values_mut() {
+                member.curve = self.get_hazard(member.curve.id().as_str())?;
             }
         }
-
         Ok(rebuilt)
     }
 
@@ -674,9 +675,8 @@ impl MarketContext {
                     .iter()
                     .any(|binding| binding.curve_id.as_str() == id_str)
                 || data
-                    .issuer_credit_curves
-                    .as_ref()
-                    .is_some_and(|curves| curves.values().any(|c| c.id().as_str() == id_str))
+                    .members()
+                    .is_some_and(|curves| curves.values().any(|m| m.curve.id().as_str() == id_str))
         })
     }
 }

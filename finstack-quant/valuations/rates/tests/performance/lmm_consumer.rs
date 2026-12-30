@@ -128,7 +128,7 @@ fn fixture(two_exercises: bool, seed: u64) -> Fixture {
     let (grid, indices) =
         build_exercise_aligned_grid(&exercises, &params, 4).expect("canonical grid");
     for (&exercise, &index) in exercises.iter().zip(&indices) {
-        assert_eq!(exercise.to_bits(), grid.time(index).to_bits());
+        assert_eq!(exercise.to_bits(), grid.get_time(index).unwrap().to_bits());
     }
     let swap = LmmBermudanSwap {
         strike: 0.03,
@@ -192,7 +192,7 @@ fn check_case(reference: &Reference) -> Value {
 
         // Production records each visited state through the stopping date.
         // With positive, undisplaced forwards all states must stay positive.
-        assert_eq!(path.times, f.grid.times()[..=last.step]);
+        assert_eq!(path.times, f.grid.get_times()[..=last.step]);
         assert!(
             path.states
                 .iter()
@@ -375,8 +375,8 @@ fn check_case(reference: &Reference) -> Value {
         "seed":reference.seed,
         "config":f.config,
         "params":f.params,
-        "actual_steps":f.grid.num_steps(),
-        "grid_bits":f.grid.times().iter().map(|t| t.to_bits()).collect::<Vec<_>>(),
+        "actual_steps":f.grid.get_num_steps(),
+        "grid_bits":f.grid.get_times().iter().map(|t| t.to_bits()).collect::<Vec<_>>(),
         "exercise_times":f.exercises,
         "exercise_indices":f.indices,
         "max_path_pv_difference":maximum_path_difference,

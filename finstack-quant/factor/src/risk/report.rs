@@ -546,7 +546,11 @@ mod tests {
             ]
         );
         let table = stress.to_scenario_table()?;
-        let names: Vec<_> = table.columns.iter().map(|c| c.name.as_str()).collect();
+        let names: Vec<_> = table
+            .get_columns()
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
         assert_eq!(
             names,
             [

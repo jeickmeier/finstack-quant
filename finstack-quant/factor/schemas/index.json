@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_inputs.schema.json",
-      "bytes": 8092,
+      "bytes": 8346,
       "kind": "component",
       "path": "schemas/factor_model/1/credit_calibration_inputs.schema.json",
       "summary": "Observed spread panel feeding credit factor calibration.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_factor_model.schema.json",
-      "bytes": 119388,
+      "bytes": 119757,
       "kind": "input",
       "path": "schemas/factor_model/1/credit_factor_model.schema.json",
       "summary": "Calibrated credit factor hierarchy, loadable as pricing input.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/factor_model_config.schema.json",
-      "bytes": 65322,
+      "bytes": 65459,
       "kind": "input",
       "path": "schemas/factor_model/1/factor_model_config.schema.json",
       "summary": "Factor definitions, matchers and covariance settings.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/levels_at_date.schema.json",
-      "bytes": 7527,
+      "bytes": 7781,
       "kind": "component",
       "path": "schemas/factor_model/1/levels_at_date.schema.json",
       "summary": "Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/period_decomposition.schema.json",
-      "bytes": 6550,
+      "bytes": 6804,
       "kind": "output",
       "path": "schemas/factor_model/1/period_decomposition.schema.json",
       "summary": "Difference between two `LevelsAtDate` snapshots.",

@@ -439,7 +439,7 @@ impl Hw1fLsmcPricer {
                 }
                 if let Some(leg) = trace {
                     let step = event_step_indices[event];
-                    let time = grid.time(step);
+                    let time = grid.get_time(step)?;
                     leg.write(bank, |path| {
                         path.event(
                             if exercise { "call" } else { "continue" },

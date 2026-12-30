@@ -1,8 +1,8 @@
 # CORE-MARKET-21: Typed hierarchy selection and ordered scenario overlap
 
 - Decision status: **Accepted — complete hierarchy identity/selection/overlap package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted typed associations, strict selection, stable ordering and state/host reconciliation are unimplemented.
-- Validation status: **Source evidence and independent resolver, consumer and state/host reviews inspected; 25 standalone selector/state/80-digit Decimal/JavaScript-order cases executed 2026-11-08; production qualification pending.** Existing tests were inspected or located, not executed. Selection examples do not certify stress calibration, pricing, risk or complete scenario-execution atomicity.
+- Implementation status: **Observed** (2026-12-30). [Typed hierarchy selection preserves placement order and deepest matches](../../../../finstack-quant/core/src/market_data/hierarchy/resolution.rs).
+- Validation status: November audit — **Source evidence and independent resolver, consumer and state/host reviews inspected; 25 standalone selector/state/80-digit Decimal/JavaScript-order cases executed 2026-11-08.** Existing tests were inspected or located, not executed. Selection examples do not certify stress calibration, pricing, risk or complete scenario-execution atomicity.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -52,9 +52,7 @@ quantities, coordinates and aggregation; selection alone does not qualify them.
 ## Accepted decision: typed selection and explicit ordered overlap
 
 The complete package was accepted on **2026-11-08** following independent
-resolver, financial-consumer and state/host reviews. Runtime/caller/host
-reconciliation and independent financial qualification remain pending;
-acceptance does not certify the observed implementation.
+resolver, financial-consumer and state/host reviews.
 
 1. **Reuse exact typed source identity.** Replace bare CurveId associations with
    accepted20's canonical core target: exact namespace/family/subkind and
@@ -293,7 +291,7 @@ results or certify a financial stress calibration.
 ## Evidence and alternatives
 
 Owners: [tree/validation](../../../../finstack-quant/core/src/market_data/hierarchy/mod.rs),
-[builder](../../../../finstack-quant/core/src/market_data/hierarchy/builder.rs),
+[builder](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/market_data/hierarchy/builder.rs),
 [resolver](../../../../finstack-quant/core/src/market_data/hierarchy/resolution.rs),
 [scenario expansion](../../../../finstack-quant/scenarios/src/engine/hierarchy.rs),
 [scenario validation/composition](../../../../finstack-quant/scenarios/src/spec/scenario.rs),
@@ -322,7 +320,4 @@ ordered authored actions, without adding policy toggles for those alternatives.
 Scenario timing and issuer-factor methodologies retain their separate owners;
 accepted22 owns the market-difference methodology.
 
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification remain pending and are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).
+[Scenario dispatch and rollback](../FOLLOW_UPS.md#scenarios) are owned by the scenarios crate.

@@ -311,8 +311,7 @@ fn calibrated_seven_percent_knot_is_addressable_at_700bp() {
             .unwrap(),
     );
     let index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.4)
+        .homogeneous(125, 0.4)
         .index_credit_curve(Arc::clone(&hazard))
         .base_correlation_curve(Arc::clone(&quotes))
         .build()

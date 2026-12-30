@@ -770,12 +770,8 @@
       "symmetricEigen",
       "thirdFriday",
       "thirdWednesday",
-      "toleranceConfigNew",
       "variance"
     ]
-  },
-  "core.toleranceConfigNew": {
-    "kind": "function"
   },
   "core.ratingLevelTryNew": {
     "kind": "function"
@@ -1089,9 +1085,10 @@
       "extensionKeys",
       "free",
       "getExtension",
-      "ingestScale",
+      "getIngestScale",
+      "getOutputScale",
+      "getRoundingMode",
       "ingestScaleOverrides",
-      "outputScale",
       "outputScaleOverrides",
       "patchExtension",
       "removeExtension",
@@ -1101,7 +1098,7 @@
       "withOutputScale",
       "withRoundingMode"
     ],
-    "getters": ["roundingMode", "tolerances"]
+    "getters": []
   },
   "core.RatingScaleRegistry": {
     "kind": "class",
@@ -1421,7 +1418,7 @@
     "kind": "class",
     "constructor": true,
     "statics": ["fromDates", "fromJson"],
-    "methods": ["cpi", "free", "inflationRate", "toJson"],
+    "methods": ["cpi", "free", "getSeries", "inflationRate", "toJson"],
     "getters": [
       "baseCpi",
       "baseDate",
@@ -1573,6 +1570,7 @@
       "getExpectedRelease",
       "getExpectedReleases",
       "getObservation",
+      "getSeries",
       "qualifiedMonthlyObservation",
       "toJson",
       "withExpectedReleases"
@@ -1609,6 +1607,7 @@
       "getVolIndexCurve",
       "insert",
       "insertCreditIndex",
+      "insertCreditIndexState",
       "insertDiscountWithProjection",
       "insertFixing",
       "insertFx",
@@ -3912,7 +3911,7 @@
       "PortfolioLossResult",
       "RecoveryModel",
       "RecoverySpec",
-      "choleskyCorrelation",
+      "choleskyPsd",
       "correlationBounds",
       "creditExposure",
       "creditExposureOneFactor",
@@ -3985,13 +3984,20 @@
     "constructor": true,
     "statics": [],
     "methods": [
-      "conditionalP1GivenX2",
-      "conditionalP2GivenX1",
       "free",
-      "jointProbabilities",
-      "sampleFromUniform"
+      "getCorrelation",
+      "getJoint",
+      "getP00",
+      "getP01",
+      "getP1",
+      "getP10",
+      "getP11",
+      "getP1GivenX2",
+      "getP2",
+      "getP2GivenX1",
+      "sample"
     ],
-    "getters": ["correlation", "jointP00", "jointP01", "jointP10", "jointP11", "p1", "p2"]
+    "getters": []
   },
   "models.correlation.LatentFactorSpec": {
     "kind": "class",
@@ -4037,7 +4043,7 @@
   "models.correlation.nearestCorrelation": {
     "kind": "function"
   },
-  "models.correlation.choleskyCorrelation": {
+  "models.correlation.choleskyPsd": {
     "kind": "function"
   },
   "models.correlation.maxPortfolioLossPaths": {
@@ -7569,6 +7575,7 @@
       "id",
       "indexationMethod",
       "inflationIndexId",
+      "inflationSeries",
       "instrumentPricingOverrides",
       "issueDate",
       "lag",
@@ -7600,6 +7607,7 @@
       "id",
       "indexationMethod",
       "inflationIndexId",
+      "inflationSeries",
       "instrumentPricingOverrides",
       "issueDate",
       "lag",
@@ -9241,6 +9249,7 @@
       "fixedRate",
       "id",
       "inflationIndexId",
+      "inflationSeries",
       "instrumentPricingOverrides",
       "interpolation",
       "lag",
@@ -9268,6 +9277,7 @@
       "free",
       "id",
       "inflationIndexId",
+      "inflationSeries",
       "instrumentPricingOverrides",
       "interpolation",
       "lag",
@@ -9298,6 +9308,7 @@
       "frequency",
       "id",
       "inflationIndexId",
+      "inflationSeries",
       "instrumentPricingOverrides",
       "interpolation",
       "lag",
@@ -9326,6 +9337,7 @@
       "frequency",
       "id",
       "inflationIndexId",
+      "inflationSeries",
       "instrumentPricingOverrides",
       "interpolation",
       "lag",
@@ -9354,6 +9366,7 @@
       "frequency",
       "id",
       "inflationIndexId",
+      "inflationSeries",
       "instrumentPricingOverrides",
       "interpolation",
       "lag",
@@ -9384,6 +9397,7 @@
       "frequency",
       "id",
       "inflationIndexId",
+      "inflationSeries",
       "instrumentPricingOverrides",
       "interpolation",
       "lag",

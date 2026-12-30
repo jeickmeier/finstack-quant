@@ -1,8 +1,8 @@
 # CORE-MARKET-15: Explicit FX delta-quote identity and checked wing interpretation
 
 - Decision status: **Accepted — complete FX quote-profile/source package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths below; the accepted identity, shared arithmetic and forward-qualified adapters are unimplemented.
-- Validation status: **Primary/source evidence and independent quote/numerical, model/forward and consumer/host reviews inspected; standalone rational/high-precision/normal-transform examples executed 2026-11-08; production qualification pending.** Existing tests were inspected or located, not executed. Examples do not certify production smiles, broker conversion, risk or arbitrage freedom.
+- Implementation status: **Reviewed 2026-12-30**. Wing checks use the EUR/USD delivery forward and explicit quote conventions to verify reconstructed strikes. [Implementation and checks](../../../../finstack-quant/models/tests/models/fx_delta_vol_tests.rs).
+- Validation status at the November audit: **Primary/source evidence and independent quote/numerical, model/forward and consumer/host reviews inspected; standalone rational/high-precision/normal-transform examples executed 2026-11-08.** Existing tests were inspected or located, not executed. Examples do not certify production smiles, broker conversion, risk or arbitrage freedom.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -44,8 +44,7 @@ input; no zero/one sentinel, flat-rate default or unrelated numeric tenor suppli
 ## Accepted decision: one explicit FX quote profile and qualified forward inputs
 
 Accepted on **2026-11-08** after independent quote/numerical, model/forward
-and consumer/host reviews. Runtime/caller/host reconciliation and independent
-financial qualification remain pending.
+and consumer/host reviews.
 
 1. **Retain one deliberately fixed supported quote profile.** Require a closed
    explicit `quote_profile` declaration, `forward_dns_smile`, meaning unshifted
@@ -280,12 +279,12 @@ inverse round trips and same-kernel pillar checks do not establish those results
 
 ## Evidence and alternatives
 
-Inspected [core FX quote source](../../../../finstack-quant/core/src/market_data/surfaces/fx_delta_vol_surface.rs),
+Inspected [core FX quote source](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/market_data/surfaces/fx_delta_vol_surface.rs),
 [model builder/evaluator](../../../../finstack-quant/models/src/volatility/fx.rs),
 [VolSource dispatch](../../../../finstack-quant/models/src/volatility/source.rs),
 [active source resolution](../../../../finstack-quant/valuations/core/src/market/volatility.rs),
 [shared volatility request](../../../../finstack-quant/valuations/core/src/instruments/pricing/volatility.rs),
-[FX pricing adapter](../../../../finstack-quant/valuations/fx/src/shared.rs),
+[FX pricing adapter](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/valuations/fx/src/shared.rs),
 [product delta conventions](../../../../finstack-quant/valuations/fx/src/fx_option/types.rs)
 and [CurrencyPair](../../../../finstack-quant/core/src/money/fx/types.rs).
 Existing constructor, FX smile, conversion, model and host tests were inspected
@@ -302,8 +301,3 @@ boundaries are this record's architectural choices, not publisher requirements.
 Additional broker profiles, premium-adjusted inversion, market-strangle solves,
 pair conversion and smile dynamics retain explicit financial owners rather
 than becoming unchecked modes or fallbacks for this fixed source.
-
-## Follow-up tracking
-
-Runtime reconciliation and independent qualification remain pending and are
-tracked in the [core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

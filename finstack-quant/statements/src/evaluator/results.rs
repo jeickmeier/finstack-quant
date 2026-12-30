@@ -374,6 +374,7 @@ pub struct RunProvenance {
     /// a market.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_optional")]
     pub valuation_date: Option<Date>,
     /// Canonical snapshot hash of the market held for an explicitly priced run.
     /// Absent if the supplied provider cannot furnish a coherent capture.

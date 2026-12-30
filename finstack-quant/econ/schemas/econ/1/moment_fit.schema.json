@@ -111,11 +111,11 @@
   "examples": [
     {
       "coefficients": [
-        3.0
+        2.9999999999990012
       ],
       "covariance": [
         [
-          1.55555555556
+          1.5555555555555556
         ]
       ],
       "iterations": 4,
@@ -125,18 +125,18 @@
         ]
       ],
       "means": [
-        9.98756632953e-13
+        9.987566329527908e-13
       ],
       "moment_covariance": [
         [
-          4.66666666667
+          4.666666666666667
         ]
       ],
       "moments": [
         "mean"
       ],
       "nobs": 3,
-      "objective": 9.97514811867e-25,
+      "objective": 9.975148118671957e-25,
       "parameters": [
         "location"
       ],
@@ -144,14 +144,14 @@
       "simulation_multiplier": 1.0,
       "simulation_ratio": null,
       "std_errors": [
-        1.24721912892
+        1.247219128924647
       ],
       "test": null,
       "transform_jacobian": [
         1.0
       ],
       "unconstrained": [
-        3.0
+        2.9999999999990012
       ],
       "updates": [
         {

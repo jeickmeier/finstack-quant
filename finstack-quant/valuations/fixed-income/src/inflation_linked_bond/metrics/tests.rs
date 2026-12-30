@@ -18,6 +18,7 @@ fn market(as_of: finstack_quant_core::dates::Date) -> MarketContext {
         .build()
         .expect("discount curve");
     let inflation = InflationCurve::builder("US-CPI")
+        .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
@@ -87,10 +88,8 @@ fn inflation_convexity_is_raw_dollar_second_derivative() {
     );
 }
 
-/// W-28(a): a near-zero base PV is handled via a tolerance, not an exact
-/// `== 0.0` compare. A bond whose PV is a tiny non-zero value still returns 0.0.
 #[test]
-fn inflation_convexity_near_zero_base_pv_uses_tolerance() {
+fn inflation_convexity_scales_with_tiny_notional() {
     let as_of = date!(2024 - 01 - 15);
     let mut bond = sample_bond();
     // Force a tiny non-zero base PV via a tiny notional.
@@ -98,12 +97,6 @@ fn inflation_convexity_near_zero_base_pv_uses_tolerance() {
         .expect("valid money fixture");
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default();
     let market = market(as_of);
-
-    let base_pv = bond.value(&market, as_of).expect("base pv").amount();
-    assert!(
-        base_pv.abs() < finstack_quant_core::math::ZERO_TOLERANCE && base_pv.abs() > 0.0,
-        "test precondition: base PV {base_pv} is tiny but non-zero"
-    );
 
     let result = bond
         .price_with_metrics(
@@ -118,8 +111,7 @@ fn inflation_convexity_near_zero_base_pv_uses_tolerance() {
         .get("inflation_convexity")
         .expect("inflation_convexity measure");
 
-    assert_eq!(
-        reported, 0.0,
-        "near-zero base PV must be caught by the tolerance guard"
-    );
+    // Same independently discounted TIPS as above, at 1e-18 of the face.
+    // The absolute budget is 1 ppm of the independently scaled curvature.
+    assert!((reported - 7.715_233_075_432_48e-11).abs() < 7.72e-17);
 }

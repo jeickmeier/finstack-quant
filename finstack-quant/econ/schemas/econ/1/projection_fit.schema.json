@@ -229,19 +229,19 @@
   "examples": [
     {
       "band_unavailable": null,
-      "critical_value": 1.68295021449,
+      "critical_value": 1.6829502144857216,
       "instrumented": false,
       "responses": [
         {
           "ar_p_value": null,
           "bandwidth": 1,
           "dates": 11,
-          "effect": -0.486011867638,
+          "effect": -0.4860118676384115,
           "first_stage_wald": null,
           "horizon": 0,
           "pointwise": {
-            "lower": -1.05126336198,
-            "upper": 0.0792396267075
+            "lower": -1.0512633619842988,
+            "upper": 0.07923962670747592
           },
           "rows": [
             1,
@@ -257,23 +257,23 @@
             11
           ],
           "simultaneous": {
-            "lower": -0.971372890163,
-            "upper": -0.000650845113793
+            "lower": -0.9713728901630297,
+            "upper": -0.0006508451137932081
           },
           "state": null,
-          "std_error": 0.288398918962,
+          "std_error": 0.2883989189620417,
           "unavailable": null
         },
         {
           "ar_p_value": null,
           "bandwidth": 1,
           "dates": 10,
-          "effect": -0.00356746472174,
+          "effect": -0.0035674647217376447,
           "first_stage_wald": null,
           "horizon": 1,
           "pointwise": {
-            "lower": -0.825881797103,
-            "upper": 0.81874686766
+            "lower": -0.8258817971033574,
+            "upper": 0.8187468676598821
           },
           "rows": [
             1,
@@ -288,11 +288,11 @@
             10
           ],
           "simultaneous": {
-            "lower": -0.709659052614,
-            "upper": 0.702524123171
+            "lower": -0.709659052614407,
+            "upper": 0.7025241231709317
           },
           "state": null,
-          "std_error": 0.419555838203,
+          "std_error": 0.41955583820311515,
           "unavailable": null
         }
       ],
@@ -315,19 +315,19 @@
     },
     {
       "band_unavailable": null,
-      "critical_value": 1.76736520057,
+      "critical_value": 1.7673652005650209,
       "instrumented": false,
       "responses": [
         {
           "ar_p_value": null,
           "bandwidth": 1,
           "dates": 11,
-          "effect": -0.368332253767,
+          "effect": -0.3683322537672782,
           "first_stage_wald": null,
           "horizon": 0,
           "pointwise": {
-            "lower": -0.943561670859,
-            "upper": 0.206897163324
+            "lower": -0.9435616708588948,
+            "upper": 0.20689716332433838
           },
           "rows": [
             1,
@@ -354,23 +354,23 @@
             23
           ],
           "simultaneous": {
-            "lower": -0.887035894308,
-            "upper": 0.150371386773
+            "lower": -0.8870358943076939,
+            "upper": 0.15037138677313755
           },
           "state": null,
-          "std_error": 0.293489789419,
+          "std_error": 0.29348978941906734,
           "unavailable": null
         },
         {
           "ar_p_value": null,
           "bandwidth": 1,
           "dates": 10,
-          "effect": -0.0443563097385,
+          "effect": -0.04435630973847965,
           "first_stage_wald": null,
           "horizon": 1,
           "pointwise": {
-            "lower": -0.906628671473,
-            "upper": 0.817916051996
+            "lower": -0.9066286714729452,
+            "upper": 0.817916051995986
           },
           "rows": [
             1,
@@ -395,11 +395,11 @@
             22
           ],
           "simultaneous": {
-            "lower": -0.821896191879,
-            "upper": 0.733183572402
+            "lower": -0.8218961918787806,
+            "upper": 0.7331835724018212
           },
           "state": null,
-          "std_error": 0.439942962491,
+          "std_error": 0.4399429624911274,
           "unavailable": null
         }
       ],

@@ -33,7 +33,7 @@ export const CCM_NODE_CASES = Object.freeze(
     ['core/available_calendars', 'core', 'availableCalendars', 80],
     ['core/adjust', 'core', 'adjust', 400],
     ['correlation/bounds', 'correlation', 'correlationBounds', 2000],
-    ['correlation/bernoulli', 'correlation', 'CorrelatedBernoulli.jointProbabilities', 2000],
+    ['correlation/bernoulli', 'correlation', 'CorrelatedBernoulli.getJoint', 2000],
     ['correlation/gaussian', 'correlation', 'Gaussian conditionalDefaultProb', 1500],
     ['correlation/recovery', 'correlation', 'Constant conditionalRecovery', 1500],
     ['models/bs_call', 'models', 'bsPrice (call)', 2000],

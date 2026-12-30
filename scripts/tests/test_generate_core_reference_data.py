@@ -74,10 +74,24 @@ def test_sifma_rows_sort_and_render_unpublished_classes(tmp_path: Path) -> None:
     assert "    (2025, 2, [Some(13), None, None, None])," in reference_data.render_sifma(rows)
 
 
+def test_sifma_accepts_date_endpoints_and_year_zero(tmp_path: Path) -> None:
+    """Rust Date includes both endpoints and February 29 in year zero."""
+    path = tmp_path / "sifma.csv"
+    path.write_text(SIFMA_HEADER + "-9999,1,1,,,\n0,2,,29,,\n9999,12,,,,31\n", encoding="utf-8")
+    assert reference_data.sifma_rows(path) == [
+        (-9999, 1, (1, None, None, None)),
+        (0, 2, (None, 29, None, None)),
+        (9999, 12, (None, None, None, 31)),
+    ]
+
+
 @pytest.mark.parametrize(
     ("text", "message"),
     [
         ("year,month,class_a\n", "expected header"),
+        (SIFMA_HEADER + "-10000,12,31,,,\n", "settlement year outside Date range"),
+        (SIFMA_HEADER + "10000,1,,,,1\n", "settlement year outside Date range"),
+        (SIFMA_HEADER + "-9999,2,,,29,\n", "has only 28 days"),
         (SIFMA_HEADER + "2025,2,30,,,\n", "has only 28 days"),
         (SIFMA_HEADER + "2025,1,,,,\n", "at least one class"),
         (SIFMA_HEADER + "2025,1,9,,,\n2025,1,10,,,\n", "duplicate year/month row"),

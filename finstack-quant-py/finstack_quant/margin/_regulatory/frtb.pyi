@@ -1708,7 +1708,7 @@ class FrtbSbaResult(_FactoryOnly):
         Returns
         -------
         dict[str, Any]
-            ``numeric_mode``, ``rounding`` (the active rounding context),
+            ``numeric_mode``, optional ``rounding_applied`` (producer-reported IO policy),
             ``fx_policy_applied`` (or ``None``), ``parallel`` and
             ``timestamp``.
 

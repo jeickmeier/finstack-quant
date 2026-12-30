@@ -5,12 +5,12 @@
   "description": "Spread, illiquidity and volume measures read from a daily close and volume history.",
   "examples": [
     {
-      "amihud": 1.65921420363e-9,
+      "amihud": 1.6592142036256805e-9,
       "avg_daily_volume": 49200.0,
-      "kyle_proxy": 0.0000168998153304,
+      "kyle_proxy": 0.000016899815330447714,
       "last_close": 100.8,
       "observation_days": 5,
-      "roll_spread": 0.0155614217047
+      "roll_spread": 0.0155614217047444
     }
   ],
   "properties": {

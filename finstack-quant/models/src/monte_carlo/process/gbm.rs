@@ -447,7 +447,7 @@ impl MultiGbmProcess {
     ) -> finstack_quant_core::Result<Self> {
         let n = params.len();
         if let Some(ref corr) = correlation {
-            validate_correlation_matrix(corr, n)?;
+            validate_correlation_matrix(corr, n, 1e-10)?;
         }
         Ok(Self {
             id: NEXT_GBM_PROCESS_ID.fetch_add(1, Ordering::Relaxed),

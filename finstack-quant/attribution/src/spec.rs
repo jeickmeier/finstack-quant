@@ -258,8 +258,7 @@ impl AttributionOptions {
         // translated, to the reporting currency it is published in.
         if let Some(scale) = self.rounding_scale {
             for ccy in instrument_currency.into_iter().chain(self.target_currency) {
-                config.rounding.output_scale.set_scale(ccy, scale)?;
-                config.rounding.ingest_scale.set_scale(ccy, scale)?;
+                config = config.with_output_scale(ccy, scale)?;
             }
         }
         if let Some(rate_bump_bp) = self.rate_bump_bp {

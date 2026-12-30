@@ -116,7 +116,7 @@ impl EuropeanPricer {
     /// * `time_grid` - Simulation grid from `0` to maturity (in years), for
     ///   example [`TimeGrid::uniform`]`(maturity, num_steps)`.
     /// * `payoff` - European-style payoff evaluated at
-    ///   `maturity_step = time_grid.num_steps()`.
+    ///   `maturity_step = time_grid.get_num_steps()`.
     /// * `currency` - Currency for the returned estimate.
     /// * `discount_factor` - Present-value multiplier for the payoff horizon.
     ///   Build it with
@@ -243,7 +243,7 @@ impl EuropeanPricer {
             1,
             0,
         )?;
-        let payoff = European::new(params.option_type, params.strike, 1.0, grid.num_steps());
+        let payoff = European::new(params.option_type, params.strike, 1.0, grid.get_num_steps());
         self.price(
             &process,
             params.spot,
@@ -388,7 +388,7 @@ mod tests {
         ];
         for (path, (id, spot, cash, pv)) in data.paths.into_iter().zip(expected) {
             assert_eq!(path.path_id, id);
-            assert_eq!(path.times, grid.times());
+            assert_eq!(path.times, grid.get_times());
             assert_eq!(path.states.first(), Some(&100.));
             assert_eq!(path.payoffs[2], path.settlement);
             assert!((path.states[2] - spot).abs() < 1e-12);

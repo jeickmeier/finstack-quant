@@ -26,6 +26,7 @@ use super::{ContractError, Diagnostic, LoadLimits, LoadPhase, Severity, Validati
 /// is exceeded. Malformed JSON within those bounds is accepted here and must
 /// be rejected by the caller's parser.
 pub fn check_json_limits(bytes: &[u8], limits: &LoadLimits) -> Result<(), ContractError> {
+    limits.validate()?;
     check_limit("bytes", bytes.len(), limits.max_bytes)?;
     scan_json_depth(bytes, limits.max_depth)
 }
@@ -46,55 +47,35 @@ pub fn check_json_value_limits(
     value: &serde_json::Value,
     limits: &LoadLimits,
 ) -> Result<(), ContractError> {
-    let mut stack = vec![(value, 0usize)];
-    let mut bytes = 0usize;
-    let mut max_found = 0usize;
-
-    while let Some((node, depth)) = stack.pop() {
-        match node {
-            serde_json::Value::Null => {
-                bytes = bytes.saturating_add(4);
-            }
-            serde_json::Value::Bool(flag) => {
-                bytes = bytes.saturating_add(if *flag { 4 } else { 5 });
-            }
-            serde_json::Value::Number(num) => {
-                let mut counter = ByteCount(0);
-                serde_json::to_writer(&mut counter, num).map_err(|error| {
-                    crate::Error::Internal(format!("failed to measure compact JSON: {error}"))
-                })?;
-                bytes = bytes.saturating_add(counter.0);
-            }
-            serde_json::Value::String(s) => {
-                bytes = bytes.saturating_add(json_escaped_str_len(s));
-            }
+    limits.validate()?;
+    // Traverse at most 96 ancestors before handing the tree to serde's
+    // recursive writer. This bounds scratch work by depth, not array width.
+    fn depth(value: &serde_json::Value, level: usize) -> Result<usize, ContractError> {
+        let next = level + 1;
+        let mut deepest = next;
+        match value {
             serde_json::Value::Array(items) => {
-                let next_depth = depth.saturating_add(1);
-                max_found = max_found.max(next_depth);
-                bytes = bytes
-                    .saturating_add(2)
-                    .saturating_add(items.len().saturating_sub(1));
+                check_limit("JSON depth", next, super::limits::DEFAULT_MAX_DEPTH)?;
                 for item in items {
-                    stack.push((item, next_depth));
+                    deepest = deepest.max(depth(item, next)?);
                 }
             }
             serde_json::Value::Object(map) => {
-                let next_depth = depth.saturating_add(1);
-                max_found = max_found.max(next_depth);
-                bytes = bytes
-                    .saturating_add(2)
-                    .saturating_add(map.len().saturating_sub(1));
-                for (key, val) in map {
-                    bytes = bytes
-                        .saturating_add(json_escaped_str_len(key))
-                        .saturating_add(1);
-                    stack.push((val, next_depth));
+                check_limit("JSON depth", next, super::limits::DEFAULT_MAX_DEPTH)?;
+                for item in map.values() {
+                    deepest = deepest.max(depth(item, next)?);
                 }
             }
+            _ => return Ok(level),
         }
+        Ok(deepest)
     }
-
-    check_limit("bytes", bytes, limits.max_bytes)?;
+    let max_found = depth(value, 0)?;
+    let mut bytes = ByteCount(0);
+    serde_json::to_writer(&mut bytes, value).map_err(|error| {
+        crate::Error::Internal(format!("failed to measure compact JSON: {error}"))
+    })?;
+    check_limit("bytes", bytes.0, limits.max_bytes)?;
     check_limit("JSON depth", max_found, limits.max_depth)
 }
 
@@ -110,7 +91,10 @@ struct ByteCount(usize);
 impl std::io::Write for ByteCount {
     #[inline]
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0 = self.0.saturating_add(buf.len());
+        self.0 = self
+            .0
+            .checked_add(buf.len())
+            .ok_or_else(|| std::io::Error::other("compact JSON length overflow"))?;
         Ok(buf.len())
     }
 
@@ -118,19 +102,6 @@ impl std::io::Write for ByteCount {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
-}
-
-#[inline]
-fn json_escaped_str_len(s: &str) -> usize {
-    let extra: usize = s
-        .bytes()
-        .map(|b| match b {
-            b'"' | b'\\' | 0x08 | 0x0C | b'\n' | b'\r' | b'\t' => 1,
-            0x00..=0x1F => 5,
-            _ => 0,
-        })
-        .sum();
-    2usize.saturating_add(s.len()).saturating_add(extra)
 }
 
 #[inline]
@@ -235,12 +206,63 @@ pub fn parse_json_value(
     bytes: &[u8],
     limits: &LoadLimits,
 ) -> Result<serde_json::Value, ContractError> {
+    parse_document(bytes, limits, None)
+}
+
+/// Validate a complete document before direct typed deserialization without
+/// retaining an intermediate tree. Objects retain their keys for duplicate
+/// detection, and arrays count every supplied entry, including invalid ones.
+///
+/// # Arguments
+///
+/// * `bytes` - Complete source document, before any lossy JSON conversion.
+/// * `limits` - Enclosing byte, depth and diagnostic policy.
+/// * `collections` - Exact RFC 6901 location, resource label and maximum number
+///   of array items or object members for each owner-selected collection.
+pub fn check_json_collections(
+    bytes: &[u8],
+    limits: &LoadLimits,
+    collections: &[(&str, &'static str, usize)],
+) -> Result<(), ContractError> {
+    let mut checks = CollectionChecks {
+        bounds: collections,
+        pointer: String::new(),
+        exceeded: None,
+    };
+    parse_document(bytes, limits, Some(&mut checks)).map(drop)
+}
+
+struct CollectionChecks<'a> {
+    bounds: &'a [(&'a str, &'static str, usize)],
+    pointer: String,
+    exceeded: Option<ContractError>,
+}
+
+impl CollectionChecks<'_> {
+    fn check<E: serde::de::Error>(&mut self, found: usize) -> Result<(), E> {
+        for &(pointer, what, limit) in self.bounds {
+            if self.pointer == pointer && found > limit {
+                self.exceeded = Some(ContractError::LimitExceeded { what, found, limit });
+                return Err(E::custom("collection exceeds owner limit"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn parse_document(
+    bytes: &[u8],
+    limits: &LoadLimits,
+    mut checks: Option<&mut CollectionChecks<'_>>,
+) -> Result<serde_json::Value, ContractError> {
     check_json_limits(bytes, limits)?;
+    check_integer_tokens(bytes, limits)?;
     let mut duplicate_segments = Vec::new();
     let mut de = serde_json::Deserializer::from_slice(bytes);
     let result = serde::de::DeserializeSeed::deserialize(
         UniqueKeyValueSeed {
             duplicate_segments: &mut duplicate_segments,
+            checks: checks.as_deref_mut(),
         },
         &mut de,
     )
@@ -249,6 +271,9 @@ pub fn parse_json_value(
         Ok(value)
     });
     result.map_err(|error| {
+        if let Some(limit) = checks.and_then(|c| c.exceeded.take()) {
+            return limit;
+        }
         let duplicate_pointer = if duplicate_segments.is_empty() {
             None
         } else {
@@ -263,20 +288,71 @@ pub fn parse_json_value(
             }
             Some(pointer)
         };
-        let mut report = ValidationReport::default();
-        report.push_bounded(
-            limits,
-            Diagnostic::from_parse_error(&error, duplicate_pointer),
-        );
-        ContractError::Report(Box::new(report))
+        let mut report = ValidationReport::new(limits);
+        report.push(Diagnostic::from_parse_error(&error, duplicate_pointer));
+        report.into_error()
     })
 }
 
-struct UniqueKeyValueSeed<'a> {
+// serde_json can silently demote an out-of-range integer token to f64.
+// Examine only bare integers, leaving grammar, fractions and exponents to serde.
+fn check_integer_tokens(bytes: &[u8], limits: &LoadLimits) -> Result<(), ContractError> {
+    let mut offset = 0;
+    while let Some(&byte) = bytes.get(offset) {
+        match byte {
+            b'"' => {
+                offset += 1;
+                while let Some(&next) = bytes.get(offset) {
+                    offset += 1;
+                    match next {
+                        b'\\' => offset += 1,
+                        b'"' => break,
+                        _ => {}
+                    }
+                }
+            }
+            b'-' | b'0'..=b'9' => {
+                let start = offset;
+                let mut integer = true;
+                while let Some(&next) = bytes.get(offset) {
+                    match next {
+                        b'.' | b'e' | b'E' => integer = false,
+                        b'+' | b'-' | b'0'..=b'9' => {}
+                        _ => break,
+                    }
+                    offset += 1;
+                }
+                let token = &bytes[start..offset];
+                if integer && token.len() >= 20 {
+                    let bound = if byte == b'-' {
+                        b"-9223372036854775808"
+                    } else {
+                        b"18446744073709551615"
+                    };
+                    if token.len() > bound.len() || token > bound.as_slice() {
+                        let mut report = ValidationReport::new(limits);
+                        report.push(Diagnostic::new(
+                            "contract/parse-error",
+                            LoadPhase::Parse,
+                            Severity::Error,
+                            format!("JSON integer outside i64/u64 range at byte {start}"),
+                        ));
+                        return Err(report.into_error());
+                    }
+                }
+            }
+            _ => offset += 1,
+        }
+    }
+    Ok(())
+}
+
+struct UniqueKeyValueSeed<'a, 'b> {
+    checks: Option<&'a mut CollectionChecks<'b>>,
     duplicate_segments: &'a mut Vec<PathSegment>,
 }
 
-impl<'de> serde::de::DeserializeSeed<'de> for UniqueKeyValueSeed<'_> {
+impl<'de> serde::de::DeserializeSeed<'de> for UniqueKeyValueSeed<'_, '_> {
     type Value = serde_json::Value;
 
     fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
@@ -287,7 +363,7 @@ impl<'de> serde::de::DeserializeSeed<'de> for UniqueKeyValueSeed<'_> {
     }
 }
 
-impl<'de> serde::de::Visitor<'de> for UniqueKeyValueSeed<'_> {
+impl<'de> serde::de::Visitor<'de> for UniqueKeyValueSeed<'_, '_> {
     type Value = serde_json::Value;
 
     fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -316,6 +392,9 @@ impl<'de> serde::de::Visitor<'de> for UniqueKeyValueSeed<'_> {
     }
 
     fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        if self.checks.is_some() {
+            return Ok(serde_json::Value::Null);
+        }
         Ok(serde_json::Value::String(v.to_owned()))
     }
 
@@ -338,21 +417,44 @@ impl<'de> serde::de::Visitor<'de> for UniqueKeyValueSeed<'_> {
         Ok(serde_json::Value::Null)
     }
 
-    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    fn visit_seq<A>(mut self, mut seq: A) -> Result<Self::Value, A::Error>
     where
         A: serde::de::SeqAccess<'de>,
     {
         let mut items = Vec::new();
+        let mut count = 0usize;
         loop {
-            match seq.next_element_seed(UniqueKeyValueSeed {
+            let len = self
+                .checks
+                .as_deref_mut()
+                .filter(|checks| !checks.bounds.is_empty())
+                .map(|checks| {
+                    let len = checks.pointer.len();
+                    let _ = write!(checks.pointer, "/{count}");
+                    len
+                });
+            let result = seq.next_element_seed(UniqueKeyValueSeed {
                 duplicate_segments: self.duplicate_segments,
-            }) {
-                Ok(Some(value)) => items.push(value),
+                checks: self.checks.as_deref_mut(),
+            });
+            if let (Some(checks), Some(len)) = (self.checks.as_deref_mut(), len) {
+                checks.pointer.truncate(len);
+            }
+            match result {
+                Ok(Some(value)) => {
+                    count = count
+                        .checked_add(1)
+                        .ok_or_else(|| serde::de::Error::custom("array cardinality overflow"))?;
+                    if let Some(checks) = self.checks.as_deref_mut() {
+                        checks.check(count)?;
+                    } else {
+                        items.push(value);
+                    }
+                }
                 Ok(None) => break,
                 Err(err) => {
                     if !self.duplicate_segments.is_empty() {
-                        self.duplicate_segments
-                            .push(PathSegment::Index(items.len()));
+                        self.duplicate_segments.push(PathSegment::Index(count));
                     }
                     return Err(err);
                 }
@@ -361,12 +463,20 @@ impl<'de> serde::de::Visitor<'de> for UniqueKeyValueSeed<'_> {
         Ok(serde_json::Value::Array(items))
     }
 
-    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    fn visit_map<A>(mut self, mut map: A) -> Result<Self::Value, A::Error>
     where
         A: serde::de::MapAccess<'de>,
     {
         let mut entries = serde_json::Map::new();
         while let Some(key) = map.next_key::<String>()? {
+            if let Some(checks) = self.checks.as_deref_mut() {
+                checks.check(
+                    entries
+                        .len()
+                        .checked_add(1)
+                        .ok_or_else(|| serde::de::Error::custom("object cardinality overflow"))?,
+                )?;
+            }
             match entries.entry(key) {
                 serde_json::map::Entry::Occupied(occ) => {
                     let msg = format!("duplicate JSON object key {:?}", occ.key());
@@ -375,9 +485,23 @@ impl<'de> serde::de::Visitor<'de> for UniqueKeyValueSeed<'_> {
                     return Err(serde::de::Error::custom(msg));
                 }
                 serde_json::map::Entry::Vacant(vac) => {
-                    match map.next_value_seed(UniqueKeyValueSeed {
+                    let len = self
+                        .checks
+                        .as_deref_mut()
+                        .filter(|checks| !checks.bounds.is_empty())
+                        .map(|checks| {
+                            let len = checks.pointer.len();
+                            append_json_pointer_segment(&mut checks.pointer, vac.key());
+                            len
+                        });
+                    let result = map.next_value_seed(UniqueKeyValueSeed {
                         duplicate_segments: self.duplicate_segments,
-                    }) {
+                        checks: self.checks.as_deref_mut(),
+                    });
+                    if let (Some(checks), Some(len)) = (self.checks.as_deref_mut(), len) {
+                        checks.pointer.truncate(len);
+                    }
+                    match result {
                         Ok(value) => {
                             vac.insert(value);
                         }
@@ -392,11 +516,14 @@ impl<'de> serde::de::Visitor<'de> for UniqueKeyValueSeed<'_> {
                 }
             }
         }
+        if self.checks.is_some() {
+            return Ok(serde_json::Value::Null);
+        }
         Ok(serde_json::Value::Object(entries))
     }
 }
 
-fn append_json_pointer_segment(pointer: &mut String, segment: &str) {
+pub(super) fn append_json_pointer_segment(pointer: &mut String, segment: &str) {
     pointer.push('/');
     for ch in segment.chars() {
         match ch {
@@ -425,18 +552,16 @@ pub fn deserialize_json_value<T>(
 where
     T: DeserializeOwned,
 {
+    check_json_value_limits(&value, limits)?;
     serde_json::from_value(value).map_err(|error| {
-        let mut report = ValidationReport::default();
-        report.push_bounded(
-            limits,
-            Diagnostic::new(
-                "contract/structure-invalid",
-                LoadPhase::Structure,
-                Severity::Error,
-                error.to_string(),
-            ),
-        );
-        ContractError::Report(Box::new(report))
+        let mut report = ValidationReport::new(limits);
+        report.push(Diagnostic::new(
+            "contract/structure-invalid",
+            LoadPhase::Structure,
+            Severity::Error,
+            error.to_string(),
+        ));
+        report.into_error()
     })
 }
 
@@ -486,7 +611,10 @@ mod tests {
         .expect_err("duplicate key inside array must fail");
         match err {
             ContractError::Report(report) => {
-                assert_eq!(report.diagnostics[0].pointer.as_deref(), Some("/items/1/k"));
+                assert_eq!(
+                    report.get_diagnostics()[0].pointer.as_deref(),
+                    Some("/items/1/k")
+                );
             }
             other => panic!("expected Report, got {other:?}"),
         }

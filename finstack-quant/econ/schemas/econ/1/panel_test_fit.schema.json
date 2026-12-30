@@ -56,7 +56,7 @@
       "df": 2,
       "law": "f",
       "method": "fixed_f",
-      "p_value": 0.00788308381002,
+      "p_value": 0.007883083810018112,
       "source_rows": [
         [
           0
@@ -86,7 +86,7 @@
           8
         ]
       ],
-      "statistic": 14.8484848485
+      "statistic": 14.848484848484853
     }
   ],
   "properties": {

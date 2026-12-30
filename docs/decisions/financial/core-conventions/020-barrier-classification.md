@@ -1,8 +1,8 @@
 # CORE-CONVENTIONS-020: Shared barrier classification, touch and conditional payment timing
 
 - Decision status: **Accepted — complete barrier classification/timing package, 2026-11-07**.
-- Implementation status: **Reconciled 2026-11-08; consumer observation, window, history and settlement qualification 2026-12-28 (see below)** (run slice A1): no enum defaults; equity/FX `rebate_timing` is required exactly with a rebate; knock-in `AtHit` is rejected by product validation and the analytic helpers; full enum wire/predicate tests. Consumer qualification against QuantLib is recorded below; the remaining gaps stay in the follow-up register. Scoped to `types/barrier.rs`; valuation kernels are outside this record.
-- Validation status: **Evidence inspected; independent predicate/touch/wire examples and semantic review passed; production qualification pending**. The four-row truth table, 24 equal/adjacent-value boundary assertions, eight nonfinite-error examples and strict wire reference examples passed. Linked Rust/host tests were located or inspected, not run; these checks do not certify current observation, payment or pricing behavior.
+- Implementation status: **Reconciled 2026-11-08; consumer observation, window, history and settlement qualification 2026-12-28 (see below)** (run slice A1): no enum defaults; equity/FX `rebate_timing` is required exactly with a rebate; knock-in `AtHit` is rejected by product validation and the analytic helpers; full enum wire/predicate tests. The QuantLib checks below cover the product treatment of recorded hits. Unpaid receivables require separate settlement data. Scoped to `types/barrier.rs`; valuation kernels are outside this record.
+- Validation status at the November review: **Evidence inspected; independent predicate/touch/wire examples and semantic review passed**. The four-row truth table, 24 equal/adjacent-value boundary assertions, eight nonfinite-error examples and strict wire reference examples passed. Linked Rust/host tests were located or inspected, not run; these checks do not certify current observation, payment or pricing behavior.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -45,17 +45,17 @@ Equity: [fixture](../../../../goldens/data/valuations/barrier_boundary_quantlib.
   - NaN and infinite barriers are owner validation errors for equity, FX barrier and FX touch.
   - A no-touch paid at the hit is rejected.
 
-Not qualified, and why:
-- **Recorded hit with at-hit cash.** Whether at-hit cash was settled cannot be derived from the recorded flag. Production values the knock-out at zero (paid) by owner convention, and these rows were left out.
-- **Seasoned equity continuous monitoring.** The equity contract has no window start or history field for continuous monitoring.
-- **No independent reference.** Monte Carlo and PDE values one step short of the barrier, and FX Monte Carlo with a future window, have no independent reference here. Numerical accuracy belongs to the model owners.
-- **Out of scope here.** Heston Monte Carlo and the Python/WASM hosts are not covered.
+The [equity](../../../../finstack-quant/valuations/exotics/tests/barrier_option/boundary_rejections.rs)
+and [FX](../../../../finstack-quant/valuations/fx/tests/fx_barrier_option/boundary_rejections.rs)
+regressions cover near-barrier valuation, known hits and future windows.
+An observed hit flag alone cannot identify an outstanding receivable.
+The product contracts distinguish live at-hit cash from recorded hits
+assumed settled. Core classifies the event and timing. It cannot infer
+unrecorded payment history or continuous monitoring before the supplied window.
 
 ## Accepted decision: barrier classification, touch and conditional payment timing
 
-Accepted on **2026-11-07** after whole-record review. Runtime implementation
-and independent product/model/host qualification remain pending;
-observed source behavior is retained separately below.
+Accepted on **2026-11-07** after whole-record review.
 
 1. **Retain the three closed classifications and exhaustive predicates.** Keep
    BarrierType's UpAndOut, UpAndIn, DownAndOut and DownAndIn; BarrierDirection's
@@ -225,7 +225,7 @@ The [FX touch product](../../../../finstack-quant/valuations/fx/src/fx_touch_opt
 has explicit direction/timing and rejects NoTouch+AtHit. These are observed product
 contracts, not adoption of all their cash/history/model policies.
 
-The [analytic rebate and expired-payoff helpers](../../../../finstack-quant/models/src/closed_form/barrier.rs)
+The [analytic rebate and expired-payoff helpers](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/models/src/closed_form/barrier.rs)
 return a NaN sentinel for the unsupported knock-in/`AtHit` combination instead of
 repricing it at expiry. The expired payoff takes the rebate and its timing as one
 optional pair and returns only the expiry slice, excluding hit-time knock-out cash.
@@ -265,8 +265,3 @@ inconsistency. These are documentation/reference checks, not execution of the
 accepted consumer-validation or enum-serialization contracts. Type documentation is not
 numerical validation of consuming pricing algorithms. Rust/host/model numerical
 tests were located or inspected, not executed.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-conventions follow-ups](../FOLLOW_UPS.md#core-conventions).

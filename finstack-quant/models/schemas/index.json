@@ -92,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/bs_greeks.schema.json",
-      "bytes": 1571,
+      "bytes": 1597,
       "kind": "component",
       "path": "schemas/models/1/bs_greeks.schema.json",
       "summary": "Black–Scholes/Garman–Kohlhagen Greeks (per unit, not scaled by contract size).",
@@ -155,7 +155,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/credit_score_report.schema.json",
-      "bytes": 4195,
+      "bytes": 4203,
       "kind": "output",
       "path": "schemas/models/1/credit_score_report.schema.json",
       "summary": "A scoring model's result and the default master-scale grade of its implied PD.",
@@ -182,7 +182,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/delta_hedge_ledger.schema.json",
-      "bytes": 4269,
+      "bytes": 4581,
       "kind": "output",
       "path": "schemas/models/1/delta_hedge_ledger.schema.json",
       "summary": "Dated ledger of a financed, delta-hedged option position.",
@@ -191,7 +191,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/delta_hedge_row.schema.json",
-      "bytes": 2742,
+      "bytes": 3037,
       "kind": "component",
       "path": "schemas/models/1/delta_hedge_row.schema.json",
       "summary": "One date of a delta-hedge ledger.",
@@ -200,7 +200,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/diebold_li.schema.json",
-      "bytes": 5902,
+      "bytes": 6156,
       "kind": "component",
       "path": "schemas/models/1/diebold_li.schema.json",
       "summary": "Diebold-Li (2006) dynamic Nelson-Siegel model.",
@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/equity_decision.schema.json",
-      "bytes": 4503,
+      "bytes": 4507,
       "kind": "output",
       "path": "schemas/models/1/equity_decision.schema.json",
       "summary": "Paired cash and PIK action comparison at one eligible coupon.",
@@ -281,7 +281,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/estimate.schema.json",
-      "bytes": 2450,
+      "bytes": 2459,
       "kind": "output",
       "path": "schemas/models/1/estimate.schema.json",
       "summary": "Numeric Monte Carlo estimate for discounted path values.",
@@ -290,7 +290,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/exchange_offer.schema.json",
-      "bytes": 25098,
+      "bytes": 25352,
       "kind": "input",
       "path": "schemas/models/1/exchange_offer.schema.json",
       "summary": "Terms of a distressed exchange offer, from the creditor's side.",
@@ -299,7 +299,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/exchange_offer_analysis.schema.json",
-      "bytes": 27104,
+      "bytes": 27358,
       "kind": "output",
       "path": "schemas/models/1/exchange_offer_analysis.schema.json",
       "summary": "Hold-versus-tender economics of a distressed exchange offer.",
@@ -308,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/execution_trajectory.schema.json",
-      "bytes": 1641,
+      "bytes": 1645,
       "kind": "output",
       "path": "schemas/models/1/execution_trajectory.schema.json",
       "summary": "Bucketed inventory, execution costs and variance.",
@@ -344,7 +344,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/forward_greeks.schema.json",
-      "bytes": 1112,
+      "bytes": 1125,
       "kind": "component",
       "path": "schemas/models/1/forward_greeks.schema.json",
       "summary": "Undiscounted forward Greeks of a European option on a forward.",
@@ -416,7 +416,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/impact_estimate.schema.json",
-      "bytes": 1403,
+      "bytes": 1421,
       "kind": "output",
       "path": "schemas/models/1/impact_estimate.schema.json",
       "summary": "Estimated market-impact execution *costs* from a trade.",
@@ -470,7 +470,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lme_analysis.schema.json",
-      "bytes": 4578,
+      "bytes": 4620,
       "kind": "output",
       "path": "schemas/models/1/lme_analysis.schema.json",
       "summary": "Issuer-side economics of a liability management exercise.",
@@ -533,7 +533,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lrm_greeks.schema.json",
-      "bytes": 35984,
+      "bytes": 36002,
       "kind": "output",
       "path": "schemas/models/1/lrm_greeks.schema.json",
       "summary": "Monte Carlo price with likelihood-ratio delta and vega from the same paths.",
@@ -542,7 +542,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
-      "bytes": 162189,
+      "bytes": 162443,
       "kind": "output",
       "path": "schemas/models/1/lsmc_result.schema.json",
       "summary": "Least-squares Monte Carlo price estimate and fitted exercise diagnostics.",
@@ -596,7 +596,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/merton_report.schema.json",
-      "bytes": 12698,
+      "bytes": 12754,
       "kind": "output",
       "path": "schemas/models/1/merton_report.schema.json",
       "summary": "One-call Merton report: model, term structure, grades and CDS terms.",
@@ -623,7 +623,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
-      "bytes": 157723,
+      "bytes": 157977,
       "kind": "output",
       "path": "schemas/models/1/monte_carlo_result.schema.json",
       "summary": "Monte Carlo pricing result with optional captured paths.",
@@ -659,7 +659,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/option_calculation_result.schema.json",
-      "bytes": 4270,
+      "bytes": 4300,
       "kind": "output",
       "path": "schemas/models/1/option_calculation_result.schema.json",
       "summary": "Price, volatility and Greeks of one closed-form option calculation.",
@@ -695,7 +695,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/path_dataset.schema.json",
-      "bytes": 137723,
+      "bytes": 137977,
       "kind": "output",
       "path": "schemas/models/1/path_dataset.schema.json",
       "summary": "Actual priced trajectories and associated economic data.",
@@ -767,7 +767,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
-      "bytes": 151452,
+      "bytes": 151706,
       "kind": "output",
       "path": "schemas/models/1/pricing_capture.schema.json",
       "summary": "Complete base-price diagnostics or capture failure.",
@@ -911,7 +911,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/scoring_result.schema.json",
-      "bytes": 2003,
+      "bytes": 2007,
       "kind": "output",
       "path": "schemas/models/1/scoring_result.schema.json",
       "summary": "Result from any academic scoring model.",
@@ -1001,7 +1001,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/trading_liquidity.schema.json",
-      "bytes": 1925,
+      "bytes": 1938,
       "kind": "output",
       "path": "schemas/models/1/trading_liquidity.schema.json",
       "summary": "Spread, illiquidity and volume measures read from a daily close and volume history.",
@@ -1019,7 +1019,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/transition_matrix.schema.json",
-      "bytes": 2659,
+      "bytes": 2666,
       "kind": "component",
       "path": "schemas/models/1/transition_matrix.schema.json",
       "summary": "Row-stochastic N×N transition matrix representing migration probabilities over a fixed time horizon.",
@@ -1064,7 +1064,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/workout_lgd_result.schema.json",
-      "bytes": 1077,
+      "bytes": 1093,
       "kind": "output",
       "path": "schemas/models/1/workout_lgd_result.schema.json",
       "summary": "Outcome of evaluating a `WorkoutLgd` model at one exposure at default.",
@@ -1082,7 +1082,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/yield_panel.schema.json",
-      "bytes": 1874,
+      "bytes": 2128,
       "kind": "component",
       "path": "schemas/models/1/yield_panel.schema.json",
       "summary": "A panel of yield observations: rows = dates, columns = tenors.",
@@ -1091,7 +1091,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca.schema.json",
-      "bytes": 3252,
+      "bytes": 3268,
       "kind": "component",
       "path": "schemas/models/1/yield_pca.schema.json",
       "summary": "PCA decomposition of yield curve changes.",
@@ -1100,7 +1100,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca_view.schema.json",
-      "bytes": 3505,
+      "bytes": 3519,
       "kind": "output",
       "path": "schemas/models/1/yield_pca_view.schema.json",
       "summary": "Serializable view of the leading components of a `YieldPca` fit.",

@@ -9,7 +9,36 @@ await init({ module_or_path: wasmModule() });
 const REFERENCE = load('curve_fit/categorical_fit.json');
 const JOINT = load('curve_fit/joint_fit.json');
 const SERVING = load('curve_fit/serving_curve.json');
+const LADDER = load('curve_fit/sector_ladder.json');
 const AS_OF = '2026-12-12';
+
+// The fixture documents SciPy's independent Huber minimum and the 1e-5 bp
+// allowance for stopping the iterative fit. Keep this separate from host parity.
+for (const style of ['separate', 'support', 'joint', 'constrained']) {
+  test(`sector ladder predictions match the SciPy minimum (${style})`, () => {
+    const { inputs, expected } = LADDER;
+    const model = curve_fit.fit(inputs.specs[style], inputs.data);
+    try {
+      const actual = model.predict(inputs.probe);
+      const reference = expected[style].predictions;
+      assert.equal(actual.length, reference.length);
+      actual.forEach((value, i) => {
+        assert.ok(
+          Math.abs(value - reference[i]) <= 1e-5,
+          `probe ${i}: ${value} vs ${reference[i]}`
+        );
+      });
+      if (style === 'constrained') {
+        const [order, , , premium] = model.getDiagnostics().constraints;
+        const binding = order.rows.filter((row) => row.binding).map((row) => row.high_x);
+        assert.deepEqual(binding, expected.constrained.active);
+        assert.ok(Math.abs(premium.rows[0].multiplier - expected.constrained.premium_mu) <= 1e-5);
+      }
+    } finally {
+      model.free();
+    }
+  });
+}
 
 const referenceSpec = () => ({
   schema: 'finstack_quant.curve_fit_spec/1',

@@ -79,6 +79,27 @@ fn close(actual: &[f64], expected: &[f64]) {
 }
 
 #[test]
+fn smoother_conditions_on_independent_axes_of_a_rounded_rank_two_prior() {
+    // X and Y are independent standard normals. Z = 0.6 X + 0.8 Y is
+    // deterministic given them, but rounding the loadings to binary64
+    // leaves a tiny negative final Schur pivot. A unit observation of Z
+    // with unit noise has conditional mean (0.3, 0.4, 0.5) at both dates.
+    let spec = KalmanSpec {
+        initial_mean: vec![0.0; 3],
+        initial_covariance: vec![1., 0., 0.6, 0., 1., 0.8, 0.6, 0.8, 1.],
+        transition: vec![1., 0., 0., 0., 1., 0., 0., 0., 1.],
+        state_offset: vec![0.0; 3],
+        process_covariance: vec![0.0; 9],
+        observation: vec![0., 0., 1.],
+        observation_offset: vec![0.0],
+        measurement_covariance: vec![1.0],
+        horizon: 0,
+    };
+    let fit = kalman(&[None, Some(1.)], &spec).unwrap();
+    close(&fit.smoothed_mean, &[0.3, 0.4, 0.5, 0.3, 0.4, 0.5]);
+}
+
+#[test]
 fn missing_middle_date_matches_joint_gaussian_conditioning() {
     let fit = kalman(&[Some(4.0), None, Some(-2.0)], &level()).unwrap();
     assert_eq!(

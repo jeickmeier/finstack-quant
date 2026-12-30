@@ -9,7 +9,7 @@ use finstack_quant_core::{
     math::{
         elementary::{exp, log},
         integration::gauss_legendre_integrate_composite,
-        random::poisson_inverse_cdf,
+        random::poisson_quantile,
         special_functions::{
             f_survival_fractional, log_norm_cdf, logistic_tails, norm_cdf, norm_pdf,
             standard_normal_inv_cdf,
@@ -276,7 +276,7 @@ pub(super) fn simulate(beta: &[f64], outcome: &CrossOutcome, z: &[Vec<f64>]) -> 
                 if let NegativeBinomial { size } = outcome {
                     negative_binomial(mean, *size, u)?
                 } else {
-                    poisson_inverse_cdf(mean, u).map_err(|e| {
+                    poisson_quantile(mean, u).map_err(|e| {
                         Error::Computation(format!("generated Poisson quantile: {e}"))
                     })? as f64
                 }

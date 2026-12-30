@@ -1203,8 +1203,8 @@ mod tests {
         assert_eq!(cushion_rows[3].debt_paydown_required, None);
 
         let table = CovenantCushionRow::to_table(&cushion_rows).unwrap();
-        assert_eq!(table.row_count, 4);
-        assert_eq!(table.columns.len(), 11);
+        assert_eq!(table.get_row_count(), 4);
+        assert_eq!(table.get_columns().len(), 11);
     }
 
     #[test]
@@ -1682,12 +1682,27 @@ mod tests {
         );
 
         let table = forecast.assessment.to_table().unwrap();
-        assert_eq!(table.columns.len(), 10);
-        assert!(matches!(table.columns[0].data, TableColumnData::String(_)));
-        assert!(matches!(table.columns[1].data, TableColumnData::String(_)));
-        assert!(matches!(table.columns[2].data, TableColumnData::Boolean(_)));
-        assert!(matches!(table.columns[3].data, TableColumnData::String(_)));
-        assert!(matches!(table.columns[4].data, TableColumnData::String(_)));
+        assert_eq!(table.get_columns().len(), 10);
+        assert!(matches!(
+            table.get_columns()[0].data,
+            TableColumnData::String(_)
+        ));
+        assert!(matches!(
+            table.get_columns()[1].data,
+            TableColumnData::String(_)
+        ));
+        assert!(matches!(
+            table.get_columns()[2].data,
+            TableColumnData::Boolean(_)
+        ));
+        assert!(matches!(
+            table.get_columns()[3].data,
+            TableColumnData::String(_)
+        ));
+        assert!(matches!(
+            table.get_columns()[4].data,
+            TableColumnData::String(_)
+        ));
 
         assert!(
             compute_covenant_cushions(
@@ -1731,15 +1746,15 @@ mod tests {
         };
         let bad_tbl = CovenantCushionRow::to_table(&[bad_row]).unwrap();
         assert_eq!(
-            bad_tbl.columns[4].data,
+            bad_tbl.get_columns()[4].data,
             TableColumnData::NullableFloat64(vec![None])
         );
         assert_eq!(
-            bad_tbl.columns[5].data,
+            bad_tbl.get_columns()[5].data,
             TableColumnData::NullableFloat64(vec![None])
         );
         assert_eq!(
-            bad_tbl.columns[6].data,
+            bad_tbl.get_columns()[6].data,
             TableColumnData::NullableFloat64(vec![None])
         );
     }

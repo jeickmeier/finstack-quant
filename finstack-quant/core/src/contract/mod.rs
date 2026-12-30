@@ -11,8 +11,11 @@ mod limits;
 mod load;
 
 pub use descriptor::ContractDescriptor;
-pub use diagnostics::{ContractError, Diagnostic, LoadPhase, Severity, ValidationReport};
+pub use diagnostics::{
+    ContractError, Diagnostic, FailedReport, LoadPhase, Severity, ValidationReport,
+};
 pub use limits::{DEFAULT_MAX_BYTES, LoadLimits};
 pub use load::{
-    check_json_limits, check_json_value_limits, deserialize_json_value, parse_json_value,
+    check_json_collections, check_json_limits, check_json_value_limits, deserialize_json_value,
+    parse_json_value,
 };

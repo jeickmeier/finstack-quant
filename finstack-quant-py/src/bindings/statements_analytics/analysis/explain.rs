@@ -220,7 +220,7 @@ wire_methods!(
 
 impl PyExplanation {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table())
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(crate::errors::core_to_py)?)
     }
 }
 

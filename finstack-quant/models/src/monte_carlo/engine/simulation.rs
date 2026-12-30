@@ -10,7 +10,7 @@ use crate::monte_carlo::traits::{
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::linalg::CorrelationFactor;
+use finstack_quant_core::math::linalg::PsdFactor;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use std::sync::atomic::AtomicUsize;
 
@@ -27,7 +27,7 @@ use std::sync::atomic::AtomicUsize;
 ///   schemes encode their factor structure inside `disc.step`.
 /// - `Replay` — reuse recorded shocks and uniforms, mirrored for a reflected leg.
 pub(crate) enum NoiseHook<'a> {
-    Correlation(Option<&'a CorrelationFactor>),
+    Correlation(Option<&'a PsdFactor>),
     InjectFbm {
         z_index: usize,
         increments: &'a [f64],
@@ -124,11 +124,7 @@ pub(crate) fn fill_shocks<R: RandomStream>(
         }
         NoiseHook::Correlation(Some(cf)) => {
             rng.fill_std_normals(z_raw)?;
-            cf.apply(z_raw, z).map_err(|err| {
-                finstack_quant_core::Error::Validation(format!(
-                    "correlating Monte Carlo shocks: {err}"
-                ))
-            })?;
+            cf.apply(z_raw, z)?;
         }
         NoiseHook::Correlation(None) => rng.fill_std_normals(z)?,
         NoiseHook::InjectFbm {
@@ -406,7 +402,7 @@ where
     }
 
     let mut node = PathState::new(0, 0.0);
-    let (times, dts) = (time_grid.times(), time_grid.dts());
+    let (times, dts) = (time_grid.get_times(), time_grid.get_dts());
     for (step, &time) in times.iter().enumerate() {
         node.reset(step, time);
         if step > 0 {
@@ -506,8 +502,8 @@ impl McEngine {
             work_anti.fill(0.0);
         }
 
-        let dts = self.config.time_grid.dts();
-        let times = self.config.time_grid.times();
+        let dts = self.config.time_grid.get_dts();
+        let times = self.config.time_grid.get_times();
         state_p.copy_from_slice(initial_state);
         state_a.copy_from_slice(initial_state);
         let mut path_state_p = PathState::new(0, 0.0);

@@ -201,19 +201,19 @@ def test_the_strict_loader_reports_contract_findings() -> None:
     newer["schema"] = "finstack_quant.curve_fit_spec/2"
     with pytest.raises(ContractValidationError) as unsupported:
         ModelSpec.from_json(json.dumps(newer))
-    assert [finding["code"] for finding in unsupported.value.report] == ["contract/version-unsupported"]
+    assert [finding["code"] for finding in unsupported.value.report["diagnostics"]] == ["contract/version-unsupported"]
 
     unknown = example()
     unknown["terms"][0]["penalties"][0]["extra"] = 1
     with pytest.raises(ContractValidationError) as structure:
         ModelSpec.from_json(json.dumps(unknown))
-    assert [finding["code"] for finding in structure.value.report] == ["contract/structure-invalid"]
+    assert [finding["code"] for finding in structure.value.report["diagnostics"]] == ["contract/structure-invalid"]
 
     invalid = example()
     invalid["terms"][0]["knots"]["candidates"] = [1.0, 1.0, 2.0]
     with pytest.raises(ContractValidationError, match="strictly increasing") as semantic:
         ModelSpec.from_json(json.dumps(invalid))
-    assert [finding["code"] for finding in semantic.value.report] == ["contract/semantic-invalid"]
+    assert [finding["code"] for finding in semantic.value.report["diagnostics"]] == ["contract/semantic-invalid"]
 
 
 def test_the_strict_loader_bounds_its_input() -> None:

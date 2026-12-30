@@ -1,8 +1,8 @@
 # CORE-NUMERICS-07: Positive-definite solves and semidefinite correlation factors
 
 - Decision status: **Accepted — complete matrix-factor/solve/eigen/correlation-admission package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Source inspected; independent exact-rational/matrix reference examples and semantic reviews passed**. Production factor/solve/host/consumer qualification remains pending; this record is not a correctness certification.
+- Implementation status: **Reviewed 2026-12-30**. Checked factorization distinguishes positive semidefinite matrices from positive definite inputs and reports invalid spectra. [Implementation and checks](../../../../finstack-quant/core/src/math/linalg/tests.rs).
+- Validation status at the November audit: **Source inspected; independent exact-rational/matrix reference examples and semantic reviews passed**. Production factor/solve/host/consumer qualification was outside the November review; this record is not a correctness certification.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -16,9 +16,7 @@ already selects its own augmented QR step; this package does not reopen it.
 
 ## Accepted decision: checked matrix factors, solves and correlation admission
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller/host reconciliation and independent numerical qualification remain pending;
-observed implementation is retained separately below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Keep distinct dense matrix operations and matched empty identities.**
    Retain ordinary Cholesky for a computed positive-definite solve, pivoted
@@ -244,7 +242,7 @@ Both nonpivoted PD and pivoted PSD paths are implemented. Eigen square roots, ji
 - [Implementation and inline tests](../../../../finstack-quant/core/src/math/linalg/mod.rs); [correlation boundary tests](../../../../finstack-quant/core/tests/math/correlation.rs).
 - `test_cholesky_2x2`, known solves and `symmetric_eigen_vectors_satisfy_av_equals_lambda_v`: formula/reconstruction evidence. Pivoted tests cover rank deficiency, original shock order, coupled zero blocks, nonfinite input and scale invariance. Fast/dense application comparisons are implementation equivalence only.
 - [Factor covariance](../../../../finstack-quant/factor/src/covariance.rs) and
-  [portfolio allocation](../../../../finstack-quant/portfolio/src/allocation.rs)
+  [portfolio allocation](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/portfolio/src/allocation.rs)
   use the covariance-capable primitive. [Monte Carlo pricing](../../../../finstack-quant/models/src/monte_carlo/engine/pricing.rs)
   factors supplied correlation data directly; [latent factors](../../../../finstack-quant/models/src/correlation/latent_factor.rs)
   validate first. Some simulation/application paths ignore or only debug-check
@@ -256,7 +254,7 @@ Both nonpivoted PD and pivoted PSD paths are implemented. Eigen square roots, ji
   classifies CholeskyError wholesale as validation. Reconcile the new computed
   range/convergence distinctions through the actual centralized mappings.
   [Python correlation](../../../../finstack-quant-py/src/bindings/models/correlation/mod.rs)
-  and [WASM correlation](../../../../finstack-quant-wasm/src/api/models/correlation.rs)
+  and [WASM correlation](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant-wasm/src/api/models/correlation.rs)
   expose the dense factor primitive rather than a host factor class; preserve
   that shape while correcting names/admission documentation.
 - Installed nalgebra 0.35.0 symmetric-eigen source was inspected: try_new accepts
@@ -288,10 +286,5 @@ not the Rust kernels, new controls, host mappings or a certified numerical domai
 
 Production Rust/host/model tests were located or inspected, not executed.
 Independent conditioning/error sweeps and finite-range, pivot/truncation,
-eigen-budget, consumer-risk and host qualification remain pending; reconstruction
+eigen-budget, consumer-risk and host qualification were outside the November review; reconstruction
 tests alone establish neither those properties nor financial fitness.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

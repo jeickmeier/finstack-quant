@@ -17,7 +17,7 @@
 //! earlier, from a cell centre `x`, is `Φ(x / (σ √(1/252)))`.
 
 use crate::PriceTrigger;
-use finstack_quant_core::math::special_functions::norm_cdf_unchecked;
+use finstack_quant_core::{Result, math::special_functions::norm_cdf};
 
 /// Trading days per year of the daily observations.
 const TRADING_DAYS_PER_YEAR: f64 = 252.0;
@@ -51,17 +51,21 @@ impl SoftCallProbability {
     ///   trigger level is `conversion_price × threshold_pct / 100`.
     /// * `volatility` - Annualised lognormal equity volatility as a decimal
     ///   (`0.25` = 25%). Zero makes the past window flat at the node's spot.
-    pub(super) fn new(trigger: &PriceTrigger, conversion_price: f64, volatility: f64) -> Self {
+    pub(super) fn new(
+        trigger: &PriceTrigger,
+        conversion_price: f64,
+        volatility: f64,
+    ) -> Result<Self> {
         let level = trigger.level(conversion_price);
         let days = trigger.observation_days.max(1) as usize;
         let required = trigger.required_days_above.clamp(1, days as u32) as usize;
         let daily_sd = volatility.max(0.0) / TRADING_DAYS_PER_YEAR.sqrt();
         if daily_sd <= f64::EPSILON || days == 1 {
-            return Self {
+            return Ok(Self {
                 level,
                 cell: 0.0,
                 centres: Vec::new(),
-            };
+            });
         }
 
         /// For `observation_days <= 1_000`, `half_cells` is at most 783.
@@ -78,9 +82,9 @@ impl SoftCallProbability {
             .map(|offset| {
                 let upper = (offset as f64 + 0.5) / CELLS_PER_DAILY_SD;
                 let lower = (offset as f64 - 0.5) / CELLS_PER_DAILY_SD;
-                norm_cdf_unchecked(upper) - norm_cdf_unchecked(lower)
+                Ok(norm_cdf(upper)? - norm_cdf(lower)?)
             })
-            .collect();
+            .collect::<Result<_>>()?;
         let above = |index: usize| index >= half_cells;
 
         // value[count][index]: probability of reaching `required` closes above
@@ -117,11 +121,11 @@ impl SoftCallProbability {
         let centres = (0..size)
             .map(|index| value[usize::from(above(index)).min(required)][index])
             .collect();
-        Self {
+        Ok(Self {
             level,
             cell,
             centres,
-        }
+        })
     }
 
     /// Probability that the trigger is met on the window ending at a node.
@@ -179,18 +183,14 @@ mod tests {
     // σ = 25.2% gives a daily standard deviation of 0.252 / √252 = √252 / 1000.
     const VOL: f64 = 0.252;
 
-    fn daily_sd() -> f64 {
-        VOL / TRADING_DAYS_PER_YEAR.sqrt()
-    }
-
     #[test]
     fn two_day_windows_match_the_normal_distribution() {
         // One earlier close; from 1.125 daily standard deviations away the
         // probability of that close being above the trigger is Φ(±1.125).
         // Standard normal table: Φ(1.125) = 0.869705, Φ(−1.125) = 0.130295.
-        let both = SoftCallProbability::new(&trigger(2, 2), 100.0, VOL);
-        let either = SoftCallProbability::new(&trigger(1, 2), 100.0, VOL);
-        let x = 1.125 * daily_sd();
+        let both = SoftCallProbability::new(&trigger(2, 2), 100.0, VOL).expect("valid soft call");
+        let either = SoftCallProbability::new(&trigger(1, 2), 100.0, VOL).expect("valid soft call");
+        let x = 0.017_858_821_349_685_985;
         assert!((both.at_log_moneyness(x) - 0.869_705).abs() < 1e-6);
         assert!((either.at_log_moneyness(-x) - 0.130_295).abs() < 1e-6);
         assert_eq!(both.at_log_moneyness(-x), 0.0);
@@ -202,7 +202,8 @@ mod tests {
         let probabilities: Vec<_> = [10, 20, 30]
             .iter()
             .map(|&k| SoftCallProbability::new(&trigger(k, 30), 100.0, 0.25))
-            .collect();
+            .collect::<Result<_>>()
+            .expect("valid soft calls");
         for spot in [110.0, 125.0, 130.0, 135.0, 150.0, 180.0] {
             let p: Vec<f64> = probabilities.iter().map(|q| q.at_spot(spot)).collect();
             assert!(p[0] >= p[1] && p[1] >= p[2], "spot {spot}: {p:?}");
@@ -216,7 +217,7 @@ mod tests {
 
     #[test]
     fn zero_volatility_reads_the_node_spot_only() {
-        let flat = SoftCallProbability::new(&trigger(20, 30), 100.0, 0.0);
+        let flat = SoftCallProbability::new(&trigger(20, 30), 100.0, 0.0).expect("valid soft call");
         assert_eq!(flat.at_spot(129.99), 0.0);
         assert_eq!(flat.at_spot(130.0), 1.0);
     }

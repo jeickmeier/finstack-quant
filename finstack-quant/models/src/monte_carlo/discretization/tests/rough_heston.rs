@@ -23,7 +23,7 @@ fn make_process() -> RoughHestonProcess {
 fn uniform_grid(n: usize, t_max: f64) -> Vec<f64> {
     finstack_quant_core::math::time_grid::TimeGrid::uniform(t_max, n)
         .unwrap()
-        .times()
+        .get_times()
         .to_vec()
 }
 
@@ -254,7 +254,7 @@ fn a_grid_without_a_finite_spot_mean_is_rejected_before_simulation() {
         params.model.rho = rho;
         let process = RoughHestonProcess::new(params.clone());
         let grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, steps).unwrap();
-        let disc = RoughHestonHybrid::new(grid.times(), 0.1).unwrap();
+        let disc = RoughHestonHybrid::new(grid.get_times(), 0.1).unwrap();
         let checked = disc.validate_grid(&process, &grid);
         assert_eq!(
             checked.is_ok(),
@@ -395,7 +395,7 @@ fn assert_mc_atm_price_matches_riccati(case: RiccatiReferenceCase) {
     let config = McEngineConfig::uniform(200_000, case.expiry, 100)
         .unwrap()
         .antithetic(true);
-    let disc = RoughHestonHybrid::new(config.time_grid.times(), case.hurst).unwrap();
+    let disc = RoughHestonHybrid::new(config.time_grid.get_times(), case.hurst).unwrap();
     let price = McEngine::new(config)
         .price(McPricingInputs {
             rng: &PhiloxRng::new(192837),
@@ -669,13 +669,13 @@ fn uniform_and_non_uniform_kernels_match_independent_integrals() {
         let mut work = vec![0.0; disc.work_size(&process)];
         let grid =
             finstack_quant_core::math::time_grid::TimeGrid::from_times(times.to_vec()).unwrap();
-        assert_eq!(grid.num_steps(), shocks.len());
+        assert_eq!(grid.get_num_steps(), shocks.len());
         assert_eq!(states.len(), shocks.len());
         for (k, (shock, expected)) in shocks.iter().zip(states).enumerate() {
             disc.step(
                 &process,
                 times[k],
-                grid.dts()[k],
+                grid.get_dts()[k],
                 &mut state,
                 shock,
                 &mut work,
@@ -698,4 +698,19 @@ fn uniform_and_non_uniform_kernels_match_independent_integrals() {
             );
         }
     }
+}
+
+#[test]
+fn adjacent_event_requires_its_own_rough_heston_kernel() -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::math::time_grid::TimeGrid;
+
+    let knots = [0.0, 0.5000000000000001, 1.0];
+    let shifted = TimeGrid::from_times(knots.to_vec())?;
+    let canonical = TimeGrid::uniform(1.0, 2)?;
+    let scheme = RoughHestonHybrid::new(shifted.get_times(), 0.1)?;
+    let process = make_process();
+    scheme.validate_grid(&process, &shifted)?;
+    assert!(scheme.validate_grid(&process, &canonical).is_err());
+    assert!(matches!(scheme.kernel, VolterraKernel::General { .. }));
+    Ok(())
 }

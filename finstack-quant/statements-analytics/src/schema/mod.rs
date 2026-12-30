@@ -16,4 +16,4 @@ mod review;
 mod templates;
 mod valuation;
 
-pub use registry::{ARTIFACTS, package_schema};
+pub use registry::ARTIFACTS;

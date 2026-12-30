@@ -18,7 +18,7 @@ use finstack_quant_models::trees::two_factor_rates_credit::{
 use time::Duration;
 
 use crate::bond::CallPutSchedule;
-use finstack_quant_core::cashflow::CashFlowParams;
+use finstack_quant_core::cashflow::{CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Tenor};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -99,7 +99,7 @@ fn daily_replay_inputs(days: usize, horizon: f64, with_daily_make_whole: bool) -
         Vec::new()
     };
     ReplayTemplate {
-        times: grid.times().to_vec(),
+        times: grid.get_times().to_vec(),
         step_dates: vec![None; states],
         static_cash: vec![Vec::new(); states],
         balance_events: vec![Vec::new(); states],
@@ -1036,6 +1036,89 @@ fn stochastic_floating_pik_with_amortization_rejects_projected_balance_targets()
 }
 
 #[test]
+fn record_015_authored_par_installment_before_premium_redemption_stays_static() {
+    use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
+    use time::macros::date;
+    let issue = date!(2025 - 01 - 01);
+    let first = date!(2025 - 01 - 02);
+    let end = date!(2025 - 01 - 03);
+    let mut bond = stochastic_test_bond(issue, end);
+    let installment = CashFlowParams::new(
+        first,
+        None,
+        Money::from((20_i64, Currency::USD)),
+        CFKind::Notional,
+        0.0,
+        None,
+    )
+    .with_principal(Money::from((-20_i64, Currency::USD)), first)
+    .build()
+    .unwrap();
+    let redemption = CashFlowParams::new(
+        end,
+        None,
+        Money::from((82_i64, Currency::USD)),
+        CFKind::Notional,
+        0.0,
+        None,
+    )
+    .with_principal(Money::from((-80_i64, Currency::USD)), end)
+    .build()
+    .unwrap();
+    bond.custom_cashflows = Some(
+        schedule_from_classified_flows(
+            vec![installment, redemption],
+            DayCount::Act365F,
+            ScheduleBuildOpts {
+                notional_hint: Some(bond.notional),
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
+    let template = replay_template(
+        &stochastic_test_tree(3),
+        &bond,
+        &stochastic_test_market(issue),
+        issue,
+    )
+    .unwrap();
+    // The first installment cannot trigger a second repayment of the full balance.
+    assert_eq!(template.redemption_step, None);
+    assert_eq!(template.static_cash[1][0].amount_at_step, 20.0);
+    assert_eq!(template.balance_events[1][0].delta, -20.0);
+    assert_eq!(template.static_cash[2][0].amount_at_step, 82.0);
+    assert_eq!(template.balance_events[2][0].delta, -80.0);
+}
+
+#[test]
+fn record_015_static_icma_long_coupon_retains_both_nominal_periods() {
+    use finstack_quant_core::dates::DayCountContextState;
+    use time::macros::date;
+    let start = date!(2024 - 01 - 01);
+    let middle = date!(2024 - 07 - 01);
+    let end = date!(2025 - 01 - 01);
+    let accrual = CashFlowAccrual::from_nominal_dates(
+        start,
+        end,
+        DayCount::ActActIsma,
+        None,
+        DayCountContextState::new(None, Some(Tenor::semi_annual()), None, None, None).unwrap(),
+        vec![start, middle, end],
+    )
+    .unwrap();
+    let mut template = daily_replay_inputs(1, 0.0027397260273972603, false);
+    template.static_accruals.push(AccrualClaim {
+        accrual,
+        payment: end,
+        amount: 10.0,
+        pik: false,
+    });
+    // Each regular ICMA half contributes exactly half despite unequal day counts.
+    assert_eq!(template.accrued_state(middle, &[]).unwrap(), (5.0, 0.0));
+}
+
+#[test]
 fn fixed_accrued_act365l_retains_the_full_coupon_leap_year_denominator() {
     let start = time::macros::date!(2023 - 12 - 01);
     let end = time::macros::date!(2024 - 03 - 01);
@@ -1055,11 +1138,15 @@ fn fixed_accrued_act365l_retains_the_full_coupon_leap_year_denominator() {
     assert!((partial - 0.03825136612021858).abs() < 1e-14);
     let mut template = daily_replay_inputs(1, 0.0027397260273972603, false);
     template.static_accruals.push(AccrualClaim {
-        start,
-        end,
+        accrual: CashFlowAccrual::new(
+            start,
+            end,
+            DayCount::Act365L,
+            None,
+            context.try_into().unwrap(),
+        )
+        .unwrap(),
         payment: end,
-        day_count: DayCount::Act365L,
-        day_count_context: context,
         amount: 2.4863387978142075,
         pik: false,
     });

@@ -97,7 +97,7 @@ fn test_v2_simple_usd_calibration() {
                     currency,
                     base_date,
                     method: CalibrationMethod::Bootstrap,
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: ExtrapolationPolicy::Extend,
                     overnight_projection: Some(OvernightProjection {
                         index_id: "USD-OIS".into(),
@@ -116,7 +116,7 @@ fn test_v2_simple_usd_calibration() {
                     base_date,
                     index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
                     discount_curve_id: "USD-OIS".into(),
-                    interpolation: Default::default(),
+                    interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                     extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
                     conventions: Default::default(),
                 }),
@@ -248,7 +248,7 @@ fn independent_failing_discount_envelope(
                 currency: Currency::USD,
                 base_date,
                 method: CalibrationMethod::Bootstrap,
-                interpolation: Default::default(),
+                interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
                 extrapolation: ExtrapolationPolicy::Extend,
                 overnight_projection: Some(OvernightProjection {
                     index_id: "USD-OIS".into(),

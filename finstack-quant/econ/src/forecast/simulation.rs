@@ -202,7 +202,7 @@ impl Blocks {
 fn path_factor(covariance: &[f64], n: usize) -> Result<DMatrix<f64>> {
     let correlation = normalized_covariance(covariance, n)?;
     let scales: Vec<_> = (0..n).map(|i| covariance[i * n + i].sqrt()).collect();
-    let (values, vectors) = symmetric_eigen(&correlation, n).map_err(|e| {
+    let (values, vectors) = symmetric_eigen(&correlation, n, f64::EPSILON, 1000).map_err(|e| {
         Error::Computation(format!("forecast covariance decomposition failed: {e}"))
     })?;
     // PSD was validated above. Discard roundoff on either side of a zero

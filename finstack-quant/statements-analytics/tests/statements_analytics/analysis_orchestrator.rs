@@ -235,7 +235,7 @@ fn corporate_analysis_reuses_verified_statement_run_for_equity_and_credit() {
         CreditMeasureValue::Unavailable { .. }
     ));
     assert_eq!(report.coverage[0].full_path_minimum, None);
-    assert_eq!(analysis.to_table().expect("credit rows").row_count, 2);
+    assert_eq!(analysis.to_table().expect("credit rows").get_row_count(), 2);
 }
 
 #[test]

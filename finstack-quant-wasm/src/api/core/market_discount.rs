@@ -105,7 +105,10 @@ wasm_getters!(JsDiscountCurve, DiscountCurve |s| {
     interp_style as interpStyle -> String = s.inner.interp_style().to_string();
     /// Extrapolation policy beyond the last pillar, such as `"extend"`.
     extrapolation -> String = s.inner.extrapolation().to_string();
-    /// Calibration recipe stamped on this curve by the calibration engine.
+    /// Historical curve construction inputs. An explicit `benchmark` origin
+    /// carries transcribed observations. A `fit` records original output,
+    /// dependency states and quote residuals per unit of notional. Replay
+    /// requalifies this history against the source market before use.
     ///
     /// The same object found under `rate_calibration` in `toJson()`: currency,
     /// method, curve day count, OIS compounding, curve role and the complete
@@ -147,10 +150,9 @@ impl JsDiscountCurve {
     ///
     /// # Errors
     ///
-    /// Throws a JavaScript exception if `baseDate` is not a valid ISO date,
-    /// `dayCount` is unsupported or unknown, `continuousRate` is non-finite or
-    /// `|continuousRate| > 1` (rates are decimals: `0.05` is 5%), or the implied
-    /// discount factors are not finite and strictly positive.
+    /// @throws `TypeError` for a mistyped argument and `FinstackError` (kind
+    /// `validation`) for invalid dates, unsupported day counts or non-finite
+    /// rates. Kind `computation` indicates an unrepresentable one-year factor.
     /// @returns A `DiscountCurve` handle.
     #[wasm_bindgen(js_name = flat)]
     pub fn flat(
@@ -177,9 +179,9 @@ impl JsDiscountCurve {
     ///
     /// @returns The discount factor from the base date to `t`.
     /// @throws `TypeError` if `t` is neither a number nor a string;
-    /// `FinstackError` (kind `validation`) for a malformed date, negative time,
+    /// `FinstackError` (kind `validation`) for a malformed date, non-finite time,
     /// out-of-range `"error"` tail query, or a year fraction that cannot be computed.
-    /// @param t - Non-negative time from the curve base date in years (`number`) or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
+    /// @param t - Signed time from the curve base date in years (`number`) or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
     pub fn df(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number | string")] t: JsValue,
@@ -197,8 +199,8 @@ impl JsDiscountCurve {
     /// # Errors
     ///
     /// Throws a JavaScript exception if either time is non-finite, `t2` is not
-    /// later than `t1`, the interval is shorter than the curve's minimum forward
-    /// tenor, or either endpoint discount factor is non-finite or non-positive.
+    /// later than `t1`, the interval width or rate is unrepresentable, or either
+    /// endpoint is outside the curve's admitted factor domain.
     /// @returns Continuously compounded forward rate as a decimal over `(t1, t2)`.
     #[wasm_bindgen(js_name = forward)]
     pub fn forward(
@@ -217,7 +219,7 @@ impl JsDiscountCurve {
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) for an empty or odd-length `points`, a malformed date, an
     /// unknown compounding/day-count/interpolation/extrapolation label, or
-    /// invalid zero rates.
+    /// invalid zero rates. Kind `computation` indicates an unrepresentable factor.
     /// @param id - Curve identifier stored on the curve.
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
     /// @param points - Flat `[t0, z0, t1, z1, …]` array: times in years and zero rates as decimals (`0.05` is 5%), with strictly increasing times.
@@ -310,6 +312,7 @@ impl JsDiscountCurve {
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) for `t <= 0`, a date on or before `baseDate`, a malformed
     /// date, an unknown compounding, or a year fraction that cannot be computed.
+    /// Kind `computation` indicates an unrepresentable zero rate.
     /// @param t - Strictly positive time from the curve base date in years (`number`) or an ISO-8601 target date strictly after `baseDate`. Dated horizons subtract the base coordinate from the target coordinate on the original source clock.
     /// @param compounding - Zero-rate compounding: a value from `compoundingPeriodic`, or one of the labels `"continuous"`, `"simple"`, `"semi_annual"`, `"quarterly"`, `"monthly"` and `"periodic(n)"` with `n` periods per year.
     #[wasm_bindgen(js_name = zeroRate)]
@@ -342,7 +345,7 @@ impl JsDiscountCurve {
             .inner
             .rate_table(&times, js_compounding(&compounding)?)
             .map_err(to_js_err)?;
-        crate::utils::to_js_value(&table)
+        crate::utils::to_js_table_numeric(&table)
     }
 
     /// Tabulate how far `moved` sits from this curve, in basis points.
@@ -366,7 +369,7 @@ impl JsDiscountCurve {
             .inner
             .rate_change_table(&moved.inner, &times, js_compounding(&compounding)?)
             .map_err(to_js_err)?;
-        crate::utils::to_js_value(&table)
+        crate::utils::to_js_table_numeric(&table)
     }
 
     /// Forward discount factor between two dates, `df(toDate) / df(fromDate)`

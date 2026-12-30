@@ -5,7 +5,6 @@ use super::{CashflowEngine, ThreeFactorPathData};
 use finstack_quant_cashflows::builder::{CashFlowSchedule, RateSpec};
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
-use finstack_quant_core::config::{RoundingContext, ZeroKind};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 
@@ -29,7 +28,6 @@ impl<'a> CashflowEngine<'a> {
             })
         };
         let mut flows = Vec::new();
-        let rc = RoundingContext::default();
         let ccy = self.facility.commitment.currency();
 
         // Overnight facilities compound the forward curve over the whole
@@ -265,7 +263,7 @@ impl<'a> CashflowEngine<'a> {
             }
 
             if payment_date > self.as_of {
-                if !rc.is_effectively_zero(interest.amount(), ZeroKind::Money(ccy)) {
+                if !interest.amount_decimal().is_zero() {
                     flows.push(
                         CashFlowParams::new(
                             payment_date,
@@ -288,7 +286,7 @@ impl<'a> CashflowEngine<'a> {
                         .build()?,
                     );
                 }
-                fees.emit(&mut flows, payment_date, accrual, &rc)?;
+                fees.emit(&mut flows, payment_date, accrual)?;
             }
         }
 

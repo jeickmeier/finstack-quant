@@ -208,6 +208,15 @@ fn forward_curve_shocks_shift_the_projection_continuous_zero() {
 #[test]
 fn inflation_curve_shocks_shift_annual_cpi_growth_at_knots() {
     let curve = InflationCurve::builder("US-CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(as_of())
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -466,6 +475,15 @@ fn a_repeated_pillar_is_shocked_once_or_rejected() {
     )
     .expect("curve");
     let cpi = InflationCurve::builder("US-CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(as_of())
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)

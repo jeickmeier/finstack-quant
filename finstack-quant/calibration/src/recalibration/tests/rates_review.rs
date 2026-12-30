@@ -296,7 +296,7 @@ fn bucketed_swap_dv01_replays_one_exact_projection_quote()
         .rate_calibration()
         .unwrap()
         .execution
-        .as_ref()
+        .fit()
         .unwrap()
         .bindings
         .iter()
@@ -314,7 +314,7 @@ fn bucketed_swap_dv01_replays_one_exact_projection_quote()
         .rate_calibration()
         .unwrap()
         .execution
-        .as_ref()
+        .fit()
         .unwrap()
         .bindings;
     let index = bindings

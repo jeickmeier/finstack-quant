@@ -73,14 +73,16 @@ fn apply_lower_triangular_many<'py>(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.math.linalg", "symmetric_eigen")]
 #[pyfunction]
-#[pyo3(text_signature = "(matrix)")]
+#[pyo3(text_signature = "(matrix, epsilon, max_iterations)")]
 fn symmetric_eigen(
     py: Python<'_>,
     matrix: &Bound<'_, PyAny>,
+    epsilon: f64,
+    max_iterations: usize,
 ) -> PyResult<(Vec<f64>, Vec<Vec<f64>>)> {
     let (flat, n) = extract_square_matrix_inferred(matrix, "matrix")?;
     let (values, vectors) = py
-        .detach(|| linalg::symmetric_eigen(&flat, n))
+        .detach(|| linalg::symmetric_eigen(&flat, n, epsilon, max_iterations))
         .map_err(cholesky_err)?;
     let vectors = linalg::unflatten_square(&vectors, n).map_err(cholesky_err)?;
     Ok((values, vectors))

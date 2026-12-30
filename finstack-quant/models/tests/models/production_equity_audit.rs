@@ -25,12 +25,12 @@ fn m12_grid_knot_dividend_is_applied_exactly_once() {
         0.0410958904109589,
     ])
     .unwrap();
-    for i in 0..grid.num_steps() {
+    for i in 0..grid.get_num_steps() {
         scheme
             .step(
                 &process,
-                grid.time(i),
-                grid.dt(i),
+                grid.get_time(i).unwrap(),
+                grid.get_dt(i).unwrap(),
                 &mut spot,
                 &[0.0, 0.0],
                 &mut [],

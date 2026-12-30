@@ -8,6 +8,14 @@ await init({
 });
 
 const correlation = models.correlation;
+const controls = {
+  tolerance: 1e-12,
+  maxIterations: 200,
+  eigenEpsilon: 1e-15,
+  eigenMaxIterations: 1000,
+  pivotTolerance: 1e-10,
+  maxDistance: 0.25,
+};
 
 test('tranche percentage inputs produce fractions and exact amount comparisons', () => {
   const result = correlation.PortfolioLossResult.fromLosses([30_000], 0.99);
@@ -35,39 +43,44 @@ const invalidCount = (name) => (error) => {
 
 test('matrix dimensions reject fractional, non-finite and wrapped JavaScript numbers', () => {
   for (const n of [0.9, 1.9, -1, NaN, Infinity, -Infinity, 4294967296, 4294967297]) {
-    assert.throws(() => correlation.validateCorrelationMatrix([1], n), invalidCount('n'));
-    assert.throws(() => correlation.nearestCorrelation([1], n), invalidCount('n'));
+    assert.throws(() => correlation.validateCorrelationMatrix([1], n, 1e-10), invalidCount('n'));
+    assert.throws(() => correlation.nearestCorrelation([1], n, controls), invalidCount('n'));
   }
 });
 
 test('nearest correlation validates iteration counts before the WASM ABI converts them', () => {
   for (const maxIter of [0.9, -1, NaN, Infinity, -Infinity, 4294967296, 4294967297]) {
-    assert.throws(() => correlation.nearestCorrelation([1], 1, maxIter), invalidCount('maxIter'));
+    assert.throws(
+      () => correlation.nearestCorrelation([1], 1, { ...controls, maxIterations: maxIter }),
+      invalidCount('maxIterations')
+    );
   }
 });
 
 test('overflowing square dimensions produce ordinary errors instead of WASM traps', () => {
   for (const operation of [correlation.validateCorrelationMatrix, correlation.nearestCorrelation]) {
     assert.throws(
-      () => operation([], 65536),
+      () => operation([], 65536, operation === correlation.nearestCorrelation ? controls : 1e-10),
       (error) => error instanceof Error && !(error instanceof WebAssembly.RuntimeError)
     );
   }
 });
 
 test('integer dimensions and canonical zero-size behavior remain valid, and zero maxIter fails validation', () => {
-  assert.equal(correlation.validateCorrelationMatrix([1], 1), undefined);
-  assert.deepEqual(correlation.nearestCorrelation([1], 1, 1), [[1]]);
+  assert.equal(correlation.validateCorrelationMatrix([1], 1, 1e-10), undefined);
+  assert.deepEqual(correlation.nearestCorrelation([1], 1, { ...controls, maxIterations: 1 }), [
+    [1],
+  ]);
   assert.throws(
-    () => correlation.nearestCorrelation([1], 1, 0),
+    () => correlation.nearestCorrelation([1], 1, { ...controls, maxIterations: 0 }),
     (error) => error instanceof Error && error.kind === 'validation'
   );
-  assert.equal(correlation.validateCorrelationMatrix([], 0), undefined);
-  assert.deepEqual(correlation.nearestCorrelation([], 0), []);
+  assert.equal(correlation.validateCorrelationMatrix([], 0, 1e-10), undefined);
+  assert.deepEqual(correlation.nearestCorrelation([], 0, controls), []);
   // Rows in, rows out: the same nested shape as Python.
   assert.deepEqual(
     correlation
-      .choleskyCorrelation(
+      .choleskyPsd(
         [
           [1, 0.6],
           [0.6, 1],
@@ -169,4 +182,19 @@ test('checked copula parameters, layouts and endpoint probabilities', () => {
   assert.throws(() => model.conditionalDefaultProb(0.2, [0], 0.2));
   model.free();
   spec.free();
+});
+
+test('projection options reject omitted, unknown, null and boolean controls', () => {
+  for (const options of [
+    {},
+    { ...controls, tol: 1e-6 },
+    { ...controls, tolerance: null },
+    { ...controls, maxDistance: true },
+  ]) {
+    assert.throws(() => correlation.nearestCorrelation([], 0, options), TypeError);
+  }
+  assert.throws(
+    () => correlation.nearestCorrelation([0.5], 1, controls),
+    (error) => error.kind === 'validation'
+  );
 });

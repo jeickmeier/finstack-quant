@@ -243,8 +243,11 @@ impl ScorecardScale {
     /// with columns `name` (`String`), `score` (`Float64`), and `min_score` (`Float64`).
     ///
     /// This is a presentation view, not a complete policy snapshot.
-    #[must_use]
-    pub fn to_table(&self) -> crate::table::TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_table(&self) -> crate::Result<crate::table::TableEnvelope> {
         use crate::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
         let mut names = Vec::with_capacity(self.ratings.len());
         let mut scores = Vec::with_capacity(self.ratings.len());
@@ -254,9 +257,8 @@ impl ScorecardScale {
             scores.push(level.score);
             min_scores.push(level.min_score);
         }
-        TableEnvelope {
-            row_count: self.ratings.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new("name", TableColumnData::String(names))
                     .with_role(TableColumnRole::Dimension),
                 TableColumn::new("score", TableColumnData::Float64(scores))
@@ -264,8 +266,8 @@ impl ScorecardScale {
                 TableColumn::new("min_score", TableColumnData::Float64(min_scores))
                     .with_role(TableColumnRole::Measure),
             ],
-            metadata: indexmap::IndexMap::new(),
-        }
+            indexmap::IndexMap::new(),
+        )
     }
 }
 
@@ -423,7 +425,12 @@ impl RatingScaleRegistry {
     /// Returns [`Error::Validation`] when the JSON cannot be parsed or the
     /// registry, an entry or a scale fails validation.
     pub fn from_json(json: &str) -> Result<Self> {
-        serde_json::from_str(json)
+        let value = crate::contract::parse_json_value(
+            json.as_bytes(),
+            &crate::contract::LoadLimits::default(),
+        )
+        .map_err(|err| Error::Validation(format!("invalid rating scale registry JSON: {err}")))?;
+        serde_json::from_value(value)
             .map_err(|err| Error::Validation(format!("invalid rating scale registry JSON: {err}")))
     }
 

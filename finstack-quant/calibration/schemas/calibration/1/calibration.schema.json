@@ -26,7 +26,7 @@
         },
         "explain": {
           "$ref": "#/$defs/ExplainOpts",
-          "description": "Explanation options (opt-in step trace on each step report and on the\nplan report). `{\"enabled\": true}` records every bootstrap knot and\nglobal solve; add `max_entries` to cap the trace. Omitted from the wire\nform when disabled."
+          "description": "Explanation options (opt-in step trace on each step report and on the\nplan report). Set both enabled and max_entries to capture up to that\nmany bootstrap or global solver records per trace. The default is disabled."
         },
         "fail_on_bad_fit": {
           "default": true,
@@ -181,6 +181,44 @@
         }
       ]
     },
+    "CalibrationOutcome": {
+      "additionalProperties": false,
+      "description": "The outcome of one calibration, independent of any later transformations.",
+      "properties": {
+        "accepted": {
+          "description": "Whether the original fit passed its recorded acceptance policy.",
+          "type": "boolean"
+        },
+        "dependencies": {
+          "additionalProperties": true,
+          "description": "Required external evaluators keyed by curve ID, excluding their recipe sidecars.",
+          "type": "object"
+        },
+        "output": {
+          "description": "Original evaluator, excluding the recipe itself and post-fit FX policy."
+        },
+        "producer": {
+          "description": "Implementation and release that produced this record.",
+          "type": "string"
+        },
+        "residuals_per_unit": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Signed quote residuals in present value per unit of notional.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "producer",
+        "output",
+        "dependencies",
+        "residuals_per_unit",
+        "accepted"
+      ],
+      "type": "object"
+    },
     "CalibrationPlan": {
       "additionalProperties": false,
       "description": "A calibration plan containing quote sets and execution steps.\n\nA plan organizes market data into named sets and defines a sequence of\n[`CalibrationStep`] to be executed.",
@@ -289,9 +327,14 @@
       "type": "object"
     },
     "CalibrationSchema": {
-      "const": "finstack_quant.calibration/1",
       "description": "Exact schema marker accepted by calibration envelopes.",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "finstack_quant.calibration/1",
+          "description": "The sole supported calibration contract.",
+          "type": "string"
+        }
+      ]
     },
     "CalibrationStep": {
       "description": "A single step in the calibration process.\n\nEach step targets the construction or update of a specific market object\n(e.g., a yield curve) using a specified set of quotes.",
@@ -300,7 +343,7 @@
           "description": "Discount curve calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the curve."
             },
             "conventions": {
@@ -312,11 +355,11 @@
               "description": "Step-level conventions for pricing and curve time axis."
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Currency of the curve."
             },
             "curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier for the discount curve being built."
             },
             "extrapolation": {
@@ -352,7 +395,7 @@
             "pricing_forward_id": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+                  "$ref": "#/$defs/Id"
                 },
                 {
                   "type": "null"
@@ -374,7 +417,7 @@
           "description": "Forward curve calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the curve."
             },
             "conventions": {
@@ -386,15 +429,15 @@
               "description": "Step-level conventions for pricing and curve time axis."
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Currency of the curve."
             },
             "curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier for the forward curve being built."
             },
             "discount_curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier for the discount curve to use."
             },
             "extrapolation": {
@@ -405,7 +448,7 @@
             "index_tenor": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
+                  "$ref": "#/$defs/Tenor"
                 },
                 {
                   "type": "null"
@@ -436,7 +479,7 @@
           "description": "Hazard curve calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the curve."
             },
             "cds_valuation_convention": {
@@ -451,15 +494,15 @@
               "description": "Optional CDS valuation convention used by synthetic CDS instruments\nduring hazard calibration and rebootstrap."
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Currency of the curve."
             },
             "curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier for the hazard curve being built."
             },
             "discount_curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier for the discount curve to use."
             },
             "doc_clause": {
@@ -519,7 +562,7 @@
               "type": "number"
             },
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Valuation and calibration-instrument start date, independent of the source origin."
             },
             "calendar_id": {
@@ -530,19 +573,19 @@
               ]
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Currency of the curve."
             },
             "curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier for the inflation curve being built."
             },
             "day_count": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+              "$ref": "#/$defs/DayCount",
               "description": "Complete source-clock convention used for every projected anchor."
             },
             "discount_curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier for the discount curve to use."
             },
             "extrapolation": {
@@ -582,7 +625,7 @@
               "type": "number"
             },
             "source_base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Explicit original date of the absolute CPI projection source."
             }
           },
@@ -607,7 +650,7 @@
           "description": "Volatility surface calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the surface."
             },
             "beta": {
@@ -619,7 +662,7 @@
             "discount_curve_id": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+                  "$ref": "#/$defs/Id"
                 },
                 {
                   "type": "null"
@@ -699,7 +742,7 @@
               "type": "boolean"
             },
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the calibration."
             },
             "calendar_id": {
@@ -711,17 +754,17 @@
               ]
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Currency for the swaption surface."
             },
             "discount_curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Discount curve identifier for pricing."
             },
             "fixed_day_count": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json"
+                  "$ref": "#/$defs/DayCount"
                 },
                 {
                   "type": "null"
@@ -756,7 +799,7 @@
             "swap_index": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+                  "$ref": "#/$defs/Id"
                 },
                 {
                   "type": "null"
@@ -815,7 +858,7 @@
           "description": "Base correlation calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the calibration."
             },
             "copula": {
@@ -823,11 +866,11 @@
               "description": "Fixed dependence law used to infer all detachment correlations."
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Currency used for synthetic tranche pricing."
             },
             "curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Explicit output ID, unique to this fitted index series, version and maturity."
             },
             "date_regime": {
@@ -835,7 +878,7 @@
               "description": "Contractual date regime of the synthetic tranches (record\nCALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of\nMar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention\nfrequency and stub. Required; there is no default regime."
             },
             "discount_curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Discount curve identifier for pricing."
             },
             "index_id": {
@@ -854,7 +897,7 @@
               "type": "string"
             },
             "maturity": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Literal contractual maturity of every calibration tranche."
             },
             "notional": {
@@ -890,7 +933,7 @@
           "description": "Student-t copula degrees of freedom calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Valuation close used for quote accrual and protection."
             },
             "correlation": {
@@ -923,7 +966,7 @@
               "type": "array"
             },
             "discount_curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Discounting source for settlement, premium and protection cashflows."
             },
             "fit_id": {
@@ -966,15 +1009,15 @@
           "description": "Hull-White 1-factor model calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the calibration."
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Currency for conventions."
             },
             "curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Discount curve ID (must already exist in market context)."
             },
             "fit_tolerance": {
@@ -1018,15 +1061,15 @@
           "description": "Hull-White 1-factor calibration to cap/floor volatility quotes.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the calibration."
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Currency for conventions."
             },
             "discount_curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Discount curve ID (must already exist in market context)."
             },
             "fit_tolerance": {
@@ -1044,11 +1087,11 @@
               ]
             },
             "forward_curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Forward/projection curve ID. If equal to `discount_curve_id`, the\ndiscount curve is used as the single-curve projection proxy."
             },
             "index_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Term-rate index defining settlement, reset tenor, accrual day count,\ncalendar, business-day adjustments, and payment lag for caplets.\nIts currency must match `currency`; overnight indices are unsupported."
             },
             "initial_kappa": {
@@ -1094,13 +1137,13 @@
           "description": "SVI volatility surface calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the surface."
             },
             "discount_curve_id": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+                  "$ref": "#/$defs/Id"
                 },
                 {
                   "type": "null"
@@ -1181,7 +1224,7 @@
           "description": "Cross-currency basis curve calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the curve."
             },
             "conventions": {
@@ -1193,15 +1236,15 @@
               "description": "Step-level conventions for pricing and curve time axis."
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Foreign currency being calibrated."
             },
             "curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier for the foreign discount curve being built."
             },
             "domestic_discount_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier for the pre-calibrated domestic discount curve."
             },
             "extrapolation": {
@@ -1225,7 +1268,7 @@
             },
             "rate_anchor_collateral": {
               "additionalProperties": {
-                "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json"
+                "$ref": "#/$defs/Currency"
               },
               "description": "Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.\nEach deposit or swap must be collateralized in the domestic currency of the XCCY pair.",
               "type": "object"
@@ -1245,21 +1288,21 @@
           "description": "Parametric (Nelson-Siegel / NSS) curve calibration.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date for the curve."
             },
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Currency shared by the source and all calibration instruments."
             },
             "curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Identifier of the analytical discount source being fitted."
             },
             "forward_curve_id": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+                  "$ref": "#/$defs/Id"
                 },
                 {
                   "type": "null"
@@ -1318,15 +1361,15 @@
       "description": "Market identities of a calibrated cap/floor volatility strip.",
       "properties": {
         "discount_curve_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Discount curve used for premium and coupon present values."
         },
         "forward_curve_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Projection curve used for the coupon's term forward rate."
         },
         "index_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Contractual rate index defining the quoted caplet schedule."
         }
       },
@@ -1374,7 +1417,7 @@
       "description": "Key to look up CDS conventions (Currency + DocClause).\n\nCDS conventions are identified by both currency and documentation clause, as different\nclauses have different market conventions. Used to look up [`CdsConventionSpec`](crate::market::conventions::CdsConventionSpec)\nfrom the convention registry.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};\nuse finstack_quant_core::currency::Currency;\n\nlet key = CdsConventionKey {\n    currency: Currency::USD,\n    doc_clause: CdsDocClause::Cr14,\n};\n```",
       "properties": {
         "currency": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+          "$ref": "#/$defs/Currency",
           "description": "The currency of the CDS."
         },
         "doc_clause": {
@@ -1583,16 +1626,912 @@
         }
       ]
     },
+    "CreditCompositionState": {
+      "description": "Required credit pool composition. Named entries remain a list until duplicate checks.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Anonymous equally weighted names with a common hazard and recovery.",
+          "properties": {
+            "mode": {
+              "const": "homogeneous",
+              "type": "string"
+            },
+            "num_constituents": {
+              "description": "Positive original pool size.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "recovery_rate": {
+              "description": "Future cash recovery fraction.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "mode",
+            "num_constituents",
+            "recovery_rate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exact identified exposures.",
+          "properties": {
+            "members": {
+              "description": "One complete entry per issuer, including zero-weight names.",
+              "items": {
+                "$ref": "#/$defs/CreditMemberState"
+              },
+              "type": "array"
+            },
+            "mode": {
+              "const": "named",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "members"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CreditMemberState": {
+      "additionalProperties": false,
+      "description": "Complete future cash inputs and hazard reference for one identified exposure.",
+      "properties": {
+        "credit_curve_id": {
+          "description": "ID of a hazard curve in the same market.",
+          "type": "string"
+        },
+        "issuer_id": {
+          "description": "Exact issuer identifier, independent of the hazard ID.",
+          "type": "string"
+        },
+        "recovery_rate": {
+          "description": "Future cash recovery fraction.",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "description": "Fraction of original pool notional.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "issuer_id",
+        "credit_curve_id",
+        "recovery_rate",
+        "weight"
+      ],
+      "type": "object"
+    },
+    "Currency": {
+      "description": "ISO 4217 currency enumeration",
+      "oneOf": [
+        {
+          "const": "AED",
+          "description": "UAE Dirham (784)",
+          "type": "string"
+        },
+        {
+          "const": "AFN",
+          "description": "Afghani (971)",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Lek (8)",
+          "type": "string"
+        },
+        {
+          "const": "AMD",
+          "description": "Armenian Dram (51)",
+          "type": "string"
+        },
+        {
+          "const": "ANG",
+          "description": "Netherlands Antillean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "AOA",
+          "description": "Kwanza (973)",
+          "type": "string"
+        },
+        {
+          "const": "ARS",
+          "description": "Argentine Peso (32)",
+          "type": "string"
+        },
+        {
+          "const": "AUD",
+          "description": "Australian Dollar (36)",
+          "type": "string"
+        },
+        {
+          "const": "AWG",
+          "description": "Aruban Florin (533)",
+          "type": "string"
+        },
+        {
+          "const": "AZN",
+          "description": "Azerbaijan Manat (944)",
+          "type": "string"
+        },
+        {
+          "const": "BAM",
+          "description": "Convertible Mark (977)",
+          "type": "string"
+        },
+        {
+          "const": "BBD",
+          "description": "Barbados Dollar (52)",
+          "type": "string"
+        },
+        {
+          "const": "BDT",
+          "description": "Taka (50)",
+          "type": "string"
+        },
+        {
+          "const": "BGN",
+          "description": "Bulgarian Lev (975)",
+          "type": "string"
+        },
+        {
+          "const": "BHD",
+          "description": "Bahraini Dinar (48)",
+          "type": "string"
+        },
+        {
+          "const": "BIF",
+          "description": "Burundi Franc (108)",
+          "type": "string"
+        },
+        {
+          "const": "BMD",
+          "description": "Bermudian Dollar (60)",
+          "type": "string"
+        },
+        {
+          "const": "BND",
+          "description": "Brunei Dollar (96)",
+          "type": "string"
+        },
+        {
+          "const": "BOB",
+          "description": "Boliviano (68)",
+          "type": "string"
+        },
+        {
+          "const": "BRL",
+          "description": "Brazilian Real (986)",
+          "type": "string"
+        },
+        {
+          "const": "BSD",
+          "description": "Bahamian Dollar (44)",
+          "type": "string"
+        },
+        {
+          "const": "BTN",
+          "description": "Ngultrum (64)",
+          "type": "string"
+        },
+        {
+          "const": "BWP",
+          "description": "Pula (72)",
+          "type": "string"
+        },
+        {
+          "const": "BYN",
+          "description": "Belarusian Ruble (933)",
+          "type": "string"
+        },
+        {
+          "const": "BZD",
+          "description": "Belize Dollar (84)",
+          "type": "string"
+        },
+        {
+          "const": "CAD",
+          "description": "Canadian Dollar (124)",
+          "type": "string"
+        },
+        {
+          "const": "CDF",
+          "description": "Congolese Franc (976)",
+          "type": "string"
+        },
+        {
+          "const": "CHF",
+          "description": "Swiss Franc (756)",
+          "type": "string"
+        },
+        {
+          "const": "CLF",
+          "description": "Unidad de Fomento (990)",
+          "type": "string"
+        },
+        {
+          "const": "CLP",
+          "description": "Chilean Peso (152)",
+          "type": "string"
+        },
+        {
+          "const": "CNY",
+          "description": "Yuan Renminbi (156)",
+          "type": "string"
+        },
+        {
+          "const": "COP",
+          "description": "Colombian Peso (170)",
+          "type": "string"
+        },
+        {
+          "const": "CRC",
+          "description": "Costa Rican Colon (188)",
+          "type": "string"
+        },
+        {
+          "const": "CUC",
+          "description": "Peso Convertible (931)",
+          "type": "string"
+        },
+        {
+          "const": "CUP",
+          "description": "Cuban Peso (192)",
+          "type": "string"
+        },
+        {
+          "const": "CVE",
+          "description": "Cabo Verde Escudo (132)",
+          "type": "string"
+        },
+        {
+          "const": "CZK",
+          "description": "Czech Koruna (203)",
+          "type": "string"
+        },
+        {
+          "const": "DJF",
+          "description": "Djibouti Franc (262)",
+          "type": "string"
+        },
+        {
+          "const": "DKK",
+          "description": "Danish Krone (208)",
+          "type": "string"
+        },
+        {
+          "const": "DOP",
+          "description": "Dominican Peso (214)",
+          "type": "string"
+        },
+        {
+          "const": "DZD",
+          "description": "Algerian Dinar (12)",
+          "type": "string"
+        },
+        {
+          "const": "EGP",
+          "description": "Egyptian Pound (818)",
+          "type": "string"
+        },
+        {
+          "const": "ERN",
+          "description": "Nakfa (232)",
+          "type": "string"
+        },
+        {
+          "const": "ETB",
+          "description": "Ethiopian Birr (230)",
+          "type": "string"
+        },
+        {
+          "const": "EUR",
+          "description": "Euro (978)",
+          "type": "string"
+        },
+        {
+          "const": "FJD",
+          "description": "Fiji Dollar (242)",
+          "type": "string"
+        },
+        {
+          "const": "FKP",
+          "description": "Falkland Islands Pound (238)",
+          "type": "string"
+        },
+        {
+          "const": "GBP",
+          "description": "Pound Sterling (826)",
+          "type": "string"
+        },
+        {
+          "const": "GEL",
+          "description": "Lari (981)",
+          "type": "string"
+        },
+        {
+          "const": "GHS",
+          "description": "Ghana Cedi (936)",
+          "type": "string"
+        },
+        {
+          "const": "GIP",
+          "description": "Gibraltar Pound (292)",
+          "type": "string"
+        },
+        {
+          "const": "GMD",
+          "description": "Dalasi (270)",
+          "type": "string"
+        },
+        {
+          "const": "GNF",
+          "description": "Guinean Franc (324)",
+          "type": "string"
+        },
+        {
+          "const": "GTQ",
+          "description": "Quetzal (320)",
+          "type": "string"
+        },
+        {
+          "const": "GYD",
+          "description": "Guyana Dollar (328)",
+          "type": "string"
+        },
+        {
+          "const": "HKD",
+          "description": "Hong Kong Dollar (344)",
+          "type": "string"
+        },
+        {
+          "const": "HNL",
+          "description": "Lempira (340)",
+          "type": "string"
+        },
+        {
+          "const": "HRK",
+          "description": "Kuna (191)",
+          "type": "string"
+        },
+        {
+          "const": "HTG",
+          "description": "Gourde (332)",
+          "type": "string"
+        },
+        {
+          "const": "HUF",
+          "description": "Forint (348)",
+          "type": "string"
+        },
+        {
+          "const": "IDR",
+          "description": "Rupiah (360)",
+          "type": "string"
+        },
+        {
+          "const": "ILS",
+          "description": "New Israeli Sheqel (376)",
+          "type": "string"
+        },
+        {
+          "const": "INR",
+          "description": "Indian Rupee (356)",
+          "type": "string"
+        },
+        {
+          "const": "IQD",
+          "description": "Iraqi Dinar (368)",
+          "type": "string"
+        },
+        {
+          "const": "IRR",
+          "description": "Iranian Rial (364)",
+          "type": "string"
+        },
+        {
+          "const": "ISK",
+          "description": "Iceland Krona (352)",
+          "type": "string"
+        },
+        {
+          "const": "JMD",
+          "description": "Jamaican Dollar (388)",
+          "type": "string"
+        },
+        {
+          "const": "JOD",
+          "description": "Jordanian Dinar (400)",
+          "type": "string"
+        },
+        {
+          "const": "JPY",
+          "description": "Yen (392)",
+          "type": "string"
+        },
+        {
+          "const": "KES",
+          "description": "Kenyan Shilling (404)",
+          "type": "string"
+        },
+        {
+          "const": "KGS",
+          "description": "Som (417)",
+          "type": "string"
+        },
+        {
+          "const": "KHR",
+          "description": "Riel (116)",
+          "type": "string"
+        },
+        {
+          "const": "KMF",
+          "description": "Comorian Franc (174)",
+          "type": "string"
+        },
+        {
+          "const": "KPW",
+          "description": "North Korean Won (408)",
+          "type": "string"
+        },
+        {
+          "const": "KRW",
+          "description": "Won (410)",
+          "type": "string"
+        },
+        {
+          "const": "KWD",
+          "description": "Kuwaiti Dinar (414)",
+          "type": "string"
+        },
+        {
+          "const": "KYD",
+          "description": "Cayman Islands Dollar (136)",
+          "type": "string"
+        },
+        {
+          "const": "KZT",
+          "description": "Tenge (398)",
+          "type": "string"
+        },
+        {
+          "const": "LAK",
+          "description": "Lao Kip (418)",
+          "type": "string"
+        },
+        {
+          "const": "LBP",
+          "description": "Lebanese Pound (422)",
+          "type": "string"
+        },
+        {
+          "const": "LKR",
+          "description": "Sri Lanka Rupee (144)",
+          "type": "string"
+        },
+        {
+          "const": "LRD",
+          "description": "Liberian Dollar (430)",
+          "type": "string"
+        },
+        {
+          "const": "LSL",
+          "description": "Loti (426)",
+          "type": "string"
+        },
+        {
+          "const": "LYD",
+          "description": "Libyan Dinar (434)",
+          "type": "string"
+        },
+        {
+          "const": "MAD",
+          "description": "Moroccan Dirham (504)",
+          "type": "string"
+        },
+        {
+          "const": "MDL",
+          "description": "Moldovan Leu (498)",
+          "type": "string"
+        },
+        {
+          "const": "MGA",
+          "description": "Malagasy Ariary (969)",
+          "type": "string"
+        },
+        {
+          "const": "MKD",
+          "description": "Denar (807)",
+          "type": "string"
+        },
+        {
+          "const": "MMK",
+          "description": "Kyat (104)",
+          "type": "string"
+        },
+        {
+          "const": "MNT",
+          "description": "Tugrik (496)",
+          "type": "string"
+        },
+        {
+          "const": "MOP",
+          "description": "Pataca (446)",
+          "type": "string"
+        },
+        {
+          "const": "MRU",
+          "description": "Ouguiya (929)",
+          "type": "string"
+        },
+        {
+          "const": "MUR",
+          "description": "Mauritius Rupee (480)",
+          "type": "string"
+        },
+        {
+          "const": "MVR",
+          "description": "Rufiyaa (462)",
+          "type": "string"
+        },
+        {
+          "const": "MWK",
+          "description": "Malawi Kwacha (454)",
+          "type": "string"
+        },
+        {
+          "const": "MXN",
+          "description": "Mexican Peso (484)",
+          "type": "string"
+        },
+        {
+          "const": "MYR",
+          "description": "Malaysian Ringgit (458)",
+          "type": "string"
+        },
+        {
+          "const": "MZN",
+          "description": "Mozambique Metical (943)",
+          "type": "string"
+        },
+        {
+          "const": "NAD",
+          "description": "Namibia Dollar (516)",
+          "type": "string"
+        },
+        {
+          "const": "NGN",
+          "description": "Naira (566)",
+          "type": "string"
+        },
+        {
+          "const": "NIO",
+          "description": "Cordoba Oro (558)",
+          "type": "string"
+        },
+        {
+          "const": "NOK",
+          "description": "Norwegian Krone (578)",
+          "type": "string"
+        },
+        {
+          "const": "NPR",
+          "description": "Nepalese Rupee (524)",
+          "type": "string"
+        },
+        {
+          "const": "NZD",
+          "description": "New Zealand Dollar (554)",
+          "type": "string"
+        },
+        {
+          "const": "OMR",
+          "description": "Rial Omani (512)",
+          "type": "string"
+        },
+        {
+          "const": "PAB",
+          "description": "Balboa (590)",
+          "type": "string"
+        },
+        {
+          "const": "PEN",
+          "description": "Sol (604)",
+          "type": "string"
+        },
+        {
+          "const": "PGK",
+          "description": "Kina (598)",
+          "type": "string"
+        },
+        {
+          "const": "PHP",
+          "description": "Philippine Peso (608)",
+          "type": "string"
+        },
+        {
+          "const": "PKR",
+          "description": "Pakistan Rupee (586)",
+          "type": "string"
+        },
+        {
+          "const": "PLN",
+          "description": "Zloty (985)",
+          "type": "string"
+        },
+        {
+          "const": "PYG",
+          "description": "Guarani (600)",
+          "type": "string"
+        },
+        {
+          "const": "QAR",
+          "description": "Qatari Rial (634)",
+          "type": "string"
+        },
+        {
+          "const": "RON",
+          "description": "Romanian Leu (946)",
+          "type": "string"
+        },
+        {
+          "const": "RSD",
+          "description": "Serbian Dinar (941)",
+          "type": "string"
+        },
+        {
+          "const": "RUB",
+          "description": "Russian Ruble (643)",
+          "type": "string"
+        },
+        {
+          "const": "RWF",
+          "description": "Rwanda Franc (646)",
+          "type": "string"
+        },
+        {
+          "const": "SAR",
+          "description": "Saudi Riyal (682)",
+          "type": "string"
+        },
+        {
+          "const": "SBD",
+          "description": "Solomon Islands Dollar (90)",
+          "type": "string"
+        },
+        {
+          "const": "SCR",
+          "description": "Seychelles Rupee (690)",
+          "type": "string"
+        },
+        {
+          "const": "SDG",
+          "description": "Sudanese Pound (938)",
+          "type": "string"
+        },
+        {
+          "const": "SEK",
+          "description": "Swedish Krona (752)",
+          "type": "string"
+        },
+        {
+          "const": "SGD",
+          "description": "Singapore Dollar (702)",
+          "type": "string"
+        },
+        {
+          "const": "SHP",
+          "description": "Saint Helena Pound (654)",
+          "type": "string"
+        },
+        {
+          "const": "SLE",
+          "description": "Leone (925)",
+          "type": "string"
+        },
+        {
+          "const": "SLL",
+          "description": "Leone (694)",
+          "type": "string"
+        },
+        {
+          "const": "SOS",
+          "description": "Somali Shilling (706)",
+          "type": "string"
+        },
+        {
+          "const": "SRD",
+          "description": "Surinam Dollar (968)",
+          "type": "string"
+        },
+        {
+          "const": "SSP",
+          "description": "South Sudanese Pound (728)",
+          "type": "string"
+        },
+        {
+          "const": "STN",
+          "description": "Dobra (930)",
+          "type": "string"
+        },
+        {
+          "const": "SYP",
+          "description": "Syrian Pound (760)",
+          "type": "string"
+        },
+        {
+          "const": "SZL",
+          "description": "Lilangeni (748)",
+          "type": "string"
+        },
+        {
+          "const": "THB",
+          "description": "Baht (764)",
+          "type": "string"
+        },
+        {
+          "const": "TJS",
+          "description": "Somoni (972)",
+          "type": "string"
+        },
+        {
+          "const": "TMT",
+          "description": "Turkmenistan New Manat (934)",
+          "type": "string"
+        },
+        {
+          "const": "TND",
+          "description": "Tunisian Dinar (788)",
+          "type": "string"
+        },
+        {
+          "const": "TOP",
+          "description": "Pa'anga (776)",
+          "type": "string"
+        },
+        {
+          "const": "TRY",
+          "description": "Turkish Lira (949)",
+          "type": "string"
+        },
+        {
+          "const": "TTD",
+          "description": "Trinidad and Tobago Dollar (780)",
+          "type": "string"
+        },
+        {
+          "const": "TWD",
+          "description": "New Taiwan Dollar (901)",
+          "type": "string"
+        },
+        {
+          "const": "TZS",
+          "description": "Tanzanian Shilling (834)",
+          "type": "string"
+        },
+        {
+          "const": "UAH",
+          "description": "Hryvnia (980)",
+          "type": "string"
+        },
+        {
+          "const": "UGX",
+          "description": "Uganda Shilling (800)",
+          "type": "string"
+        },
+        {
+          "const": "USD",
+          "description": "US Dollar (840)",
+          "type": "string"
+        },
+        {
+          "const": "UYU",
+          "description": "Peso Uruguayo (858)",
+          "type": "string"
+        },
+        {
+          "const": "UZS",
+          "description": "Uzbekistan Sum (860)",
+          "type": "string"
+        },
+        {
+          "const": "VED",
+          "description": "Bolívar Soberano (926)",
+          "type": "string"
+        },
+        {
+          "const": "VES",
+          "description": "Bolívar Soberano (928)",
+          "type": "string"
+        },
+        {
+          "const": "VND",
+          "description": "Dong (704)",
+          "type": "string"
+        },
+        {
+          "const": "VUV",
+          "description": "Vatu (548)",
+          "type": "string"
+        },
+        {
+          "const": "WST",
+          "description": "Tala (882)",
+          "type": "string"
+        },
+        {
+          "const": "XAF",
+          "description": "CFA Franc BEAC (950)",
+          "type": "string"
+        },
+        {
+          "const": "XCD",
+          "description": "East Caribbean Dollar (951)",
+          "type": "string"
+        },
+        {
+          "const": "XCG",
+          "description": "Caribbean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "XOF",
+          "description": "CFA Franc BCEAO (952)",
+          "type": "string"
+        },
+        {
+          "const": "XPF",
+          "description": "CFP Franc (953)",
+          "type": "string"
+        },
+        {
+          "const": "YER",
+          "description": "Yemeni Rial (886)",
+          "type": "string"
+        },
+        {
+          "const": "ZAR",
+          "description": "Rand (710)",
+          "type": "string"
+        },
+        {
+          "const": "ZMW",
+          "description": "Zambian Kwacha (967)",
+          "type": "string"
+        },
+        {
+          "const": "ZWG",
+          "description": "Zimbabwe Gold (924)",
+          "type": "string"
+        },
+        {
+          "const": "ZWL",
+          "description": "Zimbabwe Dollar (932)",
+          "type": "string"
+        }
+      ]
+    },
     "CurrencyPair": {
       "additionalProperties": false,
       "description": "An ordered `base/quote` currency pair parsed from host text.\n\n[`FromStr`](std::str::FromStr) accepts the slash form `\"EUR/USD\"` and the\nsix-letter compact form `\"EURUSD\"`. Each half parses with [`Currency`]'s\ncase-insensitive, non-trimming parser, so a bad half reports the code it\nrejected. Orientation is kept: a quote on the pair means\n`1 base = rate quote`.\n\n# Examples\n```\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::fx::CurrencyPair;\n\nlet pair: CurrencyPair = \"eur/usd\".parse().expect(\"slash form\");\nassert_eq!((pair.base, pair.quote), (Currency::EUR, Currency::USD));\nassert_eq!(\"GBPJPY\".parse::<CurrencyPair>().expect(\"compact form\").quote, Currency::JPY);\nassert!(\"EURUS\".parse::<CurrencyPair>().is_err());\n```",
       "properties": {
         "base": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+          "$ref": "#/$defs/Currency",
           "description": "Base (from) currency: one unit of it is worth `rate` quote units."
         },
         "quote": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+          "$ref": "#/$defs/Currency",
           "description": "Quote (to) currency in which the rate is expressed."
         }
       },
@@ -1628,6 +2567,86 @@
       ],
       "type": "object"
     },
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
+    "DayCount": {
+      "description": "Supported day-count conventions with industry-standard definitions.\n\nEach variant implements a specific day count convention as defined by\nISDA, ICMA, or local market conventions. The conventions determine how\ninterest accrues between payment dates.\n\nThe variant docs are deliberately short: they are published verbatim as the\n`description` of each wire value in the `common/1/day_count` JSON Schema,\nwhich every instrument contract inlines. Each one carries the convention\nname, its defining rule and its standards citation. Formulas, market usage\nand worked examples live in the sections below.\n\n# Standards References\n\nImplementations follow:\n- **ISDA**: 2006 ISDA Definitions, Section 4.16.\n  `docs/REFERENCES.md#isda-2006-definitions`\n- **ICMA**: ICMA Rule Book, Rule 251. `docs/REFERENCES.md#icma-rule-book`\n- **ISMA** (1999). \"Recommendations for Accrued Interest Calculations.\"\n- **SIA/PSA**: Standard Securities Calculation Methods (SIA Standard Formulas)\n- **ISO**: ISO 20022 Day Count Fraction Codes\n\n# Formulas\n\nThe 30/360 family shares one day-count formula and differs only in how the\nday-of-month values are adjusted:\n\n```text\nDays = 360(Y₂ - Y₁) + 30(M₂ - M₁) + (D₂' - D₁')\nyear_fraction = Days / 360\n\nThirty360 (fixed US 30U/360 EOM):\n  D₁' = 30   if D₁ is 31 or last day of February\n  D₂' = 30   if D₂ is 31 and D₁' = 30\n  D₂' = 30   if D₂ is last day of Feb and D₁ is last day of Feb\n\nThirty360Isda (ISDA bond basis, §4.16(f)):\n  D₁' = min(D₁, 30)\n  D₂' = 30   if D₂ is 31 and D₁' = 30\n\nThirtyE360 (ISDA §4.16(g)):\n  D₁' = min(D₁, 30)\n  D₂' = min(D₂, 30)\n\nThirtyE360Isda (ISDA §4.16(h)):\n  D₁' = 30   if D₁ is the last day of its month (incl. end of February)\n  D₂' = 30   if D₂ is 31, or if D₂ is the last day of February and the\n             period does not end on the termination (maturity) date\n\nThirty360It (QuantLib `Thirty360::Italian`):\n  D₁' = 30   if D₁ is 31 or (month is February and D₁ > 27)\n  D₂' = 30   if D₂ is 31 or (month is February and D₂ > 27)\n```\n\n- **`Thirty360` versus `Thirty360Isda`**: `Thirty360` is the fixed US\n  30U/360 EOM algorithm with its paired February month-end rule (QuantLib\n  `Thirty360::USA`); it is not `30/360 PSA`, which lacks the paired end\n  adjustment. `Thirty360Isda` is ISDA 2006 §4.16(f) bond basis without any\n  February rule (QuantLib `Thirty360::BondBasis`). They differ for periods\n  that start or end on the last day of February.\n- **`ThirtyE360Isda` termination-date exception**: ISDA §4.16(h) keeps D₂\n  unadjusted when the period ends on the termination date and that date is\n  the last day of February. [`DayCountContext::end_is_termination_date`]\n  must be explicit for this convention: `Some(true)` when the\n  chronologically later endpoint is the contractual termination date,\n  `Some(false)` otherwise. QuantLib's `Thirty360::ISDA` is this convention.\n- **`Thirty360It`** is distinct from US 30U/360 EOM (February EOM only when both\n  ends are February EOM) and from 30E/360 (no February-after-27 rule).\n\nThe actual-day conventions:\n\n- **`Act365L`** (ISDA, A009): requires the enclosing calculation period\n  `coupon_period` in [`DayCountContext`]; no frequency is needed. The\n  denominator is 366 if that period's end date is in a leap year, else\n  365, for every coupon frequency. Partial accrual keeps the enclosing\n  coupon's denominator.\n  Accrual dates outside that coupon are rejected; sum separate coupon\n  slices for calculations spanning multiple coupon periods. This is **not**\n  ACT/ACT AFB, which uses a sub-period splitting algorithm; use\n  [`DayCount::ActActAfb`] for AFB / Actual/Actual Euro.\n- **`Nl365`**: counts the actual calendar days in `(start, end]` and removes\n  every February 29 that falls in the period, so a full leap year still\n  yields exactly 1.0.\n- **`ActAct`** (ISDA): split the period at calendar-year boundaries, take\n  (days in segment) / (days in that year) for each segment, and sum.\n- **`ActActIsma`** (ICMA): single-period contained ICMA fraction\n  `actual_days(start, end) / (coupons_per_year * actual_days(coupon_period))`.\n  Requires both `frequency` (`1M`, `2M`, `3M`, `4M`, `6M`, `12M` or `1Y`)\n  and the enclosing unadjusted nominal `coupon_period` in\n  [`DayCountContext`]; spans crossing nominal coupon boundaries must be\n  sliced by the schedule builder before calling `year_fraction`.\n- **`ActActAfb`** (QuantLib `ActualActual::AFB`): walk whole years\n  **backwards from `end`** until the candidate is before `start`; each\n  accepted year-step adds `1.0`. A year-step that lands on 28 February of a\n  leap year is bumped to 29 February. The residual fraction is\n  `days(start, residual_end) / den`, where `den` is 366 if 29 February lies\n  in `[start, residual_end)`, else 365. No [`DayCountContext`] is required.\n- **`Bus252`**: requires `calendar` in [`DayCountContext`] and counts its\n  business days in `[start, end)` through\n  [`HolidayCalendar::count_business_days`](crate::dates::HolidayCalendar::count_business_days).\n  Built-in calendars answer from a cached per-year prefix count; custom\n  calendars scan each calendar day unless they override the count. A count\n  outside `0..=elapsed days` is an error.\n- **`OneOne`**: inflation fixed legs compound across annual periods using\n  this convention. Empty intervals return zero and reversed intervals are\n  rejected, as for all day counts in this API.\n\n# Usage\n\n| Convention | Standard for |\n| --- | --- |\n| `Act360` | USD and EUR money markets, short-term rate derivatives (SOFR, €STR), FX swaps and forwards |\n| `Act365F` | GBP money markets (SONIA), cable (GBP/USD) FX, some Commonwealth bond markets |\n| `Act365L` | GBP floating-rate notes, some European bond markets |\n| `Thirty360` | US corporate bonds, US municipal bonds, US agency debt |\n| `ThirtyE360` | Eurobonds, international bonds, some interest rate swaps |\n| `Nl365` | Some Canadian money-market and mortgage instruments, legacy systems that ignore leap days |\n| `ActAct` | US Treasury bonds, USD and EUR swap fixed legs, government bonds in many markets |\n| `ActActIsma` | International bonds with regular coupons, Eurobonds, ICMA-governed securities |\n| `Bus252` | BRL-denominated instruments (ANBIMA), some equity derivatives and variance swaps |\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{calendar_by_id_strict, Date, DayCount, DayCountContext, Tenor};\nuse time::Month;\n\nlet date = |y, m, d| Date::from_calendar_date(y, m, d).expect(\"Valid date\");\nlet yf = |convention: DayCount, start, end, ctx| {\n    convention.year_fraction(start, end, ctx).expect(\"Year fraction calculation should succeed\")\n};\nlet none = DayCountContext::default;\n\n// Actual/360: 90 days / 360\nlet (start, end) = (date(2025, Month::January, 1), date(2025, Month::April, 1));\nassert_eq!(yf(DayCount::Act360, start, end, none()), 0.25);\n\n// Actual/365 Fixed: 365 days / 365\nlet (start, end) = (date(2025, Month::January, 1), date(2026, Month::January, 1));\nassert!((yf(DayCount::Act365F, start, end, none()) - 1.0).abs() < 1e-9);\n\n// Actual/365L: 29 days over a period containing Feb 29 → 366 denominator\nlet (start, end) = (date(2024, Month::February, 1), date(2024, Month::March, 1));\nlet ctx = DayCountContext {\n    coupon_period: Some((start, end)),\n    ..Default::default()\n};\nassert_eq!(yf(DayCount::Act365L, start, end, ctx), 0.079_234_972_677_595_63);\n// Actual/Actual AFB: 29 February lies in the residual period\nassert_eq!(yf(DayCount::ActActAfb, start, end, none()), 0.079_234_972_677_595_63);\n\n// The 30/360 family differs on month ends: Jan 31 → Feb 28\nlet (start, end) = (date(2025, Month::January, 31), date(2025, Month::February, 28));\n// US: Jan 31 is day 30, Feb 28 stays 28\nassert_eq!(yf(DayCount::Thirty360, start, end, none()), 0.077_777_777_777_777_78);\n// Italian: Feb 28 > 27 also becomes day 30\nassert_eq!(yf(DayCount::Thirty360It, start, end, none()), 0.083_333_333_333_333_33);\n\n// 30E/360: both 31sts count as day 30\nlet (start, end) = (date(2025, Month::January, 31), date(2025, Month::March, 31));\nassert_eq!(yf(DayCount::ThirtyE360, start, end, none()), 0.166_666_666_666_666_66);\n\n// 30E/360 (ISDA): both end-of-Feb and Aug 31 count as day 30 for an\n// ordinary (non-termination) end; the termination status is required\nlet (start, end) = (date(2011, Month::August, 31), date(2012, Month::February, 29));\nlet ordinary = DayCountContext { end_is_termination_date: Some(false), ..Default::default() };\nassert_eq!(yf(DayCount::ThirtyE360Isda, start, end, ordinary), 0.5);\n\n// NL/365: full leap year, Feb 29 excluded → 365/365\nlet (start, end) = (date(2024, Month::January, 1), date(2025, Month::January, 1));\nassert_eq!(yf(DayCount::Nl365, start, end, none()), 1.0);\n\n// Actual/Actual (ISDA): 184/366 (Jul-Dec 2024) + 181/365 (Jan-Jun 2025)\nlet (start, end) = (date(2024, Month::July, 1), date(2025, Month::July, 1));\nassert!((yf(DayCount::ActAct, start, end, none()) - 0.998_622_651_396_062_5).abs() < 1e-14);\n\n// Actual/Actual (ICMA): one full semi-annual period is 0.5\nlet (start, end) = (date(2025, Month::January, 15), date(2025, Month::July, 15));\nlet ctx = DayCountContext {\n    frequency: Some(Tenor::semi_annual()),\n    coupon_period: Some((start, end)),\n    ..Default::default()\n};\nassert!((yf(DayCount::ActActIsma, start, end, ctx) - 0.5).abs() < 1e-6);\n\n// Business/252: Monday to next Monday is 4 business days, because the\n// NYSE was closed on January 9, 2025.\nlet (start, end) = (date(2025, Month::January, 6), date(2025, Month::January, 13));\nlet nyse = calendar_by_id_strict(\"nyse\").expect(\"built-in calendar\");\nlet ctx = DayCountContext { calendar: Some(nyse), ..Default::default() };\nassert!((yf(DayCount::Bus252, start, end, ctx) - 0.015_873_015_873_015_872).abs() < 1e-12);\n```",
+      "oneOf": [
+        {
+          "const": "one_one",
+          "description": "1/1 day count convention.\n\nOne unit per contractual accrual period, irrespective of its length.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(a) - \"1/1\"",
+          "type": "string"
+        },
+        {
+          "const": "act_360",
+          "description": "Actual/360 day count convention.\n\nYear fraction = (actual days between dates) / 360\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(e)\n- **ISO 20022**: Day Count Fraction Code \"Actual/360\" (A004)\n- **Also known as**: Act/360, A/360, French",
+          "type": "string"
+        },
+        {
+          "const": "act_365f",
+          "description": "Actual/365 Fixed day count convention.\n\nYear fraction = (actual days between dates) / 365\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(d)\n- **ISO 20022**: Day Count Fraction Code \"Actual/365 Fixed\" (A005)\n- **Also known as**: Act/365F, A/365F, English",
+          "type": "string"
+        },
+        {
+          "const": "act_365l",
+          "description": "Actual/365 Leap day count convention (Actual/365L).\n\nYear fraction = (actual days) / (365 or 366). Requires the enclosing\ncalculation period (`coupon_period`); no frequency is used. The\ndenominator is 366 if that period's end date is in a leap year, else\n365, for every coupon frequency. Not Actual/Actual AFB.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions as amended, 2021 ISDA Definitions\n  section 4.6.1(ix); ISDA's October 2022 GLEIS response (A009)\n- **ISO 15022**: Day Count Fraction Code \"Actual/365L\" (A009)\n- **Also known as**: Act/365L, Actual/365 Leap",
+          "type": "string"
+        },
+        {
+          "const": "30_360",
+          "description": "Fixed US 30U/360 EOM day count convention.\n\n30-day months over a 360-day year; a day-31 or February month-end\nstart becomes 30, and the end's February month-end becomes 30 only\nwhen the start is also February month-end. Not `30/360 PSA`.\n\n# Standards Reference\n\n- **QuantLib**: `Thirty360::USA`\n- **Also known as**: 30U/360 EOM",
+          "type": "string"
+        },
+        {
+          "const": "30_360_isda",
+          "description": "30/360 ISDA bond basis day count convention.\n\n30-day months over a 360-day year; a day-31 start becomes 30, and a\nday-31 end becomes 30 when the adjusted start is 30. No February rule.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(f) - \"30/360\"\n- **QuantLib**: `Thirty360::BondBasis` (also `Thirty360::ISMA`)\n- **Also known as**: 30/360 bond basis",
+          "type": "string"
+        },
+        {
+          "const": "30e_360",
+          "description": "30E/360 (Eurobond Basis) day count convention.\n\n30-day months over a 360-day year; day 31 becomes 30 at both ends, with\nno February adjustment.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(g) - \"30E/360\"\n- **QuantLib**: `Thirty360::European`\n- **Also known as**: 30/360 European, Eurobond Basis",
+          "type": "string"
+        },
+        {
+          "const": "30e_360_isda",
+          "description": "30E/360 (ISDA) day count convention.\n\n30-day months over a 360-day year; the last day of any month, including\nFebruary, becomes 30, except a February month-end end date that is the\ntermination date. Requires an explicit `end_is_termination_date`.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(h) - \"30E/360 (ISDA)\"\n- **QuantLib**: `Thirty360::ISDA` (with its termination date)\n- **Also known as**: 30E/360 ISDA, German",
+          "type": "string"
+        },
+        {
+          "const": "30_360_it",
+          "description": "30/360 Italian day count convention.\n\n30-day months over a 360-day year; day 31 becomes 30, and any February\nday after the 27th becomes 30.\n\n# Standards Reference\n\n- **QuantLib**: `Thirty360::Italian`\n- **Also known as**: 30/360 Italian",
+          "type": "string"
+        },
+        {
+          "const": "nl_365",
+          "description": "NL/365 (Actual/365 No Leap) day count convention.\n\nYear fraction = (actual days excluding any February 29) / 365\n\n# Standards Reference\n\n- **Also known as**: Act/365 No Leap, NL365, Actual/365NL",
+          "type": "string"
+        },
+        {
+          "const": "act_act",
+          "description": "Actual/Actual (ISDA) day count convention.\n\nActual days over the actual days in the containing calendar year,\nsplit and summed across year boundaries.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(b) - \"Actual/Actual (ISDA)\"\n- **ISO 20022**: Day Count Fraction Code \"Actual/Actual ISDA\" (A006)\n- **Also known as**: Act/Act (ISDA), Actual/Actual, Act/Act",
+          "type": "string"
+        },
+        {
+          "const": "act_act_isma",
+          "description": "Actual/Actual (ICMA) day count convention.\n\nActual days over (actual days in the coupon period × coupons per year).\nRequires an ICMA coupon frequency (`1M`, `2M`, `3M`, `4M`, `6M`, `12M`,\n`1Y`) and the enclosing unadjusted nominal `coupon_period`.\n\n# Standards Reference\n\n- **ICMA**: ICMA Rule Book, Rule 251 - \"Actual/Actual (ICMA)\"\n- **ISO 20022**: Day Count Fraction Code \"Actual/Actual ICMA\" (A007)\n- **Also known as**: Act/Act (ICMA), Act/Act (ISMA), ISMA-99",
+          "type": "string"
+        },
+        {
+          "const": "act_act_afb",
+          "description": "Actual/Actual AFB day count convention.\n\nWhole years counted backwards from the end date, plus a residual of\nactual days over 366 if it contains February 29, else 365.\n\n# Standards Reference\n\n- **QuantLib**: `ActualActual::AFB`\n- **AFB**: Association Française des Banques master agreement definitions\n- **Also known as**: Actual/Actual Euro, Act/Act AFB",
+          "type": "string"
+        },
+        {
+          "const": "bus_252",
+          "description": "Business/252 day count convention.\n\nYear fraction = (business days between dates) / 252. Requires a holiday\ncalendar.\n\n# Standards Reference\n\n- **ANBIMA**: standard for BRL-denominated instruments\n- **Also known as**: BUS/252, Business/252",
+          "type": "string"
+        }
+      ]
+    },
     "DayCountContextState": {
       "additionalProperties": false,
       "description": "Serializable snapshot of [`DayCountContext`] state for persistence and interchange.\n\nThis struct captures the optional context parameters (calendar, frequency, business-day basis)\nneeded to reconstruct a [`DayCountContext`] at runtime using the built-in calendar lookup.\n`Default` is the empty context (no calendar, frequency, basis, coupon\nperiod or termination status), the snapshot of\n[`DayCountContext::default`].",
@@ -1656,10 +2675,10 @@
           "minItems": 2,
           "prefixItems": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             },
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             }
           ],
           "type": [
@@ -1678,7 +2697,7 @@
         "frequency": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
+              "$ref": "#/$defs/Tenor"
             },
             {
               "type": "null"
@@ -1688,6 +2707,11 @@
         }
       },
       "type": "object"
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
     },
     "DiscountCurveSolveConfig": {
       "additionalProperties": false,
@@ -1759,7 +2783,7 @@
           "description": "Cumulative derivative of the additive log-factor adjustment."
         },
         "source_base_date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Original, untransformed curve base date defining the source coordinate system."
         },
         "source_points": {
@@ -1794,16 +2818,16 @@
       "description": "One gross cash distribution per entitled share on its schedule's share basis.",
       "properties": {
         "amount": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+          "$ref": "#/$defs/Money"
         },
         "event_id": {
           "type": "string"
         },
         "ex_date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+          "$ref": "#/$defs/DateWire"
         },
         "pay_date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+          "$ref": "#/$defs/DateWire"
         }
       },
       "required": [
@@ -1816,23 +2840,23 @@
     },
     "ExplainOpts": {
       "additionalProperties": false,
-      "description": "Opt-in configuration for generating explanation traces.\n\nControls whether detailed execution traces are captured during computation.\nWhen disabled, there is zero runtime overhead.",
+      "description": "Optional capture with an explicit, portable entry budget.",
       "properties": {
         "enabled": {
-          "default": false,
-          "description": "Whether explanation tracing is enabled",
+          "description": "Whether the producer captures diagnostic records.",
           "type": "boolean"
         },
         "max_entries": {
-          "description": "Maximum number of trace entries (caps memory usage). `None` records\nevery entry.",
-          "format": "uint",
+          "description": "Maximum retained records for each trace, including merged traces.",
+          "format": "uint32",
           "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
+          "type": "integer"
         }
       },
+      "required": [
+        "enabled",
+        "max_entries"
+      ],
       "type": "object"
     },
     "ExtrapolationPolicy": {
@@ -1990,7 +3014,7 @@
           "description": "Cumulative derivative of the additive log-factor adjustment."
         },
         "source_base_date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Original, untransformed curve base date defining the source coordinate system."
         },
         "source_points": {
@@ -2034,7 +3058,7 @@
         "pivot_currency": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json"
+              "$ref": "#/$defs/Currency"
             },
             {
               "type": "null"
@@ -2053,7 +3077,7 @@
       "description": "One atomic quote binding retained for hazard calibration replay.",
       "properties": {
         "pillar_date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Contractual pillar date resolved from the quote and CDS conventions."
         },
         "pillar_time": {
@@ -2072,6 +3096,29 @@
       ],
       "type": "object"
     },
+    "HazardCalibrationOrigin": {
+      "description": "Provenance of a hazard curve's CDS bindings.",
+      "oneOf": [
+        {
+          "const": "benchmark",
+          "description": "Transcribed quotes, with no claim that the source was calibrated to them.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Historical fit evidence, requalified on every distinct source request.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/CalibrationOutcome"
+            }
+          },
+          "required": [
+            "fit"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "HazardCalibrationRecipe": {
       "additionalProperties": false,
       "description": "Exact valuation-layer inputs required to replay a hazard-curve calibration.\n\nThe core market-data crate stores these payloads without interpreting them;\nthe calibration crate deserializes them back into its canonical\n`HazardCurveParams`, typed CDS quotes, and `CalibrationConfig`. Keeping the\ncomplete serde payloads avoids replacing date pillars with rounded tenors or\nsilently substituting current defaults for the original solver policy.",
@@ -2086,6 +3133,10 @@
           },
           "type": "array"
         },
+        "execution": {
+          "$ref": "#/$defs/HazardCalibrationOrigin",
+          "description": "Origin of the stored quotes and any recorded fit evidence."
+        },
         "hazard_params": {
           "description": "Exact serialized `HazardCurveParams` used for the original solve."
         },
@@ -2098,6 +3149,7 @@
         }
       },
       "required": [
+        "execution",
         "hazard_params",
         "calibration_inputs",
         "spread_risk_inputs",
@@ -2110,7 +3162,7 @@
       "description": "Source coordinate anchor and original piecewise-constant hazard schedule\nretained across [`HazardCurve::condition`] transformations so dated survival\nintegrates directly on the retained source timeline.",
       "properties": {
         "base_date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Original untransformed curve base date."
         },
         "knot_points": {
@@ -2235,6 +3287,10 @@
         }
       ]
     },
+    "Id": {
+      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
+      "type": "string"
+    },
     "InflationCurveSolveConfig": {
       "additionalProperties": false,
       "description": "Inflation-curve specific numerical solver configuration.\n\nControls the numerical stability and success criteria of inflation curve\nbootstrapping or global solve for CPI curve calibration.\n\n# Examples\n```\nuse finstack_quant_calibration::InflationCurveSolveConfig;\n\nlet config = InflationCurveSolveConfig {\n    validation_tolerance: 1e-6,  // Relax for noisy inflation markets\n    ..Default::default()\n};\n```",
@@ -2270,15 +3326,15 @@
       "description": "One expected-release schedule assumption for a monthly CPI/RPI reference period.",
       "properties": {
         "expected_release": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Scheduled or expected release date on or after `reference_month`."
         },
         "known_on": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Inclusive date on or before the snapshot `knowledge_date` when this release assumption was known."
         },
         "reference_month": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Canonical first calendar day of the reference inflation month (`day() == 1`)."
         }
       },
@@ -2294,11 +3350,11 @@
       "description": "One published monthly CPI/RPI fixing record inside an [`InflationIndex`] snapshot.",
       "properties": {
         "available_on": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Inclusive end-of-day availability date for this selected observation version."
         },
         "reference_month": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Canonical first calendar day of the reference inflation month (`day() == 1`)."
         },
         "value": {
@@ -2318,6 +3374,10 @@
       "additionalProperties": false,
       "description": "Publication identity and units of an observed or projected inflation level.",
       "properties": {
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Currency of contracts referencing this index."
+        },
         "reference_base": {
           "description": "Published reference period and index scale, for example `1982-84=100`.",
           "type": "string"
@@ -2325,6 +3385,10 @@
         "seasonally_adjusted": {
           "description": "True for seasonally adjusted levels and false for unadjusted levels.",
           "type": "boolean"
+        },
+        "selection": {
+          "description": "Publisher release or contract-frozen vintage required for this series.",
+          "type": "string"
         },
         "series_id": {
           "description": "Publisher-qualified identifier of the statistical series.",
@@ -2334,7 +3398,9 @@
       "required": [
         "series_id",
         "reference_base",
-        "seasonally_adjusted"
+        "seasonally_adjusted",
+        "currency",
+        "selection"
       ],
       "type": "object"
     },
@@ -2343,7 +3409,7 @@
       "type": "string"
     },
     "InterpStyle": {
-      "description": "Enum of supported interpolation styles. The default is `Linear`.",
+      "description": "Enum of supported interpolation styles.",
       "oneOf": [
         {
           "const": "linear",
@@ -2400,7 +3466,7 @@
           "description": "Discount curve stored in `curves`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "discount_curve",
@@ -2417,7 +3483,7 @@
           "description": "Forward curve stored in `curves`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "forward_curve",
@@ -2434,7 +3500,7 @@
           "description": "Parametric yield curve stored in `curves`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "parametric_curve",
@@ -2451,7 +3517,7 @@
           "description": "Hazard / survival curve stored in `curves`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "hazard_curve",
@@ -2468,7 +3534,7 @@
           "description": "Inflation curve stored in `curves`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "inflation_curve",
@@ -2485,7 +3551,7 @@
           "description": "Forward price curve (`PriceCurveKind::Price`) stored in `curves`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "price_curve",
@@ -2502,7 +3568,7 @@
           "description": "Volatility index curve (`PriceCurveKind::VolIndex`) stored in `curves`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "vol_index_curve",
@@ -2519,7 +3585,7 @@
           "description": "Base correlation curve stored in `curves`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "base_correlation",
@@ -2536,7 +3602,7 @@
           "description": "Implied volatility surface stored in `surfaces`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "vol_surface",
@@ -2553,7 +3619,7 @@
           "description": "Monetary scalar price (`MarketScalar::Price`) stored in `prices`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "price_scalar",
@@ -2570,7 +3636,7 @@
           "description": "Unitless scalar quote (`MarketScalar::Unitless`) stored in `prices`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "unitless_scalar",
@@ -2587,7 +3653,7 @@
           "description": "Time series stored in `series`.",
           "properties": {
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "series",
@@ -2616,7 +3682,7 @@
                   "description": "Unique identifier for the quote."
                 },
                 "index": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Rate index identifier (e.g. \"USD-SOFR-3M\")."
                 },
                 "pillar": {
@@ -2654,7 +3720,7 @@
                   "description": "Unique identifier for the quote."
                 },
                 "index": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Rate index identifier."
                 },
                 "rate": {
@@ -2694,7 +3760,7 @@
                   "type": "number"
                 },
                 "expiry": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                  "$ref": "#/$defs/DateWire",
                   "description": "Last trading date of the future.\n\nThe convention registry derives the underlying reference period from\nthis date. For in-arrears IMM contracts such as `CME:SR3`, pass the\nbusiness day before the ending IMM Wednesday, not the named contract\nmonth's starting IMM date."
                 },
                 "id": {
@@ -2729,7 +3795,7 @@
                   "description": "Unique identifier for the quote."
                 },
                 "index": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Rate index identifier (floating leg)."
                 },
                 "pillar": {
@@ -3002,7 +4068,7 @@
               "type": "string"
             },
             "maturity": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Maturity date."
             },
             "series": {
@@ -3013,7 +4079,7 @@
               "type": "integer"
             },
             "settlement_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Contractual buyer cash settlement date for this quote."
             },
             "upfront_basis": {
@@ -3069,7 +4135,7 @@
                       "type": "string"
                     },
                     "maturity": {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                      "$ref": "#/$defs/DateWire",
                       "description": "Swap maturity"
                     },
                     "rate": {
@@ -3104,7 +4170,7 @@
                       "description": "Instrument-wide conventions"
                     },
                     "frequency": {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
+                      "$ref": "#/$defs/Tenor",
                       "description": "Payment frequency"
                     },
                     "id": {
@@ -3116,7 +4182,7 @@
                       "type": "string"
                     },
                     "maturity": {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                      "$ref": "#/$defs/DateWire",
                       "description": "Swap maturity"
                     },
                     "rate": {
@@ -3163,7 +4229,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "expiry": {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                      "$ref": "#/$defs/DateWire",
                       "description": "Option expiry"
                     },
                     "id": {
@@ -3176,7 +4242,7 @@
                       "type": "number"
                     },
                     "underlying": {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                      "$ref": "#/$defs/Id",
                       "description": "Underlying identifier"
                     },
                     "vol": {
@@ -3211,7 +4277,7 @@
                       "description": "Option exercise conventions"
                     },
                     "expiry": {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                      "$ref": "#/$defs/DateWire",
                       "description": "Option expiry"
                     },
                     "id": {
@@ -3219,7 +4285,7 @@
                       "description": "Unique identifier for the quote."
                     },
                     "maturity": {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                      "$ref": "#/$defs/DateWire",
                       "description": "Underlying swap maturity date"
                     },
                     "quote_type": {
@@ -3261,7 +4327,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "expiry": {
-                      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                      "$ref": "#/$defs/DateWire",
                       "description": "Cap/floor maturity or caplet expiry."
                     },
                     "id": {
@@ -3368,7 +4434,7 @@
           "description": "FX spot quote.",
           "properties": {
             "from": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Base currency (e.g. `EUR` in `EUR/USD`)."
             },
             "id": {
@@ -3385,7 +4451,7 @@
               "type": "number"
             },
             "to": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+              "$ref": "#/$defs/Currency",
               "description": "Quote currency (e.g. `USD` in `EUR/USD`)."
             }
           },
@@ -3427,7 +4493,7 @@
           "description": "Dividend schedule for an underlier.",
           "properties": {
             "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json"
+              "$ref": "#/$defs/Currency"
             },
             "events": {
               "items": {
@@ -3436,7 +4502,7 @@
               "type": "array"
             },
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "dividend_schedule",
@@ -3446,7 +4512,7 @@
               "type": "string"
             },
             "underlying": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             }
           },
           "required": [
@@ -3477,7 +4543,7 @@
             "currency": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json"
+                  "$ref": "#/$defs/Currency"
                 },
                 {
                   "type": "null"
@@ -3508,7 +4574,7 @@
                 "minItems": 2,
                 "prefixItems": [
                   {
-                    "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                    "$ref": "#/$defs/DateWire"
                   },
                   {
                     "format": "double",
@@ -3533,10 +4599,6 @@
           "additionalProperties": false,
           "description": "Inflation index fixings.",
           "properties": {
-            "currency": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
-              "description": "Reporting currency association."
-            },
             "expected_releases": {
               "description": "Distinct strictly ascending monthly expected-release schedule assumptions.",
               "items": {
@@ -3553,7 +4615,7 @@
               "type": "string"
             },
             "knowledge_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Inclusive end-of-day snapshot knowledge cutoff date `K`."
             },
             "observations": {
@@ -3564,20 +4626,13 @@
               "type": "array"
             },
             "series": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/InflationSeries"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "$ref": "#/$defs/InflationSeries"
             }
           },
           "required": [
             "kind",
+            "series",
             "id",
-            "currency",
             "knowledge_date",
             "observations"
           ],
@@ -3590,6 +4645,10 @@
             "base_correlation_curve_id": {
               "description": "ID of the base correlation curve (must exist in context curves)",
               "type": "string"
+            },
+            "composition": {
+              "$ref": "#/$defs/CreditCompositionState",
+              "description": "Explicit anonymous or named exposure inputs."
             },
             "correlation_bindings": {
               "description": "Exact dated correlation sources for calibrated tranches of this index.",
@@ -3606,63 +4665,15 @@
               "description": "ID of the index hazard curve (must exist in context curves)",
               "type": "string"
             },
-            "issuer_credit_curve_ids": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "default": null,
-              "description": "Optional map of issuer ID → hazard curve ID",
-              "type": [
-                "object",
-                "null"
-              ]
-            },
-            "issuer_recovery_rates": {
-              "additionalProperties": {
-                "format": "double",
-                "type": "number"
-              },
-              "default": null,
-              "description": "Optional map of issuer ID → recovery rate",
-              "type": [
-                "object",
-                "null"
-              ]
-            },
-            "issuer_weights": {
-              "additionalProperties": {
-                "format": "double",
-                "type": "number"
-              },
-              "default": null,
-              "description": "Optional map of issuer ID → weight",
-              "type": [
-                "object",
-                "null"
-              ]
-            },
             "kind": {
               "const": "credit_index",
               "type": "string"
-            },
-            "num_constituents": {
-              "description": "Number of constituents",
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "recovery_rate": {
-              "description": "Recovery rate",
-              "format": "double",
-              "type": "number"
             }
           },
           "required": [
             "kind",
             "id",
-            "num_constituents",
-            "recovery_rate",
+            "composition",
             "index_credit_curve_id",
             "base_correlation_curve_id"
           ],
@@ -3720,7 +4731,7 @@
               "description": "Optional volatility clock translating calendar expiry dates into numeric expiry times."
             },
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Unique non-empty surface identifier."
             },
             "kind": {
@@ -3886,7 +4897,7 @@
           "additionalProperties": false,
           "properties": {
             "price": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json"
+              "$ref": "#/$defs/Money"
             }
           },
           "required": [
@@ -3895,6 +4906,25 @@
           "type": "object"
         }
       ]
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion."
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
     },
     "NelsonSiegelModel": {
       "description": "Validated Nelson-Siegel or Nelson-Siegel-Svensson model parameters.",
@@ -3999,11 +5029,11 @@
       "description": "A named overnight projection role supplied by the fitted discount evaluator.",
       "properties": {
         "index_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Exact overnight fixing benchmark authorized for discount-backed projection."
         },
         "projection_curve_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Market identifier for the projection role. A distinct ID publishes an exact named view."
         }
       },
@@ -4142,7 +5172,7 @@
           "description": "A relative tenor (e.g., 5Y, 3M).\n\nThe maturity is calculated relative to the valuation date, allowing quotes to \"roll\"\nforward automatically. This is the standard approach for OTC instruments.",
           "properties": {
             "tenor": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
+              "$ref": "#/$defs/Tenor"
             }
           },
           "required": [
@@ -4155,7 +5185,7 @@
           "description": "An absolute date.\n\nThe maturity is fixed to a specific date, regardless of the valuation date. This is\ntypically used for futures contracts or bespoke instruments with fixed maturities.",
           "properties": {
             "date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             }
           },
           "required": [
@@ -4188,7 +5218,7 @@
           "description": "Complete cap/floor Hull-White fit for its discount curve, projection curve and index.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Valuation date at which the volatility clock starts."
             },
             "kappa": {
@@ -4228,7 +5258,7 @@
               "type": "number"
             },
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Valuation close at calibration."
             },
             "correlation": {
@@ -4247,7 +5277,7 @@
               "type": "number"
             },
             "discount_curve_id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+              "$ref": "#/$defs/Id",
               "description": "Discount role used to value premium, protection and settlement."
             },
             "id": {
@@ -4270,7 +5300,7 @@
               "type": "string"
             },
             "maturity": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Literal contractual maturity of the quoted tranche."
             },
             "quote_id": {
@@ -4307,7 +5337,7 @@
           "description": "Pre-built discount-factor curve.",
           "properties": {
             "base": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date"
             },
             "calendar_id": {
@@ -4318,7 +5348,7 @@
               ]
             },
             "day_count": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+              "$ref": "#/$defs/DayCount",
               "description": "Day count convention for discount time basis"
             },
             "extrapolation": {
@@ -4402,7 +5432,7 @@
           "description": "Pre-built forward-rate curve.",
           "properties": {
             "base": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date."
             },
             "calendar_id": {
@@ -4413,7 +5443,7 @@
               ]
             },
             "day_count": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+              "$ref": "#/$defs/DayCount",
               "description": "Day-count convention for projection factor time basis."
             },
             "extrapolation": {
@@ -4434,7 +5464,7 @@
             "index_tenor": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
+                  "$ref": "#/$defs/Tenor"
                 },
                 {
                   "type": "null"
@@ -4530,7 +5560,7 @@
               "description": "Merged continuous piecewise-linear intensity overlay in source-clock coordinates."
             },
             "base": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date."
             },
             "calendar_id": {
@@ -4543,7 +5573,7 @@
             "currency": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json"
+                  "$ref": "#/$defs/Currency"
                 },
                 {
                   "type": "null"
@@ -4552,7 +5582,7 @@
               "description": "Currency."
             },
             "day_count": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+              "$ref": "#/$defs/DayCount",
               "description": "Day count convention."
             },
             "fx_policy": {
@@ -4652,7 +5682,7 @@
           "description": "Pre-built inflation (breakeven / index) curve.",
           "properties": {
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Anchor date represented by the `t = 0.0` CPI pillar."
             },
             "calendar_id": {
@@ -4663,7 +5693,7 @@
               ]
             },
             "day_count": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+              "$ref": "#/$defs/DayCount",
               "description": "Explicit day-count convention."
             },
             "extrapolation": {
@@ -4702,18 +5732,12 @@
               "type": "array"
             },
             "series": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/InflationSeries"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "$ref": "#/$defs/InflationSeries"
             }
           },
           "required": [
             "kind",
+            "series",
             "id",
             "base_date",
             "day_count",
@@ -4742,7 +5766,7 @@
               "type": "array"
             },
             "id": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json"
+              "$ref": "#/$defs/Id"
             },
             "kind": {
               "const": "base_correlation_curve",
@@ -4773,7 +5797,7 @@
               "description": "Accumulated continuous-zero shock adjustment on the source clock."
             },
             "base_date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date."
             },
             "calendar_id": {
@@ -4784,7 +5808,7 @@
               ]
             },
             "day_count": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+              "$ref": "#/$defs/DayCount",
               "description": "Day count convention."
             },
             "id": {
@@ -4802,7 +5826,7 @@
             "source_base_date": {
               "anyOf": [
                 {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+                  "$ref": "#/$defs/DateWire"
                 },
                 {
                   "type": "null"
@@ -4825,7 +5849,7 @@
           "description": "Pre-built spot / forward price curve.",
           "properties": {
             "base": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date"
             },
             "calendar_id": {
@@ -4836,7 +5860,7 @@
               ]
             },
             "day_count": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+              "$ref": "#/$defs/DayCount",
               "description": "Day count convention"
             },
             "extrapolation": {
@@ -4896,7 +5920,7 @@
           "description": "Pre-built volatility-index forward curve (a [`PriceCurve`] of kind `VolIndex`).",
           "properties": {
             "base": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "$ref": "#/$defs/DateWire",
               "description": "Base date"
             },
             "calendar_id": {
@@ -4907,7 +5931,7 @@
               ]
             },
             "day_count": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+              "$ref": "#/$defs/DayCount",
               "description": "Day count convention"
             },
             "extrapolation": {
@@ -5103,7 +6127,7 @@
             "discount": {
               "properties": {
                 "projection_curve_id": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Projection curve identifier used by the calibration instruments."
                 }
               },
@@ -5125,15 +6149,15 @@
             "linked_overnight": {
               "properties": {
                 "discount_curve_id": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Source of the calibrated factors and original quote recipe."
                 },
                 "index_id": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Exact overnight fixing benchmark qualified by the calibration."
                 },
                 "projection_curve_id": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Identifier under which the overnight projection is queried."
                 }
               },
@@ -5157,7 +6181,7 @@
             "projection": {
               "properties": {
                 "discount_curve_id": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Discount curve identifier used by the calibration instruments."
                 }
               },
@@ -5178,10 +6202,6 @@
       "additionalProperties": false,
       "description": "Executed evaluator, resolved instruments and original outcome of a rate calibration.",
       "properties": {
-        "accepted": {
-          "description": "Whether the original fit passed its recorded acceptance policy.",
-          "type": "boolean"
-        },
         "bindings": {
           "description": "Resolved quote identities and maturities, in input order.",
           "items": {
@@ -5192,6 +6212,10 @@
         "calibration_config": {
           "description": "Solver controls and residual acceptance thresholds used by the evaluator."
         },
+        "outcome": {
+          "$ref": "#/$defs/CalibrationOutcome",
+          "description": "Bound source state, external dependencies and original residual report."
+        },
         "step_params": {
           "description": "Discount or projection evaluator parameters, including pricing dependencies."
         }
@@ -5200,7 +6224,7 @@
         "bindings",
         "step_params",
         "calibration_config",
-        "accepted"
+        "outcome"
       ],
       "type": "object"
     },
@@ -5318,6 +6342,29 @@
         }
       ]
     },
+    "RateCalibrationOrigin": {
+      "description": "Provenance of the benchmark list attached to a rate curve.",
+      "oneOf": [
+        {
+          "const": "benchmark",
+          "description": "Transcribed observations with no executed solve. Ineligible for automatic replay.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A historical calibration requiring source qualification before replay.",
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/RateCalibrationExecution"
+            }
+          },
+          "required": [
+            "fit"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RateCalibrationPillar": {
       "description": "Typed maturity specification retained from an original market quote.",
       "oneOf": [
@@ -5326,7 +6373,7 @@
           "description": "Relative tenor resolved from the calibration base date.",
           "properties": {
             "tenor": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json"
+              "$ref": "#/$defs/Tenor"
             }
           },
           "required": [
@@ -5339,7 +6386,7 @@
           "description": "Absolute calendar date.",
           "properties": {
             "date": {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+              "$ref": "#/$defs/DateWire"
             }
           },
           "required": [
@@ -5360,7 +6407,7 @@
               "additionalProperties": false,
               "properties": {
                 "index_id": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Referenced rate index."
                 },
                 "pillar": {
@@ -5398,7 +6445,7 @@
                   "description": "FRA end pillar."
                 },
                 "index_id": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Referenced rate index."
                 },
                 "rate": {
@@ -5433,7 +6480,7 @@
               "additionalProperties": false,
               "properties": {
                 "contract": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Convention-registry identifier for the futures contract."
                 },
                 "convexity_adjustment": {
@@ -5445,7 +6492,7 @@
                   ]
                 },
                 "expiry": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+                  "$ref": "#/$defs/DateWire",
                   "description": "Futures expiry date."
                 },
                 "price": {
@@ -5475,7 +6522,7 @@
               "additionalProperties": false,
               "properties": {
                 "index_id": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Referenced floating-rate index."
                 },
                 "pillar": {
@@ -5517,7 +6564,7 @@
               "additionalProperties": false,
               "properties": {
                 "index_id": {
-                  "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+                  "$ref": "#/$defs/Id",
                   "description": "Referenced projection-rate index."
                 },
                 "pillar": {
@@ -5550,22 +6597,15 @@
       "description": "Benchmark conventions and quotes associated with a rate curve.",
       "properties": {
         "currency": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+          "$ref": "#/$defs/Currency",
           "description": "Currency of the calibrated curve."
         },
         "curve_day_count": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+          "$ref": "#/$defs/DayCount",
           "description": "Day count used for the curve's time axis."
         },
         "execution": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RateCalibrationExecution"
-            },
-            {
-              "type": "null"
-            }
-          ],
+          "$ref": "#/$defs/RateCalibrationOrigin",
           "description": "Original execution evidence. A transcribed benchmark list has no qualified replay."
         },
         "method": {
@@ -5596,6 +6636,7 @@
         }
       },
       "required": [
+        "execution",
         "currency",
         "method",
         "curve_day_count",
@@ -5609,7 +6650,7 @@
       "description": "Identity and resolved maturity of a quote in its original evaluator.",
       "properties": {
         "pillar_date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Contractual maturity resolved using the instrument conventions."
         },
         "pillar_time": {
@@ -5636,7 +6677,7 @@
         "curve_day_count": {
           "anyOf": [
             {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json"
+              "$ref": "#/$defs/DayCount"
             },
             {
               "type": "null"
@@ -5816,7 +6857,7 @@
       "description": "One market quote over an explicitly dated ACT/360 accrual period.",
       "properties": {
         "end": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Adjusted accrual end date, exclusive."
         },
         "rate": {
@@ -5825,7 +6866,7 @@
           "type": "number"
         },
         "start": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Adjusted accrual start date, inclusive."
         }
       },
@@ -5852,11 +6893,11 @@
           "description": "Cash and basis quotes for term projection from the overnight curve."
         },
         "currency": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+          "$ref": "#/$defs/Currency",
           "description": "Common currency of the quotes and linked curves."
         },
         "discount_curve_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Identifier of the discount curve used with this projection curve."
         },
         "periods": {
@@ -5952,12 +6993,58 @@
         }
       ]
     },
+    "Tenor": {
+      "additionalProperties": false,
+      "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
+      "properties": {
+        "count": {
+          "description": "Number of `unit` periods in the tenor. Must be at least 1; `0` is\nrejected because a zero-length period makes schedule generation loop.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unit": {
+          "$ref": "#/$defs/TenorUnit",
+          "description": "Calendar unit the count is expressed in, such as days, weeks, months,\nor years."
+        }
+      },
+      "required": [
+        "count",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "TenorUnit": {
+      "description": "Unit of a tenor period.",
+      "oneOf": [
+        {
+          "const": "days",
+          "description": "Days (D)",
+          "type": "string"
+        },
+        {
+          "const": "weeks",
+          "description": "Weeks (W)",
+          "type": "string"
+        },
+        {
+          "const": "months",
+          "description": "Months (M)",
+          "type": "string"
+        },
+        {
+          "const": "years",
+          "description": "Years (Y)",
+          "type": "string"
+        }
+      ]
+    },
     "TermBasisQuotes": {
       "additionalProperties": false,
       "description": "Cash deposit and term-versus-overnight basis swap with two regular quarters.\nThe term schedule uses unadjusted accrual boundaries. Only overnight\npayments use the supplied business-day lag and calendar.",
       "properties": {
         "calendar_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Registered holiday calendar used to advance overnight payment dates."
         },
         "cash_rate": {
@@ -5966,11 +7053,11 @@
           "type": "number"
         },
         "end": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Second accrual end and basis swap maturity, six months after spot."
         },
         "first_end": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Deposit maturity and first accrual end, three months after spot."
         },
         "overnight_payment_lag": {
@@ -5980,7 +7067,7 @@
           "type": "integer"
         },
         "spot": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Spot date shared by the deposit and basis swap."
         },
         "spread": {
@@ -6009,7 +7096,7 @@
           "type": "string"
         },
         "curve_id": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+          "$ref": "#/$defs/Id",
           "description": "Exact market ID of the fitted detachment curve."
         },
         "index_version": {
@@ -6020,7 +7107,7 @@
           "type": "integer"
         },
         "maturity": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Literal contractual maturity before payment-date adjustment."
         },
         "series": {
@@ -6045,7 +7132,7 @@
       "description": "Recognized principal loss and recovery at the close of one credit event date.",
       "properties": {
         "date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Recognition date. The change affects opening outstanding the following day."
         },
         "exited_issuers": {
@@ -6264,11 +7351,11 @@
           "description": "Owned, canonicalized day-count context parameters."
         },
         "day_count": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/day_count.schema.json",
+          "$ref": "#/$defs/DayCount",
           "description": "Day-count convention used to measure expiry times from `reference_date`."
         },
         "reference_date": {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "$ref": "#/$defs/DateWire",
           "description": "Valuation reference date anchored to year fraction `0.0`."
         }
       },

@@ -30,6 +30,28 @@ from finstack_quant.core.market_data import (
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import InflationLinkedBond, InflationSwap, price_instrument
 
+_EUR_SERIES = {
+    "series_id": "EU-HICP",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "EUR",
+    "selection": "first",
+}
+_GBP_SERIES = {
+    "series_id": "UK-RPI",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "GBP",
+    "selection": "first",
+}
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 
 def _rpi_envelope(rate: float, method: str | dict[str, object], lag: str = "none") -> CalibrationEnvelope:
     params = InflationCurveParams(
@@ -50,7 +72,7 @@ def _rpi_envelope(rate: float, method: str | dict[str, object], lag: str = "none
     )
     plan = CalibrationPlan([CalibrationStep("UK-RPI", params)], id="rpi", quote_sets={"UK-RPI": ["ZC1Y"]})
     quote = InflationQuote.inflation_swap("ZC1Y", "2026-01-15", rate, "UK-RPI", "UK-RPI")
-    index = InflationIndex("UK-RPI", [], "GBP", "2025-01-15").with_expected_releases([
+    index = InflationIndex("UK-RPI", [], _GBP_SERIES, "2025-01-15").with_expected_releases([
         InflationExpectedRelease("2026-01-01", "2026-02-15", "2025-01-15")
     ])
     discount = DiscountCurve.flat("GBP-SONIA", "2025-01-15", 0.0, "act_365f")
@@ -60,7 +82,7 @@ def _rpi_envelope(rate: float, method: str | dict[str, object], lag: str = "none
 def test_an_inflation_index_is_a_typed_market_datum() -> None:
     """A typed InflationIndex enters an envelope as the same datum as its tagged dict."""
     typed = _rpi_envelope(0.02, "bootstrap")
-    index = InflationIndex("UK-RPI", [], "GBP", "2025-01-15").with_expected_releases([
+    index = InflationIndex("UK-RPI", [], _GBP_SERIES, "2025-01-15").with_expected_releases([
         InflationExpectedRelease("2026-01-01", "2026-02-15", "2025-01-15")
     ])
     tagged = CalibrationEnvelope(
@@ -98,6 +120,7 @@ def test_rpi_calibration_endpoint_and_quote_residual(
     assert report.residual_units == "pv_per_unit_notional"
     assert report.residuals == {"ZC1Y": residual}
     curve = result.market.get_inflation_curve("UK-RPI")
+    assert curve.get_series() == _GBP_SERIES
     assert curve.base_date == datetime.date(2025, 1, 1)
     assert curve.knots == [0.0, 1.0]
     assert curve.cpi("2025-01-01") == 100.0
@@ -122,6 +145,7 @@ def _stub(base: float) -> InflationSwap:
                     "maturity": "2025-04-01",
                     "fixed_rate": "0",
                     "inflation_index_id": "US-CPI-U",
+                    "inflation_series": _USD_SERIES,
                     "discount_curve_id": "USD-OIS",
                     "day_count": "act_365f",
                     "side": "pay",
@@ -148,13 +172,29 @@ def test_published_cpi_over_irregular_stub(base: float, pv: float, par: float, p
     # January CPI 100, unit DF, 90/365 year. Par annualizes the exact CPI ratio.
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2025-01-31", 0.0, "act_365f"))
     market.insert_inflation_index(
-        InflationIndex("US-CPI-U", [InflationObservation("2025-01-01", 100.0, "2025-01-31")], "USD", "2025-01-31")
+        InflationIndex("US-CPI-U", [InflationObservation("2025-01-01", 100.0, "2025-01-31")], _USD_SERIES, "2025-01-31")
     )
     result = price_instrument(_stub(base), market, "2025-01-31", metrics=["par_rate", "pv_inflation"])
     assert abs(result["par_rate"] - par) < par_tolerance
     assert abs(result["pv_inflation"] - pv) < 1.2e-16
     assert abs(result.value.amount - pv) < 1.2e-16
     assert result.value.currency == Currency("USD")
+
+
+def test_published_revision_does_not_satisfy_first_release_swap() -> None:
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2025-01-31", 0.0, "act_365f"))
+    market.insert_inflation_index(
+        InflationIndex(
+            "US-CPI-U",
+            [InflationObservation("2025-01-01", 101.0, "2025-01-31")],
+            {**_USD_SERIES, "selection": "revision-1"},
+            "2025-01-31",
+        )
+    )
+    contract = _stub(80.0)
+    assert contract.inflation_series == _USD_SERIES
+    with pytest.raises(ValueError, match="series or release selection"):
+        price_instrument(contract, market, "2025-01-31")
 
 
 def test_stub_rejects_zero_cpi() -> None:
@@ -182,6 +222,7 @@ def _linker(maturity: str, frequency: str, knots: list[tuple[float, float]]) -> 
         .stub("none")
         .discount_curve_id("USD-OIS")
         .inflation_index_id("US-CPI")
+        .inflation_series(_USD_SERIES)
         .instrument_pricing_overrides({"market_quotes": {"quoted_clean_price_pct": 100.0}})
         .attributes({})
         .build()
@@ -194,6 +235,7 @@ def _linker(maturity: str, frequency: str, knots: list[tuple[float, float]]) -> 
             "US-CPI",
             "2025-01-01",
             [(0.0, 100.0), (2.0, 100.0)],
+            series=_USD_SERIES,
             day_count="act_365f",
             interp="linear",
             extrapolation="flat",
@@ -201,7 +243,7 @@ def _linker(maturity: str, frequency: str, knots: list[tuple[float, float]]) -> 
     )
     market.insert_inflation_index(
         InflationIndex(
-            "US-CPI", [InflationObservation("2025-01-01", 100.0, "2025-01-01")], "USD", "2025-01-01"
+            "US-CPI", [InflationObservation("2025-01-01", 100.0, "2025-01-01")], _USD_SERIES, "2025-01-01"
         ).with_expected_releases([
             InflationExpectedRelease("2025-02-01", "2025-03-15", "2025-01-01"),
             InflationExpectedRelease("2025-03-01", "2025-04-15", "2025-01-01"),
@@ -232,14 +274,14 @@ def test_linker_fisher_breakeven(df: float, expected: float) -> None:
 
 def test_linker_rejects_unrepresentable_nominal_yield() -> None:
     # A one-month DF of 1e-27 gives a nominal annual factor beyond binary64.
-    with pytest.raises(ValueError, match=r"breakeven_inflation.*rate_from_df overflowed"):
+    with pytest.raises(RuntimeError, match=r"breakeven_inflation.*rate_from_df overflowed"):
         _linker("2025-02-01", "1M", [(0.0, 1.0), (0.08493150684931507, 1e-27)])
 
 
 def _cpi_market(one_year: float, two_year: float, unrelated: float) -> MarketContext:
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2025-01-01", 0.0, "act_365f"))
     market.insert_inflation_index(
-        InflationIndex("US-CPI", [], "USD", "2025-01-01").with_expected_releases([
+        InflationIndex("US-CPI", [], _USD_SERIES, "2025-01-01").with_expected_releases([
             InflationExpectedRelease("2026-01-01", "2026-02-12", "2025-01-01")
         ])
     )
@@ -248,6 +290,7 @@ def _cpi_market(one_year: float, two_year: float, unrelated: float) -> MarketCon
             "US-CPI",
             "2025-01-01",
             [(0.0, 100.0), (0.5, 100.0), (1.0, one_year), (2.0, two_year), (3.0, 100.0), (30.0, 100.0)],
+            series=_USD_SERIES,
             day_count="act_365f",
             interp="linear",
             extrapolation="flat",
@@ -258,6 +301,7 @@ def _cpi_market(one_year: float, two_year: float, unrelated: float) -> MarketCon
             "EU-HICP",
             "2025-01-01",
             [(0.0, 100.0), (30.0, unrelated)],
+            series=_EUR_SERIES,
             day_count="act_365f",
             interp="linear",
             extrapolation="flat",
@@ -289,6 +333,7 @@ def test_cpi_metric_attribution(one_year: float, two_year: float, shift_bp: floa
         .fixed_rate(Decimal("0"))
         .base_cpi(100.0)
         .inflation_index_id("US-CPI")
+        .inflation_series(_USD_SERIES)
         .discount_curve_id("USD-OIS")
         .day_count("act_365f")
         .side("pay")

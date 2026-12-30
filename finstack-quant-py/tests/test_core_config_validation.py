@@ -2,23 +2,22 @@
 
 from decimal import Decimal
 import json
-import math
 
 import numpy as np
 import pytest
 
-from finstack_quant.core.config import FinstackConfig, ToleranceConfig
+from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.money import Money
 
 
 @pytest.mark.parametrize("scale", [29, 2**31, 2**32 - 1])
 @pytest.mark.parametrize("kind", ["ingest", "output"])
 def test_config_scale_rejects_invalid_updates_and_json_values(scale: int, kind: str) -> None:
-    base = FinstackConfig()
+    base = FinstackConfig("bankers")
     base_json = base.to_json()
     config = getattr(base, f"with_{kind}_scale")("USD", 4)
     assert base.to_json() == base_json
-    assert getattr(config, f"{kind}_scale")("USD") == 4
+    assert getattr(config, f"get_{kind}_scale")("USD") == 4
 
     with_scale = getattr(config, f"with_{kind}_scale")
     original = config.to_json()
@@ -49,16 +48,21 @@ def test_config_maximum_scale_preserves_small_nonzero_money() -> None:
     config = config.with_ingest_scale("USD", 28)
     config = config.with_output_scale("USD", 28)
     restored = FinstackConfig.from_json(config.to_json())
-    assert restored.ingest_scale("USD") == 28
-    assert restored.output_scale("USD") == 28
+    assert restored.get_ingest_scale("USD") == 28
+    assert restored.get_output_scale("USD") == 28
     money = Money.from_decimal(Decimal("1e-28"), "USD", config=restored)
     assert money.amount_decimal == Decimal("1e-28")
 
 
-@pytest.mark.parametrize("bad", [0.0, -1.0, math.nan, math.inf])
-def test_tolerance_config_rejects_nonpositive_and_nonfinite_values(bad: float) -> None:
-    with pytest.raises(ValueError, match="finite and positive"):
-        ToleranceConfig(generic_epsilon=bad)
+def test_mode_is_required_when_adding_ingest_overrides() -> None:
+    config = FinstackConfig()
+    with pytest.raises(ValueError, match="explicit rounding mode"):
+        config.with_ingest_scale("USD", 2)
+    assert config.get_ingest_scale("USD") is None
+    enabled = config.with_rounding_mode("floor").with_ingest_scale("USD", 2)
+    with pytest.raises(ValueError, match="explicit rounding mode"):
+        enabled.with_rounding_mode(None)
+    assert enabled.get_ingest_scale("USD") == 2
 
 
 def test_config_extension_insertion_validates_key() -> None:
@@ -96,3 +100,15 @@ def test_tiny_annual_zero_rate_avoids_subtractive_cancellation() -> None:
     assert curve.zero_rate(1, "periodic(1)") == pytest.approx(1.0000000150247595e-8, abs=1e-23)
     with pytest.raises(ValueError, match="unknown compounding"):
         curve.zero_rate(1, "annual")
+
+
+@pytest.mark.parametrize(
+    "wire",
+    [
+        '{"rounding":{"ingest_scale":{"overrides":{}},"output_scale":{"overrides":{"USD":2,"USD":3}}}}',
+        '{"rounding":{"ingest_scale":{"overrides":{}},"output_scale":{"overrides":{}}},"extensions":{"a.b.v0":1,"a.b.v0":2}}',
+    ],
+)
+def test_config_rejects_duplicate_keys(wire: str) -> None:
+    with pytest.raises(ValueError, match="duplicate"):
+        FinstackConfig.from_json(wire)

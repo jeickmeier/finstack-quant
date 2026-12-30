@@ -232,7 +232,7 @@ pub(super) fn assert_accrual_error_exact(
 pub(super) fn rows_from_schedule_table(table: &TableEnvelope) -> Vec<CashFlowRow> {
     let col = |name: &str| {
         &table
-            .columns
+            .get_columns()
             .iter()
             .find(|c| c.name == name)
             .expect("column exists")
@@ -272,7 +272,7 @@ pub(super) fn rows_from_schedule_table(table: &TableEnvelope) -> Vec<CashFlowRow
         panic!("settlement_source column type");
     };
 
-    (0..table.row_count)
+    (0..table.get_row_count())
         .map(|i| CashFlowRow {
             date: dates[i],
             reset_date: reset_dates[i],
@@ -395,7 +395,11 @@ pub(super) fn assert_schedule_table_columns_exact(
     if include_outstanding {
         expected.push("outstanding");
     }
-    let actual: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
+    let actual: Vec<&str> = table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
     assert_eq!(actual, expected, "schedule table column order mismatch");
 }
 
@@ -405,8 +409,12 @@ pub(super) fn assert_sculpt_table_matches_periods(
     periods: &[SculptedPeriod],
     expected_ccy: &str,
 ) {
-    assert_eq!(table.row_count, periods.len());
-    let col_names: Vec<&str> = table.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(table.get_row_count(), periods.len());
+    let col_names: Vec<&str> = table
+        .get_columns()
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
     assert_eq!(
         col_names,
         vec![
@@ -429,52 +437,52 @@ pub(super) fn assert_sculpt_table_matches_periods(
         ]
     );
 
-    let TableColumnData::Date(ref starts) = table.columns[0].data else {
+    let TableColumnData::Date(ref starts) = table.get_columns()[0].data else {
         panic!("col 0 accrual_start must be Date");
     };
-    let TableColumnData::Date(ref ends) = table.columns[1].data else {
+    let TableColumnData::Date(ref ends) = table.get_columns()[1].data else {
         panic!("col 1 accrual_end must be Date");
     };
-    let TableColumnData::Date(ref pays) = table.columns[2].data else {
+    let TableColumnData::Date(ref pays) = table.get_columns()[2].data else {
         panic!("col 2 payment_date must be Date");
     };
-    let TableColumnData::Float64(ref cfads) = table.columns[3].data else {
+    let TableColumnData::Float64(ref cfads) = table.get_columns()[3].data else {
         panic!("col 3 cfads must be Float64");
     };
-    let TableColumnData::Float64(ref target_dscr) = table.columns[4].data else {
+    let TableColumnData::Float64(ref target_dscr) = table.get_columns()[4].data else {
         panic!("col 4 target_dscr must be Float64");
     };
-    let TableColumnData::NullableFloat64(ref actual_dscr) = table.columns[5].data else {
+    let TableColumnData::NullableFloat64(ref actual_dscr) = table.get_columns()[5].data else {
         panic!("col 5 actual_dscr must be NullableFloat64");
     };
-    let TableColumnData::Float64(ref eff_rate) = table.columns[6].data else {
+    let TableColumnData::Float64(ref eff_rate) = table.get_columns()[6].data else {
         panic!("col 6 effective_rate must be Float64");
     };
-    let TableColumnData::Float64(ref yf) = table.columns[7].data else {
+    let TableColumnData::Float64(ref yf) = table.get_columns()[7].data else {
         panic!("col 7 year_fraction must be Float64");
     };
-    let TableColumnData::Float64(ref opening) = table.columns[8].data else {
+    let TableColumnData::Float64(ref opening) = table.get_columns()[8].data else {
         panic!("col 8 opening_balance must be Float64");
     };
-    let TableColumnData::Float64(ref interest) = table.columns[9].data else {
+    let TableColumnData::Float64(ref interest) = table.get_columns()[9].data else {
         panic!("col 9 interest must be Float64");
     };
-    let TableColumnData::Float64(ref capitalized) = table.columns[10].data else {
+    let TableColumnData::Float64(ref capitalized) = table.get_columns()[10].data else {
         panic!("col 10 capitalized_interest must be Float64");
     };
-    let TableColumnData::Float64(ref fees) = table.columns[11].data else {
+    let TableColumnData::Float64(ref fees) = table.get_columns()[11].data else {
         panic!("col 11 fees must be Float64");
     };
-    let TableColumnData::Float64(ref sched_prin) = table.columns[12].data else {
+    let TableColumnData::Float64(ref sched_prin) = table.get_columns()[12].data else {
         panic!("col 12 scheduled_principal must be Float64");
     };
-    let TableColumnData::Float64(ref total_ds) = table.columns[13].data else {
+    let TableColumnData::Float64(ref total_ds) = table.get_columns()[13].data else {
         panic!("col 13 total_debt_service must be Float64");
     };
-    let TableColumnData::Float64(ref closing) = table.columns[14].data else {
+    let TableColumnData::Float64(ref closing) = table.get_columns()[14].data else {
         panic!("col 14 closing_balance must be Float64");
     };
-    let TableColumnData::String(ref ccy) = table.columns[15].data else {
+    let TableColumnData::String(ref ccy) = table.get_columns()[15].data else {
         panic!("col 15 currency must be String");
     };
 

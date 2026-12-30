@@ -470,7 +470,7 @@ pub fn pool_report_table(
 ) -> Result<JsValue, JsValue> {
     let report: finstack_quant_valuations::instruments::fixed_income::structured_credit::PoolReport =
         from_js_json(&report, "report")?;
-    crate::utils::to_js_table_numeric(&report.to_table())
+    crate::utils::to_js_table_numeric(&report.to_table().map_err(to_js_err)?)
 }
 
 /// Collateral-pool statistics at a date (mirrors Rust `calculate_pool_stats`).

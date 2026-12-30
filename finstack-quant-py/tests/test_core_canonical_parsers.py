@@ -77,18 +77,18 @@ def _period_stats_payload() -> dict[str, object]:
     return json.loads(performance.period_stats(0, aggregation_frequency="monthly").to_json())
 
 
-def test_nonfinite_sentinel_parser_normalizes_canonical_token() -> None:
+def test_nonfinite_sentinel_parser_accepts_canonical_token() -> None:
     import json
     import math
 
     from finstack_quant.analytics import PeriodStats
 
     payload = _period_stats_payload()
-    payload["profit_factor"] = " INF "
+    payload["profit_factor"] = "inf"
     assert math.isinf(PeriodStats.from_json(json.dumps(payload)).profit_factor)
 
 
-@pytest.mark.parametrize("token", ["+inf", "infinity", "+infinity", "-infinity"])
+@pytest.mark.parametrize("token", ["+inf", "infinity", "+infinity", "-infinity", " INF ", "INF", " inf "])
 def test_nonfinite_sentinel_parser_rejects_aliases(token: str) -> None:
     import json
 

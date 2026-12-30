@@ -33,7 +33,18 @@ function rpiEnvelope(rate, method, lag = 'none') {
     'UK-RPI',
     'UK-RPI'
   );
-  const index = new core.InflationIndex('UK-RPI', [], 'GBP', '2025-01-15').withExpectedReleases([
+  const index = new core.InflationIndex(
+    'UK-RPI',
+    [],
+    {
+      series_id: 'UK-RPI',
+      reference_base: 'fixture=100',
+      seasonally_adjusted: false,
+      currency: 'GBP',
+      selection: 'first',
+    },
+    '2025-01-15'
+  ).withExpectedReleases([
     { reference_month: '2026-01-01', expected_release: '2026-02-15', known_on: '2025-01-15' },
   ]);
   const discount = core.DiscountCurve.flat('GBP-SONIA', '2025-01-15', 0, 'act_365f');
@@ -71,6 +82,8 @@ for (const [method, solver] of [
       assert.equal(report.residuals.ZC1Y, residual);
       const market = core.MarketContext.fromJson(JSON.stringify(result.result.final_market));
       const curve = market.getInflationCurve('UK-RPI');
+      assert.equal(curve.getSeries().series_id, 'UK-RPI');
+      assert.equal(curve.getSeries().selection, 'first');
       assert.equal(curve.baseDate, '2025-01-01');
       assert.deepEqual(Array.from(curve.knots), [0, 1]);
       assert.equal(curve.cpi('2025-01-01'), 100);
@@ -99,6 +112,13 @@ function stub(base) {
         maturity: '2025-04-01',
         fixed_rate: '0',
         inflation_index_id: 'US-CPI-U',
+        inflation_series: {
+          series_id: 'US-CPI-U',
+          reference_base: 'fixture=100',
+          seasonally_adjusted: false,
+          currency: 'USD',
+          selection: 'first',
+        },
         discount_curve_id: 'USD-OIS',
         day_count: 'act_365f',
         side: 'pay',
@@ -110,6 +130,24 @@ function stub(base) {
     },
   });
 }
+
+test('A revised CPI print cannot satisfy a first-release swap', () => {
+  const market = new core.MarketContext();
+  market.insert(core.DiscountCurve.flat('USD-OIS', '2025-01-31', 0, 'act_365f'));
+  const contract = stub(80);
+  const index = new core.InflationIndex(
+    'US-CPI-U',
+    [{ reference_month: '2025-01-01', value: 101, available_on: '2025-01-31' }],
+    { ...contract.inflationSeries, selection: 'revision-1' },
+    '2025-01-31'
+  );
+  assert.equal(index.getSeries().selection, 'revision-1');
+  market.insertInflationIndex(index);
+  assert.throws(
+    () => contract.price(market.toJson(), '2025-01-31', null, []),
+    /series or release selection/
+  );
+});
 
 // 120-digit Decimal worksheet, also in rates/tests/inflation_swap/pricing.rs.
 // January CPI 100, unit DF, 90/365 year. Par annualizes the exact CPI ratio.
@@ -125,7 +163,13 @@ for (const [base, pv, par, parTolerance] of [
       new core.InflationIndex(
         'US-CPI-U',
         [{ reference_month: '2025-01-01', value: 100, available_on: '2025-01-31' }],
-        'USD',
+        {
+          series_id: 'US-CPI-U',
+          reference_base: 'fixture=100',
+          seasonally_adjusted: false,
+          currency: 'USD',
+          selection: 'first',
+        },
         '2025-01-31'
       )
     );
@@ -165,6 +209,13 @@ function linker(maturity, frequency, knots) {
     .stub('none')
     .discountCurveId('USD-OIS')
     .inflationIndexId('US-CPI')
+    .inflationSeries({
+      series_id: 'US-CPI-U',
+      reference_base: 'fixture=100',
+      seasonally_adjusted: false,
+      currency: 'USD',
+      selection: 'first',
+    })
     .instrumentPricingOverrides({ market_quotes: { quoted_clean_price_pct: 100 } })
     .attributes({})
     .build();
@@ -181,6 +232,13 @@ function linker(maturity, frequency, knots) {
   );
   market.insert(
     new core.InflationCurve({
+      series: {
+        series_id: 'US-CPI-U',
+        reference_base: 'fixture=100',
+        seasonally_adjusted: false,
+        currency: 'USD',
+        selection: 'first',
+      },
       id: 'US-CPI',
       baseDate: '2025-01-01',
       knots: [0, 100, 2, 100],
@@ -193,7 +251,13 @@ function linker(maturity, frequency, knots) {
     new core.InflationIndex(
       'US-CPI',
       [{ reference_month: '2025-01-01', value: 100, available_on: '2025-01-01' }],
-      'USD',
+      {
+        series_id: 'US-CPI-U',
+        reference_base: 'fixture=100',
+        seasonally_adjusted: false,
+        currency: 'USD',
+        selection: 'first',
+      },
       '2025-01-01'
     ).withExpectedReleases([
       { reference_month: '2025-02-01', expected_release: '2025-03-15', known_on: '2025-01-01' },
@@ -225,7 +289,7 @@ test('Linker rejects a one-month DF implying an unrepresentable nominal annual f
   assert.throws(
     () => linker('2025-02-01', '1M', [0, 1, 0.08493150684931507, 1e-27]),
     (error) =>
-      error.kind === 'validation' &&
+      error.kind === 'computation' &&
       /breakeven_inflation.*rate_from_df overflowed/.test(error.message)
   );
 });
@@ -234,12 +298,30 @@ function cpiMarket(oneYear, twoYear, unrelated) {
   const market = new core.MarketContext();
   market.insert(core.DiscountCurve.flat('USD-OIS', '2025-01-01', 0, 'act_365f'));
   market.insertInflationIndex(
-    new core.InflationIndex('US-CPI', [], 'USD', '2025-01-01').withExpectedReleases([
+    new core.InflationIndex(
+      'US-CPI',
+      [],
+      {
+        series_id: 'US-CPI-U',
+        reference_base: 'fixture=100',
+        seasonally_adjusted: false,
+        currency: 'USD',
+        selection: 'first',
+      },
+      '2025-01-01'
+    ).withExpectedReleases([
       { reference_month: '2026-01-01', expected_release: '2026-02-12', known_on: '2025-01-01' },
     ])
   );
   market.insert(
     new core.InflationCurve({
+      series: {
+        series_id: 'US-CPI-U',
+        reference_base: 'fixture=100',
+        seasonally_adjusted: false,
+        currency: 'USD',
+        selection: 'first',
+      },
       id: 'US-CPI',
       baseDate: '2025-01-01',
       knots: [0, 100, 0.5, 100, 1, oneYear, 2, twoYear, 3, 100, 30, 100],
@@ -250,6 +332,13 @@ function cpiMarket(oneYear, twoYear, unrelated) {
   );
   market.insert(
     new core.InflationCurve({
+      series: {
+        series_id: 'EU-HICP',
+        reference_base: 'fixture=100',
+        seasonally_adjusted: false,
+        currency: 'EUR',
+        selection: 'first',
+      },
       id: 'EU-HICP',
       baseDate: '2025-01-01',
       knots: [0, 100, 30, unrelated],
@@ -279,6 +368,13 @@ for (const [oneYear, twoYear, shiftBp, pnl] of [
       .fixedRate('0')
       .baseCpi(100)
       .inflationIndexId('US-CPI')
+      .inflationSeries({
+        series_id: 'US-CPI-U',
+        reference_base: 'fixture=100',
+        seasonally_adjusted: false,
+        currency: 'USD',
+        selection: 'first',
+      })
       .discountCurveId('USD-OIS')
       .dayCount(core.DayCount.act365f())
       .side('pay')

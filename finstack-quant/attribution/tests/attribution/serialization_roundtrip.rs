@@ -398,7 +398,7 @@ fn test_attribution_result_envelope_roundtrip() {
 
     let result = AttributionResult {
         attribution: pnl_attr,
-        results_meta: results_meta(&finstack_quant_core::config::FinstackConfig::default()),
+        results_meta: results_meta(),
     };
 
     let envelope = AttributionResultEnvelope::new(result);

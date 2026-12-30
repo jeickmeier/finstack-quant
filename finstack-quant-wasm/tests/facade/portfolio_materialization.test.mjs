@@ -224,6 +224,9 @@ test('fromMaterialization throws typed errors with reports', () => {
       assert.equal(error.name, 'ContractValidationError');
       assert.equal(error.kind, 'validation');
       assert.equal(error.code, 'report');
+      assert.equal(error.report.max_diagnostics, 256);
+      assert.equal(error.report.has_errors, true);
+      assert.equal(error.report.truncated, false);
       assert.equal(error.report.diagnostics[0].code, 'contract/parse-error');
       assert.equal(error.report.diagnostics[0].pointer, null);
       return true;

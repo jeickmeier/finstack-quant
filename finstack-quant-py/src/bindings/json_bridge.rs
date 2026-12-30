@@ -31,8 +31,8 @@ pub(crate) fn deserialize_json_with_context<T: DeserializeOwned + Send>(
     json: &str,
     context: &str,
 ) -> PyResult<T> {
-    Python::attach(|py| py.detach(|| serde_json::from_str(json)))
-        .map_err(|err| serde_json_to_py(err, context))
+    Python::attach(|py| py.detach(|| finstack_quant_core::wire::parse_json(json, context)))
+        .map_err(crate::errors::core_to_py)
 }
 
 /// Serialize a Rust type to compact JSON while releasing the GIL, prefixing a
@@ -281,7 +281,7 @@ pub(crate) fn py_to_json_value<'py>(
         non_finite_input_error(&error, label)
             .unwrap_or_else(|| crate::errors::value_error(format!("invalid {label}: {error}")))
     })?;
-    serde_json::from_str(&json)
+    finstack_quant_core::contract::parse_json_value(json.as_bytes(), &Default::default())
         .map_err(|e| crate::errors::value_error(format!("invalid {label} JSON: {e}")))
 }
 
@@ -299,8 +299,8 @@ pub(crate) fn py_to_serde<'py, T: DeserializeOwned + Send>(
 ) -> PyResult<T> {
     let json_str = encode_python_json(py, obj)
         .map_err(|error| non_finite_input_error(&error, label).unwrap_or(error))?;
-    py.detach(move || serde_json::from_str(&json_str))
-        .map_err(|e| serde_json_to_py(e, &format!("invalid {label}")))
+    py.detach(move || finstack_quant_core::wire::parse_json(&json_str, &format!("invalid {label}")))
+        .map_err(crate::errors::core_to_py)
 }
 
 /// Extract a Rust value from its native Python wrapper or its serde form.

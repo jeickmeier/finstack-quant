@@ -15,7 +15,7 @@
       ],
       "components": 1,
       "eigenvalues": [
-        2.66666666667
+        2.6666666666666674
       ],
       "explained_variance": [
         0.8
@@ -75,7 +75,7 @@
         ]
       ],
       "singular_values": [
-        2.82842712475
+        2.8284271247461903
       ],
       "standardize": false
     }

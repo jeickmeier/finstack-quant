@@ -58,10 +58,10 @@ fn test_export_to_table_long() {
     let table = results.to_table_long().unwrap();
 
     // Should have 3 nodes × 2 periods = 6 rows
-    assert_eq!(table.row_count, 6);
+    assert_eq!(table.get_row_count(), 6);
     assert_eq!(
         table
-            .columns
+            .get_columns()
             .iter()
             .map(|column| column.name.as_str())
             .collect::<Vec<_>>(),
@@ -110,12 +110,12 @@ fn test_export_to_table_wide() {
     let table = results.to_table_wide().unwrap();
 
     // Should have 2 periods (rows)
-    assert_eq!(table.row_count, 2);
+    assert_eq!(table.get_row_count(), 2);
     // Should have 4 columns: period_id + 3 nodes
-    assert_eq!(table.columns.len(), 4);
+    assert_eq!(table.get_columns().len(), 4);
 
     // Check column names
-    let col_names: Vec<String> = table.columns.iter().map(|c| c.name.clone()).collect();
+    let col_names: Vec<String> = table.get_columns().iter().map(|c| c.name.clone()).collect();
     assert!(col_names.contains(&"period_id".to_string()));
     assert!(col_names.contains(&"revenue".to_string()));
     assert!(col_names.contains(&"cogs".to_string()));
@@ -182,12 +182,12 @@ fn test_export_complete_pl_model() {
 
     // Test long format
     let table_long = results.to_table_long().unwrap();
-    assert_eq!(table_long.row_count, 24); // 6 nodes × 4 periods
+    assert_eq!(table_long.get_row_count(), 24); // 6 nodes × 4 periods
 
     // Test wide format
     let table_wide = results.to_table_wide().unwrap();
-    assert_eq!(table_wide.row_count, 4); // 4 periods
-    assert_eq!(table_wide.columns.len(), 7); // period_id + 6 nodes
+    assert_eq!(table_wide.get_row_count(), 4); // 4 periods
+    assert_eq!(table_wide.get_columns().len(), 7); // period_id + 6 nodes
 
     // Verify some calculated values
     let gross_margin = float_column(&table_wide, "gross_margin");
@@ -237,12 +237,12 @@ fn test_export_with_multiple_periods() {
 
     // Test long format
     let table_long = results.to_table_long().unwrap();
-    assert_eq!(table_long.row_count, 8); // 2 nodes × 4 periods
+    assert_eq!(table_long.get_row_count(), 8); // 2 nodes × 4 periods
 
     // Test wide format
     let table_wide = results.to_table_wide().unwrap();
-    assert_eq!(table_wide.row_count, 4); // 4 periods
-    assert_eq!(table_wide.columns.len(), 3); // period_id + 2 nodes
+    assert_eq!(table_wide.get_row_count(), 4); // 4 periods
+    assert_eq!(table_wide.get_columns().len(), 3); // period_id + 2 nodes
 
     // Verify period ordering in wide format
     let period_ids = string_column(&table_wide, "period_id");
@@ -298,8 +298,12 @@ fn test_export_with_calculated_metrics() {
     let table_wide = results.to_table_wide().unwrap();
 
     // Should include revenue, cogs, and all calculated metrics
-    assert!(table_wide.row_count > 0);
-    let col_names: Vec<String> = table_wide.columns.iter().map(|c| c.name.clone()).collect();
+    assert!(table_wide.get_row_count() > 0);
+    let col_names: Vec<String> = table_wide
+        .get_columns()
+        .iter()
+        .map(|c| c.name.clone())
+        .collect();
     assert!(col_names.contains(&"revenue".to_string()));
     assert!(col_names.contains(&"cogs".to_string()));
     assert!(col_names.contains(&"gross_profit".to_string()));
@@ -311,12 +315,12 @@ fn test_empty_results_export() {
     let results = StatementResult::default();
 
     let table_long = results.to_table_long().unwrap();
-    assert_eq!(table_long.row_count, 0);
-    assert_eq!(table_long.columns.len(), 9);
+    assert_eq!(table_long.get_row_count(), 0);
+    assert_eq!(table_long.get_columns().len(), 9);
 
     let table_wide = results.to_table_wide().unwrap();
-    assert_eq!(table_wide.row_count, 0);
-    assert_eq!(table_wide.columns.len(), 1); // Just period_id column
+    assert_eq!(table_wide.get_row_count(), 0);
+    assert_eq!(table_wide.get_columns().len(), 1); // Just period_id column
 }
 
 #[test]

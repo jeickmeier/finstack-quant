@@ -26,6 +26,7 @@ fn test_matured_swap_has_zero_pv() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -57,6 +58,7 @@ fn test_very_short_maturity() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -87,6 +89,7 @@ fn test_very_long_maturity() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -116,6 +119,7 @@ fn test_very_high_fixed_rate() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.50).expect("valid decimal")) // 50% real rate (extreme)
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Receive)
@@ -147,6 +151,7 @@ fn test_very_low_negative_fixed_rate() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(-0.10).expect("valid decimal")) // -10% real rate (extreme but valid)
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -176,6 +181,7 @@ fn test_very_small_notional() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -211,6 +217,7 @@ fn test_start_equals_maturity() {
         .maturity(same_date)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -252,6 +259,7 @@ fn test_pricing_on_maturity_date() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -283,6 +291,7 @@ fn test_pricing_after_start_before_maturity() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -313,6 +322,7 @@ fn test_zero_inflation_rate() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -344,6 +354,7 @@ fn test_very_high_inflation_rate() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -376,6 +387,7 @@ fn test_deflation_scenario() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -406,6 +418,7 @@ fn test_flat_discount_curve_zero_rate() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
@@ -422,12 +435,12 @@ fn test_flat_discount_curve_zero_rate() {
 }
 
 #[test]
-fn test_swap_with_multiple_currencies() {
+fn inflation_swap_rejects_cross_currency_indexation() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2030, Month::January, 1).unwrap();
 
-    // Test with EUR notional
-    let ctx = standard_market(as_of, 0.02, 0.04);
+    // VALUATIONS-RATES-13 admits single-currency swaps. A USD CPI
+    // observation and discount source cannot authorize a EUR coupon.
 
     let swap_eur = InflationSwap::builder()
         .id("ZCINF-EUR".into())
@@ -436,18 +449,16 @@ fn test_swap_with_multiple_currencies() {
         .maturity(maturity)
         .fixed_rate(Decimal::try_from(0.02).expect("valid decimal"))
         .inflation_index_id("US-CPI-U".into())
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
         .discount_curve_id("USD-OIS".into())
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .build()
-        .unwrap();
-
-    let pv_eur = swap_eur.value(&ctx, as_of).unwrap();
-
-    // Should price in EUR
-    assert_eq!(pv_eur.currency(), Currency::EUR);
-    assert!(pv_eur.amount().is_finite());
+        .build();
+    assert!(
+        matches!(swap_eur, Err(finstack_quant_core::Error::Validation(message))
+        if message.contains("inflation series currency"))
+    );
 }

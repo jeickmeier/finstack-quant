@@ -122,7 +122,7 @@ def rebalance_from_spec(
     >>> spec_json = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
     >>> spec = PortfolioOptimizationSpec(Portfolio.from_json(spec_json), objective)
     >>> foreign = PortfolioOptimizationResult.from_json(
-    ...     '{"meta":{"numeric_mode":"f64","rounding":{"mode":"bankers","ingest_scale_by_currency":{},"output_scale_by_currency":{},"version":1}},"schema_version":1,"status":"optimal",'
+    ...     '{"meta":{"numeric_mode":"f64"},"schema_version":1,"status":"optimal",'
     ...     '"objective_value":0.0,"turnover":0.0,"optimal_weights":{"X":1.0},"current_weights":{},'
     ...     '"weight_deltas":{},"implied_quantities":{"X":1.0},"trades":[],'
     ...     '"constraint_slacks":{},"binding_constraints":[]}'

@@ -548,7 +548,7 @@ impl CommoditySpotOption {
 
         let seed = mc_params.seed.unwrap_or(42);
         let time_grid = TimeGrid::uniform(t, mc_params.num_steps)?;
-        let time_grid_values = time_grid.times().to_vec();
+        let time_grid_values = time_grid.get_times().to_vec();
         let dates =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
                 &time_grid,

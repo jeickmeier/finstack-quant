@@ -881,8 +881,8 @@ fn bench_to_table_and_from_rows_scaling(c: &mut Criterion) {
                 assert_eq!(schedule.get_flows().len(), n);
                 let table = schedule.to_table(false).expect("valid table export");
                 table.validate().expect("valid exported table");
-                assert_eq!(table.row_count, n);
-                assert_eq!(table.columns.len(), 11);
+                assert_eq!(table.get_row_count(), n);
+                assert_eq!(table.get_columns().len(), 11);
                 assert!(table.column("outstanding").is_none());
                 assert!(table.column("accrual").is_some());
                 drop(table);
@@ -907,8 +907,8 @@ fn bench_to_table_and_from_rows_scaling(c: &mut Criterion) {
                     .to_table(true)
                     .expect("valid table export with outstanding");
                 table.validate().expect("valid exported table");
-                assert_eq!(table.row_count, n);
-                assert_eq!(table.columns.len(), 12);
+                assert_eq!(table.get_row_count(), n);
+                assert_eq!(table.get_columns().len(), 12);
                 let outstanding_col = table.column("outstanding").expect("outstanding column");
                 match &outstanding_col.data {
                     TableColumnData::Float64(vals) => {

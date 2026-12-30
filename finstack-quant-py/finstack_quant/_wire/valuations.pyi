@@ -6,9 +6,7 @@ Names listed in ``__all__`` are Rust type names.
 
 from __future__ import annotations
 
-from finstack_quant.valuations import ValuationResult as _host_ValuationResult
 from finstack_quant.valuations import VarResult as _host_VarResult
-from finstack_quant.valuations.composite import CompositeExposureReport as _host_CompositeExposureReport
 from finstack_quant.valuations.composite import CompositeRebalanceResult as _host_CompositeRebalanceResult
 from finstack_quant.valuations.instruments import BondBreakevenLadder as _host_BondBreakevenLadder
 from finstack_quant.valuations.instruments import BondBreakevenRow as _host_BondBreakevenRow
@@ -41,7 +39,6 @@ from finstack_quant.valuations.instruments import ScenarioTable as _host_Scenari
 from finstack_quant.valuations.instruments import SimulationDiagnostics as _host_SimulationDiagnostics
 from finstack_quant.valuations.instruments import SimulationRun as _host_SimulationRun
 from finstack_quant.valuations.instruments import StandardDealParams as _host_StandardDealParams
-from finstack_quant.valuations.instruments import StochasticPricingResult as _host_StochasticPricingResult
 from finstack_quant.valuations.instruments import TrancheCashflows as _host_TrancheCashflows
 from finstack_quant.valuations.instruments import TrancheMetrics as _host_TrancheMetrics
 from finstack_quant.valuations.market import CdsConventionSpec as _host_CdsConventionSpec
@@ -164,10 +161,13 @@ from finstack_quant._wire._common import (
     CommoditySpreadOption as CommoditySpreadOption,
     CommoditySwap as CommoditySwap,
     CommoditySwaption as CommoditySwaption,
+    CompositeExposureReport as CompositeExposureReport,
     CompositeInstrument as CompositeInstrument,
     CompositeLegSpec as CompositeLegSpec,
+    CompositeLegValuation as CompositeLegValuation,
     CompositeSpec as CompositeSpec,
     CompositeState as CompositeState,
+    CompositeValuationDetails as CompositeValuationDetails,
     Compounding as Compounding,
     ConcentrationLimit as ConcentrationLimit,
     ConcentrationScope as ConcentrationScope,
@@ -190,6 +190,7 @@ from finstack_quant._wire._common import (
     CoverageTestType as CoverageTestType,
     CoverageTrigger as CoverageTrigger,
     CreditDefaultSwap as CreditDefaultSwap,
+    CreditDerivativeValuationDetails as CreditDerivativeValuationDetails,
     CreditParams as CreditParams,
     CreditRating as CreditRating,
     CreditSpreadProcessSpec as CreditSpreadProcessSpec,
@@ -249,6 +250,7 @@ from finstack_quant._wire._common import (
     FiIndexTotalReturnSwap as FiIndexTotalReturnSwap,
     FinalPayoffType as FinalPayoffType,
     FinancingLegSpec as FinancingLegSpec,
+    FixedCouponSpec as FixedCouponSpec,
     FixedLegSpec as FixedLegSpec,
     FloatLegSpec as FloatLegSpec,
     FloatingCouponSpec as FloatingCouponSpec,
@@ -283,6 +285,7 @@ from finstack_quant._wire._common import (
     FxSpotBasis as FxSpotBasis,
     FxSwap as FxSwap,
     FxTouchOption as FxTouchOption,
+    FxValuationDetails as FxValuationDetails,
     FxVarianceSwap as FxVarianceSwap,
     HedgeSwap as HedgeSwap,
     Id as Id,
@@ -295,6 +298,7 @@ from finstack_quant._wire._common import (
     InflationCapFloor as InflationCapFloor,
     InflationLag as InflationLag,
     InflationLinkedBond as InflationLinkedBond,
+    InflationSeries as InflationSeries,
     InflationSwap as InflationSwap,
     InflationVolatilityExpiry as InflationVolatilityExpiry,
     InstrumentCollateral as InstrumentCollateral,
@@ -350,10 +354,12 @@ from finstack_quant._wire._common import (
     MetricPricingOverrides as MetricPricingOverrides,
     MetricUnit as MetricUnit,
     ModelConfig as ModelConfig,
+    ModelKey as ModelKey,
     ModificationSpec as ModificationSpec,
     Money as Money,
     MoneyEstimate as MoneyEstimate,
     Monitoring as Monitoring,
+    MonteCarloValuationDetails as MonteCarloValuationDetails,
     Ndf as Ndf,
     NdfFixingSource as NdfFixingSource,
     NdfQuoteConvention as NdfQuoteConvention,
@@ -398,6 +404,7 @@ from finstack_quant._wire._common import (
     PricingCapture as PricingCapture,
     PricingEvent as PricingEvent,
     PrimitiveAggregate as PrimitiveAggregate,
+    PrimitiveExposure as PrimitiveExposure,
     PrivateMarketsFund as PrivateMarketsFund,
     ProceedsEvent as ProceedsEvent,
     ProceedsSource as ProceedsSource,
@@ -440,6 +447,7 @@ from finstack_quant._wire._common import (
     RevolverTermOutSpec as RevolverTermOutSpec,
     RevolvingCredit as RevolvingCredit,
     RevolvingCreditFees as RevolvingCreditFees,
+    RevolvingCreditValuationDetails as RevolvingCreditValuationDetails,
     RollRule as RollRule,
     RoughHestonControls as RoughHestonControls,
     RoundingContext as RoundingContext,
@@ -449,9 +457,11 @@ from finstack_quant._wire._common import (
     SabrParameters as SabrParameters,
     Sampling as Sampling,
     ScenarioPricingOverrides as ScenarioPricingOverrides,
+    ScheduleParams as ScheduleParams,
     ScheduledFee as ScheduledFee,
     SchemaVersion as SchemaVersion,
     SeedWire as SeedWire,
+    SensitivityBumps as SensitivityBumps,
     SeriesAuthority as SeriesAuthority,
     SeriesInterpolation as SeriesInterpolation,
     SettlementSource as SettlementSource,
@@ -475,9 +485,11 @@ from finstack_quant._wire._common import (
     StepUpCouponSpec as StepUpCouponSpec,
     StochasticDefaultSpec as StochasticDefaultSpec,
     StochasticPrepaySpec as StochasticPrepaySpec,
+    StochasticPricingResult as StochasticPricingResult,
     StochasticToggle as StochasticToggle,
     StochasticUtilizationSpec as StochasticUtilizationSpec,
     StructuredCredit as StructuredCredit,
+    StructuredCreditPricingMode as StructuredCreditPricingMode,
     StructuredCreditTranche as StructuredCreditTranche,
     StubKind as StubKind,
     SwapNotional as SwapNotional,
@@ -497,13 +509,13 @@ from finstack_quant._wire._common import (
     ThresholdDirection as ThresholdDirection,
     ThresholdToggle as ThresholdToggle,
     ToggleExerciseModel as ToggleExerciseModel,
-    ToleranceConfig as ToleranceConfig,
     TouchType as TouchType,
     TraceEntry as TraceEntry,
     Tranche as Tranche,
     TrancheCopula as TrancheCopula,
     TrancheCreditEvent as TrancheCreditEvent,
     TrancheDraw as TrancheDraw,
+    TranchePricingResult as TranchePricingResult,
     TrancheReadvance as TrancheReadvance,
     TrancheSeniority as TrancheSeniority,
     TrancheStructure as TrancheStructure,
@@ -518,7 +530,10 @@ from finstack_quant._wire._common import (
     UpfrontFee as UpfrontFee,
     UtilizationProcess as UtilizationProcess,
     ValidationReport as ValidationReport,
+    ValuationDetails as ValuationDetails,
     ValuationDiscounts as ValuationDiscounts,
+    ValuationProvenance as ValuationProvenance,
+    ValuationResult as ValuationResult,
     VarConfig as VarConfig,
     VarMethod as VarMethod,
     VariancePayment as VariancePayment,
@@ -1579,7 +1594,7 @@ class FloatingBondParams(TypedDict):
 
     day_count: DayCount
     """
-    Accrual day count of the floating coupons, e.g. `act360`.
+    Accrual day count of the floating coupons, e.g. `act_360`.
     """
     discount_curve_id: Id
     """
@@ -1842,28 +1857,6 @@ class FxSwapTradeDateParams(TypedDict):
     Trade date from which the near (spot) date is rolled.
     """
 
-class FxValuationDetails(TypedDict):
-    """
-    Metadata for FX-bearing valuation paths (FX forwards, FX options, quanto).
-
-    Captures the FX policy applied at pricing time so downstream audit /
-    reconciliation can trace whether a quoted rate came from a direct
-    market quote or via triangulation through the matrix pivot currency.
-    Mirrors the "FX policy visibility" invariant in `ARCHITECTURE.md`: the
-    applied conversion strategy is recorded per layer (valuations, statements,
-    portfolio).
-    """
-
-    fx_triangulated: NotRequired[bool | None]
-    """
-    `true` when the FX spot was obtained via triangulation through the
-    [`FxMatrix`](finstack_quant_core::money::fx::FxMatrix) pivot currency
-    rather than a direct quote. Mirrors
-    [`FxRateResult.triangulated`](finstack_quant_core::money::fx::FxRateResult).
-    `None` when the instrument resolved spot from an explicit market
-    scalar (`fx_spot_id`) rather than the matrix.
-    """
-
 class InflationSwapConventionsDict(TypedDict):
     """
     Market conventions of one inflation-swap market.
@@ -2050,134 +2043,6 @@ class MetricPricingOverridesPatch(TypedDict):
     var_config: NotRequired[VarConfig | None]
     """
     Historical VaR / Expected Shortfall configuration override.
-    """
-
-ModelKey: TypeAlias = Literal[
-    "discounting",
-    "tree",
-    "black76",
-    "hull_white_1f",
-    "hazard_rate",
-    "rates_credit",
-    "normal",
-    "monte_carlo_gbm",
-    "monte_carlo_heston",
-    "monte_carlo_hull_white_1f",
-    "monte_carlo_three_factor",
-    "barrier_bs_continuous",
-    "asian_geometric_bs",
-    "asian_turnbull_wakeman",
-    "lookback_bs_continuous",
-    "quanto_bs",
-    "fx_barrier_bs_continuous",
-    "heston_fourier",
-    "merton_mc",
-    "monte_carlo_schwartz_smith",
-    "static_replication",
-    "lmm_monte_carlo",
-    "structured_credit_stochastic",
-    "bond_future_clean_price_proxy",
-    "monte_carlo_rough_bergomi",
-    "monte_carlo_rough_heston",
-    "rough_heston_fourier",
-    "pde_crank_nicolson_1d",
-    "pde_adi_2d",
-    "cds_spread_quadrature",
-    "tsiveriotis_fernandes",
-]
-"""
-Pricing model selection for the pricer registry.
-
-Determines which mathematical model is used to price an instrument.
-Each model has different computational characteristics and accuracy
-profiles for different instrument types.
-
-# Model Categories
-
-## Analytical Models
-- [`Discounting`](Self::Discounting): Simple present value discounting
-- [`Black76`](Self::Black76): Black-76 formula for options
-- [`Normal`](Self::Normal): Bachelier (normal) model for rate options
-
-## Tree Models
-- [`Tree`](Self::Tree): Binomial/trinomial lattice
-- [`HullWhite1F`](Self::HullWhite1F): Hull-White one-factor short rate
-
-## Credit Models
-- [`HazardRate`](Self::HazardRate): Fractional-recovery hazard-rate pricing
-- [`RatesCredit`](Self::RatesCredit): Joint short-rate and hazard-rate pricing
-- [`TsiveriotisFernandes`](Self::TsiveriotisFernandes): Convertible lattice with
-  spread-discounted cash component
-
-## Monte Carlo Models
-- [`MonteCarloGBM`](Self::MonteCarloGBM): GBM simulation
-- [`MonteCarloHeston`](Self::MonteCarloHeston): Heston stochastic vol
-- [`MonteCarloThreeFactor`](Self::MonteCarloThreeFactor): revolver
-  utilization, short-rate and credit-spread simulation
-
-## Exotic Analytical
-- [`BarrierBSContinuous`](Self::BarrierBSContinuous): Reiner-Rubinstein barriers
-- [`AsianGeometricBS`](Self::AsianGeometricBS): Geometric Asian (exact)
-- [`AsianTurnbullWakeman`](Self::AsianTurnbullWakeman): Arithmetic Asian (approx)
-"""
-
-class MonteCarloValuationDetails(TypedDict):
-    """
-    Reproducibility and convergence diagnostics for a Monte Carlo valuation.
-    """
-
-    estimator_paths: int
-    """
-    Number of independent path estimators or Sobol replicate means.
-    """
-    make_whole_training_paths: int
-    """
-    Independent paths used to fit state-conditional make-whole reference
-    values. Zero when no stochastic make-whole stage is required.
-    """
-    make_whole_training_simulated_paths: int
-    """
-    Total factor paths simulated for state-conditional make-whole training,
-    including antithetic partners. Zero when that stage is absent.
-    """
-    model_key: ModelKey
-    """
-    Registered model used for the simulation.
-    """
-    sampling: Sampling
-    """
-    Estimator design, including block diagnostics for Sobol integration.
-    """
-    seed: SeedWire
-    """
-    Deterministic random seed used for the run.
-    """
-    simulated_paths: int
-    """
-    Total number of simulated paths, including antithetic partners.
-    """
-    standard_error: NotRequired[float | None]
-    """
-    Sampling standard error of the discounted PV mean in the result
-    currency. For LSMC valuations, this measures pricing-path uncertainty
-    under the frozen fitted exercise policy. It excludes regression
-    approximation, time-grid discretization, and model error.
-    """
-    time_grid: list[float]
-    """
-    Simulation times in year fractions, including zero and maturity.
-    """
-    training_paths: int
-    """
-    Number of independent paths used to fit an exercise or control policy.
-
-    Zero for Monte Carlo engines that do not have a separate training
-    stage.
-    """
-    training_simulated_paths: int
-    """
-    Total factor paths simulated in the policy-training stage, including
-    antithetic partners. Zero when no policy is trained.
     """
 
 class NdfTradeDateParams(TypedDict):
@@ -2588,36 +2453,6 @@ class PoolStatsDict(TypedDict):
     [`AssetPool::weighted_avg_spread_bp`](super::AssetPool::weighted_avg_spread_bp).
     """
 
-class PrimitiveExposure(TypedDict):
-    """
-    Path-level primitive exposure in a resolved composite tree.
-    """
-
-    instrument_id: Id
-    """
-    Primitive instrument identifier.
-    """
-    instrument_type: str
-    """
-    Canonical primitive instrument type discriminator.
-    """
-    measures: dict[str, float]
-    """
-    Reporting-currency additive risk measures for this path.
-    """
-    path: list[str]
-    """
-    Composite and leg identifiers from the root to the primitive.
-    """
-    quantity: float
-    """
-    Signed primitive quantity after multiplying every nested state quantity.
-    """
-    value: Money
-    """
-    Reporting-currency signed value for this path.
-    """
-
 RateIndexKind: TypeAlias = Literal["overnight_rfr", "term"]
 """
 Type of rate index for convention determination.
@@ -2642,21 +2477,6 @@ class RecoveryContribution(TypedDict):
     pv: float
     """
     Scenario-adjusted PV in the envelope reporting currency.
-    """
-
-class RevolvingCreditValuationDetails(TypedDict):
-    """
-    Monte Carlo estimates from the same set of revolving credit paths.
-    """
-
-    draw_option_cost: MoneyEstimate
-    """
-    Value to the lender of draws at the contractual margin relative to
-    the path's fair spread, in the commitment currency.
-    """
-    pv: MoneyEstimate
-    """
-    Present value of the facility in the commitment currency.
     """
 
 class RiskFactorTypeDiscountRate(TypedDict):
@@ -2912,48 +2732,6 @@ class ScenarioTableFieldUnits(TypedDict):
     Unit of each measure `ScenarioCell` reports, in the order the struct declares them.
     """
 
-class SensitivityBumps(TypedDict):
-    """
-    Finite-difference bump sizes in force for a metric request.
-
-    These are the values after layering the `valuations.sensitivities.v1`
-    configuration extension and the instrument's
-    `metric_pricing_overrides.bump_config` over the library defaults. Bumped
-    sensitivities are reported per unit bump (per 1bp, per 1 vol point), so
-    these sizes describe how the difference was taken, not the reporting unit.
-
-    A calculator with a fixed, documented shock of its own (for example an
-    analytic greek, or a metric whose rustdoc names its shock) does not read
-    these values.
-    """
-
-    adaptive_bumps: NotRequired[bool]
-    """
-    Whether spot and volatility bumps are rescaled by volatility, time to
-    expiry and moneyness instead of applied at the fixed sizes above.
-    """
-    credit_spread_bump_bp: float
-    """
-    Credit-spread bump in basis points (1.0 = 1bp).
-    """
-    rate_bump_bp: float
-    """
-    Parallel interest-rate bump in basis points (1.0 = 1bp).
-    """
-    spot_bump_decimal: float
-    """
-    Spot bump as a decimal fraction of spot (0.01 = 1%).
-    """
-    vol_bump_decimal: float
-    """
-    Absolute volatility bump in decimal volatility (0.01 = 1 vol point).
-    """
-    ytm_bump_bp: NotRequired[float | None]
-    """
-    Yield bump in basis points for numerical yield duration and convexity.
-    Absent when each calculator keeps its own default shock.
-    """
-
 class SimulationFieldUnits(TypedDict):
     """
     The display units of a simulation's coverage, diversion, enhancement and excess-spread series.
@@ -3012,37 +2790,6 @@ class StandardDealParamsDict(TypedDict):
     """
     Capital structure, current note balances and coupon terms.
     """
-
-class MonteCarlo(TypedDict):
-    antithetic: bool
-    """
-    Pair each estimator's path with its sign-flipped mirror.
-    """
-    num_paths: int
-    """
-    Number of independent estimators; must be at least two to estimate
-    sampling uncertainty. With `antithetic` each estimator averages a
-    `(Z, -Z)` pair, so the engine prices `2 × num_paths` scenario paths.
-    Sample standard error and the Student-t interval use this estimator
-    count, with `num_paths - 1` degrees of freedom.
-    """
-
-class StructuredCreditPricingMode(TypedDict):
-    """
-    Stochastic pricing mode.
-
-    Monte Carlo is the only engine: each scenario path draws its monthly
-    systematic factors from a seeded Philox substream and runs the full deal
-    waterfall. The mode is echoed on
-    [`StochasticPricingResult::pricing_mode`]
-    so a result records the estimator count it was produced with.
-
-    Test coverage:
-    `tests/instruments/structured_credit/unit/{stochastic_pricing_tests,stochastic_tranche_pv_tests}`
-    plus the convergence tests.
-    """
-
-    monte_carlo: MonteCarlo
 
 class SwaptionConventionsDict(TypedDict):
     """
@@ -3317,70 +3064,6 @@ class TrancheMetricsDict(TypedDict):
     Z-spread to the assumed call at `target_price_pct` (basis points).
     """
 
-class TranchePricingResult(TypedDict):
-    """
-    Tranche-level pricing result.
-    """
-
-    attach_pct: float
-    """
-    Attachment point in percent of the capital structure (0 = first loss).
-    """
-    credit_duration: float
-    """
-    Credit duration (price sensitivity to credit spread)
-    """
-    detach_pct: float
-    """
-    Detachment point in percent of the capital structure (100 = most senior).
-    """
-    draw_option_cost: Money
-    """
-    This tranche's share of the deal's draw option cost: the mean over
-    paths of its present value on the actual run less that on the
-    counterfactual run where revolver draws accrue at their fair spread.
-    Tranche shares sum to the deal's `draw_option_cost` on every path.
-    """
-    expected_loss: Money
-    """
-    Expected loss
-    """
-    expected_shortfall: Money
-    """
-    Expected shortfall
-    """
-    npv: Money
-    """
-    Net present value
-    """
-    paths_with_principal: NotRequired[int]
-    """
-    Number of simulated paths on which the tranche received any
-    principal (the paths `wal` averages over).
-    """
-    price_pct: float
-    """
-    Mean present value as a percent of the tranche's current balance at
-    the valuation date (100 = par); `0.0` for a fully retired tranche.
-    """
-    seniority: TrancheSeniority
-    """
-    Tranche seniority level.
-    """
-    tranche_id: str
-    """
-    Tranche identifier
-    """
-    unexpected_loss: Money
-    """
-    Unexpected loss
-    """
-    wal: float
-    """
-    Weighted-average life (WAL, years) averaged over the paths on which
-    the tranche received principal; `0.0` when it never did.
-    """
-
 class TrancheSolveFieldUnits(TypedDict):
     """
     The display units of the tranche break-even CDR, discount margin and OAS results.
@@ -3403,76 +3086,6 @@ UnshiftedHazardPolicy: TypeAlias = Literal["frozen_intensity", "refit_original_q
 """
 Treatment of a hazard source whose calibration discount curve moves.
 """
-
-class ValuationDetailsFx(TypedDict):
-    """
-    FX-bearing instrument pricing metadata (forwards, options, quanto, …).
-
-    Surfaces the [`FxMatrix`](finstack_quant_core::money::fx::FxMatrix) lookup
-    chain that backed the spot rate used at pricing time, satisfying the
-    project-wide FX-policy-visibility invariant for instruments that
-    resolve their spot through the matrix.
-    """
-
-    data: FxValuationDetails
-    type: Literal["fx"]
-
-class ValuationDetailsMonteCarlo(TypedDict):
-    """
-    Monte Carlo estimator and reproducibility metadata.
-    """
-
-    data: MonteCarloValuationDetails
-    type: Literal["monte_carlo"]
-
-class ValuationDetailsRevolvingCredit(TypedDict):
-    """
-    Joint estimates for a stochastically drawn revolving facility.
-    """
-
-    data: RevolvingCreditValuationDetails
-    type: Literal["revolving_credit"]
-
-class ValuationProvenance(TypedDict):
-    """
-    How a valuation result was produced.
-
-    Stamped by [`crate::pricer::PricerRegistry::price_with_metrics`] on every
-    result so the number can be reproduced from the result plus the archived
-    market: the model that priced it, the date the caller asked for, the market
-    data the instrument declares, any scenario adjustment applied to the value,
-    and the bump sizes behind its sensitivities.
-    """
-
-    market_dependencies: MarketDependencies
-    """
-    Curves, surfaces, scalars, FX pairs and series the instrument declares
-    it reads. Identifiers refer to the `MarketContext` the result was
-    priced against.
-    """
-    model: ModelKey
-    """
-    Registered pricing model that produced `value`.
-    """
-    requested_as_of: DateWire
-    """
-    Valuation date the caller requested.
-
-    The result's `as_of` is the effective date after the instrument resolved
-    it (for example to the market's spot date); the two differ only when
-    the instrument moved it.
-    """
-    scenario_price_shock_decimal: NotRequired[float | None]
-    """
-    Scenario price shock already applied to `value`, as a decimal
-    (`-0.10` = the model value was multiplied by 0.90). Absent when the
-    value is the unadjusted model value.
-    """
-    sensitivity_bumps: NotRequired[SensitivityBumps | None]
-    """
-    Bump sizes in force for the requested metrics. Absent when no metric
-    was requested.
-    """
 
 class VarResultDict(TypedDict):
     """
@@ -3824,24 +3437,6 @@ class CmsSwapScheduleParams(TypedDict):
     Swaption volatility surface for the CMS convexity adjustment.
     """
 
-class CompositeExposureReportDict(TypedDict):
-    """
-    Complete primitive decomposition with path, net, and gross views.
-    """
-
-    aggregates: list[PrimitiveAggregate]
-    """
-    Primitive aggregates ordered by identifier.
-    """
-    paths: list[PrimitiveExposure]
-    """
-    Every primitive path before overlap netting.
-    """
-    reporting_currency: Currency
-    """
-    Composite reporting currency.
-    """
-
 class CompositeHistoryRow(TypedDict):
     """
     One dated composite holdings state and its accumulated trades.
@@ -3928,20 +3523,6 @@ class ConvertibleSpotLadderDict(TypedDict):
     rows: list[ConvertibleSpotRow]
     """
     One row per share price, in ascending order.
-    """
-
-class CreditDerivativeValuationDetails(TypedDict):
-    """
-    Metadata for CDS-family valuation paths.
-    """
-
-    integration_method: NotRequired[str | None]
-    """
-    CDS integration method actually used, when applicable.
-    """
-    model_key: ModelKey
-    """
-    Registered model key used by the pricer.
     """
 
 class EquityMetricsFieldUnits(TypedDict):
@@ -4569,132 +4150,6 @@ class StandardDealFamily(TypedDict):
     Registry profile that family's deal takes its assumptions from.
     """
 
-class StochasticPricingResultDict(TypedDict):
-    """
-    Stochastic pricing result for a structured credit deal.
-    """
-
-    capture: NotRequired[PricingCapture | None]
-    """
-    Requested physical paths for direct stochastic prices. Registry
-    prices attach the same capture once to the outer valuation result.
-    """
-    clean_price: float
-    """
-    Clean price (percent of the sum of current tranche balances),
-    UNADJUSTED for accrued interest.
-
-    This equals [`Self::dirty_price`]. The deal-level stochastic
-    result carries no per-tranche interest flows, so accrued cannot be
-    computed here (the same constraint documented on the accrued
-    calculator). It is reported unadjusted rather than fabricated: the
-    error is at most one period's accrued interest, in a known direction.
-    Use `tranche_metrics` when an accrued-adjusted clean price is
-    required.
-    """
-    dirty_price: float
-    """
-    Dirty price (percent of the sum of current tranche balances),
-    including accrued interest.
-
-    This is the authoritative price: it is the present value of all future
-    cashflows from the valuation date, which by definition contains the
-    accrued portion of the next coupon. The face is the notes' current
-    balance, the same basis as the deterministic `dirty_price` metric,
-    so a deal whose notes total less than the pool prices near par rather
-    than at the note-to-pool ratio.
-    """
-    draw_option_cost: Money
-    """
-    Mean over paths of the draw option cost: the value to the deal of its
-    revolvers' simulated draws having been made at the contractual margin
-    instead of each path's fair spread, obtained per path as the present
-    value of the actual tranche cashflows less that of a counterfactual
-    run where every draw accrues at its fair spread. Negative when spreads
-    widen; zero for pools without stochastic revolvers.
-    """
-    draw_option_cost_std_error: float
-    """
-    Standard error of `draw_option_cost` in the NPV currency, from the
-    same independent estimators as `pv_std_error` (antithetic pairs
-    averaged); zero for pools without stochastic revolvers or when
-    every path is identical.
-    """
-    es_confidence: float
-    """
-    ES confidence level used
-    """
-    expected_collateral_draws: Money
-    """
-    Mean over paths of the collateral draws funded through the reserve
-    account and principal collections (revolver utilization increases,
-    delayed draws and loan-equivalent draws at default).
-    """
-    expected_loss: Money
-    """
-    Expected loss (probability-weighted average loss)
-    """
-    expected_shortfall: Money
-    """
-    Expected shortfall (tail risk metric)
-    """
-    npv: Money
-    """
-    Net present value of the deal
-    """
-    num_paths: int
-    """
-    Number of simulated scenario paths (`2 × pricing_mode.num_paths` with
-    antithetic pairing, `pricing_mode.num_paths` without).
-    """
-    pricing_mode: StructuredCreditPricingMode
-    """
-    Pricing mode used.
-    """
-    pv_confidence_interval: tuple[float, float] | list[float]
-    """
-    Two-sided 95% Student-t confidence interval for the mean PV, in the
-    NPV currency, using one fewer degree of freedom than the independent
-    estimator count. Coverage is approximate for non-Gaussian payoffs.
-    """
-    pv_std_error: float
-    """
-    Sample standard error of the mean PV estimate, in the NPV currency.
-
-    Uses Bessel-corrected variance over independent estimators; each
-    antithetic pair contributes one mean observation.
-    """
-    tranche_results: list[TranchePricingResult]
-    """
-    Tranche-level results
-    """
-    unexpected_loss: Money
-    """
-    Unexpected loss (loss standard deviation)
-    """
-    unfunded_draw_path_fraction: NotRequired[float]
-    """
-    Fraction of paths on which a collateral draw could not be funded from
-    the reserve account and that period's principal collections (`0.0`
-    for pools without draws).
-    """
-
-class ValuationDetailsCreditDerivative(TypedDict):
-    """
-    Credit-derivative pricing metadata.
-    """
-
-    data: CreditDerivativeValuationDetails
-    type: Literal["credit_derivative"]
-
-class ValuationDetailsStructuredCreditStochastic(TypedDict):
-    """
-    Scenario-waterfall structured credit stochastic pricing result.
-    """
-
-    data: StochasticPricingResult
-    type: Literal["structured_credit_stochastic"]
-
 class BondWorkoutLadderDict(TypedDict):
     """
     Yield and I-spread to every call, put and maturity exit of a bond, with the worst marked.
@@ -4836,186 +4291,6 @@ class PriceExtrasDict(TypedDict):
     the instrument's stored overrides.
     """
 
-class CompositeLegValuation(TypedDict):
-    """
-    One top-level leg result retained in composite valuation details.
-    """
-
-    instrument_id: Id
-    """
-    Identifier of the top-level leg specification.
-    """
-    native_value: Money
-    """
-    Quantity-scaled value in the underlying instrument's native currency.
-    """
-    quantity: float
-    """
-    Signed frozen leg quantity applied to the unit valuation.
-    """
-    reporting_value: Money
-    """
-    Quantity-scaled value converted to the composite reporting currency.
-    """
-    valuation: ValuationResult
-    """
-    Complete unit-instrument valuation, including nested details where applicable.
-    """
-
-class CompositeValuationDetails(TypedDict):
-    """
-    Rich structured details attached to composite valuation results.
-    """
-
-    exposures: CompositeExposureReport
-    """
-    Recursive path-level and net/gross primitive exposures.
-    """
-    leg_results: list[CompositeLegValuation]
-    """
-    Native and reporting-currency results for every top-level leg.
-    """
-    metric_bases: dict[str, MetricBasis]
-    """
-    Sizing, units and shock convention of each additive output. Preserve
-    the bases chosen by the contributing legs when exporting a valuation.
-    """
-    reporting_currency: Currency
-    """
-    Currency of all reported values and additive risk measures.
-    """
-    resolved_legs: list[ResolvedCompositeLeg]
-    """
-    Frozen top-level quantities used for this valuation.
-    """
-    state_effective_date: DateWire
-    """
-    Effective date of the frozen holdings state used for pricing.
-    """
-    weighting_inputs: dict[str, float]
-    """
-    Scalar inputs retained when the state was resolved.
-    """
-
-class ValuationDetailsComposite(TypedDict):
-    """
-    Recursive leg valuation and primitive exposure detail for a composite.
-    """
-
-    data: CompositeValuationDetails
-    type: Literal["composite"]
-
-ValuationDetails: TypeAlias = (
-    ValuationDetailsComposite
-    | ValuationDetailsCreditDerivative
-    | ValuationDetailsStructuredCreditStochastic
-    | ValuationDetailsFx
-    | ValuationDetailsMonteCarlo
-    | ValuationDetailsRevolvingCredit
-)
-"""
-Model-specific typed valuation details.
-
-These details are for rich structured outputs that do not fit the scalar
-`measures` map while still belonging in the standard valuation envelope.
-"""
-
-class ValuationResultDict(TypedDict):
-    """
-    Canonical valuation result containing PV and typed metrics.
-    """
-
-    as_of: DateWire
-    """
-    Valuation date (T+0) for the calculation.
-    """
-    capture: NotRequired[PricingCapture | None]
-    """
-    Paths and lattice levels retained by the base pricing algorithm.
-    Requested with [`PricingOptions::with_capture`](crate::instruments::PricingOptions::with_capture).
-    Model values precede any scenario price adjustment recorded in `provenance`.
-    """
-    details: NotRequired[ValuationDetails | None]
-    """
-    Optional rich model-specific pricing detail.
-    """
-    explanation: NotRequired[ExplanationTrace | None]
-    """
-    Optional computation explanation trace.
-
-    Requested with [`PricingOptions::with_explain`](crate::instruments::PricingOptions::with_explain).
-    The generic trace reports reconciled cashflow and recovery rows with
-    their pre-truncation count, or an `unavailable_reason` and no rows
-    when the optional decomposition failed. The price remains valid.
-    """
-    instrument_id: str
-    """
-    Unique identifier for the priced instrument.
-    """
-    measures: dict[str, float]
-    """
-    Computed risk measures and financial metrics.
-
-    Contains **derived risk metrics** such as DV01, Delta, Vega, etc.
-    The present value (PV) is **not** included here - it is available
-    in the `value` field above.
-
-    Keys are strongly-typed metric IDs (serialized as strings such as
-    "ytm", "dv01", "delta"). Use `MetricId` helpers for consistent lookups.
-
-    # Interpretation
-
-    Entries in this map are heterogeneous by design:
-    - some are currency amounts (`jump_to_default`)
-    - some are currency-per-bump sensitivities (`dv01`, `vega`, `rho`)
-    - some are decimal rates or probabilities (`ytm`, `default_probability`)
-    - some are ratios or counts (`tvpi_lp`, `constituent_count`)
-
-    Always interpret a measure together with its [`MetricId`] contract.
-    """
-    meta: ResultsMeta
-    """
-    Calculation metadata and policy stamps.
-
-    Contains:
-    - Numeric mode (Decimal vs f64)
-    - Rounding context and precision
-    - FX policy for cross-currency calculations
-    - Calculation timing information
-    """
-    metric_conventions: NotRequired[dict[str, MetricConvention]]
-    """
-    Owner-declared normalization and denominator for quotes, amounts and
-    ratios. Other measures take their unit directly from the metric key.
-    """
-    metric_failure: NotRequired[MetricFailure | None]
-    """
-    Failure of a requested risk batch when best effort retained the admitted
-    base valuation. Absent for successful batches and PV-only requests.
-    """
-    provenance: NotRequired[ValuationProvenance | None]
-    """
-    How the result was produced: model, requested date, declared market
-    dependencies, scenario adjustment and sensitivity bump sizes.
-
-    Stamped by the pricer registry. Absent on results constructed directly.
-    """
-    schema_version: SchemaVersion
-    """
-    Required wire-format schema version. Only numeric `1` is accepted.
-    """
-    value: Money
-    """
-    Present value in the instrument's native currency.
-
-    This is the primary pricing output and is **always available** regardless
-    of which metrics are requested. The PV is **not** included in the `measures`
-    map - it is provided here as a `Money` type with full currency information.
-
-    For cross-currency instruments, this may be in a different currency than
-    the base calculation currency.
-    """
-
 BondBreakevenLadder: TypeAlias = _host_BondBreakevenLadder | BondBreakevenLadderDict
 
 BondBreakevenRow: TypeAlias = _host_BondBreakevenRow | BondBreakevenRowDict
@@ -5035,8 +4310,6 @@ CdsConventionSpec: TypeAlias = _host_CdsConventionSpec | CdsConventionSpecDict
 CdsIndexParams: TypeAlias = _host_CdsIndexParams | CdsIndexParamsDict
 
 CdsTrancheParams: TypeAlias = _host_CdsTrancheParams | CdsTrancheParamsDict
-
-CompositeExposureReport: TypeAlias = _host_CompositeExposureReport | CompositeExposureReportDict
 
 CompositeRebalanceResult: TypeAlias = _host_CompositeRebalanceResult | CompositeRebalanceResultDict
 
@@ -5088,15 +4361,11 @@ SimulationRun: TypeAlias = _host_SimulationRun | SimulationRunDict
 
 StandardDealParams: TypeAlias = _host_StandardDealParams | StandardDealParamsDict
 
-StochasticPricingResult: TypeAlias = _host_StochasticPricingResult | StochasticPricingResultDict
-
 SwaptionConventions: TypeAlias = _host_SwaptionConventions | SwaptionConventionsDict
 
 TrancheCashflows: TypeAlias = _host_TrancheCashflows | TrancheCashflowsDict
 
 TrancheMetrics: TypeAlias = _host_TrancheMetrics | TrancheMetricsDict
-
-ValuationResult: TypeAlias = _host_ValuationResult | ValuationResultDict
 
 VarResult: TypeAlias = _host_VarResult | VarResultDict
 
@@ -5288,6 +4557,7 @@ __all__ = [
     "DealFees",
     "DealType",
     "DecimalWire",
+    "DefaultModelSpec",
     "DefaultedValuation",
     "DeflationProtection",
     "DelinquencyModel",
@@ -5338,6 +4608,7 @@ __all__ = [
     "FiIndexTotalReturnSwap",
     "FinalPayoffType",
     "FinancingLegSpec",
+    "FixedCouponSpec",
     "FixedLegSpec",
     "FloatLegSpec",
     "FloatingBondParams",
@@ -5390,6 +4661,7 @@ __all__ = [
     "InflationCapFloor",
     "InflationLag",
     "InflationLinkedBond",
+    "InflationSeries",
     "InflationSwap",
     "InflationSwapConventions",
     "InflationVolatilityExpiry",
@@ -5520,6 +4792,7 @@ __all__ = [
     "PositiveF64Wire",
     "PremiumLegSpec",
     "PrepaymentApplicationOrder",
+    "PrepaymentModelSpec",
     "PrepaymentPenalty",
     "PriceExtras",
     "PriceTrigger",
@@ -5553,6 +4826,7 @@ __all__ = [
     "Recipient",
     "RecipientType",
     "RecoveryContribution",
+    "RecoveryModelSpec",
     "RecoverySpec",
     "ReinvestmentAssumptions",
     "ReinvestmentCriteria",
@@ -5588,6 +4862,7 @@ __all__ = [
     "ScenarioPricingOverrides",
     "ScenarioTable",
     "ScenarioTableFieldUnits",
+    "ScheduleParams",
     "ScheduledFee",
     "SchemaVersion",
     "SeedWire",
@@ -5645,7 +4920,6 @@ __all__ = [
     "ThresholdDirection",
     "ThresholdToggle",
     "ToggleExerciseModel",
-    "ToleranceConfig",
     "TouchType",
     "TraceEntry",
     "Tranche",

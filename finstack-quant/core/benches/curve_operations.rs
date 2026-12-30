@@ -693,6 +693,15 @@ fn create_inflation_curve() -> InflationCurve {
     let knots: Vec<(f64, f64)> =
         serde_json::from_str(include_str!("data/cpi_inputs.json")).unwrap();
     InflationCurve::builder("US-CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base_date())
         .day_count(DayCount::Act365F)
         .knots(knots)

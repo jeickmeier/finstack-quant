@@ -655,8 +655,11 @@ impl CreditAssessment {
     /// Export the per-period credit metrics, from oldest to newest.
     ///
     /// Unavailable or nonfinite metrics are represented as null.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let numeric = |name, field: fn(&CreditAssessmentPoint) -> Option<f64>| {
             TableColumn::new(
                 name,
@@ -668,9 +671,8 @@ impl CreditAssessment {
                 ),
             )
         };
-        TableEnvelope {
-            row_count: self.series.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "period",
                     TableColumnData::NullableString(
@@ -693,8 +695,8 @@ impl CreditAssessment {
                 numeric("free_cash_flow", |point| point.free_cash_flow),
                 numeric("total_liquidity", |point| point.total_liquidity),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

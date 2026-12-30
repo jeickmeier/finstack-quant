@@ -200,7 +200,7 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
     macro_rules! run {
         ($process:expr, $x0:expr, $noise:expr, [$($scheme:ident => $disc:expr),+]) => {
             $(if spec.scheme == SchemeSpec::$scheme {
-                simulate_with_noise(&$process, &$disc, spec, $x0, parallel, $noise)
+                simulate_with_noise(&$process, |_| Ok($disc), spec, $x0, parallel, $noise)
             } else)+ {
                 unsupported()
             }
@@ -347,7 +347,7 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
                 return unsupported();
             }
             // The scheme stores one kernel weight per pair of steps.
-            let num_steps = spec.time_grid.num_steps();
+            let num_steps = spec.time_grid.get_num_steps();
             if num_steps
                 .checked_mul(num_steps)
                 .is_none_or(|weights| weights > MAX_STORED_VALUES)
@@ -356,9 +356,14 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
                     "process 'rough_heston' supports at most 8000 steps, got {num_steps}"
                 )));
             }
-            let grid = spec.time_grid.build()?;
-            let scheme = RoughHestonHybrid::new(grid.times(), p.hurst.get_value())?;
-            simulate_with_noise(&process, &scheme, spec, &initial, parallel, None)
+            simulate_with_noise(
+                &process,
+                |grid| RoughHestonHybrid::new(grid.get_times(), p.hurst.get_value()),
+                spec,
+                &initial,
+                parallel,
+                None,
+            )
         }
         ProcessSpec::CheyetteRough(p) => {
             p.validate()?;
@@ -429,7 +434,7 @@ pub(super) const DRIVE_Z_INDEX: usize = 2;
 /// antithetic partner still sees every Gaussian input negated.
 pub(super) fn simulate_with_noise<P, D>(
     process: &P,
-    scheme: &D,
+    build_scheme: impl FnOnce(&finstack_quant_core::math::time_grid::TimeGrid) -> Result<D>,
     spec: &PathSimulationSpec,
     initial_state: &[f64],
     parallel: bool,
@@ -437,7 +442,7 @@ pub(super) fn simulate_with_noise<P, D>(
 ) -> Result<PathSummary>
 where
     P: StochasticProcess + ProcessMetadata,
-    D: Discretization<P> + Clone,
+    D: Discretization<P>,
 {
     let dim = process.dim();
     let factor_names = process.metadata().factor_names;
@@ -457,7 +462,6 @@ where
         )));
     }
     process.validate_initial_state(initial_state)?;
-    McEngine::validate_scheme_pairing(process, scheme)?;
 
     if spec.num_paths == 0 || spec.num_paths > MAX_CAPTURED_PATHS {
         return Err(Error::Validation(format!(
@@ -467,7 +471,7 @@ where
     }
     let legs = if spec.antithetic { 2 } else { 1 };
     let num_simulated_paths = spec.num_paths * legs;
-    let num_steps = spec.time_grid.num_steps();
+    let num_steps = spec.time_grid.get_num_steps();
     if num_steps == 0 {
         return Err(Error::Validation(
             "time_grid must contain at least one simulation step".to_string(),
@@ -492,10 +496,10 @@ where
     let mut integration_grid = None;
     if let ProcessSpec::LocalVol(p) = &spec.process {
         let knots = p.surface.tenor_knots();
-        let interior = &knots[..knots.partition_point(|t| *t < capture_grid.t_max())];
+        let interior = &knots[..knots.partition_point(|t| *t < capture_grid.get_t_max())];
         let missing = interior.iter().copied().filter(|time| {
             capture_grid
-                .times()
+                .get_times()
                 .binary_search_by(|knot| knot.total_cmp(time))
                 .is_err()
         });
@@ -506,7 +510,7 @@ where
                 .filter(|n| *n <= MAX_STORED_VALUES)
                 .ok_or_else(too_large)?;
             let mut times = Vec::with_capacity(size);
-            times.extend_from_slice(capture_grid.times());
+            times.extend_from_slice(capture_grid.get_times());
             times.extend(missing);
             times.sort_unstable_by(f64::total_cmp);
             integration_grid = Some(finstack_quant_core::math::time_grid::TimeGrid::from_times(
@@ -515,14 +519,15 @@ where
         }
     }
     let time_grid = integration_grid.as_ref().unwrap_or(&capture_grid);
-    let num_steps = time_grid.num_steps();
+    let num_steps = time_grid.get_num_steps();
     process.validate_time_grid(time_grid)?;
+    let mut scheme = build_scheme(time_grid)?;
+    McEngine::validate_scheme_pairing(process, &scheme)?;
     scheme.validate_grid(process, time_grid)?;
-    let mut scheme = scheme.clone();
     scheme.prepare(process, time_grid);
     let scheme = &scheme;
     let noise = fractional
-        .map(|(fbm, hurst)| FractionalNoise::new(fbm, hurst, &spec.time_grid, time_grid))
+        .map(|(fbm, hurst)| FractionalNoise::new(fbm, hurst, time_grid))
         .transpose()?;
     let noise = noise.as_ref();
     let correlation = match noise {
@@ -568,9 +573,9 @@ where
         }
         Ok(())
     };
-    let dts = time_grid.dts();
-    let times = &time_grid.times()[..=num_steps];
-    let capture_times = capture_grid.times();
+    let dts = time_grid.get_dts();
+    let times = time_grid.get_times();
+    let capture_times = capture_grid.get_times();
     let direct_capture = integration_grid.is_none();
     // `block` holds the stream's path followed by its antithetic partner.
     let fill = |s: &mut Scratch, (stream, block): (usize, &mut [f64])| -> Result<()> {
@@ -650,7 +655,7 @@ where
             .try_for_each(|block| fill(&mut scratch, block))?;
     }
 
-    let times = capture_grid.times().to_vec();
+    let times = capture_grid.get_times().to_vec();
     Ok(PathSummary {
         num_paths: spec.num_paths,
         num_simulated_paths,

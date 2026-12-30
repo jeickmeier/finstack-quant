@@ -107,7 +107,7 @@ impl CorrelationResult {
                 flat.push(value);
             }
         }
-        validate_correlation_matrix(&flat, n)
+        validate_correlation_matrix(&flat, n, 1e-10)
             .map_err(|error| Error::Validation(format!("invalid correlation matrix: {error}")))
     }
 }

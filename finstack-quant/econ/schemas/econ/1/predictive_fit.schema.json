@@ -55,50 +55,50 @@
     {
       "bandwidth": 3,
       "coefficients": [
-        -0.00520506815137,
-        0.000192886777602
+        -0.005205068151366519,
+        0.00019288677760182882
       ],
       "comparison_unavailable": null,
       "covariance": [
         [
-          0.0000839323842318,
-          0.0000126080019565
+          0.00008393238423176299,
+          0.00001260800195654309
         ],
         [
-          0.0000126080019565,
-          0.0000410865565302
+          0.00001260800195654309,
+          0.000041086556530207355
         ]
       ],
-      "directional_accuracy": 0.363636363636,
+      "directional_accuracy": 0.36363636363636365,
       "forecasts": [
         {
-          "actual": 0.01,
-          "benchmark": 0.0290909090909,
-          "forecast": 0.0127697046712,
+          "actual": 0.010000000000000005,
+          "benchmark": 0.029090909090909084,
+          "forecast": 0.012769704671154918,
           "origin": 24,
           "target": 27,
           "training": 22
         },
         {
-          "actual": -0.04,
-          "benchmark": 0.0326086956522,
-          "forecast": 0.00447808842024,
+          "actual": -0.039999999999999994,
+          "benchmark": 0.032608695652173905,
+          "forecast": 0.004478088420237978,
           "origin": 25,
           "target": 28,
           "training": 23
         },
         {
-          "actual": -0.09,
+          "actual": -0.09000000000000001,
           "benchmark": 0.03375,
-          "forecast": 0.0478457393231,
+          "forecast": 0.04784573932312652,
           "origin": 26,
           "target": 29,
           "training": 24
         },
         {
           "actual": -0.14,
-          "benchmark": 0.0328,
-          "forecast": 0.0841527140611,
+          "benchmark": 0.03280000000000001,
+          "forecast": 0.08415271406113198,
           "origin": 27,
           "target": 30,
           "training": 25
@@ -106,87 +106,87 @@
         {
           "actual": -0.19,
           "benchmark": 0.03,
-          "forecast": 0.0402508535618,
+          "forecast": 0.04025085356178182,
           "origin": 28,
           "target": 31,
           "training": 26
         },
         {
           "actual": 0.13,
-          "benchmark": 0.0255555555556,
-          "forecast": 0.0300084482076,
+          "benchmark": 0.025555555555555554,
+          "forecast": 0.030008448207623148,
           "origin": 29,
           "target": 32,
           "training": 27
         },
         {
-          "actual": 0.08,
-          "benchmark": 0.0196428571429,
-          "forecast": 0.0220098703719,
+          "actual": 0.07999999999999999,
+          "benchmark": 0.019642857142857142,
+          "forecast": 0.022009870371939334,
           "origin": 30,
           "target": 33,
           "training": 28
         },
         {
-          "actual": 0.03,
-          "benchmark": 0.0124137931034,
-          "forecast": -0.00922432591464,
+          "actual": 0.029999999999999992,
+          "benchmark": 0.012413793103448284,
+          "forecast": -0.009224325914644685,
           "origin": 31,
           "target": 34,
           "training": 29
         },
         {
-          "actual": -0.02,
-          "benchmark": 0.0163333333333,
-          "forecast": 0.0100440280175,
+          "actual": -0.019999999999999997,
+          "benchmark": 0.016333333333333325,
+          "forecast": 0.010044028017503776,
           "origin": 32,
           "target": 35,
           "training": 30
         },
         {
           "actual": -0.07,
-          "benchmark": 0.0183870967742,
-          "forecast": -0.00274187928812,
+          "benchmark": 0.018387096774193548,
+          "forecast": -0.0027418792881201636,
           "origin": 33,
           "target": 36,
           "training": 31
         },
         {
           "actual": -0.12,
-          "benchmark": 0.01875,
-          "forecast": 0.0193248863756,
+          "benchmark": 0.018750000000000003,
+          "forecast": 0.019324886375608183,
           "origin": 34,
           "target": 37,
           "training": 32
         },
         {
-          "actual": -0.17,
-          "benchmark": 0.0175757575758,
-          "forecast": 0.0184814235585,
+          "actual": -0.16999999999999998,
+          "benchmark": 0.017575757575757578,
+          "forecast": 0.01848142355845088,
           "origin": 35,
           "target": 38,
           "training": 33
         },
         {
-          "actual": -0.22,
+          "actual": -0.21999999999999997,
           "benchmark": 0.015,
-          "forecast": -0.0111091631969,
+          "forecast": -0.011109163196944558,
           "origin": 36,
           "target": 39,
           "training": 34
         },
         {
-          "actual": 0.1,
-          "benchmark": 0.0111428571429,
-          "forecast": 0.0030219365247,
+          "actual": 0.10000000000000002,
+          "benchmark": 0.011142857142857135,
+          "forecast": 0.003021936524700933,
           "origin": 37,
           "target": 40,
           "training": 35
         },
         {
-          "actual": 0.05,
-          "benchmark": 0.00611111111111,
-          "forecast": -0.00728007024814,
+          "actual": 0.05000000000000002,
+          "benchmark": 0.006111111111111109,
+          "forecast": -0.007280070248138289,
           "origin": 38,
           "target": 41,
           "training": 36
@@ -194,39 +194,39 @@
         {
           "actual": 0.0,
           "benchmark": 0.0,
-          "forecast": 0.0171392662752,
+          "forecast": 0.017139266275167965,
           "origin": 39,
           "target": 42,
           "training": 37
         },
         {
-          "actual": -0.05,
-          "benchmark": 0.00263157894737,
-          "forecast": 0.0284751213821,
+          "actual": -0.05000000000000002,
+          "benchmark": 0.0026315789473684292,
+          "forecast": 0.028475121382056046,
           "origin": 40,
           "target": 43,
           "training": 38
         },
         {
-          "actual": -0.1,
-          "benchmark": 0.00384615384615,
-          "forecast": 0.00482773155698,
+          "actual": -0.10000000000000002,
+          "benchmark": 0.0038461538461538464,
+          "forecast": 0.00482773155698057,
           "origin": 41,
           "target": 44,
           "training": 39
         },
         {
-          "actual": 0.22,
-          "benchmark": 0.00375,
-          "forecast": 0.0281742892374,
+          "actual": 0.21999999999999997,
+          "benchmark": 0.0037499999999999895,
+          "forecast": 0.028174289237428526,
           "origin": 42,
           "target": 45,
           "training": 40
         },
         {
-          "actual": 0.17,
-          "benchmark": 0.00243902439024,
-          "forecast": 0.0230241882203,
+          "actual": 0.16999999999999998,
+          "benchmark": 0.0024390243902439046,
+          "forecast": 0.023024188220302323,
           "origin": 43,
           "target": 46,
           "training": 41
@@ -234,15 +234,15 @@
         {
           "actual": 0.12,
           "benchmark": 0.0,
-          "forecast": -0.0238590502886,
+          "forecast": -0.02385905028864027,
           "origin": 44,
           "target": 47,
           "training": 42
         },
         {
           "actual": 0.07,
-          "benchmark": 0.00511627906977,
-          "forecast": -0.00745977642724,
+          "benchmark": 0.005116279069767443,
+          "forecast": -0.007459776427237793,
           "origin": 45,
           "target": 48,
           "training": 43
@@ -255,19 +255,19 @@
         "yield"
       ],
       "ordinary": [
-        -0.00907726027513,
-        -0.00758193558163,
-        0.0004904428875
+        -0.009077260275125726,
+        -0.007581935581626225,
+        0.0004904428874995988
       ],
-      "out_of_sample_r2": -0.0248076907404,
-      "p_value": 0.840701913045,
-      "rho": 0.974717452928,
+      "out_of_sample_r2": -0.024807690740430655,
+      "p_value": 0.8407019130447202,
+      "rho": 0.9747174529283542,
       "std_errors": [
-        0.00916146190473,
-        0.00640987960341
+        0.009161461904726942,
+        0.006409879603409673
       ],
       "unavailable": null,
-      "wald": 0.347036250611
+      "wald": 0.34703625061113164
     }
   ],
   "properties": {

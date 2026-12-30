@@ -1,8 +1,8 @@
 # CORE-NUMERICS-08: Explicit nearest-correlation projection
 
 - Decision status: **Accepted — complete explicit nearest-correlation repair package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Source inspected; independent exact-rational/projection reference examples and semantic reviews passed**. Production iteration/host/consumer qualification remains pending; this record is not a correctness certification.
+- Implementation status: **Reviewed 2026-12-30**. The repair step projects onto the positive semidefinite cone with a zero eigenvalue floor. Callers supply convergence controls and a distance limit. [Implementation and checks](../../../../finstack-quant/core/src/math/linalg/nearest_correlation.rs).
+- Validation status at the November audit: **Source inspected; independent exact-rational/projection reference examples and semantic reviews passed**. Production iteration/host/consumer qualification was outside the November review; this record is not a correctness certification.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -16,9 +16,7 @@ No generic repair call authorizes replacing a financial source/estimate by its r
 
 ## Accepted decision: explicit nearest-correlation projection and repair limits
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller/host reconciliation and independent numerical/financial qualification
-remain pending; observed source behavior is retained separately below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Select one unweighted full Frobenius nearest-correlation problem.**
    The ideal target is the unique minimizer of ||C-A||F over real symmetric PSD
@@ -198,7 +196,7 @@ remain pending; observed source behavior is retained separately below.
 
 ## Observed choice and rationale
 
-The source identifies Higham alternating projections with a Dykstra correction for the PSD cone. The aim is small Frobenius displacement while enforcing PSD and unit diagonal. These source claims are observed design intent; product-level permission to alter correlation remains pending.
+The source identifies Higham alternating projections with a Dykstra correction for the PSD cone. The aim is small Frobenius displacement while enforcing PSD and unit diagonal. These source claims are observed design intent; each product must separately authorize a change of correlation.
 
 ## Observed algorithm
 
@@ -242,7 +240,7 @@ Rejecting invalid matrices is already available through `validate_correlation_ma
   [Analytics aggregation](../../../../finstack-quant/analytics/src/performance/aggregation.rs)
   contains automatic repair whose removal is already accepted in analytics 15.
 - [Python](../../../../finstack-quant-py/src/bindings/models/correlation/mod.rs)
-  and [WASM](../../../../finstack-quant-wasm/src/api/models/correlation.rs)
+  and [WASM](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant-wasm/src/api/models/correlation.rs)
   currently expose optional flattened controls and default construction, returning
   a new flat matrix. Reconcile explicit options, preserved shapes and actual
   typed input/distance versus computation/convergence mapping together.
@@ -272,9 +270,4 @@ iterative/eigen performance at that size. The source
 comment giving the rho=-.55 example's minimum eigenvalue as -.165 is incorrect.
 Production Rust/host/model tests were located or inspected, not executed.
 Convergence, finite feasibility, nearest-objective error and financial repair/risk
-acceptance remain distinct, with production qualification pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).
+acceptance remain distinct, with production qualification outside the November review.

@@ -104,7 +104,7 @@ test('workout discount admits the minimum subnormal and rejects lost growth or z
   assert.equal(workout(1074, 1).evaluate(100).net_recovery, 2.37e-322);
   assert.throws(
     () => workout(1200, 1).evaluate(100),
-    (error) => error.kind === 'validation' && /underflowed/.test(error.message)
+    (error) => error.kind === 'computation' && /df_from_rate.*underflowed/.test(error.message)
   );
   assert.throws(
     () => workout(2, 0.05).evaluate(0),

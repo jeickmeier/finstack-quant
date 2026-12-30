@@ -334,7 +334,10 @@ impl MarketContext {
     ///     },
     /// ];
     /// let cutoff = Date::from_calendar_date(2024, Month::April, 1).expect("Valid date");
-    /// let index = InflationIndex::new("US-CPI", observations, Currency::USD, cutoff)
+    /// let series = finstack_quant_core::market_data::scalars::InflationSeries::new(
+    ///     "US-CPI-U", "fixture=100", false, Currency::USD, "first",
+    /// );
+    /// let index = InflationIndex::new("US-CPI", observations, series, cutoff)
     ///     .expect("InflationIndex creation should succeed");
     /// let ctx = MarketContext::new().insert_inflation_index(index);
     /// assert!(ctx.get_inflation_index("US-CPI").is_ok());
@@ -352,7 +355,10 @@ impl MarketContext {
     /// #         available_on: Date::from_calendar_date(2024, Month::March, 12).expect("Valid date"),
     /// #     },
     /// # ];
-    /// # let index2 = InflationIndex::new("EU-HICP", observations2, Currency::EUR, cutoff)
+    /// # let series = finstack_quant_core::market_data::scalars::InflationSeries::new(
+    /// #     "EU-HICP", "fixture=100", false, Currency::EUR, "first",
+    /// # );
+    /// # let index2 = InflationIndex::new("EU-HICP", observations2, series, cutoff)
     /// #     .expect("InflationIndex creation should succeed");
     /// let shared = Arc::new(index2);
     /// let ctx2 = MarketContext::new().insert_inflation_index(Arc::clone(&shared));
@@ -398,8 +404,7 @@ impl MarketContext {
     ///     .build()
     ///     .expect("BaseCorrelationCurve builder should succeed"));
     /// let data = CreditIndexData::builder()
-    ///     .num_constituents(125)
-    ///     .recovery_rate(0.4)
+    ///     .homogeneous(125, 0.4)
     ///     .index_credit_curve(Arc::clone(&hazard))
     ///     .base_correlation_curve(Arc::clone(&base_corr))
     ///     .build()
@@ -831,19 +836,13 @@ impl MarketContext {
     ///
     /// # Arguments
     ///
-    /// * `state` - Borrowed snapshot containing the index lookup ID, positive
-    ///   constituent count, finite decimal recoveries in `[0, 1]`, and IDs of
-    ///   hazard/base-correlation curves already in this context. Optional issuer
-    ///   curves must cover every constituent; supplied weights must cover those
-    ///   issuers, be finite and nonnegative, and sum to one. Omitted issuer curves
-    ///   use the index hazard curve, omitted recoveries use the index recovery,
-    ///   and omitted weights are equal. Existing data under `state.id` is replaced
-    ///   only after all references and values pass validation.
+    /// * `state` - Composite market ID, hazard and correlation references,
+    ///   and explicit anonymous or named composition with decimal fractions.
     ///
     /// # Errors
     ///
     /// Returns an error if a referenced curve is absent or has the wrong type,
-    /// or constituent counts, recoveries, issuer maps or weights are invalid.
+    /// or constituent counts, recoveries, issuer IDs or weights are invalid.
     pub fn insert_credit_index_state(&mut self, state: &CreditIndexState) -> crate::Result<()> {
         if state.id.trim().is_empty() {
             return Err(crate::Error::Validation(
@@ -855,30 +854,33 @@ impl MarketContext {
         for binding in &state.correlation_bindings {
             self.get_base_correlation(&binding.curve_id)?;
         }
-        let mut builder = CreditIndexData::builder()
-            .num_constituents(state.num_constituents)
-            .recovery_rate(state.recovery_rate)
+        use super::CreditCompositionState;
+        use crate::market_data::term_structures::CreditMember;
+        let builder = CreditIndexData::builder()
             .index_credit_curve(index_curve)
             .correlation_bindings(state.correlation_bindings.clone())
             .base_correlation_curve(base_corr);
-        if let Some(issuer_ids) = &state.issuer_credit_curve_ids {
-            let mut issuer_curves = BTreeMap::new();
-            for (issuer, curve_id) in issuer_ids {
-                issuer_curves.insert(issuer.clone(), self.get_hazard(curve_id)?);
-            }
-            builder = builder.issuer_curves(issuer_curves);
-        }
-        if let Some(recovery_rates) = &state.issuer_recovery_rates {
-            builder = builder.issuer_recovery_rates(
-                recovery_rates
+        let builder = match &state.composition {
+            CreditCompositionState::Homogeneous {
+                num_constituents,
+                recovery_rate,
+            } => builder.homogeneous(*num_constituents, *recovery_rate),
+            CreditCompositionState::Named { members } => builder.named(
+                members
                     .iter()
-                    .map(|(key, value)| (key.clone(), *value)),
-            );
-        }
-        if let Some(weights) = &state.issuer_weights {
-            builder =
-                builder.issuer_weights(weights.iter().map(|(key, value)| (key.clone(), *value)));
-        }
+                    .map(|m| {
+                        Ok((
+                            m.issuer_id.clone(),
+                            CreditMember {
+                                curve: self.get_hazard(&m.credit_curve_id)?,
+                                recovery_rate: m.recovery_rate,
+                                weight: m.weight,
+                            },
+                        ))
+                    })
+                    .collect::<crate::Result<Vec<_>>>()?,
+            ),
+        };
         // The curves were resolved above; insert directly rather than rebinding
         // them a second time through `insert_credit_index_mut`.
         let data = builder.build()?;

@@ -6,7 +6,7 @@
 /// not carry in full and which the schema would publish as `uint64`. This
 /// adapter writes the count as a `u32`, which every serializer emits as a
 /// plain number and the schema publishes as `uint32`; the JSON text is
-/// unchanged. Deserialization accepts any unsigned integer that fits `usize`.
+/// unchanged. Deserialization requires a `u32` integer token.
 ///
 /// # Examples
 ///
@@ -54,12 +54,12 @@ pub mod count {
     /// # Errors
     ///
     /// Returns a deserializer error when the value is not a non-negative
-    /// integer that fits `usize`.
+    /// integer that fits both `u32` and `usize`.
     pub fn deserialize<'de, D>(deserializer: D) -> Result<usize, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        usize::deserialize(deserializer)
+        usize::try_from(u32::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }
 }
 
@@ -104,12 +104,18 @@ pub mod counts {
     /// # Errors
     ///
     /// Returns a deserializer error when the value is not a sequence of
-    /// non-negative integers that fit `usize`.
+    /// non-negative integers that fit both `u32` and `usize`.
     pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<usize>, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        Vec::<usize>::deserialize(deserializer)
+        #[derive(Deserialize)]
+        #[serde(transparent)]
+        struct Count(#[serde(with = "super::count")] usize);
+        Ok(Vec::<Count>::deserialize(deserializer)?
+            .into_iter()
+            .map(|Count(v)| v)
+            .collect())
     }
 }
 
@@ -148,11 +154,11 @@ pub mod signed_count {
     /// # Errors
     ///
     /// Returns a deserializer error when the value is not an integer that
-    /// fits `i64`.
+    /// fits `i32`.
     pub fn deserialize<'de, D>(deserializer: D) -> Result<i64, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        i64::deserialize(deserializer)
+        i32::deserialize(deserializer).map(i64::from)
     }
 }

@@ -278,6 +278,32 @@ mod tests {
     }
 
     #[test]
+    fn binomial_resolves_asymmetric_cells_at_dense_limit() -> crate::Result<()> {
+        // Offline exact integer combinations times 80-digit Decimal powers,
+        // n=10^6, p=2^-16. At k=345 the positive mass is 1.90538e-326.
+        let pmf = dense_pmf(1_000_000, 0.0000152587890625)?;
+        for (k, expected, tolerance) in [
+            (0, 2.36124771459129e-7, 2e-20),
+            (15, 0.10221079866655135, 1e-14),
+            (50, 1.1637761973066797e-12, 1e-25),
+            (150, 1.3816533429992276e-92, 2e-105),
+            (250, 5.391513211120589e-204, 1e-216),
+            (325, 1.3332791172450302e-299, 3e-312),
+            (340, 1.09534e-319, 1e-323),
+        ] {
+            assert!(
+                (pmf[k] - expected).abs() <= tolerance,
+                "k={k}, pmf={}",
+                pmf[k]
+            );
+        }
+        assert_eq!(pmf[345], 0.0);
+        let upper_tail = neumaier_sum(pmf[50..].iter().copied())?;
+        assert!((upper_tail - 1.6550072994088687e-12).abs() <= 2e-25);
+        Ok(())
+    }
+
+    #[test]
     fn binomial_input_and_resource_errors_preserve_scratch() {
         let mut scratch = vec![0.25, 0.75];
         for (n, p) in [

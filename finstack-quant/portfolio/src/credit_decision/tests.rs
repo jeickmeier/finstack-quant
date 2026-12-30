@@ -79,7 +79,7 @@ fn incremental_stress_capacity_and_costs() {
     let column = |table: &finstack_quant_core::table::TableEnvelope, name: &str| {
         table.column(name).expect(name).data.clone()
     };
-    assert_eq!(tickets.row_count, 1 + result.alternatives.len());
+    assert_eq!(tickets.get_row_count(), 1 + result.alternatives.len());
     assert_eq!(
         column(&tickets, "position_id"),
         TableColumnData::String(
@@ -102,7 +102,7 @@ fn incremental_stress_capacity_and_costs() {
     assert_eq!(limits[0], "stress_limit");
 
     let book = result.to_book_table().unwrap();
-    assert_eq!(book.row_count, 11);
+    assert_eq!(book.get_row_count(), 11);
     let TableColumnData::NullableFloat64(after) = column(&book, "after") else {
         panic!("after is numeric");
     };
@@ -115,7 +115,7 @@ fn incremental_stress_capacity_and_costs() {
 
     let positions = result.to_position_table().unwrap();
     assert_eq!(
-        positions.row_count,
+        positions.get_row_count(),
         result.before.positions.len() + result.after.positions.len()
     );
     let TableColumnData::Float64(room) = column(&positions, "parent_room") else {

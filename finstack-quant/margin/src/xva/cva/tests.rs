@@ -1725,6 +1725,7 @@ fn h13c_xva_rejects_mismatched_curve_currency_and_future_base_dates() {
     // Discount curve with EUR RateCalibrationRecipe rejected on USD profile.
     let eur_recipe: finstack_quant_core::market_data::term_structures::RateCalibrationRecipe =
         serde_json::from_value(serde_json::json!({
+            "execution": "benchmark",
             "currency": "EUR",
             "method": "bootstrap",
             "curve_day_count": "act_365f",
@@ -1766,6 +1767,7 @@ fn h13c_xva_rejects_mismatched_curve_currency_and_future_base_dates() {
     };
     let eur_hazard_recipe =
         finstack_quant_core::market_data::term_structures::HazardCalibrationRecipe::new(
+            finstack_quant_core::market_data::term_structures::HazardCalibrationOrigin::Benchmark,
             serde_json::json!({"curve_id": "USD-CONFLICT", "currency": "EUR"}),
             vec![recipe_input.clone()],
             vec![recipe_input],

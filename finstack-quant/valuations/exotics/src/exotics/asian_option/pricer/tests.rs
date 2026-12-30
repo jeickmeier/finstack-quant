@@ -619,8 +619,18 @@ fn w04_close_fixings_map_to_distinct_steps() {
 
     // A deliberately coarse base grid (4 steps) cannot resolve 12 monthly
     // fixings — the naive round()+dedup() would merge several of them.
-    let grid =
-        map_fixings_to_steps(&fixing_dates, DayCount::Act365F, as_of, t, 4).expect("fixing grid");
+    let grid = map_fixings_to_steps(
+        &fixing_dates,
+        DayCount::Act365F,
+        as_of,
+        t,
+        &PathDependentPricerConfig {
+            steps_per_year: 4.0,
+            min_steps: 1,
+            ..Default::default()
+        },
+    )
+    .expect("fixing grid");
 
     assert_eq!(
         grid.fixing_steps.len(),
@@ -640,9 +650,9 @@ fn w04_close_fixings_map_to_distinct_steps() {
     assert!(
         grid.fixing_steps
             .iter()
-            .all(|&s| s >= 1 && s <= grid.time_grid.num_steps()),
+            .all(|&s| s >= 1 && s <= grid.time_grid.get_num_steps()),
         "every fixing step must lie in [1, num_steps={}]",
-        grid.time_grid.num_steps()
+        grid.time_grid.get_num_steps()
     );
 }
 
@@ -656,10 +666,20 @@ fn w04_well_separated_fixings_keep_base_grid() {
     let t = DayCount::Act365F
         .year_fraction(as_of, date(2026, 1, 1), DayCountContext::default())
         .expect("year fraction");
-    let grid =
-        map_fixings_to_steps(&fixing_dates, DayCount::Act365F, as_of, t, 252).expect("fixing grid");
+    let grid = map_fixings_to_steps(
+        &fixing_dates,
+        DayCount::Act365F,
+        as_of,
+        t,
+        &PathDependentPricerConfig {
+            steps_per_year: 252.0,
+            min_steps: 1,
+            ..Default::default()
+        },
+    )
+    .expect("fixing grid");
     assert_eq!(grid.fixing_steps.len(), 3);
-    assert!(grid.time_grid.num_steps() >= 252);
+    assert!(grid.time_grid.get_num_steps() >= 252);
 }
 
 /// W-05: the control-variate moments must stay accurate even when the
@@ -746,13 +766,17 @@ fn coincident_model_times_preserve_all_asian_fixings() {
 fn asian_grid_contains_exact_close_fixings_and_equal_time_weights() {
     let as_of = date(2025, 1, 1);
     let dates = [date(2025, 12, 30), date(2025, 12, 31)];
-    let grid = map_fixings_to_steps(&dates, DayCount::Act365F, as_of, 1.0, 2).expect("grid");
-    for (&fixing, &time) in dates.iter().zip(grid.future_times().iter()) {
-        let expected = DayCount::Act365F
-            .year_fraction(as_of, fixing, DayCountContext::default())
-            .expect("time");
-        assert!((time - expected).abs() < 1e-14);
-    }
+    let config = PathDependentPricerConfig {
+        steps_per_year: 2.0,
+        min_steps: 2,
+        ..Default::default()
+    };
+    let grid = map_fixings_to_steps(&dates, DayCount::Act365F, as_of, 1.0, &config).expect("grid");
+    // Independent Act/365F offsets from January 1: 363 and 364 days.
+    assert_eq!(
+        grid.future_times(),
+        [0.9945205479452055, 0.9972602739726028]
+    );
     let expiry = date(2025, 1, 31);
     let t = DayCount::ThirtyE360
         .year_fraction(as_of, expiry, DayCountContext::default())
@@ -762,7 +786,7 @@ fn asian_grid_contains_exact_close_fixings_and_equal_time_weights() {
         DayCount::ThirtyE360,
         as_of,
         t,
-        2,
+        &config,
     )
     .expect("grid");
     assert_eq!(grid.fixing_steps.len(), 2);
@@ -932,7 +956,7 @@ fn positive_vol_coincident_fixing_control_matches_log_moment_oracle_and_mc() {
     let (bs, params) = live_inputs(&option, &curves, as_of).expect("dated inputs");
     let (grid, drift, multipliers) = gbm_schedule(&bs, &params.projected_fixings).expect("grid");
     assert_eq!(grid.fixing_steps, [1, 1]);
-    assert_eq!(grid.time_grid.times(), &[0.0, t]);
+    assert_eq!(grid.time_grid.get_times(), &[0.0, t]);
     let control = asian_option_price(&params).expect("finite seasoned control");
     assert!(
         (control - expected).abs() < 1e-12,

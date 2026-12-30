@@ -1,8 +1,8 @@
 # CORE-NUMERICS-11: Ledoit–Wolf covariance shrinkage toward a scaled identity
 
 - Decision status: **Accepted — complete scaled-identity covariance-shrinkage package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, within the path scope below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent exact-rational reference examples and read-only formula/host/caller reviews were completed on 2026-11-08; these do not certify the production implementation or risk model.
+- Implementation status: **Reviewed 2026-12-30**. The covariance tests check near ties and mixed scales alongside the hand-derived panels. Variable order and sample size belong to the input panel. [Implementation and checks](../../../../finstack-quant/core/src/math/linalg/tests.rs).
+- Validation status at the November audit: **Production evidence inspected/located, not executed**. Independent exact-rational reference examples and read-only formula/host/caller reviews were completed on 2026-11-08; these do not certify the production implementation or risk model.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain
@@ -17,9 +17,7 @@ portfolio/factor risk model, return transform, annualization or missing-row poli
 
 ## Accepted decision: checked scaled-identity covariance shrinkage
 
-Accepted on **2026-11-08** after whole-record review. Runtime,
-caller/host reconciliation and independent numerical/statistical/financial
-qualification remain pending; observed source behavior is retained separately below.
+Accepted on **2026-11-08** after whole-record review.
 
 1. **Retain one explicit finite rectangular matrix-estimator domain.** Require
    T>=2 observations and N>=1 variables, row-major with exactly T*N finite entries.
@@ -225,8 +223,3 @@ Raw sample covariance is retained at delta=0; identity target dominates at delta
 - **Actual credit consumer.** [Calibration statistics](../../../../finstack-quant/factor/src/credit/calibration/statistics.rs) selects complete rows, flattens core failures to validation, annualizes once, and normalizes via sqrt(var_i*var_j) plus a blanket clamp. It discards intensity and complete-row count. Existing [calibration/model artifacts](../../../../finstack-quant/factor/src/credit/hierarchy/model.rs) retain frequency, config/order, covariance/correlation and diagnostics but currently lack those LW diagnostic fields; [forecasting](../../../../finstack-quant/factor/src/credit/forecast.rs) scales the retained authoritative covariance. The accepted package requires owner reconciliation of stable ratios, errors and needed provenance; it does not certify the observed risk strategy/defaults or introduce a generic reporting framework.
 
 The mathematical implementation alone does not approve a portfolio or factor risk model.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing evidence are tracked in the
-[core-numerics follow-ups](../FOLLOW_UPS.md#core-numerics).

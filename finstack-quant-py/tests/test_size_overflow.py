@@ -23,9 +23,20 @@ WRAPS = 2**32  # 2**32 * 2**32 == 2**64 wraps to 0 in a 64-bit usize
 
 def test_correlation_checks_reject_a_wrapping_dimension() -> None:
     with pytest.raises(ValueError, match="Invalid matrix size"):
-        correlation.validate_correlation_matrix([], WRAPS)
+        correlation.validate_correlation_matrix([], WRAPS, 1e-10)
     with pytest.raises(ValueError, match="Invalid matrix size"):
-        correlation.nearest_correlation([], WRAPS)
+        correlation.nearest_correlation(
+            [],
+            WRAPS,
+            {
+                "tolerance": 1e-12,
+                "max_iterations": 200,
+                "eigen_epsilon": 1e-15,
+                "eigen_max_iterations": 1000,
+                "pivot_tolerance": 1e-10,
+                "max_distance": 0.25,
+            },
+        )
 
 
 def test_cholesky_solve_names_both_lengths() -> None:

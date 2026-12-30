@@ -1,9 +1,7 @@
 //! CDS market quote schema.
 
 use super::ids::{Pillar, QuoteId};
-use finstack_quant_core::validation::{
-    validate_f64_finite, validate_f64_positive, validate_recovery_rate,
-};
+use finstack_quant_core::validation::{validate_f64_finite, validate_f64_positive};
 use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::market::conventions::ids::CdsConventionKey;
 use serde::{Deserialize, Serialize};
@@ -308,30 +306,24 @@ impl CdsQuote {
     /// Validate spreads, recovery, upfront amount, and market-standard running coupons.
     pub fn validate(&self) -> Result<()> {
         match self {
-            Self::CdsParSpread {
-                spread_bp,
-                recovery_rate,
-                ..
-            }
-            | Self::CdsQuotedSpread {
-                spread_bp,
-                recovery_rate,
-                ..
-            } => {
+            Self::CdsParSpread { spread_bp, .. } | Self::CdsQuotedSpread { spread_bp, .. } => {
                 validate_f64_positive(*spread_bp, "spread_bp")?;
-                validate_recovery_rate(*recovery_rate)?;
             }
             Self::CdsUpfront {
                 coupon_bp,
                 upfront_fraction,
-                recovery_rate,
                 ..
             } => {
                 validate_f64_positive(*coupon_bp, "coupon_bp")?;
                 validate_f64_finite(*upfront_fraction, "upfront_fraction")?;
-                validate_recovery_rate(*recovery_rate)?;
             }
         }
+        let recovery = self.recovery_rate();
+        finstack_quant_core::validation::require_with((0.0..1.0).contains(&recovery), || {
+            format!(
+                "Recovery rate must be a finite value in [0.0, 1.0) for CDS calibration, got {recovery}"
+            )
+        })?;
         self.validate_market_conventions()
     }
 

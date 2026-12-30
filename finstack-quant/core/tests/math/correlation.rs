@@ -3,7 +3,7 @@
 //! boundaries, the `CorrelationError` serde shape, and the Higham
 //! `nearest_correlation` repair.
 //!
-//! The validator enforces a 1e-10 diagonal/symmetry tolerance and exact
+//! The validator enforces exact unit diagonal, symmetry and
 //! `[-1.0, 1.0]` off-diagonal correlation bounds.
 
 use finstack_quant_core::math::linalg::{
@@ -13,7 +13,7 @@ use finstack_quant_core::math::linalg::{
 use serde_json::json;
 
 fn assert_detailed_rejection(matrix: &[f64], n: usize, expected: impl FnOnce(&Error) -> bool) {
-    let error = validate(matrix, n).expect_err("validator should reject input");
+    let error = validate(matrix, n, 1e-10).expect_err("validator should reject input");
     assert!(expected(&error), "unexpected error: {error:?}");
 }
 
@@ -44,12 +44,12 @@ fn boundary_cases() -> Vec<(&'static str, Vec<f64>, usize, bool)> {
             2,
             false,
         ),
-        // Asymmetry at rounding scale is tolerated.
+        // Asymmetry at rounding scale is rejected.
         (
             "asymmetric by 1e-16",
-            vec![1.0, 0.5, 0.5 + 1e-16, 1.0],
+            vec![1.0, 0.5, 0.5000000000000001, 1.0],
             2,
-            true,
+            false,
         ),
     ]
 }
@@ -57,7 +57,7 @@ fn boundary_cases() -> Vec<(&'static str, Vec<f64>, usize, bool)> {
 #[test]
 fn validator_tolerance_boundaries() {
     for (label, matrix, n, expect_ok) in boundary_cases() {
-        let ok = validate(&matrix, n).is_ok();
+        let ok = validate(&matrix, n, 1e-10).is_ok();
         assert_eq!(
             ok, expect_ok,
             "'{label}' should validate as {expect_ok}, got {ok}"
@@ -70,7 +70,7 @@ fn diagonal_noise_above_tolerance_is_rejected() {
     // 1e-8 sits above the shared 1e-10 diagonal tolerance; it signals a
     // mis-normalized covariance matrix rather than rounding.
     let m = vec![1.0 + 1e-8, 0.5, 0.5, 1.0];
-    assert!(validate(&m, 2).is_err());
+    assert!(validate(&m, 2, 1e-10).is_err());
 }
 
 #[test]
@@ -85,16 +85,13 @@ fn any_off_diagonal_overshoot_is_rejected() {
 }
 
 #[test]
-fn diagonal_within_tolerance_is_accepted() {
-    // Diagonal entries are governed by DIAGONAL_TOLERANCE while off-diagonal
-    // entries enforce exact [-1.0, 1.0] bounds.
-    let matrix = [1.0 + 5e-11];
-    assert!(validate(&matrix, 1).is_ok());
+fn even_small_diagonal_errors_are_rejected() {
+    assert!(validate(&[1.00000000005], 1, 1e-10).is_err());
 }
 
 #[test]
 fn diagonal_nan_reports_out_of_bounds() {
-    let error = validate(&[f64::NAN], 1).expect_err("NaN should be rejected");
+    let error = validate(&[f64::NAN], 1, 1e-10).expect_err("NaN should be rejected");
     assert!(matches!(
         error,
         Error::OutOfBounds { i: 0, j: 0, value } if value.is_nan()
@@ -123,7 +120,7 @@ fn overflowing_dimensions_report_invalid_size() {
             |error| matches!(error, Error::InvalidSize { expected, actual: 0 } if *expected == n),
         );
         assert!(
-            validate(&[], n)
+            validate(&[], n, 1e-10)
                 .expect_err("overflowing dimensions must be invalid")
                 .to_string()
                 .contains("Invalid matrix size")
@@ -225,12 +222,15 @@ fn correlation_error_serde_shape_is_stable() {
             Error::DidNotConverge {
                 max_iter: 100,
                 tol: 1e-8,
+                residuals: [None; 3],
             },
-            json!({"did_not_converge": {"max_iter": 100, "tol": 1e-8}}),
+            json!({"did_not_converge": {"max_iter": 100, "tol": 1e-8, "residuals":[null,null,null]}}),
         ),
         (
-            Error::EigenDecompositionFailed,
-            json!("eigen_decomposition_failed"),
+            Error::Computation {
+                reason: "eigen".into(),
+            },
+            json!({"computation":{"reason":"eigen"}}),
         ),
     ];
 
@@ -251,8 +251,12 @@ fn nearest_correlation_preserves_already_feasible_off_diagonal() {
     let output = nearest_correlation(
         &[1.0005, 0.5, 0.5, 1.0005],
         2,
-        NearestCorrelationOpts::default(),
+        NearestCorrelationOpts::new(1e-12, 200, f64::EPSILON, 1000, 1e-10, 10.0)
+            .expect("valid controls"),
     )
     .expect("near-feasible matrix should repair");
-    assert_eq!(output, vec![1.0, 0.5, 0.5, 1.0]);
+    assert_eq!(output[0], 1.0);
+    assert_eq!(output[3], 1.0);
+    assert_eq!(output[1], output[2]);
+    assert!((output[1] - 0.5).abs() < 1e-15);
 }

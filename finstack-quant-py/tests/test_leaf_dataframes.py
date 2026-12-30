@@ -41,6 +41,14 @@ from finstack_quant.models.factor.credit import (
 )
 from tests.analytics_helpers import opening_date
 
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 # analytics
 
 
@@ -404,7 +412,7 @@ def test_inflation_index_to_dataframe_is_date_indexed() -> None:
         InflationObservation("2025-02-01", 301.5, "2025-03-12"),
         InflationObservation("2025-03-01", 303.0, "2025-04-10"),
     ]
-    index = InflationIndex("US-CPI", observations, "USD", "2025-05-01")
+    index = InflationIndex("US-CPI", observations, _USD_SERIES, "2025-05-01")
     df = index.to_pandas()
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == ["value", "available_on"]
@@ -416,7 +424,7 @@ def test_inflation_index_to_dataframe_is_date_indexed() -> None:
     assert index.to_arrow().column_names() == ["reference_month", "value", "available_on"]
     assert index._repr_html_() is not None
     with pytest.raises(ValueError, match="strictly increasing"):
-        InflationIndex("US-CPI", list(reversed(observations)), "USD", "2025-05-01")
+        InflationIndex("US-CPI", list(reversed(observations)), _USD_SERIES, "2025-05-01")
 
 
 # models.factor.credit

@@ -531,17 +531,17 @@ fn return_contribution_group_table_preserves_order_and_nulls() {
         .contribution = f64::NAN;
 
     let table = result.to_group_table().expect("valid group table");
-    assert_eq!(table.row_count, 3);
+    assert_eq!(table.get_row_count(), 3);
     assert_eq!(
         table
-            .columns
+            .get_columns()
             .iter()
             .map(|column| column.name.as_str())
             .collect::<Vec<_>>(),
         ["dimension", "key", "contribution"]
     );
     assert_eq!(
-        table.columns[0].data,
+        table.get_columns()[0].data,
         TableColumnData::NullableString(vec![
             Some("alpha".into()),
             Some("zeta".into()),
@@ -549,7 +549,7 @@ fn return_contribution_group_table_preserves_order_and_nulls() {
         ])
     );
     assert_eq!(
-        table.columns[1].data,
+        table.get_columns()[1].data,
         TableColumnData::NullableString(vec![
             Some("first".into()),
             Some("later".into()),
@@ -557,23 +557,23 @@ fn return_contribution_group_table_preserves_order_and_nulls() {
         ])
     );
     assert_eq!(
-        table.columns[2].data,
+        table.get_columns()[2].data,
         TableColumnData::NullableFloat64(vec![Some(0.1), None, Some(0.3)])
     );
 
     result.group_contribution.clear();
     let empty = result.to_group_table().expect("valid empty group table");
-    assert_eq!(empty.row_count, 0);
+    assert_eq!(empty.get_row_count(), 0);
     assert_eq!(
-        empty.columns[0].data,
+        empty.get_columns()[0].data,
         TableColumnData::NullableString(vec![])
     );
     assert_eq!(
-        empty.columns[1].data,
+        empty.get_columns()[1].data,
         TableColumnData::NullableString(vec![])
     );
     assert_eq!(
-        empty.columns[2].data,
+        empty.get_columns()[2].data,
         TableColumnData::NullableFloat64(vec![])
     );
 }

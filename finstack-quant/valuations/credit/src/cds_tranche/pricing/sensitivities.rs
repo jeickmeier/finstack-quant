@@ -11,7 +11,7 @@ use crate::cds_tranche::{CdsTranche, TrancheCreditEvent};
 use crate::per_name::PerName;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::{context::MarketContext, term_structures::CreditIndexData};
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::distributions::binomial_pmf_all_into;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::{Error, FxHashMap, Result};
@@ -117,30 +117,6 @@ impl CdsTranchePricer {
             }
             (loss, recovery)
         })
-    }
-
-    /// Get default probability for the index at a given maturity.
-    ///
-    /// Clamps the result to `[0.0, 1.0]` to guard against floating-point rounding
-    /// in the credit-curve interpolation producing a survival probability marginally
-    /// outside `[0, 1]`. Downstream copula transforms require a probability.
-    pub(super) fn get_default_probability(
-        &self,
-        index_data: &CreditIndexData,
-        maturity_years: f64,
-    ) -> Result<f64> {
-        let survival_prob = index_data.index_credit_curve().sp(maturity_years)?;
-        Ok((1.0 - survival_prob).clamp(0.0, 1.0))
-    }
-
-    /// Calculate years from the credit curve base date.
-    pub(super) fn years_from_base(&self, index_data: &CreditIndexData, date: Date) -> Result<f64> {
-        let day_count = index_data.index_credit_curve().day_count();
-        day_count.year_fraction(
-            index_data.index_credit_curve().base_date(),
-            date,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
     }
 
     pub(in crate::cds_tranche) fn generate_coupon_periods(
@@ -514,10 +490,7 @@ impl CdsTranchePricer {
             return Ok(PerName::anonymous(0.0));
         }
         let index = self.resolve_index(tranche, market)?;
-        let Some(curves) = index
-            .issuer_credit_curves()
-            .filter(|curves| !curves.is_empty())
-        else {
+        let Some(curves) = index.members().filter(|curves| !curves.is_empty()) else {
             let count = index.num_constituents();
             let live = super::pool::live_name_count(count, erosion.pool_factor)?;
             let name = DefaultedName::new(
@@ -525,7 +498,9 @@ impl CdsTranchePricer {
                 as_of,
                 None,
                 1.0 / f64::from(count),
-                index.recovery_rate(),
+                index
+                    .recovery_rate()
+                    .ok_or_else(|| Error::Validation("expected homogeneous pool".into()))?,
                 live == 1,
             )?;
             return Ok(PerName::anonymous(value(&name)?));
@@ -534,9 +509,9 @@ impl CdsTranchePricer {
         let live: Vec<_> = curves
             .iter()
             .filter(|(id, _)| !exited.contains(id.as_str()))
-            .map(|(id, curve)| Ok((id, curve.id(), index.get_issuer_weight(id)?)))
-            .filter(|name| !matches!(name, Ok((_, _, 0.0))))
-            .collect::<Result<_>>()?;
+            .filter(|(_, m)| m.weight > 0.0)
+            .map(|(id, m)| (id, m.curve.id(), m.weight))
+            .collect();
         if live.is_empty() {
             return Err(Error::Validation(
                 "positive live pool notional requires a surviving issuer".into(),
@@ -723,6 +698,35 @@ mod tests {
             .expect("binomial");
         // Exact rational binomial sum over default counts 0 through 125.
         assert!((binomial - 0.079_802_458_901_759_06).abs() < 1e-13);
+    }
+
+    #[test]
+    fn conditional_band_keeps_the_representable_default_tail() -> Result<()> {
+        let pricer = CdsTranchePricer::new();
+        // 80-digit Decimal sum of capped linear band payments times
+        // C(65535,k)/2^65535. Terms below 1e-70 of mode are negligible.
+        let thin = PoolPayoff::Band {
+            attach_pct: 52.0,
+            width_pct: 0.125,
+        };
+        let tail = pricer.conditional_pool_expectation(65_535, thin, 0.5, 1.0)?;
+        assert!((tail - 9.688753494497199e-26).abs() < 1e-37);
+        // A two-name 50–100% band pays one only for two defaults.
+        // For p=2^-537 its value is precisely one subnormal unit. At
+        // 2^-600, even a full unit payout cannot rescue the erased mass.
+        let last = PoolPayoff::Band {
+            attach_pct: 50.0,
+            width_pct: 50.0,
+        };
+        assert_eq!(
+            pricer.conditional_pool_expectation(2, last, 2.2227587494850775e-162, 1.0)?,
+            f64::from_bits(1)
+        );
+        assert_eq!(
+            pricer.conditional_pool_expectation(2, last, 2.409919865102884e-181, 1.0)?,
+            0.0
+        );
+        Ok(())
     }
 
     #[test]

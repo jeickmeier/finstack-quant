@@ -205,7 +205,7 @@ fn base_correlation_performance_control_export() {
             "correlation {actual} vs {expected}"
         );
     }
-    assert!(curve.validate_shape().is_monotonic);
+    assert!(curve.get_shape_report().is_monotonic);
     for quote in &prepared {
         let residual = target
             .calculate_residual(curve, quote)

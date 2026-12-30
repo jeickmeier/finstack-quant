@@ -12,7 +12,7 @@ import { domainSchema } from '../domainSchema.js';
  * const paths = core.schema.index().artifacts.map((row) => row.path);
  * const document = core.schema.get("period_plan.schema.json");
  * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * console.log(paths.length, document.title, failures.diagnostics[0]?.message);
  * ```
  */
 export const schema = domainSchema('core');

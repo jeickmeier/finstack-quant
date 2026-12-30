@@ -276,7 +276,7 @@ impl SimmCalculator {
                     }
                 }
             }
-            finstack_quant_core::math::linalg::validate_correlation_matrix(&matrix, n).map_err(
+            finstack_quant_core::math::linalg::validate_correlation_matrix(&matrix, n, 1e-10).map_err(
                 |_| {
                     finstack_quant_core::Error::Validation(
                         "SIMM IR effective inter-currency correlation matrix is not positive semi-definite"
@@ -759,7 +759,7 @@ impl SimmCalculator {
                     }
                 }
             }
-            finstack_quant_core::math::linalg::validate_correlation_matrix(&matrix, n).map_err(
+            finstack_quant_core::math::linalg::validate_correlation_matrix(&matrix, n, 1e-10).map_err(
                 |_| {
                     finstack_quant_core::Error::Validation(
                         "SIMM FX vega effective pair correlation matrix is not positive semi-definite"

@@ -153,8 +153,7 @@ fn create_market() -> MarketContext {
 
     // Create credit index data
     let index_data = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve.clone()))
         .base_correlation_curve(Arc::new(base_corr_curve))
         .build()
@@ -238,11 +237,9 @@ fn create_market_with_issuers(num_issuers: usize) -> MarketContext {
     }
 
     let index_data = CreditIndexData::builder()
-        .num_constituents(num_issuers as u16)
-        .recovery_rate(0.40)
         .index_credit_curve(Arc::new(index_curve.clone()))
         .base_correlation_curve(Arc::new(base_corr_curve))
-        .issuer_curves(issuer_curves)
+        .equal_weighted(issuer_curves, 0.40)
         .build()
         .unwrap();
 
@@ -252,9 +249,10 @@ fn create_market_with_issuers(num_issuers: usize) -> MarketContext {
         .insert(Arc::clone(index_data.base_correlation_curve()))
         .expect("insert market curve");
     for curve in index_data
-        .issuer_credit_curves()
+        .members()
         .expect("Issuer curves should exist")
         .values()
+        .map(|m| &m.curve)
     {
         market
             .insert_mut(Arc::clone(curve))
@@ -284,10 +282,11 @@ fn capture_case(
             .get_credit_index(&tranche.credit_index_id)
             .expect("captured credit index");
         let issuers: Vec<_> = index
-            .issuer_credit_curves()
+            .members()
             .into_iter()
             .flat_map(|curves| curves.iter())
-            .map(|(id, curve)| {
+            .map(|(id, m)| {
+                let curve = &m.curve;
                 let weight = index.get_issuer_weight(id).expect("known pool member");
                 let recovery = index.get_issuer_recovery(id).expect("known pool member");
                 let pd = curve
@@ -350,10 +349,20 @@ fn replace_issuer_pool(
     let correlation = Arc::new(flat_control_correlation(correlation));
     let replacement = index
         .to_builder()
-        .num_constituents(u16::try_from(curves.len()).expect("control constituent count"))
-        .issuer_curves(curves.iter().cloned())
-        .issuer_weights(weights)
-        .issuer_recovery_rates(recoveries)
+        .named(curves.iter().cloned().zip(weights).zip(recoveries).map(
+            |(((id, curve), (wid, weight)), (rid, recovery_rate))| {
+                assert_eq!(id, wid);
+                assert_eq!(id, rid);
+                (
+                    id,
+                    finstack_quant_core::market_data::term_structures::CreditMember {
+                        curve,
+                        weight,
+                        recovery_rate,
+                    },
+                )
+            },
+        ))
         .base_correlation_curve(Arc::clone(&correlation))
         .build()
         .expect("control issuer pool");
@@ -440,10 +449,10 @@ fn create_recovery_dispersion_market() -> MarketContext {
         .get_credit_index("CDX.NA.IG.42")
         .expect("source index");
     let curves: Vec<_> = index
-        .issuer_credit_curves()
+        .members()
         .expect("issuer curves")
         .iter()
-        .map(|(id, curve)| (id.clone(), Arc::clone(curve)))
+        .map(|(id, member)| (id.clone(), Arc::clone(&member.curve)))
         .collect();
     let ids: Vec<_> = curves.iter().map(|(id, _)| id.clone()).collect();
     replace_issuer_pool(
@@ -880,10 +889,7 @@ fn bench_cds_tranche_heterogeneous(c: &mut Criterion) {
                     .get_credit_index("CDX.NA.IG.42")
                     .expect("credit index fixture");
                 assert_eq!(
-                    index
-                        .issuer_credit_curves()
-                        .expect("heterogeneous issuer curves")
-                        .len(),
+                    index.members().expect("heterogeneous issuer curves").len(),
                     pool_size
                 );
                 support::bench(
@@ -1043,7 +1049,7 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
                 .get_credit_index(&tranche.credit_index_id)
                 .expect("control index");
             assert_eq!(usize::from(index.num_constituents()), control.names);
-            if let Some(curves) = index.issuer_credit_curves() {
+            if let Some(curves) = index.members() {
                 let positive: Vec<_> = curves
                     .keys()
                     .filter_map(|id| {

@@ -19,7 +19,7 @@ use finstack_quant_core::math::growth::{
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::math::{
     Compounding, scale_mul_exp, stable_log_cross_ratio, stable_positive_log_ratio,
-    stable_second_growth_diff, stable_signed_log_ratio, z_spread_discount_factor,
+    stable_second_growth_diff, stable_signed_log_ratio,
 };
 
 fn close(actual: f64, reference: f64) {
@@ -191,15 +191,20 @@ fn quote_conventions() {
         1988.8280011220004,
     );
     close(
-        z_spread_discount_factor(0.875, 1.75, 0.0075, semi).expect("periodic"),
+        semi.spread_discount_factor(0.875, 1.75, 0.0075)
+            .expect("periodic"),
         0.864034712069617,
     );
     close(
-        z_spread_discount_factor(0.875, 1.75, 0.0075, simple).expect("simple"),
+        simple
+            .spread_discount_factor(0.875, 1.75, 0.0075)
+            .expect("simple"),
         0.8650652660848073,
     );
     close(
-        z_spread_discount_factor(1e-300, 1.0, -900.0, continuous).expect("restored level"),
+        continuous
+            .spread_discount_factor(1e-300, 1.0, -900.0)
+            .expect("restored level"),
         7.328814222307422e90,
     );
     assert!(matches!(

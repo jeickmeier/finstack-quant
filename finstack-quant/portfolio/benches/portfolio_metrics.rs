@@ -350,7 +350,7 @@ fn bench_metrics_export(c: &mut Criterion) {
         validity::bench(
             b,
             || metrics_to_table(black_box(&metrics)).expect("metrics table export"),
-            |table| assert_eq!(table.row_count, expected_rows),
+            |table| assert_eq!(table.get_row_count(), expected_rows),
         );
     });
     group.bench_function("positions_to_table_250pos", |b| {
@@ -368,7 +368,7 @@ fn bench_metrics_export(c: &mut Criterion) {
         validity::bench(
             b,
             || positions_to_table(black_box(&valuation)).expect("positions table export"),
-            |table| assert_eq!(table.row_count, 250),
+            |table| assert_eq!(table.get_row_count(), 250),
         );
     });
     group.finish();

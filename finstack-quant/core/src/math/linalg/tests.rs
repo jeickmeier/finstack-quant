@@ -36,11 +36,14 @@ mod unit_tests {
     fn size_checks_reject_a_square_that_overflows() {
         for n in WRAPPING_N {
             assert!(cholesky_decomposition(&[], n).is_err(), "n = {n}");
-            assert!(cholesky_correlation(&[], n, 1e-10).is_err(), "n = {n}");
-            assert!(symmetric_eigen(&[], n).is_err(), "n = {n}");
+            assert!(cholesky_psd(&[], n, 1e-10).is_err(), "n = {n}");
+            assert!(
+                symmetric_eigen(&[], n, f64::EPSILON, 1000).is_err(),
+                "n = {n}"
+            );
             assert!(apply_lower_triangular(&[], n, &[]).is_err(), "n = {n}");
             assert!(ledoit_wolf_shrinkage(&[], 2, n).is_err(), "n = {n}");
-            let size_error = validate_correlation_matrix(&[], n).expect_err("wrapping n");
+            let size_error = validate_correlation_matrix(&[], n, 1e-10).expect_err("wrapping n");
             assert!(matches!(size_error, CorrelationError::InvalidSize { .. }));
             // Display must not multiply the dimension either.
             assert!(size_error.to_string().contains("entries, got 0"));
@@ -72,11 +75,14 @@ mod unit_tests {
                 CorrelationError::DidNotConverge {
                     max_iter: 3,
                     tol: 1e-9,
+                    residuals: [None; 3],
                 },
                 ErrorKind::Computation,
             ),
             (
-                CorrelationError::EigenDecompositionFailed,
+                CorrelationError::Computation {
+                    reason: "eigen".into(),
+                },
                 ErrorKind::Computation,
             ),
             (
@@ -125,9 +131,9 @@ mod unit_tests {
         let identity: Vec<f64> = (0..n * n)
             .map(|k| if k / n == k % n { 1.0 } else { 0.0 })
             .collect();
-        let id_factor = cholesky_correlation(&identity, n, 1e-10).expect("valid");
+        let id_factor = cholesky_psd(&identity, n, 1e-10).expect("valid");
         assert!(id_factor.is_triangular());
-        assert_eq!(id_factor.factor_matrix(), identity.as_slice());
+        assert_eq!(id_factor.get_factor(), identity.as_slice());
 
         let rho = 0.5_f64;
         let corr: Vec<f64> = (0..n * n)
@@ -136,7 +142,7 @@ mod unit_tests {
                 if i == j { 1.0 } else { rho }
             })
             .collect();
-        let factor = cholesky_correlation(&corr, n, 1e-10).expect("valid");
+        let factor = cholesky_psd(&corr, n, 1e-10).expect("valid");
         assert!(factor.is_triangular());
 
         // When Schur-complement diagonals reorder variables (step 1 has
@@ -147,19 +153,19 @@ mod unit_tests {
             0.9, 1.0, 0.2, //
             0.0, 0.2, 1.0,
         ];
-        let reordered_factor = cholesky_correlation(&reordered, 3, 1e-10).expect("valid");
+        let reordered_factor = cholesky_psd(&reordered, 3, 1e-10).expect("valid");
         assert!(!reordered_factor.is_triangular());
         let z3 = [0.4, -0.6, 0.2];
         let mut fast3 = vec![0.0; 3];
         reordered_factor.apply(&z3, &mut fast3).expect("matching");
-        // Independent ordered binary64 products with pivots [0,2,1].
-        assert_eq!(fast3, [0.4, 0.1676209992275551, 0.2]);
+        // Offline Fraction dot product after fused Schur updates with pivots [0,2,1].
+        assert_eq!(fast3, [0.4, 0.16762099922755508, 0.2]);
 
         // A covariance-style input whose diagonals are already in pivot order
         // never swaps; its factor comes out exactly lower triangular and the
         // fast path engages.
         let cov = vec![100.0, 1.0, 1.0, 1.0];
-        let factor = cholesky_correlation(&cov, 2, 1e-10).expect("valid");
+        let factor = cholesky_psd(&cov, 2, 1e-10).expect("valid");
         assert!(factor.is_triangular());
         let z = [0.3, -0.7];
         let mut fast = vec![0.0; 2];
@@ -168,7 +174,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn triangular_fast_path_matches_ordered_reference_bit_for_bit() {
+    fn triangular_apply_matches_exact_product_reference() {
         let n = 8usize;
         let l = vec![
             8.0,
@@ -236,13 +242,13 @@ mod unit_tests {
             0.1,
             1.0,
         ];
-        let factor = CorrelationFactor::from_parts(l, n).expect("finite square factor");
+        let factor = PsdFactor::new(l, n).expect("finite square factor");
         assert!(
             factor.is_triangular(),
             "n=8 lower-triangular factor must enter the half-matrix path"
         );
 
-        // Offline ordered binary64 products for the 8x8 lower factor.
+        // Exact Fraction products of binary64 inputs, rounded once per row offline.
         let z = [
             -0.4,
             -0.33,
@@ -257,11 +263,11 @@ mod unit_tests {
             -3.2,
             -2.35,
             -1.673,
-            -1.162,
+            -1.1620000000000001,
             -0.81,
-            -0.6100000000000001,
+            -0.61,
             -0.555,
-            -0.6380000000000001,
+            -0.638,
         ];
         let mut fast = vec![0.0; n];
         factor.apply(&z, &mut fast).expect("matching dimensions");
@@ -335,13 +341,13 @@ mod unit_tests {
             1.3200000000000003,
             2.4000000000000004,
         ];
-        let reconstructed = cholesky_correlation(&cov, n, 1e-10).expect("SPD covariance");
+        let reconstructed = cholesky_psd(&cov, n, 1e-10).expect("SPD covariance");
         assert!(reconstructed.is_triangular());
         let mut via_chol = vec![0.0; n];
         reconstructed
             .apply(&z, &mut via_chol)
             .expect("matching dimensions");
-        let direct = apply_lower_triangular(reconstructed.factor_matrix(), n, &z).unwrap();
+        let direct = apply_lower_triangular(reconstructed.get_factor(), n, &z).unwrap();
         assert_eq!(via_chol, direct);
         for (value, target) in via_chol.iter().zip(expected) {
             assert!((value - target).abs() < 1e-14);
@@ -349,7 +355,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn from_parts_validates_in_every_build_profile() {
+    fn psd_factor_new_validates_in_every_build_profile() {
         for (factor, n) in [
             (vec![], 1),
             (vec![1.0; 3], 2),
@@ -358,21 +364,20 @@ mod unit_tests {
             (vec![1.0], 0),
         ] {
             assert!(matches!(
-                CorrelationFactor::from_parts(factor, n),
+                PsdFactor::new(factor, n),
                 Err(CholeskyError::DimensionMismatch { .. })
             ));
         }
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(matches!(
-                CorrelationFactor::from_parts(vec![1.0, value, 0.0, 1.0], 2),
+                PsdFactor::new(vec![1.0, value, 0.0, 1.0], 2),
                 Err(CholeskyError::NonFiniteInput { row: 0, col: 1, .. })
             ));
         }
-        let empty = CorrelationFactor::from_parts(vec![], 0).expect("empty factor");
-        assert!(empty.factor_matrix().is_empty());
+        let empty = PsdFactor::new(vec![], 0).expect("empty factor");
+        assert!(empty.get_factor().is_empty());
         empty.apply(&[], &mut []).expect("empty application");
-        let dense =
-            CorrelationFactor::from_parts(vec![1.0, 0.5, 0.5, 1.0], 2).expect("dense factor");
+        let dense = PsdFactor::new(vec![1.0, 0.5, 0.5, 1.0], 2).expect("dense factor");
         assert!(matches!(
             dense.apply(&[1.0], &mut [0.0; 2]),
             Err(CholeskyError::DimensionMismatch { .. })
@@ -384,11 +389,11 @@ mod unit_tests {
     }
 
     #[test]
-    fn from_parts_factor_uses_the_dense_path() {
-        // Callers may hand a full (non-triangular) matrix to `from_parts`;
+    fn psd_factor_new_factor_uses_the_dense_path() {
+        // Callers may hand a full (non-triangular) matrix to `psd_factor_new`;
         // it must take the dense path.
         let corr = vec![1.0, 0.5, 0.5, 1.0];
-        let factor = CorrelationFactor::from_parts(corr, 2).expect("finite dense factor");
+        let factor = PsdFactor::new(corr, 2).expect("finite dense factor");
         let z = [0.3, -0.7];
 
         let mut via_apply = vec![0.0; 2];
@@ -435,11 +440,11 @@ mod unit_tests {
         ];
         for ((matrix, n, z), expected) in cases.into_iter().zip(controls) {
             let l = cholesky_decomposition(matrix, n).expect("SPD matrix");
-            let factor = CorrelationFactor::from_parts(l, n).expect("finite square factor");
+            let factor = PsdFactor::new(l, n).expect("finite square factor");
             assert!(factor.is_triangular());
             let mut fast = vec![0.0; n];
             factor.apply(z, &mut fast).expect("matching dimensions");
-            let reference = apply_lower_triangular(factor.factor_matrix(), n, z).unwrap();
+            let reference = apply_lower_triangular(factor.get_factor(), n, z).unwrap();
             assert_eq!(fast.len(), expected.len());
             for (value, target) in fast.iter().zip(expected) {
                 assert!((value - target).abs() < 1e-14);
@@ -460,7 +465,7 @@ mod unit_tests {
             let matrix: Vec<f64> = (0..n * n)
                 .map(|k| if k / n == k % n { 1.0 } else { 0.5 })
                 .collect();
-            let factor = cholesky_correlation(&matrix, n, 1e-10).expect("valid correlation");
+            let factor = cholesky_psd(&matrix, n, 1e-10).expect("valid correlation");
             assert!(factor.is_triangular(), "n={n}");
         }
     }
@@ -477,14 +482,16 @@ mod unit_tests {
 
     #[test]
     fn symmetric_eigen_handles_empty_matrix() {
-        let (values, vectors) = symmetric_eigen(&[], 0).expect("empty matrix should succeed");
+        let (values, vectors) =
+            symmetric_eigen(&[], 0, f64::EPSILON, 1000).expect("empty matrix should succeed");
         assert!(values.is_empty());
         assert!(vectors.is_empty());
     }
 
     #[test]
     fn symmetric_eigen_rejects_dimension_mismatch() {
-        let err = symmetric_eigen(&[1.0, 0.0, 0.0], 2).expect_err("wrong length should fail");
+        let err = symmetric_eigen(&[1.0, 0.0, 0.0], 2, f64::EPSILON, 1000)
+            .expect_err("wrong length should fail");
         assert!(matches!(
             err,
             CholeskyError::DimensionMismatch {
@@ -496,7 +503,7 @@ mod unit_tests {
 
     #[test]
     fn symmetric_eigen_rejects_non_finite_input() {
-        let err = symmetric_eigen(&[1.0, f64::NAN, f64::NAN, 1.0], 2)
+        let err = symmetric_eigen(&[1.0, f64::NAN, f64::NAN, 1.0], 2, f64::EPSILON, 1000)
             .expect_err("non-finite input should fail");
         assert!(matches!(
             err,
@@ -510,7 +517,7 @@ mod unit_tests {
 
     #[test]
     fn symmetric_eigen_rejects_eigenvalue_overflow_as_computation_error() {
-        let error = symmetric_eigen(&[1e308, 9e307, 9e307, 1e308], 2)
+        let error = symmetric_eigen(&[1e308, 9e307, 9e307, 1e308], 2, f64::EPSILON, 1000)
             .expect_err("the eigenvalue 1.9e308 is not representable");
         assert!(matches!(
             error,
@@ -542,7 +549,8 @@ mod unit_tests {
         vector_tol: f64,
     ) {
         const C: f64 = std::f64::consts::FRAC_1_SQRT_2;
-        let (values, vectors) = symmetric_eigen(&matrix, 2).expect("finite eigenpairs");
+        let (values, vectors) =
+            symmetric_eigen(&matrix, 2, f64::EPSILON, 1000).expect("finite eigenpairs");
         assert_eq!(values.len(), 2);
         assert_eq!(vectors.len(), 4);
         let mut order = [0, 1];
@@ -576,7 +584,8 @@ mod unit_tests {
     #[test]
     fn symmetric_eigen_diagonal_matrix_returns_diagonal_values() {
         let matrix = vec![4.0, 0.0, 0.0, 0.0, 9.0, 0.0, 0.0, 0.0, 16.0];
-        let (mut values, vectors) = symmetric_eigen(&matrix, 3).expect("diagonal matrix");
+        let (mut values, vectors) =
+            symmetric_eigen(&matrix, 3, f64::EPSILON, 1000).expect("diagonal matrix");
         values.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
         assert_eq!(values, vec![4.0, 9.0, 16.0]);
@@ -592,73 +601,66 @@ mod unit_tests {
     fn test_validate_correlation_matrix() {
         // Valid matrix
         let valid = vec![1.0, 0.5, 0.5, 1.0];
-        assert!(validate_correlation_matrix(&valid, 2).is_ok());
+        assert!(validate_correlation_matrix(&valid, 2, 1e-10).is_ok());
 
         // Invalid: diagonal not 1.0
         let invalid_diag = vec![0.9, 0.5, 0.5, 1.0];
-        assert!(validate_correlation_matrix(&invalid_diag, 2).is_err());
+        assert!(validate_correlation_matrix(&invalid_diag, 2, 1e-10).is_err());
 
         // Invalid: off-diagonal > 1.0
         let invalid_range = vec![1.0, 1.5, 1.5, 1.0];
-        assert!(validate_correlation_matrix(&invalid_range, 2).is_err());
+        assert!(validate_correlation_matrix(&invalid_range, 2, 1e-10).is_err());
 
         // Invalid: not symmetric
         let invalid_sym = vec![1.0, 0.5, 0.3, 1.0];
-        assert!(validate_correlation_matrix(&invalid_sym, 2).is_err());
+        assert!(validate_correlation_matrix(&invalid_sym, 2, 1e-10).is_err());
 
         // Invalid: not positive definite (correlation > 1 is invalid anyway)
         let invalid_pd = vec![1.0, 1.1, 1.1, 1.0];
-        assert!(validate_correlation_matrix(&invalid_pd, 2).is_err());
+        assert!(validate_correlation_matrix(&invalid_pd, 2, 1e-10).is_err());
     }
 
     #[test]
     fn test_validate_correlation_matrix_dimension_mismatch_returns_error() {
         let wrong_shape = vec![1.0, 0.5, 0.5];
         assert!(
-            validate_correlation_matrix(&wrong_shape, 2).is_err(),
+            validate_correlation_matrix(&wrong_shape, 2, 1e-10).is_err(),
             "dimension mismatch should return Err instead of panicking"
         );
     }
 
-    // ── H6 documentation tests: symmetry tolerance semantics ──
-    //
-    // The reviewer suggested switching to relative tolerance.
-    // This was rejected because correlation entries are naturally bounded in
-    // [-1, 1], making absolute tolerance scale-appropriate for this domain.
-    // A pure relative tolerance would behave erratically near zero correlation.
-    // These tests document the expected boundary behaviour.
     #[test]
-    fn test_validate_correlation_matrix_symmetry_tolerance_boundary() {
-        // Asymmetry below SYMMETRY_TOLERANCE (1e-10) is accepted: at that
-        // scale it is rounding from forming the matrix, not a real defect.
-        let almost_sym = vec![1.0, 0.5, 0.5 + 5.0e-11, 1.0];
-        assert!(
-            validate_correlation_matrix(&almost_sym, 2).is_ok(),
-            "Near-symmetric matrix below tolerance should be accepted"
-        );
+    fn correlation_admission_requires_exact_structure() {
+        assert!(validate_correlation_matrix(&[1., 0.5, 0.5000000000000001, 1.], 2, 1e-10).is_err());
+        assert!(validate_correlation_matrix(&[1.0000000000000002], 1, 1e-10).is_err());
+        assert!(validate_correlation_matrix(&[1., -0., 0., 1.], 2, 0.).is_ok());
+        assert!(validate_correlation_matrix(&[], 0, 1.).is_err());
+    }
 
-        // Asymmetry just above SYMMETRY_TOLERANCE is rejected.
-        let barely_asym = vec![1.0, 0.5, 0.5 + 2.0e-10, 1.0];
-        assert!(
-            validate_correlation_matrix(&barely_asym, 2).is_err(),
-            "Asymmetry above tolerance should be rejected"
-        );
+    #[test]
+    fn positive_small_pivots_and_signed_supplied_factors_are_solvable() {
+        // Diagonal system with condition number 1e24, exact solution (1,1).
+        let l = cholesky_decomposition(&[1., 0., 0., 1e-24], 2).unwrap();
+        assert_eq!(l, [1., 0., 0., 1e-12]);
+        let mut x = [0.; 2];
+        cholesky_solve(&l, &[1., 1e-24], &mut x).unwrap();
+        assert_close(&x, &[1., 1.], 1e-15);
+        cholesky_solve(&[-1., f64::NAN, 0., 2.], &[1., 4.], &mut x).unwrap();
+        assert_eq!(x, [1., 1.]);
+        let raw = PsdFactor::new(vec![1e308, 1., -1e308, 0., 1., 0., 0., 0., 1.], 3).unwrap();
+        let mut z = [0.; 3];
+        raw.apply(&[2., 1., 2.], &mut z).unwrap();
+        assert_eq!(z, [1., 1., 2.]);
+    }
 
-        // Asymmetry that the previous 1e-6 tolerance admitted is now caught:
-        // a 1e-7 discrepancy is orders of magnitude above rounding and
-        // indicates a transposition or indexing bug upstream.
-        let formerly_accepted = vec![1.0, 0.5, 0.5 + 1.0e-7, 1.0];
-        assert!(
-            validate_correlation_matrix(&formerly_accepted, 2).is_err(),
-            "Asymmetry at 1e-7 should be rejected under the tightened tolerance"
-        );
-
-        // Near-zero correlation: absolute tolerance still applies correctly.
-        let near_zero_sym = vec![1.0, 1.0e-8, 1.0e-8, 1.0];
-        assert!(
-            validate_correlation_matrix(&near_zero_sym, 2).is_ok(),
-            "Near-zero symmetric correlation should be accepted"
-        );
+    #[test]
+    fn bounded_eigen_controls_and_order_match_column_labels() {
+        assert!(symmetric_eigen(&[], 0, 0.0, 1).is_err());
+        assert!(symmetric_eigen(&[], 0, 1e-15, 0).is_err());
+        let (values, vectors) = symmetric_eigen(&[2., 0., 0., -1.], 2, 1e-15, 1000).unwrap();
+        assert_eq!(values, [-1., 2.]);
+        assert_eq!(vectors[2].abs(), 1.);
+        assert_eq!(vectors[1].abs(), 1.);
     }
 
     #[test]
@@ -711,15 +713,15 @@ mod unit_tests {
     #[test]
     fn pivoted_cholesky_2x2_well_conditioned() {
         let corr = vec![1.0, 0.5, 0.5, 1.0];
-        let f = cholesky_correlation(&corr, 2, 1e-10).expect("should succeed");
-        assert_close(f.factor_matrix(), &[1., 0., 0.5, 0.8660254037844386], 1e-12);
+        let f = cholesky_psd(&corr, 2, 1e-10).expect("should succeed");
+        assert_close(f.get_factor(), &[1., 0., 0.5, 0.8660254037844386], 1e-12);
     }
 
     #[test]
     fn pivoted_cholesky_apply_preserves_correlated_shocks_in_original_order() {
         // Equal-diagonal correlation preserves original order `[0, 1]` -> lower triangular.
         let corr = vec![1.0, 0.5, 0.5, 1.0];
-        let f_corr = cholesky_correlation(&corr, 2, 1e-10).expect("should succeed");
+        let f_corr = cholesky_psd(&corr, 2, 1e-10).expect("should succeed");
         let mut z_corr = vec![0.0; 2];
         f_corr
             .apply(&[1.0, 0.0], &mut z_corr)
@@ -730,7 +732,7 @@ mod unit_tests {
         // Unequal diagonal `[1.0, 4.0]` pivots variable 1 first, placing `0.5` above the
         // diagonal in original variable order: `factor = [[sqrt(0.75), 0.5], [0.0, 2.0]]`.
         let cov = vec![1.0, 1.0, 1.0, 4.0];
-        let f_piv = cholesky_correlation(&cov, 2, 1e-10).expect("should succeed");
+        let f_piv = cholesky_psd(&cov, 2, 1e-10).expect("should succeed");
         f_piv
             .apply(&[0.0, 1.0], &mut z_corr)
             .expect("dimension match");
@@ -744,7 +746,7 @@ mod unit_tests {
         // total_cmp orders NaN above all numbers so it would be picked as the
         // pivot and silently absorbed.
         let corr = vec![f64::NAN, 0.5, 0.5, 1.0];
-        match cholesky_correlation(&corr, 2, 1e-10) {
+        match cholesky_psd(&corr, 2, 1e-10) {
             Err(CholeskyError::NonFiniteInput { row, col, .. }) => {
                 assert_eq!((row, col), (0, 0));
             }
@@ -756,7 +758,7 @@ mod unit_tests {
     fn pivoted_cholesky_rejects_infinite_off_diagonal() {
         let corr = vec![1.0, f64::INFINITY, f64::INFINITY, 1.0];
         assert!(matches!(
-            cholesky_correlation(&corr, 2, 1e-10),
+            cholesky_psd(&corr, 2, 1e-10),
             Err(CholeskyError::NonFiniteInput { .. })
         ));
     }
@@ -764,7 +766,7 @@ mod unit_tests {
     #[test]
     fn pivoted_cholesky_apply_returns_error_on_dimension_mismatch() {
         let corr = vec![1.0, 0.5, 0.5, 1.0];
-        let f = cholesky_correlation(&corr, 2, 1e-10).expect("should succeed");
+        let f = cholesky_psd(&corr, 2, 1e-10).expect("should succeed");
         let mut z_corr = vec![0.0; 2];
 
         match f.apply(&[1.0], &mut z_corr) {
@@ -779,23 +781,23 @@ mod unit_tests {
     #[test]
     fn pivoted_cholesky_identity_2x2() {
         let identity = vec![1.0, 0.0, 0.0, 1.0];
-        let f = cholesky_correlation(&identity, 2, 1e-10).expect("should succeed");
-        assert_eq!(f.factor_matrix(), identity);
+        let f = cholesky_psd(&identity, 2, 1e-10).expect("should succeed");
+        assert_eq!(f.get_factor(), identity);
     }
 
     #[test]
     fn pivoted_cholesky_identity_3x3() {
         let identity = [1., 0., 0., 0., 1., 0., 0., 0., 1.];
-        let f = cholesky_correlation(&identity, 3, 1e-10).expect("identity must succeed");
-        assert_eq!(f.factor_matrix(), identity);
+        let f = cholesky_psd(&identity, 3, 1e-10).expect("identity must succeed");
+        assert_eq!(f.get_factor(), identity);
     }
 
     #[test]
     fn pivoted_cholesky_near_singular_accepts() {
         let near_singular = [1., 0.9999999, 0.9999999, 1.];
-        let f = cholesky_correlation(&near_singular, 2, 1e-10).expect("positive definite");
+        let f = cholesky_psd(&near_singular, 2, 1e-10).expect("positive definite");
         assert_close(
-            f.factor_matrix(),
+            f.get_factor(),
             &[1., 0., 0.9999999, 0.0004472135842019212],
             1e-12,
         );
@@ -805,9 +807,9 @@ mod unit_tests {
     fn pivoted_cholesky_rank_deficient_3x3() {
         // Rank two, with the third variable identical to the first.
         let corr = [1.0, 0.5, 1.0, 0.5, 1.0, 0.5, 1.0, 0.5, 1.0];
-        let f = cholesky_correlation(&corr, 3, 1e-10).expect("rank-deficient PSD must succeed");
+        let f = cholesky_psd(&corr, 3, 1e-10).expect("rank-deficient PSD must succeed");
         assert_close(
-            f.factor_matrix(),
+            f.get_factor(),
             &[1., 0., 0., 0.5, 0.8660254037844386, 0., 1., 0., 0.],
             1e-10,
         );
@@ -817,7 +819,7 @@ mod unit_tests {
     fn pivoted_cholesky_rejects_indefinite() {
         // ρ = 1.01 makes the matrix indefinite.
         let indefinite = vec![1.0, 1.01, 1.01, 1.0];
-        let result = cholesky_correlation(&indefinite, 2, 1e-10);
+        let result = cholesky_psd(&indefinite, 2, 1e-10);
         assert!(result.is_err());
         match result.expect_err("should be indefinite") {
             CholeskyError::NotPositiveDefinite { .. } => {}
@@ -829,28 +831,24 @@ mod unit_tests {
     fn pivoted_cholesky_rejects_coupled_zero_residual_block() {
         let indefinite = [1.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, -1.0, 1.0];
         assert!(matches!(
-            cholesky_correlation(&indefinite, 3, 1e-10),
+            cholesky_psd(&indefinite, 3, 1e-10),
             Err(CholeskyError::NotPositiveDefinite { .. })
         ));
         assert!(matches!(
-            validate_correlation_matrix(&indefinite, 3),
+            validate_correlation_matrix(&indefinite, 3, 1e-10),
             Err(CorrelationError::NotPositiveSemiDefinite { .. })
         ));
 
         let rank_one = [1.0; 9];
-        let factor =
-            cholesky_correlation(&rank_one, 3, 1e-10).expect("uncoupled zero residual is PSD");
-        assert_eq!(
-            factor.factor_matrix(),
-            &[1., 0., 0., 1., 0., 0., 1., 0., 0.]
-        );
+        let factor = cholesky_psd(&rank_one, 3, 1e-10).expect("uncoupled zero residual is PSD");
+        assert_eq!(factor.get_factor(), &[1., 0., 0., 1., 0., 0., 1., 0., 0.]);
     }
 
     #[test]
     fn pivoted_cholesky_checks_all_residual_diagonals() {
         let indefinite = [0.0, 0.0, 0.0, -1.0];
         assert!(matches!(
-            cholesky_correlation(&indefinite, 2, 1e-10),
+            cholesky_psd(&indefinite, 2, 1e-10),
             Err(CholeskyError::NotPositiveDefinite { row: 1, .. })
         ));
     }
@@ -914,11 +912,11 @@ mod unit_tests {
                 .into_iter()
                 .map(|case| (case.n, case.matrix, case.n)),
         ) {
-            let pivoted = cholesky_pivoted(&matrix, n).expect("positive semidefinite");
-            let correlation = cholesky_correlation(&matrix, n, 0.0).expect("the same matrix");
+            let pivoted = cholesky_pivoted(&matrix, n, 0.0).expect("positive semidefinite");
+            let correlation = cholesky_psd(&matrix, n, 0.0).expect("the same matrix");
             assert_eq!(
                 bits(&in_input_order(&pivoted, n)),
-                bits(correlation.factor_matrix()),
+                bits(correlation.get_factor()),
                 "n = {n}, rank {}",
                 pivoted.rank
             );
@@ -930,14 +928,14 @@ mod unit_tests {
     fn the_pivoted_factor_takes_the_largest_diagonal_and_the_lowest_index_on_a_tie() {
         // Equal diagonals: the input order.
         let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-        let pivoted = cholesky_pivoted(&identity, 3).expect("definite");
+        let pivoted = cholesky_pivoted(&identity, 3, 0.0).expect("definite");
         assert_eq!(pivoted.order, vec![0, 1, 2]);
         assert_eq!(pivoted.pivots, vec![1.0, 1.0, 1.0]);
         assert_eq!(pivoted.rank, 3);
         // The largest diagonal first; eliminating it leaves 1 - 0.9^2 for the
         // first variable and 1 for the second, so the second follows.
         let coupled = [1.0, 0.0, 1.8, 0.0, 1.0, 0.0, 1.8, 0.0, 4.0];
-        let pivoted = cholesky_pivoted(&coupled, 3).expect("definite");
+        let pivoted = cholesky_pivoted(&coupled, 3, 0.0).expect("definite");
         assert_eq!(pivoted.order, vec![2, 1, 0]);
         assert_eq!(pivoted.rank, 3);
         assert_eq!(pivoted.pivots[..2], [4.0, 1.0]);
@@ -945,7 +943,7 @@ mod unit_tests {
         // Two equal columns: once one is eliminated nothing is left of the
         // other, and the factorization stops at the zero that remains.
         let dependent = [1.0, 1.0, 0.5, 1.0, 1.0, 0.5, 0.5, 0.5, 1.0];
-        let pivoted = cholesky_pivoted(&dependent, 3).expect("semidefinite");
+        let pivoted = cholesky_pivoted(&dependent, 3, 0.0).expect("semidefinite");
         assert_eq!(pivoted.order, vec![0, 2, 1]);
         assert_eq!(pivoted.rank, 2);
         assert_eq!(pivoted.pivots, vec![1.0, 0.75, 0.0]);
@@ -955,7 +953,7 @@ mod unit_tests {
     fn the_pivots_do_not_increase_and_the_factor_matches_the_reordered_reference() {
         for case in pivot_cases() {
             let n = case.n;
-            let pivoted = cholesky_pivoted(&case.matrix, n).expect("definite");
+            let pivoted = cholesky_pivoted(&case.matrix, n, 0.0).expect("definite");
             assert_eq!(pivoted.rank, n);
             assert_eq!(pivoted.order, case.order);
             assert_eq!(pivoted.pivots.len(), n);
@@ -976,21 +974,20 @@ mod unit_tests {
 
     #[test]
     fn a_pivoted_factor_of_full_rank_is_one_the_solve_accepts() {
-        // A root below 1e-10 of the largest ends the factor, which is where
-        // the substitution would reject it.
-        let below = cholesky_pivoted(&[1.0, 0.0, 0.0, 1e-22], 2).expect("semidefinite");
-        assert_eq!(below.rank, 1);
+        // Positive computed pivots remain eligible regardless of their ratio.
+        let below = cholesky_pivoted(&[1.0, 0.0, 0.0, 1e-22], 2, 0.0).expect("semidefinite");
+        assert_eq!(below.rank, 2);
         assert_eq!(below.pivots, vec![1.0, 1e-22]);
-        assert_eq!(below.factor, vec![1.0, 0.0, 0.0, 0.0]);
-        // The same rule in other units: the threshold is relative.
-        let scaled = cholesky_pivoted(&[1e12, 0.0, 0.0, 1e-10], 2).expect("semidefinite");
-        assert_eq!(scaled.rank, 1);
+        assert_close(&below.factor, &[1.0, 0.0, 0.0, 1e-11], 1e-26);
+        // The same rule holds after rescaling.
+        let scaled = cholesky_pivoted(&[1e12, 0.0, 0.0, 1e-10], 2, 0.0).expect("semidefinite");
+        assert_eq!(scaled.rank, 2);
         assert_eq!(scaled.pivots, vec![1e12, 1e-10]);
 
         // Includes the diagonal [1, 1e-19] just inside the accepted range.
         for case in pivot_cases() {
             let n = case.n;
-            let pivoted = cholesky_pivoted(&case.matrix, n).expect("definite");
+            let pivoted = cholesky_pivoted(&case.matrix, n, 0.0).expect("definite");
             assert_eq!(pivoted.rank, n, "n = {n}");
             assert_eq!(pivoted.order, case.order);
             let rhs = vec![1.0; n];
@@ -1008,16 +1005,16 @@ mod unit_tests {
 
     #[test]
     fn a_pivoted_factor_reports_a_singular_matrix_by_rank_and_an_indefinite_one_by_error() {
-        let zero = cholesky_pivoted(&[0.0; 4], 2).expect("semidefinite");
+        let zero = cholesky_pivoted(&[0.0; 4], 2, 0.0).expect("semidefinite");
         assert_eq!(zero.rank, 0);
         assert_eq!(zero.pivots, vec![0.0]);
         assert_eq!(zero.factor, vec![0.0; 4]);
 
-        let empty = cholesky_pivoted(&[], 0).expect("empty");
+        let empty = cholesky_pivoted(&[], 0, 0.0).expect("empty");
         assert_eq!(empty.rank, 0);
         assert!(empty.factor.is_empty() && empty.order.is_empty() && empty.pivots.is_empty());
 
-        let rank_one = cholesky_pivoted(&[1.0; 9], 3).expect("semidefinite");
+        let rank_one = cholesky_pivoted(&[1.0; 9], 3, 0.0).expect("semidefinite");
         assert_eq!(rank_one.rank, 1);
         assert_eq!(rank_one.pivots, vec![1.0, 0.0]);
         assert_eq!(
@@ -1032,7 +1029,7 @@ mod unit_tests {
         ] {
             assert!(
                 matches!(
-                    cholesky_pivoted(&indefinite, n),
+                    cholesky_pivoted(&indefinite, n, 0.0),
                     Err(CholeskyError::NotPositiveDefinite { .. })
                 ),
                 "{indefinite:?}"
@@ -1043,15 +1040,15 @@ mod unit_tests {
     #[test]
     fn a_pivoted_factor_rejects_bad_shapes_non_finite_entries_and_asymmetry() {
         assert!(matches!(
-            cholesky_pivoted(&[1.0, 0.0, 0.0], 2),
+            cholesky_pivoted(&[1.0, 0.0, 0.0], 2, 0.0),
             Err(CholeskyError::DimensionMismatch { .. })
         ));
         assert!(matches!(
-            cholesky_pivoted(&[1.0, f64::NAN, f64::NAN, 1.0], 2),
+            cholesky_pivoted(&[1.0, f64::NAN, f64::NAN, 1.0], 2, 0.0),
             Err(CholeskyError::NonFiniteInput { .. })
         ));
         assert!(matches!(
-            cholesky_pivoted(&[1.0, 0.5, 0.25, 1.0], 2),
+            cholesky_pivoted(&[1.0, 0.5, 0.25, 1.0], 2, 0.0),
             Err(CholeskyError::NotSymmetric { .. })
         ));
     }
@@ -1073,12 +1070,12 @@ mod unit_tests {
     #[test]
     fn covariance_pivots_respect_explicit_tolerance_and_marginal_units() {
         let covariance = [10_000.0, 0.0, 0.0, 1e-8];
-        let strict = cholesky_correlation(&covariance, 2, 0.0).expect("two positive variances");
-        assert_eq!(strict.factor_matrix(), &[100.0, 0.0, 0.0, 0.0001]);
-        let truncated = cholesky_correlation(&covariance, 2, 1e-10).expect("permitted truncation");
-        assert_eq!(truncated.factor_matrix(), &[100.0, 0.0, 0.0, 0.0]);
+        let strict = cholesky_psd(&covariance, 2, 0.0).expect("two positive variances");
+        assert_eq!(strict.get_factor(), &[100.0, 0.0, 0.0, 0.0001]);
+        let truncated = cholesky_psd(&covariance, 2, 1e-10).expect("permitted truncation");
+        assert_eq!(truncated.get_factor(), &[100.0, 0.0, 0.0, 0.0]);
         for tolerance in [-1.0, 1.0, f64::NAN, f64::INFINITY] {
-            assert!(cholesky_correlation(&[], 0, tolerance).is_err());
+            assert!(cholesky_psd(&[], 0, tolerance).is_err());
         }
 
         for (variance, inside, outside) in [
@@ -1121,9 +1118,11 @@ mod unit_tests {
     fn semidefinite_roundoff_and_positive_pivots_use_different_bounds() {
         let equicorrelation = |rho| [1.0, rho, rho, rho, 1.0, rho, rho, rho, 1.0];
         let singular = equicorrelation(-0.5);
-        let factor = cholesky_correlation(&singular, 3, 0.0).expect("eigenvalues 0, 1.5, 1.5");
+        // The mathematically zero last pivot is negative in binary64.
+        assert!(cholesky_psd(&singular, 3, 0.0).is_err());
+        let factor = cholesky_psd(&singular, 3, f64::EPSILON).expect("eigenvalues 0, 1.5, 1.5");
         assert_close(
-            factor.factor_matrix(),
+            factor.get_factor(),
             &[
                 1.,
                 0.,
@@ -1138,15 +1137,15 @@ mod unit_tests {
             f64::EPSILON,
         );
         let positive = equicorrelation(-0.4999999999999998);
-        let factor = cholesky_correlation(&positive, 3, 0.0).expect("positive third eigenvalue");
-        assert!(factor.factor_matrix()[8] > 0.);
-        assert_eq!(cholesky_pivoted(&positive, 3).unwrap().rank, 3);
+        let factor = cholesky_psd(&positive, 3, 0.0).expect("positive third eigenvalue");
+        assert!(factor.get_factor()[8] > 0.);
+        assert_eq!(cholesky_pivoted(&positive, 3, 0.0).unwrap().rank, 3);
         let indefinite = equicorrelation(-0.500000000001);
         assert!(validate_covariance_matrix(&indefinite, 3).is_err());
         // These small axes have a materially indefinite direction even in the
         // presence of an unrelated variance which is many orders larger.
         let mixed = [1e20, 0.0, 0.0, 0.0, 1e-20, 2e-20, 0.0, 2e-20, 1e-20];
-        assert!(cholesky_correlation(&mixed, 3, 0.0).is_err());
+        assert!(cholesky_psd(&mixed, 3, 0.0).is_err());
     }
 
     #[test]
@@ -1163,9 +1162,9 @@ mod unit_tests {
     #[test]
     fn tied_residual_pivots_use_original_index_after_a_permutation() {
         let matrix = [4.0, 1.0, 0.0, 1.0, 4.0, 0.0, 0.0, 0.0, 9.0];
-        let factor = cholesky_correlation(&matrix, 3, 0.0).expect("positive definite");
+        let factor = cholesky_psd(&matrix, 3, 0.0).expect("positive definite");
         assert_eq!(
-            factor.factor_matrix(),
+            factor.get_factor(),
             &[2.0, 0.0, 0.0, 0.5, 1.9364916731037085, 0.0, 0.0, 0.0, 3.0],
         );
     }
@@ -1185,18 +1184,18 @@ mod unit_tests {
                 1e-4,
             ),
         ] {
-            let factor = cholesky_correlation(&matrix, 2, 1e-10).expect("scaled SPD covariance");
-            assert_close(factor.factor_matrix(), &expected, tolerance);
+            let factor = cholesky_psd(&matrix, 2, 1e-10).expect("scaled SPD covariance");
+            assert_close(factor.get_factor(), &expected, tolerance);
         }
     }
 
     #[test]
     fn linalg_rejects_overflowing_dimensions_without_panicking() {
         let n = usize::MAX;
-        assert!(cholesky_correlation(&[], n, 1e-10).is_err());
+        assert!(cholesky_psd(&[], n, 1e-10).is_err());
         assert!(cholesky_decomposition(&[], n).is_err());
-        assert!(symmetric_eigen(&[], n).is_err());
-        let error = validate_correlation_matrix(&[], n).expect_err("overflowing square");
+        assert!(symmetric_eigen(&[], n, f64::EPSILON, 1000).is_err());
+        let error = validate_correlation_matrix(&[], n, 1e-10).expect_err("overflowing square");
         assert!(error.to_string().contains("Invalid matrix size"));
         assert!(ledoit_wolf_shrinkage(&[], 2, n).is_err());
     }
@@ -1204,7 +1203,7 @@ mod unit_tests {
     #[test]
     fn pivoted_cholesky_dimension_mismatch() {
         let small = vec![1.0, 0.5, 0.5, 1.0];
-        match cholesky_correlation(&small, 3, 1e-10) {
+        match cholesky_psd(&small, 3, 1e-10) {
             Err(CholeskyError::DimensionMismatch { expected, actual }) => {
                 assert_eq!(expected, 3);
                 assert_eq!(actual, 4);
@@ -1219,9 +1218,9 @@ mod unit_tests {
         // shocks are generated in the original variable order regardless of which
         // pivot was chosen first.
         let corr = vec![1.0, 0.3, 0.8, 0.3, 1.0, 0.2, 0.8, 0.2, 1.0];
-        let f = cholesky_correlation(&corr, 3, 1e-10).expect("must succeed");
+        let f = cholesky_psd(&corr, 3, 1e-10).expect("must succeed");
         assert_close(
-            f.factor_matrix(),
+            f.get_factor(),
             &[
                 1.,
                 0.,
@@ -1248,7 +1247,7 @@ mod unit_tests {
         let rho = 0.9999_f64;
         let corr = vec![1.0, rho, rho, 1.0];
         assert!(
-            validate_correlation_matrix(&corr, 2).is_ok(),
+            validate_correlation_matrix(&corr, 2, 1e-10).is_ok(),
             "near-singular but valid PSD matrix should pass validation"
         );
     }
@@ -1298,7 +1297,7 @@ mod unit_tests {
     }
 
     #[test]
-    fn cholesky_solve_uses_relative_diagonal_threshold_for_scaled_systems() {
+    fn cholesky_solve_accepts_small_nonzero_diagonals() {
         let chol = vec![1.0e-12_f64];
         let b = vec![2.0e-24_f64];
         let mut x = vec![0.0_f64];
@@ -1355,11 +1354,13 @@ mod unit_tests {
     #[test]
     fn cholesky_factorization_rejects_singular_systems_at_every_scale() {
         for (scale, small) in [(1e-300, 1e-322), (1., 1e-22), (1e300, 1e278)] {
+            let positive = cholesky_decomposition(&[scale, 0., 0., small], 2)
+                .expect("both diagonal entries are positive");
+            assert!(positive[0] > 0.0 && positive[3] > 0.0);
             for matrix in [
                 [0.0; 4],
                 [scale, 0.0, 0.0, 0.0],
                 [scale, scale, scale, scale],
-                [scale, 0.0, 0.0, small],
             ] {
                 assert!(matches!(
                     cholesky_decomposition(&matrix, 2),
@@ -1858,6 +1859,37 @@ mod ledoit_wolf_tests {
     }
 
     #[test]
+    fn ledoit_wolf_near_cap_and_mixed_scale_controls() {
+        // Exact rational evaluation of CORE-NUMERICS-11 for four opposing
+        // rows. Adjacent b values straddle the cap at a common 2^500 scale.
+        let a = 3.273390607896142e150;
+        for (b, delta, off_diagonal) in [
+            (6.323705055397912e150, 1.0, 0.0),
+            (6.323705055397913e150, 1.0, -6.683399622116866e284),
+            (
+                6.323705055397914e150,
+                0.9999999999999998,
+                -3.5822860939408717e285,
+            ),
+        ] {
+            let result = ledoit_wolf_shrinkage(&[a, a, -a, -a, b, -b, -b, b], 4, 2).unwrap();
+            assert!((result.shrinkage - delta).abs() <= f64::EPSILON);
+            assert!((result.covariance[1] - off_diagonal).abs() <= 1e271);
+            assert_eq!(result.covariance[1], result.covariance[2]);
+            assert!((result.covariance[0] - 2.53521658497639e301).abs() <= 1e286);
+        }
+        // ±(2^500,2^-500), then two zero rows. The target fills the small
+        // axis while retaining half the off-diagonal population covariance.
+        let t = 3.054936363499605e-151;
+        let result = ledoit_wolf_shrinkage(&[a, t, -a, -t, 0., 0., 0., 0.], 4, 2).unwrap();
+        assert_eq!(result.shrinkage, 0.5);
+        assert_eq!(
+            result.covariance,
+            [4.0181572769485025e300, 0.25, 0.25, 1.3393857589828342e300]
+        );
+    }
+
+    #[test]
     fn ledoit_wolf_rejects_bad_input() {
         // t < 2
         assert!(ledoit_wolf_shrinkage(&[1.0, 2.0], 1, 2).is_err());
@@ -1872,7 +1904,7 @@ mod ledoit_wolf_tests {
     #[test]
     fn asymmetric_matrices_are_rejected_across_factorizations() {
         use crate::math::linalg::{
-            CholeskyError, cholesky_correlation, cholesky_decomposition, symmetric_eigen,
+            CholeskyError, cholesky_decomposition, cholesky_psd, symmetric_eigen,
         };
         let asym = vec![1.0, 0.5, 0.4, 1.0];
         assert!(matches!(
@@ -1880,18 +1912,18 @@ mod ledoit_wolf_tests {
             Err(CholeskyError::NotSymmetric { row: 0, col: 1, .. })
         ));
         assert!(matches!(
-            cholesky_correlation(&asym, 2, 1e-10),
+            cholesky_psd(&asym, 2, 1e-10),
             Err(CholeskyError::NotSymmetric { row: 0, col: 1, .. })
         ));
         assert!(matches!(
-            symmetric_eigen(&asym, 2),
+            symmetric_eigen(&asym, 2, f64::EPSILON, 1000),
             Err(CholeskyError::NotSymmetric { row: 0, col: 1, .. })
         ));
 
         // Up-front negative diagonal check reports the exact offending row.
         let neg_diag = vec![1.0, 0.0, 0.0, -0.25];
         assert!(matches!(
-            cholesky_correlation(&neg_diag, 2, 1e-10),
+            cholesky_psd(&neg_diag, 2, 1e-10),
             Err(CholeskyError::NotPositiveDefinite { row: 1, diag }) if (diag - -0.25).abs() < 1e-15
         ));
     }
@@ -1954,10 +1986,10 @@ mod ledoit_wolf_tests {
 
     #[test]
     fn correlation_factor_apply_rejects_non_finite_input_without_mutating_output() {
-        use crate::math::linalg::{CholeskyError, cholesky_correlation};
+        use crate::math::linalg::{CholeskyError, cholesky_psd};
 
         let matrix = [1.0, 0.5, 0.5, 1.0];
-        let factor = cholesky_correlation(&matrix, 2, 1e-10).expect("valid factor");
+        let factor = cholesky_psd(&matrix, 2, 1e-10).expect("valid factor");
         let mut correlated = [42.0, -7.0];
         let err = factor
             .apply(&[1.0, f64::NAN], &mut correlated)
@@ -1968,15 +2000,15 @@ mod ledoit_wolf_tests {
 
     #[test]
     fn correlation_factor_apply_rejects_non_finite_output() {
-        use crate::math::linalg::{CholeskyError, cholesky_correlation};
+        use crate::math::linalg::{CholeskyError, cholesky_psd};
 
         let matrix = [1.0, 0.5, 0.5, 1.0];
-        let factor = cholesky_correlation(&matrix, 2, 1e-10).expect("valid factor");
+        let factor = cholesky_psd(&matrix, 2, 1e-10).expect("valid factor");
         let mut correlated = [0.0; 2];
         let err = factor
             .apply(&[f64::MAX, f64::MAX], &mut correlated)
             .expect_err("overflowing product must fail");
-        assert!(matches!(err, CholeskyError::NonFiniteOutput { .. }));
+        assert!(matches!(err, CholeskyError::Computation { .. }));
     }
 
     #[test]
@@ -2008,12 +2040,12 @@ mod ledoit_wolf_tests {
 
         let over = [1.0, 1.0 + 1e-13, 1.0 + 1e-13, 1.0];
         assert!(matches!(
-            validate_correlation_matrix(&over, 2),
+            validate_correlation_matrix(&over, 2, 1e-10),
             Err(CorrelationError::OutOfBounds { i: 0, j: 1, .. })
         ));
         let under = [1.0, -1.0 - 1e-13, -1.0 - 1e-13, 1.0];
         assert!(matches!(
-            validate_correlation_matrix(&under, 2),
+            validate_correlation_matrix(&under, 2, 1e-10),
             Err(CorrelationError::OutOfBounds { i: 0, j: 1, .. })
         ));
     }

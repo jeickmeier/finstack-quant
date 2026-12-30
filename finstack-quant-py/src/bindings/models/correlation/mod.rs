@@ -18,7 +18,7 @@ use latent::{
 };
 use matrix::{
     PyCorrelatedBernoulli, PyCreditExposure, PyPortfolioLossConfig, PyPortfolioLossResult,
-    PyTrancheLossStatistics, cholesky_correlation, correlation_bounds, nearest_correlation,
+    PyTrancheLossStatistics, cholesky_psd, correlation_bounds, nearest_correlation,
     simulate_portfolio_loss, validate_correlation_matrix,
 };
 use pyo3::prelude::*;
@@ -47,7 +47,7 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "RecoveryModel",
             "RecoverySpec",
             "TrancheLossStatistics",
-            "cholesky_correlation",
+            "cholesky_psd",
             "correlation_bounds",
             "nearest_correlation",
             "simulate_portfolio_loss",
@@ -72,7 +72,7 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             m.add_function(wrap_pyfunction!(correlation_bounds, m)?)?;
             m.add_function(wrap_pyfunction!(validate_correlation_matrix, m)?)?;
             m.add_function(wrap_pyfunction!(nearest_correlation, m)?)?;
-            m.add_function(wrap_pyfunction!(cholesky_correlation, m)?)?;
+            m.add_function(wrap_pyfunction!(cholesky_psd, m)?)?;
             m.add_function(wrap_pyfunction!(simulate_portfolio_loss, m)?)?;
             Ok(())
         },

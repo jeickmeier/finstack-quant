@@ -73,7 +73,13 @@ pub(super) fn cpi_index(latest: f64) -> InflationIndex {
                 }
             })
             .collect(),
-        Currency::USD,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ),
         date!(2025 - 07 - 14),
     )
     .unwrap()
@@ -148,6 +154,15 @@ fn taylor_buckets_projected_inflation_curve_move_into_inflation_pnl() {
         .unwrap();
     let market = |level| {
         let forecast = InflationCurve::builder("US-CPI")
+            .series(
+                finstack_quant_core::market_data::scalars::InflationSeries::new(
+                    "US-CPI-U",
+                    "fixture=100",
+                    false,
+                    finstack_quant_core::currency::Currency::USD,
+                    "first",
+                ),
+            )
             .base_date(as_of)
             .day_count(DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)

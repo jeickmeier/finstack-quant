@@ -335,7 +335,7 @@ fn comparison_table_emits_null_frac_on_zero_baseline() {
         .expect("comparison table");
 
     let pct_col = table
-        .columns
+        .get_columns()
         .iter()
         .find(|c| c.name.contains("_frac"))
         .expect("pct column present");

@@ -1,156 +1,84 @@
-//! Lazy trimmed-`$ref` JSON Schema validator builder and process-wide cache.
-//!
-//! Each registered artifact owns independent `OnceLock` slots for its rendered
-//! JSON document, its compiled `jsonschema::Resource`, and its compiled
-//! `jsonschema::Validator`. Callers only pay rendering and compilation cost
-//! for schemas they query and the external `$ref` targets transitively
-//! reachable from them.
+//! Offline registry with one validated corpus and lazy per-root validator reuse.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
 
 use super::SchemaArtifact;
-use super::diagnostics::{Failure, collect_failures};
+use crate::contract::{Diagnostic, LoadLimits, LoadPhase, Severity, ValidationReport};
 use crate::{Error, Result};
 
-/// Collect every external document URI referenced by `$ref` inside `value`.
-///
-/// Local fragment references (`#/...`) resolve inside the current document and
-/// are skipped. `examples` arrays hold instance payloads rather than schema
-/// assertions, so they are skipped as well.
-///
-/// # Arguments
-///
-/// * `value` - JSON Schema node walked recursively for external `$ref` strings.
-/// * `out` - Destination buffer receiving each discovered external document URI
-///   with any `#...` JSON Pointer fragment stripped.
-fn collect_external_refs(value: &Value, out: &mut Vec<String>) {
-    match value {
-        Value::Object(map) => {
-            if let Some(target) = map.get("$ref").and_then(Value::as_str) {
-                let doc_id = target.split('#').next().unwrap_or(target);
-                if !doc_id.is_empty() {
-                    out.push(doc_id.to_string());
-                }
-            }
-            for (key, nested) in map {
-                if key != "examples" {
-                    collect_external_refs(nested, out);
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                collect_external_refs(item, out);
-            }
-        }
-        _ => {}
+struct Offline;
+impl jsonschema::Retrieve for Offline {
+    fn retrieve(
+        &self,
+        uri: &jsonschema::Uri<String>,
+    ) -> std::result::Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+        Err(format!("resource absent from offline corpus: {uri}").into())
     }
 }
 
-/// Compute the transitive set of external document `$id`s reachable from `schema`.
-///
-/// Walks external `$ref` targets iteratively, consulting `resolve_document` at
-/// most once per unique `$id` so cyclic references terminate cleanly.
-///
-/// # Arguments
-///
-/// * `schema` - Root JSON Schema document whose external `$ref` dependencies
-///   are collected.
-/// * `resolve_document` - Lookup returning the rendered document for a given
-///   external `$id`, `Ok(None)` when the `$id` is outside the caller's corpus,
-///   or an error if rendering that referenced document fails.
-///
-/// # Errors
-///
-/// Propagates any error returned by `resolve_document`.
-pub fn reachable_resource_ids<'a, F>(
-    schema: &Value,
-    mut resolve_document: F,
-) -> Result<BTreeSet<String>>
-where
-    F: FnMut(&str) -> Result<Option<&'a Value>>,
-{
-    let mut visited = BTreeSet::new();
-    let mut queue = Vec::new();
-    collect_external_refs(schema, &mut queue);
-    while let Some(id) = queue.pop() {
-        if visited.insert(id.clone())
-            && let Some(doc) = resolve_document(&id)?
-        {
-            collect_external_refs(doc, &mut queue);
-        }
-    }
-    Ok(visited)
-}
-
-/// Compile a JSON Schema validator registering only the external resources
-/// transitively reachable via `$ref` from `schema`.
-///
-/// Format assertion is always switched on (`.should_validate_formats(true)`).
-/// JSON Schema leaves `format` as an annotation by default, which would let
-/// malformed values such as `"01/15/2034"` pass a `format: "date"` field and
-/// reach the typed Rust loader as a parse error instead of a validation error.
-///
-/// # Arguments
-///
-/// * `schema` - Root JSON Schema document to compile.
-/// * `resolve_document` - Lookup returning the rendered document for an
-///   external `$id`, used to walk transitive `$ref` edges.
-/// * `resolve_resource` - Lookup returning a compiled `jsonschema::Resource`
-///   for each reachable external `$id`.
-///
-/// # Errors
-///
-/// Returns [`Error::Internal`] if registering the resources or compiling
-/// `schema` fails, or propagates any error returned by `resolve_document` or
-/// `resolve_resource`.
-fn build_trimmed_validator<'a, FDoc, FRes>(
-    schema: &Value,
-    resolve_document: FDoc,
-    mut resolve_resource: FRes,
-) -> Result<jsonschema::Validator>
-where
-    FDoc: FnMut(&str) -> Result<Option<&'a Value>>,
-    FRes: FnMut(&str) -> Result<Option<jsonschema::Resource>>,
-{
-    let reachable = reachable_resource_ids(schema, resolve_document)?;
-    let mut resources = Vec::with_capacity(reachable.len());
-    for id in &reachable {
-        if let Some(resource) = resolve_resource(id)? {
-            resources.push((id.as_str(), resource));
-        }
-    }
-    let registry = jsonschema::Registry::new()
-        .extend(resources)
-        .and_then(jsonschema::RegistryBuilder::prepare)
-        .map_err(|error| Error::Internal(format!("register schema resources: {error}")))?;
+fn compile(schema: &Value, registry: &jsonschema::Registry<'_>) -> Result<jsonschema::Validator> {
+    super::compact::check_source(schema)?;
     jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .with_retriever(Offline)
         .should_validate_formats(true)
-        .with_registry(&registry)
+        .with_registry(registry)
         .build(schema)
         .map_err(|error| Error::Internal(format!("compile schema: {error}")))
 }
 
+pub(super) fn check_examples(document: &Value, validator: &jsonschema::Validator) -> Result<()> {
+    if let Some(examples) = document.get("examples").and_then(Value::as_array) {
+        for (i, example) in examples.iter().enumerate() {
+            if let Err(error) = validator.validate(example) {
+                return Err(Error::Validation(format!(
+                    "schema {} example {i} failed at {}: {error}",
+                    document["$id"],
+                    error.instance_path()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+type Documents = BTreeMap<&'static str, Arc<Value>>;
+
+struct Corpus {
+    documents: Documents,
+    registry: jsonschema::Registry<'static>,
+}
+
+/// Give the maintained resolver every resource. Relative references and nested
+/// scopes cannot be discovered by matching raw reference text against IDs.
+pub(super) fn validate_publication(documents: &Documents) -> Result<jsonschema::Registry<'static>> {
+    let registry = jsonschema::Registry::new()
+        .draft(jsonschema::Draft::Draft202012)
+        .retriever(Offline)
+        .retrieve_known_draft_meta_schemas(false)
+        .extend(documents.iter().map(|(&id, doc)| (id, Arc::clone(doc))))
+        .and_then(jsonschema::RegistryBuilder::prepare)
+        .map_err(|error| Error::Internal(format!("register schema resources: {error}")))?;
+    for document in documents.values() {
+        let validator = compile(document, &registry)?;
+        check_examples(document, &validator)?;
+    }
+    Ok(registry)
+}
+
 struct CachedArtifactEntry {
     artifact: &'static SchemaArtifact,
-    document: OnceLock<Result<Value>>,
-    resource: OnceLock<Result<jsonschema::Resource>>,
     validator: OnceLock<Result<jsonschema::Validator>>,
 }
 
-/// Lazy per-`$id` cache of rendered schemas, compiled `$ref` resources, and
-/// trimmed JSON Schema validators.
-///
-/// Each registered [`SchemaArtifact`] owns independent `OnceLock` slots so
-/// callers only render and compile schemas they actually inspect or reach via
-/// `$ref`. Both `Value` and `jsonschema::Validator` are `Send + Sync`, so a
-/// `&'static ValidatorCache` can be shared safely across threads without locks.
-/// Failed renders and compilations are cached as `Err` and replayed verbatim on
-/// subsequent calls.
+/// Cache one immutable offline snapshot, including its validation outcome.
+/// Retain compiled validators only for queried roots to bound resident memory.
 pub struct ValidatorCache {
+    corpus: OnceLock<Result<Corpus>>,
+    metadata: Result<()>,
     entries: BTreeMap<&'static str, CachedArtifactEntry>,
 }
 
@@ -167,17 +95,32 @@ impl ValidatorCache {
     #[must_use]
     pub fn new(artifacts: impl IntoIterator<Item = &'static SchemaArtifact>) -> Self {
         let mut entries = BTreeMap::new();
+        let mut paths = BTreeSet::new();
+        let mut metadata = Ok(());
         for artifact in artifacts {
+            metadata = artifact.validate_metadata();
+            if metadata.is_err() {
+                break;
+            }
+            if !paths.insert(artifact.relative_path) || entries.contains_key(artifact.id) {
+                metadata = Err(Error::Validation(format!(
+                    "duplicate schema identity: {}",
+                    artifact.id
+                )));
+                break;
+            }
             entries
                 .entry(artifact.id)
                 .or_insert_with(|| CachedArtifactEntry {
                     artifact,
-                    document: OnceLock::new(),
-                    resource: OnceLock::new(),
                     validator: OnceLock::new(),
                 });
         }
-        Self { entries }
+        Self {
+            entries,
+            metadata,
+            corpus: OnceLock::new(),
+        }
     }
 
     /// Return the cached rendered schema document for `id`, rendering it on
@@ -193,62 +136,46 @@ impl ValidatorCache {
     ///
     /// Returns [`Error::Internal`] if rendering the registered artifact fails.
     pub fn document(&self, id: &str) -> Result<Option<&Value>> {
-        let Some(entry) = self.entries.get(id) else {
-            return Ok(None);
-        };
-        entry
-            .document
-            .get_or_init(|| entry.artifact.generate())
+        self.corpus()
+            .map(|corpus| corpus.documents.get(id).map(Arc::as_ref))
+    }
+
+    fn corpus(&self) -> Result<&Corpus> {
+        self.metadata.clone()?;
+        self.corpus
+            .get_or_init(|| {
+                // Work only on local documents until the entire snapshot passes.
+                // Initializers never call back into a partially populated cache.
+                let documents = self
+                    .entries
+                    .iter()
+                    .map(|(&id, entry)| Ok((id, Arc::new(entry.artifact.capture()?))))
+                    .collect::<Result<BTreeMap<_, _>>>()?;
+                let registry = validate_publication(&documents)?;
+                Ok(Corpus {
+                    documents,
+                    registry,
+                })
+            })
             .as_ref()
-            .map(Some)
             .map_err(Clone::clone)
     }
 
-    /// Return the cached `jsonschema::Resource` for `id`, compiling it on first
-    /// request.
-    ///
-    /// Returns `Ok(None)` when `id` is not registered in this cache.
+    /// Compile a canonical document in the context of the full offline corpus.
     ///
     /// # Arguments
     ///
-    /// * `id` - Canonical `$id` URI of the schema resource to look up.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Internal`] if the document cannot be rendered.
-    pub fn resource(&self, id: &str) -> Result<Option<jsonschema::Resource>> {
-        let Some(entry) = self.entries.get(id) else {
-            return Ok(None);
-        };
-        entry
-            .resource
-            .get_or_init(|| {
-                let doc = self
-                    .document(id)?
-                    .ok_or_else(|| Error::Internal(format!("{id} missing from validator cache")))?;
-                Ok(jsonschema::Resource::from_contents(doc.clone()))
-            })
-            .clone()
-            .map(Some)
-    }
-
-    /// Compile an arbitrary schema document against only the cached external
-    /// resources transitively reachable from its `$ref` targets.
-    ///
-    /// # Arguments
-    ///
-    /// * `schema` - JSON Schema document (for example a root schema or an
-    ///   extracted union branch) to compile with format validation enabled.
+    /// * `schema` - Complete root document to compile with format validation enabled.
     ///
     /// # Errors
     ///
     /// Returns [`Error::Internal`] if compiling `schema` or any reachable
     /// external resource fails.
     pub fn build_validator(&self, schema: &Value) -> Result<jsonschema::Validator> {
-        build_trimmed_validator(schema, |id| self.document(id), |id| self.resource(id))
+        compile(schema, &self.corpus()?.registry)
     }
 
-    /// Return the cached trimmed validator for `id`, compiling it on first
+    /// Return the cached validator for `id`, compiling it on first
     /// request.
     ///
     /// Returns `Ok(None)` when `id` is not registered in this cache.
@@ -262,6 +189,7 @@ impl ValidatorCache {
     /// Returns [`Error::Internal`] if rendering or compiling the schema or any
     /// transitively reachable `$ref` target fails.
     pub fn validator(&self, id: &str) -> Result<Option<&jsonschema::Validator>> {
+        self.metadata.clone()?;
         let Some(entry) = self.entries.get(id) else {
             return Ok(None);
         };
@@ -278,192 +206,99 @@ impl ValidatorCache {
             .map_err(Clone::clone)
     }
 
-    /// Expand validation failures from an already-compiled validator using this
-    /// cache for external `$ref` lookups and union-branch compilation.
+    /// Validate against the registered canonical root and retain bounded diagnostics.
     ///
     /// # Arguments
     ///
-    /// * `validator` - Compiled validator for `schema`.
-    /// * `schema` - Root JSON Schema document matching `validator`.
-    /// * `payload` - JSON value being validated.
-    #[must_use]
-    pub fn collect_failures(
-        &self,
-        validator: &jsonschema::Validator,
-        schema: &Value,
-        payload: &Value,
-    ) -> Vec<Failure> {
-        if validator.is_valid(payload) {
-            return Vec::new();
-        }
-        collect_failures(
-            validator,
-            schema,
-            payload,
-            &|id| self.document(id).ok().flatten().cloned(),
-            &|branch| self.build_validator(branch),
-        )
-    }
-
-    /// Validate `payload` against `artifact`, reusing the cached document and
-    /// trimmed validator when `artifact.id` is registered.
-    ///
-    /// # Arguments
-    ///
-    /// * `artifact` - Schema artifact describing the contract to enforce.
-    /// * `payload` - Parsed JSON value to validate against `artifact`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Internal`] if rendering or compiling `artifact` or any
-    /// reachable `$ref` target fails.
+    /// * `artifact` - Published root selected by exact identity.
+    /// * `payload` - Parsed instance to check under default resource limits.
     pub fn validate_artifact(
         &self,
         artifact: &SchemaArtifact,
         payload: &Value,
-    ) -> Result<Vec<Failure>> {
-        if let Some(validator) = self.validator(artifact.id)? {
-            if validator.is_valid(payload) {
-                return Ok(Vec::new());
-            }
-            let schema = self.document(artifact.id)?.ok_or_else(|| {
-                Error::Internal(format!("{} missing from validator cache", artifact.id))
-            })?;
-            return Ok(self.collect_failures(validator, schema, payload));
-        }
-
-        let schema = artifact.generate()?;
-        let validator = self.build_validator(&schema)?;
-        if validator.is_valid(payload) {
-            return Ok(Vec::new());
-        }
-        Ok(self.collect_failures(&validator, &schema, payload))
+    ) -> Result<ValidationReport> {
+        self.validate_with_limits(artifact, payload, &LoadLimits::default())
     }
+
+    /// Check the complete payload even when no diagnostic details are retained.
+    ///
+    /// # Arguments
+    ///
+    /// * `artifact` - Registered canonical root, never a compact view.
+    /// * `payload` - Parsed instance, with duplicate keys already rejected at ingress.
+    /// * `limits` - Byte, nesting and retained-detail bounds. Validation work is uncapped.
+    pub fn validate_with_limits(
+        &self,
+        artifact: &SchemaArtifact,
+        payload: &Value,
+        limits: &LoadLimits,
+    ) -> Result<ValidationReport> {
+        crate::contract::check_json_value_limits(payload, limits)
+            .map_err(|e| Error::Validation(e.to_string()))?;
+        let validator = self.validator(artifact.id)?.ok_or_else(|| {
+            Error::Input(crate::InputError::NotFound {
+                id: artifact.id.into(),
+            })
+        })?;
+        Ok(report(validator, payload, limits))
+    }
+}
+
+fn report(
+    validator: &jsonschema::Validator,
+    payload: &Value,
+    limits: &LoadLimits,
+) -> ValidationReport {
+    let mut result = ValidationReport::new(limits);
+    for error in validator.iter_errors(payload) {
+        result.push(
+            Diagnostic::new(
+                "schema/invalid",
+                LoadPhase::Structure,
+                Severity::Error,
+                error.to_string(),
+            )
+            .with_pointer(error.instance_path().to_string()),
+        );
+        if result.truncated() {
+            break;
+        }
+    }
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::cell::Cell;
 
     #[test]
-    fn collect_external_refs_strips_fragments_and_skips_local_and_examples() {
-        let schema = json!({
-            "type": "object",
-            "properties": {
-                "a": { "$ref": "#/$defs/Local" },
-                "b": { "$ref": "https://example.test/one.schema.json#/$defs/Part" },
-                "c": { "$ref": "https://example.test/two.schema.json" }
-            },
-            "examples": [
-                { "$ref": "https://example.test/ignored_in_example.schema.json" }
-            ]
-        });
-        let mut refs = Vec::new();
-        collect_external_refs(&schema, &mut refs);
-        assert_eq!(
-            refs,
-            vec![
-                "https://example.test/one.schema.json",
-                "https://example.test/two.schema.json",
-            ]
-        );
-    }
-
-    #[test]
-    fn reachable_resource_ids_follows_transitive_edges_and_terminates_on_cycles() {
-        let docs: BTreeMap<String, Value> = BTreeMap::from([
+    fn offline_registry_resolves_relative_references_anchors_and_cycles() {
+        let documents = BTreeMap::from([
             (
-                "https://example.test/a.schema.json".to_string(),
-                json!({
+                "https://example.test/a.schema.json",
+                Arc::new(json!({
                     "$id": "https://example.test/a.schema.json",
-                    "properties": { "b": { "$ref": "https://example.test/b.schema.json" } }
-                }),
+                    "type": "object",
+                    "properties": {"date": {"$ref":"parts/b.schema.json#date"}}
+                })),
             ),
             (
-                "https://example.test/b.schema.json".to_string(),
-                json!({
-                    "$id": "https://example.test/b.schema.json",
-                    "properties": { "a": { "$ref": "https://example.test/a.schema.json" } }
-                }),
-            ),
-            (
-                "https://example.test/unrelated.schema.json".to_string(),
-                json!({ "$id": "https://example.test/unrelated.schema.json", "type": "string" }),
+                "https://example.test/parts/b.schema.json",
+                Arc::new(json!({
+                    "$id": "https://example.test/parts/b.schema.json",
+                    "$defs": {"Date": {"$anchor":"date", "type":"string", "format":"date"}},
+                    "properties": {"origin": {"$ref":"../a.schema.json"}}
+                })),
             ),
         ]);
-        let root = json!({
-            "type": "object",
-            "properties": { "a": { "$ref": "https://example.test/a.schema.json" } }
-        });
-
-        let reachable = reachable_resource_ids(&root, |id| Ok(docs.get(id))).expect("reachable");
-        assert_eq!(
-            reachable,
-            BTreeSet::from([
-                "https://example.test/a.schema.json".to_string(),
-                "https://example.test/b.schema.json".to_string(),
-            ])
-        );
-    }
-
-    #[test]
-    fn build_trimmed_validator_trims_resources_and_enforces_format() {
-        let date_doc = json!({
-            "$id": "https://example.test/date.schema.json",
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "type": "string",
-            "format": "date"
-        });
-        let unused_doc = json!({
-            "$id": "https://example.test/unused.schema.json",
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "type": "string"
-        });
-        let docs: BTreeMap<String, Value> = BTreeMap::from([
-            (
-                "https://example.test/date.schema.json".to_string(),
-                date_doc,
-            ),
-            (
-                "https://example.test/unused.schema.json".to_string(),
-                unused_doc,
-            ),
-        ]);
-        let root = json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "type": "object",
-            "required": ["as_of"],
-            "properties": {
-                "as_of": { "$ref": "https://example.test/date.schema.json" }
-            }
-        });
-
-        let requested = Cell::new(0usize);
-        let validator = build_trimmed_validator(
-            &root,
-            |id| Ok(docs.get(id)),
-            |id| {
-                assert_ne!(
-                    id, "https://example.test/unused.schema.json",
-                    "unreachable resource must not be loaded"
-                );
-                requested.set(requested.get() + 1);
-                let Some(doc) = docs.get(id) else {
-                    return Ok(None);
-                };
-                Ok(Some(jsonschema::Resource::from_contents(doc.clone())))
-            },
-        )
-        .expect("validator");
-
-        assert_eq!(requested.get(), 1);
-        assert!(validator.is_valid(&json!({ "as_of": "2025-01-15" })));
-        assert!(
-            !validator.is_valid(&json!({ "as_of": "01/15/2025" })),
-            "format: date must be asserted"
-        );
+        let registry = validate_publication(&documents).expect("valid offline corpus");
+        let root = &documents["https://example.test/a.schema.json"];
+        let validator = compile(root, &registry).expect("validator");
+        assert!(validator.is_valid(&json!({"date":"2025-01-15"})));
+        assert!(!validator.is_valid(&json!({"date":"01/15/2025"})));
+        let incomplete = BTreeMap::from([("https://example.test/a.schema.json", Arc::clone(root))]);
+        assert!(validate_publication(&incomplete).is_err());
     }
 
     #[test]
@@ -487,24 +322,49 @@ mod tests {
                 .is_none()
         );
 
-        let mut cache = ValidatorCache::new([artifact]);
-        let id = artifact.id;
-        let entry = &cache.entries[id];
-        assert!(entry.validator.get().is_none());
-        entry
-            .document
-            .set(Ok(json!({ "type": "not_a_json_schema_type" })))
-            .expect("empty document slot");
-        let failure = cache.validator(id).expect_err("broken schema must fail");
-        assert!(
-            matches!(&failure, Error::Internal(message) if message.starts_with("compile schema:"))
+        static BAD: SchemaArtifact =
+            crate::schema_artifact!(String, "probe", "bad", Output, "Malformed example.")
+                .with_examples(|| Ok(vec![json!(false)]));
+        let cache = ValidatorCache::new([artifact, &BAD]);
+        let failure = cache
+            .document(artifact.id)
+            .expect_err("unrelated invalid example must fail the corpus");
+        assert!(failure.to_string().contains("bad.schema.json"));
+        assert_eq!(
+            cache.validator(artifact.id).expect_err("replay failure"),
+            failure
         );
-        let stored = entry.validator.get().expect("cached compilation result");
-        assert_eq!(stored.as_ref().unwrap_err(), &failure);
+    }
 
-        // A second compilation would now succeed. Only replay can return the original error.
-        let entry = cache.entries.get_mut(id).expect("registered");
-        *entry.document.get_mut().expect("cached document") = Ok(json!({ "type": "string" }));
-        assert_eq!(cache.validator(id).expect_err("replay failure"), failure);
+    #[test]
+    fn root_scope_and_cap_preserve_invalidity() {
+        let schema = json!({"properties":{"a/b~":{"oneOf":[{"const":"x"},{"const":"x"}]}}});
+        let cache = ValidatorCache::new([]);
+        let validator = cache.build_validator(&schema).unwrap();
+        for value in [json!({"a/b~":"x"}), json!({"a/b~":"y"})] {
+            let full = report(&validator, &value, &LoadLimits::default());
+            assert!(full.has_errors());
+            assert_eq!(
+                full.get_diagnostics()[0].pointer.as_deref(),
+                Some("/a~1b~0")
+            );
+            let zero = report(
+                &validator,
+                &value,
+                &LoadLimits::default().with_max_diagnostics(0),
+            );
+            assert!(zero.has_errors() && zero.truncated());
+            assert!(zero.get_diagnostics().is_empty());
+        }
+        assert!(
+            cache
+                .build_validator(&json!({"$ref":"https://invalid.example/missing"}))
+                .is_err()
+        );
+        assert!(
+            cache
+                .build_validator(&json!({"x-finstack-view":"compact-v1"}))
+                .is_err()
+        );
     }
 }

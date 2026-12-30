@@ -54,6 +54,7 @@ from finstack_quant._wire._common import (
     StepUpCouponSpec as StepUpCouponSpec,
     StubKind as StubKind,
     Tenor as Tenor,
+    TenorUnit as TenorUnit,
 )
 
 from typing import Literal, NotRequired, TypedDict
@@ -763,6 +764,7 @@ SculptedDebtResult: TypeAlias = _host_SculptedDebtResult | SculptedDebtResultDic
 __all__ = [
     "AccrualConfig",
     "AmortizationSpec",
+    "BusinessDayConvention",
     "CFKind",
     "CashFlow",
     "CashFlowAccrual",
@@ -773,7 +775,11 @@ __all__ = [
     "CfadsAlignment",
     "CouponLegSpec",
     "CouponType",
+    "Currency",
+    "DateWire",
+    "DayCount",
     "DayCountContextState",
+    "DecimalWire",
     "DefaultModelSpec",
     "ExCouponRule",
     "FeeAccrualBasis",
@@ -783,8 +789,10 @@ __all__ = [
     "FloatingCouponSpec",
     "FloatingLegCompounding",
     "FloatingRateSpec",
+    "Id",
     "LevelPaymentResetPolicy",
     "MarginStepSpec",
+    "Money",
     "Notional",
     "OvernightCoupon",
     "OvernightIndexConstraintApplication",
@@ -811,4 +819,6 @@ __all__ = [
     "StepUpCouponSpec",
     "StubKind",
     "TargetDscrSpec",
+    "Tenor",
+    "TenorUnit",
 ]

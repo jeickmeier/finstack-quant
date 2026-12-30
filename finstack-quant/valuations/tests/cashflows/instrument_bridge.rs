@@ -230,6 +230,15 @@ fn yoy_inflation_swap_exposes_cashflow_provider_bridge() {
         .fixed_rate(rust_decimal::Decimal::try_from(0.02).expect("valid"))
         .frequency(finstack_quant_core::dates::Tenor::annual())
         .inflation_index_id("US-CPI".into())
+        .inflation_series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .discount_curve_id("USD-OIS".into())
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .side(finstack_quant_valuations::instruments::PayReceive::Pay)

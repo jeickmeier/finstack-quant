@@ -180,10 +180,8 @@ pub fn validate_f64_non_negative(value: f64, context: &str) -> crate::Result<()>
 
 /// Validate that a floating-point value is finite and lies in the closed unit interval `[0, 1]`.
 ///
-/// Use this for probabilities, proportions, or recovery rates in models that
-/// permit `R = 1.0` (for example CVA or Merton Monte Carlo). For ISDA/CDS
-/// protection-leg recovery rates where `R = 1.0` is degenerate, use
-/// [`validate_recovery_rate`].
+/// Operations requiring a positive loss given default must additionally
+/// check that the recovery fraction is strictly below one.
 ///
 /// # Arguments
 ///
@@ -267,19 +265,19 @@ pub fn validate_non_blank(value: &str, context: &str) -> crate::Result<()> {
     })
 }
 
-/// Validate non-empty, non-blank, globally unique alias lists.
+/// Validate non-empty, non-blank, exactly unique alias lists within a registry.
 ///
 /// # Arguments
 ///
 /// * `registry` - Human-readable registry name used in validation diagnostics.
 /// * `kind` - Record kind whose aliases are being validated.
 /// * `records` - Alias slices, one per registry record; aliases are compared
-///   after trimming surrounding whitespace.
+///   as supplied, with no surrounding whitespace permitted.
 ///
 /// # Errors
 ///
 /// Returns [`crate::Error::Validation`] when a record has no aliases, an alias
-/// is blank, or the same trimmed alias occurs more than once.
+/// is blank or padded, or the same alias occurs more than once.
 pub fn validate_unique_ids<'a>(
     registry: &str,
     kind: &str,
@@ -295,8 +293,11 @@ pub fn validate_unique_ids<'a>(
             require_with(!trimmed.is_empty(), || {
                 format!("{registry} contains blank {kind} id")
             })?;
-            require_with(seen.insert(trimmed), || {
-                format!("{registry} contains duplicate {kind} id '{trimmed}'")
+            require_with(trimmed == id, || {
+                format!("{registry} contains {kind} id with surrounding whitespace: '{id}'")
+            })?;
+            require_with(seen.insert(id), || {
+                format!("{registry} contains duplicate {kind} id '{id}'")
             })?;
         }
     }
@@ -352,15 +353,19 @@ pub fn validate_date_range_non_strict(
 /// # Arguments
 ///
 /// * `money` - Amount to check.
-/// * `min` - Exclusive lower bound in the amount's own currency units.
+/// * `min` - Exact exclusive lower bound in the amount's own major currency units.
 /// * `context` - Name of the amount used in the error message.
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` when `money.amount() <= min`.
+/// Returns `Error::Validation` when `money.amount_decimal() <= min`.
 #[inline]
-pub fn validate_money_gt(money: crate::money::Money, min: f64, context: &str) -> crate::Result<()> {
-    require_with(money.amount() > min, || {
+pub fn validate_money_gt(
+    money: crate::money::Money,
+    min: rust_decimal::Decimal,
+    context: &str,
+) -> crate::Result<()> {
+    require_with(money.amount_decimal() > min, || {
         format!("Invalid {context}: amount must be > {min}")
     })
 }
@@ -414,34 +419,6 @@ pub fn validate_distinct_currencies(
     })
 }
 
-/// Validate that a recovery rate is a finite value in `[0, 1)`.
-///
-/// `R = 1.0` is rejected because LGD `1 - R = 0` makes a protection-leg
-/// integrand vanish identically, which breaks hazard-curve bootstrapping and
-/// produces meaningless tranche pricing; the ISDA standard convention also
-/// reserves `R < 1`. For models that allow `R = 1.0` (such as CVA or Merton
-/// Monte Carlo), use [`validate_f64_unit_interval`] instead.
-///
-/// # Arguments
-///
-/// * `recovery_rate` - Recovery as a decimal fraction of notional.
-///
-/// # Errors
-///
-/// Returns `Error::Validation` when the rate is non-finite or outside `[0, 1)`.
-#[inline]
-pub fn validate_recovery_rate(recovery_rate: f64) -> crate::Result<()> {
-    require_with(
-        recovery_rate.is_finite() && (0.0..1.0).contains(&recovery_rate),
-        || {
-            format!(
-                "Recovery rate must be a finite value in [0.0, 1.0), got {recovery_rate}. \
-                 R = 1.0 implies zero LGD, which makes protection legs degenerate."
-            )
-        },
-    )
-}
-
 /// Validate that dates are strictly increasing.
 ///
 /// # Arguments
@@ -488,11 +465,26 @@ mod tests {
     }
 
     #[test]
-    fn unique_ids_reject_trimmed_duplicates() {
+    fn registry_aliases_are_exact_and_nonempty() {
+        let distinct = [vec!["A".to_owned(), "a".to_owned()]];
+        validate_unique_ids("test", "identity", distinct.iter().map(Vec::as_slice)).unwrap();
+        for ids in [
+            vec![],
+            vec![" ".to_owned()],
+            vec!["A".to_owned(), "A".to_owned()],
+        ] {
+            assert!(
+                validate_unique_ids("test", "identity", std::iter::once(ids.as_slice())).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn unique_ids_reject_padded_aliases() {
         let records = [vec!["primary".to_string()], vec![" primary ".to_string()]];
         let err = validate_unique_ids("test registry", "record", records.iter().map(Vec::as_slice))
-            .expect_err("trimmed aliases must be unique");
-        assert!(matches!(err, Error::Validation(message) if message.contains("duplicate")));
+            .expect_err("padded aliases must be rejected");
+        assert!(matches!(err, Error::Validation(message) if message.contains("whitespace")));
     }
 
     #[test]
@@ -521,8 +513,8 @@ mod tests {
     #[test]
     fn validate_money_checks_gt_and_currency() {
         let money = crate::money::Money::from((1_i64, crate::currency::Currency::USD));
-        assert!(validate_money_gt(money, 0.0, "test").is_ok());
-        assert!(validate_money_gt(money, 2.0, "test").is_err());
+        assert!(validate_money_gt(money, 0.into(), "test").is_ok());
+        assert!(validate_money_gt(money, 2.into(), "test").is_err());
         assert!(validate_money_currency(money, crate::currency::Currency::USD, "test").is_ok());
         assert!(validate_money_currency(money, crate::currency::Currency::EUR, "test").is_err());
         assert!(
@@ -544,10 +536,11 @@ mod tests {
     }
 
     #[test]
-    fn validate_recovery_rate_rejects_one_and_non_finite() {
-        assert!(validate_recovery_rate(0.4).is_ok());
-        assert!(validate_recovery_rate(1.0).is_err());
-        assert!(validate_recovery_rate(f64::NAN).is_err());
+    fn decimal_money_threshold_does_not_collapse_adjacent_integers() {
+        let money =
+            crate::money::Money::from((9_007_199_254_740_993_i64, crate::currency::Currency::USD));
+        assert!(validate_money_gt(money, 9_007_199_254_740_992_i64.into(), "exact").is_ok());
+        assert!(validate_money_gt(money, 9_007_199_254_740_993_i64.into(), "equal").is_err());
     }
 
     #[test]

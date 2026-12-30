@@ -161,6 +161,8 @@ impl ForwardCurveTarget {
             &prepared_quotes,
             global_config,
             &report,
+            &curve,
+            context,
         )?;
         let curve = curve
             .to_builder_with_id(curve.id().clone())

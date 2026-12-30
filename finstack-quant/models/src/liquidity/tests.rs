@@ -321,7 +321,7 @@ fn trading_history_measures_pair_each_return_with_its_day() -> Result<()> {
     let horizon = days_to_liquidate(45.0, history.avg_daily_volume, 0.5)?;
     assert_eq!(horizon.days(), Some(4.0));
     assert_eq!(days_to_liquidate(1.0, 0.0, 0.5)?.days(), None);
-    assert_eq!(history.to_table()?.row_count, 1);
+    assert_eq!(history.to_table()?.get_row_count(), 1);
 
     assert!(trading_liquidity(&[4.0], &[10.0]).is_err());
     assert!(trading_liquidity(&[4.0, 5.0], &[10.0]).is_err());

@@ -519,7 +519,7 @@ fn crn_replay_matches_independent_references_across_plain_antithetic_and_barrier
                 "{estimate:?} vs {mean}"
             );
             assert!((estimate.stderr - se).abs() < 1e-13, "{estimate:?} vs {se}");
-            assert_eq!(estimate.grid, grid.times());
+            assert_eq!(estimate.grid, grid.get_times());
         };
         let fd_eu = FiniteDiffInputs {
             engine: &engine,

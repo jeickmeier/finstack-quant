@@ -160,7 +160,7 @@
       "alternative": "two_sided",
       "continuity_correction": false,
       "denominator_df": null,
-      "df": 6.76395526432,
+      "df": 6.763955264324778,
       "estimate": -2.8,
       "excluded": 0,
       "group_sizes": [
@@ -168,14 +168,14 @@
         5
       ],
       "interval": [
-        -8.25140125601,
-        2.65140125601
+        -8.251401256013539,
+        2.651401256013539
       ],
       "law": "student_t",
       "method": "welch_t",
-      "p_value": 0.262158101985,
-      "standard_error": 2.28910462845,
-      "statistic": -1.22318567933,
+      "p_value": 0.262158101985294,
+      "standard_error": 2.2891046284519194,
+      "statistic": -1.223185679325453,
       "ties": []
     }
   ],

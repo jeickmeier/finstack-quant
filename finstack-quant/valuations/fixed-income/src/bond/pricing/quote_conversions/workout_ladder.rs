@@ -113,12 +113,14 @@ impl BondWorkoutLadder {
     /// `currency`), `currency` (ISO code), `make_whole` (bool), `yield_rate`
     /// and `i_spread` (nullable float, decimal) and `is_worst` (bool). The
     /// columns remain when there are no rows.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names or row counts are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
         let rows = &self.rows;
-        TableEnvelope {
-            row_count: rows.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "date",
                     TableColumnData::String(rows.iter().map(|r| r.date.to_string()).collect()),
@@ -164,8 +166,8 @@ impl BondWorkoutLadder {
                     TableColumnData::Boolean(rows.iter().map(|r| r.is_worst).collect()),
                 ),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

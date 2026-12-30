@@ -347,15 +347,24 @@ def test_instrument_mapping_preserves_nested_wrappers_and_coerced_key_order() ->
     envelope = _envelope(Bond.example())
     spec = envelope["instrument"]["spec"]
     spec["notional"] = Money(1_000_000, "USD")
-    spec["attributes"] = {"meta": {17: "first", "17": "last"}}
+    spec["attributes"] = {"meta": {17: "first", "18": "last"}}
 
     canonical = json.loads(validate_instrument_json(envelope))
     assert canonical["instrument"]["spec"]["notional"] == {"amount": "1000000", "currency": "USD"}
-    assert canonical["instrument"]["spec"]["attributes"]["meta"] == {"17": "last"}
+    assert canonical["instrument"]["spec"]["attributes"]["meta"] == {"17": "first", "18": "last"}
     _assert_same(
         lambda: Position("P1", Bond.from_json(json.dumps(canonical)), 2.0),
         lambda: Position("P1", envelope, 2.0),
     )
+
+
+def test_instrument_mapping_rejects_duplicate_keys_after_coercion() -> None:
+    envelope = _envelope(Bond.example())
+    envelope["instrument"]["spec"]["attributes"] = {"meta": {17: "first", "17": "last"}}
+    with pytest.raises(ValueError, match='duplicate JSON object key "17"'):
+        validate_instrument_json(envelope)
+    with pytest.raises(ValueError, match='duplicate JSON object key "17"'):
+        Position("P1", envelope, 2.0)
 
 
 def test_literal_instrument_json_still_rejects_duplicate_keys() -> None:

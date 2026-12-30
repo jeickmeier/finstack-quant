@@ -863,8 +863,8 @@
       ]
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DecimalWire": {
@@ -1611,7 +1611,7 @@
                 "amount": "60",
                 "currency": "USD"
               },
-              "recovery_rate": 0.666666666667,
+              "recovery_rate": 0.6666666666666666,
               "shortfall": {
                 "amount": "30",
                 "currency": "USD"
@@ -1717,7 +1717,7 @@
             "cash_shortfall": 30.0,
             "ebitda_boundary": 80.0,
             "ebitda_headroom": -1.0,
-            "leverage": 5.06329113924,
+            "leverage": 5.063291139240507,
             "maturity_gap": 25.0,
             "observation": {
               "cash_available": 5.0,

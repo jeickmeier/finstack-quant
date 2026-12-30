@@ -135,7 +135,7 @@ impl HorizonBreakeven {
             "shift_bp",
             TableColumnData::Float64(vec![self.shift_bp]),
         )];
-        columns.extend(self.result.to_table()?.columns);
+        columns.extend(self.result.to_table()?.into_parts().0);
         TableEnvelope::new(columns, Default::default())
     }
 }

@@ -230,7 +230,7 @@ fn financial_model_missing_version_is_rejected_by_all_loaders() {
     let ContractError::Report(report) = error else {
         panic!("expected structured report");
     };
-    assert_eq!(report.diagnostics[0].code, "contract/version-missing");
+    assert_eq!(report.get_diagnostics()[0].code, "contract/version-missing");
 }
 
 #[test]
@@ -274,7 +274,10 @@ fn financial_model_strict_loader_rejects_zero_future_malformed_and_invalid_seman
         let ContractError::Report(report) = error else {
             panic!("expected structured report");
         };
-        assert_eq!(report.diagnostics[0].code, "contract/version-unsupported");
+        assert_eq!(
+            report.get_diagnostics()[0].code,
+            "contract/version-unsupported"
+        );
     }
 
     let malformed = FinancialModelSpec::from_slice_strict(b"{", &LoadLimits::default())
@@ -282,7 +285,7 @@ fn financial_model_strict_loader_rejects_zero_future_malformed_and_invalid_seman
     let ContractError::Report(report) = malformed else {
         panic!("expected structured report");
     };
-    assert_eq!(report.diagnostics[0].code, "contract/parse-error");
+    assert_eq!(report.get_diagnostics()[0].code, "contract/parse-error");
 
     let mut empty_periods = base;
     empty_periods

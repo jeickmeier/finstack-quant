@@ -290,13 +290,13 @@
     "credit_indices": [
       {
         "base_correlation_curve_id": "CDX-NA-IG-46_CORR",
+        "composition": {
+          "mode": "homogeneous",
+          "num_constituents": 125,
+          "recovery_rate": 0.4
+        },
         "id": "CDX-NA-IG-46",
-        "index_credit_curve_id": "CDX-NA-IG-46",
-        "issuer_credit_curve_ids": null,
-        "issuer_recovery_rates": null,
-        "issuer_weights": null,
-        "num_constituents": 125,
-        "recovery_rate": 0.4
+        "index_credit_curve_id": "CDX-NA-IG-46"
       }
     ],
     "curves": [
@@ -306,6 +306,7 @@
         "day_count": "act_360",
         "fx_policy": null,
         "hazard_calibration": {
+          "execution": "benchmark",
           "calibration_config": {
             "compute_diagnostics": false,
             "discount_curve": {
@@ -682,6 +683,7 @@
           ]
         ],
         "rate_calibration": {
+          "execution": "benchmark",
           "currency": "USD",
           "curve_day_count": "act_365f",
           "method": "bootstrap",

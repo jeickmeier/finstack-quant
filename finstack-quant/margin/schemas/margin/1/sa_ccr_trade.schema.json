@@ -1,5 +1,10 @@
 {
   "$defs": {
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
     "SaCcrAssetClass": {
       "description": "SA-CCR asset class for add-on computation.\n\nEach derivative trade is assigned to exactly one asset class.\nThe add-on formula and supervisory parameters differ by class.",
       "oneOf": [
@@ -154,7 +159,7 @@
       "type": "number"
     },
     "end_date": {
-      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "$ref": "#/$defs/DateWire",
       "description": "Underlying end date used for supervisory duration; linear trade maturity."
     },
     "hedging_set": {
@@ -178,7 +183,7 @@
     "option_maturity_date": {
       "anyOf": [
         {
-          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
+          "$ref": "#/$defs/DateWire"
         },
         {
           "type": "null"
@@ -198,7 +203,7 @@
       "description": "Option exercise type if applicable."
     },
     "start_date": {
-      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "$ref": "#/$defs/DateWire",
       "description": "Underlying start date used for IR/credit supervisory duration."
     },
     "supervisory_category": {

@@ -13,7 +13,7 @@ import { domainSchema } from '../domainSchema.js';
  * const file = "credit_allocation.schema.json";
  * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
  * if (schema.get(file).title !== "CreditAllocation") throw new Error("Wrong document");
- * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
+ * if (!schema.validate(file, {}).has_errors) throw new Error("Missing required fields accepted");
  * ```
  */
 export const schema = domainSchema('portfolio');

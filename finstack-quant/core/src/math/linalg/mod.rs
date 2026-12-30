@@ -11,10 +11,10 @@
 //!   [`cholesky_solve`]. The two triangular solves it is made of are
 //!   [`solve_lower_triangular`] and [`solve_lower_triangular_transpose`], and
 //!   [`cholesky_solve_many`] solves for several right-hand sides at once.
-//! - **Pivoted Cholesky for correlation matrices**: Numerically robust factorization via
-//!   [`cholesky_correlation`] using relative-tolerance diagonal pivoting. Handles
+//! - **Pivoted Cholesky for PSD matrices**: Numerically robust factorization via
+//!   [`cholesky_psd`] using relative-tolerance diagonal pivoting. Handles
 //!   near-singular and positive-semidefinite correlation matrices safely. The permutation
-//!   is internalized; the returned [`CorrelationFactor`] applies shocks in original
+//!   is internalized; the returned [`PsdFactor`] applies shocks in original
 //!   variable order.
 //! - **Pivoted Cholesky for solvers**: The same elimination via [`cholesky_pivoted`], which
 //!   returns the factor in elimination order with the order, the rank and every pivot, for a
@@ -24,7 +24,7 @@
 //!   positive semidefiniteness with [`validate_correlation_matrix`]. Use
 //!   [`factor_correlation_matrix`] to obtain the validated shock factor.
 //! - **Nearest correlation repair**: Higham (2002) alternating projections via
-//!   [`nearest_correlation()`] for matrices with small PSD / unit-diagonal defects
+//!   [`nearest_correlation()`] for finite square matrices under an explicit displacement cap
 //! - **Ledoit-Wolf shrinkage**: Well-conditioned covariance estimation via [`ledoit_wolf_shrinkage`]
 //!   (Ledoit & Wolf 2004, identity-scaled target, analytic optimal intensity)
 //!
@@ -42,7 +42,7 @@
 //!
 //! // 2x2 correlation matrix: [[1.0, 0.5], [0.5, 1.0]]
 //! let corr = vec![1.0, 0.5, 0.5, 1.0];
-//! let factor = factor_correlation_matrix(&corr, 2).expect("valid correlation matrix");
+//! let factor = factor_correlation_matrix(&corr, 2, 1e-10).expect("valid correlation matrix");
 //!
 //! // Transform independent standard normals to correlated
 //! let z = vec![1.0, 0.0]; // Independent N(0,1) shocks
@@ -87,9 +87,9 @@ pub use cholesky::{
 use errors::square_len;
 pub use errors::{CholeskyError, CorrelationError};
 pub use factor::{
-    CorrelationFactor, PivotedCholesky, cholesky_correlation, cholesky_pivoted,
-    covariance_from_correlation, covariance_pair_correlation, covariance_to_correlation,
-    normalized_covariance, pearson_correlation_matrix, validate_covariance_matrix,
+    PivotedCholesky, PsdFactor, cholesky_pivoted, cholesky_psd, covariance_from_correlation,
+    covariance_pair_correlation, covariance_to_correlation, normalized_covariance,
+    pearson_correlation_matrix, validate_covariance_matrix,
 };
 pub use nearest_correlation::{NearestCorrelationOpts, nearest_correlation};
 pub use quad::{

@@ -1,9 +1,14 @@
 {
   "$defs": {
     "Basis": {
-      "const": "natural_cubic",
       "description": "Basis of a spline term.",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "natural_cubic",
+          "description": "Natural cubic spline in its knot-value (cardinal) form: linear\nbeyond the boundary knots, coefficients equal to the knot values.",
+          "type": "string"
+        }
+      ]
     },
     "Cohort": {
       "description": "How rows are grouped into cohorts.\n\nResults, diagnostics and published rows follow the declared order in\nevery mode.",
@@ -430,9 +435,14 @@
       ]
     },
     "ModelSpecSchema": {
-      "const": "finstack_quant.curve_fit_spec/1",
       "description": "Exact schema marker of a persisted [`ModelSpec`].",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "finstack_quant.curve_fit_spec/1",
+          "description": "The sole supported model-specification contract.",
+          "type": "string"
+        }
+      ]
     },
     "OrderedLevels": {
       "additionalProperties": false,
@@ -569,26 +579,31 @@
       ]
     },
     "Search": {
-      "additionalProperties": false,
       "description": "Where hyperparameters take their values.",
-      "properties": {
-        "kind": {
-          "const": "fixed",
-          "type": "string"
-        },
-        "values": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Hyperparameter"
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Every hyperparameter is given.",
+          "properties": {
+            "kind": {
+              "const": "fixed",
+              "type": "string"
+            },
+            "values": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Hyperparameter"
+              },
+              "description": "Value of each hyperparameter, by the key penalties name. Every\nkey a penalty names must be present, and no other.",
+              "type": "object"
+            }
           },
-          "description": "Value of each hyperparameter, by the key penalties name. Every\nkey a penalty names must be present, and no other.",
+          "required": [
+            "kind",
+            "values"
+          ],
           "type": "object"
         }
-      },
-      "required": [
-        "kind",
-        "values"
-      ],
-      "type": "object"
+      ]
     },
     "Side": {
       "description": "One side of a comparison.",
@@ -847,9 +862,14 @@
       ]
     },
     "Transform": {
-      "const": "identity",
       "description": "Transform of the response from the published scale to the fitting scale.",
-      "type": "string"
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "The response is fitted as given.",
+          "type": "string"
+        }
+      ]
     },
     "Unseen": {
       "description": "What predicting or serving a categorical level absent from the term's\ntraining rows means: a cohort's rows under scope `per_cohort`, the rows of\nevery fitted cohort under scope `shared`. A constraint that names such a\nlevel is skipped under either policy.",

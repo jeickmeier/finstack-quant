@@ -126,12 +126,11 @@ fn revolving_credit_credit_risk_export_fails_instead_of_returning_false_reconcil
         )
         .expect("the valid mark survives unavailable optional decomposition");
     let trace = priced.explanation.expect("requested trace");
-    assert!(trace.entries.is_empty());
-    assert_eq!(trace.total_entries, None);
+    assert!(trace.get_entries().is_empty());
+    assert_eq!(trace.get_total_entries(), None);
     assert!(
         trace
-            .unavailable_reason
-            .as_deref()
+            .get_unavailable_reason()
             .is_some_and(|reason| reason.contains("model-specific cashflow decomposition"))
     );
 
@@ -431,7 +430,7 @@ const SHOCKED_BOND_PV: f64 = 937_198.274_154_450_9;
 
 #[test]
 fn explained_price_carries_reconciling_trace_and_provenance() {
-    use finstack_quant_core::explain::{ExplainOpts, TraceEntry};
+    use finstack_quant_core::explain::ExplainOpts;
     use finstack_quant_valuations::instruments::PricingOptions;
     use finstack_quant_valuations::metrics::MetricId;
 
@@ -504,32 +503,35 @@ fn explained_price_carries_reconciling_trace_and_provenance() {
             &[],
             PricingOptions::default().with_explain(ExplainOpts {
                 enabled: true,
-                max_entries: Some(0),
+                max_entries: 0,
             }),
         )
         .expect("price with capped decomposition");
     let capped = capped.explanation.expect("capped trace");
-    assert!(capped.entries.is_empty());
+    assert!(capped.get_entries().is_empty());
     assert!(capped.is_truncated());
-    assert_eq!(capped.total_entries, Some(BOND_PVS.len()));
-    assert!(capped.unavailable_reason.is_none());
+    assert_eq!(
+        capped.get_total_entries(),
+        Some(u32::try_from(BOND_PVS.len()).unwrap())
+    );
+    assert!(capped.get_unavailable_reason().is_none());
 
     let trace = explained.explanation.expect("trace");
-    assert_eq!(trace.trace_type, "pricing");
-    assert_eq!(trace.entries.len(), BOND_PVS.len());
-    assert_eq!(trace.total_entries, Some(BOND_PVS.len()));
-    assert!(trace.unavailable_reason.is_none());
-    for (entry, (expected_date, _, expected_pv)) in trace.entries.iter().zip(BOND_PVS) {
-        let TraceEntry::CashflowPV {
-            date,
-            pv_amount,
-            curve_id,
-            survival_probability,
-            ..
-        } = entry
-        else {
-            panic!("unexpected entry {entry:?}");
-        };
+    assert_eq!(trace.get_trace_type(), "pricing");
+    assert_eq!(trace.get_entries().len(), BOND_PVS.len());
+    assert_eq!(
+        trace.get_total_entries(),
+        Some(u32::try_from(BOND_PVS.len()).unwrap())
+    );
+    assert!(trace.get_unavailable_reason().is_none());
+    for (entry, (expected_date, _, expected_pv)) in trace.get_entries().iter().zip(BOND_PVS) {
+        let row = entry.get_cashflow().expect("pricing projection");
+        let (date, pv_amount, curve_id, survival_probability) = (
+            &row.date,
+            &row.pv_amount,
+            &row.curve_id,
+            row.survival_probability,
+        );
         assert_eq!(curve_id, "USD-OIS");
         assert!(survival_probability.is_none());
         assert_eq!(*date, expected_date);
@@ -585,12 +587,12 @@ fn trace_names_the_reason_when_no_decomposition_exists() {
                 .with_model(ModelKey::Tree)
                 .with_explain(ExplainOpts {
                     enabled: true,
-                    max_entries: Some(0),
+                    max_entries: 0,
                 }),
         )
         .expect("tree price");
     let trace = priced.explanation.expect("explain attaches a trace");
-    assert!(trace.entries.is_empty());
+    assert!(trace.get_entries().is_empty());
     let wire = serde_json::to_value(trace).expect("trace");
     assert!(
         wire["unavailable_reason"]
@@ -771,7 +773,7 @@ fn rejects_unsupported_model_for_equity_option_style_instrument() {
 
 #[test]
 fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
-    use finstack_quant_core::explain::{ExplainOpts, TraceEntry};
+    use finstack_quant_core::explain::ExplainOpts;
     use finstack_quant_core::math::Compounding;
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
     use finstack_quant_valuations::instruments::PricingOptions;
@@ -855,15 +857,15 @@ fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
         let mut intervals = envelope.recovery.iter();
         let mut saw_coupon = false;
         let mut saw_redemption = false;
-        for entry in &trace.entries {
-            match entry {
-                TraceEntry::CashflowPV {
-                    date,
-                    cashflow_amount,
-                    pv_amount,
-                    survival_probability,
-                    ..
-                } => {
+        for entry in trace.get_entries() {
+            match (entry.get_cashflow(), entry.get_step()) {
+                (Some(row), _) => {
+                    let (date, cashflow_amount, pv_amount, survival_probability) = (
+                        &row.date,
+                        &row.cashflow_amount,
+                        &row.pv_amount,
+                        row.survival_probability,
+                    );
                     if *date == issue {
                         assert_eq!(*pv_amount, 0.0);
                         assert!(survival_probability.is_none());
@@ -882,17 +884,13 @@ fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
                         saw_redemption = true;
                     }
                 }
-                TraceEntry::ComputationStep {
-                    name,
-                    metadata: Some(metadata),
-                    ..
-                } if name == "default_recovery_pv" => {
+                (_, Some(("default_recovery_pv", _, Some(metadata)))) => {
                     let recovery = intervals.next().expect("default interval");
                     let reported = metadata["pv_amount"].as_f64().expect("reporting PV");
                     assert!((reported - recovery.pv).abs() < 1e-7);
                     assert!((reported - recovery.native_pv.amount()).abs() < 1e-7);
                 }
-                other @ TraceEntry::ComputationStep { .. } => {
+                other => {
                     panic!("unexpected hazard trace entry {other:?}")
                 }
             }

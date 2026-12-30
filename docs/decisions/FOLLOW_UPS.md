@@ -295,11 +295,10 @@ resolve the stated scope question explicitly.
   Act/365F and equity/FX/commodity defaults as often Act/365F. Inventory and
   verify those defaults at their actual selection paths; these observations
   do not approve a universal option clock or settle the methodology drafts.
-  Implement the [accepted complete ADR 0045 package](financial/conventions/0045-financial-clocks-and-date-boundaries.md#accepted-amendment-volatility-clocks-and-fixing-eligibility):
-  one reusable `VolatilityClock` (reference date, DayCount and
-  existing context state), preserved on volatility artifacts/derived outputs;
-  complete active source mapping for dated use, with missing/conflicting source
-  declarations rejected and no universal fallback. Model clocks remain distinct;
+  Verify that the [volatility clock](../../finstack-quant/core/src/dates/volatility_clock.rs)
+  survives derived outputs and that dated operations reject missing or conflicting
+  source clocks under the [ADR 0045 amendment](financial/conventions/0045-financial-clocks-and-date-boundaries.md#accepted-amendment-volatility-clocks-and-fixing-eligibility).
+  Model clocks remain distinct. Check that
   supported variance conversions preserve the same physical interval. Different
   calibration origins require an explicitly owned aging/recalibration/model
   contract rather than a relabelled grid.
@@ -317,11 +316,9 @@ resolve the stated scope question explicitly.
   missing eligible published observations to error, and permit projection of
   unpublished values only under that operation's contract. Preserve snapshot/
   revision provenance without inventing a universal timestamp/cutoff framework.
-  Reconcile actual operation policies: the [cashflow helper](../../finstack-quant/cashflows/src/builder/rate_helpers.rs)
-  uses an available same-day observation, while
-  [term cap/floor projection](../../finstack-quant/valuations/rates/src/cap_floor/pricing/projection.rs)
-  assumes start-of-day and projects it. Required historical fixings must fail
-  when missing; acceptance does not choose a universal same-day policy.
+  [Term cap/floor projection](../../finstack-quant/valuations/rates/src/cap_floor/pricing/projection.rs)
+  uses the shared [publication check](../../finstack-quant/cashflows/src/builder/rate_helpers.rs).
+  Verify cutoff and publication inputs at the other fixing consumers.
   Strengthen evidence for model-clock independence: the existing autocallable
   `test_vol_clock_independent_of_curve_day_count` uses a bounded comparison,
   not a general proof, and does not supply cliquet coverage. Preserve
@@ -386,21 +383,18 @@ resolve the stated scope question explicitly.
 - **Explicit error classification and adapter coverage:** under accepted
   [ADR 0049](standards/0049-explicit-public-error-matching.md), enumerate
   project-owned error variants wherever code assigns categories, structured
-  codes, required diagnostics, conversions or specialized handling. Replace
-  the [core classifier's](../../finstack-quant/core/src/error/mod.rs)
-  catch-all validation branch, including its implicit treatment of remaining
-  `InputError` variants, with explicit named groups. Reconcile the
+  codes, required diagnostics, conversions or specialized handling. The
+  [core classifier](../../finstack-quant/core/src/error/types.rs) enumerates
+  input variants and delegates metric failures to their causes. Reconcile the
   [scenario conversion](../../finstack-quant/scenarios/src/error.rs), whose
   `other` branch silently maps new variants to validation despite the adjacent
   exhaustive `kind()` method. Apply the same review to
   [portfolio `code()`](../../finstack-quant/portfolio/src/error.rs), which
   defaults remaining variants to no structured code.
-  Establish the canonical Rust-owned classification/diagnostic contract for
-  [ContractError](../../finstack-quant/core/src/contract/diagnostics.rs), which
-  currently lacks owner-side kind/code methods. Reconcile its
-  [Python](../../finstack-quant-py/src/errors.rs) generic contract-validation
-  fallback and [WASM](../../finstack-quant-wasm/src/utils/mod.rs) validation/no-code
-  defaults; required cross-crate wildcards do not authorize loss of meaning.
+  [ContractError](../../finstack-quant/core/src/contract/diagnostics.rs)
+  supplies the shared category and code used by the
+  [Python](../../finstack-quant-py/src/errors.rs) and
+  [WASM](../../finstack-quant-wasm/src/utils/error.rs) adapters.
   Preserve ordinary propagation and canonical delegation without duplicating
   enum tables in every adapter. Verify independently specialized handling and
   required host fields separately. Document narrow third-party unknown-error
@@ -483,19 +477,9 @@ resolve the stated scope question explicitly.
   case-attributable metadata, inherited suite/header/README values, explicit
   case overrides and reasons for genuinely inapplicable fields. Preserve
   methodology, inputs, output units and tolerance rationale, including when
-  fixtures are shared between hosts. The
-  [core golden guide](../../goldens/data/core/README.md) now
-  ties `certified` promotion and skips to ADR 0014's independent evidence and
-  authorization requirements, and records that an independent recomputation
-  from the cited formulas reproduced all four realized-variance values. Still
-  open: the [realized-variance fixture](../../goldens/data/core/realized_variance.json)
-  still names the implementation as its generator and carries approximate
-  hand-calculation notes, so store the derivation per case; this review
-  establishes no numerical defect.
-  The [metadata test](../../goldens/rust/tests/core/variance.rs)
-  checks nonempty labels and `certified` status, not independent derivation,
-  tolerance rationale or review. Shared host runs do not create additional
-  independent references. Preserve protected expectations and tolerances.
+  fixtures are shared between hosts. The [core variance cases](../../goldens/data/core/realized_variance.json)
+  identify their [independent Decimal derivation](../../goldens/generators/academic/realized_variance_reference.py).
+  Preserve protected expectations and tolerances when reviewing other suites.
 
 <a id="methodology-pins"></a>
 
@@ -648,133 +632,10 @@ all 15 [analytics records](financial/analytics/README.md#accepted-scopes-in-deta
 are accepted as of 2026-11-07 and implemented on 2026-11-08, with
 [scoped implementation evidence](financial/analytics/README.md#implementation-evidence)
 recorded separately from methodology acceptance.
-[Core-market record01](financial/core-market/discount-evaluation.md#accepted-decision-explicit-discount-sources-and-checked-rate-extraction),
-[record02](financial/core-market/forward-projection.md#accepted-decision-explicit-index-projection-factors-and-contractual-rates),
-[record03](financial/core-market/rate-shocks.md#accepted-decision-explicit-zero-rate-shocks-and-dated-conditioning),
-[record04](financial/core-market/hazard-survival.md#accepted-decision-explicit-intensity-sources-and-local-probability-evaluation),
-[record05](financial/core-market/hazard-quotes-and-risk.md#accepted-decision-explicit-cds-observations-hazard-risk-and-recovery),
-[record06](financial/core-market/calibration-provenance.md#accepted-decision-lossless-construction-records-and-request-time-replay-qualification),
-[record07](financial/core-market/parametric-discount.md#accepted-decision-validated-nsnss-sources-and-analytic-factor-queries),
-[record08](financial/core-market/price-curves.md#accepted-decision-explicit-level-pillars-and-parameter-shocks),
-[record09](financial/core-market/basis-spreads.md#accepted-decision-source-derived-dated-zero-rate-differences),
-[record10](financial/core-market/inflation-projection.md#accepted-decision-explicit-cpi-levels-and-anchored-annual-parameter-shocks),
-[record11](financial/core-market/inflation-observations.md#accepted-decision-exact-monthly-fixing-snapshots-and-explicit-availability),
-[record12](financial/core-market/scalar-series-and-fixings.md#accepted-decision-validated-values-literal-sampling-and-qualified-exact-fixings),
-[record13](financial/core-market/dividend-events.md#accepted-decision-identified-cash-per-share-events-with-explicit-dates),
-[record14](financial/core-market/volatility-grids-and-shocks.md#accepted-decision-explicit-annual-volatility-sources-and-exact-grid-shocks),
-[record15](financial/core-market/fx-delta-quotes.md#accepted-decision-one-explicit-fx-quote-profile-and-qualified-forward-inputs),
-[record16](financial/core-market/sabr-cube-data.md#accepted-decision-canonical-sabr-sources-and-explicit-evaluated-quote-meaning),
-[record17](financial/core-market/forward-variance.md#accepted-decision-nonnegative-variance-sources-and-explicit-model-time-semantics),
-[record18](financial/core-market/base-correlation.md#accepted-decision-exact-base-correlation-sources-and-unclipped-native-shocks),
-[record19](financial/core-market/credit-index-composition.md#accepted-decision-explicit-credit-pool-composition-and-exact-issuer-contracts),
-[record20](financial/core-market/context-lifecycle.md#accepted-decision-typed-targets-and-atomic-context-lifecycle),
-[record21](financial/core-market/hierarchy-selection.md#accepted-decision-typed-selection-and-explicit-ordered-overlap),
-and [record22](financial/core-market/market-change-measurement.md#accepted-decision-explicit-comparable-quantities-and-ordered-measurement-rows)
-have complete scoped acceptance as of 2026-11-08, with runtime/caller/host
-reconciliation and independent qualification pending. **All 22 detailed
-core-market records are accepted**, completing this area's methodology review.
-Detailed reconciliation work stays in the financial register.
-All 20 [core-conventions records 001–020](financial/core-conventions/README.md)
-are also accepted within their complete stated scopes, completing that area's
-methodology review; runtime reconciliation and independent qualification remain open,
-except that record 018 is fully reconciled, record 020's runtime reconciliation
-landed on 2026-11-08 (its consumer qualification remains open) and record 003's
-runtime reconciliation landed on 2026-11-09 (independent qualification remains open).
-[Core-numerics record 01](financial/core-numerics/compounding.md#accepted-decision-explicit-compounding-conversion-and-periodic-spreads)
-is accepted within its complete stated scope as of 2026-11-07; runtime/caller/host
-reconciliation and independent qualification remain open.
-[Record 02](financial/core-numerics/value-interpolation.md#accepted-decision-validated-scalar-interpolation-and-boundary-semantics)
-is also accepted within its complete stated scope as of 2026-11-07, with
-runtime/host/consumer reconciliation and qualification pending.
-[Record 03](financial/core-numerics/forward-interpolation.md#accepted-decision-natural-log-discount-and-hagan-west-interpolation)
-is also accepted within its complete scope as of 2026-11-07, with runtime/host/
-consumer reconciliation and qualification pending.
-[Record 04](financial/core-numerics/quadrature.md#accepted-decision-checked-quadrature-budgets-and-measures)
-is accepted within its complete scope as of 2026-11-07, with runtime/caller/table
-reconciliation and independent qualification pending.
-[Record 05](financial/core-numerics/brent-root.md#accepted-decision-checked-brent-solving-and-bounded-search)
-has complete scoped acceptance as of 2026-11-07, with runtime/caller
-reconciliation and independent qualification pending. [Record 06](financial/core-numerics/levenberg-marquardt.md#accepted-decision-checked-damped-least-squares-and-outcomes)
-has complete scoped acceptance as of 2026-11-07, with runtime/caller/host
-reconciliation and independent qualification pending. [Record 07](financial/core-numerics/matrix-factorization.md#accepted-decision-checked-matrix-factors-solves-and-correlation-admission)
-has complete scoped acceptance as of 2026-11-08, with runtime/caller/host
-reconciliation and independent qualification pending. [Record 08](financial/core-numerics/nearest-correlation.md#accepted-decision-explicit-nearest-correlation-projection-and-repair-limits)
-has complete scoped acceptance as of 2026-11-08, with runtime/caller/host
-reconciliation and independent qualification pending. [Record 09](financial/core-numerics/sample-statistics.md#accepted-decision-checked-sums-moments-quantiles-and-mean-uncertainty)
-has complete scoped acceptance as of 2026-11-08, with runtime/caller/host and
-independent numerical/statistical qualification pending. [Record 10](financial/core-numerics/realized-variance.md#accepted-decision-explicit-log-returns-and-realized-variance)
-has complete scoped acceptance as of 2026-11-08, with runtime/caller/host and
-independent numerical/financial qualification pending. [Record 11](financial/core-numerics/covariance-shrinkage.md#accepted-decision-checked-scaled-identity-covariance-shrinkage)
-has complete scoped acceptance as of 2026-11-08 for centered population/scaled-identity
-shrinkage, stable moment/complement, checked result/error and host/credit-owner
-reconciliation, with independent numerical/statistical/financial qualification pending; [Record 12](financial/core-numerics/distribution-functions.md#accepted-decision-checked-special-functions-and-distribution-domains)
-has complete scoped acceptance as of 2026-11-08 for checked scalar/distribution
-domains, normal/log-tail, bounded Student-t beta and host/caller reconciliation,
-with independent numerical/statistical/financial qualification pending;
-[Record 13](financial/core-numerics/binomial-mass.md#accepted-decision-checked-full-binomial-probability-mass)
-has complete scoped acceptance as of 2026-11-08 for strict binomial domains/
-resources, exact-mode/FMA recurrence, normalization, scratch/errors and Rust-only/
-credit-owner boundaries, with runtime and independent qualification pending; [Record 14](financial/core-numerics/beta-gamma-sampling.md#accepted-decision-checked-beta-and-gamma-sampling)
-has complete scoped acceptance as of 2026-11-08 for checked RNG/shapes, stable
-bounded MT/component beta ratios, endpoint/errors and Rust-only/model ownership,
-with runtime and independent qualification pending;
-[Record 15](financial/core-numerics/chi-squared-inversion.md#accepted-decision-checked-chi-squared-log-tail-inversion)
-has complete scoped acceptance as of2026-11-08 for closed endpoints/interior
-domain, bounded log-Gamma/Brent, actual-returned-output tail gate and Rust-only/
-copula ownership, with runtime and independent qualification pending; [Record 16](financial/core-numerics/correlated-bernoulli.md#accepted-decision-strict-correlated-bernoulli-laws)
-has complete scoped acceptance as of2026-11-08 for strict two-event feasibility/
-nullable correlation, stable law/conditional/half-open sampling, canonical hosts
-and financial ownership, with runtime and independent qualification pending; [Record 17](financial/core-numerics/pseudorandom-and-bridge.md#accepted-decision-checked-random-draws-bridge-and-poisson-counts)
-has complete scoped acceptance as of2026-11-08 for explicit PCG/checked normals,
-capped stable bridge, bounded Poisson counts and caller/financial ownership,
-with runtime and independent qualification pending;
-[Record 18](financial/core-numerics/sobol-sequences.md#accepted-decision-finite-period-sobol-points-and-prefix-hash-scrambling)
-has complete scoped acceptance as of 2026-11-08 for fixed directions/order,
-explicit seed mode, honest prefix hash guarantees, checked whole-point state/
-period/buffers, caller reconciliation and estimator ownership, with runtime and
-independent qualification pending.
-[Record 19](financial/core-numerics/fractional-covariance.md#accepted-decision-checked-fractional-increment-covariance)
-has complete scoped acceptance as of 2026-11-08 for typed/unit-normalized fBM,
-validated intervals/grids, stable bounded increment arithmetic/cancellation refusal,
-checked mirrored matrices and caller/schema/financial ownership, with runtime and
-independent qualification pending.
-[Record 20](financial/core-numerics/time-grids.md#accepted-decision-checked-simulation-grids-and-exact-event-knots)
-has complete scoped acceptance as of 2026-11-08 for canonical knots/actual dts,
-strict exact required events, checked lookup/access, bounded geometry/resources,
-honest uniform recognition and removal of generic financial snapping with explicit
-caller/model/host ownership, with runtime and independent qualification pending.
-[Record 21](financial/core-numerics/piecewise-coefficients.md#accepted-decision-checked-piecewise-coefficients-and-exponential-integration)
-has complete scoped acceptance as of 2026-11-08 for right-continuous checked
-coefficients, stable signed-kappa analytic integration without deadbands, scaled
-positive-total range/zero rules and complete model/tree/host error propagation
-with explicit financial ownership, with runtime and independent qualification
-pending.
-[Record 22](financial/core-numerics/expression-evaluation.md#accepted-decision-checked-scalar-expressions-missing-values-and-decimal-quantization)
-has complete scoped acceptance as of 2026-11-08 for bounded eager scalar syntax,
-explicit exact-shape rows, NaN-only missing/invalid-calculation errors, three-valued
-logic, exact binary-input decimal quantization and checked shared helpers with
-explicit caller/statements/host/financial boundaries, with runtime and independent
-qualification pending.
-[Record 23](financial/core-numerics/rounding-and-config.md#accepted-decision-explicit-rounding-config-local-tolerances-and-producer-metadata)
-has complete scoped acceptance as of 2026-11-08 for explicit monetary config/
-snapshots, local tolerance ownership, fixed embedded validation, optional actual
-producer metadata and removal of obsolete global-zero/override/overlay paths,
-with coordinated caller/host/replay qualification pending. [Record 24](financial/core-numerics/numeric-wire-and-canonical.md#accepted-decision-strict-numeric-wire-and-canonical-content-identity)
-has complete scoped acceptance as of 2026-11-08 for strict symmetric count,
-exact monetary/date/sentinel wire boundaries and c2 serialized identity,
-including duplicate/lossy-ingress rejection, explicit UTF-8 ordering/byte profile,
-bounded single-pass hashing and existing host/cache reconciliation. Runtime and
-independent qualification remain pending. [Record 25](financial/core-numerics/contracts-and-diagnostics.md#accepted-decision-bounded-contract-loading-validation-and-diagnostics)
-has complete scoped acceptance as of 2026-11-08 for bounded lossless loading,
-exact monetary/owner validation, independent fatal-report status, nullable/exact
-table values, bounded trace/error diagnostics, ordered execution and fail-closed
-locks. Runtime/caller/host/schema reconciliation and independent qualification
-remain pending. [Record 26](financial/core-numerics/schema-publication.md#accepted-decision-canonical-schemas-compact-views-and-bounded-publication)
-has complete scoped acceptance as of 2026-11-08 for original-graph/offline-corpus
-schemas, exact examples, bounded canonical validation, compact authoring views
-and staged publication. **All 26 core-numerics records are accepted**, completing
-that area's methodology review; none remain Draft or Proposed. Runtime/caller/
-host/schema reconciliation and independent qualification remain pending.
+The [68 accepted core records](financial/README.md#methodology-records)
+contain implementation notes, regression cases and evidence limits.
+No core items remain in the financial register.
+
 [Cashflows record001](financial/cashflows/01-schedule-periods.md#accepted-decision-contractual-periods-calendars-and-day-count-context)
 has complete scoped acceptance as of2026-11-08 for explicit contractual schedule
 choices, original nominal references, ICMA/365L/termination context, coincident
@@ -1114,8 +975,10 @@ The checked leverage hazard and PIK election package was accepted on
 2026-11-11. Runtime, host, market and issuer-policy qualification remain pending.
 [Credit record 05](financial/models-and-valuations-credit/05-hazard-and-toggle.md#accepted-decision-for-checked-leverage-hazard-and-pik-election-models).
 The checked exposure, loss and recovery allocation package and scoped
-core beta-quantile amendment were accepted on 2026-11-12. Runtime,
-host, empirical and regulatory qualification remain pending.
+core beta-quantile amendment were accepted on 2026-11-12. The
+[beta quantile](../../finstack-quant/core/src/math/special_functions/beta.rs)
+is implemented. Verify its use in recovery estimates and retain separate
+host, empirical and regulatory qualification.
 [Credit record 06](financial/models-and-valuations-credit/06-recovery-and-lgd.md#accepted-decision-for-checked-exposure-loss-and-recovery-allocations),
 [core beta-quantile amendment](financial/core-numerics/distribution-functions.md#accepted-amendment-checked-rust-beta-quantile).
 The pool default rate and period copula package was accepted on 2026-11-12.
@@ -1833,10 +1696,10 @@ requiring reproduction, adoption choices and missing validation are distinct.
 
 ### Scoped algorithm reconciliation
 
-- **Core and cashflows:** reconcile monetary conversion/finalization boundaries,
-  curve and surface validation, fixing and overnight period semantics,
-  event ordering, and numerical fallback policies. The source records explain
-  the actual branches; deciding whether they are intended remains separate.
+- **Cashflows:** verify contract rounding, event ordering, index
+  association and publication cutoffs where [cashflows](financial/FOLLOW_UPS.md#cashflows)
+  consume [core conventions](financial/FOLLOW_UPS.md#core-conventions) and
+  [market data](financial/FOLLOW_UPS.md#core-market-data).
 - **Models:** resolve process-parameter usage, tree/PDE exercise boundaries,
   Monte Carlo stepping and regression choices, error-estimation conventions,
   and unsupported combinations. Establish independent convergence and
@@ -2042,10 +1905,9 @@ requiring reproduction, adoption choices and missing validation are distinct.
   separately elected diagnostics under the
   [accepted volatility grid contract](financial/scenarios/09-volatility-surface-shocks.md#accepted-decision-for-exact-scenario-volatility-grid-shocks).
 
-- **Scenario correlation shocks:** reconcile core detachment units and
-  tranche dependencies, exact structured-credit targets, matrix
-  feasibility and active prepayment/default coupling under the
-  [accepted correlation contract](financial/scenarios/10-correlation-shocks.md#accepted-decision-for-checked-scenario-correlation-shocks).
+- **Scenario correlation shocks:** qualify credit-index dependency rebinding,
+  exact structured-credit targets, matrix feasibility and tranche repricing
+  under the [accepted correlation contract](financial/scenarios/10-correlation-shocks.md#accepted-decision-for-checked-scenario-correlation-shocks).
 
 - **Scenario instrument overrides:** reconcile exact selectors, supported
   mark and bond spread routes, frozen composite identity and matching

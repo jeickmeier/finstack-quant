@@ -18,7 +18,7 @@ use std::vec::Vec;
 #[derive(Debug, Clone)]
 pub struct LinearStrategy;
 
-impl LinearStrategy {
+impl super::super::Interpolator {
     /// Interpolate between two finite samples on a closed interval.
     ///
     /// # Arguments
@@ -30,7 +30,7 @@ impl LinearStrategy {
     /// # Errors
     ///
     /// Returns a validation error for invalid endpoints or an out-of-range coordinate.
-    pub fn interpolate_segment(left: (f64, f64), right: (f64, f64), x: f64) -> crate::Result<f64> {
+    pub fn linear_segment(left: (f64, f64), right: (f64, f64), x: f64) -> crate::Result<f64> {
         let (x0, y0) = left;
         let (x1, y1) = right;
         if !x0.is_finite()
@@ -81,7 +81,7 @@ impl LinearStrategy {
         let (x0, x1, x) = (exact(x0)?, exact(x1)?, exact(x)?);
         let value = ((&x1 - &x) * exact(y0)? + (x - &x0) * exact(y1)?) / (x1 - x0);
         value.to_f64().ok_or_else(|| {
-            crate::Error::Validation("linear interpolation exceeds binary64 range".into())
+            crate::Error::Computation("linear interpolation exceeds binary64 range".into())
         })
     }
 }
@@ -124,8 +124,7 @@ impl InterpolationStrategy for LinearStrategy {
                 let x1 = knots[idx + 1];
                 let y0 = values[idx];
                 let y1 = values[idx + 1];
-                let w = safe_unit_coord(x, x0, x1);
-                checked_finite((1.0 - w) * y0 + w * y1, "linear interpolation")
+                super::super::Interpolator::linear_segment((x0, y0), (x1, y1), x)
             }
         }
     }
@@ -237,7 +236,7 @@ impl InterpolationStrategy for LogLinearStrategy {
                     slope,
                     "log-linear left extrapolation",
                 )?;
-                checked_finite(y * slope, "log-linear left derivative")
+                checked_scale(y * slope, slope, "log-linear left derivative")
             }
             BoundaryDecision::ExtendRight => {
                 let last = knots.len() - 1;
@@ -249,7 +248,7 @@ impl InterpolationStrategy for LogLinearStrategy {
                     slope,
                     "log-linear right extrapolation",
                 )?;
-                checked_finite(y * slope, "log-linear right derivative")
+                checked_scale(y * slope, slope, "log-linear right derivative")
             }
             BoundaryDecision::Interior(idx) => {
                 let x0 = knots[idx];
@@ -267,7 +266,7 @@ impl InterpolationStrategy for LogLinearStrategy {
                         "log-linear interpolation",
                     )?
                 };
-                checked_finite(y * slope, "log-linear derivative")
+                checked_scale(y * slope, slope, "log-linear derivative")
             }
         }
     }
@@ -283,7 +282,7 @@ impl LogLinearStrategy {
         } else {
             (0.5 * dl) / (0.5 * x1 - 0.5 * x0)
         };
-        checked_finite(slope, "log-linear segment slope")
+        checked_scale(slope, dl, "log-linear segment slope")
     }
 
     #[inline]

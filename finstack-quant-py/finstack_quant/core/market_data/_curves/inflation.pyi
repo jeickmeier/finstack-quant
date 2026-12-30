@@ -6,6 +6,7 @@ import datetime
 from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
+from finstack_quant._wire.core import InflationSeries
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import DateLike, TimeOrDate
 from finstack_quant.core.table import ArrowTable
@@ -25,6 +26,13 @@ class InflationCurve:
     ...     "US-CPI",
     ...     "2025-01-01",
     ...     [(0.0, 300.0), (1.0, 306.0), (2.0, 312.0)],
+    ...     series={
+    ...         "series_id": "US-CPI-U",
+    ...         "reference_base": "fixture=100",
+    ...         "seasonally_adjusted": False,
+    ...         "currency": "USD",
+    ...         "selection": "first",
+    ...     },
     ...     day_count="act_365f",
     ...     interp="log_linear",
     ...     extrapolation="extend",
@@ -41,8 +49,9 @@ class InflationCurve:
         base_date: DateLike,
         points: Sequence[tuple[DateLike, float]],
         *,
+        series: InflationSeries,
         day_count: DayCount | str,
-        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        interp: Literal["linear", "log_linear", "cubic_hermite"],
         extrapolation: Literal["flat", "extend", "error"],
         calendar_id: str | None = None,
     ) -> InflationCurve:
@@ -57,6 +66,8 @@ class InflationCurve:
         points : Sequence[tuple[DateLike, float]]
             Strictly increasing observation dates with the first observation on the base date.
             Finite positive unlagged CPI levels in index points.
+        series : InflationSeries
+            Publisher identity, index base, seasonal basis, currency and required fixing vintage.
         day_count : DayCount or str
             Calendar-to-year-fraction convention such as act_365f.
         interp : str
@@ -85,6 +96,13 @@ class InflationCurve:
         ...     "CURVE",
         ...     "2025-01-01",
         ...     [("2025-01-01", 300.0), ("2026-01-01", 306.0)],
+        ...     series={
+        ...         "series_id": "US-CPI-U",
+        ...         "reference_base": "fixture=100",
+        ...         "seasonally_adjusted": False,
+        ...         "currency": "USD",
+        ...         "selection": "first",
+        ...     },
         ...     day_count="act_365f",
         ...     interp="log_linear",
         ...     extrapolation="flat",
@@ -100,8 +118,9 @@ class InflationCurve:
         base_date: DateLike,
         knots: Sequence[tuple[float, float]],
         *,
+        series: InflationSeries,
         day_count: Union[DayCount, str],
-        interp: Literal["linear", "log_linear", "monotone_convex", "cubic_hermite", "piecewise_quadratic_forward"],
+        interp: Literal["linear", "log_linear", "cubic_hermite"],
         extrapolation: Literal["flat", "extend", "error"],
         calendar_id: Optional[str] = None,
     ) -> None:
@@ -118,6 +137,8 @@ class InflationCurve:
             Strictly ascending ``(time_years, cpi_level)`` pairs beginning with
             explicit ``(0.0, I0)`` and at least one positive-time pillar.
             Levels must be finite and strictly positive.
+        series : InflationSeries
+            Publisher identity, index base, seasonal basis, currency and required fixing vintage.
         day_count : DayCount | str
             Required source clock, for example ``"act_365f"``.
         interp : str
@@ -144,6 +165,13 @@ class InflationCurve:
         ...     "US-CPI",
         ...     "2025-01-01",
         ...     [(0.0, 300.0), (1.0, 306.0)],
+        ...     series={
+        ...         "series_id": "US-CPI-U",
+        ...         "reference_base": "fixture=100",
+        ...         "seasonally_adjusted": False,
+        ...         "currency": "USD",
+        ...         "selection": "first",
+        ...     },
         ...     day_count="act_365f",
         ...     interp="log_linear",
         ...     extrapolation="error",
@@ -151,6 +179,21 @@ class InflationCurve:
         >>> curve.base_cpi
         300.0
 
+        """
+        ...
+
+    def get_series(self) -> InflationSeries:
+        """Read the exact publication identity and fixing selection.
+
+        Returns
+        -------
+        InflationSeries
+            Publisher series identifier, index scale, seasonal basis, currency and release version.
+
+        Raises
+        ------
+        ValueError
+            If the publication identity cannot be serialized.
         """
         ...
 
@@ -181,6 +224,13 @@ class InflationCurve:
         ...     "US-CPI",
         ...     "2025-01-01",
         ...     [(0.0, 300.0), (1.0, 306.0)],
+        ...     series={
+        ...         "series_id": "US-CPI-U",
+        ...         "reference_base": "fixture=100",
+        ...         "seasonally_adjusted": False,
+        ...         "currency": "USD",
+        ...         "selection": "first",
+        ...     },
         ...     day_count="act_365f",
         ...     interp="log_linear",
         ...     extrapolation="extend",

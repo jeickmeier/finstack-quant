@@ -151,9 +151,9 @@ fn prepared_step_at_is_bit_identical_and_invalidates_on_process_or_grid_change()
         let mut x_dir = [100.0];
         let mut w_dir = [0.0];
 
-        for i in 0..grid.num_steps() {
-            let t = grid.time(i);
-            let dt = grid.dt(i);
+        for i in 0..grid.get_num_steps() {
+            let t = grid.get_time(i).unwrap();
+            let dt = grid.get_dt(i).unwrap();
             let z = [0.25 * (i as f64 - 2.0), 0.03 * (i as f64 + 1.0), -0.4];
             prepared
                 .step_at(
@@ -178,8 +178,8 @@ fn prepared_step_at_is_bit_identical_and_invalidates_on_process_or_grid_change()
         let mut w_b_dir = [0.05];
         let interval = StepInterval {
             index: 1,
-            t: grid.time(1),
-            dt: grid.dt(1),
+            t: grid.get_time(1).unwrap(),
+            dt: grid.get_dt(1).unwrap(),
         };
         prepared
             .step_at(
@@ -239,4 +239,35 @@ fn prepared_step_at_is_bit_identical_and_invalidates_on_process_or_grid_change()
         prepared.prepare(&proc_a, &empty);
         assert!(prepared.prepared.is_none());
     }
+}
+
+#[test]
+fn prepared_grid_uses_the_next_forward_variance_at_an_interval_boundary()
+-> finstack_quant_core::Result<()> {
+    // CORE-MARKET-17. Independent 60-digit Decimal log-Euler solution
+    // with H=0.5, eta=1, zero carry and zero innovations. Left variances
+    // are 0.04 and 0.12 exp(-0.125), both in variance per model year.
+    let xi = ForwardVarianceCurve::from_intervals(&[(0.25, 0.04), (1.0, 0.12)])?;
+    let params = RoughBergomiParams::new(0.0, 0.0, HurstExponent::new(0.5)?, 1.0, 0.0, xi)?;
+    let process = RoughBergomiProcess::new(params);
+    let grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(vec![0.0, 0.25, 1.0])?;
+    let mut disc = RoughBergomiEuler::new();
+    disc.prepare(&process, &grid);
+    let mut state = [100.0];
+    let mut history = [0.0];
+    for (index, expected) in [(0, 99.50124791926824), (1, 95.6272503911281)] {
+        disc.step_at(
+            StepInterval {
+                index,
+                t: grid.get_time(index)?,
+                dt: grid.get_dt(index)?,
+            },
+            &process,
+            &mut state,
+            &[0.0; 3],
+            &mut history,
+        )?;
+        assert!((state[0] - expected).abs() < 1e-12);
+    }
+    Ok(())
 }

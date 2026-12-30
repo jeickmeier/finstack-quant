@@ -2,7 +2,7 @@
 use super::heterogeneous::PreparedHeterogeneousPool;
 use super::pricer::{CdsTranchePricer, PoolExposure};
 use super::sensitivities::with_conditional_pmf;
-use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::{Error, Result};
 
@@ -69,7 +69,7 @@ impl PreparedPool {
                 "exhausted pool cannot generate projected defaults".into(),
             ));
         }
-        if !index_data.has_issuer_curves() {
+        if let Some(recovery_rate) = index_data.recovery_rate() {
             if events.iter().any(|e| !e.exited_issuers.is_empty()) {
                 return Err(Error::Validation(
                     "homogeneous pool cannot bind named issuer exits".into(),
@@ -86,18 +86,18 @@ impl PreparedPool {
                         .into(),
                 ));
             }
-            let t = pricer.years_from_base(index_data, maturity)?;
+            let curve = index_data.index_credit_curve();
             return Ok(Self {
                 kind: PoolKind::Homogeneous(HomogeneousPool::new(
                     pricer,
                     live,
-                    pricer.get_default_probability(index_data, t)?,
-                    index_data.recovery_rate(),
+                    curve.conditional_default_prob_on_dates(curve.base_date(), maturity)?,
+                    recovery_rate,
                 )?),
                 separate_pair: false,
             });
         }
-        let curves = index_data.issuer_credit_curves().ok_or_else(|| {
+        let curves = index_data.members().ok_or_else(|| {
             Error::Validation("heterogeneous pricing requires issuer curves".to_owned())
         })?;
         let count = usize::from(index_data.num_constituents());
@@ -126,33 +126,15 @@ impl PreparedPool {
         let mut probabilities = Vec::with_capacity(count);
         let mut recoveries = Vec::with_capacity(count);
         let mut weights = Vec::with_capacity(count);
-        let mut total_weight = 0.0;
-        for (id, curve) in curves {
-            let weight = index_data.get_issuer_weight(id)?;
-            if !weight.is_finite() || weight < 0.0 {
-                return Err(Error::Validation(
-                    "issuer weights must be finite and non-negative".to_owned(),
-                ));
-            }
-            total_weight += weight;
-            // Names without exposure must not change the loss distribution or
-            // the choice between the binomial and heterogeneous algorithms.
-            if weight == 0.0 || exited.contains(id.as_str()) {
+        for (id, member) in curves {
+            if member.weight == 0.0 || exited.contains(id.as_str()) {
                 continue;
             }
-            let time = curve.day_count().year_fraction(
-                curve.base_date(),
-                maturity,
-                DayCountContext::default(),
-            )?;
-            probabilities.push((1.0 - curve.sp(time)?).clamp(0.0, 1.0));
-            recoveries.push(index_data.get_issuer_recovery(id)?);
-            weights.push(weight / live_fraction);
-        }
-        if (total_weight - 1.0).abs() > 1e-9 {
-            return Err(Error::Validation(
-                "issuer weights must preserve the full pool notional".to_owned(),
-            ));
+            let curve = &member.curve;
+            probabilities
+                .push(curve.conditional_default_prob_on_dates(curve.base_date(), maturity)?);
+            recoveries.push(member.recovery_rate);
+            weights.push(member.weight / live_fraction);
         }
         let count = weights.len();
         if count == 0 {

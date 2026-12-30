@@ -53,7 +53,7 @@ impl Monitoring {
                 observation_steps
                     .iter()
                     .zip(dates.iter().copied().filter(|date| *date >= as_of))
-                    .filter_map(|(&step, date)| grid.times().get(step).map(|&t| (t, date))),
+                    .filter_map(|(&step, date)| grid.get_times().get(step).map(|&t| (t, date))),
             ),
             (_, McBarrierMonitoring::Continuous { start_step }) => observation_dates(
                 grid,
@@ -61,7 +61,7 @@ impl Monitoring {
                 expiry,
                 monitoring_start_date
                     .filter(|date| *date > as_of)
-                    .and_then(|date| grid.times().get(*start_step).map(|&t| (t, date))),
+                    .and_then(|date| grid.get_times().get(*start_step).map(|&t| (t, date))),
             ),
             _ => observation_dates(grid, as_of, expiry, []),
         }
@@ -176,8 +176,8 @@ mod tests {
             &config,
         )
         .unwrap();
-        assert_eq!(grid.time(1), time.next_down());
-        assert_eq!(grid.time(2), time);
+        assert_eq!(grid.get_time(1).unwrap(), time.next_down());
+        assert_eq!(grid.get_time(2).unwrap(), time);
         assert_eq!(
             monitoring,
             McBarrierMonitoring::Discrete {

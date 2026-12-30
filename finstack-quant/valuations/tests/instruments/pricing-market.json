@@ -297,6 +297,73 @@
       "seniority": "senior",
       "currency": "USD",
       "hazard_calibration": {
+        "execution": {
+          "fit": {
+            "producer": "finstack-quant-calibration/0.11.0",
+            "output": {
+              "id": "CDX.NA.IG.HAZARD",
+              "base": "2023-12-28",
+              "day_count": "act_360",
+              "recovery_rate": 0.4,
+              "knot_points": [
+                [
+                  0.9944444444444445,
+                  0.019921351685435202
+                ],
+                [
+                  3.022222222222222,
+                  0.019923602670529016
+                ],
+                [
+                  5.052777777777778,
+                  0.019923949674120266
+                ],
+                [
+                  7.080555555555556,
+                  0.019923834704056873
+                ],
+                [
+                  10.125,
+                  0.019923755200848953
+                ]
+              ],
+              "issuer": "CDX.NA.IG.HAZARD",
+              "seniority": "senior",
+              "currency": "USD"
+            },
+            "dependencies": {
+              "USD-OIS": {
+                "id": "USD-OIS",
+                "base": "2023-12-28",
+                "day_count": "act_365f",
+                "knot_points": [
+                  [
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    1.0,
+                    0.97
+                  ],
+                  [
+                    40.0,
+                    0.3
+                  ]
+                ],
+                "interp_style": "log_linear",
+                "extrapolation": "extend"
+              }
+            },
+            "residuals_per_unit": {
+              "CDX.NA.IG.HAZARD-CDS-10Y": -9.603429163007604e-14,
+              "CDX.NA.IG.HAZARD-CDS-1Y": -1.835337437583462e-15,
+              "CDX.NA.IG.HAZARD-CDS-3Y": -2.706168622523819e-14,
+              "CDX.NA.IG.HAZARD-CDS-5Y": -2.4369395390522186e-14,
+              "CDX.NA.IG.HAZARD-CDS-7Y": -2.1996293675385914e-14
+            },
+            "accepted": true
+          }
+        },
         "hazard_params": {
           "base_date": "2023-12-28",
           "currency": "USD",
@@ -619,6 +686,73 @@
       "seniority": "senior",
       "currency": "USD",
       "hazard_calibration": {
+        "execution": {
+          "fit": {
+            "producer": "finstack-quant-calibration/0.11.0",
+            "output": {
+              "id": "CORP-HAZARD",
+              "base": "2023-12-28",
+              "day_count": "act_360",
+              "recovery_rate": 0.4,
+              "knot_points": [
+                [
+                  0.9944444444444445,
+                  0.019921351685435202
+                ],
+                [
+                  3.022222222222222,
+                  0.019923602670529016
+                ],
+                [
+                  5.052777777777778,
+                  0.019923949674120266
+                ],
+                [
+                  7.080555555555556,
+                  0.019923834704056873
+                ],
+                [
+                  10.125,
+                  0.019923755200848953
+                ]
+              ],
+              "issuer": "CORP-HAZARD",
+              "seniority": "senior",
+              "currency": "USD"
+            },
+            "dependencies": {
+              "USD-OIS": {
+                "id": "USD-OIS",
+                "base": "2023-12-28",
+                "day_count": "act_365f",
+                "knot_points": [
+                  [
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    1.0,
+                    0.97
+                  ],
+                  [
+                    40.0,
+                    0.3
+                  ]
+                ],
+                "interp_style": "log_linear",
+                "extrapolation": "extend"
+              }
+            },
+            "residuals_per_unit": {
+              "CORP-HAZARD-CDS-10Y": -9.603429163007604e-14,
+              "CORP-HAZARD-CDS-1Y": -1.835337437583462e-15,
+              "CORP-HAZARD-CDS-3Y": -2.706168622523819e-14,
+              "CORP-HAZARD-CDS-5Y": -2.4369395390522186e-14,
+              "CORP-HAZARD-CDS-7Y": -2.1996293675385914e-14
+            },
+            "accepted": true
+          }
+        },
         "hazard_params": {
           "base_date": "2023-12-28",
           "currency": "USD",
@@ -941,6 +1075,73 @@
       "seniority": "senior",
       "currency": "USD",
       "hazard_calibration": {
+        "execution": {
+          "fit": {
+            "producer": "finstack-quant-calibration/0.11.0",
+            "output": {
+              "id": "USD-CREDIT-BBB",
+              "base": "2023-12-28",
+              "day_count": "act_360",
+              "recovery_rate": 0.4,
+              "knot_points": [
+                [
+                  0.9944444444444445,
+                  0.019921351685435202
+                ],
+                [
+                  3.022222222222222,
+                  0.019923602670529016
+                ],
+                [
+                  5.052777777777778,
+                  0.019923949674120266
+                ],
+                [
+                  7.080555555555556,
+                  0.019923834704056873
+                ],
+                [
+                  10.125,
+                  0.019923755200848953
+                ]
+              ],
+              "issuer": "USD-CREDIT-BBB",
+              "seniority": "senior",
+              "currency": "USD"
+            },
+            "dependencies": {
+              "USD-IG": {
+                "id": "USD-IG",
+                "base": "2023-12-28",
+                "day_count": "act_365f",
+                "knot_points": [
+                  [
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    1.0,
+                    0.97
+                  ],
+                  [
+                    40.0,
+                    0.3
+                  ]
+                ],
+                "interp_style": "log_linear",
+                "extrapolation": "extend"
+              }
+            },
+            "residuals_per_unit": {
+              "USD-CREDIT-BBB-CDS-10Y": -9.603429163007604e-14,
+              "USD-CREDIT-BBB-CDS-1Y": -1.835337437583462e-15,
+              "USD-CREDIT-BBB-CDS-3Y": -2.706168622523819e-14,
+              "USD-CREDIT-BBB-CDS-5Y": -2.4369395390522186e-14,
+              "USD-CREDIT-BBB-CDS-7Y": -2.1996293675385914e-14
+            },
+            "accepted": true
+          }
+        },
         "hazard_params": {
           "base_date": "2023-12-28",
           "currency": "USD",
@@ -1263,6 +1464,73 @@
       "seniority": "senior",
       "currency": "USD",
       "hazard_calibration": {
+        "execution": {
+          "fit": {
+            "producer": "finstack-quant-calibration/0.11.0",
+            "output": {
+              "id": "ACME-HAZARD",
+              "base": "2023-12-28",
+              "day_count": "act_360",
+              "recovery_rate": 0.4,
+              "knot_points": [
+                [
+                  0.9944444444444445,
+                  0.019921351685435202
+                ],
+                [
+                  3.022222222222222,
+                  0.019923602670529016
+                ],
+                [
+                  5.052777777777778,
+                  0.019923949674120266
+                ],
+                [
+                  7.080555555555556,
+                  0.019923834704056873
+                ],
+                [
+                  10.125,
+                  0.019923755200848953
+                ]
+              ],
+              "issuer": "ACME-HAZARD",
+              "seniority": "senior",
+              "currency": "USD"
+            },
+            "dependencies": {
+              "USD-OIS": {
+                "id": "USD-OIS",
+                "base": "2023-12-28",
+                "day_count": "act_365f",
+                "knot_points": [
+                  [
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    1.0,
+                    0.97
+                  ],
+                  [
+                    40.0,
+                    0.3
+                  ]
+                ],
+                "interp_style": "log_linear",
+                "extrapolation": "extend"
+              }
+            },
+            "residuals_per_unit": {
+              "ACME-HAZARD-CDS-10Y": -9.603429163007604e-14,
+              "ACME-HAZARD-CDS-1Y": -1.835337437583462e-15,
+              "ACME-HAZARD-CDS-3Y": -2.706168622523819e-14,
+              "ACME-HAZARD-CDS-5Y": -2.4369395390522186e-14,
+              "ACME-HAZARD-CDS-7Y": -2.1996293675385914e-14
+            },
+            "accepted": true
+          }
+        },
         "hazard_params": {
           "base_date": "2023-12-28",
           "currency": "USD",
@@ -1688,6 +1956,13 @@
     },
     {
       "type": "inflation",
+      "series": {
+        "currency": "USD",
+        "reference_base": "fixture=100",
+        "seasonally_adjusted": false,
+        "selection": "first",
+        "series_id": "US-CPI-U"
+      },
       "id": "US-CPI",
       "base_date": "2023-10-01",
       "day_count": "act_365f",
@@ -2387,7 +2662,13 @@
   "inflation_indices": [
     {
       "id": "US-CPI",
-      "currency": "USD",
+      "series": {
+        "currency": "USD",
+        "reference_base": "fixture=100",
+        "seasonally_adjusted": false,
+        "selection": "first",
+        "series_id": "US-CPI-U"
+      },
       "knowledge_date": "2023-12-28",
       "observations": [
         {

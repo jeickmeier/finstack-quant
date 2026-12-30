@@ -49,7 +49,6 @@
 
 use finstack_quant_core::Result as TableResult;
 use finstack_quant_core::dates::PeriodId;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::{Error, Result};
@@ -125,7 +124,7 @@ pub struct VarianceRow {
     pub abs_var: f64,
 
     /// Relative variance as a decimal fraction (`abs_var / baseline`).
-    /// When the baseline is effectively zero the wire field is omitted
+    /// When the baseline is exactly zero the wire field is omitted
     /// and the corresponding table cell is null.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variance_fraction: Option<f64>,
@@ -413,11 +412,7 @@ impl<'a> VarianceAnalyzer<'a> {
                     })?;
 
                 let abs_var = comparison - baseline;
-                let variance_fraction = if baseline.abs() < ZERO_TOLERANCE {
-                    None
-                } else {
-                    Some(abs_var / baseline)
-                };
+                let variance_fraction = relative_change(baseline, comparison)?;
 
                 rows.push(VarianceRow {
                     period: *period,
@@ -505,6 +500,16 @@ impl<'a> VarianceAnalyzer<'a> {
             unexplained,
         })
     }
+}
+
+// A signed change is meaningful at any nonzero baseline, in any unit.
+pub(super) fn relative_change(baseline: f64, comparison: f64) -> Result<Option<f64>> {
+    let change = comparison - baseline;
+    let fraction = (baseline != 0.0).then(|| change / baseline);
+    if !change.is_finite() || fraction.is_some_and(|v| !v.is_finite()) {
+        return Err(Error::eval("Scenario variance overflowed"));
+    }
+    Ok(fraction)
 }
 
 #[cfg(test)]

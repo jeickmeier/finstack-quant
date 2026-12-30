@@ -135,6 +135,7 @@ struct DayCountContextStateFields {
     frequency: Option<Tenor>,
     bus_basis: Option<u16>,
     #[serde(default)]
+    #[serde(deserialize_with = "crate::wire::DateWire::period")]
     coupon_period: Option<(Date, Date)>,
     #[serde(default)]
     end_is_termination_date: Option<bool>,

@@ -49,8 +49,22 @@ test('choleskySolve takes its dimension from b, as in Rust and Python', () => {
 
 test('correlation checks reject a wrapping dimension', () => {
   const empty = new Float64Array(0);
-  assert.throws(() => models.correlation.validateCorrelationMatrix(empty, WRAPS), validation);
-  assert.throws(() => models.correlation.nearestCorrelation(empty, WRAPS), validation);
+  assert.throws(
+    () => models.correlation.validateCorrelationMatrix(empty, WRAPS, 1e-10),
+    validation
+  );
+  assert.throws(
+    () =>
+      models.correlation.nearestCorrelation(empty, WRAPS, {
+        tolerance: 1e-12,
+        maxIterations: 200,
+        eigenEpsilon: 1e-15,
+        eigenMaxIterations: 1000,
+        pivotTolerance: 1e-10,
+        maxDistance: 0.25,
+      }),
+    validation
+  );
 });
 
 test('Merton path simulation rejects sizes that overflow or cannot be allocated', () => {

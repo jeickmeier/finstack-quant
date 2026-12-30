@@ -28,7 +28,7 @@ const Z_SPREAD_MAX_BRACKET_BP: f64 = 3000.0;
 /// zero rate in the bond's stated `quote_compounding` (O6): the base discount
 /// factor is converted to its zero rate in that compounding, the spread `z` is
 /// added, and the flow is re-discounted in the same compounding (see
-/// `z_spread_discount_factor`). The convention is never derived from the
+/// `Compounding::spread_discount_factor`). The convention is never derived from the
 /// coupon frequency.
 ///
 /// Uses Brent's method with tolerance `1e-10` and a maturity-aware initial

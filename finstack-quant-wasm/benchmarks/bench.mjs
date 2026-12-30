@@ -1095,7 +1095,7 @@ async function main() {
       run(
         'correlation/bernoulli',
         { p1: 0.05, p2: 0.08, correlation: 0.2, order: ['p11', 'p10', 'p01', 'p00'] },
-        () => pair.jointProbabilities(),
+        () => pair.getJoint(),
         (value) => {
           vector(value, bernoulli(0.05, 0.08, 0.2));
           assert.ok(Array.from(value).every((probability) => probability >= 0 && probability <= 1));

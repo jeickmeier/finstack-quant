@@ -25,7 +25,7 @@
 //! [`Money::new`][crate::money::Money::new] preserves the raw finite amount
 //! without rounding — internal pricing math relies on retained precision. Use
 //! [`Money::new_with_config`][crate::money::Money::new_with_config] for
-//! ingest-scale rounding (only where `cfg.ingest_scale(currency)` has an override,
+//! ingest-scale rounding (only where `cfg.get_ingest_scale(currency)` has an override,
 //! with the explicitly selected mode), or [`Money::round`][crate::money::Money::round]
 //! for financial rounding to an explicit scale and mode.
 /// Submodule for FX interfaces.

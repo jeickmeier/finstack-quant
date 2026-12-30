@@ -85,7 +85,7 @@
   "description": "Sequential likelihood, effective sample sizes and calibration weights.",
   "examples": [
     {
-      "log_evidence": -0.51504221418,
+      "log_evidence": -0.515042214180192,
       "posterior": [
         1.0
       ],
@@ -93,41 +93,41 @@
       "stages": [
         {
           "accepted": 0,
-          "filtered": 0.0971523077398,
-          "log_increment": -0.249876156266,
+          "filtered": 0.09715230773981429,
+          "log_increment": -0.24987615626608584,
           "parameter_ess": 1.0,
           "particles": 64,
           "periods": 1,
-          "predicted": 0.0374148137466,
+          "predicted": 0.037414813746621596,
           "resampled": false,
           "screened": 0,
-          "state_ess": 59.1994425615,
+          "state_ess": 59.199442561469105,
           "temperature": 1.0
         },
         {
           "accepted": 0,
-          "filtered": 0.00667560535516,
+          "filtered": 0.006675605355164727,
           "log_increment": 0.0,
           "parameter_ess": 1.0,
           "particles": 64,
           "periods": 2,
-          "predicted": 0.00667560535516,
+          "predicted": 0.006675605355164727,
           "resampled": false,
           "screened": 0,
-          "state_ess": 59.1994425615,
+          "state_ess": 59.199442561469105,
           "temperature": 1.0
         },
         {
           "accepted": 0,
-          "filtered": -0.0940843576562,
-          "log_increment": -0.265166057914,
+          "filtered": -0.0940843576562127,
+          "log_increment": -0.2651660579141062,
           "parameter_ess": 1.0,
           "particles": 64,
           "periods": 3,
-          "predicted": -0.0688176906673,
+          "predicted": -0.06881769066730462,
           "resampled": false,
           "screened": 0,
-          "state_ess": 53.9669804794,
+          "state_ess": 53.96698047941083,
           "temperature": 1.0
         }
       ],

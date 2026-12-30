@@ -40,7 +40,7 @@ fn strict_json_rejects_node_identity_that_would_share_another_forecast_cache() {
     let ContractError::Report(report) = &error else {
         panic!("expected a located diagnostic, got {error:?}");
     };
-    let diagnostic = &report.diagnostics[0];
+    let diagnostic = &report.get_diagnostics()[0];
     assert_eq!(diagnostic.code, "statements/build");
     assert_eq!(diagnostic.pointer.as_deref(), Some("/nodes/cost"));
     assert!(diagnostic.message.contains("Node map key 'cost'"));
@@ -1106,7 +1106,7 @@ fn the_capital_table_reports_exact_amounts() {
         .expect("table");
     let column = |name: &str| {
         table
-            .columns
+            .get_columns()
             .iter()
             .find(|column| column.name == name)
             .unwrap_or_else(|| panic!("column {name}"))
@@ -1150,7 +1150,7 @@ fn the_capital_table_reports_exact_amounts() {
         ("funding_principal", "0", 0.),
         ("distress_cash", "0", 0.),
     ];
-    assert_eq!(table.row_count, 48);
+    assert_eq!(table.get_row_count(), 48);
     assert_eq!(amounts.len(), 48);
     assert_eq!(values.len(), 48);
     for (instrument, currency) in [("euro", "EUR"), ("dollar", "USD")] {

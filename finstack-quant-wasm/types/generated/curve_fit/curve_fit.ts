@@ -339,6 +339,19 @@ export type Transform = "identity";
  */
 export type ModelSpecSchema = "finstack_quant.curve_fit_spec/1";
 /**
+ * Where hyperparameters take their values.
+ */
+export type Search = {
+  kind: "fixed";
+  /**
+   * Value of each hyperparameter, by the key penalties name. Every
+   * key a penalty names must be present, and no other.
+   */
+  values: {
+    [k: string]: Hyperparameter;
+  };
+};
+/**
  * One additive component of the prediction.
  */
 export type Term =
@@ -910,19 +923,6 @@ export interface ResponseSpec {
    * toolkit never converts units.
    */
   unit: string;
-}
-/**
- * Where hyperparameters take their values.
- */
-export interface Search {
-  kind: "fixed";
-  /**
-   * Value of each hyperparameter, by the key penalties name. Every
-   * key a penalty names must be present, and no other.
-   */
-  values: {
-    [k: string]: Hyperparameter;
-  };
 }
 /**
  * One declared cohort of a [`PublishedCurve`].

@@ -1,8 +1,8 @@
 # CORE-MARKET-03: Continuous-zero shocks and dated frozen-source conditioning
 
 - Decision status: **Accepted — complete factor-source shock and conditioning package adopted 2026-11-08.**
-- Implementation status: **Observed** in the owning paths identified below; the accepted factor/view contract is not implemented.
-- Validation status: **Source/reference evidence and independent financial/clock/consumer reviews inspected; standalone rational/high-precision expression examples executed 2026-11-08; production qualification pending.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not certify production behavior or a universal accuracy bound.
+- Implementation status: **Reviewed 2026-12-30**. Narrow shock derivatives and conditioning cases exercise the original source clock, including restored state. [Implementation and checks](../../../../finstack-quant/core/tests/market_data/curves/discount.rs).
+- Validation status at the November audit: **Source/reference evidence and independent financial/clock/consumer reviews inspected; standalone rational/high-precision expression examples executed 2026-11-08.** Existing Rust/host tests were inspected or located, not executed. Expression checks do not certify production behavior or a universal accuracy bound.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope: the implementation listed here; the [slice inventory](README.md) and [coverage ledger](coverage.json) identify exact file coverage.
 
@@ -47,8 +47,6 @@ changes sum exactly to a parallel finite bumped PV change.
 ## Accepted decision: explicit zero-rate shocks and dated conditioning
 
 Accepted on **2026-11-08** after financial, clock and consumer review.
-Runtime/caller/host reconciliation and independent production qualification
-remain pending. Observed implementation evidence remains separate below.
 
 1. **Name the financial operation and preserve the factor role.** A direct
    rate-curve shock is an additive continuously compounded zero-rate parameter
@@ -206,9 +204,8 @@ remain pending. Observed implementation evidence remains separate below.
     consistency, reference admission and complete required samples atomically.
     Reject missing/unknown/retired fields and old seed/numeric-offset/multiplicative
     labels without aliases or migration. Normalize identity state without
-    interpreting approximate equality as cancellation. Runtime reconciliation,
-    independent numerical/financial qualification and any separate model/context
-    aging approvals remain pending after methodology adoption.
+    interpreting approximate equality as cancellation. Model and context
+    aging require separate approval.
 
 ## Rationale and alternatives
 
@@ -248,16 +245,16 @@ The continuous adjustment uses exact bucket widths while the generic knot-weight
 
 Knot-only refitting is implemented by other families and is cheaper conceptually but changes interpolation between pillars. Quote bump plus full recalibration is an economically different risk definition. Neither should silently replace this definition. [Tuckman–Serrat](../../../REFERENCES.md#tuckman-serrat-fixed-income) supplies risk context; exact shock-shape and serialization policies are repository choices.
 
-Owning code: [bump specification](../../../../finstack-quant/core/src/market_data/bumps.rs), [piecewise-linear adjustment](../../../../finstack-quant/core/src/market_data/term_structures/common/adjustment.rs), [discount evaluation](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/evaluation.rs), [discount transformation](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/transform.rs), [forward evaluation](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/evaluation.rs), [forward transformation](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/transform.rs). Inspected [discount tests](../../../../finstack-quant/core/tests/market_data/curves/discount.rs) check off-pillar exponential formulas and bucket partition; inspected [forward tests](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/tests.rs) verify a narrow shock missed by the Simpson source grid still has exact area. Composition/serde tests are invariants, not external risk benchmarks.
+Owning code: [bump specification](../../../../finstack-quant/core/src/market_data/bumps.rs), [piecewise-linear adjustment](../../../../finstack-quant/core/src/market_data/term_structures/common/adjustment.rs), [discount evaluation](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/market_data/term_structures/discount_curve/evaluation.rs), [discount transformation](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/transform.rs), [forward evaluation](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/market_data/term_structures/forward_curve/evaluation.rs), [forward transformation](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/transform.rs). Inspected [discount tests](../../../../finstack-quant/core/tests/market_data/curves/discount.rs) check off-pillar exponential formulas and bucket partition; inspected [forward tests](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/tests.rs) verify a narrow shock missed by the Simpson source grid still has exact area. Composition/serde tests are invariants, not external risk benchmarks.
 
 ## Caller and primary-reference evidence
 
 | Inspected owner | Reconciliation obligation |
 | --- | --- |
-| [Discount transform](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/transform.rs), [evaluation](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/evaluation.rs) and [forward transform](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/transform.rs) | Replace pairwise numeric-offset rebasing/expired-pillar reconstruction with the dated reference; use one factor transform for both roles. |
+| [Discount transform](../../../../finstack-quant/core/src/market_data/term_structures/discount_curve/transform.rs), [evaluation](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/core/src/market_data/term_structures/discount_curve/evaluation.rs) and [forward transform](../../../../finstack-quant/core/src/market_data/term_structures/forward_curve/transform.rs) | Replace pairwise numeric-offset rebasing/expired-pillar reconstruction with the dated reference; use one factor transform for both roles. |
 | [Bump specification](../../../../finstack-quant/core/src/market_data/bumps.rs), [adjustment](../../../../finstack-quant/core/src/market_data/term_structures/common/adjustment.rs) | Share literal weights, checked normalization and finite arithmetic; correct the exact finite-DV01 additivity claim. |
 | [Context bump dispatch](../../../../finstack-quant/core/src/market_data/context/ops_bump.rs) | Preserve explicit rate role and reject ambiguity; keep context-wide targeting policy record20-owned. |
-| [Scenario adapters](../../../../finstack-quant/scenarios/src/adapters/curves.rs), [recalibration overlays](../../../../finstack-quant/calibration/src/recalibration/rates.rs) | Remove raw-rate node/delta arithmetic and dependency guesses; distinguish complete-factor parameter shocks from quote recalibration and propagate callback failures. |
+| [Scenario adapters](../../../../finstack-quant/scenarios/src/adapters/curves.rs), [recalibration overlays](https://github.com/jeickmeier/finstack-quant/blob/7e82fd03ad98346727769e88dd5ac5d84b56e9fc/finstack-quant/calibration/src/recalibration/rates.rs) | Remove raw-rate node/delta arithmetic and dependency guesses; distinguish complete-factor parameter shocks from quote recalibration and propagate callback failures. |
 | [Python context](../../../../finstack-quant-py/src/bindings/core/market_data/context.rs), [WASM context](../../../../finstack-quant-wasm/src/api/core/market_context.rs) | Replace shape/expired-grid roll promises with the supported dated conditioning and source-coordinate contract. |
 
 The [US 30/360 implementation](../../../../finstack-quant/core/src/dates/daycount/thirty360.rs)
@@ -314,8 +311,3 @@ universal error bound. Independent qualification must cover:
 - Independent direct-parameter sensitivities versus quote-recalibrated risk,
   finite-difference convergence/residual tolerances, explicit index dependencies,
   and original-fit provenance versus transformed-source market qualification.
-
-## Follow-up tracking
-
-Pending decisions, implementation reconciliation and validation work are tracked in the
-[core-market follow-ups](../FOLLOW_UPS.md#core-market-data).

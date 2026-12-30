@@ -1,6 +1,6 @@
 //! Roundtrip serialization, strict duplicate-key admission, and cross-field validation tests.
 
-use finstack_quant_core::config::{FinstackConfig, RoundingMode, results_meta};
+use finstack_quant_core::config::{RoundingMode, results_meta};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::money::Money;
@@ -68,8 +68,7 @@ fn covenant_report_roundtrip_preserves_provenance_without_fabricating_meta() {
     assert_eq!(rt.meta, None);
 
     let mut stamped = report;
-    let cfg = FinstackConfig::default();
-    stamped.meta = Some(results_meta(&cfg));
+    stamped.meta = Some(results_meta());
     let rt_stamped = CovenantReport::from_json(&stamped.to_json().unwrap()).unwrap();
     assert_eq!(rt_stamped.meta, stamped.meta);
 }

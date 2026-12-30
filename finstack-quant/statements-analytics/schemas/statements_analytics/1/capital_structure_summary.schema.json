@@ -1003,8 +1003,8 @@
       ]
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DebtInstrumentKind": {
@@ -1251,17 +1251,17 @@
           "year": 2030
         }
       ],
-      "total_cash_coverage": 17.9166666667,
+      "total_cash_coverage": 17.916666666666668,
       "total_commitment": {
         "amount": "0",
         "currency": "USD"
       },
-      "total_coverage": 17.9166666667,
+      "total_coverage": 17.916666666666668,
       "total_debt": {
         "amount": "20000000",
         "currency": "USD"
       },
-      "total_leverage": 1.86046511628,
+      "total_leverage": 1.8604651162790697,
       "total_undrawn_capacity": {
         "amount": "0",
         "currency": "USD"
@@ -1272,16 +1272,16 @@
             "amount": "20000000",
             "currency": "USD"
           },
-          "cash_interest_coverage": 17.9166666667,
+          "cash_interest_coverage": 17.916666666666668,
           "cumulative_debt": {
             "amount": "20000000",
             "currency": "USD"
           },
           "effective_rate": 0.03,
           "id": "SENIOR-BOND",
-          "interest_coverage": 17.9166666667,
+          "interest_coverage": 17.916666666666668,
           "kind": "bond",
-          "leverage": 1.86046511628,
+          "leverage": 1.8604651162790697,
           "ltm_cash_interest": {
             "amount": "600000",
             "currency": "USD"
@@ -1306,7 +1306,7 @@
         }
       ],
       "weighted_average_cost_of_debt": 0.03,
-      "weighted_average_maturity_years": 4.00273785079
+      "weighted_average_maturity_years": 4.002737850787132
     }
   ],
   "properties": {

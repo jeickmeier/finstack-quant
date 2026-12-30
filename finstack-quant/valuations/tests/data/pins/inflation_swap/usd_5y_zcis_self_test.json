@@ -99,7 +99,13 @@
         {
           "kind": "inflation_fixings",
           "id": "US-CPI",
-          "currency": "USD",
+          "series": {
+            "currency": "USD",
+            "reference_base": "fixture=100",
+            "seasonally_adjusted": false,
+            "selection": "first",
+            "series_id": "US-CPI-U"
+          },
           "knowledge_date": "2026-04-30",
           "observations": [],
           "expected_releases": [
@@ -399,6 +405,13 @@
         "maturity": "2031-04-30",
         "fixed_rate": "0.022",
         "inflation_index_id": "US-CPI",
+        "inflation_series": {
+          "currency": "USD",
+          "reference_base": "fixture=100",
+          "seasonally_adjusted": false,
+          "selection": "first",
+          "series_id": "US-CPI-U"
+        },
         "discount_curve_id": "USD-OIS",
         "side": "receive",
         "attributes": {

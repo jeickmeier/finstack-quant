@@ -277,6 +277,11 @@ fn checked_scaled_product(a: f64, b: f64) -> crate::Result<f64> {
     if exact_f64_eq(a, 0.0) || exact_f64_eq(b, 0.0) {
         return Ok(0.0);
     }
+    if !a.is_finite() || !b.is_finite() {
+        return Err(crate::Error::Computation(
+            "parametric product has an unrepresentable coefficient".into(),
+        ));
+    }
     let direct = a * b;
     if direct.is_finite() && !exact_f64_eq(direct, 0.0) {
         return Ok(direct);
@@ -304,42 +309,20 @@ fn checked_scaled_product(a: f64, b: f64) -> crate::Result<f64> {
     Ok(res)
 }
 
-/// Evaluate `beta * exp(-x)` safely without `inf * 0 = NaN` or premature `exp(-x)` underflow.
-fn weighted_exp_decay(beta: f64, x: f64) -> f64 {
-    if exact_f64_eq(beta, 0.0) {
+/// Evaluate beta * scale * exp(-x) without first forming either a possibly
+/// overflowing product or a subnormal exponential. At x < 2200 the fourth
+/// root of the decay is normal, so use four copies with a shared exponent.
+fn weighted_decay(beta: f64, scale: f64, x: f64) -> f64 {
+    if beta == 0.0 || scale == 0.0 {
         return 0.0;
     }
-    if x < 700.0 {
-        return beta * (-x).exp();
-    }
-    if x > 2000.0 {
-        return 0.0;
-    }
-    let log_mag = beta.abs().ln() - x;
-    if log_mag < -750.0 {
-        0.0
-    } else {
-        beta.signum() * log_mag.exp()
-    }
-}
-
-/// Evaluate `beta * x * exp(-x)` safely without `inf * 0 = NaN` or premature underflow.
-fn weighted_x_exp_decay(beta: f64, x: f64) -> f64 {
-    if exact_f64_eq(beta, 0.0) || exact_f64_eq(x, 0.0) {
-        return 0.0;
-    }
-    if x < 700.0 {
-        return beta * x * (-x).exp();
-    }
-    if x > 2000.0 {
-        return 0.0;
-    }
-    let log_mag = beta.abs().ln() + x.ln() - x;
-    if log_mag < -750.0 {
-        0.0
-    } else {
-        beta.signum() * log_mag.exp()
-    }
+    let e_beta = frexp_exp(beta);
+    let e_scale = frexp_exp(scale);
+    let root = (-0.25 * x).exp();
+    let e_root = frexp_exp(root);
+    let m = ldexp(root, -e_root);
+    let weighted = ldexp(beta, -e_beta) * ldexp(scale, -e_scale) * m * m * m * m;
+    ldexp(weighted, e_beta + e_scale + 4 * e_root)
 }
 
 /// Classify `t / tau` cleanly using log difference / `frexp` so neither overflow nor
@@ -386,12 +369,17 @@ fn accumulate_small_x_terms(
         fact_n *= nf;
         pow_m *= -base;
 
-        let combo = b1 - nf * b2;
+        let combo = (-nf).mul_add(b2, b1);
         if exact_f64_eq(combo, 0.0) {
             continue;
         }
         // f_n = (combo / n!) * (-x)^n
-        let coeff_f = combo / fact_n;
+        let coeff_f = if combo.is_finite() {
+            combo / fact_n
+        } else {
+            // n*b2 can overflow even when its factorial-weighted term fits.
+            b1 / fact_n - b2 / (fact_n / nf)
+        };
         let direct = coeff_f * pow_m;
         let term_f = if shift == 0 && direct.is_normal() {
             direct
@@ -411,8 +399,6 @@ fn accumulate_small_x_terms(
     }
     Ok(())
 }
-
-const LN_2000: f64 = 7.600_902_459_542_082;
 
 /// Ordinary decay is safe to evaluate directly away from cancellation and underflow.
 #[inline]
@@ -435,10 +421,15 @@ fn add_scale_k(
     b2: f64,
     k_acc: &mut NeumaierAccumulator,
 ) -> crate::Result<()> {
-    if let Some((_, decay)) = ordinary_decay(t, tau) {
+    if let Some((x, decay)) = ordinary_decay(t, tau) {
         k_acc.add(checked_scaled_product((b1 + b2) * (1.0 - decay), tau)?)?;
         if !exact_f64_eq(b2, 0.0) {
-            k_acc.add((-b2 * t) * decay)?;
+            let weight = -b2 * t;
+            k_acc.add(if weight.is_finite() {
+                weight * decay
+            } else {
+                weighted_decay(-b2, t, x)
+            })?;
         }
         return Ok(());
     }
@@ -459,7 +450,12 @@ fn add_scale_f(
             f_acc.add(b1 * decay)?;
         }
         if !exact_f64_eq(b2, 0.0) {
-            f_acc.add((b2 * x) * decay)?;
+            let weight = b2 * x;
+            f_acc.add(if weight.is_finite() {
+                weight * decay
+            } else {
+                weighted_decay(b2, x, x)
+            })?;
         }
         return Ok(());
     }
@@ -487,11 +483,9 @@ fn add_scaled_terms(
         return accumulate_small_x_terms(t, m_x, e_x, b1, b2, measure, acc);
     }
 
-    // x > 0.5: compare against x >= 750 or asymptotic regimes via log or bounded ratio.
-    let log_x = m_x.ln() + f64::from(e_x) * std::f64::consts::LN_2;
-    if log_x >= LN_2000 {
-        // x >= 2000: e^(-x) and x*e^(-x) are strictly below subnormals even times f64::MAX.
-        // K contribution = (b1 + b2) * tau; f contribution = 0.
+    // Above 2200 even MAX^2 * exp(-x) rounds to zero. An exponent
+    // of 13 guarantees x >= 4096, avoiding overflow when restoring x.
+    if e_x >= 13 || ldexp(m_x, e_x) >= 2200.0 {
         if let ForwardMeasure::Integrated = measure {
             acc.add(checked_scaled_product(b1 + b2, tau)?)?;
         }
@@ -503,11 +497,11 @@ fn add_scaled_terms(
         ForwardMeasure::Integrated => {
             let em1 = if x < 750.0 { -(-x).exp_m1() } else { 1.0 };
             acc.add(checked_scaled_product((b1 + b2) * em1, tau)?)?;
-            acc.add(weighted_exp_decay(-b2 * t, x))
+            acc.add(weighted_decay(-b2, t, x))
         }
         ForwardMeasure::Instantaneous => {
-            acc.add(weighted_exp_decay(b1, x))?;
-            acc.add(weighted_x_exp_decay(b2, x))
+            acc.add(weighted_decay(b1, 1.0, x))?;
+            acc.add(weighted_decay(b2, x, x))
         }
     }
 }
@@ -545,7 +539,7 @@ fn eval_source_k(model: &NelsonSiegelModel, t: f64) -> crate::Result<f64> {
             tau2,
         } => {
             k_acc.add(checked_scaled_product(beta0, t)?)?;
-            if tau1.to_bits() == tau2.to_bits() {
+            if tau1.to_bits() == tau2.to_bits() && (beta2 + beta3).is_finite() {
                 add_scale_k(t, tau1, beta1, beta2 + beta3, &mut k_acc)?;
             } else {
                 add_scale_k(t, tau1, beta1, beta2, &mut k_acc)?;
@@ -596,7 +590,7 @@ fn eval_source_f(model: &NelsonSiegelModel, t: f64) -> crate::Result<f64> {
             tau2,
         } => {
             f_acc.add(beta0)?;
-            if tau1.to_bits() == tau2.to_bits() {
+            if tau1.to_bits() == tau2.to_bits() && (beta2 + beta3).is_finite() {
                 add_scale_f(t, tau1, beta1, beta2 + beta3, &mut f_acc)?;
             } else {
                 add_scale_f(t, tau1, beta1, beta2, &mut f_acc)?;
@@ -639,6 +633,7 @@ struct RawParametricCurve {
     id: String,
     /// Base date.
     #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     base_date: Date,
     /// Day count convention.
     day_count: DayCount,
@@ -650,6 +645,7 @@ struct RawParametricCurve {
     /// Original anchor date when the curve has been conditioned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<crate::wire::DateWire>")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_optional")]
     source_base_date: Option<Date>,
     /// Accumulated continuous-zero shock adjustment on the source clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1377,6 +1373,51 @@ mod tests {
             assert_eq!(eval_source_f(&model, t).unwrap(), forward);
             assert_eq!(eval_source_k(&model, t).unwrap(), k);
         }
+    }
+
+    #[test]
+    fn weighted_exponentials_and_cancellations_preserve_requested_rates() {
+        // CORE-MARKET-07, direct integrated and instantaneous formulas in
+        // 900-digit Decimal on the binary64 inputs. Tolerances allow the
+        // exponent split, Taylor weights and final binary64 conversions.
+        let tail = ParametricCurve::builder("WEIGHTED-TAIL")
+            .base_date(base_date())
+            .day_count(DayCount::Act365F)
+            .model(NelsonSiegelModel::ns(0.0, -1e308, 1e308, 1.0).unwrap())
+            .build()
+            .unwrap();
+        assert!(
+            (tail.zero_rate(750.0, Compounding::Continuous).unwrap() + 1.9016849634750064e-18)
+                .abs()
+                < 5e-33
+        );
+        assert!(
+            (tail.instantaneous_forward(750.0).unwrap() - 1.4243620376427798e-15).abs() < 5e-30
+        );
+
+        let small = ParametricCurve::builder("SECOND-ORDER")
+            .base_date(base_date())
+            .day_count(DayCount::Act365F)
+            .model(NelsonSiegelModel::ns(-1e308, 1e308, 1e308, 1.0).unwrap())
+            .build()
+            .unwrap();
+        assert!(
+            (small.zero_rate(1e-200, Compounding::Continuous).unwrap() + 1.6666666666666667e-93)
+                .abs()
+                < 5e-108
+        );
+        assert!((small.instantaneous_forward(1e-200).unwrap() + 5e-93).abs() < 1e-107);
+
+        let ratio = ParametricCurve::builder("OVERFLOWING-RATIO")
+            .base_date(base_date())
+            .day_count(DayCount::Act365F)
+            .model(NelsonSiegelModel::ns(0.0, 1e308, 0.0, 1e-308).unwrap())
+            .build()
+            .unwrap();
+        assert!((ratio.df(1e308).unwrap() - 0.36787944117144233).abs() < 2e-16);
+        assert!(
+            (ratio.zero_rate(1e308, Compounding::Continuous).unwrap() - 1e-308).abs() <= 5e-324
+        );
     }
 
     #[test]

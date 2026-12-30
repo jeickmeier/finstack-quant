@@ -10,7 +10,8 @@
 //! cached in `finstack_quant::schema`, so nothing can drift from the installed
 //! wheel and the extension module carries no copy of the checked-in JSON.
 
-use crate::errors::{core_to_py, serde_json_to_py};
+use crate::errors::{contract_to_py, core_to_py, serde_json_to_py};
+use finstack_quant_core::contract::{LoadLimits, parse_json_value};
 use finstack_quant_core::schema::SchemaArtifact;
 use pyo3::prelude::*;
 
@@ -63,15 +64,19 @@ pub(crate) fn validate_json(
 ) -> PyResult<String> {
     py.detach(|| {
         let artifact = find_artifact(domain, selector).map_err(core_to_py)?;
-        let payload = serde_json::from_str(payload)
-            .map_err(|error| serde_json_to_py(error, "payload is not JSON"))?;
+        let payload = parse_json_value(payload.as_bytes(), &LoadLimits::default())
+            .map_err(|error| Python::attach(|py| contract_to_py(py, error)))?;
         let failures = finstack_quant::schema::validate(artifact, &payload).map_err(core_to_py)?;
         pretty_json(&failures, "serialize report")
     })
 }
 
 fn pretty_json(value: &impl serde::Serialize, context: &str) -> PyResult<String> {
-    serde_json::to_string_pretty(value).map_err(|error| serde_json_to_py(error, context))
+    let document = serde_json::to_value(value).map_err(|error| serde_json_to_py(error, context))?;
+    let bytes =
+        finstack_quant_core::schema::deterministic_json_bytes(&document).map_err(core_to_py)?;
+    String::from_utf8(bytes)
+        .map_err(|error| core_to_py(finstack_quant_core::Error::Internal(error.to_string())))
 }
 
 /// Generate `index`, `get` and `validate` for a workspace or per-crate schema namespace.

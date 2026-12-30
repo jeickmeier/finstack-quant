@@ -158,7 +158,7 @@ impl FxDigitalOption {
         )?;
         finstack_quant_core::validation::validate_money_gt(
             self.notional,
-            0.0,
+            0.into(),
             "FxDigitalOption notional",
         )?;
         if self.notional.currency() != self.base_currency {

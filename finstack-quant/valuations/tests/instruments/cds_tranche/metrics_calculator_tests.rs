@@ -849,11 +849,9 @@ mod production_credit_audit {
             .build()
             .expect("correlation");
         let index = CreditIndexData::builder()
-            .num_constituents(2)
-            .recovery_rate(0.4)
             .index_credit_curve(Arc::clone(original.index_credit_curve()))
             .base_correlation_curve(Arc::new(correlation))
-            .issuer_curves(issuers)
+            .equal_weighted(issuers, 0.4)
             .build()
             .expect("index");
         market
@@ -889,8 +887,18 @@ mod production_credit_audit {
         // Each issuer has exactly one par quote. Its bucket and parallel
         // routes must publish the same risk on that issuer's own key.
         let buckets = result.metric_series(&MetricId::BucketedCs01);
-        assert_eq!(buckets.len(), 2);
-        let mut component_sum = 0.0;
+        // Four index quotes drive within-period timing, each issuer adds one quote.
+        assert_eq!(buckets.len(), 6);
+        assert_eq!(
+            buckets
+                .iter()
+                .filter(|(key, _)| key[0] == "CDX.NA.IG.42")
+                .count(),
+            4
+        );
+        let mut component_sum = result
+            .metric(MetricId::composite(&MetricId::Cs01, &["CDX.NA.IG.42"]))
+            .expect("index timing component");
         for (id, expected_component) in [("ISSUER-A", -2_415.244_063), ("ISSUER-B", -1_853.221_422)]
         {
             let component = result
@@ -953,8 +961,8 @@ mod production_credit_audit {
             .knots([(3.0, 0.3), (100.0, 0.3)])
             .build()
             .expect("correlation");
-        // The index curve is built directly from hazard rates: constituent
-        // pricing never reads it, so it needs no quotes.
+        // Recovery01 targets member cash recovery. The auxiliary index
+        // timing curve stays fixed and needs no recovery replay recipe.
         let index_curve = finstack_quant_core::market_data::term_structures::HazardCurve::builder(
             original.index_credit_curve().id().as_str(),
         )
@@ -965,12 +973,19 @@ mod production_credit_audit {
         .build()
         .expect("index curve");
         let index = CreditIndexData::builder()
-            .num_constituents(2)
-            .recovery_rate(0.4)
             .index_credit_curve(Arc::new(index_curve))
             .base_correlation_curve(Arc::new(correlation))
-            .issuer_curves(issuers)
-            .issuer_recovery_rates(recoveries)
+            .named(issuers.into_iter().map(|(id, curve)| {
+                let recovery_rate = recoveries[&id];
+                (
+                    id,
+                    finstack_quant_core::market_data::term_structures::CreditMember {
+                        curve,
+                        weight: 0.5,
+                        recovery_rate,
+                    },
+                )
+            }))
             .build()
             .expect("index");
         market

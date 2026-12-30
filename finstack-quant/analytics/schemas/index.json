@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/beta_result.schema.json",
-      "bytes": 3766,
+      "bytes": 3906,
       "kind": "output",
       "path": "schemas/analytics/1/beta_result.schema.json",
       "summary": "OLS beta result with standard error and 95% confidence interval.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/correlation_result.schema.json",
-      "bytes": 1838,
+      "bytes": 2100,
       "kind": "output",
       "path": "schemas/analytics/1/correlation_result.schema.json",
       "summary": "Common-sample Pearson correlation with ticker and sample provenance.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/dated_series.schema.json",
-      "bytes": 3862,
+      "bytes": 4130,
       "kind": "component",
       "path": "schemas/analytics/1/dated_series.schema.json",
       "summary": "A dated time-series column: scalar values aligned with window-end dates.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/drawdown_episode.schema.json",
-      "bytes": 1678,
+      "bytes": 1936,
       "kind": "component",
       "path": "schemas/analytics/1/drawdown_episode.schema.json",
       "summary": "Drawdown episode with start, valley, optional recovery, and max drawdown.",
@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/greeks_result.schema.json",
-      "bytes": 3477,
+      "bytes": 3615,
       "kind": "output",
       "path": "schemas/analytics/1/greeks_result.schema.json",
       "summary": "Greeks (alpha, beta, R-squared, adjusted R-squared) from a single-factor regression.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/lookback_returns.schema.json",
-      "bytes": 7409,
+      "bytes": 7787,
       "kind": "component",
       "path": "schemas/analytics/1/lookback_returns.schema.json",
       "summary": "Lookback returns for each period horizon.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/lookback_sample.schema.json",
-      "bytes": 1364,
+      "bytes": 1618,
       "kind": "component",
       "path": "schemas/analytics/1/lookback_sample.schema.json",
       "summary": "Observation count and actual holding bounds for a lookback return.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/multi_factor_result.schema.json",
-      "bytes": 4785,
+      "bytes": 4931,
       "kind": "output",
       "path": "schemas/analytics/1/multi_factor_result.schema.json",
       "summary": "Result of a multi-factor regression.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/performance.schema.json",
-      "bytes": 5235,
+      "bytes": 5537,
       "kind": "input",
       "path": "schemas/analytics/1/performance.schema.json",
       "summary": "Central performance analytics engine.",
@@ -92,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/performance_panel.schema.json",
-      "bytes": 4332,
+      "bytes": 4586,
       "kind": "input",
       "path": "schemas/analytics/1/performance_panel.schema.json",
       "summary": "Dated price or return panel, one series per ticker, that a Performance is built from.",
@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/period_stats.schema.json",
-      "bytes": 5057,
+      "bytes": 5075,
       "kind": "output",
       "path": "schemas/analytics/1/period_stats.schema.json",
       "summary": "Period-level aggregate statistics.",
@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/periodic_return.schema.json",
-      "bytes": 907,
+      "bytes": 1161,
       "kind": "component",
       "path": "schemas/analytics/1/periodic_return.schema.json",
       "summary": "One calendar bucket of a periodic-return series.",
@@ -128,7 +128,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/analytics/1/rolling_greeks.schema.json",
-      "bytes": 2352,
+      "bytes": 2758,
       "kind": "component",
       "path": "schemas/analytics/1/rolling_greeks.schema.json",
       "summary": "Rolling greeks output.",

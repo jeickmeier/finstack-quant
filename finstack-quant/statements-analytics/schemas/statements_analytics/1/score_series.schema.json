@@ -68,7 +68,7 @@
       ],
       "scores": [
         {
-          "implied_pd": 0.0430672959215,
+          "implied_pd": 0.04306729592152072,
           "model": "Zmijewski Probit (1984)",
           "score": -1.71615,
           "zone": "safe"

@@ -17,7 +17,7 @@ pub struct ContractDescriptor {
 }
 
 impl ContractDescriptor {
-    /// The sole version emitted and accepted by all persisted contracts.
+    /// Version used by persisted contracts selecting this v1 descriptor.
     pub const VERSION: u32 = 1;
 
     /// Create a strict v1 descriptor.
@@ -46,6 +46,7 @@ impl ContractDescriptor {
     /// or names another contract, and [`ContractError::UnsupportedVersion`]
     /// when its parsed version is not v1.
     pub fn parse_schema(&self, s: &str) -> Result<u32, ContractError> {
+        self.validate_id()?;
         let Some(version_text) = s
             .strip_prefix(self.id)
             .and_then(|rest| rest.strip_prefix('/'))
@@ -56,7 +57,10 @@ impl ContractDescriptor {
             });
         };
 
-        if version_text.is_empty() || version_text.contains('/') {
+        if version_text.is_empty()
+            || !version_text.bytes().all(|b| b.is_ascii_digit())
+            || (version_text.len() > 1 && version_text.starts_with('0'))
+        {
             return Err(ContractError::MalformedSchema {
                 value: s.to_string(),
                 expected: self.id.to_string(),
@@ -85,6 +89,7 @@ impl ContractDescriptor {
     /// policy, or [`ContractError::UnsupportedVersion`] when the resolved
     /// version is not v1.
     pub fn resolve(&self, found: Option<u32>) -> Result<u32, ContractError> {
+        self.validate_id()?;
         match found {
             Some(version) => self.validate_version(version),
             None => Err(ContractError::MissingVersion {
@@ -136,6 +141,7 @@ impl ContractDescriptor {
         pointer: &str,
         limits: &LoadLimits,
     ) -> Result<u32, ContractError> {
+        limits.validate()?;
         found
             .map_or_else(|| self.resolve(None), |schema| self.parse_schema(schema))
             .map_err(|error| self.diagnostic_error(error, pointer, limits))
@@ -166,11 +172,11 @@ impl ContractDescriptor {
         T: DeserializeOwned,
     {
         let value = parse_json_value(bytes, limits)?;
+        self.require_object(&value, limits)?;
         let schema = match value.get("schema") {
             Some(serde_json::Value::String(schema)) => Some(schema.as_str()),
-            Some(other) => {
-                let _ = deserialize_json_value::<String>(other.clone(), limits)?;
-                None
+            Some(_) => {
+                return Err(self.structure_error("expected string schema", "/schema", limits));
             }
             None => None,
         };
@@ -204,29 +210,21 @@ impl ContractDescriptor {
         T: DeserializeOwned,
     {
         let value = parse_json_value(bytes, limits)?;
-        let version = match value.get("schema_version") {
-            Some(serde_json::Value::Number(num))
-                if num.as_u64().and_then(|v| u32::try_from(v).ok()).is_some() =>
-            {
-                num.as_u64().and_then(|v| u32::try_from(v).ok())
-            }
-            Some(version) => Some(
-                deserialize_json_value::<u32>(version.clone(), limits).map_err(
-                    |error| match error {
-                        ContractError::Report(mut report) => {
-                            for diagnostic in &mut report.diagnostics {
-                                if diagnostic.pointer.is_none() {
-                                    diagnostic.pointer = Some("/schema_version".to_string());
-                                }
-                            }
-                            ContractError::Report(report)
-                        }
-                        other => other,
-                    },
-                )?,
-            ),
-            None => None,
-        };
+        self.require_object(&value, limits)?;
+        let version = value
+            .get("schema_version")
+            .map(|v| {
+                v.as_u64()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .ok_or_else(|| {
+                        self.structure_error(
+                            "schema_version must be an unsigned 32-bit integer",
+                            "/schema_version",
+                            limits,
+                        )
+                    })
+            })
+            .transpose()?;
         self.resolve_strict(version, "/schema_version", limits)?;
         deserialize_json_value(value, limits)
     }
@@ -245,9 +243,11 @@ impl ContractDescriptor {
     /// error in the [`LoadPhase::Semantic`] phase, tagged with this contract.
     #[must_use]
     pub fn semantic_error(&self, error: impl Display, limits: &LoadLimits) -> ContractError {
-        let mut report = ValidationReport::default();
-        report.push_bounded(
-            limits,
+        if let Err(invalid) = limits.validate().and_then(|()| self.validate_id()) {
+            return invalid;
+        }
+        let mut report = ValidationReport::new(limits);
+        report.push(
             Diagnostic::new(
                 "contract/semantic-invalid",
                 LoadPhase::Semantic,
@@ -256,7 +256,47 @@ impl ContractDescriptor {
             )
             .with_contract(self.id),
         );
-        ContractError::Report(Box::new(report))
+        report.into_error()
+    }
+
+    fn validate_id(&self) -> Result<(), ContractError> {
+        if self.id.is_empty() || self.id.trim() != self.id || self.id.contains('/') {
+            return Err(crate::Error::Validation("invalid v1 contract identifier".into()).into());
+        }
+        Ok(())
+    }
+
+    fn require_object(
+        &self,
+        value: &serde_json::Value,
+        limits: &LoadLimits,
+    ) -> Result<(), ContractError> {
+        self.validate_id()?;
+        if !value.is_object() {
+            return Err(self.structure_error("expected contract object", "", limits));
+        }
+        Ok(())
+    }
+
+    fn structure_error(
+        &self,
+        message: impl Into<String>,
+        pointer: &str,
+        limits: &LoadLimits,
+    ) -> ContractError {
+        let mut report = ValidationReport::new(limits);
+        report.push(
+            Diagnostic::new(
+                "contract/structure-invalid",
+                LoadPhase::Structure,
+                Severity::Error,
+                message,
+            )
+            .with_pointer(pointer)
+            .with_contract(self.id)
+            .with_expected_version(Self::VERSION),
+        );
+        report.into_error()
     }
 
     fn validate_version(&self, version: u32) -> Result<u32, ContractError> {
@@ -309,8 +349,8 @@ impl ContractDescriptor {
             .with_expected_version(Self::VERSION),
             _ => return error,
         };
-        let mut report = ValidationReport::default();
-        report.push_bounded(limits, diagnostic);
-        ContractError::Report(Box::new(report))
+        let mut report = ValidationReport::new(limits);
+        report.push(diagnostic);
+        report.into_error()
     }
 }

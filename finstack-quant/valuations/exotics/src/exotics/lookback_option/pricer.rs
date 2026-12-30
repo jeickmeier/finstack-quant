@@ -12,7 +12,6 @@ use finstack_quant_valuations_core::pricer::{
 use finstack_quant_valuations_core::results::ValuationResult;
 
 // MC-specific imports
-use finstack_quant_models::monte_carlo::payoff::barrier::BarrierMonitoring;
 use finstack_quant_models::monte_carlo::payoff::lookback::{FloatingStrikeLookback, Lookback};
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
@@ -96,20 +95,10 @@ impl LookbackOptionMcPricer {
         // Continuous monitoring samples bridge extrema between grid points.
         // Discrete monitoring puts each remaining contractual observation date
         // on the grid and observes the extremum only there.
-        let (time_grid, monitoring) = match &inst.monitoring {
-            finstack_quant_valuations_core::instruments::Monitoring::Continuous => {
-                let num_steps =
-                    ((t * config.steps_per_year).round() as usize).max(config.min_steps);
-                (
-                    finstack_quant_core::math::time_grid::TimeGrid::uniform(t, num_steps)?,
-                    BarrierMonitoring::Continuous { start_step: 0 },
-                )
-            }
-            discrete @ finstack_quant_valuations_core::instruments::Monitoring::Discrete {
-                ..
-            } => discrete.time_grid(as_of, inst.day_count, None, t, &config)?,
-        };
-        let num_steps = time_grid.num_steps();
+        let (time_grid, monitoring) =
+            inst.monitoring
+                .time_grid(as_of, inst.day_count, None, t, &config)?;
+        let num_steps = time_grid.get_num_steps();
         let dates =
             inst.monitoring
                 .capture_dates(&time_grid, as_of, inst.expiry, None, &monitoring);

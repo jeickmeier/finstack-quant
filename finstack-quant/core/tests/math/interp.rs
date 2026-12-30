@@ -28,15 +28,15 @@ fn curve(points: &[(f64, f64)], style: InterpStyle) -> DiscountCurve {
 
 // Helper to create interpolator
 macro_rules! new_interp {
-    ($ty:ty, $knots:expr_2021, $dfs:expr_2021, $extrap:expr_2021) => {
-        <$ty>::new($knots, $dfs, $extrap)
+    ($ty:expr, $knots:expr_2021, $dfs:expr_2021, $extrap:expr_2021) => {
+        Interpolator::new($ty, $knots, $dfs, $extrap)
     };
 }
 
 // Basic Tests (macro-generated for all interpolator types)
 
 macro_rules! interp_basic_tests {
-    ($mod_name:ident, $ty:ty, $requires_positive:expr_2021) => {
+    ($mod_name:ident, $ty:expr, $requires_positive:expr_2021) => {
         mod $mod_name {
             use super::*;
 
@@ -185,21 +185,13 @@ macro_rules! interp_basic_tests {
     };
 }
 
-interp_basic_tests!(linear_df_basic, Interpolator<LinearStrategy>, false);
-interp_basic_tests!(log_linear_df_basic, Interpolator<LogLinearStrategy>, true);
-interp_basic_tests!(
-    cubic_hermite_basic,
-    Interpolator<CubicHermiteStrategy>,
-    false
-);
-interp_basic_tests!(
-    monotone_convex_basic,
-    Interpolator<MonotoneConvexStrategy>,
-    true
-);
+interp_basic_tests!(linear_df_basic, InterpStyle::Linear, false);
+interp_basic_tests!(log_linear_df_basic, InterpStyle::LogLinear, true);
+interp_basic_tests!(cubic_hermite_basic, InterpStyle::CubicHermite, false);
+interp_basic_tests!(monotone_convex_basic, InterpStyle::MonotoneConvex, true);
 interp_basic_tests!(
     piecewise_quadratic_forward_basic,
-    Interpolator<PiecewiseQuadraticForwardStrategy>,
+    InterpStyle::PiecewiseQuadraticForward,
     true
 );
 
@@ -238,7 +230,7 @@ fn piecewise_quadratic_forward_matches_natural_cubic_and_is_continuous() {
 // Extrapolation Policy Tests
 
 macro_rules! extrapolation_tests {
-    ($mod_name:ident, $ty:ty) => {
+    ($mod_name:ident, $ty:expr) => {
         mod $mod_name {
             use super::*;
 
@@ -290,17 +282,17 @@ macro_rules! extrapolation_tests {
     };
 }
 
-extrapolation_tests!(extrap_linear, Interpolator<LinearStrategy>);
-extrapolation_tests!(extrap_log_linear, Interpolator<LogLinearStrategy>);
-extrapolation_tests!(extrap_cubic_hermite, Interpolator<CubicHermiteStrategy>);
-extrapolation_tests!(extrap_monotone_convex, Interpolator<MonotoneConvexStrategy>);
+extrapolation_tests!(extrap_linear, InterpStyle::Linear);
+extrapolation_tests!(extrap_log_linear, InterpStyle::LogLinear);
+extrapolation_tests!(extrap_cubic_hermite, InterpStyle::CubicHermite);
+extrapolation_tests!(extrap_monotone_convex, InterpStyle::MonotoneConvex);
 extrapolation_tests!(
     extrap_piecewise_quadratic_forward,
-    Interpolator<PiecewiseQuadraticForwardStrategy>
+    InterpStyle::PiecewiseQuadraticForward
 );
 
 macro_rules! error_extrapolation_tests {
-    ($mod_name:ident, $ty:ty) => {
+    ($mod_name:ident, $ty:expr) => {
         mod $mod_name {
             use super::*;
 
@@ -329,17 +321,17 @@ macro_rules! error_extrapolation_tests {
     };
 }
 
-error_extrapolation_tests!(none_linear, Interpolator<LinearStrategy>);
-error_extrapolation_tests!(none_log_linear, Interpolator<LogLinearStrategy>);
-error_extrapolation_tests!(none_cubic_hermite, Interpolator<CubicHermiteStrategy>);
-error_extrapolation_tests!(none_monotone_convex, Interpolator<MonotoneConvexStrategy>);
+error_extrapolation_tests!(none_linear, InterpStyle::Linear);
+error_extrapolation_tests!(none_log_linear, InterpStyle::LogLinear);
+error_extrapolation_tests!(none_cubic_hermite, InterpStyle::CubicHermite);
+error_extrapolation_tests!(none_monotone_convex, InterpStyle::MonotoneConvex);
 error_extrapolation_tests!(
     none_piecewise_quadratic_forward,
-    Interpolator<PiecewiseQuadraticForwardStrategy>
+    InterpStyle::PiecewiseQuadraticForward
 );
 
 macro_rules! non_finite_query_tests {
-    ($mod_name:ident, $ty:ty) => {
+    ($mod_name:ident, $ty:expr) => {
         mod $mod_name {
             use super::*;
 
@@ -368,22 +360,19 @@ macro_rules! non_finite_query_tests {
     };
 }
 
-non_finite_query_tests!(non_finite_linear, Interpolator<LinearStrategy>);
-non_finite_query_tests!(non_finite_log_linear, Interpolator<LogLinearStrategy>);
-non_finite_query_tests!(non_finite_cubic_hermite, Interpolator<CubicHermiteStrategy>);
-non_finite_query_tests!(
-    non_finite_monotone_convex,
-    Interpolator<MonotoneConvexStrategy>
-);
+non_finite_query_tests!(non_finite_linear, InterpStyle::Linear);
+non_finite_query_tests!(non_finite_log_linear, InterpStyle::LogLinear);
+non_finite_query_tests!(non_finite_cubic_hermite, InterpStyle::CubicHermite);
+non_finite_query_tests!(non_finite_monotone_convex, InterpStyle::MonotoneConvex);
 non_finite_query_tests!(
     non_finite_piecewise_quadratic_forward,
-    Interpolator<PiecewiseQuadraticForwardStrategy>
+    InterpStyle::PiecewiseQuadraticForward
 );
 
 // Derivative (interp_prime) Tests
 
 macro_rules! derivative_tests {
-    ($mod_name:ident, $ty:ty, $expected_primes:expr_2021) => {
+    ($mod_name:ident, $ty:expr, $expected_primes:expr_2021) => {
         mod $mod_name {
             use super::*;
 
@@ -485,14 +474,10 @@ macro_rules! derivative_tests {
     };
 }
 
-derivative_tests!(
-    deriv_linear,
-    Interpolator<LinearStrategy>,
-    [-0.05, -0.05, -0.05]
-);
+derivative_tests!(deriv_linear, InterpStyle::Linear, [-0.05, -0.05, -0.05]);
 derivative_tests!(
     deriv_log_linear,
-    Interpolator<LogLinearStrategy>,
+    InterpStyle::LogLinear,
     [
         -0.049_994_519_166_319_93,
         -0.049_993_910_385_016_445,
@@ -501,12 +486,12 @@ derivative_tests!(
 );
 derivative_tests!(
     deriv_cubic_hermite,
-    Interpolator<CubicHermiteStrategy>,
+    InterpStyle::CubicHermite,
     [-0.05, -0.05, -0.05]
 );
 derivative_tests!(
     deriv_monotone_convex,
-    Interpolator<MonotoneConvexStrategy>,
+    InterpStyle::MonotoneConvex,
     [
         -0.049_838_497_671_039_95,
         -0.049_975_556_121_065_83,
@@ -515,7 +500,7 @@ derivative_tests!(
 );
 derivative_tests!(
     deriv_piecewise_quadratic_forward,
-    Interpolator<PiecewiseQuadraticForwardStrategy>,
+    InterpStyle::PiecewiseQuadraticForward,
     [
         -0.049_874_468_088_992_61,
         -0.049_991_449_022_573_07,
@@ -530,7 +515,8 @@ mod linear_specific {
 
     #[test]
     fn midpoint_matches_linear_reference() {
-        let interp = Interpolator::<LinearStrategy>::new(
+        let interp = Interpolator::new(
+            InterpStyle::Linear,
             vec![0.0, 1.0, 2.0, 3.0, 4.0].into(),
             vec![
                 1.0,
@@ -556,7 +542,7 @@ mod linear_specific {
     #[test]
     fn derivative_at_segment_boundaries() {
         let interp = new_interp!(
-            Interpolator<LinearStrategy>,
+            InterpStyle::Linear,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Flat
@@ -582,7 +568,8 @@ mod log_linear_forward_rate_specific {
     #[test]
     fn geometric_midpoint() {
         let knots: Vec<f64> = vec![0.0, 1.0, 2.0, 3.0];
-        let interp = Interpolator::<LogLinearStrategy>::new(
+        let interp = Interpolator::new(
+            InterpStyle::LogLinear,
             knots.into_boxed_slice(),
             vec![
                 1.0,
@@ -606,7 +593,7 @@ mod log_linear_forward_rate_specific {
     #[test]
     fn derivative_formula_consistency() {
         let interp = new_interp!(
-            Interpolator<LogLinearStrategy>,
+            InterpStyle::LogLinear,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Flat
@@ -656,7 +643,8 @@ mod cubic_hermite_specific {
 
     #[test]
     fn nonlinear_pchip_derivative_matches_analytic_reference() {
-        let interp = Interpolator::<CubicHermiteStrategy>::new(
+        let interp = Interpolator::new(
+            InterpStyle::CubicHermite,
             vec![0.0, 0.5, 1.0, 2.0, 3.0].into(),
             vec![1.0, 0.985, 0.96, 0.90, 0.84].into(),
             ExtrapolationPolicy::Flat,
@@ -680,7 +668,7 @@ mod cubic_hermite_specific {
     #[test]
     fn extrapolation_uses_boundary_slopes() {
         let interp = new_interp!(
-            Interpolator<CubicHermiteStrategy>,
+            InterpStyle::CubicHermite,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Extend
@@ -705,7 +693,7 @@ mod cubic_hermite_specific {
     #[test]
     fn derivative_continuity_across_knots() {
         let interp = new_interp!(
-            Interpolator<CubicHermiteStrategy>,
+            InterpStyle::CubicHermite,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Flat
@@ -741,7 +729,7 @@ mod monotone_convex_specific {
     fn accepts_increasing_dfs_negative_rates() {
         let increasing_dfs = vec![0.9, 0.95, 1.0, 1.05].into_boxed_slice();
         let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
+            InterpStyle::MonotoneConvex,
             standard_knots(),
             increasing_dfs,
             ExtrapolationPolicy::Flat
@@ -755,7 +743,7 @@ mod monotone_convex_specific {
     fn near_flat_curve_handled() {
         let near_flat = vec![1.0, 0.999999, 0.999998, 0.999997].into_boxed_slice();
         let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
+            InterpStyle::MonotoneConvex,
             standard_knots(),
             near_flat,
             ExtrapolationPolicy::Flat
@@ -770,7 +758,7 @@ mod monotone_convex_specific {
     #[test]
     fn shape_preservation() {
         let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
+            InterpStyle::MonotoneConvex,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Flat
@@ -807,7 +795,7 @@ mod monotone_convex_specific {
     #[test]
     fn derivative_extrapolation_extend_at_both_ends() {
         let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
+            InterpStyle::MonotoneConvex,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Extend
@@ -829,7 +817,7 @@ mod monotone_convex_specific {
         let steep_dfs = vec![1.0, 0.8, 0.6, 0.4].into_boxed_slice();
 
         let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
+            InterpStyle::MonotoneConvex,
             knots,
             steep_dfs,
             ExtrapolationPolicy::Flat
@@ -848,7 +836,7 @@ mod monotone_convex_specific {
         let near_flat = vec![1.0, 0.9999, 0.9998, 0.9997].into_boxed_slice();
 
         let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
+            InterpStyle::MonotoneConvex,
             knots,
             near_flat,
             ExtrapolationPolicy::Flat
@@ -874,7 +862,7 @@ mod monotone_convex_specific {
         let non_monotone = vec![1.0, 0.9, 0.85, 0.86, 0.84];
 
         let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
+            InterpStyle::MonotoneConvex,
             knots,
             non_monotone.clone().into_boxed_slice(),
             ExtrapolationPolicy::Flat
@@ -896,7 +884,7 @@ mod monotone_convex_specific {
         let dfs = vec![1.0, 0.98, 0.95, 0.9, 0.85].into_boxed_slice();
 
         let interp = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
+            InterpStyle::MonotoneConvex,
             knots,
             dfs,
             ExtrapolationPolicy::Flat
@@ -960,7 +948,7 @@ mod traits {
         let knots = vec![0.0, 1.0, 2.0].into_boxed_slice();
         let values = vec![1.0, 0.5, 0.1].into_boxed_slice();
         let interp = new_interp!(
-            Interpolator<LinearStrategy>,
+            InterpStyle::Linear,
             knots,
             values,
             ExtrapolationPolicy::Flat
@@ -979,7 +967,7 @@ mod traits {
         let knots = vec![0.0, 1.0, 2.0].into_boxed_slice();
         let dfs = vec![1.0, 0.95, 0.9].into_boxed_slice();
         let interp = new_interp!(
-            Interpolator<LogLinearStrategy>,
+            InterpStyle::LogLinear,
             knots,
             dfs,
             ExtrapolationPolicy::Flat
@@ -1000,7 +988,7 @@ mod traits {
         let knots = vec![0.0, 1.0, 2.0, 3.0].into_boxed_slice();
         let values = vec![1.0, 0.8, 0.6, 0.4].into_boxed_slice();
         let interp = new_interp!(
-            Interpolator<LinearStrategy>,
+            InterpStyle::Linear,
             knots,
             values,
             ExtrapolationPolicy::Flat
@@ -1020,7 +1008,7 @@ mod traits {
         let knots = vec![0.0, 1.0, 2.0].into_boxed_slice();
         let values = vec![1.0, 0.5, 0.25].into_boxed_slice();
         let interp = new_interp!(
-            Interpolator<LinearStrategy>,
+            InterpStyle::Linear,
             knots,
             values,
             ExtrapolationPolicy::Flat
@@ -1045,7 +1033,7 @@ mod traits {
         let knots = vec![0.0, 1.0].into_boxed_slice();
         let values = vec![1.0, 0.5].into_boxed_slice();
         let interp = new_interp!(
-            Interpolator<LinearStrategy>,
+            InterpStyle::Linear,
             knots,
             values,
             ExtrapolationPolicy::Flat
@@ -1064,7 +1052,7 @@ mod traits {
         let knots = vec![0.0, 1.0].into_boxed_slice();
         let values = vec![1.0, 0.5].into_boxed_slice();
         let interp = new_interp!(
-            Interpolator<LinearStrategy>,
+            InterpStyle::Linear,
             knots,
             values,
             ExtrapolationPolicy::Extend
@@ -1090,15 +1078,10 @@ mod serde_tests {
         let knots = vec![0.0, 1.0, 2.0, 3.0, 5.0].into_boxed_slice();
         let dfs = vec![1.0, 0.98, 0.95, 0.92, 0.87].into_boxed_slice();
 
-        let linear = new_interp!(
-            Interpolator<LinearStrategy>,
-            knots,
-            dfs,
-            ExtrapolationPolicy::Flat
-        )
-        .unwrap();
+        let linear =
+            new_interp!(InterpStyle::Linear, knots, dfs, ExtrapolationPolicy::Flat).unwrap();
         let json = serde_json::to_string_pretty(&linear).unwrap();
-        let deserialized: Interpolator<LinearStrategy> = serde_json::from_str(&json).unwrap();
+        let deserialized: Interpolator = serde_json::from_str(&json).unwrap();
         assert_eq!(
             linear.interp(1.5).unwrap(),
             deserialized.interp(1.5).unwrap()
@@ -1111,14 +1094,14 @@ mod serde_tests {
         let dfs = vec![1.0, 0.98, 0.95, 0.92, 0.87].into_boxed_slice();
 
         let log_linear = new_interp!(
-            Interpolator<LogLinearStrategy>,
+            InterpStyle::LogLinear,
             knots,
             dfs,
             ExtrapolationPolicy::Flat
         )
         .unwrap();
         let json = serde_json::to_string_pretty(&log_linear).unwrap();
-        let deserialized: Interpolator<LogLinearStrategy> = serde_json::from_str(&json).unwrap();
+        let deserialized: Interpolator = serde_json::from_str(&json).unwrap();
         assert!(
             (log_linear.interp(1.5).unwrap() - deserialized.interp(1.5).unwrap()).abs() < 1e-10
         );
@@ -1130,15 +1113,14 @@ mod serde_tests {
         let dfs = vec![1.0, 0.98, 0.95, 0.92, 0.87].into_boxed_slice();
 
         let monotone = new_interp!(
-            Interpolator<MonotoneConvexStrategy>,
+            InterpStyle::MonotoneConvex,
             knots,
             dfs,
             ExtrapolationPolicy::Flat
         )
         .unwrap();
         let json = serde_json::to_string_pretty(&monotone).unwrap();
-        let deserialized: Interpolator<MonotoneConvexStrategy> =
-            serde_json::from_str(&json).unwrap();
+        let deserialized: Interpolator = serde_json::from_str(&json).unwrap();
         assert!((monotone.interp(1.5).unwrap() - deserialized.interp(1.5).unwrap()).abs() < 1e-10);
     }
 
@@ -1148,14 +1130,14 @@ mod serde_tests {
         let dfs = vec![1.0, 0.98, 0.95, 0.92, 0.87].into_boxed_slice();
 
         let cubic = new_interp!(
-            Interpolator<CubicHermiteStrategy>,
+            InterpStyle::CubicHermite,
             knots,
             dfs,
             ExtrapolationPolicy::Flat
         )
         .unwrap();
         let json = serde_json::to_string_pretty(&cubic).unwrap();
-        let deserialized: Interpolator<CubicHermiteStrategy> = serde_json::from_str(&json).unwrap();
+        let deserialized: Interpolator = serde_json::from_str(&json).unwrap();
         assert!((cubic.interp(1.5).unwrap() - deserialized.interp(1.5).unwrap()).abs() < 1e-10);
     }
 }
@@ -1169,7 +1151,7 @@ mod extrapolation_policy_tests {
     #[test]
     fn flat_behavior() {
         let interp = new_interp!(
-            Interpolator<LinearStrategy>,
+            InterpStyle::Linear,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Flat
@@ -1189,7 +1171,7 @@ mod extrapolation_policy_tests {
     #[test]
     fn extend_behavior() {
         let interp = new_interp!(
-            Interpolator<LinearStrategy>,
+            InterpStyle::Linear,
             standard_knots(),
             standard_dfs(),
             ExtrapolationPolicy::Extend
@@ -1251,7 +1233,8 @@ mod monotone_convex_interval_averages {
             .map(|row| {
                 let dc = curve(&row.knots, InterpStyle::MonotoneConvex);
                 let (xs, ys): (Vec<_>, Vec<_>) = row.knots.iter().copied().unzip();
-                let interp = Interpolator::<MonotoneConvexStrategy>::new(
+                let interp = Interpolator::new(
+                    InterpStyle::MonotoneConvex,
                     xs.into(),
                     ys.into(),
                     ExtrapolationPolicy::Extend,
@@ -1487,31 +1470,31 @@ mod validated_interpolator_serde {
             (json!([1.0, 0.0]), json!([1.0, 0.9])),
             (json!([0.0, null]), json!([1.0, 0.9])),
         ] {
-            let raw = json!({"knots":knots,"values":values,"extrapolation":"flat"});
-            assert!(serde_json::from_value::<Interpolator<LinearStrategy>>(raw).is_err());
+            let raw =
+                json!({"style":"linear","knots":knots,"values":values,"extrapolation":"flat"});
+            assert!(serde_json::from_value::<Interpolator>(raw).is_err());
         }
 
         // Legacy validation/extrapolation keys must be rejected cleanly.
-        let legacy_policy =
-            json!({"knots":[0.0,1.0],"values":[1.0,0.9],"extrapolation":"flat_zero"});
-        assert!(serde_json::from_value::<Interpolator<LinearStrategy>>(legacy_policy).is_err());
-        let legacy_val = json!({"knots":[0.0,1.0],"values":[1.0,0.9],"extrapolation":"flat","validation":"strict"});
-        assert!(serde_json::from_value::<Interpolator<LinearStrategy>>(legacy_val).is_err());
+        let legacy_policy = json!({"style":"linear","knots":[0.0,1.0],"values":[1.0,0.9],"extrapolation":"flat_zero"});
+        assert!(serde_json::from_value::<Interpolator>(legacy_policy).is_err());
+        let legacy_val = json!({"style":"linear","knots":[0.0,1.0],"values":[1.0,0.9],"extrapolation":"flat","validation":"strict"});
+        assert!(serde_json::from_value::<Interpolator>(legacy_val).is_err());
     }
 
     #[test]
     fn deserialization_rebuilds_caches_for_every_strategy() {
         macro_rules! check_strategy {
-            ($strategy:ty) => {{
-                let raw = json!({"knots":[0.0,1.0,2.0],"values":[1.0,0.9,0.7],"extrapolation":"extend"});
-                let original: Interpolator<$strategy> = serde_json::from_value(raw).unwrap();
+            ($strategy:expr) => {{
+                let raw = json!({"style":$strategy,"knots":[0.0,1.0,2.0],"values":[1.0,0.9,0.7],"extrapolation":"extend"});
+                let original: Interpolator = serde_json::from_value(raw).unwrap();
                 let mut saved = serde_json::to_value(&original).unwrap();
                 assert!(saved.get("strategy").is_none());
                 assert!(saved.get("validation").is_none());
                 saved["values"][1] = json!(0.8);
-                let rebuilt: Interpolator<$strategy> = serde_json::from_value(saved).unwrap();
+                let rebuilt: Interpolator = serde_json::from_value(saved).unwrap();
                 assert_eq!(rebuilt.interp(1.0).unwrap().to_bits(), 0.8_f64.to_bits());
-                let fresh = Interpolator::<$strategy>::new(
+                let fresh = Interpolator::new($strategy,
                     vec![0.0, 1.0, 2.0].into(),
                     vec![1.0, 0.8, 0.7].into(),
                     ExtrapolationPolicy::Extend,
@@ -1526,11 +1509,11 @@ mod validated_interpolator_serde {
                 }
             }};
         }
-        check_strategy!(LinearStrategy);
-        check_strategy!(LogLinearStrategy);
-        check_strategy!(CubicHermiteStrategy);
-        check_strategy!(MonotoneConvexStrategy);
-        check_strategy!(PiecewiseQuadraticForwardStrategy);
+        check_strategy!(InterpStyle::Linear);
+        check_strategy!(InterpStyle::LogLinear);
+        check_strategy!(InterpStyle::CubicHermite);
+        check_strategy!(InterpStyle::MonotoneConvex);
+        check_strategy!(InterpStyle::PiecewiseQuadraticForward);
     }
 
     #[test]
@@ -1546,9 +1529,13 @@ mod validated_interpolator_serde {
             0.01831563888873418,
         ]
         .into_boxed_slice();
-        let interp =
-            Interpolator::<MonotoneConvexStrategy>::new(knots, dfs, ExtrapolationPolicy::Extend)
-                .expect("valid monotone convex curve");
+        let interp = Interpolator::new(
+            InterpStyle::MonotoneConvex,
+            knots,
+            dfs,
+            ExtrapolationPolicy::Extend,
+        )
+        .expect("valid monotone convex curve");
 
         let eps = 1e-9;
         let expected_left_limit = -0.1353352832366127;
@@ -1567,7 +1554,8 @@ mod validated_interpolator_serde {
             0.01831563888873418,
         ]
         .into_boxed_slice();
-        let right_interp = Interpolator::<MonotoneConvexStrategy>::new(
+        let right_interp = Interpolator::new(
+            InterpStyle::MonotoneConvex,
             right_knots,
             right_dfs,
             ExtrapolationPolicy::Extend,
@@ -1584,7 +1572,8 @@ mod validated_interpolator_serde {
     fn cubic_hermite_pchip_handles_extreme_knot_and_secant_scales() {
         let large_knots = vec![-1.0e308, 0.0, 1.0e308].into_boxed_slice();
         let large_vals = vec![0.0, 1.0, 2.0].into_boxed_slice();
-        let large_interp = Interpolator::<CubicHermiteStrategy>::new(
+        let large_interp = Interpolator::new(
+            InterpStyle::CubicHermite,
             large_knots,
             large_vals,
             ExtrapolationPolicy::Extend,
@@ -1595,7 +1584,8 @@ mod validated_interpolator_serde {
         assert!(p_mid.is_finite() && p_mid > 0.0);
 
         // PCHIP plateau reference: x=[0,1,2], y=[0,1,1] => slopes [1.5, 0, 0], midpoint 0.6875.
-        let pchip = Interpolator::<CubicHermiteStrategy>::new(
+        let pchip = Interpolator::new(
+            InterpStyle::CubicHermite,
             vec![0.0, 1.0, 2.0].into(),
             vec![0.0, 1.0, 1.0].into(),
             ExtrapolationPolicy::Flat,
@@ -1608,7 +1598,8 @@ mod validated_interpolator_serde {
 
         // Subnormal secants whose reciprocal overflows f64::MAX are preserved without false flat.
         let min_sub = f64::from_bits(1);
-        let sub_slope = Interpolator::<CubicHermiteStrategy>::new(
+        let sub_slope = Interpolator::new(
+            InterpStyle::CubicHermite,
             vec![0.0, 1.0, 2.0].into(),
             vec![0.0, min_sub, 2.0 * min_sub].into(),
             ExtrapolationPolicy::Flat,
@@ -1617,7 +1608,8 @@ mod validated_interpolator_serde {
         assert!(sub_slope.interp_prime(0.5).unwrap() > 0.0);
 
         let eta = f64::from_bits(4);
-        let sub = Interpolator::<CubicHermiteStrategy>::new(
+        let sub = Interpolator::new(
+            InterpStyle::CubicHermite,
             vec![0.0, 1.0, 2.0].into(),
             vec![0.0, eta, 2.0 * eta].into(),
             ExtrapolationPolicy::Flat,
@@ -1628,7 +1620,8 @@ mod validated_interpolator_serde {
 
         // Non-finite segment slope fails closed.
         assert!(
-            Interpolator::<CubicHermiteStrategy>::new(
+            Interpolator::new(
+                InterpStyle::CubicHermite,
                 vec![0.0, 1.0e-308, 2.0].into(),
                 vec![0.0, 1.0e308, 2.0].into(),
                 ExtrapolationPolicy::Flat,
@@ -1640,7 +1633,8 @@ mod validated_interpolator_serde {
     #[test]
     fn core_numerics_02_and_03_contract_edge_cases() {
         // 1. Linear extreme signed blend succeeds at midpoint while overflowing derivative errors.
-        let extreme_linear = Interpolator::<LinearStrategy>::new(
+        let extreme_linear = Interpolator::new(
+            InterpStyle::Linear,
             vec![0.0, 1.0].into(),
             vec![-f64::MAX, f64::MAX].into(),
             ExtrapolationPolicy::Flat,
@@ -1654,7 +1648,8 @@ mod validated_interpolator_serde {
         assert!(extreme_linear.interp_prime(0.5).is_err());
 
         // 2. Signed zero bit preservation on exact knot hits.
-        let neg_zero_lin = Interpolator::<LinearStrategy>::new(
+        let neg_zero_lin = Interpolator::new(
+            InterpStyle::Linear,
             vec![0.0, 1.0].into(),
             vec![-0.0, 1.0].into(),
             ExtrapolationPolicy::Flat,
@@ -1667,7 +1662,8 @@ mod validated_interpolator_serde {
 
         // 3. Natural spline on tiny 1e-18 widths succeeds without pivot < EPS false rejection,
         // and allows negative forwards (Y = [0, 0.01, 0.10] -> M1 = 0.12).
-        let tiny_pqf = Interpolator::<PiecewiseQuadraticForwardStrategy>::new(
+        let tiny_pqf = Interpolator::new(
+            InterpStyle::PiecewiseQuadraticForward,
             vec![0.0, 1.0e-18, 2.0e-18].into(),
             vec![1.0, 1.0, 1.0].into(),
             ExtrapolationPolicy::Extend,
@@ -1675,7 +1671,8 @@ mod validated_interpolator_serde {
         .expect("scaled tridiagonal solve must handle 1e-18 knot widths");
         assert!((tiny_pqf.interp(0.5e-18).unwrap() - 1.0).abs() < 1e-15);
 
-        let neg_fwd_pqf = Interpolator::<PiecewiseQuadraticForwardStrategy>::new(
+        let neg_fwd_pqf = Interpolator::new(
+            InterpStyle::PiecewiseQuadraticForward,
             vec![0.0, 1.0, 2.0].into(),
             vec![1.0, 0.9900498337491681, 0.9048374180359595].into(),
             ExtrapolationPolicy::Flat,
@@ -1687,23 +1684,142 @@ mod validated_interpolator_serde {
 
     #[test]
     fn serialized_strategy_cache_is_rejected() {
-        let raw = json!({"knots":[0.0,1.0],"values":[1.0,0.9],"strategy":{"log_diffs":[-0.1]},"extrapolation":"flat"});
-        assert!(serde_json::from_value::<Interpolator<LogLinearStrategy>>(raw).is_err());
+        let raw = json!({"style":"log_linear","knots":[0.0,1.0],"values":[1.0,0.9],"strategy":{"log_diffs":[-0.1]},"extrapolation":"flat"});
+        assert!(serde_json::from_value::<Interpolator>(raw).is_err());
     }
 
     #[test]
     fn signed_linear_roundtrips_while_positive_strategies_reject_negative_values() {
-        let raw = json!({"knots":[0.0,1.0],"values":[-0.01,0.02],"extrapolation":"flat"});
-        let interp: Interpolator<LinearStrategy> = serde_json::from_value(raw.clone()).unwrap();
+        let mut raw = json!({"style":"linear","knots":[0.0,1.0],"values":[-0.01,0.02],"extrapolation":"flat"});
+        let interp: Interpolator = serde_json::from_value(raw.clone()).unwrap();
         let saved = serde_json::to_value(interp).unwrap();
-        let restored: Interpolator<LinearStrategy> = serde_json::from_value(saved).unwrap();
+        let restored: Interpolator = serde_json::from_value(saved).unwrap();
         assert!((restored.interp(0.5).unwrap() - 0.005).abs() < 1e-14);
-        assert!(serde_json::from_value::<Interpolator<LogLinearStrategy>>(raw.clone()).is_err());
-        assert!(
-            serde_json::from_value::<Interpolator<MonotoneConvexStrategy>>(raw.clone()).is_err()
-        );
-        assert!(
-            serde_json::from_value::<Interpolator<PiecewiseQuadraticForwardStrategy>>(raw).is_err()
-        );
+        for style in [
+            "log_linear",
+            "monotone_convex",
+            "piecewise_quadratic_forward",
+        ] {
+            raw["style"] = json!(style);
+            assert!(serde_json::from_value::<Interpolator>(raw.clone()).is_err());
+        }
+    }
+}
+
+#[test]
+fn pchip_uneven_grid_signed_turn_and_extensions() {
+    // Exact rational PCHIP calculation for secants 2, 1, -3 gives nodal
+    // slopes 7/3, 18/13, 0 and -13/3. The middle segment at x=2 has
+    // ordinate 61/26 and derivative 15/13.
+    let shape = Interpolator::new(
+        InterpStyle::CubicHermite,
+        vec![0.0, 1.0, 3.0, 4.0].into(),
+        vec![-1.0, 1.0, 3.0, 0.0].into(),
+        ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
+    for (x, value, derivative) in [
+        (-1., -3.3333333333333335, 2.3333333333333335),
+        (0., -1., 2.3333333333333335),
+        (1., 1., 1.3846153846153846),
+        (2., 2.3461538461538463, 1.1538461538461537),
+        (3., 3., 0.),
+        (4., 0., -4.333333333333333),
+        (5., -4.333333333333333, -4.333333333333333),
+    ] {
+        assert!((shape.interp(x).unwrap() - value).abs() < 2e-15);
+        assert!((shape.interp_prime(x).unwrap() - derivative).abs() < 2e-15);
+    }
+
+    // Equal widths, harmonic mean of 1e-300 and 1e300, rounded to binary64.
+    let mixed = Interpolator::new(
+        InterpStyle::CubicHermite,
+        vec![0., 1., 2.].into(),
+        vec![0., 1e-300, 1e300].into(),
+        ExtrapolationPolicy::Error,
+    )
+    .unwrap();
+    assert_eq!(mixed.interp_prime(1.).unwrap(), 2e-300);
+}
+
+#[test]
+fn forward_derivatives_and_tails_match_independent_shifted_grid() {
+    // 60-digit Decimal exponentials prepared outside the test. Natural
+    // log-discount curvature is [0,.03,0]. Hagan-West has the same solution
+    // on this grid, with both regions on the 2:1 quadratic boundary.
+    // Nodal forwards .015, .03 and .06 determine the two extensions.
+    for style in [
+        InterpStyle::PiecewiseQuadraticForward,
+        InterpStyle::MonotoneConvex,
+    ] {
+        let curve = Interpolator::new(
+            style,
+            vec![-1., 0., 2.].into(),
+            vec![1., 0.9801986733067553, 0.8869204367171575].into(),
+            ExtrapolationPolicy::Extend,
+        )
+        .unwrap();
+        for (x, value, derivative) in [
+            (-2., 1.015113064615719, -0.015226695969235786),
+            (-1., 1., -0.015),
+            (-0.5, 0.9919079185976324, -0.018598273473705608),
+            (0., 0.9801986733067553, -0.02940596019920266),
+            (1., 0.9394130628134758, -0.04931918579770748),
+            (2., 0.8869204367171575, -0.05321522620302945),
+            (3., 0.835270211411272, -0.05011621268467632),
+        ] {
+            assert!((curve.interp(x).unwrap() - value).abs() < 2e-15);
+            assert!((curve.interp_prime(x).unwrap() - derivative).abs() < 2e-15);
+        }
+    }
+}
+
+#[test]
+fn unrepresentable_nonzero_slopes_are_computation_errors() {
+    use finstack_quant_core::Error;
+    let smallest = f64::from_bits(1);
+    let line = Interpolator::new(
+        InterpStyle::Linear,
+        vec![0., 4.].into(),
+        vec![0., smallest].into(),
+        ExtrapolationPolicy::Flat,
+    )
+    .unwrap();
+    assert_eq!(line.interp(4.).unwrap(), smallest);
+    assert!(matches!(line.interp_prime(4.), Err(Error::Computation(_))));
+    assert!(matches!(
+        Interpolator::new(
+            InterpStyle::CubicHermite,
+            vec![0., 4.].into(),
+            vec![0., smallest].into(),
+            ExtrapolationPolicy::Flat,
+        ),
+        Err(Error::Computation(_))
+    ));
+    for style in [
+        InterpStyle::LogLinear,
+        InterpStyle::MonotoneConvex,
+        InterpStyle::PiecewiseQuadraticForward,
+    ] {
+        let curve = Interpolator::new(
+            style,
+            vec![0., 4.].into(),
+            vec![smallest, f64::from_bits(2)].into(),
+            ExtrapolationPolicy::Flat,
+        )
+        .unwrap();
+        assert_eq!(curve.interp(0.).unwrap(), smallest);
+        assert!(matches!(curve.interp_prime(0.), Err(Error::Computation(_))));
+    }
+}
+
+#[test]
+fn missing_style_and_boundary_are_rejected() {
+    for payload in [
+        r#"{"knots":[0,1],"values":[1,2],"extrapolation":"flat"}"#,
+        r#"{"style":"linear","knots":[0,1],"values":[1,2]}"#,
+        r#"{"style":"Linear","knots":[0,1],"values":[1,2],"extrapolation":"flat"}"#,
+    ] {
+        assert!(serde_json::from_str::<Interpolator>(payload).is_err());
     }
 }

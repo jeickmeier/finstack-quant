@@ -24,6 +24,29 @@ const TBA_ASSUMPTIONS_SCHEMA: &str = "finstack_quant.tba_assumptions/1";
 static TBA_DEFAULTS: EmbeddedJsonRegistry<TbaAssumptions> = EmbeddedJsonRegistry::new(
     include_str!("../../data/assumptions/tba_assumptions.v1.json"),
     "TBA assumptions",
+    |defaults: TbaAssumptions| {
+        if defaults.schema != TBA_ASSUMPTIONS_SCHEMA || defaults.version != 1 {
+            return Err(Error::Validation(format!(
+                "TBA assumptions must be {TBA_ASSUMPTIONS_SCHEMA} version 1, got {} version {}",
+                defaults.schema, defaults.version
+            )));
+        }
+        let assumed = defaults.assumed_pool;
+        for (label, value) in [
+            ("default_pool_factor", assumed.default_pool_factor),
+            ("servicing_fee_bp", assumed.servicing_fee_bp),
+            ("agency_guarantee_fee_bp", assumed.agency_guarantee_fee_bp),
+            ("gnma_guarantee_fee_bp", assumed.gnma_guarantee_fee_bp),
+            ("speed_multiplier", assumed.speed_multiplier),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(Error::Validation(format!(
+                    "tba.assumed_pool.{label} must be positive"
+                )));
+            }
+        }
+        Ok(defaults)
+    },
 );
 
 #[derive(Debug, Clone, Deserialize)]
@@ -47,31 +70,7 @@ pub(crate) struct AssumedPoolAssumptions {
 
 /// Load and validate the embedded generic-pool assumptions.
 pub(crate) fn assumed_pool_assumptions() -> Result<AssumedPoolAssumptions> {
-    TBA_DEFAULTS
-        .load(|defaults| {
-            if defaults.schema != TBA_ASSUMPTIONS_SCHEMA || defaults.version != 1 {
-                return Err(Error::Validation(format!(
-                    "TBA assumptions must be {TBA_ASSUMPTIONS_SCHEMA} version 1, got {} version {}",
-                    defaults.schema, defaults.version
-                )));
-            }
-            let assumed = defaults.assumed_pool;
-            for (label, value) in [
-                ("default_pool_factor", assumed.default_pool_factor),
-                ("servicing_fee_bp", assumed.servicing_fee_bp),
-                ("agency_guarantee_fee_bp", assumed.agency_guarantee_fee_bp),
-                ("gnma_guarantee_fee_bp", assumed.gnma_guarantee_fee_bp),
-                ("speed_multiplier", assumed.speed_multiplier),
-            ] {
-                if !(value.is_finite() && value > 0.0) {
-                    return Err(Error::Validation(format!(
-                        "tba.assumed_pool.{label} must be positive"
-                    )));
-                }
-            }
-            Ok(defaults)
-        })
-        .map(|defaults| defaults.assumed_pool)
+    TBA_DEFAULTS.load().map(|defaults| defaults.assumed_pool)
 }
 
 /// Whether a pool issued under `pool` is good delivery into a TBA on `tba`.

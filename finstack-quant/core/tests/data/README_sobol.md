@@ -3,8 +3,8 @@
 ## `sobol_joe_kuo_d2_40.txt`
 
 Subset (dimensions d = 2..40, plus the original header line) of the official
-Joe & Kuo direction-number table `new-joe-kuo-6.21201`, kept verbatim in the
-original whitespace-separated text format:
+Joe & Kuo direction-number table `new-joe-kuo-6.21201`, kept in the
+original whitespace-separated text format with trailing spaces removed:
 
 ```
 d  s  a  m_1 m_2 ... m_s
@@ -18,6 +18,9 @@ d  s  a  m_1 m_2 ... m_s
   with better two-dimensional projections." *SIAM J. Sci. Comput.*, 30(5),
   2635-2654.
 - **Retrieved**: 2026-06-11
+- **Rechecked**: 2026-12-30. A fresh download from the source URL matched the
+  full SHA-256 above. The first 40 lines after trimming trailing whitespace
+  matched the checked-in header and all 39 parameter rows byte for byte.
 - **Subset taken**: rows for dimensions d = 2 through d = 40 — the range
   embedded in `finstack-quant/core/src/math/random/sobol.rs`, whose
   `MAX_SOBOL_DIMENSION` is 40. Dimension 1 is the conventional van der Corput

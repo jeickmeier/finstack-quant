@@ -44,12 +44,12 @@ fn error_serialization_roundtrip() {
 fn explain_opts_roundtrip() {
     let opts = ExplainOpts {
         enabled: true,
-        max_entries: Some(128),
+        max_entries: 128,
     };
     let json = serde_json::to_string(&opts).unwrap();
     let restored: ExplainOpts = serde_json::from_str(&json).unwrap();
     assert!(restored.enabled);
-    assert_eq!(restored.max_entries, Some(128));
+    assert_eq!(restored.max_entries, 128);
 }
 
 #[test]

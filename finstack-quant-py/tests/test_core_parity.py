@@ -52,6 +52,14 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Bps, CreditRating, Rate
 from finstack_quant.models.credit import RatingFactorTable
 
+_USD_SERIES = {
+    "series_id": "US-CPI-U",
+    "reference_base": "fixture=100",
+    "seasonally_adjusted": False,
+    "currency": "USD",
+    "selection": "first",
+}
+
 
 @pytest.mark.parametrize(
     ("constructor", "args", "options"),
@@ -79,7 +87,7 @@ from finstack_quant.models.credit import RatingFactorTable
         (
             InflationCurve,
             ("curve", "2025-01-01", [(0.0, 300.0), (1.0, 306.0)]),
-            {"day_count": DayCount.ACT_365F, "interp": "linear", "extrapolation": "flat"},
+            {"series": _USD_SERIES, "day_count": DayCount.ACT_365F, "interp": "linear", "extrapolation": "flat"},
         ),
         (
             PriceCurve,
@@ -117,7 +125,7 @@ def test_curve_constructors_reject_unknown_keywords(
         (DiscountCurve, {"interp": "log_linear", "extrapolation": "flat"}),
         (ForwardCurve, {"interp": "log_linear", "extrapolation": "flat"}),
         (HazardCurve, {"recovery_rate": 0.4}),
-        (InflationCurve, {"interp": "linear", "extrapolation": "flat"}),
+        (InflationCurve, {"series": _USD_SERIES, "interp": "linear", "extrapolation": "flat"}),
         (PriceCurve, {"interp": "linear", "extrapolation": "flat", "kind": "price"}),
     ],
 )
@@ -170,6 +178,17 @@ def test_quantile_invalid_probability_raises_and_empty_returns_none() -> None:
             quantile(values, 2.0)
 
 
+def test_shifted_variance_and_fractional_rank_survive_host_conversion() -> None:
+    from finstack_quant.core.math import stats
+
+    # The two observations are two units apart. The binary64 approximation
+    # to one third gives an exact R7 rank of 1 - 2^-54 for four observations.
+    assert stats.variance([1e16, 10_000_000_000_000_002.0]) == 2.0
+    assert stats.quantile([-9_007_199_254_740_992.0, 0.0, 1.0, 2.0], 0.3333333333333333) == -0.5
+    with pytest.raises(RuntimeError):
+        stats.variance([0.0, 1e-200])
+
+
 def test_stats_exact_contracts_and_subnormal_correlation() -> None:
     from finstack_quant.core.math import stats
 
@@ -215,7 +234,7 @@ def test_reference_cpi_requires_exact_monthly_fixings() -> None:
             InflationObservation("2025-02-01", 303.0, "2025-03-12"),
             InflationObservation("2025-04-01", 315.0, "2025-05-13"),
         ],
-        Currency("USD"),
+        _USD_SERIES,
         "2025-06-01",
     )
     with pytest.raises(KeyError, match="2025-03-01"):
@@ -429,7 +448,7 @@ class TestCoreTypesParity:
         with pytest.raises(linalg.CholeskyError, match="not symmetric"):
             linalg.cholesky_decomposition([[1.0, 0.5], [0.4, 1.0]])
         with pytest.raises(linalg.CholeskyError, match="not symmetric"):
-            linalg.symmetric_eigen([[1.0, 0.5], [0.4, 1.0]])
+            linalg.symmetric_eigen([[1.0, 0.5], [0.4, 1.0]], 1e-15, 1000)
 
     def test_credit_rating_notches_are_preserved_and_models_owns_warf(self) -> None:
         assert CreditRating.from_name("BBB+") == CreditRating.BBB_PLUS
@@ -1133,7 +1152,9 @@ class TestMarketContextParity:
         expected = [(date(2024, 1, 1), float(value))]
 
         assert ScalarTimeSeries("S", observations, "step", "flat").observations == expected
-        index = InflationIndex("I", [InflationObservation("2024-01-01", value, "2024-02-13")], "USD", "2024-03-01")
+        index = InflationIndex(
+            "I", [InflationObservation("2024-01-01", value, "2024-02-13")], _USD_SERIES, "2024-03-01"
+        )
         assert index.get_observation("2024-01-01").value == float(value)
         context = MarketContext().insert_price("P", value)
         assert context.get_price("P") == float(value)
@@ -1158,7 +1179,7 @@ class TestMarketContextParity:
             InflationObservation("2024-01-01", 300.0, "2024-02-13"),
             InflationObservation("2024-02-01", 301.5, "2024-03-12"),
         ]
-        index = InflationIndex("US-CPI", observations, Currency("USD"), "2024-04-01")
+        index = InflationIndex("US-CPI", observations, _USD_SERIES, "2024-04-01")
         mc = MarketContext()
 
         mc.insert_inflation_index(index)
@@ -1175,7 +1196,7 @@ class TestMarketContextParity:
         assert restored_directly.to_json() == index.to_json()
 
     def test_inflation_expected_release_schedule_roundtrip(self) -> None:
-        original = InflationIndex("US-CPI", [], "USD", "2026-02-01")
+        original = InflationIndex("US-CPI", [], _USD_SERIES, "2026-02-01")
         release = InflationExpectedRelease("2026-01-01", "2026-02-13", "2026-01-01")
         index = original.with_expected_releases([release])
         assert original.date_range() is None
@@ -1191,12 +1212,16 @@ class TestMarketContextParity:
         with pytest.raises(ValueError, match="exceeds"):
             original.with_expected_releases([InflationExpectedRelease("2026-01-01", "2026-02-13", "2026-02-02")])
         with pytest.raises(ValueError, match="outside"):
-            InflationIndex("US-CPI", [InflationObservation("2026-01-01", 300.0, "2026-02-13")], "USD", "2026-02-01")
+            InflationIndex(
+                "US-CPI", [InflationObservation("2026-01-01", 300.0, "2026-02-13")], _USD_SERIES, "2026-02-01"
+            )
 
     @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
     def test_inflation_index_rejects_non_finite_observations(self, value: float) -> None:
         with pytest.raises(ValueError, match="finite"):
-            InflationIndex("INVALID", [InflationObservation("2024-01-01", value, "2024-02-13")], "USD", "2024-03-01")
+            InflationIndex(
+                "INVALID", [InflationObservation("2024-01-01", value, "2024-02-13")], _USD_SERIES, "2024-03-01"
+            )
 
     def test_inflation_index_rejects_duplicate_observation_dates(self) -> None:
         with pytest.raises(ValueError, match="strictly increasing"):
@@ -1206,7 +1231,7 @@ class TestMarketContextParity:
                     InflationObservation("2024-01-01", 300.0, "2024-02-13"),
                     InflationObservation("2024-01-01", 301.0, "2024-02-13"),
                 ],
-                "USD",
+                _USD_SERIES,
                 "2024-03-01",
             )
 
@@ -1528,7 +1553,7 @@ def test_slice2_cholesky_error_kind_split() -> None:
         assert isinstance(excinfo.value, FinstackError)
 
         with pytest.raises(linalg.CholeskyError) as excinfo:
-            linalg.symmetric_eigen(bad)
+            linalg.symmetric_eigen(bad, 1e-15, 1000)
         assert isinstance(excinfo.value, ValueError)
         assert isinstance(excinfo.value, FinstackError)
 
@@ -1543,13 +1568,21 @@ def test_slice2_cholesky_error_kind_split() -> None:
 
 
 def test_market_preserves_inflation_series_basis() -> None:
-    series = {"series_id": "BLS:CUUR0000SA0", "reference_base": "1982-84=100", "seasonally_adjusted": False}
-    index = InflationIndex("US-CPI", [InflationObservation("2025-01-01", 105, "2025-02-12")], "USD", "2025-02-12")
-    payload = json.loads(index.to_json())
-    payload["series"] = series
-    market = MarketContext().insert_inflation_index(InflationIndex.from_json(json.dumps(payload)))
+    series = {
+        "currency": "USD",
+        "selection": "first",
+        "series_id": "BLS:CUUR0000SA0",
+        "reference_base": "1982-84=100",
+        "seasonally_adjusted": False,
+    }
+    index = InflationIndex("US-CPI", [InflationObservation("2025-01-01", 105, "2025-02-12")], series, "2025-02-12")
+    market = MarketContext().insert_inflation_index(index)
     restored = MarketContext.from_json(market.to_json()).get_inflation_index("US-CPI")
-    assert json.loads(restored.to_json())["series"] == series
+    assert restored.get_series() == series
+    payload = json.loads(restored.to_json())
+    del payload["series"]["selection"]
+    with pytest.raises(ValueError, match="selection"):
+        InflationIndex.from_json(json.dumps(payload))
 
 
 def test_ols_rectangular_design_and_strided_numpy_predictors() -> None:
@@ -1645,6 +1678,7 @@ def test_dated_hazard_and_inflation_use_the_native_act365f_clock() -> None:
         "CPI",
         "2024-01-01",
         [("2024-01-01", 300.0), ("2025-01-01", 306.0)],
+        series=_USD_SERIES,
         day_count="act_365f",
         interp="log_linear",
         extrapolation="flat",

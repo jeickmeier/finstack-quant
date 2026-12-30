@@ -2,28 +2,32 @@ use super::envelope::*;
 use super::steps::*;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 
-mod pointer_tests {
-    use super::{FINAL_MARKET_POINTER, prefix_json_pointer};
-
-    #[test]
-    fn nested_diagnostic_pointer_join_is_rfc_6901_safe() {
-        assert_eq!(
-            prefix_json_pointer(FINAL_MARKET_POINTER, Some("/schema_version")),
-            "/result/final_market/schema_version"
-        );
-        assert_eq!(
-            prefix_json_pointer(FINAL_MARKET_POINTER, Some("/")),
-            "/result/final_market/"
-        );
-        assert_eq!(
-            prefix_json_pointer(FINAL_MARKET_POINTER, Some("desk/USD~CSA")),
-            "/result/final_market/desk~1USD~0CSA"
-        );
-        assert_eq!(
-            prefix_json_pointer(FINAL_MARKET_POINTER, None),
-            FINAL_MARKET_POINTER
+#[test]
+fn nested_diagnostic_pointer_join_is_rfc_6901_safe() {
+    use finstack_quant_core::contract::{Diagnostic, LoadPhase, Severity, ValidationReport};
+    let mut parent = ValidationReport::default();
+    let mut child = ValidationReport::default();
+    for pointer in ["/schema_version", "/", "/desk~1USD~0CSA", ""] {
+        child.push(
+            Diagnostic::new("test", LoadPhase::Structure, Severity::Error, "invalid")
+                .with_pointer(pointer),
         );
     }
+    parent.merge(child, &["result", "final_market"]);
+    let findings = parent.get_diagnostics();
+    assert_eq!(
+        findings[0].pointer.as_deref(),
+        Some("/result/final_market/schema_version")
+    );
+    assert_eq!(
+        findings[1].pointer.as_deref(),
+        Some("/result/final_market/")
+    );
+    assert_eq!(
+        findings[2].pointer.as_deref(),
+        Some("/result/final_market/desk~1USD~0CSA")
+    );
+    assert_eq!(findings[3].pointer.as_deref(), Some(FINAL_MARKET_POINTER));
 }
 
 mod interpolation_default_tests {

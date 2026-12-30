@@ -1334,6 +1334,7 @@
   ],
   "CalibrationFeed": ["lag", "months", "name"],
   "CalibrationMethod": [],
+  "CalibrationOutcome": ["accepted", "dependencies", "output", "producer", "residuals_per_unit"],
   "CalibrationParameter": [],
   "CalibrationPlan": ["description", "id", "quote_sets", "settings", "steps"],
   "CalibrationQuoteCoordinate": ["pillar_date", "quote_id"],
@@ -3253,6 +3254,7 @@
     "model_id",
     "rates_carry_total"
   ],
+  "CreditCompositionState": ["mode"],
   "CreditContextReport": ["borrowing_id", "coverage", "currency", "rows", "run"],
   "CreditContextSpec": [
     "borrowing_id",
@@ -3362,14 +3364,10 @@
   "CreditHierarchySpec": ["levels"],
   "CreditIndexState": [
     "base_correlation_curve_id",
+    "composition",
     "correlation_bindings",
     "id",
-    "index_credit_curve_id",
-    "issuer_credit_curve_ids",
-    "issuer_recovery_rates",
-    "issuer_weights",
-    "num_constituents",
-    "recovery_rate"
+    "index_credit_curve_id"
   ],
   "CreditMandate": [
     "cash_floor",
@@ -3393,6 +3391,7 @@
   ],
   "CreditMeasureRow": ["date", "measure", "period", "reference_source_id", "value"],
   "CreditMeasureValue": ["status"],
+  "CreditMemberState": ["credit_curve_id", "issuer_id", "recovery_rate", "weight"],
   "CreditModelConfig": [
     "card",
     "correlation_structure",
@@ -4808,7 +4807,14 @@
   ],
   "ExplanationSpec": ["actual", "components", "decision", "period", "target", "update"],
   "ExplanationStep": ["component", "operation", "value"],
-  "ExplanationTrace": ["entries", "total_entries", "truncated", "type", "unavailable_reason"],
+  "ExplanationTrace": [
+    "entries",
+    "max_entries",
+    "total_entries",
+    "truncated",
+    "type",
+    "unavailable_reason"
+  ],
   "Exposure": [
     "ccf",
     "consecutive_performing_periods",
@@ -5248,7 +5254,7 @@
   "FiniteOrNanWireForClosedUnitIntervalF64Wire": [],
   "FiniteOrNanWireForNonNegativeF64Wire": [],
   "FiniteOrNanWireFordouble": [],
-  "FinstackConfig": ["extensions", "rounding", "tolerances"],
+  "FinstackConfig": ["extensions", "rounding"],
   "FinstackError": ["code", "kind", "name"],
   "FinstackErrorKind": [],
   "FirstConstraint": ["status"],
@@ -6366,9 +6372,11 @@
     "tolerance"
   ],
   "HazardCalibrationInput": ["pillar_date", "pillar_time", "quote"],
+  "HazardCalibrationOrigin": [],
   "HazardCalibrationRecipe": [
     "calibration_config",
     "calibration_inputs",
+    "execution",
     "hazard_params",
     "spread_risk_inputs"
   ],
@@ -6728,6 +6736,7 @@
     "frequency",
     "id",
     "inflation_index_id",
+    "inflation_series",
     "instrument_pricing_overrides",
     "interpolation",
     "lag",
@@ -6749,7 +6758,8 @@
     "extrapolation",
     "id",
     "interp",
-    "knots"
+    "knots",
+    "series"
   ],
   "InflationCurveParams": [
     "base_cpi",
@@ -6775,14 +6785,7 @@
     "weighting_scheme"
   ],
   "InflationExpectedRelease": ["expected_release", "known_on", "reference_month"],
-  "InflationIndex": [
-    "currency",
-    "expected_releases",
-    "id",
-    "knowledge_date",
-    "observations",
-    "series"
-  ],
+  "InflationIndex": ["expected_releases", "id", "knowledge_date", "observations", "series"],
   "InflationLag": [],
   "InflationLinkedBond": [
     "attributes",
@@ -6798,6 +6801,7 @@
     "id",
     "indexation_method",
     "inflation_index_id",
+    "inflation_series",
     "instrument_pricing_overrides",
     "issue_date",
     "lag",
@@ -6810,7 +6814,13 @@
   ],
   "InflationObservation": ["available_on", "reference_month", "value"],
   "InflationQuote": [],
-  "InflationSeries": ["reference_base", "seasonally_adjusted", "series_id"],
+  "InflationSeries": [
+    "currency",
+    "reference_base",
+    "seasonally_adjusted",
+    "selection",
+    "series_id"
+  ],
   "InflationSwap": [
     "attributes",
     "base_cpi",
@@ -6821,6 +6831,7 @@
     "fixed_rate",
     "id",
     "inflation_index_id",
+    "inflation_series",
     "instrument_pricing_overrides",
     "interpolation",
     "lag",
@@ -8652,6 +8663,7 @@
   "Objective": [],
   "ObservationCutoff": [],
   "ObservationTerm": ["shift", "variable", "weight"],
+  "OhlcParams": ["annualizationFactor", "close", "high", "low", "method", "open", "previousClose"],
   "OhlsonOScoreInput": [
     "current_liabilities_to_current_assets",
     "funds_from_operations_to_total_liabilities",
@@ -10169,9 +10181,10 @@
   "RateBounds": ["max_rate", "min_rate"],
   "RateBoundsPolicy": [],
   "RateCalibrationCurveRole": [],
-  "RateCalibrationExecution": ["accepted", "bindings", "calibration_config", "step_params"],
+  "RateCalibrationExecution": ["bindings", "calibration_config", "outcome", "step_params"],
   "RateCalibrationMethod": [],
   "RateCalibrationOisCompounding": [],
+  "RateCalibrationOrigin": [],
   "RateCalibrationPillar": [],
   "RateCalibrationQuote": [],
   "RateCalibrationRecipe": [
@@ -10715,7 +10728,7 @@
     "fx_policy_applied",
     "numeric_mode",
     "parallel",
-    "rounding",
+    "rounding_applied",
     "timestamp",
     "version"
   ],
@@ -11036,13 +11049,7 @@
   "RoughHestonControls": ["price_abs_tol", "price_rel_tol"],
   "RoughHestonFourierParams": ["hurst", "kappa", "rho", "theta", "v0", "vol_of_vol"],
   "RoughHestonParams": ["hurst", "kappa", "q", "r", "rho", "theta", "v0", "vol_of_vol"],
-  "RoundingContext": [
-    "ingest_scale_by_currency",
-    "mode",
-    "output_scale_by_currency",
-    "tolerances",
-    "version"
-  ],
+  "RoundingContext": ["ingest_scale_by_currency", "mode", "output_scale_by_currency", "version"],
   "RoundingConvention": [],
   "RoundingMode": [],
   "RoundingPolicy": ["ingest_scale", "mode", "output_scale"],
@@ -11308,7 +11315,6 @@
   "SchemaIndex": ["artifacts", "schema_index_version"],
   "SchemaIndexRow": ["$id", "bytes", "domain", "kind", "path", "summary", "title", "type_name"],
   "SchemaProfile": [],
-  "SchemaValidationFailure": ["message", "pointer"],
   "SchemaVersion": [],
   "SchemeSpec": [],
   "SchwartzSmithParams": ["kappa", "lambda_x", "mu_y", "rho_xy", "sigma_x", "sigma_y"],
@@ -12726,7 +12732,6 @@
   "TimeTransition": ["kind"],
   "TimeWeights": ["kind"],
   "ToggleExerciseModel": [],
-  "ToleranceConfig": ["generic_epsilon"],
   "TornadoEntry": ["downside", "parameter_id", "upside"],
   "TotalChild": [],
   "TotalChildRow": ["occurrence", "sign", "source"],
@@ -13130,7 +13135,7 @@
     "tolerance"
   ],
   "ValidationMode": [],
-  "ValidationReport": ["diagnostics", "truncated"],
+  "ValidationReport": ["diagnostics", "has_errors", "max_diagnostics", "truncated"],
   "ValuationDetails": ["data", "type"],
   "ValuationDiscounts": ["dloc", "dlom", "other_discount"],
   "ValuationInput": ["kind"],
@@ -13821,6 +13826,7 @@
     "frequency",
     "id",
     "inflation_index_id",
+    "inflation_series",
     "instrument_pricing_overrides",
     "interpolation",
     "lag",

@@ -179,8 +179,8 @@ pub(crate) fn credit_index_keys(
 ) -> finstack_quant_core::Result<Vec<MarketFactorKey>> {
     let index = market.get_credit_index(index_id.as_str())?;
     let mut hazards = std::collections::BTreeSet::from([index.index_credit_curve().id().clone()]);
-    if let Some(issuers) = index.issuer_credit_curves() {
-        hazards.extend(issuers.values().map(|curve| curve.id().clone()));
+    if let Some(issuers) = index.members() {
+        hazards.extend(issuers.values().map(|m| m.curve.id().clone()));
     }
     let mut keys: Vec<_> = hazards
         .into_iter()
@@ -310,10 +310,11 @@ fn unchanged(key: &MarketFactorKey, opening: &MarketContext, target: &MarketCont
                 (Ok(a), Ok(b)) => {
                     Arc::ptr_eq(&a, &b)
                         || (a.num_constituents() == b.num_constituents()
-                            && a.recovery_rate().to_bits() == b.recovery_rate().to_bits()
+                            && a.recovery_rate().map(f64::to_bits)
+                                == b.recovery_rate().map(f64::to_bits)
                             && a.correlation_bindings() == b.correlation_bindings()
-                            && a.issuer_credit_curves().is_none()
-                            && b.issuer_credit_curves().is_none()
+                            && a.members().is_none()
+                            && b.members().is_none()
                             && Arc::ptr_eq(a.index_credit_curve(), b.index_credit_curve())
                             && Arc::ptr_eq(a.base_correlation_curve(), b.base_correlation_curve()))
                 }
@@ -761,8 +762,7 @@ pub(crate) mod tests {
             .build()
             .expect("base correlation");
         let index = CreditIndexData::builder()
-            .num_constituents(125)
-            .recovery_rate(0.4)
+            .homogeneous(125, 0.4)
             .index_credit_curve(Arc::new(hazard.clone()))
             .base_correlation_curve(Arc::new(correlation.clone()))
             .build()
@@ -1007,11 +1007,7 @@ pub(crate) mod tests {
             .get_credit_index("INDEX")
             .expect("index")
             .to_builder()
-            .num_constituents(1)
-            .issuer_curves(finstack_quant_core::FxHashMap::from_iter([(
-                "issuer".to_string(),
-                Arc::new(issuer.clone()),
-            )]))
+            .equal_weighted([("issuer".to_string(), Arc::new(issuer.clone()))], 0.4)
             .build()
             .expect("credit index");
         let market = market

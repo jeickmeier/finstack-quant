@@ -47,9 +47,11 @@ impl CreditFactorModelSchema {
 pub struct DateRange {
     /// First date of the window (inclusive).
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
     pub start: Date,
     /// Last date of the window (inclusive).
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
     pub end: Date,
 }
 
@@ -143,6 +145,7 @@ pub struct VolState {
 pub struct FactorHistories {
     /// Ordered sequence of observation dates (aligned with value vectors).
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_dates")]
     pub dates: Vec<Date>,
     /// Factor return series keyed by factor ID.
     ///
@@ -336,6 +339,7 @@ pub struct CreditModelData {
     pub source: CreditModelSource,
     /// Calibration anchor date (`as_of`).
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
     pub as_of: Date,
     /// History window consumed by calibration.
     pub calibration_window: DateRange,

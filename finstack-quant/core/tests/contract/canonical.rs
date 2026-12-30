@@ -87,53 +87,19 @@ struct RawValueContainer<'a> {
 }
 
 #[test]
-fn canonicalization_embeds_nested_raw_json_as_its_public_value() {
+fn canonicalization_rejects_nested_raw_json_before_other_callbacks() {
     let embedded = RawValue::from_string(r#"{"z":2,"a":{"y":1,"x":0}}"#.to_string())
         .expect("raw JSON is valid");
     let stateful = FiniteThenNan {
         serializations: Cell::new(0),
     };
 
-    let canonical = to_canonical_bytes(&RawValueContainer {
+    let result = to_canonical_bytes(&RawValueContainer {
         embedded: &embedded,
         stateful: &stateful,
-    })
-    .expect("raw JSON canonicalizes");
-
-    assert_eq!(
-        canonical,
-        br#"{"embedded":{"a":{"x":0,"y":1},"z":2},"stateful":1.0}"#
-    );
-    assert!(
-        !canonical
-            .windows(b"$serde_json".len())
-            .any(|window| window == b"$serde_json")
-    );
-    assert_eq!(stateful.serializations.get(), 1);
-}
-
-#[test]
-fn raw_value_support_does_not_weaken_nested_non_finite_rejection() {
-    #[derive(Serialize)]
-    struct Container<'a> {
-        embedded: &'a RawValue,
-        invalid: NestedFloat,
-    }
-
-    let embedded =
-        RawValue::from_string(r#"{"finite":1.0}"#.to_string()).expect("raw JSON is valid");
-    let error = to_canonical_bytes(&Container {
-        embedded: &embedded,
-        invalid: NestedFloat {
-            values: vec![f64::INFINITY],
-        },
-    })
-    .expect_err("non-finite sibling must still fail");
-
-    assert!(matches!(
-        error,
-        Error::Input(InputError::NonFiniteValue { .. })
-    ));
+    });
+    assert!(matches!(result, Err(Error::Validation(_))));
+    assert_eq!(stateful.serializations.get(), 0);
 }
 
 #[test]
@@ -167,10 +133,10 @@ fn canonicalization_uses_the_single_validated_serialization_result() {
 fn content_hash_has_a_stable_versioned_sha256_fixture() {
     let fixture = json!({"b": [3, 2, 1], "a": "value"});
 
-    assert_eq!(CANONICAL_VERSION, "c1");
+    assert_eq!(CANONICAL_VERSION, "c2");
     assert_eq!(
         content_hash(&fixture).unwrap(),
-        "sha256:74915f5f41757ee0504d9b559beabd604bc9a4f92c87a0cbc2119db46fed727d"
+        "sha256:592b4a40fbac33f6fb20768943454fde8df73f342eed06f63681766499f668ef"
     );
 }
 
@@ -296,4 +262,156 @@ fn persisted_contract_fields_do_not_use_fx_hash_maps() {
         violations.is_empty(),
         "serialized FxHashMap fields remain in persisted contract types: {violations:?}"
     );
+}
+
+#[test]
+fn canonical_c2_independent_literal_vectors() {
+    // CORE-NUMERICS-24 independent byte vectors, including signed zero.
+    for (input, bytes, digest) in [
+        (
+            json!(1),
+            "1",
+            "sha256:68fe447fdd097424ed321c44f359947982a487261dc404579e96738b4efeff79",
+        ),
+        (
+            json!(1.0),
+            "1.0",
+            "sha256:74eeb9967af2daf657a8278663dc4a35aba72031afd6ead0119c1d5f19329cbd",
+        ),
+        (
+            json!(0.0),
+            "0.0",
+            "sha256:a3e2eff77f83898e994b08a9a8c53c8ec4b43dd5ff53fe3197a8d0b7beb372e7",
+        ),
+        (
+            json!(-0.0),
+            "-0.0",
+            "sha256:65dbe1872529c515fa06199fe326a51a05247592b655af4d9ed40361bb4f5bea",
+        ),
+    ] {
+        assert_eq!(to_canonical_bytes(&input).unwrap(), bytes.as_bytes());
+        assert_eq!(content_hash(&input).unwrap(), digest);
+    }
+    let keys = IndexMap::from([("\u{10000}", 2), ("\u{e000}", 1)]);
+    assert_eq!(
+        to_canonical_bytes(&keys).unwrap(),
+        "{\"\u{e000}\":1,\"\u{10000}\":2}".as_bytes()
+    );
+    let ordinary = json!({"$serde_json::private::Number":"1.00"});
+    assert_eq!(
+        to_canonical_bytes(&ordinary).unwrap(),
+        br#"{"$serde_json::private::Number":"1.00"}"#
+    );
+}
+
+#[test]
+fn canonical_map_key_admission_and_protocol_failures() {
+    use serde::ser::SerializeMap;
+    enum InvalidMap {
+        Float,
+        Collision,
+        TwoKeys,
+        Dangling,
+        ValueFirst,
+    }
+    impl Serialize for InvalidMap {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut map = serializer.serialize_map(Some(usize::MAX))?;
+            match self {
+                Self::Float => map.serialize_entry(&0.1, &1)?,
+                Self::Collision => {
+                    map.serialize_entry(&1, &1)?;
+                    map.serialize_entry("1", &2)?;
+                }
+                Self::TwoKeys => {
+                    map.serialize_key("a")?;
+                    map.serialize_key("b")?;
+                    map.serialize_value(&2)?;
+                }
+                Self::Dangling => map.serialize_key("a")?,
+                Self::ValueFirst => map.serialize_value(&2)?,
+            }
+            map.end()
+        }
+    }
+    for input in [
+        InvalidMap::TwoKeys,
+        InvalidMap::Dangling,
+        InvalidMap::ValueFirst,
+    ] {
+        assert!(matches!(content_hash(&input), Err(Error::Computation(_))));
+    }
+    for input in [InvalidMap::Float, InvalidMap::Collision] {
+        assert!(matches!(content_hash(&input), Err(Error::Validation(_))));
+    }
+    assert_eq!(
+        to_canonical_bytes(&IndexMap::from([(18446744073709551616u128, true)])).unwrap(),
+        br#"{"18446744073709551616":true}"#
+    );
+}
+
+#[test]
+fn canonical_guards_struct_names_duplicates_and_emitted_depth() {
+    #[derive(Serialize)]
+    #[serde(rename = "$serde_json::private::Number")]
+    struct Reserved {
+        value: i32,
+    }
+    #[derive(Serialize)]
+    struct Duplicate {
+        value: i32,
+        #[serde(rename = "value")]
+        other: i32,
+    }
+    assert!(matches!(
+        to_canonical_bytes(&Reserved { value: 1 }),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        to_canonical_bytes(&Duplicate { value: 1, other: 2 }),
+        Err(Error::Validation(_))
+    ));
+    let mut nested = json!(true);
+    for _ in 0..96 {
+        nested = serde_json::Value::Array(vec![nested]);
+    }
+    assert!(to_canonical_bytes(&nested).is_ok());
+    assert!(matches!(
+        to_canonical_bytes(&[nested]),
+        Err(Error::Validation(_))
+    ));
+}
+
+#[test]
+fn canonical_depth_counts_enum_wrappers_and_ignores_length_hints() {
+    #[derive(Serialize)]
+    enum Outer {
+        Single(serde_json::Value),
+        Pair(serde_json::Value, i32),
+        Fields { value: serde_json::Value },
+    }
+    let mut nested = json!(null);
+    for _ in 0..95 {
+        nested = serde_json::Value::Array(vec![nested]);
+    }
+    assert!(to_canonical_bytes(&Outer::Single(nested.clone())).is_ok());
+    assert!(matches!(
+        content_hash(&Outer::Pair(nested.clone(), 0)),
+        Err(Error::Validation(_))
+    ));
+    assert!(matches!(
+        content_hash(&Outer::Fields { value: nested }),
+        Err(Error::Validation(_))
+    ));
+
+    struct Hint;
+    impl Serialize for Hint {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::SerializeSeq;
+            let mut values = serializer.serialize_seq(Some(usize::MAX))?;
+            values.serialize_element(&1)?;
+            values.end()
+        }
+    }
+    assert_eq!(to_canonical_bytes(&Hint).unwrap(), b"[1]");
 }

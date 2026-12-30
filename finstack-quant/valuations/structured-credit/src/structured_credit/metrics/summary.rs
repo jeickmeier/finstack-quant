@@ -123,11 +123,13 @@ pub struct TrancheMetrics {
 
 impl TrancheMetrics {
     /// Export the standard tranche valuation and risk metrics as one row.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
-        TableEnvelope {
-            row_count: 1,
-            columns: vec![
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names or row counts are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "tranche_id",
                     TableColumnData::String(vec![self.tranche_id.clone()]),
@@ -188,8 +190,8 @@ impl TrancheMetrics {
                 ),
                 TableColumn::new("dm_bp", TableColumnData::NullableFloat64(vec![self.dm_bp])),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 
@@ -743,21 +745,23 @@ pub struct EquityMetrics {
 impl EquityMetrics {
     /// Export the dated cash-on-cash series. The date column contains ISO dates
     /// and the fraction column preserves undefined distributions as null.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if column names or row counts are inconsistent.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
         let (dates, fractions) = self
             .cash_on_cash
             .iter()
             .map(|(date, amount)| (date.to_string(), *amount))
             .unzip();
-        TableEnvelope {
-            row_count: self.cash_on_cash.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new("date", TableColumnData::String(dates)),
                 TableColumn::new("cash_on_cash", TableColumnData::NullableFloat64(fractions)),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 

@@ -345,9 +345,29 @@ fn inflation_instruments_drop_cash_on_the_payment_date() {
             }
         })
         .collect();
-    let history = InflationIndex::new("US-CPI", observations, Currency::USD, date!(2034 - 05 - 01))
-        .expect("flat CPI observations");
+    let history = InflationIndex::new(
+        "US-CPI",
+        observations,
+        finstack_quant_core::market_data::scalars::InflationSeries::new(
+            "US-CPI-U",
+            "fixture=100",
+            false,
+            Currency::USD,
+            "first",
+        ),
+        date!(2034 - 05 - 01),
+    )
+    .expect("flat CPI observations");
     let projection = InflationCurve::builder("US-CPI")
+        .series(
+            finstack_quant_core::market_data::scalars::InflationSeries::new(
+                "US-CPI-U",
+                "fixture=100",
+                false,
+                finstack_quant_core::currency::Currency::USD,
+                "first",
+            ),
+        )
         .base_date(base)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
@@ -444,8 +464,7 @@ fn cds_tranche_keeps_earned_coupon_cash_due_today() {
         .build()
         .expect("constant base correlation");
     let index = CreditIndexData::builder()
-        .num_constituents(125)
-        .recovery_rate(0.40)
+        .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(correlation.clone()))
         .build()

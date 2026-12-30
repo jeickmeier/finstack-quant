@@ -329,8 +329,11 @@ impl RecoveryWaterfallReport {
     /// `total_recovery_fraction` (null without claims),
     /// `residual_equity_value` (amounts in [`currency`](Self::currency)) and
     /// `fulcrum` (fulcrum tranche ids joined by `", "`, empty when none).
-    #[must_use]
-    pub fn cases_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn cases_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let amount = |name: &str, pick: fn(&RecoveryCaseResult) -> Money| {
             TableColumn::new(
                 name,
@@ -339,9 +342,8 @@ impl RecoveryWaterfallReport {
                 ),
             )
         };
-        TableEnvelope {
-            row_count: self.cases.len(),
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new(
                     "case",
                     TableColumnData::String(
@@ -374,8 +376,8 @@ impl RecoveryWaterfallReport {
                     ),
                 ),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 
     /// Export long-form recovery rows across all cases and tranches as a
@@ -384,8 +386,11 @@ impl RecoveryWaterfallReport {
     /// Columns: `case`, `id`, `rank`, `payment_class`, `claim`, `recovered`,
     /// `recovery_fraction`, `shortfall`, `is_fulcrum`, `attachment_multiple`,
     /// `detachment_multiple`, and `equity_cushion_before_impairment`.
-    #[must_use]
-    pub fn to_table(&self) -> TableEnvelope {
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for inconsistent column names or lengths.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
         let row_count: usize = self.cases.iter().map(|c| c.tranches.len()).sum();
         let mut cases = Vec::with_capacity(row_count);
         let mut ids = Vec::with_capacity(row_count);
@@ -417,9 +422,8 @@ impl RecoveryWaterfallReport {
             }
         }
 
-        TableEnvelope {
-            row_count,
-            columns: vec![
+        TableEnvelope::new(
+            vec![
                 TableColumn::new("case", TableColumnData::String(cases)),
                 TableColumn::new("id", TableColumnData::String(ids)),
                 TableColumn::new("rank", TableColumnData::Int64(ranks)),
@@ -445,8 +449,8 @@ impl RecoveryWaterfallReport {
                     TableColumnData::Float64(equity_cushion),
                 ),
             ],
-            metadata: Default::default(),
-        }
+            Default::default(),
+        )
     }
 }
 
@@ -1244,9 +1248,9 @@ mod tests {
         assert_eq!(c7.residual_equity_value, usd(115.0));
         assert!(c7.fulcrum_tranche_ids.is_empty());
 
-        let table = report.to_table();
-        assert_eq!(table.row_count, 9);
-        assert_eq!(table.columns.len(), 12);
+        let table = report.to_table().expect("valid table");
+        assert_eq!(table.get_row_count(), 9);
+        assert_eq!(table.get_columns().len(), 12);
     }
 
     #[test]

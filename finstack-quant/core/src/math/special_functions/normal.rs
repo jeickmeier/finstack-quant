@@ -24,7 +24,7 @@ const SQRT_PI: f64 = 1.772_453_850_905_516;
 ///
 /// # Arguments
 ///
-/// * `x` - Input value (any real number)
+/// * `x` - Real variate including either infinity. NaN is invalid.
 ///
 /// # Returns
 ///
@@ -116,21 +116,12 @@ pub fn ln_gamma(x: f64) -> crate::Result<f64> {
 ///
 /// # Arguments
 ///
-/// * `x` - Input value (any real number)
+/// * `x` - Real variate including either infinity. NaN is invalid.
 ///
 /// # Returns
 ///
-/// Cumulative probability Φ(x) ∈ (0, 1)
-///
-/// # Numerical Stability
-///
-/// Evaluates `0.5 * libm::erfc(-x / √2)` directly, providing smooth,
-/// monotonic IEEE-754 double-precision accuracy across both central and far
-/// tail regimes, which is critical for:
-/// - Finite-difference option Greeks (delta, gamma)
-/// - Value-at-Risk with high confidence (99.9%)
-/// - Credit correlation in copula models
-/// - Base correlation calibration for CDO tranches
+/// Probability in [0, 1]. A finite variate can round to either endpoint.
+/// For a logarithmic lower-tail probability use [`log_norm_cdf`].
 ///
 /// # Examples
 ///
@@ -158,17 +149,7 @@ pub fn ln_gamma(x: f64) -> crate::Result<f64> {
 #[inline]
 pub fn norm_cdf(x: f64) -> crate::Result<f64> {
     validate_normal_variate(x)?;
-    Ok(norm_cdf_unchecked(x))
-}
-
-/// Standard-normal cumulative probability for a validated variate.
-///
-/// # Arguments
-/// * `x` - A non-NaN standard-deviation variate from a validated model path.
-#[doc(hidden)]
-#[inline]
-pub fn norm_cdf_unchecked(x: f64) -> f64 {
-    0.5 * libm::erfc(-x * FRAC_1_SQRT_2)
+    Ok(0.5 * libm::erfc(-x * FRAC_1_SQRT_2))
 }
 
 /// Logarithm of a positive lower-tail probability at most one half.
@@ -225,9 +206,9 @@ fn log_lower_probability(p: f64) -> f64 {
 pub fn log_norm_cdf(x: f64) -> crate::Result<f64> {
     validate_normal_variate(x)?;
     let value = if x >= 0.0 {
-        elementary::log1p(-norm_cdf_unchecked(-x))
+        elementary::log1p(-norm_cdf(-x)?)
     } else if x > -10.0 {
-        log_lower_probability(norm_cdf_unchecked(x))
+        log_lower_probability(norm_cdf(x)?)
     } else {
         // Phi(-a) = phi(a)/a * (1 - 1/a² + 3/a⁴ - 15/a⁶ + ...).
         // At a >= 10 the terms reach machine precision well before their
@@ -273,11 +254,11 @@ const INV_SQRT_2PI: f64 = 0.398_942_280_401_432_7;
 ///
 /// # Arguments
 ///
-/// * `x` - Input value (any real number)
+/// * `x` - Real variate including either infinity. NaN is invalid.
 ///
 /// # Returns
 ///
-/// Probability density φ(x) ∈ [0, 1/√(2π)]
+/// Density in [0, 1/√(2π)]. Infinite arguments give zero, and finite tail densities can round to zero.
 /// Maximum value occurs at x = 0: φ(0) = 1/√(2π) ≈ 0.3989
 ///
 /// # Examples
@@ -314,17 +295,7 @@ const INV_SQRT_2PI: f64 = 0.398_942_280_401_432_7;
 #[inline]
 pub fn norm_pdf(x: f64) -> crate::Result<f64> {
     validate_normal_variate(x)?;
-    Ok(norm_pdf_unchecked(x))
-}
-
-#[inline]
-/// Standard-normal density for a validated quadrature node.
-///
-/// # Arguments
-/// * `x` - Non-NaN standard-deviation variate from a validated integration grid.
-#[doc(hidden)]
-pub fn norm_pdf_unchecked(x: f64) -> f64 {
-    INV_SQRT_2PI * elementary::exp(-0.5 * x * x)
+    Ok(INV_SQRT_2PI * elementary::exp(-0.5 * x * x))
 }
 
 fn validate_normal_variate(x: f64) -> crate::Result<()> {
@@ -380,7 +351,7 @@ fn standardize_normal(x: f64, mean: f64, std_dev: f64) -> crate::Result<f64> {
 /// is non-finite, or `x` is `NaN`.
 pub fn norm_cdf_with_params(x: f64, mean: f64, std_dev: f64) -> crate::Result<f64> {
     let z = standardize_normal(x, mean, std_dev)?;
-    Ok(norm_cdf_unchecked(z))
+    norm_cdf(z)
 }
 
 /// General normal probability density function.
@@ -410,7 +381,7 @@ pub fn norm_pdf_with_params(x: f64, mean: f64, std_dev: f64) -> crate::Result<f6
     if !z.is_finite() {
         return Ok(0.0);
     }
-    let standard_density = norm_pdf_unchecked(z);
+    let standard_density = norm_pdf(z)?;
     let direct = standard_density / std_dev;
     if standard_density.is_normal() && direct.is_normal() {
         return Ok(direct);
@@ -496,7 +467,7 @@ fn erfcx_asymptotic(x: f64) -> f64 {
     sum / (SQRT_PI * x)
 }
 
-/// Solve `erf(x) = y` for `|y| <= 0.5` with `<= 2 ULP` accuracy.
+/// Solve `erf(x) = y` for `|y| <= 0.5`.
 #[inline]
 fn erf_inv_central(y: f64) -> f64 {
     let abs_y = y.abs();
@@ -509,7 +480,7 @@ fn erf_inv_central(y: f64) -> f64 {
     x.copysign(y)
 }
 
-/// Solve `erfc(x) = q` for `0 < q < 0.5` with `<= 2 ULP` accuracy,
+/// Solve `erfc(x) = q` for `0 < q < 0.5`,
 /// including extreme subnormal tails down to `f64::from_bits(1)`.
 #[inline]
 fn erfc_inv_tail(q: f64) -> f64 {
@@ -546,8 +517,7 @@ fn erfc_inv_tail(q: f64) -> f64 {
 ///
 /// # Returns
 ///
-/// Real value `x` such that `erf(x) = y`, accurate to `<= 2 ULP` across the
-/// full finite domain.
+/// Real value `x` such that `erf(x) = y` for an interior argument.
 ///
 /// # Errors
 ///
@@ -611,8 +581,7 @@ pub fn erf_inv(y: f64) -> crate::Result<f64> {
 ///
 /// # Returns
 ///
-/// Real value `x` such that `erfc(x) = p`, accurate to `<= 2 ULP` across the
-/// full representable domain (including subnormal tails down to `5e-324`).
+/// Real value `x` such that `erfc(x) = p` for an interior argument, including subnormal tails.
 ///
 /// # Errors
 ///
@@ -710,8 +679,7 @@ pub fn erfc_inv(p: f64) -> crate::Result<f64> {
 /// Evaluates `±√2 · erfc⁻¹(2·min(p, 1-p))` in the tails and
 /// `√2 · erf⁻¹(2p - 1)` on `[0.25, 0.75]` using Acklam's rational seed with
 /// Halley refinement against `libm::erf` / `libm::erfc` (and asymptotic
-/// log-`erfcx` refinement below `1e-290`), delivering `<= 2 ULP` quantile
-/// accuracy across the full IEEE-754 double-precision domain.
+/// log-`erfcx` refinement below `1e-290`).
 ///
 /// # Errors
 ///

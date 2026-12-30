@@ -648,7 +648,7 @@
       "inference": null,
       "initial_variance": 2.0,
       "iterations": 0,
-      "log_likelihood": -3.51551212348,
+      "log_likelihood": -3.515512123484645,
       "mean": 0.0,
       "model": {
         "alpha": [
@@ -660,7 +660,7 @@
         "kind": "garch"
       },
       "news_impact": [
-        1.6,
+        1.5999999999999999,
         2.5,
         2.5
       ],
@@ -668,11 +668,11 @@
       "periods": [
         0
       ],
-      "persistence": 0.8,
+      "persistence": 0.7999999999999999,
       "sign_bias": null,
       "simulated_paths": 0,
       "standardized_residuals": [
-        2.12132034356
+        2.1213203435596424
       ],
       "variance": [
         2.0

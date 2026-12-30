@@ -615,12 +615,16 @@ test('core.Money roundToScale requires an explicit scale and mode (record 012 #8
 test('core.FinstackConfig selects no rounding mode or ingest scale by default', () => {
   const cfg = new core.FinstackConfig();
   try {
-    assert.equal(cfg.roundingMode, undefined);
-    assert.equal(cfg.ingestScale('USD'), undefined);
-    const scaled = cfg.withIngestScale('USD', 2);
+    assert.equal(cfg.getRoundingMode(), undefined);
+    assert.equal(cfg.getIngestScale('USD'), undefined);
+    assert.throws(() => cfg.withIngestScale('USD', 2), /explicit rounding mode/);
+    const rounded = cfg.withRoundingMode('bankers');
+    const scaled = rounded.withIngestScale('USD', 2);
+    rounded.free();
+    assert.throws(() => scaled.withRoundingMode(null), /explicit rounding mode/);
     try {
-      assert.equal(scaled.ingestScale('USD'), 2);
-      assert.equal(cfg.ingestScale('USD'), undefined);
+      assert.equal(scaled.getIngestScale('USD'), 2);
+      assert.equal(cfg.getIngestScale('USD'), undefined);
     } finally {
       scaled.free();
     }
@@ -659,4 +663,13 @@ test('applyLowerTriangularMany transforms non-square draws in row-major order', 
   const draws = new Float64Array([1, 2, -1, 1, 0.5, 0]);
   assert.deepEqual([...core.applyLowerTriangularMany(factor, 2, draws)], [2, 7, -2, 2, 1, 0.5]);
   assert.throws(() => core.applyLowerTriangularMany(factor, 2, [1, 2, 3]), /row/);
+});
+
+test('configuration rejects duplicate currency and extension keys in JSON text', () => {
+  for (const wire of [
+    '{"rounding":{"ingest_scale":{"overrides":{}},"output_scale":{"overrides":{"USD":2,"USD":3}}}}',
+    '{"rounding":{"ingest_scale":{"overrides":{}},"output_scale":{"overrides":{}}},"extensions":{"a.b.v0":1,"a.b.v0":2}}',
+  ]) {
+    assert.throws(() => core.FinstackConfig.fromJson(wire));
+  }
 });

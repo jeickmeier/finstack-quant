@@ -181,7 +181,7 @@ fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_colla
     }
 
     let table_8 = agg_8.to_table().expect("8-ccy to_table");
-    let TableColumnData::String(ref tbl_ccys) = table_8.columns[1].data else {
+    let TableColumnData::String(ref tbl_ccys) = table_8.get_columns()[1].data else {
         panic!("expected String currency column");
     };
     let expected_codes: Vec<&str> = encounter_order.iter().map(|c| c.code()).collect();

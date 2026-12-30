@@ -714,7 +714,7 @@ fn bench_twrr_linked(c: &mut Criterion) {
             assert_eq!(result.annualised, annualised);
             assert_eq!(result.is_annualised, annualised.is_some());
             let table = result.to_table().expect("TWRR table");
-            assert_eq!(table.row_count, 1);
+            assert_eq!(table.get_row_count(), 1);
             for (field, data) in [
                 ("start", TableColumnData::Date(vec![dates[0]])),
                 ("end", TableColumnData::Date(vec![dates[periods.len()]])),

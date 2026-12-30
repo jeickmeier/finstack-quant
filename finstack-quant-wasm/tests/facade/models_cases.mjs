@@ -616,11 +616,11 @@ export const CASES = {
   'correlation.bernoulli': () => {
     const pair = new correlation.CorrelatedBernoulli(0.1, 0.2, 0.3);
     return [
-      list(pair.jointProbabilities()),
-      pair.conditionalP2GivenX1(),
-      pair.conditionalP1GivenX2(),
-      list(pair.sampleFromUniform(0.5)),
-      pair.correlation,
+      list(pair.getJoint()),
+      pair.getP2GivenX1(),
+      pair.getP1GivenX2(),
+      list(pair.sample(0.5)),
+      pair.getCorrelation(),
     ];
   },
   'correlation.latent': () => {
@@ -644,8 +644,7 @@ export const CASES = {
       list(correlation.LatentMultiFactor.uncorrelated(2, [0.2, 0.3]).correlationMatrix),
     ];
   },
-  'correlation.cholesky_correlation': () =>
-    correlation.choleskyCorrelation([1.0, 0.5, 0.5, 1.0], 2, 0.0),
+  'correlation.cholesky_psd': () => correlation.choleskyPsd([1.0, 0.5, 0.5, 1.0], 2, 0.0),
   'correlation.simulate_portfolio_loss': () => {
     const config = {
       num_paths: 2000,

@@ -200,7 +200,7 @@ fn inflation_index_roundtrip() {
                 available_on: Date::from_calendar_date(2024, Month::March, 12).unwrap(),
             },
         ],
-        Currency::USD,
+        super::test_helpers::sample_cpi_series(),
         cutoff,
     )
     .unwrap()
@@ -450,9 +450,9 @@ fn market_context_missing_schema_version_is_rejected_by_all_loaders() {
     let ContractError::Report(report) = error else {
         panic!("expected structured report");
     };
-    assert_eq!(report.diagnostics[0].code, "contract/version-missing");
+    assert_eq!(report.get_diagnostics()[0].code, "contract/version-missing");
     assert_eq!(
-        report.diagnostics[0].pointer.as_deref(),
+        report.get_diagnostics()[0].pointer.as_deref(),
         Some("/schema_version")
     );
 }
@@ -473,8 +473,11 @@ fn market_context_strict_loader_reports_zero_future_and_malformed_json() {
         let ContractError::Report(report) = error else {
             panic!("expected structured report");
         };
-        assert_eq!(report.diagnostics[0].code, "contract/version-unsupported");
-        assert_eq!(report.diagnostics[0].actual_version, Some(version));
+        assert_eq!(
+            report.get_diagnostics()[0].code,
+            "contract/version-unsupported"
+        );
+        assert_eq!(report.get_diagnostics()[0].actual_version, Some(version));
     }
 
     let error = MarketContext::from_state_slice(b"{", &LoadLimits::default())
@@ -482,7 +485,7 @@ fn market_context_strict_loader_reports_zero_future_and_malformed_json() {
     let ContractError::Report(report) = error else {
         panic!("expected structured report");
     };
-    assert_eq!(report.diagnostics[0].code, "contract/parse-error");
+    assert_eq!(report.get_diagnostics()[0].code, "contract/parse-error");
 }
 
 #[test]
@@ -574,7 +577,7 @@ fn semantic_restore_fixture() -> MarketContextState {
                 available_on: Date::from_calendar_date(2025, Month::February, 12).unwrap(),
             },
         ],
-        Currency::USD,
+        super::test_helpers::sample_cpi_series(),
         Date::from_calendar_date(2025, Month::February, 15).unwrap(),
     )
     .expect("inflation index");
@@ -637,14 +640,14 @@ fn semantic_restore_fixture() -> MarketContextState {
         dividends: vec![dividends],
         credit_indices: vec![CreditIndexState {
             id: "CDX".into(),
-            num_constituents: 125,
-            recovery_rate: 0.4,
+            composition:
+                finstack_quant_core::market_data::context::CreditCompositionState::Homogeneous {
+                    num_constituents: 125,
+                    recovery_rate: 0.4,
+                },
             index_credit_curve_id: "CDX-HAZARD".into(),
             correlation_bindings: Vec::new(),
             base_correlation_curve_id: "CDX-CORRELATION".into(),
-            issuer_credit_curve_ids: None,
-            issuer_recovery_rates: None,
-            issuer_weights: None,
         }],
         fx_delta_vol_surfaces: vec![fx_delta_vol],
         overnight_projections: Default::default(),
@@ -677,9 +680,7 @@ fn semantic_restore_fixture() -> MarketContextState {
     }
 }
 
-fn restore_report(
-    state: &MarketContextState,
-) -> Box<finstack_quant_core::contract::ValidationReport> {
+fn restore_report(state: &MarketContextState) -> finstack_quant_core::contract::FailedReport {
     let bytes = serde_json::to_vec(state).expect("state serializes");
     let error = MarketContext::from_state_slice(&bytes, &LoadLimits::default())
         .expect_err("semantic restore failures must be reported");
@@ -710,9 +711,9 @@ fn market_context_restore_detects_duplicates_in_every_vector_state_field() {
         let state: MarketContextState = serde_json::from_value(value).expect("state");
 
         let report = restore_report(&state);
-        assert!(!report.truncated, "{field}: {report:?}");
-        assert_eq!(report.diagnostics.len(), 1, "{field}: {report:?}");
-        let diagnostic = &report.diagnostics[0];
+        assert!(!report.truncated(), "{field}: {report:?}");
+        assert_eq!(report.get_diagnostics().len(), 1, "{field}: {report:?}");
+        let diagnostic = &report.get_diagnostics()[0];
         assert_eq!(diagnostic.code, "market-context/duplicate-id", "{field}");
         assert_eq!(
             diagnostic.pointer.as_deref(),
@@ -810,21 +811,28 @@ fn market_context_restore_reports_every_credit_index_reference_without_truncatio
     let credit_index = &mut state.credit_indices[0];
     credit_index.index_credit_curve_id = "MISSING-HAZARD".into();
     credit_index.base_correlation_curve_id = "MISSING-CORRELATION".into();
-    credit_index.issuer_credit_curve_ids = Some(std::collections::BTreeMap::from([(
-        "ISSUER/A".into(),
-        "MISSING-ISSUER-HAZARD".into(),
-    )]));
+    credit_index.composition =
+        finstack_quant_core::market_data::context::CreditCompositionState::Named {
+            members: vec![
+                finstack_quant_core::market_data::context::CreditMemberState {
+                    issuer_id: "ISSUER/A".into(),
+                    credit_curve_id: "MISSING-ISSUER-HAZARD".into(),
+                    recovery_rate: 0.4,
+                    weight: 1.0,
+                },
+            ],
+        };
 
     let report = restore_report(&state);
-    assert!(!report.truncated);
-    assert_eq!(report.diagnostics.len(), 3, "{report:?}");
+    assert!(!report.truncated());
+    assert_eq!(report.get_diagnostics().len(), 3, "{report:?}");
     assert!(
-        report.diagnostics.iter().all(|diagnostic| {
+        report.get_diagnostics().iter().all(|diagnostic| {
             diagnostic.code == "market-context/missing-credit-index-reference"
         })
     );
     let pointers: std::collections::BTreeSet<&str> = report
-        .diagnostics
+        .get_diagnostics()
         .iter()
         .filter_map(|diagnostic| diagnostic.pointer.as_deref())
         .collect();
@@ -833,7 +841,7 @@ fn market_context_restore_reports_every_credit_index_reference_without_truncatio
         std::collections::BTreeSet::from([
             "/credit_indices/0/base_correlation_curve_id",
             "/credit_indices/0/index_credit_curve_id",
-            "/credit_indices/0/issuer_credit_curve_ids/ISSUER~1A",
+            "/credit_indices/0/composition/members/0/credit_curve_id",
         ])
     );
 }
@@ -920,9 +928,7 @@ fn market_context_state_is_deterministically_sorted_and_roundtrips_full_snapshot
         .build()
         .unwrap();
 
-    // Add issuer curves/weights/recoveries to cover optional-map serde paths.
-    let mut issuer_curves = finstack_quant_core::FxHashMap::default();
-    issuer_curves.insert("ISSUER1".to_string(), std::sync::Arc::new(hazard.clone()));
+    use finstack_quant_core::market_data::term_structures::CreditMember;
     let issuer2_haz = HazardCurve::builder("ISSUER2-HAZ")
         .base_date(d)
         .knots([(1.0, 0.02), (5.0, 0.03)])
@@ -930,24 +936,27 @@ fn market_context_state_is_deterministically_sorted_and_roundtrips_full_snapshot
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .build()
         .unwrap();
-    issuer_curves.insert(
-        "ISSUER2".to_string(),
-        std::sync::Arc::new(issuer2_haz.clone()),
-    );
-    let mut issuer_recovery = finstack_quant_core::FxHashMap::default();
-    issuer_recovery.insert("ISSUER1".to_string(), 0.35);
-    let mut issuer_weights = finstack_quant_core::FxHashMap::default();
-    issuer_weights.insert("ISSUER1".to_string(), 0.6);
-    issuer_weights.insert("ISSUER2".to_string(), 0.4);
-
     let credit_index = CreditIndexData::builder()
-        .num_constituents(2)
-        .recovery_rate(0.4)
         .index_credit_curve(std::sync::Arc::new(hazard.clone()))
         .base_correlation_curve(std::sync::Arc::new(base_corr.clone()))
-        .issuer_curves(issuer_curves)
-        .issuer_recovery_rates(issuer_recovery)
-        .issuer_weights(issuer_weights)
+        .named([
+            (
+                "ISSUER1".into(),
+                CreditMember {
+                    curve: std::sync::Arc::new(hazard.clone()),
+                    recovery_rate: 0.35,
+                    weight: 0.6,
+                },
+            ),
+            (
+                "ISSUER2".into(),
+                CreditMember {
+                    curve: std::sync::Arc::new(issuer2_haz.clone()),
+                    recovery_rate: 0.4,
+                    weight: 0.4,
+                },
+            ),
+        ])
         .build()
         .unwrap();
 
@@ -1012,25 +1021,22 @@ fn market_context_state_is_deterministically_sorted_and_roundtrips_full_snapshot
         serde_json::to_value(&state).unwrap(),
     );
     let original = direct.get_credit_index("CDX").unwrap();
-    for invalid in 0..6 {
+    for invalid in 0..8 {
         let mut bad = credit_state.clone();
+        let finstack_quant_core::market_data::context::CreditCompositionState::Named { members } =
+            &mut bad.composition
+        else {
+            unreachable!()
+        };
         match invalid {
             0 => bad.index_credit_curve_id = "MISSING".into(),
             1 => bad.base_correlation_curve_id = "MISSING".into(),
-            2 => {
-                bad.issuer_credit_curve_ids
-                    .as_mut()
-                    .unwrap()
-                    .insert("ISSUER1".into(), "MISSING".into());
-            }
-            3 => bad.recovery_rate = f64::NAN,
-            4 => bad.num_constituents = 0,
-            _ => {
-                bad.issuer_weights
-                    .as_mut()
-                    .unwrap()
-                    .insert("ISSUER1".into(), 0.9);
-            }
+            2 => members[0].credit_curve_id = "MISSING".into(),
+            3 => members[0].recovery_rate = f64::NAN,
+            4 => members.clear(),
+            5 => members[0].weight = 0.9,
+            6 => members[0].issuer_id = "ISSUER2".into(),
+            _ => members[0].issuer_id = " ".into(),
         }
         assert!(
             direct.insert_credit_index_state(&bad).is_err(),
@@ -1119,14 +1125,14 @@ fn curve_storage_roundtrip_and_market_context_state_error_branch() {
         credit_indices: vec![
             finstack_quant_core::market_data::context::CreditIndexState {
                 id: "CDX".to_string(),
-                num_constituents: 125,
-                recovery_rate: 0.4,
+                composition:
+                    finstack_quant_core::market_data::context::CreditCompositionState::Homogeneous {
+                        num_constituents: 125,
+                        recovery_rate: 0.4,
+                    },
                 index_credit_curve_id: "MISSING-HAZ".to_string(),
                 correlation_bindings: Vec::new(),
                 base_correlation_curve_id: "MISSING-BC".to_string(),
-                issuer_credit_curve_ids: None,
-                issuer_recovery_rates: None,
-                issuer_weights: None,
             },
         ],
         fx_delta_vol_surfaces: vec![],
@@ -1172,6 +1178,7 @@ fn curve_state_and_storage_roundtrip_all_variants() {
         .build()
         .unwrap();
     let inf = InflationCurve::builder("INF")
+        .series(super::test_helpers::sample_cpi_series())
         .base_date(d)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots([(0.0, 100.0), (1.0, 101.0)])
@@ -1241,6 +1248,7 @@ fn market_context_state_roundtrip_hits_more_state_serde_lines() {
         .build()
         .unwrap();
     let inf = InflationCurve::builder("US-CPI-CURVE")
+        .series(super::test_helpers::sample_cpi_series())
         .base_date(d)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots([(0.0, 100.0), (1.0, 101.0)])
@@ -1257,11 +1265,9 @@ fn market_context_state_roundtrip_hits_more_state_serde_lines() {
     issuer_curves.insert("ISSUER".to_string(), Arc::new(issuer_haz.clone()));
 
     let credit_index = CreditIndexData::builder()
-        .num_constituents(1)
-        .recovery_rate(0.4)
         .index_credit_curve(Arc::new(haz.clone()))
         .base_correlation_curve(Arc::new(bc.clone()))
-        .issuer_curves(issuer_curves)
+        .equal_weighted(issuer_curves, 0.4)
         .build()
         .unwrap();
 
@@ -1275,7 +1281,7 @@ fn market_context_state_roundtrip_hits_more_state_serde_lines() {
                 available_on: d.add_months(1).unwrap(),
             },
         ],
-        Currency::USD,
+        super::test_helpers::sample_cpi_series(),
         d.add_months(2).unwrap(),
     )
     .unwrap();
@@ -1414,6 +1420,7 @@ fn hazard_curve_rejects_unknown_fields() {
 fn inflation_curve_rejects_unknown_fields() {
     use finstack_quant_core::market_data::term_structures::InflationCurve;
     let curve = InflationCurve::builder("US-CPI-CURVE")
+        .series(super::test_helpers::sample_cpi_series())
         .base_date(test_date())
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .knots([(0.0, 100.0), (1.0, 101.0)])

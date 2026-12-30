@@ -1093,5 +1093,5 @@ fn multicurrency_fx_consolidation_revolver_liquidity_amortization_wall_and_other
     // ACT/365.25 from 31 December 2025, weighting the 2029 loan,
     // 2028 revolver, 2030 notes and 2026 lease by 400/100/250/50.
     assert_close(summary.weighted_average_maturity_years, 3.5222450376454484);
-    assert!(summary.to_table().columns.len() >= 20);
+    assert!(summary.to_table().expect("valid table").get_columns().len() >= 20);
 }

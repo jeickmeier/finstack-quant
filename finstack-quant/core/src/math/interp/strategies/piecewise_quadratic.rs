@@ -17,7 +17,7 @@ use std::vec::Vec;
 /// Builds a natural cubic spline (`y''(t_0) = y''(t_last) = 0`) in `-ln(DF)` space
 /// so the resulting instantaneous forward curve is piecewise quadratic and C¹-continuous
 /// across knots. Negative forwards are permitted without positivity clamping, and a
-/// two-point curve reduces exactly to [`LogLinearStrategy`](crate::math::interp::LogLinearStrategy).
+/// two-point curve reduces exactly to [`InterpStyle::LogLinear`](crate::math::interp::InterpStyle::LogLinear).
 ///
 /// # References
 ///
@@ -73,14 +73,14 @@ impl InterpolationStrategy for PiecewiseQuadraticForwardStrategy {
             let rhs = 6.0 * (q[i] - q[i - 1]) / scale / denom;
             let diag = 2.0 - sub * mu[i - 1];
             if !diag.is_finite() || diag <= 0.0 {
-                return Err(crate::Error::Validation(
+                return Err(crate::Error::Computation(
                     "cubic spline tridiagonal system is numerically singular".to_string(),
                 ));
             }
             mu[i] = sup / diag;
             z[i] = (rhs - sub * z[i - 1]) / diag;
             if !mu[i].is_finite() || !z[i].is_finite() {
-                return Err(crate::Error::Validation(
+                return Err(crate::Error::Computation(
                     "cubic spline tridiagonal system produced non-finite state".to_string(),
                 ));
             }
@@ -100,9 +100,11 @@ impl InterpolationStrategy for PiecewiseQuadraticForwardStrategy {
                 q[i] - hi * (2.0 * m[i] + m[i + 1]) / 6.0,
                 "cubic spline linear coefficient",
             )?;
-            let ci = checked_finite(m[i] / 2.0, "cubic spline quadratic coefficient")?;
-            let di = checked_finite(
-                (m[i + 1] - m[i]) / (6.0 * hi),
+            let ci = checked_scale(m[i] / 2.0, m[i], "cubic spline quadratic coefficient")?;
+            let difference = m[i + 1] - m[i];
+            let di = checked_scale(
+                (difference / hi) / 6.0,
+                difference,
                 "cubic spline cubic coefficient",
             )?;
             b_coeff.push(bi);
@@ -152,13 +154,21 @@ impl InterpolationStrategy for PiecewiseQuadraticForwardStrategy {
             BoundaryDecision::ExtendLeft => {
                 let df = self.extend_df(x, knots, values, 0)?;
                 let slope = self.boundary_slope(knots, 0);
-                checked_finite(-slope * df, "piecewise quadratic forward left derivative")
+                checked_scale(
+                    -slope * df,
+                    slope,
+                    "piecewise quadratic forward left derivative",
+                )
             }
             BoundaryDecision::ExtendRight => {
                 let last = knots.len() - 1;
                 let df = self.extend_df(x, knots, values, last)?;
                 let slope = self.boundary_slope(knots, last);
-                checked_finite(-slope * df, "piecewise quadratic forward right derivative")
+                checked_scale(
+                    -slope * df,
+                    slope,
+                    "piecewise quadratic forward right derivative",
+                )
             }
             BoundaryDecision::Interior(idx) => {
                 let x0 = knots[idx];
@@ -173,7 +183,11 @@ impl InterpolationStrategy for PiecewiseQuadraticForwardStrategy {
                     let dy = s * (self.b[idx] + s * (self.c[idx] + s * self.d[idx]));
                     eval_scaled_exp(values[idx], -dy, "piecewise quadratic forward evaluation")?
                 };
-                checked_finite(-y_prime * df, "piecewise quadratic forward derivative")
+                checked_scale(
+                    -y_prime * df,
+                    y_prime,
+                    "piecewise quadratic forward derivative",
+                )
             }
         }
     }

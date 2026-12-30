@@ -274,17 +274,16 @@ impl Discretization<HestonProcess> for QeHeston {
         process: &HestonProcess,
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) {
-        if grid.num_steps() == 0 {
+        if grid.get_num_steps() == 0 {
             self.prepared_steps.clear();
             self.prepared_process_id = None;
             return;
         }
-        self.prepared_steps = (0..grid.num_steps())
-            .map(|i| {
-                let t = grid.time(i);
-                let dt = grid.dt(i);
-                self.interval(process, t, t + dt, dt)
-            })
+        self.prepared_steps = grid
+            .get_times()
+            .windows(2)
+            .zip(grid.get_dts())
+            .map(|(pair, &dt)| self.interval(process, pair[0], pair[1], dt))
             .collect();
         self.prepared_process_id = Some(process.instance_id());
     }

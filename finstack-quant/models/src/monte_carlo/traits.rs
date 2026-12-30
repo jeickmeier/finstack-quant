@@ -878,16 +878,16 @@ pub trait Payoff: Send + Sync + Clone {
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) -> finstack_quant_core::Result<()> {
         if let Some(step) = self.max_event_step()
-            && step > grid.num_steps()
+            && step > grid.get_num_steps()
         {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "payoff expects an event at step {step} but the time grid has only {} steps",
-                grid.num_steps()
+                grid.get_num_steps()
             )));
         }
         for &event in self.event_times() {
             if grid
-                .times()
+                .get_times()
                 .binary_search_by(|t| t.total_cmp(&event))
                 .is_err()
             {

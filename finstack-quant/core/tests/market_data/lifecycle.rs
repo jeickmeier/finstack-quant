@@ -91,6 +91,7 @@ fn price_and_cpi_condition_keeps_original_clocks_and_levels() {
         .build()
         .unwrap();
     let cpi = InflationCurve::builder("CPI")
+        .series(super::test_helpers::sample_cpi_series())
         .base_date(base())
         .day_count(DayCount::Act365F)
         .knots([(0.0, 300.0), (1.0, 306.0), (2.0, 312.0)])
@@ -110,11 +111,42 @@ fn price_and_cpi_condition_keeps_original_clocks_and_levels() {
         let kept_cpi = conditioned.get_inflation_curve("CPI").unwrap();
         assert_eq!(kept_price.base_date(), price.base_date());
         assert_eq!(kept_cpi.base_date(), cpi.base_date());
+        assert_eq!(kept_cpi.get_series(), cpi.get_series());
+        // On the original Act/365F clock 2026-01-01 is the one-year pillar,
+        // even when the conditioned date lies beyond it.
+        let pillar = time::macros::date!(2026 - 01 - 01);
+        assert_eq!(kept_cpi.cpi_on_date(pillar).unwrap(), 306.0);
+        let shocked = kept_cpi.apply_bump(BumpSpec::parallel_bp(100.0)).unwrap();
+        assert!((shocked.cpi_on_date(pillar).unwrap() - 309.0).abs() < 1e-12);
         for t in [0.0, 1e-8, 0.1, 0.25, 1.5] {
             assert!((kept_price.price(t).unwrap() - price.price(t).unwrap()).abs() < 1e-12);
             assert!((kept_cpi.cpi(t).unwrap() - cpi.cpi(t).unwrap()).abs() < 1e-12);
         }
     }
+}
+
+#[test]
+fn inflation_freeze_retains_nonadditive_source_clock() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use time::macros::date;
+
+    let cpi = InflationCurve::builder("CPI")
+        .series(super::test_helpers::sample_cpi_series())
+        .base_date(date!(2025 - 01 - 29))
+        .day_count(DayCount::Thirty360)
+        .knots([(0.0, 300.0), (1.0, 660.0)])
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Error)
+        .build()
+        .unwrap();
+    let market = MarketContext::new().insert(cpi).unwrap();
+    let rolled = market.condition(date!(2025 - 01 - 30)).unwrap();
+    let frozen = rolled.get_inflation_curve("CPI").unwrap();
+    // CORE-MARKET-10, original US 30/360 clock. Resetting on January 30
+    // would collapse both dates to the same coordinate.
+    assert_eq!(frozen.cpi_on_date(date!(2025 - 01 - 30)).unwrap(), 301.0);
+    assert_eq!(frozen.cpi_on_date(date!(2025 - 01 - 31)).unwrap(), 302.0);
 }
 
 #[test]
@@ -234,6 +266,7 @@ fn backward_roll_is_rejected_across_context_and_curves() {
         .build()
         .expect("hazard curve");
     let inflation = InflationCurve::builder("INFLATION")
+        .series(super::test_helpers::sample_cpi_series())
         .base_date(base())
         .day_count(DayCount::Act365F)
         .knots([(0.0, 300.0), (1.0, 306.0), (2.0, 312.0)])
@@ -274,6 +307,7 @@ fn backward_roll_is_rejected_across_context_and_curves() {
 fn cpi_validation_survives_serialization() {
     let builder = |origin_cpi| {
         InflationCurve::builder("CPI")
+            .series(super::test_helpers::sample_cpi_series())
             .base_date(base())
             .day_count(DayCount::Act365F)
             .knots([(0.0, origin_cpi), (1.0, 306.0)])
@@ -289,6 +323,9 @@ fn cpi_validation_survives_serialization() {
         state["knot_points"][0][1] = serde_json::json!(invalid);
         assert!(serde_json::from_value::<InflationCurve>(state).is_err());
     }
+    let mut missing_series = serde_json::to_value(&curve).unwrap();
+    missing_series.as_object_mut().unwrap().remove("series");
+    assert!(serde_json::from_value::<InflationCurve>(missing_series).is_err());
     let mut nonzero_origin = serde_json::to_value(&curve).unwrap();
     nonzero_origin["knot_points"][0][0] = serde_json::json!(0.1);
     assert!(serde_json::from_value::<InflationCurve>(nonzero_origin).is_err());

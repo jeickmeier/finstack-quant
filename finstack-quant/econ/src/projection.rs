@@ -22,7 +22,7 @@ use finstack_quant_core::{
     math::{
         elementary,
         random::Pcg64Rng,
-        special_functions::norm_cdf_unchecked,
+        special_functions::norm_cdf,
         stats::{LeastSquares, mean},
         summation::{NeumaierAccumulator, neumaier_sum},
     },
@@ -815,7 +815,8 @@ impl Sample {
                 .map(|se| elementary::powi(scale / se, 2))
                 .filter(|v| v.is_finite());
             response.ar_p_value = hac(&self.y, reduced.residuals())
-                .map(|se| 2. * norm_cdf_unchecked(-(slope / se).abs()));
+                .map(|se| norm_cdf(-(slope / se).abs()).map(|tail| 2. * tail))
+                .transpose()?;
             if response.first_stage_wald.is_none_or(|w| w < 10.)
                 && !negligible_residual(first.residuals(), &self.shock, !panel)
             {
@@ -1144,7 +1145,7 @@ mod tests {
         let panel = panel_projection(&panel_projection_example())?;
         assert_ne!(local.responses[0].rows, panel.responses[0].rows);
         for (example, expected) in examples.iter().zip([local, panel]) {
-            assert!(validator.validate_artifact(artifact, example)?.is_empty());
+            assert!(!validator.validate_artifact(artifact, example)?.has_errors());
             let fit: ProjectionFit = serde_json::from_value(example.clone()).unwrap();
             assert_eq!(fit.responses[0].rows, expected.responses[0].rows);
             check(

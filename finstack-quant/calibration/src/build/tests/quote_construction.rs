@@ -225,6 +225,15 @@ fn test_all_quote_types_instrument_construction() {
                 .maturity(*maturity)
                 .fixed_rate(Decimal::try_from(*rate).expect("valid decimal"))
                 .inflation_index_id(index.clone().into())
+                .inflation_series(
+                    finstack_quant_core::market_data::scalars::InflationSeries::new(
+                        "US-CPI-U",
+                        "fixture=100",
+                        false,
+                        finstack_quant_core::currency::Currency::USD,
+                        "first",
+                    ),
+                )
                 .discount_curve_id("USD-OIS".into())
                 .day_count(DayCount::Act365F)
                 .side(PayReceive::Pay)

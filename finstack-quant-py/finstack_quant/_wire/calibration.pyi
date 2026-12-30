@@ -33,6 +33,7 @@ from finstack_quant.calibration.hull_white import SwaptionQuote as _host_Swaptio
 from typing import TypeAlias
 
 from finstack_quant._wire._common import (
+    CalibrationOutcome as CalibrationOutcome,
     CapFloorHullWhiteKey as CapFloorHullWhiteKey,
     CapFloorHullWhiteModel as CapFloorHullWhiteModel,
     CapFloorHullWhiteVolatility as CapFloorHullWhiteVolatility,
@@ -40,7 +41,9 @@ from finstack_quant._wire._common import (
     CdsDocClause as CdsDocClause,
     CdsValuationConvention as CdsValuationConvention,
     CopulaSpec as CopulaSpec,
+    CreditCompositionState as CreditCompositionState,
     CreditIndexState as CreditIndexState,
+    CreditMemberState as CreditMemberState,
     Currency as Currency,
     CurrencyPair as CurrencyPair,
     CurveAdjustmentSegment as CurveAdjustmentSegment,
@@ -48,6 +51,7 @@ from finstack_quant._wire._common import (
     DateWire as DateWire,
     DayCount as DayCount,
     DayCountContextState as DayCountContextState,
+    DecimalWire as DecimalWire,
     DiscountCurveTransform as DiscountCurveTransform,
     DividendEvent as DividendEvent,
     DividendSchedule as DividendSchedule,
@@ -60,6 +64,7 @@ from finstack_quant._wire._common import (
     FxDeltaVolSurface as FxDeltaVolSurface,
     FxMatrixState as FxMatrixState,
     HazardCalibrationInput as HazardCalibrationInput,
+    HazardCalibrationOrigin as HazardCalibrationOrigin,
     HazardCalibrationRecipe as HazardCalibrationRecipe,
     HazardConditionSource as HazardConditionSource,
     HierarchyNode as HierarchyNode,
@@ -75,16 +80,17 @@ from finstack_quant._wire._common import (
     MarketDataHierarchy as MarketDataHierarchy,
     MarketDataTarget as MarketDataTarget,
     MarketScalar as MarketScalar,
+    Money as Money,
     NelsonSiegelModel as NelsonSiegelModel,
     OvernightProjection as OvernightProjection,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
-    PositiveF64Wire as PositiveF64Wire,
     PriceCurveKind as PriceCurveKind,
     RateCalibrationCurveRole as RateCalibrationCurveRole,
     RateCalibrationExecution as RateCalibrationExecution,
     RateCalibrationMethod as RateCalibrationMethod,
     RateCalibrationOisCompounding as RateCalibrationOisCompounding,
+    RateCalibrationOrigin as RateCalibrationOrigin,
     RateCalibrationPillar as RateCalibrationPillar,
     RateCalibrationQuote as RateCalibrationQuote,
     RateCalibrationRecipe as RateCalibrationRecipe,
@@ -105,8 +111,8 @@ from finstack_quant._wire._common import (
     StudentTFit as StudentTFit,
     SviParams as SviParams,
     Tenor as Tenor,
+    TenorUnit as TenorUnit,
     TermBasisQuotes as TermBasisQuotes,
-    ToleranceConfig as ToleranceConfig,
     TraceEntry as TraceEntry,
     TrancheCorrelationBinding as TrancheCorrelationBinding,
     TrancheCreditEvent as TrancheCreditEvent,
@@ -735,20 +741,16 @@ class EnvelopeErrorQuoteIdNotInMarketData(TypedDict):
 
 class ExplainOpts(TypedDict):
     """
-    Opt-in configuration for generating explanation traces.
-
-    Controls whether detailed execution traces are captured during computation.
-    When disabled, there is zero runtime overhead.
+    Optional capture with an explicit, portable entry budget.
     """
 
-    enabled: NotRequired[bool]
+    enabled: bool
     """
-    Whether explanation tracing is enabled
+    Whether the producer captures diagnostic records.
     """
-    max_entries: NotRequired[int | None]
+    max_entries: int
     """
-    Maximum number of trace entries (caps memory usage). `None` records
-    every entry.
+    Maximum retained records for each trace, including merged traces.
     """
 
 FittedExpiryExtrapolation: TypeAlias = Literal["error", "flat_total_variance"]
@@ -875,10 +877,6 @@ class MarketDatumInflationFixings(TypedDict):
     Inflation index fixings.
     """
 
-    currency: Currency
-    """
-    Reporting currency association.
-    """
     expected_releases: NotRequired[list[InflationExpectedRelease]]
     """
     Distinct strictly ascending monthly expected-release schedule assumptions.
@@ -896,7 +894,7 @@ class MarketDatumInflationFixings(TypedDict):
     """
     Strictly ascending canonical monthly fixing observations.
     """
-    series: NotRequired[InflationSeries | None]
+    series: InflationSeries
 
 class MarketDatumCreditIndex(TypedDict):
     """
@@ -906,6 +904,10 @@ class MarketDatumCreditIndex(TypedDict):
     base_correlation_curve_id: str
     """
     ID of the base correlation curve (must exist in context curves)
+    """
+    composition: CreditCompositionState
+    """
+    Explicit anonymous or named exposure inputs.
     """
     correlation_bindings: NotRequired[list[TrancheCorrelationBinding]]
     """
@@ -919,27 +921,7 @@ class MarketDatumCreditIndex(TypedDict):
     """
     ID of the index hazard curve (must exist in context curves)
     """
-    issuer_credit_curve_ids: NotRequired[dict[str, str] | None]
-    """
-    Optional map of issuer ID → hazard curve ID
-    """
-    issuer_recovery_rates: NotRequired[dict[str, float] | None]
-    """
-    Optional map of issuer ID → recovery rate
-    """
-    issuer_weights: NotRequired[dict[str, float] | None]
-    """
-    Optional map of issuer ID → weight
-    """
     kind: Literal["credit_index"]
-    num_constituents: int
-    """
-    Number of constituents
-    """
-    recovery_rate: float
-    """
-    Recovery rate
-    """
 
 class MarketDatumFxVolSurface(TypedDict):
     """
@@ -1366,7 +1348,7 @@ class PriorMarketObjectInflationCurve(TypedDict):
     """
     Strictly increasing `(time_years, cpi_level)` pillars starting at `0.0`.
     """
-    series: NotRequired[InflationSeries | None]
+    series: InflationSeries
 
 class PriorMarketObjectBaseCorrelationCurve(TypedDict):
     """
@@ -4503,9 +4485,8 @@ class CalibrationConfigDict(TypedDict):
     explain: NotRequired[ExplainOpts]
     """
     Explanation options (opt-in step trace on each step report and on the
-    plan report). `{"enabled": true}` records every bootstrap knot and
-    global solve; add `max_entries` to cap the trace. Omitted from the wire
-    form when disabled.
+    plan report). Set both enabled and max_entries to capture up to that
+    many bootstrap or global solver records per trace. The default is disabled.
     """
     fail_on_bad_fit: NotRequired[bool]
     """
@@ -4912,6 +4893,7 @@ __all__ = [
     "CalibrationDiagnostics",
     "CalibrationEnvelope",
     "CalibrationMethod",
+    "CalibrationOutcome",
     "CalibrationPlan",
     "CalibrationReport",
     "CalibrationResult",
@@ -4933,11 +4915,17 @@ __all__ = [
     "CdsUpfrontParams",
     "CdsValuationConvention",
     "CopulaSpec",
+    "CreditCompositionState",
     "CreditIndexState",
+    "CreditMemberState",
+    "Currency",
     "CurrencyPair",
     "CurveAdjustmentSegment",
     "CurveState",
+    "DateWire",
+    "DayCount",
     "DayCountContextState",
+    "DecimalWire",
     "DependencyGraph",
     "DependencyNode",
     "DiagnosticUnavailableReason",
@@ -4960,6 +4948,7 @@ __all__ = [
     "FxDeltaVolSurface",
     "FxMatrixState",
     "HazardCalibrationInput",
+    "HazardCalibrationOrigin",
     "HazardCalibrationRecipe",
     "HazardConditionSource",
     "HazardCurveSolveConfig",
@@ -4967,6 +4956,7 @@ __all__ = [
     "HierarchyNodeEntry",
     "HullWhiteCalibrationParams",
     "HullWhiteVolatilityMode",
+    "Id",
     "InflationCurveSolveConfig",
     "InflationExpectedRelease",
     "InflationIndex",
@@ -4982,6 +4972,7 @@ __all__ = [
     "MarketDatum",
     "MarketFreshnessPolicy",
     "MarketScalar",
+    "Money",
     "NelsonSiegelModel",
     "NsVariant",
     "OvernightProjection",
@@ -4991,7 +4982,6 @@ __all__ = [
     "PiecewiseLinearAdjustment",
     "PiecewiseSigmaCalibrationConfig",
     "Pillar",
-    "PositiveF64Wire",
     "PriceCurveKind",
     "PriorMarketObject",
     "QuoteId",
@@ -5002,6 +4992,7 @@ __all__ = [
     "RateCalibrationExecution",
     "RateCalibrationMethod",
     "RateCalibrationOisCompounding",
+    "RateCalibrationOrigin",
     "RateCalibrationPillar",
     "RateCalibrationQuote",
     "RateCalibrationRecipe",
@@ -5034,8 +5025,9 @@ __all__ = [
     "SwaptionConventionId",
     "SwaptionQuote",
     "SwaptionVolConvention",
+    "Tenor",
+    "TenorUnit",
     "TermBasisQuotes",
-    "ToleranceConfig",
     "TraceEntry",
     "TrancheCorrelationBinding",
     "TrancheCreditEvent",

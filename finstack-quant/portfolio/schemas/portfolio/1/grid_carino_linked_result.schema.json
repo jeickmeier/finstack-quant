@@ -840,8 +840,8 @@
       ]
     },
     "DateWire": {
-      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
-      "format": "date",
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
     "DecimalWire": {
@@ -1090,38 +1090,38 @@
   "description": "Multi-period Carino-linked hierarchical grid attribution.",
   "examples": [
     {
-      "active_return_compounded": -0.00020221,
+      "active_return_compounded": -0.00020220999999999878,
       "benchmark_return_compounded": 0.02232321,
-      "linked_curve": -0.001253702,
+      "linked_curve": -0.0012537019999999998,
       "linked_sector": -0.000161768,
-      "linked_selection": 0.00121326,
+      "linked_selection": 0.001213260000000001,
       "periods": [
         {
-          "active_return": -0.0001,
+          "active_return": -0.0000999999999999994,
           "benchmark_return": 0.0111,
           "curve_effects": [
             {
               "benchmark_cell_return": 0.008,
               "benchmark_weight": 0.5,
               "cell": "0-5y",
-              "curve_effect": -0.00031,
+              "curve_effect": -0.00030999999999999995,
               "portfolio_weight": 0.6
             },
             {
-              "benchmark_cell_return": 0.0142,
+              "benchmark_cell_return": 0.014199999999999999,
               "benchmark_weight": 0.5,
               "cell": "5-10y",
-              "curve_effect": -0.00031,
+              "curve_effect": -0.00030999999999999995,
               "portfolio_weight": 0.4
             }
           ],
-          "portfolio_return": 0.011,
+          "portfolio_return": 0.011000000000000001,
           "sector_effects": [
             {
               "allocation_effect": 0.0,
               "cell": "0-5y",
               "sector": "Industrials",
-              "selection_effect": 0.0006
+              "selection_effect": 0.0006000000000000005
             },
             {
               "allocation_effect": -0.000048,
@@ -1174,7 +1174,7 @@
               {
                 "cell": "0-5y",
                 "sector": "Industrials",
-                "total_return": 0.009,
+                "total_return": 0.009000000000000001,
                 "weight": "0.6"
               },
               {
@@ -1191,36 +1191,36 @@
               }
             ]
           },
-          "total_curve": -0.00062,
+          "total_curve": -0.0006199999999999999,
           "total_sector": -0.00008,
-          "total_selection": 0.0006
+          "total_selection": 0.0006000000000000005
         },
         {
-          "active_return": -0.0001,
+          "active_return": -0.0000999999999999994,
           "benchmark_return": 0.0111,
           "curve_effects": [
             {
               "benchmark_cell_return": 0.008,
               "benchmark_weight": 0.5,
               "cell": "0-5y",
-              "curve_effect": -0.00031,
+              "curve_effect": -0.00030999999999999995,
               "portfolio_weight": 0.6
             },
             {
-              "benchmark_cell_return": 0.0142,
+              "benchmark_cell_return": 0.014199999999999999,
               "benchmark_weight": 0.5,
               "cell": "5-10y",
-              "curve_effect": -0.00031,
+              "curve_effect": -0.00030999999999999995,
               "portfolio_weight": 0.4
             }
           ],
-          "portfolio_return": 0.011,
+          "portfolio_return": 0.011000000000000001,
           "sector_effects": [
             {
               "allocation_effect": 0.0,
               "cell": "0-5y",
               "sector": "Industrials",
-              "selection_effect": 0.0006
+              "selection_effect": 0.0006000000000000005
             },
             {
               "allocation_effect": -0.000048,
@@ -1273,7 +1273,7 @@
               {
                 "cell": "0-5y",
                 "sector": "Industrials",
-                "total_return": 0.009,
+                "total_return": 0.009000000000000001,
                 "weight": "0.6"
               },
               {
@@ -1290,12 +1290,12 @@
               }
             ]
           },
-          "total_curve": -0.00062,
+          "total_curve": -0.0006199999999999999,
           "total_sector": -0.00008,
-          "total_selection": 0.0006
+          "total_selection": 0.0006000000000000005
         }
       ],
-      "portfolio_return_compounded": 0.022121
+      "portfolio_return_compounded": 0.022121000000000002
     }
   ],
   "properties": {

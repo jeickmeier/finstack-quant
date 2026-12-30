@@ -148,13 +148,13 @@
               "adjusted_p_value": 0.005,
               "eliminated": "flat",
               "p_value": 0.005,
-              "statistic": 13.8779629351
+              "statistic": 13.877962935095413
             },
             {
               "adjusted_p_value": 0.45,
               "eliminated": null,
               "p_value": 0.45,
-              "statistic": 0.955428718794
+              "statistic": 0.9554287187944727
             }
           ],
           "unavailable": null

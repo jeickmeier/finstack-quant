@@ -385,9 +385,14 @@ impl PeriodInputs {
                 self.accrual.subperiod(start, end)?.year_fraction()
             };
         }
-        let reference = context.coupon_period.unwrap_or((start, full_end));
+        // ACT/365L uses the original coupon, including for a balance segment.
+        // ICMA's nominal dates come only from the supplied context.
         let full_period = if self.accrual.get_day_count() == DayCount::Act365L {
-            (start.min(reference.0), full_end.max(reference.1))
+            context.coupon_period.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "ACT/365L accrual requires the full coupon period".into(),
+                )
+            })?
         } else {
             (start, full_end)
         };
@@ -396,10 +401,7 @@ impl PeriodInputs {
             full_period,
             start,
             end,
-            DayCountContext {
-                coupon_period: Some(reference),
-                ..context
-            },
+            context,
         )
     }
 

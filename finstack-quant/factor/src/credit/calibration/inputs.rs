@@ -22,6 +22,7 @@ use crate::credit::hierarchy::{GenericFactorSpec, IssuerTags};
 pub struct HistoryPanel {
     /// Observation dates (sorted ascending).
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_dates")]
     pub dates: Vec<Date>,
     /// Per-issuer decimal spread series aligned with [`dates`][Self::dates].
     ///
@@ -102,6 +103,7 @@ pub struct CreditCalibrationInputs {
     pub generic_factor: GenericFactorSeries,
     /// Calibration anchor date (must equal the final panel date).
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
     pub as_of: Date,
     /// Issuer spreads at `as_of` in decimal units (level space).
     pub as_of_spreads: BTreeMap<IssuerId, f64>,

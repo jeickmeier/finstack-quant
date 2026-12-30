@@ -50,12 +50,12 @@
   "description": "Cross-sectional residual dependence with pairwise overlap and Pesaran CD diagnostics.",
   "examples": [
     {
-      "cd": -1.15470053838,
+      "cd": -1.1547005383792517,
       "entities": 4,
       "excluded_pairs": 0,
       "mean_absolute_correlation": 1.0,
-      "mean_correlation": -0.333333333333,
-      "p_value": 0.24821307899,
+      "mean_correlation": -0.3333333333333333,
+      "p_value": 0.2482130789899235,
       "pairs": [
         {
           "correlation": -1.0,

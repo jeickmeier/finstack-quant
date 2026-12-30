@@ -41,21 +41,21 @@
   "description": "Period-level aggregate statistics.",
   "examples": [
     {
-      "avg_loss": -0.00490196078431,
-      "avg_return": 0.00754901960784,
+      "avg_loss": -0.004901960784313725,
+      "avg_return": 0.0075490196078431375,
       "avg_win": 0.02,
       "best": 0.02,
       "consecutive_losses": 1,
       "consecutive_wins": 1,
       "cpc_index": 8.3232,
-      "kelly_risk_fraction": 0.377450980392,
+      "kelly_risk_fraction": 0.37745098039215685,
       "losses": 1,
       "n_obs": 2,
       "payoff_ratio": 4.08,
       "profit_factor": 4.08,
       "win_rate": 0.5,
       "wins": 1,
-      "worst": -0.00490196078431
+      "worst": -0.004901960784313725
     }
   ],
   "properties": {

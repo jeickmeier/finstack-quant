@@ -625,6 +625,7 @@ pub fn compute_ecl_from_curve(
 
     let lgd = effective_lgd(config, exposure.lgd)?;
     let mut ecl = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    let ead_at = exposure.ead_projection()?;
     let mut bucket_details = Vec::with_capacity(edges.len() - 1);
     for edge in edges.windows(2) {
         let [t_start, t_end] = [edge[0], edge[1]];
@@ -644,7 +645,7 @@ pub fn compute_ecl_from_curve(
             ));
         }
         let uncond_mpd = pd_end - pd_start;
-        let ead = exposure.ead_at(t_mid)?;
+        let ead = ead_at(t_mid)?;
         let df = Compounding::ANNUAL.df_from_rate(exposure.eir, t_mid)?;
 
         let bucket_ecl = uncond_mpd * lgd * ead * df;
@@ -669,9 +670,7 @@ pub fn compute_ecl_from_curve(
         ecl,
         horizon,
         buckets: bucket_details,
-        meta: finstack_quant_core::config::results_meta(
-            &finstack_quant_core::config::FinstackConfig::default(),
-        ),
+        meta: finstack_quant_core::config::results_meta(),
     })
 }
 
@@ -806,9 +805,7 @@ pub(super) fn measure_weighted(
             None
         },
         scenario_breakdown,
-        meta: finstack_quant_core::config::results_meta(
-            &finstack_quant_core::config::FinstackConfig::default(),
-        ),
+        meta: finstack_quant_core::config::results_meta(),
     })
 }
 
