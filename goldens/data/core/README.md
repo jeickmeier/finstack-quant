@@ -3,9 +3,9 @@
 How each file was derived, what it covers and why its tolerance holds.
 [fixtures.toml](../../fixtures.toml) records the origin of each file. The tests
 are in [goldens/rust/tests/core/](../../rust/tests/core/); run them with
-`mise run goldens --rust --filter core`. The envelope format, loader and
-assertion helpers belong to
-[`finstack-quant-test-utils`](../../../finstack-quant/test-utils/README.md).
+`mise run goldens --rust --filter core`. The
+[goldens guide](../../README.md#rust-suite-format) describes the envelope format,
+loader and assertion helpers.
 
 Correct a reference only from its source. Do not widen a tolerance, skip a case
 or change an expected value to make a regenerated file pass: under

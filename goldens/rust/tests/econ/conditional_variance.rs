@@ -6,7 +6,7 @@ use finstack_quant_econ::{
     ConditionalVarianceSpec, GarchModel, GarchSpec, VarianceEstimation, VarianceLaw as Law,
     VarianceModel as Model, VolatilityDistribution, conditional_variance,
 };
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 fn spec(model: Model) -> ConditionalVarianceSpec {

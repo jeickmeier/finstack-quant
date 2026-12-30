@@ -5,7 +5,7 @@
 
 use finstack_quant_core::math::stats::{RealizedVarMethod, realized_variance_ohlc};
 use finstack_quant_goldens::data_path;
-use finstack_quant_test_utils::golden::{Expectation, GoldenAssert, load_suite_from_path};
+use finstack_quant_goldens::suite::{Expectation, GoldenAssert, load_suite_from_path};
 use serde::Deserialize;
 
 /// Input data for variance tests.

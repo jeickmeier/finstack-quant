@@ -23,7 +23,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_goldens::data_path;
-use finstack_quant_test_utils::golden::{GoldenSuite, SuiteMeta, load_suite_from_path};
+use finstack_quant_goldens::suite::{GoldenSuite, SuiteMeta, load_suite_from_path};
 use serde::Deserialize;
 
 fn parse_date(value: &str) -> Date {

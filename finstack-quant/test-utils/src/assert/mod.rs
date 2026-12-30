@@ -1,8 +1,7 @@
 //! Lightweight panicking float assertions shared across workspace test trees.
 //!
-//! General assertions use [`crate::golden::Tolerance`]. The risk predicates
-//! compare binary64 results against exact decimal limits for cross-host
-//! qualification of Sharpe and volatility.
+//! The risk predicates compare binary64 results against exact decimal limits for
+//! cross-host qualification of Sharpe and volatility.
 //!
 //! # Examples
 //!

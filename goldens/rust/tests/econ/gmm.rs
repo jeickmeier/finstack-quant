@@ -16,7 +16,7 @@ fn external_moments_and_robust_sandwich_match_linearmodels() {
         objective: f64,
         hansen: Option<[f64; 2]>,
     }
-    let suite = finstack_quant_test_utils::golden::load_suite_from_str::<Case>(include_str!(
+    let suite = finstack_quant_goldens::suite::load_suite_from_str::<Case>(include_str!(
         "../../../data/econ/gmm.json"
     ))
     .unwrap();

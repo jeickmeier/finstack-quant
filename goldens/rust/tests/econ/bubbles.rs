@@ -7,7 +7,7 @@ use finstack_quant_econ::{
     BubbleCalibration, BubbleEpisode, BubbleSpec, SimulatedTail, VarianceTestsFit,
     VarianceTestsSpec, VarianceWild, WrightScore, bubble_scan, variance_tests,
 };
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

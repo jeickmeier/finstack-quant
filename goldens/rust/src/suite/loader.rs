@@ -3,8 +3,8 @@
 //! This module provides functions for loading golden test suites from files
 //! and strings.
 
-use crate::Error;
-use crate::golden::types::GoldenSuite;
+use crate::suite::Error;
+use crate::suite::types::GoldenSuite;
 use serde::de::DeserializeOwned;
 use std::fs;
 use std::path::Path;
@@ -26,7 +26,7 @@ use std::path::Path;
 /// # Example
 ///
 /// ```no_run
-/// use finstack_quant_test_utils::golden::load_suite_from_path;
+/// use finstack_quant_goldens::suite::load_suite_from_path;
 /// use serde::Deserialize;
 ///
 /// #[derive(Deserialize)]
@@ -98,7 +98,7 @@ mod tests {
     }
 
     #[test]
-    fn test_load_canonical_format() -> Result<(), crate::Error> {
+    fn test_load_canonical_format() -> Result<(), crate::suite::Error> {
         let json = r#"{
             "meta": {
                 "suite_id": "test",

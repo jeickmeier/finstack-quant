@@ -70,7 +70,7 @@ finstack-quant/
 │   ├── portfolio/                # positions/books, base-currency rollups
 │   ├── scenarios/                # deterministic shock/roll DSL and engine
 │   ├── arrow-interchange/        # `finstack-quant-arrow`: TableEnvelope -> RecordBatch
-│   ├── test-utils/               # golden-test helpers (dev-dependency only)
+│   ├── test-utils/               # numerical assertions (dev-dependency only)
 │   └── tests/                    # umbrella-level integration tests
 ├── finstack-quant-py/            # PyO3 bindings; builds the `finstack_quant` package
 ├── finstack-quant-wasm/          # wasm-bindgen bindings + hand-written JS facade (macros/: plain_docs)

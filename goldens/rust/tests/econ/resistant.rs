@@ -23,7 +23,7 @@ fn irls_matches_saved_quantreg_fits_with_and_without_intercept() {
         coefficients: Vec<Vec<f64>>,
         objectives: Vec<f64>,
     }
-    let suite = finstack_quant_test_utils::golden::load_suite_from_str::<Case>(include_str!(
+    let suite = finstack_quant_goldens::suite::load_suite_from_str::<Case>(include_str!(
         "../../../data/econ/quantile.json"
     ))
     .unwrap();

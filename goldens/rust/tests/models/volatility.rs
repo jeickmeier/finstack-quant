@@ -60,13 +60,13 @@
 //!   rough Heston models." *Mathematical Finance*, 29(1), 3-38.
 
 use finstack_quant_goldens::data_path;
+use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
 use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
 use finstack_quant_models::closed_form::{bachelier_price, black76_price};
 use finstack_quant_models::volatility::heston::HestonParams;
 use finstack_quant_models::volatility::rough_heston::RoughHestonFourierParams;
 use finstack_quant_models::volatility::sabr::SabrParameters;
 use finstack_quant_models::volatility::svi::SviParams;
-use finstack_quant_test_utils::golden::{GoldenSuite, load_suite_from_path};
 use serde::Deserialize;
 
 /// Expected call/put price pair with relative tolerance.

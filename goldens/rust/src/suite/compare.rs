@@ -3,8 +3,8 @@
 //! This module provides assertion helpers that produce actionable error
 //! messages including case identifiers, metric labels, and provenance.
 
-use crate::Error;
-use crate::golden::types::{Expectation, SuiteMeta};
+use crate::suite::Error;
+use crate::suite::types::{Expectation, SuiteMeta};
 
 /// Assertion context for golden test comparisons.
 ///
@@ -14,7 +14,7 @@ use crate::golden::types::{Expectation, SuiteMeta};
 /// # Example
 ///
 /// ```
-/// use finstack_quant_test_utils::golden::{Expectation, GoldenAssert, SuiteMeta, Tolerance};
+/// use finstack_quant_goldens::suite::{Expectation, GoldenAssert, SuiteMeta, Tolerance};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let meta: SuiteMeta =
@@ -93,7 +93,7 @@ impl<'a> GoldenAssert<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::golden::types::{Expectation, Tolerance};
+    use crate::suite::types::{Expectation, Tolerance};
 
     #[test]
     fn golden_assert_context_checks_values_and_diagnostics() {

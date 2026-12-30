@@ -2,7 +2,7 @@
 //! accumulation of shocks when forecasts return to levels.
 
 use finstack_quant_econ::{ArimaSpec, arima};
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

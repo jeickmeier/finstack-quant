@@ -4,7 +4,7 @@ use finstack_quant_econ::{
     FactorQuantileSolver, FactorVarPath, FactorVarSpec, QuantileFactorsSpec, factor_var,
     quantile_factors,
 };
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 type Matrix = Vec<Vec<f64>>;

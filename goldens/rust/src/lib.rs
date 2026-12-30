@@ -5,13 +5,15 @@
 //!
 //! The pricing goldens share one fixture schema, `finstack_quant.golden/1`,
 //! defined in [`schema`]. [`walk`] validates a fixture, [`pricing`] prices it,
-//! [`tolerance`] compares it and [`runner`] reports the comparison.
+//! [`tolerance`] compares it and [`runner`] reports the comparison. [`suite`]
+//! loads and compares the fixtures of the other domains.
 
 #![forbid(unsafe_code)]
 
 pub mod pricing;
 pub mod runner;
 pub mod schema;
+pub mod suite;
 pub mod tolerance;
 pub mod walk;
 

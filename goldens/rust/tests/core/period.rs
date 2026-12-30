@@ -14,7 +14,7 @@ use finstack_quant_core::dates::{
     build_fiscal_periods, build_periods, ltm_window,
 };
 use finstack_quant_goldens::data_path;
-use finstack_quant_test_utils::golden::load_suite_from_path;
+use finstack_quant_goldens::suite::load_suite_from_path;
 use serde::Deserialize;
 use time::Month;
 

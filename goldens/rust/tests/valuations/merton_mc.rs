@@ -24,8 +24,8 @@
 //! path count before any run. A miss is a finding; do not re-seed.
 
 use finstack_quant_goldens::data_path;
+use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
 use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType, MertonModel};
-use finstack_quant_test_utils::golden::{GoldenSuite, load_suite_from_path};
 use finstack_quant_valuations::instruments::fixed_income::MertonMcConfig;
 use finstack_quant_valuations::instruments::fixed_income::bond::pricing::merton_mc::{
     MertonMcEngine, MertonMcRun,

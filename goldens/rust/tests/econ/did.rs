@@ -2,7 +2,7 @@
 //! Independent adoption-study fixtures and joint inference checks.
 
 use finstack_quant_econ::{DidSpec, did};
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 fn close(actual: f64, expected: f64) {

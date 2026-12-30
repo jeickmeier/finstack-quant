@@ -57,6 +57,93 @@ The Python and WASM suites need a build first: `mise run python-build` and
 [check_fixture_origins.py](../scripts/checks/check_fixture_origins.py) enforces the
 ledger, the location of external data, and that only this directory reads it.
 
+## Rust suite format
+
+`finstack_quant_goldens::suite` loads and compares the Rust goldens of every
+domain except pricing. `load_suite_from_path` and `load_suite_from_str` read a
+`GoldenSuite<T>`, and `GoldenAssert` adds the suite and case names to a mismatch.
+[variance.rs](rust/tests/core/variance.rs) is a complete example, including the
+test that checks the provenance fields.
+
+Fixtures use one v1 envelope. Arrays and bare objects are rejected.
+
+```json
+{
+  "meta": {
+    "suite_id": "realized_variance",
+    "description": "Realized variance estimators",
+    "reference_source": { "name": "QuantLib", "version": "1.32" },
+    "generated": {
+      "at": "2026-08-02T12:00:00Z",
+      "by": "gen_vol_golden.py",
+      "command": "uv run python gen_vol_golden.py"
+    },
+    "status": "certified",
+    "schema_version": 1
+  },
+  "cases": [
+    {
+      "id": "case_1",
+      "inputs": { "...": "..." },
+      "expected": { "value": 0.0412, "tolerance": { "type": "bp", "value": 0.5 } }
+    }
+  ]
+}
+```
+
+`cases` is decoded as the caller's own case type, so each suite defines its own
+input/expected shape. `meta.extra` (and `ReferenceSource.extra`) carry
+suite-specific metadata without changing the envelope.
+
+### Strictness
+
+Deserialization is deliberately unforgiving so a malformed fixture fails loudly
+instead of silently weakening a test:
+
+- `meta.schema_version` is **required** and must be `1`.
+- `GoldenSuite`, `SuiteMeta`, `Tolerance`, and `Expectation` deny unknown
+  fields.
+- `Expectation` is untagged, so exact-shaped and range-shaped fixtures cannot be
+  mixed in one entry (`{"value":…, "min":…}` is rejected).
+- Legacy flat tolerance keys (`tolerance_abs`, `tolerance_rel`, `tolerance_bp`,
+  `tolerance_pct`) are rejected; use the tagged `tolerance` object.
+- Top-level arrays and single-case objects are rejected.
+
+### Tolerances
+
+| Wire `type` | Rust variant | Meaning |
+|-------------|--------------|---------|
+| `abs` | `Tolerance::Abs(t)` | `abs(actual - expected) <= t` |
+| `rel` | `Tolerance::Rel(t)` | `abs((actual - expected) / expected) <= t` (fraction) |
+| `bp` | `Tolerance::Bps(t)` | `abs(actual - expected) * 10_000 <= t` |
+| `pct` | `Tolerance::Pct(t)` | relative error expressed in percent `<= t` |
+
+`bp` is an **absolute** difference scaled by 10 000, which is what you want for
+rate-like quantities held as decimals: 0.05004 against 0.05000 is 0.4 bp. It is
+not a relative measure, so it is the wrong unit for price-scale quantities.
+
+Both `rel` and `pct` require a nonzero reference and retain their declared
+units at every scale. Use an explicit absolute tolerance for differences
+around zero. A tolerance must be finite and nonnegative.
+
+Omitting `tolerance` on an `Exact` expectation requires numerical equality.
+Ranges need at least one finite bound. When both bounds are present, the
+minimum must be at most the maximum. All observations must be finite.
+
+### Provenance
+
+Every fixture should record where its numbers came from, because that is the
+only thing that makes a mismatch actionable:
+
+- `meta.reference_source.name` — source of the expected values
+- `meta.generated.at` / `meta.generated.by` — when and by what
+- `meta.generated.command` — the exact regeneration command, when one exists
+- `meta.status` — `certified`, `provisional`, or `pending_validation`
+
+`status` defaults to `"unknown"` when absent; a suite worth trusting sets it.
+The [testing standards](../.agents/rules/rust/testing-standards.md) give the
+workspace policy on golden data.
+
 ## Generators
 
 Each generator runs by hand when its inputs change. No gate runs them.

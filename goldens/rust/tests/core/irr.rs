@@ -11,7 +11,7 @@
 use finstack_quant_core::cashflow::{irr, xirr};
 use finstack_quant_core::dates::Date;
 use finstack_quant_goldens::data_path;
-use finstack_quant_test_utils::golden::SuiteMeta;
+use finstack_quant_goldens::suite::SuiteMeta;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]

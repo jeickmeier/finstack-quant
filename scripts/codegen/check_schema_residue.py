@@ -78,7 +78,7 @@ ENUM_NAMING_EXCEPTIONS = {
         "PortfolioMaterializationSchema",
     ): "exact namespaced schema marker",
     ("finstack-quant/scenarios/src/templates/json.rs", "ScenarioTemplateSchema"): "exact namespaced schema marker",
-    ("finstack-quant/test-utils/src/golden/types.rs", "Tolerance"): "contractually fixed tolerance unit tags",
+    ("goldens/rust/src/suite/types.rs", "Tolerance"): "contractually fixed tolerance unit tags",
     (
         "finstack-quant/calibration/src/api/schema/envelope.rs",
         "CalibrationSchema",

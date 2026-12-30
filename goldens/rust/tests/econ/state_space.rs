@@ -3,7 +3,7 @@
 //! direction.
 
 use finstack_quant_econ::{KalmanFit, KalmanSpec, kalman};
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

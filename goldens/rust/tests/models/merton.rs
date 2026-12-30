@@ -77,13 +77,13 @@
 
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_goldens::data_path;
+use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
 use finstack_quant_models::credit::{
     AssetDynamics, MertonBarrierType, MertonModel, MertonReport, MertonReportMeasure,
     MertonReportRequest, MertonReportSource, merton_report,
 };
 use finstack_quant_models::fourier::cos::merton_jump_cos_price;
 use finstack_quant_models::types::{OptionContractParams, OptionType};
-use finstack_quant_test_utils::golden::{GoldenSuite, load_suite_from_path};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 

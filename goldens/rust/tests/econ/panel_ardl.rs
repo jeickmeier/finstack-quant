@@ -22,7 +22,7 @@ fn multivariate_profile_matches_bfgs_and_full_nuisance_information() {
         short_run: [f64; 5],
         log_likelihood: f64,
     }
-    let suite = finstack_quant_test_utils::golden::load_suite_from_str::<Case>(include_str!(
+    let suite = finstack_quant_goldens::suite::load_suite_from_str::<Case>(include_str!(
         "../../../data/econ/panel_ardl.json"
     ))
     .unwrap();

@@ -36,7 +36,7 @@ struct Reference {
 }
 
 fn fixture() -> (Sample, Vec<Reference>) {
-    let suite = finstack_quant_test_utils::golden::load_suite_from_str::<Reference>(include_str!(
+    let suite = finstack_quant_goldens::suite::load_suite_from_str::<Reference>(include_str!(
         "../../../data/econ/rd.json"
     ))
     .unwrap();

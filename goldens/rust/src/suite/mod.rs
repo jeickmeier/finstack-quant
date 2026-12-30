@@ -1,8 +1,8 @@
 //! Golden fixture loading and comparison helpers.
 //!
 //! Golden suites pair externally sourced reference values with provenance and
-//! explicit comparison tolerances. They are intended for crate tests rather
-//! than runtime APIs.
+//! explicit comparison tolerances. Every domain except pricing uses this format;
+//! the pricing goldens use [`crate::schema`].
 //!
 //! # Fixture contract
 //!
@@ -49,7 +49,7 @@
 //! # Example
 //!
 //! ```no_run
-//! use finstack_quant_test_utils::golden::{load_suite_from_path, Expectation, GoldenAssert};
+//! use finstack_quant_goldens::suite::{load_suite_from_path, Expectation, GoldenAssert};
 //! use serde::Deserialize;
 //!
 //! #[derive(Deserialize)]
@@ -85,3 +85,12 @@ pub use types::{
 pub use loader::{load_suite_from_path, load_suite_from_str};
 
 pub use compare::GoldenAssert;
+
+/// Error type for golden suite loading and comparison failures.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    /// Input data, fixture shape, or assertion validation failed.
+    #[error("{0}")]
+    Validation(String),
+}

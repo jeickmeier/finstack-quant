@@ -1,7 +1,7 @@
 //! Quantile fit and prediction against independent LP solutions and hand examples.
 
 use finstack_quant_econ::{QuantileFit, QuantileSpec, predict_quantile, quantile};
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

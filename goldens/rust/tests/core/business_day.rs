@@ -18,7 +18,7 @@ use finstack_quant_core::dates::{
     HolidayCalendar, adjust, calendar_by_id_strict,
 };
 use finstack_quant_goldens::data_path;
-use finstack_quant_test_utils::golden::{GoldenSuite, load_suite_from_path};
+use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
 use serde::Deserialize;
 use time::{Month, Weekday};
 

@@ -1,7 +1,7 @@
 //! PCA reference comparisons, repeated eigenvalues and held-out projection.
 
 use finstack_quant_econ::{PcaFit, PcaSpec, pca, project_pca, reconstruct_pca};
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

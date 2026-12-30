@@ -1,7 +1,7 @@
 //! Closed-form and independent R checks for VAR estimation and shock accounting.
 
 use finstack_quant_econ::{LagSelection, VarFit, select_lags, var};
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 fn close(actual: f64, expected: f64) {

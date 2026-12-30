@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn malformed_expectations_fail_during_suite_loading() {
-        use crate::golden::load_suite_from_str;
+        use crate::suite::load_suite_from_str;
 
         for case in [
             r#"{}"#,
@@ -422,8 +422,8 @@ mod tests {
     }
 
     #[test]
-    fn ranges_require_a_bound_and_finite_observations() -> Result<(), crate::Error> {
-        use crate::golden::{GoldenAssert, load_suite_from_str};
+    fn ranges_require_a_bound_and_finite_observations() -> Result<(), crate::suite::Error> {
+        use crate::suite::{GoldenAssert, load_suite_from_str};
 
         let suite = load_suite_from_str::<Expectation>(
             r#"{"meta":{"suite_id":"limits","schema_version":1},

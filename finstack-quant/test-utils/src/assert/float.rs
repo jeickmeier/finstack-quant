@@ -1,4 +1,7 @@
-use crate::golden::Tolerance;
+/// Whether `error` is within `tolerance`, rejecting any nonfinite input.
+fn is_within(actual: f64, expected: f64, tolerance: f64, error: f64) -> bool {
+    actual.is_finite() && expected.is_finite() && tolerance.is_finite() && error <= tolerance
+}
 
 /// Panic unless `actual` is within an absolute `tolerance` of `expected`.
 ///
@@ -16,12 +19,11 @@ use crate::golden::Tolerance;
 /// Panics when `|actual - expected| > tolerance`.
 #[track_caller]
 pub fn approx_eq(actual: f64, expected: f64, tolerance: f64, label: &str) {
-    let tol = Tolerance::Abs(tolerance);
+    let error = (actual - expected).abs();
     assert!(
-        tol.is_within(actual, expected),
+        is_within(actual, expected, tolerance, error),
         "{label}: actual={actual}, expected={expected}, tolerance={tolerance}, \
-         error={:.6e}",
-        tol.compute_error(actual, expected)
+         error={error:.6e}"
     );
 }
 
@@ -42,12 +44,16 @@ pub fn approx_eq(actual: f64, expected: f64, tolerance: f64, label: &str) {
 /// Panics for a zero reference, nonfinite inputs or relative error above `tolerance`.
 #[track_caller]
 pub fn relative_eq(actual: f64, expected: f64, tolerance: f64, label: &str) {
-    let tol = Tolerance::Rel(tolerance);
+    // Undefined at a zero reference, so no finite tolerance accepts it.
+    let error = if expected == 0.0 {
+        f64::INFINITY
+    } else {
+        ((actual - expected) / expected).abs()
+    };
     assert!(
-        tol.is_within(actual, expected),
+        is_within(actual, expected, tolerance, error),
         "{label}: actual={actual}, expected={expected}, relative tolerance={tolerance}, \
-         error={:.6e}",
-        tol.compute_error(actual, expected)
+         error={error:.6e}"
     );
 }
 

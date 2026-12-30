@@ -35,8 +35,6 @@ allowed thing and do not make a crate a root-`Error` crate — for example
 `core::math::linalg::CorrelationError`, `models::correlation::Error`,
 `finstack_quant_factor::FactorMatchError`, and
 `finstack_quant_factor::credit::decomposition::DecompositionError`.
-(`test-utils` is a dev-only supporting crate rather than a domain crate; it has
-a small `Error` of its own.)
 
 Introduce a new crate-level `Error` only when the crate's failure modes are not
 expressible as core variants, and say why in the PR description. `thiserror` is

@@ -3,7 +3,7 @@
 use finstack_quant_econ::{
     ConditionalVarSpec, InitialMoments, NowcastSpec, Scenario, conditional_var, nowcast,
 };
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

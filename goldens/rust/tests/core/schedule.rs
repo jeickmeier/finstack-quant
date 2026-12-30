@@ -17,7 +17,7 @@ use finstack_quant_core::dates::{
 };
 use finstack_quant_core::{Error, InputError};
 use finstack_quant_goldens::data_path;
-use finstack_quant_test_utils::golden::{GoldenSuite, load_suite_from_path};
+use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
 use serde::Deserialize;
 use serde_json::Value;
 

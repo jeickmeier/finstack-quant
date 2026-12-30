@@ -2,7 +2,7 @@
 //! through singleton pruning and cover repeated cells and disconnected panels.
 
 use finstack_quant_econ::{Covariance, FeSpec, LinearSpec, PanelIndex, fixed_effects, linear};
-use finstack_quant_test_utils::golden::load_suite_from_str;
+use finstack_quant_goldens::suite::load_suite_from_str;
 use serde::Deserialize;
 
 const METHODS: [Covariance; 3] = [Covariance::Classical, Covariance::Cr0, Covariance::Cr1];
