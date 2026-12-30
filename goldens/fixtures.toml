@@ -421,6 +421,12 @@ files = [
     "goldens/data/valuations/fx_barrier_boundary_quantlib.json",
 ]
 
+[external_generator.host_valuation_references]
+script = "goldens/data/valuations/generate_host_valuation_references.py"
+files = [
+    "goldens/data/valuations/host_valuation_references.json",
+]
+
 [external_generator.lr_quantlib]
 script = "goldens/generators/quantlib/lr_quantlib_reference.py"
 files = [
@@ -854,6 +860,7 @@ files = [
     "scripts/tests/fixtures/credit-coverage.csv",
     "scripts/tests/fixtures/credit-pilot.csv",
     "scripts/tests/fixtures/residue_prefilter_positives.json",
+    "finstack-quant/valuations/tests/fixtures/production_clo.json",
     "finstack-quant/valuations/tests/fixtures/production_term_loan.json",
 ]
 
@@ -1181,7 +1188,7 @@ files = [
     "finstack-quant/valuations/tests/data/pins/swaption/usd_swaption_normal_vol_self_test.json",
     "finstack-quant/valuations/tests/data/pins/term_loan/term_loan_b_5y_floating.json",
     "finstack-quant/valuations/tests/data/registry_snapshot.json",
-    "finstack-quant/valuations/tests/fixtures/host_valuation_references.json",
+    "finstack-quant/valuations/tests/fixtures/random_path_pins.json",
     "finstack-quant/valuations/tests/fixtures/usd_cap_5y_atm_black__hw1f.csv",
     # High-precision Decimal derivatives for a unit test of private items.
     # Independently evaluated binary64 and rational controls.

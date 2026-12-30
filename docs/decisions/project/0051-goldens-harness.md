@@ -81,8 +81,9 @@ their category.
 **Reproduced as goldens later in this change:** these compare public API output
 with independent values, but no generator is in the tree.
 
-- Valuations: `host_valuation_references.json` (except its random-path case),
-  `vendor_bond.json` and `variance_observations_host.json`.
+- Valuations: `host_valuation_references.json` (except its `merton` and
+  `clo.per_name` sections), `vendor_bond.json` and
+  `variance_observations_host.json`.
 - Cashflows: `cashflows_independent.json`, `sculpting_references.json`,
   `step_bond.in` and `mortgage_pool.in`.
 - Portfolio and factor: `book_rollup.json`,
@@ -98,7 +99,8 @@ it.
 
 **Pins:** `tranche_performance_reference.json` and `ois_reference.json` record
 engine behavior. `monte_carlo_references.json`, `analyst_barrier.json` and the
-random-path case above replay the engine's random stream.
+two sections above, now in `random_path_pins.json`, replay the engine's random
+streams.
 
 ## Verification
 

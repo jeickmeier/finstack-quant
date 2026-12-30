@@ -20,10 +20,10 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-const referenceValues = JSON.parse(
+const pathPins = JSON.parse(
   readFileSync(
     new URL(
-      '../../../finstack-quant/valuations/tests/fixtures/host_valuation_references.json',
+      '../../../finstack-quant/valuations/tests/fixtures/random_path_pins.json',
       import.meta.url
     ),
     'utf8'
@@ -577,12 +577,6 @@ test('structured-credit deal analytics match Python', () => {
   same(plain(deal.toDict()), sc.to_dict, 'toDict');
   const equity = plain(deal.equityMetrics(sc.market, sc.as_of));
   same(equity, sc.equity_metrics, 'equity', LOOSE);
-  close(equity.moic, referenceValues.clo.equity_moic, TIGHT, 'equity MOIC');
-  same(
-    equity.cash_on_cash.map(([, amount]) => amount),
-    referenceValues.clo.equity_cash_on_cash,
-    'cash on cash'
-  );
   const simulation = deal.runSimulation(sc.market, sc.as_of);
   same(plain(simulation.tranches.A), sc.tranche_cashflows, 'simulation flows', LOOSE);
   const table = plain(instruments.trancheCashflowsTable(simulation.tranches.A));
@@ -590,14 +584,7 @@ test('structured-credit deal analytics match Python', () => {
     table.columns.map((column) => [column.name, column.data.values])
   );
   same(columns, sc.tranche_cashflows_table, 'tranche cashflow table', LOOSE);
-  same(columns.interest, referenceValues.clo.senior_interest_by_period, 'senior interest');
-  same(columns.principal, referenceValues.clo.senior_principal_by_period, 'senior principal');
   same(plain(simulation.diagnostics), sc.diagnostics, 'diag', LOOSE);
-  same(
-    simulation.diagnostics.periods.map((period) => period.coverage_tests[0].cushion),
-    referenceValues.clo.oc_cushion,
-    'OC cushion'
-  );
   const waterfall = deal.createWaterfall();
   same(plain(waterfall), sc.create_waterfall, 'waterfall');
   same(plain(instruments.waterfallCoverageTests(waterfall)), sc.coverage_tests, 'coverage tests');
@@ -640,7 +627,7 @@ test('structured-credit deal analytics match Python', () => {
   assert.ok(outcomes.every((path) => path.draw_option_cost === null));
   assert.ok(outcomes.every((path) => path.outcomes.collateral_draws === 0));
   assert.equal(Number(observed.draw_option_cost.amount), 0);
-  const expected = referenceValues.clo.per_name;
+  const expected = pathPins.clo_per_name;
   const distribution = observed.capture.paths.distribution;
   assert.equal(distribution.count, 16);
   assert.ok(Math.abs(distribution.min - expected.minimum) <= 1e-5);
@@ -658,8 +645,6 @@ test('structured-credit deal analytics match Python', () => {
   close(Number(result.value.amount), sc.price, LOOSE, 'price');
   const wal = metricOf(deal, sc.market, sc.as_of, 'wal');
   close(wal, sc.wal, LOOSE, 'wal');
-  assert.ok(Math.abs(Number(result.value.amount) - referenceValues.clo.npv) <= 1e-6);
-  assert.ok(Math.abs(wal - referenceValues.clo.wal) <= 1e-13);
   assert.equal(deal.effectiveLossAllocation, sc.effective.loss_allocation);
   assert.equal(deal.effectiveLossRecognition, sc.effective.loss_recognition);
   assert.equal(
@@ -805,7 +790,7 @@ test('Merton bond pricing matches independent PCG64 paths and PIK cashflows', ()
   );
   // The seeded sample selects three surviving PIK paths. Check the contractual
   // redemption, discount factor and path PV independently in their native units.
-  const pik = referenceValues.merton;
+  const pik = pathPins.merton;
   for (const path of paths.paths) {
     assert.equal(path.dates[0], '2024-01-15');
     assert.equal(path.cashflows.length, 1);

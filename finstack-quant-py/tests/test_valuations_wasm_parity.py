@@ -44,7 +44,7 @@ from tests import (
 from tests.tests_typed_helpers import build_irs, structured_credit_pool
 
 GOLDEN = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/valuations_parity.golden.json"
-REFERENCES = Path(__file__).parents[2] / "finstack-quant/valuations/tests/fixtures/host_valuation_references.json"
+PATH_PINS = Path(__file__).parents[2] / "finstack-quant/valuations/tests/fixtures/random_path_pins.json"
 USD = Currency("USD")
 AS_OF = "2024-06-20"
 
@@ -491,7 +491,7 @@ def build_cases() -> dict[str, Any]:
     stochastic = sc_cases._with_clo_stochastic(deal)
     stochastic_result = stochastic.price_stochastic(sc_market, close, num_paths=8)
     assert [t["tranche_id"] for t in stochastic_result.tranche_results] == ["A", "B", "E"]
-    assert stochastic_result.npv.amount == pytest.approx(sc_cases.CLO_REFERENCE["per_name"]["npv"], rel=0, abs=1e-5)
+    assert stochastic_result.npv.amount == pytest.approx(sc_cases.CLO_PATH_PINS["npv"], rel=0, abs=1e-5)
     equity = deal.equity_metrics(sc_market, close)
     simulation = deal.run_simulation(sc_market, close)
     flows = simulation.tranches["A"]
@@ -843,7 +843,7 @@ def test_python_matches_the_cross_host_golden() -> None:
     # The fixture documents the conditional calculation. Tight tolerances
     # allow only the last digits of rounding in the path reduction.
     merton = cases["merton"]
-    expected = json.loads(REFERENCES.read_text())["merton"]
+    expected = json.loads(PATH_PINS.read_text())["merton"]
     assert merton["num_paths"] == 64
     assert merton["num_simulated_paths"] == 128
     assert merton["default_rate"] == 0.125

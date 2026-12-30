@@ -1,4 +1,8 @@
-/** Valuation audit contracts shared with Python and exercised through the facade. */
+/**
+ * Valuation audit contracts shared with Python and exercised through the facade.
+ *
+ * `goldens/wasm/host_valuations.test.mjs` holds the audit cases with independent values.
+ */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -7,16 +11,6 @@ import init, { core, valuations } from '../../index.js';
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
-
-const referenceValues = JSON.parse(
-  readFileSync(
-    new URL(
-      '../../../finstack-quant/valuations/tests/fixtures/host_valuation_references.json',
-      import.meta.url
-    ),
-    'utf8'
-  )
-);
 
 test('clean price patches match typed, envelope, and prepared pricing', () => {
   const fixture = JSON.parse(
@@ -175,55 +169,6 @@ test('structured credit rejects the retired behavior_overrides channel', () => {
   );
 });
 
-test('convertible clean exercise pays accrued interest exactly once', () => {
-  const fixture = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_convertible.json',
-        import.meta.url
-      )
-    )
-  );
-  const result = valuations.instruments.priceInstrument(
-    JSON.stringify(fixture.instrument),
-    JSON.stringify(fixture.market),
-    fixture.as_of,
-    'tree',
-    []
-  );
-  assert.ok(Math.abs(result.value.amount - referenceValues.convertible.exercise_pv) < 1e-8);
-});
-
-test('convertible cross gamma follows scalar and override volatility', () => {
-  const fixture = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_convertible.json',
-        import.meta.url
-      )
-    )
-  );
-  const spec = fixture.instrument.instrument.spec;
-  spec.call_put = null;
-  spec.cashflow_spec.fixed.rate = '0';
-  spec.conversion.ratio = 10;
-  fixture.market.prices.AAPL.unitless = 90;
-  const crossGamma = (vol) => {
-    fixture.market.prices['AAPL-VOL'].unitless = vol;
-    return valuations.instruments.priceInstrument(
-      JSON.stringify(fixture.instrument),
-      JSON.stringify(fixture.market),
-      fixture.as_of,
-      'tree',
-      ['cross_gamma_spot_vol']
-    ).measures.cross_gamma_spot_vol;
-  };
-  const expected = referenceValues.convertible.cross_gamma_spot_vol;
-  assert.ok(Math.abs(crossGamma(0.4) - expected) < 1e-8);
-  spec.instrument_pricing_overrides = { market_quotes: { implied_volatility: 0.4 } };
-  assert.ok(Math.abs(crossGamma(0.1) - expected) < 1e-8);
-});
-
 test('active volatility overrides separate scalar Greeks from source-node vega', () => {
   const fixture = JSON.parse(
     readFileSync(
@@ -268,25 +213,6 @@ test('active volatility overrides separate scalar Greeks from source-node vega',
   }
 });
 
-test('Hull-White exercise retains partial coupons and floating spread', () => {
-  const fixture = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_hw.json',
-        import.meta.url
-      )
-    )
-  );
-  const result = valuations.instruments.priceInstrument(
-    JSON.stringify(fixture.instrument),
-    JSON.stringify(fixture.market),
-    fixture.as_of,
-    'hull_white_1f',
-    []
-  );
-  assert.ok(Math.abs(Number(result.value.amount) - referenceValues.hull_white.pv) < 0.01);
-});
-
 test('FX pinned fixing precedes the global quote in both orientations and routes', () => {
   const fx = new core.FxMatrix('USD');
   fx.setQuotes([['USD', 'EUR', 0.8]]);
@@ -305,57 +231,6 @@ test('FX pinned fixing precedes the global quote in both orientations and routes
   assert.equal(cross.triangulated, true);
 });
 
-test('zero-rate bond DV01 permits negative-rate stress', () => {
-  const fixture = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_icma.json',
-        import.meta.url
-      )
-    )
-  );
-  const spec = fixture.instrument.instrument.spec;
-  spec.issue_date = '2025-01-02';
-  spec.maturity = '2026-01-02';
-  spec.cashflow_spec.fixed.rate = '0';
-  spec.cashflow_spec.fixed.day_count = 'act_365f';
-  spec.cashflow_spec.fixed.end_of_month = false;
-  fixture.market.curves[0].base = spec.issue_date;
-  const result = valuations.instruments.priceInstrument(
-    JSON.stringify(fixture.instrument),
-    JSON.stringify(fixture.market),
-    spec.issue_date,
-    'discounting',
-    ['dv01']
-  );
-  assert.ok(Math.abs(result.measures.dv01 - referenceValues.bond.dv01) < 1e-9);
-});
-
-test('ICMA mid-coupon duration and convexity retain reference periods', () => {
-  const fixture = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_icma.json',
-        import.meta.url
-      )
-    )
-  );
-  const result = valuations.instruments.priceInstrument(
-    JSON.stringify(fixture.instrument),
-    JSON.stringify(fixture.market),
-    '2024-05-31',
-    'discounting',
-    ['ytm', 'duration_mac', 'convexity', 'z_spread']
-  );
-  for (const [metric, tolerance] of [
-    ['ytm', 1e-10],
-    ['duration_mac', 1e-9],
-    ['convexity', 1e-10],
-  ]) {
-    assert.ok(Math.abs(result.measures[metric] - referenceValues.bond[metric]) < tolerance, metric);
-  }
-  assert.ok(result.measures.z_spread > 0);
-});
 const fixtures = JSON.parse(
   readFileSync(
     new URL(
@@ -632,46 +507,7 @@ test('callable Hull–White pricing requires independent policy training groups'
   assert.ok(Number.isFinite(Number(price().value.amount)));
 });
 
-test('Hull–White discounts unit redemption across a seven-day curve turn', () => {
-  const base = '../../../finstack-quant/valuations/tests/instruments/';
-  const trade = JSON.parse(
-    readFileSync(new URL(`${base}json_examples/callable_range_accrual.json`, import.meta.url))
-  );
-  const market = JSON.parse(readFileSync(new URL(`${base}pricing-market.json`, import.meta.url)));
-  const asOf = '2023-12-28';
-  const turn = referenceValues.curve_turn;
-  const maturity = turn.dates.at(-1);
-  const curve = market.curves.find(({ id }) => id === 'USD-OIS');
-  curve.knot_points = turn.knots;
-  const spec = trade.instrument.spec;
-  Object.assign(spec.range_accrual, {
-    start_date: asOf,
-    observation_dates: turn.dates,
-    payment_date: maturity,
-    coupon_rate: 0,
-    notional: { amount: '100', currency: 'USD' },
-  });
-  spec.call_provision = { call_dates: [maturity], lockout_end: asOf, price_pct_of_par: 100 };
-  spec.instrument_pricing_overrides = {
-    model_config: {
-      mc_paths: 64,
-      mc_seed_scenario: 'curve-turn',
-      hw1f_mean_reversion: 0.1,
-      hw1f_sigma: 1e-6,
-      hw1f_training_groups: 8,
-    },
-  };
-  const value = valuations.instruments.priceInstrument(
-    JSON.stringify(trade),
-    JSON.stringify(market),
-    asOf,
-    'monte_carlo_hull_white_1f',
-    []
-  );
-  assert.ok(Math.abs(Number(value.value.amount) - turn.pv) < 0.0001);
-});
-
-test('inflation fixed leg compounds annual 1/1 and requires historical CPI', () => {
+test('inflation swap requires historical CPI', () => {
   const fixture = JSON.parse(
     readFileSync(
       new URL(
@@ -688,14 +524,12 @@ test('inflation fixed leg compounds annual 1/1 and requires historical CPI', () 
       'discounting',
       []
     );
-  const expected = referenceValues.inflation.pv;
-  assert.ok(Math.abs(Number(price().value.amount) - expected) < 1e-7);
   assert.equal(core.DayCount.oneOne().toString(), 'one_one');
   delete fixture.instrument.instrument.spec.base_cpi;
   assert.throws(price, /US-CPI/);
 });
 
-test('mortgage settlement, seasoned IO and financing preserve economic units', () => {
+test('mortgage pool duration and DV01 have market signs', () => {
   const fixture = JSON.parse(
     readFileSync(
       new URL(
@@ -704,53 +538,15 @@ test('mortgage settlement, seasoned IO and financing preserve economic units', (
       )
     )
   );
-  const price = (name, metrics = []) =>
-    valuations.instruments.priceInstrument(
-      JSON.stringify(fixture[name]),
-      JSON.stringify(fixture.market),
-      fixture.as_of,
-      'discounting',
-      metrics
-    );
-  assert.ok(Math.abs(Number(price('tba').value.amount) - referenceValues.mortgage.tba_pv) < 1e-9);
-  assert.ok(Math.abs(Number(price('cmo').value.amount) - referenceValues.mortgage.cmo_pv) < 1e-9);
-  const mbs = price('mbs', ['duration_mod', 'dv01']);
-  assert.ok(mbs.measures.duration_mod > 0);
-  assert.ok(mbs.measures.dv01 < 0);
-  const roll = price('roll', ['implied_financing_rate', 'roll_specialness']);
-  assert.ok(
-    Math.abs(
-      roll.measures.implied_financing_rate - referenceValues.mortgage.implied_financing_rate
-    ) < 1e-13
-  );
-  assert.ok(
-    Math.abs(roll.measures.roll_specialness - referenceValues.mortgage.roll_specialness) < 1e-9
-  );
-});
-
-test('TBA delivery excludes prior receivables and adjusts the agency payment date', () => {
-  const fixture = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_mortgage.json',
-        import.meta.url
-      )
-    )
-  );
-  fixture.tba.instrument.spec.assumed_pool.issue_date = '2025-01-01';
-  fixture.market.curves[0].knot_points = [
-    [0, 1],
-    [40, 0.20189651799465538],
-  ];
-  const result = valuations.instruments.priceInstrument(
-    JSON.stringify(fixture.tba),
+  const mbs = valuations.instruments.priceInstrument(
+    JSON.stringify(fixture.mbs),
     JSON.stringify(fixture.market),
     fixture.as_of,
     'discounting',
-    []
+    ['duration_mod', 'dv01']
   );
-  const expected = referenceValues.mortgage.tba_delivery_pv;
-  assert.ok(Math.abs(Number(result.value.amount) - expected) < 1e-9);
+  assert.ok(mbs.measures.duration_mod > 0);
+  assert.ok(mbs.measures.dv01 < 0);
 });
 
 test('credit-index snapshots require complete issuer coverage', () => {
@@ -775,30 +571,6 @@ test('credit-index snapshots require complete issuer coverage', () => {
       ),
     /complete coverage|num_constituents/
   );
-});
-
-test('CDS bespoke frequency and stub determine premium cashflow PV', () => {
-  const f = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_cds_premium.json',
-        import.meta.url
-      ),
-      'utf8'
-    )
-  );
-  for (const stub of ['short_front', 'long_front']) {
-    f.instrument.instrument.spec.premium_leg.stub = stub;
-    const actual = valuations.instruments.priceInstrument(
-      JSON.stringify(f.instrument),
-      JSON.stringify(f.market),
-      f.as_of,
-      'hazard_rate',
-      []
-    ).value.amount;
-    const expected = referenceValues.cds.pv_by_stub[stub];
-    assert.ok(Math.abs(actual - expected) < 1e-10, `${stub}: ${actual} vs ${expected}`);
-  }
 });
 
 test('CDS option exercise payment cannot precede legal expiry', () => {
@@ -866,57 +638,6 @@ test('representative structured collateral preserves PV and rejects duplicates',
   assert.throws(value, /exactly one of assets, representative lines or instruments/);
 });
 
-for (const endDate of ['2024-04-02', '2025-01-02']) {
-  for (const [maxPrice, minYield] of [
-    [99, 0],
-    [100, 0.5],
-  ]) {
-    test(`ineligible reinvestment retains capital through ${endDate}: max price ${maxPrice}, minimum current yield ${minYield}`, () => {
-      const fixture = JSON.parse(
-        readFileSync(
-          new URL(
-            '../../../finstack-quant/valuations/tests/fixtures/production_structured_credit.json',
-            import.meta.url
-          )
-        )
-      );
-      const spec = fixture.instrument.instrument.spec;
-      fixture.as_of = spec.closing_date = '2024-01-02';
-      spec.first_payment_date = '2024-04-02';
-      spec.maturity = spec.pool.assets[0].maturity = endDate;
-      spec.prepayment_spec = { cpr: 0.36, curve: 'constant' };
-      spec.default_spec = { cdr: 0, curve: 'constant' };
-      Object.assign(spec.tranches.tranches[0], {
-        seniority: 'equity',
-        coupon: { fixed: { rate: 0 } },
-        maturity: endDate,
-      });
-      spec.pool.reinvestment_period = {
-        end: endDate,
-        is_active: true,
-        criteria: {
-          max_price_pct: maxPrice,
-          min_yield: minYield,
-        },
-      };
-      fixture.market.curves[0].base = fixture.as_of;
-      fixture.market.curves[0].knot_points = [
-        [0, 1],
-        [20, 1],
-      ];
-      const result = valuations.instruments.priceInstrument(
-        JSON.stringify(fixture.instrument),
-        JSON.stringify(fixture.market),
-        fixture.as_of,
-        'discounting',
-        []
-      );
-      const expected = referenceValues.reinvestment.pv_by_maturity[endDate];
-      assert.ok(Math.abs(result.value.amount - expected) < 1e-6);
-    });
-  }
-}
-
 test('predefaulted collateral pays its outstanding recovery once', () => {
   const fixture = JSON.parse(
     readFileSync(
@@ -965,26 +686,4 @@ test('credit enhancement uses current debt, collateral and funded reserves', () 
     ['abs_ce_level']
   );
   assert.ok(Math.abs(result.measures.abs_ce_level - 33.333333333333336) < 1e-12);
-});
-
-test('callable loan outcomes and option-adjusted spread match the independent program', () => {
-  const fixture = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_term_loan.json',
-        import.meta.url
-      )
-    )
-  );
-  const expected = referenceValues.term_loan_outcomes.measures;
-  const result = valuations.instruments.priceInstrument(
-    JSON.stringify(fixture.instrument),
-    JSON.stringify(fixture.market),
-    fixture.as_of,
-    'tree',
-    Object.keys(expected)
-  );
-  for (const [metric, value] of Object.entries(expected)) {
-    assert.ok(Math.abs(result.measures[metric] - value) < 1e-8, metric);
-  }
 });
